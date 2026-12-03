@@ -21,3 +21,30 @@ Under herdr, inside a session started at the repository root, after `backlog-too
 ```
 
 Not in Claude Desktop: there, install `backlog-desktop`.
+
+## Pinned mods and layouts
+
+`mods.lock.json` lists every herdr mod and layout the Backlog IDE window uses, each pinned so an
+upstream change never lands unseen. herdr has no mod installer: the person's `install-herdr.ps1`
+reads this file, copies each entry into `~/.config/herdr-app`, replacing only what the file
+names, and runs `herdr-app check` on every mod. Adding or moving a pin is a change to this file.
+
+The file is a JSON list, empty until the first mod lands. Each entry:
+
+| Field | Holds |
+| --- | --- |
+| `kind` | `mod` (a folder, installed as `mods/<name>/`) or `layout` (a `.json` file, installed as `layouts/<name>.json`) |
+| `name` | the folder or file name it is installed under — a plain name, unique per kind |
+| `source` | `github:<owner>/<repo>` for a gallery mod, or `local:<path>` for one of ours, relative to this folder |
+| `path` | `github` only: the mod's folder or the layout's file inside that repository |
+| `commit` | `github` only: the full 40-character commit it is fetched at |
+
+```json
+[
+  { "kind": "mod", "name": "git-diff", "source": "github:<owner>/<repo>", "path": "mods/git-diff", "commit": "<40-character sha>" },
+  { "kind": "mod", "name": "backlog-queue", "source": "local:mods/backlog-queue" },
+  { "kind": "layout", "name": "backlog", "source": "local:layouts/backlog.json" }
+]
+```
+
+A layout's mods are entries of their own.
