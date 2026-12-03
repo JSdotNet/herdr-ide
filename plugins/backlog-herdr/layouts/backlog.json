@@ -10,7 +10,7 @@
       "type": "block",
       "size": { "px": 62 },
       "background": "chrome",
-      "content": { "mod": "agent-usage", "props": { "role": "side" } }
+      "content": { "mod": "backlog-usage", "props": { "role": "side" } }
     },
     {
       "id": "body",

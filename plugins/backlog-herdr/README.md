@@ -112,6 +112,15 @@ The file is a JSON list, empty until the first mod lands. Each entry:
 
 A layout's mods are entries of their own.
 
+A gallery mod that fails on Windows is copied here at its pinned commit under a `backlog-*` name,
+fixed, and pinned as `local:`; its folder keeps the original `LICENSE` (and `NOTICE`, for an
+Apache-2.0 project) and says in `CHANGES.md` where it came from and what changed.
+[`docs/rehearsal.md`](docs/rehearsal.md) records how each pinned gallery mod behaves on Windows.
+
+| Copy | Derived from | Why |
+| --- | --- | --- |
+| `mods/backlog-usage` | Power Tools `agent-usage` at `a611f0b` | Windows paths put every project in "Other folders" and left each worktree a project of its own |
+
 ## The Backlog layout
 
 `layouts/backlog.json` is the whole window: the top bar above, then left to right the menu, the
@@ -120,7 +129,7 @@ running session, the tool panes and the Queue. `layout.switch {"name":"backlog"}
 
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
-| Top bar | `topbar` | usage limits | Power Tools `agent-usage`, props `{ "role": "side" }` |
+| Top bar | `topbar` | usage limits | `backlog-usage`, props `{ "role": "side" }` |
 | Menu | `sidebar` | herdr's shipped sidebar | `spaces`, `agents`, `workspace-chrome` (footer) |
 | Session | `session` | the focused agent's chat, or the tab's terminals | Herdr Zoo `claude-chat` over a `views` stack |
 | Tool panes | `tools` | the working tree's diff | Power Tools `git-diff` |
