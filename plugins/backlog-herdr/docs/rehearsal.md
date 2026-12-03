@@ -1,7 +1,8 @@
 # herdr rehearsal: one Claude Code session
 
 What herdr does on this Windows machine when Backlog drives a Claude Code session through it,
-measured on 2026-12-03 against herdr-app 0.1.18, hc (herdr-core) 0.1.23 and Claude Code 2.1.333,
+measured on 2026-12-03 against herdr-app 0.1.18, hc (herdr-core) 0.1.23 and Claude Code 2.1.333
+(first pass, stopped at the CLI's expired login) and 2.1.335 (second pass, after `claude /login`),
 and compared with the `commands.md` of [herdr-app](https://github.com/herdrdev/herdr-app/blob/master/docs/commands.md)
 and [herdr-core](https://github.com/herdrdev/herdr-core/blob/HEAD/docs/commands.md) on `master`.
 The exact command and API surface of those versions sits beside this file in
@@ -12,14 +13,13 @@ The exact command and API surface of those versions sits beside this file in
 | --- | --- |
 | `install-herdr.ps1` twice | Both runs exit 0 and change nothing, after the `sh` prerequisite was worked around (below); steps 4 and 6 skipped, the lock file being empty |
 | `tab.new` with `argv` and `task` | Starts Claude, but through a shell, with the task as a command-line argument |
-| States in `hc ls --json` | `idle` and `blocked` (kind `auth`) seen; `working`, a `question` block and `done` not reached |
-| Answer with `hc send`, read with `hc read --lines 40` | Answering not reached: the CLI was not logged in; `hc send` to the blocked terminal is refused (see Differences) |
-| Child with `hc run --bg claude`, note to the parent | Parent link and sub-agent shown; the note not observed |
+| States in `hc ls --json` | `idle`, `working`, `blocked` (kinds `question`, `permission`, `auth`) and `done` all reported |
+| Answer with `hc send`, read with `hc read --lines 40` | Works, but only with `--force`: a plain `hc send` to a blocked terminal is refused |
+| Child with `hc run --bg claude` from inside the tab, note to the parent | Child started as the tab's child after a permission prompt; **no note when its turn ended**, a note when it exited |
 | Window closed | The agent keeps running; the tab comes back when the window reopens |
 
-The rehearsal stopped at Claude's own login: the `claude` CLI on this machine answered
-`Login expired · Please run /login`, which only the person can do. The steps that need a
-working turn are listed under [Still to rehearse](#still-to-rehearse).
+The first pass stopped at Claude's own login (`Login expired · Please run /login`); the person
+logged in and a second pass in a fresh trial worktree ran every step.
 
 ## Install script
 
@@ -57,35 +57,49 @@ working turn are listed under [Still to rehearse](#still-to-rehearse).
 | `tab.new` terminal | — | Started with `keep: true` and labels `herdr.space`, `herdr.tab`, `herdr.seen`, `where`; `hc run` gives `keep: false` and only `where` |
 | `hc ls --json` | No field list | Per terminal: `address`, `agent`, `cwd`, `state` (`live`/`finished`), `turn`, `where`, plus `parent` for a child and `status` (one word) once the program reported. `agent` is the shell (`pwsh.exe`) until Claude's first OSC 7501 report, then `claude-code`. Labels are not in the row (`hc get` has them; `hc ls --label` filters by them) |
 | `hc get` `status` | "The program's own word" | An object, e.g. `{"app":"claude-code","state":"blocked","kind":"auth","msg":"Login expired · Please run /login"}`; `hc ls` flattens it to `blocked` |
-| `hc send` to a blocked terminal | "waits for a person's unfinished draft" | Refuses at once, exit 9: `{"error":{"kind":"blocked","message":"t9 is blocked (auth)","hint":"typing would answer its dialog; read its screen first (hc read t9), or --force"}}` |
+| `hc send` to a blocked terminal | "waits for a person's unfinished draft" | Refuses at once, exit 9: `{"error":{"kind":"blocked","message":"t14 is blocked (question)","hint":"typing would answer its dialog; read its screen first (hc read t14), or --force"}}`. Answering a question block therefore always takes `--force`; `hc send t14 "Blue" --force` picked the matching option of Claude's `AskUserQuestion` and answered `{"started":true,"status":"blocked","turn":1}` |
+| Child notes | The plan doc: a note when a child's turn ends, it blocks or it fails | A note only when a child cannot report — blocked, error, exited (`hc --skill`: "hc itself notifies you when a child cannot report"). A child whose turn ends `done` sends nothing; it is expected to report with `hc send $parent` itself |
 | `hc read --lines 40` while blocked | History above the screen | The screen only, ending `[hc] only its screen: it is blocked; history is not scrolled in this state` |
 | `hc kill` | Ends its program | Also prints the finished terminal as JSON (`reason: killed`, `exit_code: 1`) |
 | `herdr-app do` from Git Bash | `'{"folder":"D:\\..."}'` | `args are not JSON: invalid escape`: Git Bash rewrites the backslashes; forward slashes (`D:/worktrees/...`) work |
 
 ## States for Claude Code
 
-Claude Code 2.1.333 sends OSC 7501 (`reported: true`, `app: claude-code`), so herdr-app issue
-537 does not apply to this version.
+Claude Code sends OSC 7501 (`reported: true`, `app: claude-code`), so herdr-app issue 537 does
+not apply to these versions. Every state herdr knows was reported. The second pass, polled once
+a second (`t14`, started by `tab.new` with the task):
 
-| State | Seen | How |
-| --- | --- | --- |
-| no status | yes | While Claude showed its **"4 new MCP servers found in this project"** consent dialog, before its first report: `status: null`, `reported: false`. A dialog Claude raises before it first reports is invisible to `hc ls`; a dispatcher has to read the screen of a terminal with no status |
-| `idle` | yes | Right after the consent dialog was dismissed |
-| `blocked`, kind `auth` | yes | Two seconds later: `Login expired · Please run /login`; `turn` went from 0 to 1 |
-| `working` | no | Needs a logged-in CLI |
-| `blocked`, kind `question` or `permission` | no | Needs a logged-in CLI |
-| `done` | no | Needs a logged-in CLI |
+| Time | `hc ls` | `hc get` `status` | What Claude was doing |
+| --- | --- | --- | --- |
+| 22:40:53 | no status, `agent: pwsh.exe` | `null`, `reported: false` | Its first-run dialogs (below) |
+| 22:41:42 | `idle`, turn 0 | `{"state":"idle"}` | Dialogs dismissed, the task not yet started |
+| 22:41:45 | `working`, turn 0 | `{"state":"working","msg":"Showing working tree status"}` | Running `git status` |
+| 22:41:49 | `blocked`, turn 1 | `{"state":"blocked","kind":"question","msg":"answer: Which colour do you prefer, red or blue? (Red · Blue)"}` | Its `AskUserQuestion` |
+| 22:42:33 | `working`, turn 1 | `{"state":"working"}` | After `hc send --force "Blue"` |
+| 22:42:34 | `done`, turn 2 | `{"state":"done"}` | Turn ended |
+| 22:43:09 | `blocked`, turn 3 | `{"state":"blocked","kind":"permission","msg":"approve Bash: hc run --bg claude \"Say hello in one line, then stop.\""}` | A Bash permission prompt |
 
-The consent dialog was dismissed with `hc keys <t> esc` — "reject all", so the trial session
-ran without the project's MCP servers. A herdr session in a fresh worktree meets this dialog
-every time, before Claude reports anything.
+The first pass added `blocked` with kind `auth` (`Login expired · Please run /login`). `turn`
+goes up each time the status leaves `working`, and a `done` turn leaves the status at `done`
+until the next message; Claude never went back to `idle` between turns.
+
+**First-run dialogs are invisible.** Before Claude first reports, it raised two dialogs in a
+fresh worktree, each with `status: null` and `reported: false` in herdr: "4 new MCP servers
+found in this project" (dismissed with `hc keys <t> esc`, which rejects them all) and, on the
+second pass, "Claude in Chrome extension detected" (Esc keeps browser tools off). A dispatcher
+has to read the screen of a terminal that has no status, or a fresh session sits there for
+good. The child (`hc run claude`, below) also showed "Teach auto mode about your environment?"
+after its turn, while reporting `done`.
+
+**A permission prompt needs the person.** `blocked` with kind `permission` names the command in
+`msg`; the person answered it in the herdr window.
 
 ## Terminal to transcript
 
 Nothing in `hc ls` or `hc get` names the Claude session or its transcript, and the transcript
 (`~/.claude/projects/D--worktrees-herdr-Backlog-trial/<session>.jsonl`) names no herdr
-terminal. What ties them is the environment every hc terminal gets, read from a probe terminal
-(`t10`) started for it:
+terminal: t14's transcript holds neither `HC_TERMINAL_ID` nor `t14`. What ties them is the
+environment every hc terminal gets, read from a probe terminal (`t10`) started for it:
 
 | Variable | Example |
 | --- | --- |
@@ -100,13 +114,30 @@ finds the terminal, and `hc get` shows the label. Not tried here.
 
 ## Sub-sessions
 
-`hc run --bg --parent t9 --cwd <trial> claude "say hello"` — run from this session's shell
-with `--parent`, since the parent could not take a turn — started `claude` directly
-(`argv: ["claude","say hello"]`, no shell) as `t11` with `parent: t9`, `die_with_parent: true`
-and `notify: true`; `herdr-app ls` listed it under t9's `sub_agents`. It came up in the
-person's default permission mode (auto), not `acceptEdits`: a child needs the flag itself.
-It blocked on the same login, so whether herdr types a note into the parent when the child's
-turn ends was not observed.
+Asked through `hc send`, the parent (t14) ran `hc run --bg claude "Say hello in one line, then
+stop."` with its Bash tool. Under `acceptEdits` that was a permission prompt (above); once the
+person approved it, the child started as `t15` with `parent: t14`, `die_with_parent: true`,
+`notify: true` and `argv: ["claude","Say hello in one line, then stop."]` — directly, no shell —
+and `herdr-app ls` listed it under t14's `sub_agents`. It came up in the person's default
+permission mode (auto), not the parent's `acceptEdits`: a child needs the flag itself.
+
+The child answered `Hello, ready when you are.` and reported `done`. **No note reached the
+parent**: several minutes later t14's screen and transcript held nothing from herdr, well past the
+60-second hold after the person's last key (`draft_wait`). `hc wait t14 --children any`, run
+from outside, did return `{"terminal":"t15","status":"done","reason":"status","ended":true}`.
+Once the child was ended (`hc kill t15`), herdr typed into the parent at once:
+
+```text
+<hc>t15 exited (exit 1). Read: hc read t15</hc>
+```
+
+Claude took it as a new turn and passed it on. The tag carries no `from` attribute, unlike the
+`<hc from="t7 review">` reports in `hc --skill`, which are what a child sends with `hc send`. So
+a sub-session that should hand its result back has to be told to `hc send $parent` it, or the
+parent has to `hc wait --children any`; a turn ending on its own says nothing.
+
+The first pass, with the CLI logged out, started a child from this session's shell instead
+(`hc run --bg --parent t9 ...`, `t11`); it showed the same parent link.
 
 ## Window closed
 
@@ -115,20 +146,10 @@ turn ends was not observed.
 Starting `herdr-app` again brought back the `trial` tab with t9 in it, still `blocked`. A
 reboot was not tried.
 
-## Still to rehearse
-
-After `claude /login` in a terminal, run in a fresh trial worktree:
-
-1. `tab.new` with the task; `hc ls --json` shows `working`, then `blocked` (kind `question`).
-2. `hc send <t> "<answer>"`; `hc read <t> --lines 40` shows the result; the turn ends `done`
-   or `idle`.
-3. From inside the tab, `hc run --bg claude`; when the child's turn ends, the parent's screen
-   shows herdr's note.
-4. A permission prompt, to see `blocked` with kind `permission`.
-
 ## Clean-up
 
-`hc kill` and `hc rm` on t9 and t11 closed the `trial` tab; the trial worktree
-(`D:\worktrees\herdr\Backlog\trial`) and its branch `herdr/trial` were removed. The trial
-transcripts under `~/.claude/projects/D--worktrees-herdr-Backlog-trial/` were left in place,
-beside one from an earlier attempt on 2026-12-01.
+`hc kill` and `hc rm` on t9, t11, t14 and t15 closed the `trial` tabs; the trial worktree
+(`D:\worktrees\herdr\Backlog\trial`) and its branch `herdr/trial` were removed after each
+pass, and the herdr window was closed again. The trial transcripts under
+`~/.claude/projects/D--worktrees-herdr-Backlog-trial/` were left in place, beside one from an
+earlier attempt on 2026-12-01.
