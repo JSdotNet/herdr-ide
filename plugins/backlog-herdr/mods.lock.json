@@ -1,1 +1,8 @@
-[]
+[
+  { "kind": "mod", "name": "claude-chat", "source": "github:mysteriousHerb/herdr-zoo", "path": "mods/claude-chat", "commit": "b5f79d48858ac4c614b223052e876766c27a489a" },
+  { "kind": "mod", "name": "git-diff", "source": "github:stefanoginella/herdr-powertools", "path": "packages/git-diff/mods/git-diff", "commit": "a611f0b01798670ec7ae0c05a61400e00b854ce9" },
+  { "kind": "mod", "name": "agent-usage", "source": "github:stefanoginella/herdr-powertools", "path": "packages/agent-usage/mods/agent-usage", "commit": "a611f0b01798670ec7ae0c05a61400e00b854ce9" },
+  { "kind": "mod", "name": "backlog-area", "source": "local:mods/backlog-area" },
+  { "kind": "mod", "name": "backlog-queue", "source": "local:mods/backlog-queue" },
+  { "kind": "layout", "name": "backlog", "source": "local:layouts/backlog.json" }
+]

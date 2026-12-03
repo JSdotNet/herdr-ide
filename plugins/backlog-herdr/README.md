@@ -4,9 +4,10 @@ The herdr half of the Backlog tooling. Install it under herdr beside
 [`backlog-tools`](../backlog-tools/README.md), the shared plugin, which it declares as a
 dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md) instead.
 
-It is empty for now: no skill, hook or resource. It is the home of the parts that only work in
-herdr — the herdr side of the session-host port local ADR 0038 names — so a herdr counterpart of
-`backlog-desktop`'s `execute-plan` or `dispatch-sessions` lands here, never in `backlog-tools`.
+It holds no skill, hook or resource yet: only the herdr layout and mods below. It is the home of
+the parts that only work in herdr — the herdr side of the session-host port local ADR 0038 names —
+so a herdr counterpart of `backlog-desktop`'s `execute-plan` or `dispatch-sessions` lands here,
+never in `backlog-tools`.
 
 The plugin ships both manifests: `.claude-plugin/plugin.json` for Claude Code, carrying the
 dependency on `backlog-tools`, and `.github/plugin/plugin.json` for GitHub Copilot.
@@ -110,3 +111,32 @@ The file is a JSON list, empty until the first mod lands. Each entry:
 ```
 
 A layout's mods are entries of their own.
+
+## The Backlog layout
+
+`layouts/backlog.json` is the whole window: the top bar above, then left to right the menu, the
+running session, the tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
+`ctrl-shift-l` cycles back.
+
+| Area | Node id | Shows | Mod |
+| --- | --- | --- | --- |
+| Top bar | `topbar` | usage limits | Power Tools `agent-usage`, props `{ "role": "side" }` |
+| Menu | `sidebar` | herdr's shipped sidebar | `spaces`, `agents`, `workspace-chrome` (footer) |
+| Session | `session` | the focused agent's chat, or the tab's terminals | Herdr Zoo `claude-chat` over a `views` stack |
+| Tool panes | `tools` | the working tree's diff | Power Tools `git-diff` |
+| Queue | `queue` | Backlog's queue, read-only | `backlog-queue` |
+
+Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. Collapse
+toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
+Full screen hides every other area and rail (`layout.hide`) and shows them again on the way out
+(`layout.show`); the session's full screen also zooms the focused pane of a split tab
+(`pane.zoom`); a fixed-width area (Menu, Queue) is given a weight while full screen
+(`layout.resize`) and its width back after. The Queue starts open, unlike the design, so its mod
+starts polling at once and keeps the rail's count current once collapsed.
+
+`backlog-queue` reads `list_session_requests` and `list_deliveries` under the Herdr mods grant
+every 5 seconds while the window is visible, and redraws only when they changed: the listener has
+no change feed a mod may reach. It lists the requests still on their way to a session
+(`requested`, `claimed`, `started`) by their entry's title, the answers not yet delivered, and —
+while the person has paused dispatching — the repositories that pause holds back. It writes
+nothing to Backlog.
