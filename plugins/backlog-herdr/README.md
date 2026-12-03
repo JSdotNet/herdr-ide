@@ -8,6 +8,10 @@ It is empty for now: no skill, hook or resource. It is the home of the parts tha
 herdr — the herdr side of the session-host port local ADR 0038 names — so a herdr counterpart of
 `backlog-desktop`'s `execute-plan` or `dispatch-sessions` lands here, never in `backlog-tools`.
 
+`docs/rehearsal.md` records how herdr behaves on Windows when it drives a Claude Code session,
+and `docs/herdr-reference/` the command list and API schema of the herdr versions it was
+measured against.
+
 The plugin ships both manifests: `.claude-plugin/plugin.json` for Claude Code, carrying the
 dependency on `backlog-tools`, and `.github/plugin/plugin.json` for GitHub Copilot.
 
