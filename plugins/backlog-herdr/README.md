@@ -11,6 +11,68 @@ herdr — the herdr side of the session-host port local ADR 0038 names — so a 
 The plugin ships both manifests: `.claude-plugin/plugin.json` for Claude Code, carrying the
 dependency on `backlog-tools`, and `.github/plugin/plugin.json` for GitHub Copilot.
 
+## A mod's grant on Backlog's listener
+
+A herdr mod reaches the Backlog app's MCP listener with `fetch`, under one grant of its own:
+**Herdr mods**, scope `herdr:mods` (local ADR 0058 §4). The app makes it on its first start, the
+way it makes its Backlog delivery, Question hook, Telemetry and Manager grants, so the person
+allows nothing and `install-herdr.ps1` has no grant step. Revoking it on the Agents card cuts
+every mod off at once; the app never makes it again. Only the app gives `herdr:mods`: the Agents
+card draws it locked, and no agent can ask for it or be granted it.
+
+| The grant may | Through |
+| --- | --- |
+| Read entries | `find_item`, `read_item`, `list_entries` |
+| Read plans and their progress | `get_plan_items`, `get_planned_work` and its alias `get_roadmap` |
+| Read goals | `list_goals` |
+| Read the session queue and the answers waiting delivery | `list_session_requests`, `list_deliveries` |
+| Read session states | `list_sessions` |
+| Read delivery runs and their stages | `list_runs`, `get_run` |
+| Read devbook chapters and their notes | `list_knowledge_contexts`, `read_knowledge_chapter`, `devbook_list_notes`, `list_annotations` |
+| Read the needs-you list | `list_needs_you`: the open questions |
+| Answer a question | `answer_question`, as this desktop |
+| Start a session for a prompt entry | `start_session` |
+| Post a Devbook note | `devbook_post_note` |
+| Pause or resume dispatching | `set_dispatch_paused` |
+
+Every other tool, every route but `/mcp`, and `request_access` answer 403. The diff-line
+annotation route, when plan entry 16 adds it, requires `herdr:mods` too.
+
+**Obtaining a token.** The grant's id is a label, not a secret, recorded in the app's
+`settings.json` — `%LOCALAPPDATA%\Backlog\settings.json`, `Backlog.Debug` for a Debug build —
+as `mcpServer.grants.herdrMods`, beside the listener's `mcpServer.port` (5757 when unset). A mod
+reads both with `fs/promises` and asks the token broker through the headers helper the app
+installs beside that file. A sketch, in herdr's `fs/promises` and `exec` as its `herdr.d.ts`
+types them; check the exact shapes there:
+
+```js
+import * as fs from "fs/promises";
+
+const home = localAppData + "/Backlog"; // Backlog.Debug, and "--debug" below, for a Debug build
+const settings = JSON.parse(await fs.readFile(`${home}/settings.json`, "utf8"));
+const grant = settings.mcpServer.grants.herdrMods;
+const port = settings.mcpServer.port ?? 5757;
+
+const out = await exec("node", [`${home}/hooks/backlog-mcp-headers.mjs`, "--grant", grant]);
+const headers = JSON.parse(out.stdout); // { "Authorization": "Bearer …" }, valid 15 minutes
+```
+
+**Storing it.** Keep the token in the mod's memory only, never in `localStorage`, shared state
+or a file. Fetch a new one before 15 minutes are up and after any 401. Nothing else needs
+storing: the grant id stays in `settings.json`, where the app keeps it.
+
+**Calling.** The listener is stateless MCP over HTTP on loopback; a mod's `fetch` sends no
+browser `Origin`, which the listener accepts. One call is one JSON-RPC request:
+
+```js
+const reply = await fetch(`http://127.0.0.1:${port}/mcp`, {
+  method: "POST",
+  headers: { ...headers, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+  body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
+    params: { name: "list_session_requests", arguments: {} } }),
+});
+```
+
 ## Install
 
 Under herdr, inside a session started at the repository root, after `backlog-tools`:
