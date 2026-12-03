@@ -1,7 +1,7 @@
 {
   "name": "backlog-herdr",
-  "description": "The herdr half of the Backlog tooling, installed beside backlog-tools in herdr only: the Backlog layout for the herdr desktop app — menu, the running session as a chat, the tool panes and a read-only Queue of Backlog's session requests, each collapsible to a rail or full screen — its own mods, a Windows-fixed copy of the Power Tools usage mod, and the pinned gallery mods it uses, listed in mods.lock.json. It holds no skill or hook yet, and is the home the herdr session host's own parts land in.",
-  "version": "0.2.1",
+  "description": "The herdr half of the Backlog tooling, installed beside backlog-tools in herdr only: the Backlog layout for the herdr desktop app — menu, the running session as a chat, the tool panes and a read-only Queue of Backlog's session requests, each collapsible to a rail or full screen — its own mods, a Windows-fixed copy of the Power Tools usage mod, the pinned gallery mods it uses, listed in mods.lock.json, and a launcher that brings Claude Code back on the same conversation when a kept herdr terminal is restored after a reboot. It holds no skill or hook yet, and is the home the herdr session host's own parts land in.",
+  "version": "0.2.2",
   "author": {
     "name": "Job Schepers"
   },

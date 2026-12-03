@@ -4,7 +4,8 @@ The herdr half of the Backlog tooling. Install it under herdr beside
 [`backlog-tools`](../backlog-tools/README.md), the shared plugin, which it declares as a
 dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md) instead.
 
-It holds no skill, hook or resource yet: only the herdr layout and mods below. It is the home of
+It holds no skill, hook or resource yet: only the herdr layout and mods below, and the
+`start-claude.ps1` launcher. It is the home of
 the parts that only work in herdr — the herdr side of the session-host port local ADR 0038 names —
 so a herdr counterpart of `backlog-desktop`'s `execute-plan` or `dispatch-sessions` lands here,
 never in `backlog-tools`.
@@ -91,16 +92,17 @@ Not in Claude Desktop: there, install `backlog-desktop`.
 
 ## Pinned mods and layouts
 
-`mods.lock.json` lists every herdr mod and layout the Backlog IDE window uses, each pinned so an
-upstream change never lands unseen. herdr has no mod installer: the person's `install-herdr.ps1`
-reads this file, copies each entry into `~/.config/herdr-app`, replacing only what the file
-names, and runs `herdr-app check` on every mod. Adding or moving a pin is a change to this file.
+`mods.lock.json` lists every herdr mod and layout the Backlog IDE window uses, and the files beside
+them, each pinned so an upstream change never lands unseen. herdr has no mod installer: the
+person's `install-herdr.ps1` reads this file, copies each entry into `~/.config/herdr-app`,
+replacing only what the file names, and runs `herdr-app check` on every mod. Adding or moving a
+pin is a change to this file.
 
-The file is a JSON list, empty until the first mod lands. Each entry:
+The file is a JSON list. Each entry:
 
 | Field | Holds |
 | --- | --- |
-| `kind` | `mod` (a folder, installed as `mods/<name>/`) or `layout` (a `.json` file, installed as `layouts/<name>.json`) |
+| `kind` | `mod` (a folder, installed as `mods/<name>/`), `layout` (a `.json` file, installed as `layouts/<name>.json`) or `file` (one file, installed as `bin/<name>`) |
 | `name` | the folder or file name it is installed under — a plain name, unique per kind |
 | `source` | `github:<owner>/<repo>` for a gallery mod, or `local:<path>` for one of ours, relative to this folder |
 | `path` | `github` only: the mod's folder or the layout's file inside that repository |
@@ -110,7 +112,8 @@ The file is a JSON list, empty until the first mod lands. Each entry:
 [
   { "kind": "mod", "name": "git-diff", "source": "github:<owner>/<repo>", "path": "mods/git-diff", "commit": "<40-character sha>" },
   { "kind": "mod", "name": "backlog-queue", "source": "local:mods/backlog-queue" },
-  { "kind": "layout", "name": "backlog", "source": "local:layouts/backlog.json" }
+  { "kind": "layout", "name": "backlog", "source": "local:layouts/backlog.json" },
+  { "kind": "file", "name": "start-claude.ps1", "source": "local:scripts/start-claude.ps1" }
 ]
 ```
 
@@ -124,6 +127,34 @@ Apache-2.0 project) and says in `CHANGES.md` where it came from and what changed
 | Copy | Derived from | Why |
 | --- | --- | --- |
 | `mods/backlog-usage` | Power Tools `agent-usage` at `a611f0b` | Windows paths put every project in "Other folders" and left each worktree a project of its own |
+
+## Claude after a reboot
+
+herdr-core brings a kept terminal (`hc run --keep`, `hc keep`; every `tab.new` terminal is kept)
+back after a reboot, a crash or `hc server stop` with the resume command its program announced
+through OSC 7577, or as a shell when it announced none. Claude Code announces none, so start it
+through `scripts/start-claude.ps1`, which `install-herdr.ps1` copies to
+`~/.config/herdr-app/bin/`:
+
+```
+hc run --keep --bg pwsh -NoProfile -ExecutionPolicy Bypass -File $HOME\.config\herdr-app\bin\start-claude.ps1 --permission-mode acceptEdits "<task>"
+```
+
+| The launcher | So that |
+| --- | --- |
+| Starts Claude with `--session-id <new GUID>`, unless the arguments already name or continue a conversation | the conversation has a name to come back to |
+| Announces, before it starts Claude, a resume command that reruns itself in the same folder with `--resume <that id>` and the arguments it was given, minus the prompt | the terminal comes back running Claude on the same conversation, without being handed its first task again; `--continue` would take the folder's most recent conversation, another session's when two share a folder |
+| Drops `--fork-session` from the resume command | a restore does not fork again |
+| Waits for Claude, then withdraws the announcement when Claude ends on its own, a crash included | a session that ended comes back as a shell |
+| Announces nothing outside a herdr-core terminal, or for `--print`, `--no-session-persistence` or `-w`/`--worktree` | it starts Claude and nothing else |
+
+Telling the prompt from an option's value takes a list of Claude's value-less options: an option
+that takes several values keeps only its first in the resume command, and a prompt after a
+value-less option the list lacks is kept as its value.
+
+The report is the one `crates/herdr-core/src/resume/protocol.rs` reads (herdr-core 0.1.23): the
+launcher's own pid, the time, the base64 argv and folder, and a SHA-256 over them and the
+terminal's `OSC7577_TOKEN`. `docs/rehearsal.md` records the run that proved it.
 
 ## The Backlog layout
 

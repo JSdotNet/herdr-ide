@@ -115,6 +115,41 @@ turn ends was not observed.
 Starting `herdr-app` again brought back the `trial` tab with t9 in it, still `blocked`. A
 reboot was not tried.
 
+## Claude after a core stop
+
+Measured on 2026-12-03 with hc 0.1.23 and Claude Code 2.1.336 (logged in by then), on an isolated
+core (`HC_SESSION=resume-trial`) so the person's own core and its terminals kept running; its
+uptime was unbroken afterwards. A `hc server stop` and `hc server start` stand in for the reboot:
+the stop ends every program and parks the kept terminals, as a shutdown does.
+
+`hc run --keep --bg pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File start-claude.ps1
+--permission-mode acceptEdits "Remember the word PELICAN-4417. Reply with just OK."` started `t1`.
+
+| Step | Result |
+| --- | --- |
+| Report before Claude starts | Accepted. The terminal's saved record named the launcher's PowerShell (pid 5520) as owner and the argv `pwsh.EXE -NoLogo -NoProfile -ExecutionPolicy Bypass -File …\start-claude.ps1 --continue --permission-mode acceptEdits`, the prompt dropped. herdr does not ignore a command announced before the program starts: the owner is the launcher, alive while Claude runs |
+| First stop and start | Both processes ended; on start `t1` ran `hc __resume <launch file> --first`, which ran the launcher, which ran `claude --continue --permission-mode acceptEdits` in the trial folder. Asked for the word, it answered `PELICAN-4417`. The resumed launcher announced again, under its new pid |
+| Second and third stop and start | `t1` came back each time, now as `pwsh -NoExit` running `hc __resume` (herdr-core's documented Windows behaviour from the second resume on). A number given after the second start was still known after the third: `PELICAN-4417, 9182` |
+| `/exit` in Claude | The launcher withdrew its command (`clear=1`); the next stop and start brought `t1` back as a shell |
+
+**A core started from inside a Claude Code session leaks its environment into resumed
+programs.** The first start was run from this session's shell, which carries
+`CLAUDE_CODE_CHILD_SESSION`; the resumed Claude said *Transcript saving is off — inherited
+CLAUDE_CODE_CHILD_SESSION marker*, reported no status to `hc ls`, and the turn it took was gone
+after the next resume. Starting the core with the `CLAUDE*` variables removed cured both. After a
+reboot the core starts from the login environment and does not meet this; a person restarting the
+core by hand from a Claude Code terminal does.
+
+**The launcher now names the conversation.** The runs above resumed with `--continue`, the most
+recent conversation in the folder, which picks up another session's conversation when two share a
+folder. The launcher now starts Claude with `--session-id <new GUID>` and announces
+`--resume <that id>`; run again the same way (`OSPREY-2208`, two stops and starts, a number given
+between them), it came back answering `OSPREY-2208, 5531`, and every turn landed in the one
+transcript named after that id, beside the earlier run's.
+
+The launcher therefore replaces a restart step in `install-herdr.ps1`: a kept terminal started
+through it needs nothing restarted.
+
 ## Still to rehearse
 
 After `claude /login` in a terminal, run in a fresh trial worktree:
