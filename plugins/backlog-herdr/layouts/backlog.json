@@ -104,7 +104,16 @@
           "min": 280,
           "children": [
             { "id": "tools-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "tools", "label": "Tool panes" } } },
-            { "id": "git-diff", "type": "block", "content": { "mod": "git-diff" } }
+            {
+              "id": "tool-tabs",
+              "type": "stack",
+              "active": "git-diff",
+              "header": "tabs",
+              "children": [
+                { "id": "git-diff", "title": "Changes", "type": "block", "content": { "mod": "git-diff" } },
+                { "id": "artifacts", "title": "Artifacts", "type": "block", "content": { "mod": "backlog-artifacts" } }
+              ]
+            }
           ]
         },
         { "id": "tools-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "content": { "mod": "backlog-area", "props": { "area": "tools", "label": "Tool panes", "rail": true } } },

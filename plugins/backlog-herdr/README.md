@@ -174,6 +174,7 @@ Apache-2.0 project) and says in `CHANGES.md` where it came from and what changed
 | --- | --- | --- |
 | `mods/backlog-usage` | Power Tools `agent-usage` at `a611f0b` | Windows paths put every project in "Other folders" and left each worktree a project of its own |
 | `mods/backlog-chat` | Herdr Zoo `claude-chat` at `b5f79d4` | Backlog's header and question card ([The chat](#the-chat)); it worked on Windows as it was |
+| `mods/backlog-artifacts` | Power Tools `file-editor` at `a611f0b`, its HTML preview alone | The Artifacts tab ([Artifacts](#artifacts)); its `html-preview.py` found no Chrome on Windows, which keeps it off `PATH` |
 
 ## The chat
 
@@ -212,6 +213,26 @@ The session is the terminal's `claude.session` label, else the Claude found in i
 transcript. Its transcript under `~/.claude/projects/` is read every 2 seconds while the window
 shows, a new part at a time; the entry is read again every 30 seconds. `mods/backlog-session/session.js`
 folds the transcript, held by `session.test.mjs`. A dev container's Claude is not followed.
+
+## Artifacts
+
+`backlog-artifacts` is the tool panes' Artifacts tab, the design's Artifacts artboard: the artifacts
+the session published, each a claude.ai artifact link with its title and type, and a preview of the
+one picked. herdr shows no web page, so the preview is what Power Tools File Editor's HTML preview
+gives a mod instead. It follows the session picked in the menu (`backlog.selectedSession`), else
+the focused tab's agent, and reads its transcript as `backlog-session` does.
+
+| Artifact | Found in the transcript as | Preview |
+| --- | --- | --- |
+| A page published from a local HTML file | an `Artifact` publish with a `.html` `file_path` | a still picture of its first viewport, taken with the desktop's headless Chrome by `html-preview.py` (Python 3.9+, Chrome, Chromium, Brave or Edge); Refresh takes it again |
+| An artifact made from a type | an `Artifact` publish with `type_url`, its type named by the session's quickstart | none: Open in browser |
+| A Claude Doc | a publish from the Docs type, or a Claude Docs connector result naming the doc's `frame` | its Markdown, once the session exported it with `format: "markdown"` |
+
+Open in browser opens the claude.ai page of every artifact. The last one published comes first.
+A still lives in its own folder under the app's `data/backlog-artifacts/` until the tab leaves the
+session or the conversation; the next start removes any an earlier run left. One still is taken at
+a time. `mods/backlog-artifacts/artifacts.js` folds the transcript, held by `artifacts.test.mjs`;
+`CHANGES.md` says what was taken from File Editor.
 
 ## Claude after a reboot
 
@@ -253,7 +274,7 @@ running session, its session sidebar, the tool panes and the Queue. `layout.swit
 | Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `workspace-chrome` (footer) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals | `backlog-chat` over a `views` stack |
 | Session sidebar | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
-| Tool panes | `tools` | the working tree's diff | Power Tools `git-diff` |
+| Tool panes | `tools` | a tab each, in the stack `tool-tabs`: Changes, the working tree's diff; Artifacts, what the session published | Power Tools `git-diff`; `backlog-artifacts` |
 | Queue | `queue` | Backlog's queue and the Dispatch switch | `backlog-queue` |
 
 Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. Collapse
