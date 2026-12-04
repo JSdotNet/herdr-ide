@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as theme from "../theme/backlog-theme.js";
-import { buildLayout, buildModule, HELPERS, LAYOUT, MODULE, STYLESHEET } from "../theme/generate.mjs";
+import { buildLayout, buildModule, HELPERS, LAYOUT, modCopies, MODULE, STYLESHEET } from "../theme/generate.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const css = fs.readFileSync(STYLESHEET, "utf8");
@@ -93,12 +93,13 @@ test("a theme change in the stylesheet reaches the module and the layout", () =>
   assert.match(buildLayout(fs.readFileSync(LAYOUT, "utf8"), changed), /"accent": "#123456"/);
 });
 
-test("mods.lock.json installs the module into the mods", () => {
+test("every local mod mods.lock.json lists gets a copy, and the lock keeps herdr's three kinds", () => {
   const lock = JSON.parse(fs.readFileSync(path.join(ROOT, "mods.lock.json"), "utf8"));
-  const entry = lock.find((e) => e.kind === "module" && e.name === "backlog-theme.js");
-  assert.ok(entry, "no module entry for backlog-theme.js");
-  assert.equal(entry.source, "local:theme/backlog-theme.js");
-  assert.ok(fs.existsSync(path.join(ROOT, "theme", "backlog-theme.js")));
+  // The person's install-herdr.ps1 refuses any other kind.
+  for (const entry of lock) assert.ok(["mod", "layout", "file"].includes(entry.kind), `${entry.name}: kind ${entry.kind}`);
+  const copies = modCopies();
+  assert.equal(copies.length, lock.filter((e) => e.kind === "mod" && e.source.startsWith("local:")).length);
+  for (const copy of copies) assert.equal(path.basename(copy), "backlog-theme.js");
 });
 
 // A stand-in for a gpui-kit element: records each styling call.

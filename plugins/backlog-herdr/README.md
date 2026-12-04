@@ -210,7 +210,7 @@ The file is a JSON list. Each entry:
 
 | Field | Holds |
 | --- | --- |
-| `kind` | `mod` (a folder, installed as `mods/<name>/`), `layout` (a `.json` file, installed as `layouts/<name>.json`), `file` (one file, installed as `bin/<name>`) or `module` (one file, installed as `mods/<mod>/<name>` in every `local:` mod's folder — [The Backlog theme](#the-backlog-theme)) |
+| `kind` | `mod` (a folder, installed as `mods/<name>/`), `layout` (a `.json` file, installed as `layouts/<name>.json`) or `file` (one file, installed as `bin/<name>`) |
 | `name` | the folder or file name it is installed under — a plain name, unique per kind |
 | `source` | `github:<owner>/<repo>` for a gallery mod, or `local:<path>` for one of ours, relative to this folder |
 | `path` | `github` only: the mod's folder or the layout's file inside that repository |
@@ -220,7 +220,6 @@ The file is a JSON list. Each entry:
 [
   { "kind": "mod", "name": "git-diff", "source": "github:<owner>/<repo>", "path": "mods/git-diff", "commit": "<40-character sha>" },
   { "kind": "mod", "name": "backlog-queue", "source": "local:mods/backlog-queue" },
-  { "kind": "module", "name": "backlog-theme.js", "source": "local:theme/backlog-theme.js" },
   { "kind": "layout", "name": "backlog", "source": "local:layouts/backlog.json" },
   { "kind": "file", "name": "start-claude.ps1", "source": "local:scripts/start-claude.ps1" }
 ]
@@ -449,15 +448,16 @@ row(h_flex().id("agent-x"), { selected }).child(...).child(badge(div(), { tone: 
 | idle | `#8595AD` | `--color-band-5` |
 
 The module is generated: `node plugins/backlog-herdr/theme/generate.mjs` rewrites it from the
-stylesheet, appending the hand-written `theme/helpers.js`, and sets the root of
+stylesheet, appending the hand-written `theme/helpers.js`, copies it byte for byte into every
+`local:` mod's folder `mods.lock.json` lists — a herdr mod imports only from its own folder, so each
+imports `./backlog-theme.js` and the copy travels with the mod — and sets the root of
 `layouts/backlog.json` from the same values — `theme` (herdr's dark `graphite`, for its ANSI
 colours), `colors` (every herdr colour name the mods draw with), `font` Fira Code and `ui_font`
-Inter. `--check` exits 1 when either is stale. Edit the stylesheet or `helpers.js`, never the
-module. `tests/theme.test.mjs` reads the stylesheet on its own and holds every token the module
-exports to the property its `SOURCE` names, and the module and layout to what the generator writes.
-
-A herdr mod imports only from its own folder, so `mods.lock.json` lists the module as a `module`
-entry and the install copies it into every `local:` mod's folder, beside its `main.js`.
+Inter. `--check` exits 1 when the module, a mod's copy or the layout is stale. Edit the
+stylesheet or `helpers.js`, never the module or a copy. `tests/theme.test.mjs` reads the
+stylesheet on its own and holds every token the module exports to the property its `SOURCE`
+names, and the module and layout to what the generator writes; `tests/shared-copies.test.mjs`
+fails on any mod's copy that drifted from `theme/backlog-theme.js`.
 
 ## The top bar
 

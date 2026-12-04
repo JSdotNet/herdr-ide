@@ -1,5 +1,6 @@
 // Writes backlog-theme.js, the module every Backlog herdr mod imports, from the design tokens in
-// components.css, and sets the Backlog layout's theme, colours and fonts from the same values.
+// components.css, copies it into each local mod's folder (a mod imports only its own folder), and
+// sets the Backlog layout's theme, colours and fonts from the same values.
 //
 //   node plugins/backlog-herdr/theme/generate.mjs           regenerate both
 //   node plugins/backlog-herdr/theme/generate.mjs --check   exit 1 when either is stale
@@ -16,6 +17,16 @@ export const STYLESHEET = path.join(ROOT, "src", "Core", "Backlog.UI.Components"
 export const MODULE = path.join(HERE, "backlog-theme.js");
 export const HELPERS = path.join(HERE, "helpers.js");
 export const LAYOUT = path.join(HERE, "..", "layouts", "backlog.json");
+export const LOCK = path.join(HERE, "..", "mods.lock.json");
+
+// A herdr mod imports only from its own folder, so each of our mods carries a copy of the module,
+// byte for byte: every `local:` mod mods.lock.json lists.
+export function modCopies() {
+  const lock = JSON.parse(fs.readFileSync(LOCK, "utf8"));
+  return lock
+    .filter((entry) => entry.kind === "mod" && String(entry.source).startsWith("local:"))
+    .map((entry) => path.join(HERE, "..", entry.source.slice("local:".length), "backlog-theme.js"));
+}
 
 const REM = 16;
 
@@ -221,7 +232,7 @@ export function buildModule(css, helpers) {
     "// Backlog's dark design tokens for herdr mods: colours, the Inter, Poppins and Fira Code",
     "// families, type sizes, spacing and radii in px, the state colours for working, needs you, done",
     "// and idle, herdr's theme colour names, and helpers for a row, a badge, a section header and a",
-    "// button. A mod imports only its own folder, so install copies this file into every mod's.",
+    "// button. A mod imports only its own folder, so every local mod carries a copy of this file.",
     "",
   ];
   for (const group of Object.keys(TOKENS)) lines.push(`export const ${group} = Object.freeze(${object(values[group])});`, "");
@@ -254,8 +265,10 @@ export function buildLayout(layout, css) {
 
 export function generate({ check = false } = {}) {
   const css = fs.readFileSync(STYLESHEET, "utf8");
+  const module = buildModule(css, fs.readFileSync(HELPERS, "utf8"));
   const wanted = [
-    [MODULE, buildModule(css, fs.readFileSync(HELPERS, "utf8"))],
+    [MODULE, module],
+    ...modCopies().map((copy) => [copy, module]),
     [LAYOUT, buildLayout(fs.readFileSync(LAYOUT, "utf8"), css)],
   ];
   const stale = [];

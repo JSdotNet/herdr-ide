@@ -57,6 +57,18 @@ for (const mod of ["backlog-chat", "backlog-topbar"]) {
   });
 }
 
+// Every mod imports the Backlog theme as ./backlog-theme.js, so each local mod in mods.lock.json
+// carries theme/backlog-theme.js, which theme/generate.mjs writes and copies.
+const localMods = JSON.parse(fs.readFileSync(path.join(ROOT, "mods.lock.json"), "utf8"))
+  .filter((entry) => entry.kind === "mod" && entry.source.startsWith("local:"))
+  .map((entry) => entry.source.slice("local:".length));
+for (const mod of localMods) {
+  test(`${mod}/backlog-theme.js is theme/backlog-theme.js, unchanged`, () => {
+    const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8").replace(/\r\n/g, "\n");
+    assert.equal(read(`${mod}/backlog-theme.js`), read("theme/backlog-theme.js"), "run node plugins/backlog-herdr/theme/generate.mjs");
+  });
+}
+
 test("the adapter's assets folder holds every shared dispatch asset and the herdr adapter alone besides", () => {
   const held = fs.readdirSync(path.join(ROOT, ADAPTER)).sort();
   assert.deepEqual(held, [...dispatchAssets, ...OWN].sort());

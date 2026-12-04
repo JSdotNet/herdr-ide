@@ -5,7 +5,7 @@
 // Backlog's dark design tokens for herdr mods: colours, the Inter, Poppins and Fira Code
 // families, type sizes, spacing and radii in px, the state colours for working, needs you, done
 // and idle, herdr's theme colour names, and helpers for a row, a badge, a section header and a
-// button. A mod imports only its own folder, so install copies this file into every mod's.
+// button. A mod imports only its own folder, so every local mod carries a copy of this file.
 
 export const colors = Object.freeze({
   "background": "#121214",
