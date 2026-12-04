@@ -1,5 +1,4 @@
 [
-  { "kind": "mod", "name": "git-diff", "source": "github:stefanoginella/herdr-powertools", "path": "packages/git-diff/mods/git-diff", "commit": "a611f0b01798670ec7ae0c05a61400e00b854ce9" },
   { "kind": "mod", "name": "backlog-usage", "source": "local:mods/backlog-usage" },
   { "kind": "mod", "name": "backlog-area", "source": "local:mods/backlog-area" },
   { "kind": "mod", "name": "backlog-queue", "source": "local:mods/backlog-queue" },
@@ -10,6 +9,7 @@
   { "kind": "mod", "name": "backlog-topbar", "source": "local:mods/backlog-topbar" },
   { "kind": "mod", "name": "backlog-chat", "source": "local:mods/backlog-chat" },
   { "kind": "mod", "name": "backlog-session", "source": "local:mods/backlog-session" },
+  { "kind": "mod", "name": "backlog-changes", "source": "local:mods/backlog-changes" },
   { "kind": "layout", "name": "backlog", "source": "local:layouts/backlog.json" },
   { "kind": "file", "name": "start-claude.ps1", "source": "local:scripts/start-claude.ps1" }
 ]

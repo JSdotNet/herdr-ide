@@ -40,9 +40,10 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Start a session for a prompt entry | `start_session` |
 | Post a Devbook note | `devbook_post_note` |
 | Pause or resume dispatching | `set_dispatch_paused` |
+| Note a changed line for a session | `POST /change-notes` ([The Changes tab](#the-changes-tab)) |
 
-Every other tool, every route but `/mcp`, and `request_access` answer 403. The diff-line
-annotation route, when plan entry 16 adds it, requires `herdr:mods` too.
+Every other tool, every route but `/mcp` and `/change-notes`, and `request_access` answer 403.
+`/change-notes` admits `herdr:mods` alone.
 
 **Obtaining a token.** The grant's id is a label, not a secret, recorded in the app's
 `settings.json` — `%LOCALAPPDATA%\Backlog\settings.json`, `Backlog.Debug` for a Debug build —
@@ -174,6 +175,34 @@ Apache-2.0 project) and says in `CHANGES.md` where it came from and what changed
 | --- | --- | --- |
 | `mods/backlog-usage` | Power Tools `agent-usage` at `a611f0b` | Windows paths put every project in "Other folders" and left each worktree a project of its own |
 | `mods/backlog-chat` | Herdr Zoo `claude-chat` at `b5f79d4` | Backlog's header and question card ([The chat](#the-chat)); it worked on Windows as it was |
+| `mods/backlog-changes` | Power Tools `git-diff` at `a611f0b` | The selected session's diff, and notes on its lines a session reads from Backlog ([The Changes tab](#the-changes-tab)) |
+
+## The Changes tab
+
+`backlog-changes` is the first tab of the tool panes: Power Tools Git Diff, following the menu's
+selected session (`backlog.selectedSession`) instead of the focused pane. It reads the session's
+folder from its pane, else its terminal row, runs git at that folder's top level, and names the
+repository from its `origin`; nothing selected leaves it empty. Commits, stage and revert are
+upstream's.
+
+A click on a line of the working tree's diff opens a note editor: the line, the side when a split
+row has two, and the note. **Save note** posts it to the listener's `POST /change-notes` under the
+Herdr mods grant, which keeps it as a Backlog note on that file and line — `chapterPath` the
+file's repository path, the line its index, the quoted line in its body — at the repository's
+remark branch. The notes saved in this window list under the diff, per session; **Send to
+session** types one line into the session's terminal (`hc send`) naming the file, the line and
+the note id and saying to read it with `list_annotations` and close it with `resolve_annotation`.
+The note's words travel through Backlog, never the terminal or a clipboard.
+
+| `/change-notes` answers | When |
+| --- | --- |
+| `201` and the saved note | it was kept |
+| `400` | no JSON, no line, a path outside the repository, an empty or over-long note, a side not `new` or `old` |
+| `404` / `409` | a repository Backlog does not know / an archived one |
+| `413` | a body over 64 KB |
+
+The model is `changes.js`, held by `changes.test.mjs`; `CHANGES.md` lists what differs from
+upstream.
 
 ## The chat
 
@@ -253,7 +282,7 @@ running session, its session sidebar, the tool panes and the Queue. `layout.swit
 | Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `workspace-chrome` (footer) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals | `backlog-chat` over a `views` stack |
 | Session sidebar | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
-| Tool panes | `tools` | the working tree's diff | Power Tools `git-diff` |
+| Tool panes | `tools` | a `tool-tabs` stack: Changes, the selected session's diff | `backlog-changes` |
 | Queue | `queue` | Backlog's queue and the Dispatch switch | `backlog-queue` |
 
 Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. Collapse
