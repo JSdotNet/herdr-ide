@@ -1,0 +1,268 @@
+// The Projects part of the menu column (layouts/backlog.json, design artboard MenuProjects): one
+// folding group per repository, headed by its project-manager row — a placeholder until stage 4
+// adds project managers — then the sessions working there, ordered by state the way Shaping orders
+// them: needs you, working, idle, done. A plan session (the parent execute-plan starts its entry
+// sessions under) is a folding row with a progress bar marked the way Backlog's plan-based task
+// list marks it, and under it one row per sub-session in its state. A row carries the needs-you
+// badge while herdr reports it blocked or `backlog.needsYou` lists its session, and a click opens
+// its tab and selects it in the menu (`backlog.selected`). props: { build?: "release" | "debug" }.
+//
+// Sessions come from herdr's live data (terminals(), agents(), spaces()), which re-renders the mod
+// on a change. Two things it reads beside them, each cached: the repository a folder belongs to
+// (`git rev-parse --git-common-dir`, once per folder), and a plan's entries from Backlog's
+// `get_plan_items` under the Herdr mods grant (./backlog.js, a copy of backlog-queue's), once it
+// shows and every POLL_MS after while the window is visible. Without Backlog a plan's bar counts its sub-sessions.
+
+import { View, div } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { agents, checking, exec, props, run, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
+import { BacklogClient } from "./backlog.js";
+import { progressOf, groupsOf, repositoryOf, segmentsOf, toggled } from "./projects.js";
+
+// The session selected in the menu, shared by Shaping, Agents and Projects.
+export const SELECTED = "backlog.selected";
+// The questions Backlog holds for the person, published by backlog-notify.
+const NEEDS_YOU = "backlog.needsYou";
+// The groups and plans folded, kept across window restarts.
+const FOLDED = "backlog-projects.folded";
+// New folders and plans are looked up every TICK_MS; a plan's entries are read again every POLL_MS.
+const TICK_MS = 5_000;
+const POLL_MS = 30_000;
+const RETRY_MS = 120_000;
+const DOT = { needs: "blocked", working: "working", starting: "working", idle: "idle", done: "done", ended: "dim" };
+// The task list's marks: done green, in a session yellow, ready teal.
+const MARK = { done: "#72C086", inSession: "#F2C14E", ready: "#7FD1C1" };
+
+function readFolded() {
+  try {
+    const list = JSON.parse(localStorage.getItem(FOLDED) ?? "[]");
+    return new Set(Array.isArray(list) ? list : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export default class Projects extends View {
+  init(_props, cx) {
+    this.folded = readFolded();
+    // cwd → the repository git names for it; a cwd being asked is held as null.
+    this.repos = new Map();
+    // plan tag → { entries, at }; a tag being read is held with its last answer.
+    this.plans = new Map();
+    this.client = new BacklogClient(props()?.build);
+    this.backlogDown = 0;
+    this.polledAt = Date.now();
+    if (checking()) return;
+    cx.timer.after(0, (cx) => this.tick(cx));
+    cx.timer.every(TICK_MS, (cx) => this.tick(cx));
+  }
+
+  // Asks git for the folders not seen yet, and Backlog for the plans not read yet — or for every
+  // plan once POLL_MS has passed.
+  tick(cx) {
+    this.resolveRepos(cx);
+    if (app()?.visible === false) return;
+    const again = Date.now() - this.polledAt >= POLL_MS;
+    if (again) this.polledAt = Date.now();
+    this.readPlans(cx, again);
+  }
+
+  tabsById() {
+    const map = new Map();
+    for (const s of spaces()) for (const t of s.tabs ?? []) map.set(t.id, t);
+    return map;
+  }
+
+  // The repository of a terminal's folder: what git said for it, else its path's own reading.
+  repoOf(terminal) {
+    const cwd = terminal?.cwd;
+    if (!cwd) return null;
+    return this.repos.get(cwd) || repositoryOf(cwd);
+  }
+
+  // Asks git, once per folder, which clone each live terminal's folder belongs to.
+  resolveRepos(cx) {
+    for (const t of terminals()) {
+      const cwd = t?.cwd;
+      if (!cwd || t.state !== "live" || this.repos.has(cwd)) continue;
+      this.repos.set(cwd, null);
+      cx.spawn(async (cx) => {
+        const out = await exec("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], { timeout: 10_000 }).catch(() => null);
+        const common = out?.code === 0 ? String(out.stdout ?? "").trim() : null;
+        const repo = repositoryOf(cwd, common);
+        this.repos.set(cwd, repo);
+        if (repo !== repositoryOf(cwd)) cx.notify();
+      });
+    }
+  }
+
+  groups() {
+    const reported = new Map(agents().map((a) => [a.address, a]));
+    const tabs = this.tabsById();
+    return groupsOf(terminals(), {
+      reporting: new Set(reported.keys()),
+      waiting: shared(NEEDS_YOU),
+      repoOf: (t) => this.repoOf(t),
+      info: (t) => {
+        const a = reported.get(t.address);
+        const tab = tabs.get(a?.tab ?? t.labels?.["herdr.tab"]);
+        return { title: a?.tab_name ?? tab?.name ?? null, tab: tab?.id ?? a?.tab ?? null, app: a?.app ?? null, reported: Boolean(a) };
+      },
+    });
+  }
+
+  // Reads each shown plan's entries from Backlog: the first time a tag shows, then every POLL_MS.
+  readPlans(cx, again = false) {
+    if (checking() || Date.now() < this.backlogDown) return;
+    const tags = [];
+    for (const g of this.groups()) for (const r of g.rows) if (r.plan?.tag) tags.push(r.plan.tag);
+    for (const tag of new Set(tags)) {
+      const known = this.plans.get(tag);
+      if (known && (known.busy || !again)) continue;
+      this.plans.set(tag, { ...(known ?? { entries: null }), busy: true });
+      cx.spawn(async (cx) => {
+        try {
+          const answer = await this.client.call("get_plan_items", { planId: tag });
+          this.plans.set(tag, { entries: answer?.entries ?? [], busy: false });
+        } catch {
+          this.client.forget();
+          this.backlogDown = Date.now() + RETRY_MS;
+          this.plans.set(tag, { entries: this.plans.get(tag)?.entries ?? null, busy: false });
+        }
+        cx.notify();
+      });
+    }
+  }
+
+  fold(key) {
+    this.folded = toggled(this.folded, key);
+    try {
+      localStorage.setItem(FOLDED, JSON.stringify([...this.folded]));
+    } catch {
+      // Kept in memory for this window.
+    }
+  }
+
+  open(row) {
+    setShared(SELECTED, { terminal: row.address, tab: row.tab ?? null, from: "projects" });
+    if (row.reported) run("agent.focus", { terminal: row.address });
+    else if (row.tab) run("tab.select", { id: row.tab });
+  }
+
+  badge(t) {
+    return div().w(8).h(8).rounded(4).flex_none().bg(t.blocked).border(2).border_color(t.chrome);
+  }
+
+  chevron(t, open) {
+    return div().w(12).flex_none().text_size(10).text_color(t.muted).child(open ? "▾" : "▸");
+  }
+
+  session(t, row, indent, selected, height = 30) {
+    return h_flex()
+      .id(`project-${row.address}`)
+      .h(height)
+      .pl(indent)
+      .pr(8)
+      .gap(8)
+      .items_center()
+      .rounded(6)
+      .when(row.address === selected, (el) => el.bg(t.selected))
+      .hover((s) => s.bg(row.address === selected ? t.selected : t.hover))
+      .on_click(() => this.open(row))
+      .child(div().w(8).h(8).rounded(4).flex_none().bg(t[DOT[row.state]] ?? t.unknown))
+      .child(div().flex_1().truncate().text_color(row.state === "ended" ? t.muted : t.foreground).child(row.title))
+      .when(Boolean(row.provider), (el) => el.child(div().flex_none().text_size(10).text_color(t.muted).child(row.provider)))
+      .when(row.needs, (el) => el.child(this.badge(t)));
+  }
+
+  bar(t, progress) {
+    const segments = segmentsOf(progress);
+    const used = segments.reduce((n, s) => n + s.part, 0);
+    return h_flex()
+      .h(4)
+      .rounded(2)
+      .overflow_hidden()
+      .bg(t.background)
+      .children(segments.map((s) => div().h(4).flex_basis(0).flex_grow(s.part).bg(MARK[s.mark])))
+      .when(used < 1, (el) => el.child(div().h(4).flex_basis(0).flex_grow(1 - used)));
+  }
+
+  plan(t, row, selected) {
+    const key = `plan:${row.address}`;
+    const open = !this.folded.has(key);
+    const known = row.plan.tag ? this.plans.get(row.plan.tag) : null;
+    const progress = progressOf({ entries: known?.entries ?? null, sessions: row.plan.sessions });
+    const head = v_flex()
+      .id(`plan-${row.address}`)
+      .gap(6)
+      .py(6)
+      .pl(28)
+      .pr(8)
+      .rounded(6)
+      .bg(row.address === selected ? t.selected : t.hover)
+      .child(h_flex().gap(8).items_center()
+        .child(div().id(`fold-${row.address}`).on_click((_e, cx) => { cx.stop_propagation(); this.fold(key); cx.notify(); }).child(this.chevron(t, open)))
+        .child(div().flex_1().truncate().font_semibold().child(row.title))
+        .child(div().flex_none().text_size(11).text_color(t.muted).child(progress.total ? `${progress.done} / ${progress.total}` : ""))
+        .when(row.needs, (el) => el.child(this.badge(t))))
+      .child(this.bar(t, progress))
+      .on_click(() => this.open(row));
+    const subs = open ? row.plan.sessions.map((s) => this.session(t, s, 48, selected, 28)) : [];
+    return [head, ...subs];
+  }
+
+  group(t, group, selected) {
+    const key = `repo:${group.repository}`;
+    const open = !this.folded.has(key);
+    const head = h_flex()
+      .id(`repo-${group.repository}`)
+      .h(30)
+      .px(8)
+      .gap(8)
+      .items_center()
+      .rounded(6)
+      .hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => { this.fold(key); cx.notify(); })
+      .child(this.chevron(t, open))
+      .child(div().flex_1().truncate().font_semibold().child(group.repository))
+      .when(!open && group.needs > 0, (el) => el.child(this.badge(t)))
+      .child(div().flex_none().text_size(11).text_color(t.muted).child(String(group.count)));
+    if (!open) return [head];
+    // Stage 4 gives each repository a project-manager session; until then its row holds the place.
+    const manager = h_flex()
+      .id(`manager-${group.repository}`)
+      .h(30)
+      .pl(28)
+      .pr(8)
+      .gap(8)
+      .items_center()
+      .tooltip("Project managers arrive in stage 4")
+      .child(div().w(8).h(8).rounded(4).flex_none().bg(t.dim))
+      .child(div().flex_1().truncate().text_color(t.muted).child("Project manager"))
+      .child(div().flex_none().px(4).rounded(4).border(1).border_color(t.input).text_size(10).text_color(t.muted).child("PM"));
+    return [head, manager, ...group.rows.flatMap((r) => (r.plan ? this.plan(t, r, selected) : [this.session(t, r, 28, selected)]))];
+  }
+
+  render(_cx) {
+    const t = theme();
+    const groups = this.groups();
+    const selected = shared(SELECTED)?.terminal ?? null;
+    const needs = groups.reduce((n, g) => n + g.needs, 0);
+    return v_flex()
+      .id("backlog-projects")
+      .size_full()
+      .px(4)
+      .py(4)
+      .gap(2)
+      .bg(t.chrome)
+      .text_size(13)
+      .text_color(t.foreground)
+      .child(h_flex().px(8).py(4).gap(8).items_center()
+        .child(div().flex_1().text_size(11).font_semibold().text_color(t.muted).child("3 · PROJECTS"))
+        .when(needs > 0, (el) => el.child(div().min_w(18).h(18).px(5).rounded(9).bg(t.blocked).text_color(t.background)
+          .text_size(11).font_semibold().items_center().justify_center().flex().child(String(needs)))))
+      .child(v_flex().id("projects-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
+        .when(groups.length === 0, (el) => el.child(div().px(8).py(4).text_size(12).text_color(t.muted).child("No sessions running")))
+        .children(groups.flatMap((g) => this.group(t, g, selected))));
+  }
+}

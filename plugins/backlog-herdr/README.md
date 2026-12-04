@@ -211,7 +211,7 @@ running session, the tool panes and the Queue. `layout.switch {"name":"backlog"}
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
 | Top bar | `topbar` | usage limits, and the needs-you bell | `backlog-usage`, props `{ "role": "side" }`; `backlog-notify`, props `{ "role": "bell" }` |
-| Menu | `sidebar` | the long-running agents, then herdr's shipped sidebar | `backlog-agents`, `spaces`, `agents`, `workspace-chrome` (footer) |
+| Menu | `sidebar` | the long-running agents, the sessions by repository, then herdr's shipped sidebar | `backlog-agents`, `backlog-projects`, `spaces`, `agents`, `workspace-chrome` (footer) |
 | Session | `session` | the focused agent's chat, or the tab's terminals | Herdr Zoo `claude-chat` over a `views` stack |
 | Tool panes | `tools` | the working tree's diff | Power Tools `git-diff` |
 | Queue | `queue` | Backlog's queue and the Dispatch switch | `backlog-queue` |
@@ -288,3 +288,27 @@ mod then labels that tab's terminal `backlog.agent=<key>` and `claude.session=<i
 
 Props: `{ "agents": { "<key>": { "folder", "pace", "skill" } }, "launcher" }` — tend-brain wants
 `folder` set to the Brain folder; `pace` (minutes) matches a `/loop` given an interval.
+
+## The Projects menu
+
+`backlog-projects` is part 3: one folding group per repository, each headed by its
+project-manager row — a placeholder until stage 4 adds project managers — then the sessions
+working there, ordered as Shaping orders them: needs you, working, idle, done.
+
+| Row | Is | Shows |
+| --- | --- | --- |
+| Repository | every session whose folder is in a clone or one of its worktrees, named by the clone's folder (two clones with one folder name share a group) | its name and how many live sessions; folded, a needs-you badge |
+| Session | a live terminal that reports an agent status or carries `claude.session`, not a long-running agent (`backlog.agent`) | its herdr state, its tab's name, the provider, the needs-you badge |
+| Plan | the terminal execute-plan starts its entry sessions under (their `parent`, labelled `backlog.entry`), or one whose tab execute-plan titled `<tag>:execute-plan` or whose launch argv runs `execute-plan +<tag>` | its most urgent session's state, `done / total`, and a bar marked as the plan-based task list marks it: done green, in a session yellow, ready teal |
+| Sub-session | one of the plan's entry sessions, live or finished | its state; a finished one dimmed |
+
+A row reads herdr's live data. Its repository is the one `git rev-parse --git-common-dir` names
+for its folder, read once per folder; until git answers, a worktree folder under
+`…/worktrees/<host>/<repo>/` or `<clone>/.claude/worktrees/` names it. A plan's bar counts its
+entries from `get_plan_items` under the Herdr mods grant every 30 seconds while the window is
+visible (archived entries left out) once the plan's tag is known; without it, or without Backlog,
+it counts the sub-sessions, a finished terminal as done. A click opens
+the session's tab (`agent.focus`, else `tab.select`) and selects it in the menu
+(`backlog.selected`); the chevron folds a group or a plan, kept across window restarts.
+
+Props: `{ "build": "release" | "debug" }`, as `backlog-queue` takes it.

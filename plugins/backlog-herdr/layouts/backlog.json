@@ -35,6 +35,7 @@
               "type": "column",
               "children": [
                 { "id": "backlog-agents", "type": "block", "size": { "px": 166 }, "content": { "mod": "backlog-agents" } },
+                { "id": "backlog-projects", "type": "block", "size": { "weight": 2 }, "min": 120, "content": { "mod": "backlog-projects" } },
                 { "id": "spaces", "type": "block", "size": { "weight": 1 }, "min": 90, "content": { "mod": "spaces" } },
                 { "id": "agents", "type": "block", "size": { "weight": 1 }, "min": 90, "content": { "mod": "agents" } }
               ]
