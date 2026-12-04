@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Changes",
+  "focusable": true,
+  "palette": [
+    { "title": "Changes: Toggle Line Wrap", "command": "backlog-changes.wrap", "words": "wrap long lines diff changes" }
+  ]
+}

@@ -198,7 +198,7 @@ checked with `herdr-app check`, and opened in the Backlog layout (`layout.switch
 | Mod | Pinned at | `herdr-app check` | On Windows | Outcome |
 | --- | --- | --- | --- | --- |
 | Herdr Zoo `claude-chat` | `b5f79d4` | passed | Opens in the Session area's Chat view and shows *Starting Claude…* for a `claude` tab; nothing further could be exercised (below) | Kept as pinned; copied as `backlog-chat` later to add Backlog's header and question card, not for Windows |
-| Power Tools `git-diff` | `a611f0b` | passed | Works once `sh` is on PATH: shows a working tree's diff, file list and hunks | Kept as pinned |
+| Power Tools `git-diff` | `a611f0b` | passed | Works once `sh` is on PATH: shows a working tree's diff, file list and hunks | Kept as pinned; since replaced by `backlog-changes` |
 | Power Tools `agent-usage` | `a611f0b` | passed | Misbehaves: every project lands in "Other folders", every worktree is a project of its own | Copied and fixed as `backlog-usage` |
 
 ### Agent Usage: every project in "Other folders"
@@ -235,7 +235,8 @@ writes and this machine does not have. That is no Windows fault and is left as i
   as props `{ tab }`. The layout places it as a block with no props, and no Git panel, so it
   keeps saying *Click a file in the Git panel*. Driven the Git panel's way, split beside the
   terminal with `{ tab }`, it worked. This is the layout's gap, not Windows': plan entry 16
-  (the Changes mod) replaces this pane.
+  (the Changes mod) replaces this pane. It has: `backlog-changes` follows the selected session
+  instead of the Git panel, and the layout no longer pins `git-diff`.
 
 ### Chat: not exercised past its start
 
