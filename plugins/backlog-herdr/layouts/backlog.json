@@ -107,10 +107,10 @@
             {
               "id": "tool-tabs",
               "type": "stack",
-              "active": "git-diff",
+              "active": "changes",
               "header": "tabs",
               "children": [
-                { "id": "git-diff", "title": "Changes", "type": "block", "content": { "mod": "git-diff" } },
+                { "id": "changes", "title": "Changes", "type": "block", "content": { "mod": "backlog-changes" } },
                 { "id": "artifacts", "title": "Artifacts", "type": "block", "content": { "mod": "backlog-artifacts" } }
               ]
             }
