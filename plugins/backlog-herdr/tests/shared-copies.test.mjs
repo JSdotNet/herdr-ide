@@ -41,12 +41,18 @@ for (const [own, shared] of copies) {
 
 // A mod imports only from its own folder, so each mod that calls Backlog carries backlog-queue's
 // client.
-for (const mod of ["backlog-notify"]) {
+for (const mod of ["backlog-notify", "backlog-chat"]) {
   test(`mods/${mod}/backlog.js is mods/backlog-queue/backlog.js, unchanged`, () => {
     const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "backlog.js"), "utf8").replace(/\r\n/g, "\n");
     assert.equal(read(mod), read("backlog-queue"), `edit mods/backlog-queue/backlog.js and copy it to mods/${mod}/backlog.js`);
   });
 }
+
+// The chat's question card answers as the bell's card does, from its own copy of the bell's logic.
+test("mods/backlog-chat/needs-you.js is mods/backlog-notify/needs-you.js, unchanged", () => {
+  const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "needs-you.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("backlog-chat"), read("backlog-notify"), "edit mods/backlog-notify/needs-you.js and copy it to mods/backlog-chat/needs-you.js");
+});
 
 test("the adapter's assets folder holds every shared dispatch asset and the herdr adapter alone besides", () => {
   const held = fs.readdirSync(path.join(ROOT, ADAPTER)).sort();

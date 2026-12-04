@@ -58,7 +58,7 @@
                   "id": "chat",
                   "title": "Chat",
                   "type": "block",
-                  "content": { "mod": "claude-chat", "props": { "stack": "views", "self": "chat", "other": "main" } }
+                  "content": { "mod": "backlog-chat", "props": { "stack": "views", "self": "chat", "other": "main" } }
                 },
                 {
                   "id": "main",

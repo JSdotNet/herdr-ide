@@ -197,7 +197,7 @@ checked with `herdr-app check`, and opened in the Backlog layout (`layout.switch
 
 | Mod | Pinned at | `herdr-app check` | On Windows | Outcome |
 | --- | --- | --- | --- | --- |
-| Herdr Zoo `claude-chat` | `b5f79d4` | passed | Opens in the Session area's Chat view and shows *Starting Claude…* for a `claude` tab; nothing further could be exercised (below) | Kept as pinned |
+| Herdr Zoo `claude-chat` | `b5f79d4` | passed | Opens in the Session area's Chat view and shows *Starting Claude…* for a `claude` tab; nothing further could be exercised (below) | Kept as pinned; copied as `backlog-chat` later to add Backlog's header and question card, not for Windows |
 | Power Tools `git-diff` | `a611f0b` | passed | Works once `sh` is on PATH: shows a working tree's diff, file list and hunks | Kept as pinned |
 | Power Tools `agent-usage` | `a611f0b` | passed | Misbehaves: every project lands in "Other folders", every worktree is a project of its own | Copied and fixed as `backlog-usage` |
 
