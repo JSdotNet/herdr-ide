@@ -210,7 +210,7 @@ The file is a JSON list. Each entry:
 
 | Field | Holds |
 | --- | --- |
-| `kind` | `mod` (a folder, installed as `mods/<name>/`), `layout` (a `.json` file, installed as `layouts/<name>.json`) or `file` (one file, installed as `bin/<name>`) |
+| `kind` | `mod` (a folder, installed as `mods/<name>/`), `layout` (a `.json` file, installed as `layouts/<name>.json`), `file` (one file, installed as `bin/<name>`) or `module` (one file, installed as `mods/<mod>/<name>` in every `local:` mod's folder — [The Backlog theme](#the-backlog-theme)) |
 | `name` | the folder or file name it is installed under — a plain name, unique per kind |
 | `source` | `github:<owner>/<repo>` for a gallery mod, or `local:<path>` for one of ours, relative to this folder |
 | `path` | `github` only: the mod's folder or the layout's file inside that repository |
@@ -220,6 +220,7 @@ The file is a JSON list. Each entry:
 [
   { "kind": "mod", "name": "git-diff", "source": "github:<owner>/<repo>", "path": "mods/git-diff", "commit": "<40-character sha>" },
   { "kind": "mod", "name": "backlog-queue", "source": "local:mods/backlog-queue" },
+  { "kind": "module", "name": "backlog-theme.js", "source": "local:theme/backlog-theme.js" },
   { "kind": "layout", "name": "backlog", "source": "local:layouts/backlog.json" },
   { "kind": "file", "name": "start-claude.ps1", "source": "local:scripts/start-claude.ps1" }
 ]
@@ -423,6 +424,40 @@ ADR 0079 §5) is listed under *Paused after failures* with its own Resume, throu
 `resume_repository`, and its waiting requests read as held; while the kill switch is on (§6) a
 banner says every agent is stopped. Both come in the `list_session_requests` answer
 (`pausedRepositories`, `killSwitch`).
+
+## The Backlog theme
+
+`theme/backlog-theme.js` is the one module every Backlog mod imports for its look: Backlog's dark
+design tokens from the `:root` block of `src/Core/Backlog.UI.Components/wwwroot/components.css` —
+the colours, the Inter, Poppins and Fira Code families, type sizes, weights, spacing, radii and
+border widths, in px at 16px to the rem — the state colours the design draws for working, needs
+you, done and idle, herdr's theme colour names, and four helpers that style an element a mod built
+and return it: `row`, `badge`, `sectionHeader` and `button`.
+
+```js
+import { row, badge, sectionHeader, state } from "./backlog-theme.js";
+
+sectionHeader(h_flex(), "2 · agents");
+row(h_flex().id("agent-x"), { selected }).child(...).child(badge(div(), { tone: "needsYou" }).child("1"));
+```
+
+| State | Colour | Stylesheet token |
+| --- | --- | --- |
+| working | `#7FD1C1` | `--color-band-2` |
+| needs you (herdr's `blocked`) | `#F0A868` | `--color-band-4` |
+| done | `#72C086` | `--color-success-text` |
+| idle | `#8595AD` | `--color-band-5` |
+
+The module is generated: `node plugins/backlog-herdr/theme/generate.mjs` rewrites it from the
+stylesheet, appending the hand-written `theme/helpers.js`, and sets the root of
+`layouts/backlog.json` from the same values — `theme` (herdr's dark `graphite`, for its ANSI
+colours), `colors` (every herdr colour name the mods draw with), `font` Fira Code and `ui_font`
+Inter. `--check` exits 1 when either is stale. Edit the stylesheet or `helpers.js`, never the
+module. `tests/theme.test.mjs` reads the stylesheet on its own and holds every token the module
+exports to the property its `SOURCE` names, and the module and layout to what the generator writes.
+
+A herdr mod imports only from its own folder, so `mods.lock.json` lists the module as a `module`
+entry and the install copies it into every `local:` mod's folder, beside its `main.js`.
 
 ## The top bar
 

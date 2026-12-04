@@ -1,0 +1,84 @@
+// The hand-written half of backlog-theme.js: generate.mjs appends everything below the import to
+// the generated tokens, so a mod imports one file. Edit this file, then run generate.mjs.
+//
+// Each helper styles a gpui-kit element a mod built and returns it, so the mod keeps its own ids,
+// children and click handlers:
+//
+//   import { row, badge, sectionHeader, button } from "./backlog-theme.js";
+//   row(h_flex().id("agent-x"), { selected }).child(...)
+//
+// Sizes the stylesheet has no token for — a 30px row, 11px labels, 13px body text, a 6px row
+// corner — are the design's (the Backlog layout in herdr artboards) and live in `design`.
+import { colors, fonts, fontWeight, radius, spacing, state } from "./backlog-theme.js";
+
+// The design's measures that are not stylesheet tokens.
+export const design = Object.freeze({ rowHeight: 30, rowRadius: 6, labelSize: 11, bodySize: 13, badgeSize: 18, buttonHeight: 28, buttonSize: 12 });
+
+// The state colour for a herdr agent state: working, blocked (needs you), done, idle; anything
+// else is idle.
+export function stateColor(name) {
+  if (name === "blocked" || name === "needsYou" || name === "needs-you") return state.needsYou;
+  return state[name] ?? state.idle;
+}
+
+// A list row: the menu's and the queue's 30px line, selected on the raised surface.
+export function row(el, { selected = false, hover = true } = {}) {
+  return el
+    .h(design.rowHeight)
+    .px(spacing.sm)
+    .gap(spacing.sm)
+    .items_center()
+    .rounded(design.rowRadius)
+    .text_size(design.bodySize)
+    .text_color(colors.textPrimary)
+    .when(selected, (s) => s.bg(colors.backgroundRaised))
+    .when(hover, (s) => s.hover((h) => h.bg(colors.backgroundRaised)));
+}
+
+// A count or needs-you badge: a pill in a state colour with inverse ink.
+export function badge(el, { tone = "needsYou" } = {}) {
+  return el
+    .flex()
+    .min_w(design.badgeSize)
+    .h(design.badgeSize)
+    .px(5)
+    .rounded(radius.full)
+    .items_center()
+    .justify_center()
+    .bg(stateColor(tone))
+    .text_color(colors.textInverse)
+    .text_size(design.labelSize)
+    .font_weight(fontWeight.bold);
+}
+
+// A section header: the caps label over a list ("2 · AGENTS"). Pass the words; it upper-cases them.
+export function sectionHeader(el, title) {
+  return el
+    .px(spacing.sm)
+    .py(spacing.xs)
+    .gap(spacing.sm)
+    .items_center()
+    .font_family(fonts.base)
+    .text_size(design.labelSize)
+    .font_weight(fontWeight.semibold)
+    .text_color(colors.textSecondary)
+    .when(title !== undefined, (s) => s.child(String(title).toUpperCase()));
+}
+
+// A button: outlined on the surface, or the brand fill when it is the one primary action.
+export function button(el, { primary = false } = {}) {
+  return el
+    .flex()
+    .h(design.buttonHeight)
+    .px(spacing.sm)
+    .items_center()
+    .justify_center()
+    .rounded(design.rowRadius)
+    .border(1)
+    .border_color(primary ? colors.primary : colors.border)
+    .bg(primary ? colors.primary : "#00000000")
+    .text_color(primary ? colors.textInverse : colors.textPrimary)
+    .text_size(design.buttonSize)
+    .font_weight(fontWeight.medium)
+    .hover((s) => s.bg(primary ? colors.primaryLight : colors.backgroundRaised));
+}

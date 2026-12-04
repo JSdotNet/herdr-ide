@@ -13,6 +13,7 @@
   { "kind": "mod", "name": "backlog-devbook", "source": "local:mods/backlog-devbook" },
   { "kind": "mod", "name": "backlog-artifacts", "source": "local:mods/backlog-artifacts" },
   { "kind": "mod", "name": "backlog-delivery", "source": "local:mods/backlog-delivery" },
+  { "kind": "module", "name": "backlog-theme.js", "source": "local:theme/backlog-theme.js" },
   { "kind": "layout", "name": "backlog", "source": "local:layouts/backlog.json" },
   { "kind": "file", "name": "start-claude.ps1", "source": "local:scripts/start-claude.ps1" }
 ]

@@ -1,0 +1,168 @@
+// backlog-theme.js against the stylesheet it is generated from.
+//   node --test plugins/backlog-herdr/tests/theme.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import * as theme from "../theme/backlog-theme.js";
+import { buildLayout, buildModule, HELPERS, LAYOUT, MODULE, STYLESHEET } from "../theme/generate.mjs";
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const css = fs.readFileSync(STYLESHEET, "utf8");
+const lf = (text) => text.replace(/\r\n/g, "\n");
+
+// Read here on its own, not through the generator, so a generator bug cannot agree with itself:
+// every `--name: value;` of the stylesheet's :root block, comments left out.
+const declared = (() => {
+  const body = lf(css).replace(/\/\*[\s\S]*?\*\//g, "").match(/:root\s*\{([^}]*)\}/)[1];
+  return new Map([...body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+})();
+
+function cssValue(name) {
+  let value = declared.get(name);
+  for (let hops = 0; value?.startsWith("var("); hops++) {
+    assert.ok(hops < 10, `${name} never resolves`);
+    value = declared.get(value.slice(4, -1).trim());
+  }
+  return value;
+}
+
+// The stylesheet's value as the module holds it: px from rem at 16, a family's first name.
+function expected(group, value) {
+  if (group === "fonts") return value.split(",")[0].trim().replace(/^['"]|['"]$/g, "");
+  if (group === "letterSpacing") return Number(value.replace(/em$/, ""));
+  if (/^-?[\d.]+rem$/.test(value)) return Number(value.slice(0, -3)) * 16;
+  if (/^-?[\d.]+px$/.test(value)) return Number(value.slice(0, -2));
+  if (/^-?[\d.]+$/.test(value) && group !== "colors" && group !== "state") return Number(value);
+  return value;
+}
+
+test("every token the module holds names a property the stylesheet declares and matches its value", () => {
+  const entries = Object.entries(theme.SOURCE);
+  assert.ok(entries.length >= 60, `only ${entries.length} tokens`);
+  for (const [token, name] of entries) {
+    const [group, key] = token.split(".");
+    const value = cssValue(name);
+    assert.notEqual(value, undefined, `${token}: components.css declares no ${name}`);
+    assert.equal(theme[group][key], expected(group, value), `${token} is not ${name} (${value})`);
+  }
+});
+
+test("every value the module exports is one SOURCE accounts for", () => {
+  for (const group of ["colors", "state", "fonts", "fontStacks", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "spacing", "radius", "borderWidth"]) {
+    for (const key of Object.keys(theme[group])) assert.ok(`${group}.${key}` in theme.SOURCE, `${group}.${key} has no source`);
+  }
+});
+
+test("the families are Inter, Poppins and Fira Code", () => {
+  assert.deepEqual({ ...theme.fonts }, { base: "Inter", heading: "Poppins", mono: "Fira Code" });
+});
+
+test("the state colours are the design's: working teal, needs you orange, done green, idle slate", () => {
+  assert.deepEqual({ ...theme.state }, { working: "#7FD1C1", needsYou: "#F0A868", done: "#72C086", idle: "#8595AD" });
+});
+
+test("every herdr theme colour is a #rrggbb from the module's tokens", () => {
+  const values = new Set([...Object.values(theme.colors), ...Object.values(theme.state)]);
+  for (const [name, value] of Object.entries(theme.herdr.colors)) {
+    assert.match(value, /^#[0-9A-Fa-f]{6}$/, name);
+    assert.ok(values.has(value), `${name} ${value} is no token`);
+  }
+  assert.equal(theme.herdr.colors.blocked, theme.state.needsYou);
+});
+
+test("the module and the layout are what generate.mjs writes from today's stylesheet", () => {
+  assert.equal(lf(fs.readFileSync(MODULE, "utf8")), buildModule(css, fs.readFileSync(HELPERS, "utf8")), "run node plugins/backlog-herdr/theme/generate.mjs");
+  const layout = fs.readFileSync(LAYOUT, "utf8");
+  assert.equal(lf(layout), lf(buildLayout(layout, css)), "run node plugins/backlog-herdr/theme/generate.mjs");
+});
+
+test("layouts/backlog.json sets the theme, the colours and the fonts from the module", () => {
+  const root = JSON.parse(fs.readFileSync(LAYOUT, "utf8"));
+  assert.equal(root.theme, theme.herdr.theme);
+  assert.deepEqual(root.colors, { ...theme.herdr.colors });
+  assert.equal(root.font, "Fira Code");
+  assert.equal(root.ui_font, "Inter");
+});
+
+test("a theme change in the stylesheet reaches the module and the layout", () => {
+  const changed = css.replace("--color-primary: #F2C14E;", "--color-primary: #123456;");
+  assert.match(buildModule(changed, ""), /"primary": "#123456"/);
+  assert.match(buildModule(changed, ""), /"textLink": "#F2C14E"/);
+  assert.match(buildLayout(fs.readFileSync(LAYOUT, "utf8"), changed), /"accent": "#123456"/);
+});
+
+test("mods.lock.json installs the module into the mods", () => {
+  const lock = JSON.parse(fs.readFileSync(path.join(ROOT, "mods.lock.json"), "utf8"));
+  const entry = lock.find((e) => e.kind === "module" && e.name === "backlog-theme.js");
+  assert.ok(entry, "no module entry for backlog-theme.js");
+  assert.equal(entry.source, "local:theme/backlog-theme.js");
+  assert.ok(fs.existsSync(path.join(ROOT, "theme", "backlog-theme.js")));
+});
+
+// A stand-in for a gpui-kit element: records each styling call.
+function element() {
+  const calls = [];
+  const el = new Proxy({}, {
+    get(_t, name) {
+      if (name === "calls") return calls;
+      return (...args) => {
+        if (name === "when") return args[0] ? args[1](el) : el;
+        if (name === "hover") {
+          const inner = element();
+          args[0](inner);
+          calls.push(["hover", inner.calls]);
+        } else calls.push([name, ...args]);
+        return el;
+      };
+    },
+  });
+  return el;
+}
+const callOf = (el, name) => el.calls.find((c) => c[0] === name);
+
+test("row: 30px, the body ink, the raised surface when selected", () => {
+  const plain = theme.row(element());
+  assert.deepEqual(callOf(plain, "h"), ["h", 30]);
+  assert.deepEqual(callOf(plain, "text_color"), ["text_color", theme.colors.textPrimary]);
+  assert.equal(callOf(plain, "bg"), undefined);
+  assert.deepEqual(callOf(plain, "hover")[1], [["bg", theme.colors.backgroundRaised]]);
+  assert.deepEqual(callOf(theme.row(element(), { selected: true }), "bg"), ["bg", theme.colors.backgroundRaised]);
+  assert.equal(callOf(theme.row(element(), { hover: false }), "hover"), undefined);
+});
+
+test("badge: a pill in the state colour with inverse ink; needs you by default", () => {
+  const needs = theme.badge(element());
+  assert.deepEqual(callOf(needs, "bg"), ["bg", theme.state.needsYou]);
+  assert.deepEqual(callOf(needs, "rounded"), ["rounded", theme.radius.full]);
+  assert.deepEqual(callOf(needs, "text_color"), ["text_color", theme.colors.textInverse]);
+  assert.deepEqual(callOf(theme.badge(element(), { tone: "working" }), "bg"), ["bg", theme.state.working]);
+  assert.deepEqual(callOf(theme.badge(element(), { tone: "blocked" }), "bg"), ["bg", theme.state.needsYou]);
+});
+
+test("section header: 11px semibold secondary caps", () => {
+  const header = theme.sectionHeader(element(), "2 · agents");
+  assert.deepEqual(callOf(header, "text_size"), ["text_size", 11]);
+  assert.deepEqual(callOf(header, "font_weight"), ["font_weight", theme.fontWeight.semibold]);
+  assert.deepEqual(callOf(header, "text_color"), ["text_color", theme.colors.textSecondary]);
+  assert.deepEqual(callOf(header, "child"), ["child", "2 · AGENTS"]);
+  assert.equal(callOf(theme.sectionHeader(element()), "child"), undefined);
+});
+
+test("button: outlined by default, the brand fill when primary", () => {
+  const plain = theme.button(element());
+  assert.deepEqual(callOf(plain, "border_color"), ["border_color", theme.colors.border]);
+  assert.deepEqual(callOf(plain, "text_color"), ["text_color", theme.colors.textPrimary]);
+  const primary = theme.button(element(), { primary: true });
+  assert.deepEqual(callOf(primary, "bg"), ["bg", theme.colors.primary]);
+  assert.deepEqual(callOf(primary, "text_color"), ["text_color", theme.colors.textInverse]);
+  assert.deepEqual(callOf(primary, "hover")[1], [["bg", theme.colors.primaryLight]]);
+});
+
+test("stateColor maps herdr's states and falls back to idle", () => {
+  assert.equal(theme.stateColor("working"), theme.state.working);
+  assert.equal(theme.stateColor("blocked"), theme.state.needsYou);
+  assert.equal(theme.stateColor("done"), theme.state.done);
+  assert.equal(theme.stateColor("nonsense"), theme.state.idle);
+});

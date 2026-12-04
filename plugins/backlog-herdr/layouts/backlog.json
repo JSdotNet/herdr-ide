@@ -1,6 +1,10 @@
 {
   "id": "root",
   "type": "column",
+  "theme": "graphite",
+  "colors": { "background": "#121214", "canvas": "#121214", "chrome": "#202023", "surface": "#202023", "popover": "#353539", "raised": "#353539", "hover": "#353539", "selected": "#353539", "border": "#545459", "input": "#545459", "foreground": "#F8F9FA", "muted": "#CED4DA", "dim": "#6C757D", "accent": "#F2C14E", "accent_foreground": "#212529", "solid": "#F2C14E", "solid_foreground": "#212529", "working": "#7FD1C1", "blocked": "#F0A868", "done": "#72C086", "idle": "#8595AD", "unknown": "#ADB5BD" },
+  "font": "Fira Code",
+  "ui_font": "Inter",
   "background": "canvas",
   "terminal_padding": [14, 12],
   "divider": { "width": 1, "color": "border" },
