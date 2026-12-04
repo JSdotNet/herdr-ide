@@ -1,0 +1,84 @@
+// node --test devbook.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { chapterName, followedAddress, groupOf, noteAddress, noteBody, repositoryOfRemote, sectionAt, slugOf, treeOf } from "./devbook.js";
+
+test("the followed terminal: the menu's pick while it lives, else the focused agent", () => {
+  const live = new Set(["t1", "t2"]);
+  assert.equal(followedAddress({ terminal: "t2" }, "t1", live), "t2");
+  assert.equal(followedAddress({ terminal: "t9" }, "t1", live), "t1");
+  assert.equal(followedAddress(null, null, live), null);
+});
+
+test("a GitHub remote's owner/name, in https and ssh spelling", () => {
+  assert.equal(repositoryOfRemote("https://github.com/JSdotNet/Backlog.git"), "JSdotNet/Backlog");
+  assert.equal(repositoryOfRemote("git@github.com:JSdotNet/Backlog.git\n"), "JSdotNet/Backlog");
+  assert.equal(repositoryOfRemote("https://github.com/JSdotNet/jsdotnet-devbook"), "JSdotNet/jsdotnet-devbook");
+  assert.equal(repositoryOfRemote("https://dev.azure.com/x/y/_git/z"), null);
+  assert.equal(repositoryOfRemote(""), null);
+});
+
+test("a chapter's name and its folder in the tree", () => {
+  assert.equal(chapterName(".devbook/arc42/adr/0038-session-dispatch.md"), "0038 session dispatch");
+  assert.equal(chapterName(".devbook/domain/devbook/README.md"), "devbook");
+  assert.equal(groupOf(".devbook/arc42/adr/0038-session-dispatch.md", ".devbook/arc42"), "adr");
+  assert.equal(groupOf(".devbook/arc42/05-building-block-view.md", ".devbook/arc42"), "");
+});
+
+const answer = {
+  repository: "JSdotNet/Backlog",
+  contexts: [
+    {
+      context: { key: ".arc42", displayName: "Architecture", path: ".devbook/arc42", available: true },
+      chapters: [
+        { path: ".devbook/arc42/05-building-block-view.md", openNotes: 0 },
+        { path: ".devbook/arc42/adr/0038-session-dispatch.md", openNotes: 2 },
+        { path: ".devbook/arc42/adr/0041-answer-delivery.md", openNotes: 0 },
+      ],
+    },
+    { context: { key: ".domain", displayName: "Domain", path: ".devbook/domain", available: false, message: "Not on this machine." }, chapters: [] },
+  ],
+};
+
+test("the tree: folders, their subfolders and each chapter's open notes", () => {
+  const tree = treeOf(answer);
+  assert.deepEqual(tree.map((f) => [f.label, f.notes, f.available]), [["Architecture", 2, true], ["Domain", 0, false]]);
+  assert.deepEqual(tree[0].groups.map((g) => [g.name, g.chapters.map((c) => c.notes)]), [["", [0]], ["adr", [2, 0]]]);
+  assert.equal(tree[1].message, "Not on this machine.");
+});
+
+test("searching keeps the chapters every word matches, and drops folders with none", () => {
+  const tree = treeOf(answer, "ADR dispatch");
+  assert.equal(tree.length, 1);
+  assert.deepEqual(tree[0].groups.flatMap((g) => g.chapters.map((c) => c.path)), [".devbook/arc42/adr/0038-session-dispatch.md"]);
+  assert.deepEqual(treeOf(answer, "nothing-like-this"), []);
+});
+
+test("a heading's slug follows the devbook checker", () => {
+  assert.equal(slugOf("## Decision"), "decision");
+  assert.equal(slugOf("### 4. The grant: `herdr:mods`"), "4-the-grant-herdrmods");
+  assert.equal(slugOf("# Über Café"), "über-café");
+});
+
+const chapter = "# 0038 · Session dispatch\n\nIntro.\n\n## Decision\n\nA dispatcher works.\n\n```md\n## Not a heading\n```\n\nAfter the fence.\n";
+
+test("a selection's section is the last heading before it, outside code fences", () => {
+  assert.equal(sectionAt(chapter, chapter.indexOf("Intro")), "0038--session-dispatch");
+  assert.equal(sectionAt(chapter, chapter.indexOf("A dispatcher")), "decision");
+  assert.equal(sectionAt(chapter, chapter.indexOf("After the fence")), "decision");
+  assert.equal(sectionAt("No heading here.", 3), null);
+});
+
+test("a setext heading counts, and only a long enough fence closes one", () => {
+  const md = "Context\n=======\n\nSome text.\n\n````md\n```\n## Inside\n````\n\nTail.\n";
+  assert.equal(sectionAt(md, md.indexOf("Some text")), "context");
+  assert.equal(sectionAt(md, md.indexOf("Tail")), "context");
+});
+
+test("a note's address and body", () => {
+  const start = chapter.indexOf("A dispatcher");
+  assert.equal(noteAddress(".devbook/arc42/adr/0038.md", chapter, { start, end: start + 5 }), ".devbook/arc42/adr/0038.md#decision");
+  assert.equal(noteAddress(".devbook/arc42/adr/0038.md", chapter, null), ".devbook/arc42/adr/0038.md");
+  assert.equal(noteBody("A dispatcher works", " Say who. "), "> A dispatcher works\n\nSay who.");
+  assert.equal(noteBody("two\nlines", "x"), "> two\n> lines\n\nx");
+});

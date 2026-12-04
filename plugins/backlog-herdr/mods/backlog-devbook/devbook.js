@@ -1,0 +1,123 @@
+// The Devbook tab's pure parts: which repository a session works in, the chapter tree the tab
+// draws from Backlog's list_knowledge_chapters answer, and the address and body of the note a
+// selection posts through devbook_post_note. No herdr import, so node --test reads it.
+
+// The shared key the menu writes when a session is picked (backlog-shaping, -agents, -projects).
+export const SELECTED = "backlog.selectedSession";
+
+// The terminal the tab follows: the one picked in the menu while it lives, else the focused agent.
+export function followedAddress(selected, focusedAgent, liveAddresses) {
+  const picked = selected?.terminal ?? null;
+  if (picked && liveAddresses.has(picked)) return picked;
+  return focusedAgent ?? null;
+}
+
+// A GitHub remote's owner/name, from either spelling git keeps it in; null for anything else.
+export function repositoryOfRemote(url) {
+  const m = /github\.com[:/]+([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?\s*$/i.exec(String(url ?? "").trim());
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
+// A chapter's name in the tree: its file name without .md, and a README or index by its folder.
+export function chapterName(path) {
+  const parts = String(path).split("/").filter(Boolean);
+  const file = (parts.at(-1) ?? "").replace(/\.md$/i, "");
+  if (/^(readme|index)$/i.test(file) && parts.length > 1) return parts.at(-2);
+  return file.replace(/^(\d+)-/, "$1 ").replace(/-/g, " ");
+}
+
+// The folder a chapter sits in below its devbook folder, "" at the top: the tree's subheading.
+export function groupOf(path, contextPath) {
+  const prefix = String(contextPath ?? "").replace(/\/+$/, "");
+  const rest = prefix && path.startsWith(`${prefix}/`) ? path.slice(prefix.length + 1) : path;
+  const parts = rest.split("/");
+  return parts.length > 1 ? parts.slice(0, -1).join("/") : "";
+}
+
+// The tree from a list_knowledge_chapters answer, filtered by the search words (every word must be
+// in the chapter's name or path, case aside): [{ key, label, available, message, notes,
+// groups: [{ name, chapters: [{ path, name, notes }] }] }]. A folder with no match is left out
+// while searching; one that cannot be read is kept, with its message, when not.
+export function treeOf(answer, query = "") {
+  const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (c) => words.every((w) => c.path.toLowerCase().includes(w) || c.name.toLowerCase().includes(w));
+  const tree = [];
+  for (const folder of answer?.contexts ?? []) {
+    const context = folder.context ?? {};
+    const chapters = (folder.chapters ?? [])
+      .map((c) => ({ path: c.path, name: chapterName(c.path), notes: c.openNotes ?? 0 }))
+      .filter(matches);
+    if (words.length && chapters.length === 0) continue;
+    const groups = new Map();
+    for (const c of chapters) {
+      const g = groupOf(c.path, context.path);
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(c);
+    }
+    tree.push({
+      key: context.key,
+      label: context.displayName ?? context.key,
+      available: context.available !== false,
+      message: context.message ?? null,
+      notes: chapters.reduce((n, c) => n + c.notes, 0),
+      groups: [...groups].map(([name, list]) => ({ name, chapters: list })),
+    });
+  }
+  return tree;
+}
+
+// A heading's anchor by the devbook checker's rule (GitHub's), as DecisionTools reads an address:
+// lower case and trimmed, letters, numbers, "_" and "-" kept, each whitespace turned into "-".
+export function slugOf(headingLine) {
+  const text = String(headingLine).trimStart().replace(/^#+/, "").toLowerCase().trim();
+  let slug = "";
+  for (const ch of text) {
+    if (/\s/u.test(ch)) slug += "-";
+    else if (/[\p{L}\p{N}_-]/u.test(ch)) slug += ch;
+  }
+  return slug;
+}
+
+// The slug of the last heading at or before `offset` in the chapter's Markdown, ATX or setext,
+// outside code fences; null before the first heading.
+export function sectionAt(markdown, offset) {
+  let at = 0;
+  let fence = null; // { ch, len } of the open fence
+  let slug = null;
+  let previous = ""; // the line before, when it is paragraph text a setext underline makes a heading
+  for (const line of String(markdown).split("\n")) {
+    if (at > offset) break;
+    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence !== null) {
+      // A closing fence is the opener's character, at least as long, and nothing after it.
+      if (f && f[1][0] === fence.ch && f[1].length >= fence.len && line.trim() === f[1]) fence = null;
+      previous = "";
+    } else if (f) {
+      fence = { ch: f[1][0], len: f[1].length };
+      previous = "";
+    } else if (/^\s{0,3}#{1,6}(\s|$)/.test(line)) {
+      slug = slugOf(line) || slug;
+      previous = "";
+    } else if (previous && /^\s{0,3}(=+|-+)\s*$/.test(line)) {
+      slug = slugOf(previous) || slug;
+      previous = "";
+    } else {
+      previous = line.trim() ? line : "";
+    }
+    at += line.length + 1;
+  }
+  return slug;
+}
+
+// The address a note on a selection goes to: the chapter, at the section the selection starts in.
+export function noteAddress(path, markdown, range) {
+  const slug = range ? sectionAt(markdown, range.start) : null;
+  return slug ? `${path}#${slug}` : path;
+}
+
+// The note's Markdown: the selected words quoted, then what the reader wrote.
+export function noteBody(quote, text) {
+  const quoted = String(quote ?? "").trim().split(/\r?\n/).map((l) => `> ${l}`.trimEnd()).join("\n");
+  const said = String(text ?? "").trim();
+  return quoted ? `${quoted}\n\n${said}` : said;
+}

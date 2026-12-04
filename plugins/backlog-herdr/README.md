@@ -34,7 +34,7 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Read the session queue and the answers waiting delivery | `list_session_requests`, `list_deliveries` |
 | Read session states | `list_sessions` |
 | Read delivery runs and their stages | `list_runs`, `get_run` |
-| Read devbook chapters and their notes | `list_knowledge_contexts`, `read_knowledge_chapter`, `devbook_list_notes`, `list_annotations` |
+| Read devbook chapters and their notes | `list_knowledge_contexts`, `list_knowledge_chapters`, `read_knowledge_chapter`, `devbook_list_notes`, `list_annotations` |
 | Read the needs-you list | `list_needs_you`: the open questions |
 | Answer a question | `answer_question`, as this desktop |
 | Start a session for a prompt entry | `start_session` |
@@ -213,6 +213,26 @@ transcript. Its transcript under `~/.claude/projects/` is read every 2 seconds w
 shows, a new part at a time; the entry is read again every 30 seconds. `mods/backlog-session/session.js`
 folds the transcript, held by `session.test.mjs`. A dev container's Claude is not followed.
 
+## The Devbook tab
+
+`backlog-devbook` is the Devbook tab of the tool panes, the design's Devbook artboard: the devbook
+of the repository the followed session works in — the session picked in the menu
+(`backlog.selectedSession`), else the focused agent; the repository is its folder's GitHub
+`origin`. Everything comes from the Backlog app under the Herdr mods grant, never the disk, so the
+tab shows what the app's Devbook panels show.
+
+| Part | Shows | Through |
+| --- | --- | --- |
+| Search | filters the tree to the chapters whose name or path holds every word | — |
+| Tree | each devbook folder, its subfolders and chapters, each chapter with its open notes | `list_knowledge_chapters`, read again every 30 seconds and after a note is posted |
+| Chapter | the chosen chapter as Markdown, selectable | `read_knowledge_chapter` into `TextView.markdown` |
+| Note box | opens on a selection; Post note sends the selected words quoted, then the note, to the section the selection starts in | `devbook_post_note`, kind `comment` |
+
+A posted note is a default-branch Devbook note, so `handle-remarks` finds it with
+`devbook_list_notes` and answers it there. The Instructions folder, whose root is the whole clone,
+is not listed, and an archived repository takes no note. `mods/backlog-devbook/devbook.js` holds the tree, the section and the note body,
+held by `devbook.test.mjs`.
+
 ## Claude after a reboot
 
 herdr-core brings a kept terminal (`hc run --keep`, `hc keep`; every `tab.new` terminal is kept)
@@ -253,7 +273,7 @@ running session, its session sidebar, the tool panes and the Queue. `layout.swit
 | Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `workspace-chrome` (footer) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals | `backlog-chat` over a `views` stack |
 | Session sidebar | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
-| Tool panes | `tools` | the working tree's diff | Power Tools `git-diff` |
+| Tool panes | `tools` | a `tool-tabs` stack: Changes, the working tree's diff; Devbook, the followed session's repository devbook | Power Tools `git-diff`, `backlog-devbook` |
 | Queue | `queue` | Backlog's queue and the Dispatch switch | `backlog-queue` |
 
 Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. Collapse
