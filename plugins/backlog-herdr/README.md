@@ -111,6 +111,34 @@ the transcript id the session linked reaches its tab. `BACKLOG_HERDR_WORKTREES` 
 worktree root. Run it or `dispatch-sessions` on a machine, never both: they claim under one
 dispatcher name.
 
+### Inside Backlog's limits
+
+The orchestrator also follows local ADR 0079; `assets/orchestrator-logic.mjs` holds the rules,
+herdr's own beside the shared copies, and `tests/orchestrator-limits.test.mjs` drives each
+against the fake session host. The skill writes its `check_in` answer to a file and hands it to
+every `herdr-call.mjs` step as `--limits <file>`; each step also reads the kill switch and the
+paused repositories again from `list_session_requests`.
+
+| Rule | What the orchestrator does |
+| --- | --- |
+| Kill switch on | `check_in` answers `stop`: the loop ends. A step that finds it on since starts, delivers and routes nothing |
+| Day's budget spent | `dispatch` answers `held` with `all: true`: the rest of the queue waits; no fixer starts |
+| An entry past its cap | That request answers `held`, `all: false`; the next is looked at. A plan request or a fixer has no cap |
+| Repository paused | Its requests and fixers answer `held`; other repositories' start |
+| A session dispatched | Reported against its request with the transcript id — what Backlog's count of failed sessions in a row reads — and recorded with the request's repository |
+| A question passed up | Answered in its inbox file (below) |
+| Each tick | `herdr-call.mjs report`: a few lines, the turn's last message in the orchestrator's own tab |
+
+**Passing a question up.** A project manager writes one file per question to
+`~/.config/herdr-app/backlog/orchestrator-inbox/<id>.json`:
+`{ id, repository, question, about?, entryId?, sessionId?, passedAt }`, `about` one of
+`kill-switch`, `budget`, `cap`, `paused`, `capacity` (else the question's words decide). The
+orchestrator adds `routed` to the same file: `{ to: "project-manager", answer, about, routedAt }`
+when Backlog's own figure settles it, so the project manager answers its session with it, or
+`{ to: "person", reason, about, routedAt }`, so the project manager raises it to the person. The
+project manager deletes the file once it has acted; the orchestrator never sends to a session
+itself.
+
 ## execute-plan
 
 `skills/execute-plan` is `backlog-desktop`'s `execute-plan` for herdr, started by the person as
