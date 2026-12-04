@@ -8,7 +8,7 @@
 //
 // Everything comes from herdr's live data (terminals(), agents(), spaces()), which re-renders the
 // mod on a change; one timer keeps the relative tick times current, another finishes a Start. The
-// menu's three mods share only the selected session, as `backlog.selected`.
+// menu's three mods share only the selected session, as `backlog.selectedSession`.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -16,7 +16,7 @@ import { agents, appHome, checking, focused, hc, nextCommand, props, run, setSha
 import { LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, startArguments, startable, stateOf, terminalOf, tickText, unlabelledIn } from "./agents.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
-export const SELECTED = "backlog.selected";
+export const SELECTED = "backlog.selectedSession";
 // The questions Backlog holds for the person, published by backlog-notify.
 const NEEDS_YOU = "backlog.needsYou";
 const TICK_MS = 15_000;

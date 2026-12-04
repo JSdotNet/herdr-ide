@@ -255,11 +255,34 @@ shared("backlog.needsYou") // { count, sessions: [transcript id], questions: [{ 
 `error` is true while Backlog cannot be read, so a menu keeps its badges rather than clearing
 them.
 
-## The Agents menu
+## The menu column
 
 The menu column is three mods stacked, each installed, updated and restyled on its own: Shaping,
-Agents and Projects. They share only the session selected in the menu, as herdr shared state
-`backlog.selected` (`{ terminal, tab, from }`); every key they share starts `backlog.`.
+Agents and Projects. They replace herdr's shipped sidebar (its `spaces` and `agents` lists) and
+share only the session selected in the menu, as herdr shared state `backlog.selectedSession`
+(`{ terminal, tab, from }`); every key they share starts `backlog.`.
+
+### Shaping
+
+`backlog-shaping` is part 1, at the top: one row per session a person marked as shaping work by
+starting its name with `ARTIFACT`, `DESIGN`, `RESEARCH`, `PLAN` or `+PLAN` (a colon, dash or space
+after it), and one per final-check run, which reads `CHECK`. The name is the first of the pane's
+name, the tab's name and the terminal's title that carries a prefix, Claude's spinner left off; a
+final-check run is also known by its argv naming the skill.
+
+| Row | From |
+| --- | --- |
+| Prefix, title | the name, split at the prefix |
+| Dot | herdr's state: needs you (`blocked`, or a question in `backlog.needsYou` for its `claude.session`), working, idle, done |
+| Badge | needs you; the header counts those rows |
+| Order | needs you, working, idle, done; within a state the tab's latest change first |
+
+A click focuses the session (`agent.focus`) and writes it to `backlog.selectedSession`. Long-running
+agents (`backlog.agent`) belong to Agents, and the sessions a plan starts (children of its terminal,
+labelled `backlog.entry`) to Projects, under their project; the `+PLAN` session itself stays here.
+The model is `shaping.js`, held by `shaping.test.mjs`.
+
+### Agents
 
 `backlog-agents` is part 2: one row per long-running agent, each a pinned herdr tab.
 
