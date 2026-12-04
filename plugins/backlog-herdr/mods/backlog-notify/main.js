@@ -4,8 +4,9 @@
 // (./backlog.js, the same file as backlog-queue's).
 //
 // One mod, two copies:
-// - In the layout (props { role: "bell", build? }): the top bar's bell with its count. It reads
-//   list_needs_you every POLL_MS, publishes the open questions and the sessions waiting under
+// - In a layout without backlog-topbar, which runs the same poll (props { role: "bell", build? }):
+//   a bell with its count. It reads list_needs_you every POLL_MS, publishes the open questions and
+//   the sessions waiting under
 //   backlog.needsYou (./needs-you.js, read by the menu mods for their badges) and raises a herdr
 //   notification through notify() for each new one. Clicking the bell opens the answer card.
 // - As an overlay (mod.json's dialog, opened by the bell or a toast's click): the answer card. Its

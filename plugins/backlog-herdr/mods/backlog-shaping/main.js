@@ -16,7 +16,7 @@ import { rowsFrom } from "./shaping.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
-// The questions Backlog holds for the person, published by backlog-notify.
+// The questions Backlog holds for the person, published by the top bar (backlog-topbar).
 const NEEDS_YOU = "backlog.needsYou";
 const DOT = { needs: "blocked", working: "working", idle: "idle", done: "done" };
 

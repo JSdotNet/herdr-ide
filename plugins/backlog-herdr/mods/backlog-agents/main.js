@@ -17,7 +17,7 @@ import { LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, startArgument
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
-// The questions Backlog holds for the person, published by backlog-notify.
+// The questions Backlog holds for the person, published by the top bar (backlog-topbar).
 const NEEDS_YOU = "backlog.needsYou";
 const TICK_MS = 15_000;
 // A Start whose tab has shown no terminal by then is given up; its tab stays.
