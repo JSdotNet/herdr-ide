@@ -430,8 +430,8 @@ banner says every agent is stopped. Both come in the `list_session_requests` ans
 design tokens from the `:root` block of `src/Core/Backlog.UI.Components/wwwroot/components.css` —
 the colours, the Inter, Poppins and Fira Code families, type sizes, weights, spacing, radii and
 border widths, in px at 16px to the rem — the state colours the design draws for working, needs
-you, done and idle, herdr's theme colour names, and four helpers that style an element a mod built
-and return it: `row`, `badge`, `sectionHeader` and `button`.
+you, done and idle, herdr's theme colour names, `palette` (below), and four helpers that style an
+element a mod built and return it: `row`, `badge`, `sectionHeader` and `button`.
 
 ```js
 import { row, badge, sectionHeader, state } from "./backlog-theme.js";
@@ -458,6 +458,20 @@ stylesheet or `helpers.js`, never the module or a copy. `tests/theme.test.mjs` r
 stylesheet on its own and holds every token the module exports to the property its `SOURCE`
 names, and the module and layout to what the generator writes; `tests/shared-copies.test.mjs`
 fails on any mod's copy that drifted from `theme/backlog-theme.js`.
+
+Every mod draws from it, Backlog's own and the four vendored ones alike, so each matches its
+artboard in the design. A mod reads its colours as `palette(theme())`: herdr's theme names with
+Backlog's value for each, whatever theme the person picked in herdr (a theme pick overrides the
+layout's `colors`), plus the design's tints herdr has no name for — `strong`, `light`,
+`warning`, `error`, `errorText`, `success`, `successText` and `info`. Words are in Inter, titles
+in Poppins, code and figures in Fira Code. `tests/theme.test.mjs` fails on a local mod whose
+`main.js` does not import the module or that reads `theme()` outside `palette()`. Each vendored
+mod's `CHANGES.md` says what the restyle changed against its original. `mods.lock.json` pins no
+gallery mod; the layout's `pane` and `workspace-chrome` are herdr's own built-ins, drawn in the
+layout's `colors`.
+
+[`docs/backlog-layout.png`](docs/backlog-layout.png) is a `herdr-app shot` of the whole layout,
+taken on herdr-app 0.1.20 from a sandbox home with no Backlog app running.
 
 ## The top bar
 

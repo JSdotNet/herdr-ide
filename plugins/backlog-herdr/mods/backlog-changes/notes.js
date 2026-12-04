@@ -3,6 +3,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextareaState, Scrollbar } from "gpui-base";
 import { closeOverlay, shared, setShared, theme } from "herdr";
+import { palette } from "./backlog-theme.js";
 import * as diff from "./diff.js";
 import * as review from "./review.js";
 
@@ -97,7 +98,7 @@ export default class ReviewNotes {
   }
 
   render(cx) {
-    const t = theme(), i = this.info;
+    const t = palette(theme()), i = this.info;
     const panel = v_flex().id("review-notes").track_focus(this.handle).w_full().h_full().min_h(0).p(14).gap(9)
       .bg(t.popover).text_color(t.foreground).text_size(12.5);
     const title = (s) => div().font_semibold().text_size(15).truncate().child(s);

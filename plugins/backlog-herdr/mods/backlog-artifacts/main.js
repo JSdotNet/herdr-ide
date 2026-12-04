@@ -18,6 +18,7 @@ import { agents, appHome, checking, exec, focused, hc, home, notify, panes, shar
 import {
   SELECTED, emptyFacts, folderName, followedAddress, foldText, labelledSession, listed, markOf, previewOf,
 } from "./artifacts.js";
+import { button as buttonStyle, design, fonts, palette } from "./backlog-theme.js";
 
 const MOD = "backlog-artifacts";
 const CLAUDE = `${home()}/.claude`;
@@ -283,9 +284,9 @@ export default class Artifacts extends View {
   }
 
   button(t, id, label, hint, action, primary = false) {
-    return div().id(id).h(28).px(10).flex().items_center().rounded(6).text_size(12).cursor_pointer()
-      .when(primary, (el) => el.bg(t.accent).text_color(t.background ?? t.chrome).font_semibold())
-      .when(!primary, (el) => el.border(1).border_color(t.border).text_color(t.foreground).hover((s) => s.bg(t.hover)))
+    return buttonStyle(div().id(id), { primary }).px(10).cursor_pointer()
+      .when(primary, (el) => el.font_semibold())
+      .when(!primary, (el) => el.border_color(t.strong))
       .tooltip(hint)
       .on_click((_e, cx) => { action(cx); cx.notify(); })
       .child(label);
@@ -297,7 +298,7 @@ export default class Artifacts extends View {
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
       .tooltip(a.url)
       .on_click((_e, cx) => { this.picked = a.url; this.ensurePreview(cx); cx.notify(); })
-      .child(div().w(28).h(28).flex_none().rounded(6).bg(t.raised ?? t.surface ?? t.hover).text_color(t.accent)
+      .child(div().w(28).h(28).flex_none().rounded(6).bg(t.raised).text_color(t.accent)
         .flex().items_center().justify_center().text_size(10).font_bold().child(markOf(a)))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().child(a.title))
@@ -310,7 +311,7 @@ export default class Artifacts extends View {
 
   preview(t, a) {
     const kind = previewOf(a);
-    const frame = v_flex().id("artifact-preview").flex_1().min_h(0).rounded(8).border(1).border_color(t.border).bg(t.surface ?? t.chrome);
+    const frame = v_flex().id("artifact-preview").flex_1().min_h(0).rounded(8).border(1).border_color(t.border).bg(t.chrome);
     if (kind === "markdown") {
       return frame.overflow_y_scrollbar().p(12)
         .child(TextView.markdown(`artifact-md-${a.at}`, a.markdown).raw_html(false).selectable(true));
@@ -320,18 +321,18 @@ export default class Artifacts extends View {
     const p = this.previews.get(a.url);
     if (!p?.still) {
       const said = p?.error ?? "Taking a still picture with headless Chrome…";
-      return frame.child(this.note(t, said).when(Boolean(p?.error), (el) => el.text_color(t.blocked)));
+      return frame.child(this.note(t, said).when(Boolean(p?.error), (el) => el.text_color(t.errorText)));
     }
     const width = Math.max(20, Math.min(p.still.width, this.width - 42));
     // A Refresh that failed keeps the last still and says why above it.
     return frame.overflow_y_scrollbar().p(8)
-      .when(Boolean(p.error), (el) => el.child(div().pb(8).text_size(12).text_color(t.blocked).child(`Refresh failed: ${p.error}`)))
+      .when(Boolean(p.error), (el) => el.child(div().pb(8).text_size(12).text_color(t.errorText).child(`Refresh failed: ${p.error}`)))
       .child(image(p.still.asset).w(width).h(width * p.still.height / p.still.width));
   }
 
   render(_cx) {
-    const t = theme();
-    const root = v_flex().id("backlog-artifacts").size_full().bg(t.chrome).text_size(13).text_color(t.foreground)
+    const t = palette(theme());
+    const root = v_flex().id("backlog-artifacts").size_full().bg(t.background).font_family(fonts.base).text_size(13).text_color(t.foreground)
       .on_size_change((size, cx) => { if (Math.abs(size.width - this.width) > 1) { this.width = size.width; cx.notify(); } });
     const footer = div().px(14).py(10).border_t(1).border_color(t.border).text_size(12).text_color(t.muted)
       .child("Extends Power Tools File Editor · no web view in herdr");
@@ -349,7 +350,7 @@ export default class Artifacts extends View {
         .children(items.map((item) => this.row(t, item, item.url === a.url))))
       .child(v_flex().flex_1().min_h(0).mx(8).gap(10)
         .child(h_flex().gap(8).items_center()
-          .child(div().flex_1().min_w(0).truncate().font_semibold().text_size(14).child(a.title))
+          .child(div().flex_1().min_w(0).truncate().font_family(fonts.heading).font_semibold().text_size(design.titleSize).child(a.title))
           .when(still, (el) => el.child(this.button(t, "artifact-refresh", p?.busy ? "Rendering…" : "Refresh",
             "Take the still picture again", (cx) => this.ensurePreview(cx, true))))
           .child(this.button(t, "artifact-open", "Open in browser", a.url, (cx) => this.open(a, cx), true)))
@@ -357,7 +358,7 @@ export default class Artifacts extends View {
         .child(div().text_size(12).line_height(1.5).text_color(t.muted).child(still
           ? "Still picture taken with headless Chrome from the HTML the session published."
           : a.kind === "Claude Doc" ? "A Claude Doc shows here as Markdown from its export." : a.url)))
-      .when(Boolean(this.problem), (el) => el.child(div().px(14).pt(6).text_size(11).text_color(t.blocked).child(this.problem)))
+      .when(Boolean(this.problem), (el) => el.child(div().px(14).pt(6).text_size(11).text_color(t.errorText).child(this.problem)))
       .child(footer.mt(10));
   }
 }

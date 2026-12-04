@@ -17,6 +17,7 @@ original.
 | `main.js` | A pane's folder is matched to its project with forward slashes too; the local machine is called "This computer", not "This Mac". |
 | `glance.js` | The statusline cache's age is read with BSD `stat` only on macOS: Linux and Git for Windows have GNU `stat`. |
 | `windows.test.mjs` | New: proves the four changes above (`node --test windows.test.mjs`). |
+| `main.js`, `glance.js`, `limits.js` | Restyled in Backlog's look from `backlog-theme.js` (`../../theme/`), a copy of which is new here: colours come from its `palette()` whatever herdr theme is picked; every figure is in Fira Code instead of Geist Mono or the terminal's font; the dialog's words are in Inter; a project's colour is one of Backlog's chart bands; the spare, tight and dry levels are Backlog's done green, needs-you amber and error ink instead of the terminal's ANSI green, yellow and red. |
 
 ## Not changed
 

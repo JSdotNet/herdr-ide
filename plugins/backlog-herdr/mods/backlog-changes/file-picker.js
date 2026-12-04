@@ -2,6 +2,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
 import { closeOverlay, theme, setShared, nextCommand, keys } from "herdr";
+import { palette } from "./backlog-theme.js";
 
 export const FILE_PICK = "backlog-changes.file-pick";
 const ROW = 30;
@@ -54,7 +55,7 @@ export default class FilePicker {
 
   render(cx) {
     if (bound !== JSON.stringify(keys())) cx.spawn(async (cx) => { await null; bind(cx); });
-    const t = theme(), rows = this.rows, at = this.at;
+    const t = palette(theme()), rows = this.rows, at = this.at;
     return v_flex().id("git-diff-file-picker").key_context("GitDiffFilePicker").size_full().min_h(0).items_stretch().p(14).gap(8).bg(t.popover).text_color(t.foreground)
       .child(div().font_semibold().child("Changed files"))
       .child(Input.new(this.input).w_full().h(32).px(8).rounded(6).border_1().border_color(t.input).bg(t.background))

@@ -14,10 +14,11 @@
 // `get_plan_items` under the Herdr mods grant (./backlog.js, a copy of backlog-queue's), once it
 // shows and every POLL_MS after while the window is visible. Without Backlog a plan's bar counts its sub-sessions.
 
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, appHome, checking, exec, hc, props, run, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
+import { badge, button, colors, fonts, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
 import { AGENT_LABEL, cloneFolderOf, groupsOf, managerLabels, managerStartArguments, managerTabName, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled } from "./projects.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
@@ -35,7 +36,7 @@ const START_MS = 30_000;
 const PIN_MS = 120_000;
 const DOT = { needs: "blocked", working: "working", starting: "working", idle: "idle", done: "done", ended: "dim" };
 // The task list's marks: done green, in a session yellow, ready teal.
-const MARK = { done: "#72C086", inSession: "#F2C14E", ready: "#7FD1C1" };
+const MARK = { done: state.done, inSession: colors.primary, ready: state.working };
 
 function readFolded() {
   try {
@@ -271,38 +272,26 @@ export default class Projects extends View {
     return head
       .child(div().w(8).h(8).rounded(4).flex_none().bg(starting ? t.working : t.dim))
       .child(div().flex_1().truncate().text_color(t.muted).child(m && !starting ? "Project manager stopped" : "Project manager"))
-      .child(div()
-        .id(`start-manager-${group.repository}`)
-        .px(8)
-        .rounded(4)
-        .border(1)
-        .border_color(t.input)
+      .child(button(div().id(`start-manager-${group.repository}`))
+        .h(22)
         .text_size(11)
-        .text_color(t.foreground)
-        .hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => { cx.stop_propagation(); this.startManager(group, cx); cx.notify(); })
         .child(starting ? "Starting" : "Start"));
   }
 
+  // The design's needs-you dot: the state colour ringed in its own tint.
   badge(t) {
-    return div().w(8).h(8).rounded(4).flex_none().bg(t.blocked).border(2).border_color(t.chrome);
+    return div().w(14).h(14).rounded(7).flex_none().bg(t.blocked).border(3).border_color(t.warning);
   }
 
-  chevron(t, open) {
-    return div().w(12).flex_none().text_size(10).text_color(t.muted).child(open ? "▾" : "▸");
+  chevron(t, open, color = t.muted) {
+    return div().w(12).flex_none().text_color(color).child(svg(`mods/backlog-projects/chevron-${open ? "down" : "right"}.svg`).size(12));
   }
 
   session(t, row, indent, selected, height = 30) {
-    return h_flex()
-      .id(`project-${row.address}`)
+    return rowStyle(h_flex().id(`project-${row.address}`), { selected: row.address === selected })
       .h(height)
       .pl(indent)
-      .pr(8)
-      .gap(8)
-      .items_center()
-      .rounded(6)
-      .when(row.address === selected, (el) => el.bg(t.selected))
-      .hover((s) => s.bg(row.address === selected ? t.selected : t.hover))
       .on_click(() => this.open(row))
       .child(div().w(8).h(8).rounded(4).flex_none().bg(t[DOT[row.state]] ?? t.unknown))
       .child(div().flex_1().truncate().text_color(row.state === "ended" ? t.muted : t.foreground).child(row.title))
@@ -336,7 +325,7 @@ export default class Projects extends View {
       .rounded(6)
       .bg(row.address === selected ? t.selected : t.hover)
       .child(h_flex().gap(8).items_center()
-        .child(div().id(`fold-${row.address}`).on_click((_e, cx) => { cx.stop_propagation(); this.fold(key); cx.notify(); }).child(this.chevron(t, open)))
+        .child(div().id(`fold-${row.address}`).on_click((_e, cx) => { cx.stop_propagation(); this.fold(key); cx.notify(); }).child(this.chevron(t, open, t.foreground)))
         .child(div().flex_1().truncate().font_semibold().child(row.title))
         .child(div().flex_none().text_size(11).text_color(t.muted).child(progress.total ? `${progress.done} / ${progress.total}` : ""))
         .when(row.needs, (el) => el.child(this.badge(t))))
@@ -367,7 +356,7 @@ export default class Projects extends View {
   }
 
   render(_cx) {
-    const t = theme();
+    const t = palette(theme());
     const groups = this.groups();
     const selected = shared(SELECTED)?.terminal ?? null;
     const needs = groups.reduce((n, g) => n + g.needs, 0);
@@ -378,12 +367,12 @@ export default class Projects extends View {
       .py(4)
       .gap(2)
       .bg(t.chrome)
+      .font_family(fonts.base)
       .text_size(13)
       .text_color(t.foreground)
-      .child(h_flex().px(8).py(4).gap(8).items_center()
-        .child(div().flex_1().text_size(11).font_semibold().text_color(t.muted).child("3 · PROJECTS"))
-        .when(needs > 0, (el) => el.child(div().min_w(18).h(18).px(5).rounded(9).bg(t.blocked).text_color(t.background)
-          .text_size(11).font_semibold().items_center().justify_center().flex().child(String(needs)))))
+      .child(sectionHeader(h_flex())
+        .child(div().flex_1().child("3 · PROJECTS"))
+        .when(needs > 0, (el) => el.child(badge(div()).child(String(needs)))))
       .child(v_flex().id("projects-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
         .when(groups.length === 0, (el) => el.child(div().px(8).py(4).text_size(12).text_color(t.muted).child("No sessions running")))
         .children(groups.flatMap((g) => this.group(t, g, selected))))

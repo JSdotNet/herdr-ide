@@ -17,6 +17,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { theme, props, shared, setShared, notify, checking, closeOverlay, openOverlay, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
+import { badge, design, fonts, palette } from "./backlog-theme.js";
 import { SHARED, MOD, publish, unreachable, without, fresh, toast, answerArgs, sessionOf } from "./needs-you.js";
 
 const POLL_MS = 5_000;
@@ -111,21 +112,10 @@ export default class NeedsYou extends View {
         .tooltip(label)
         .on_click((_e, cx) => { cx.stop_propagation(); this.openCard(); })
         .child(svg(`mods/${MOD}/bell.svg`).size(16))
-        .when(count > 0, (el) => el.child(div()
+        .when(count > 0, (el) => el.child(badge(div())
           .absolute()
           .top(-6)
           .right(-6)
-          .min_w(18)
-          .h(18)
-          .px(4)
-          .rounded(9)
-          .flex()
-          .items_center()
-          .justify_center()
-          .bg(t.working)
-          .text_color(t.background)
-          .text_size(11)
-          .font_semibold()
           .child(String(count)))));
   }
 
@@ -213,7 +203,7 @@ export default class NeedsYou extends View {
       .items_center()
       .rounded(8)
       .border(1)
-      .border_color(lit ? t.accent : t.border)
+      .border_color(lit ? t.accent : t.strong)
       .when(lit, (el) => el.bg(t.accent).text_color(t.accent_foreground).font_semibold())
       .when(!lit, (el) => el.text_color(t.foreground).hover((s) => s.bg(t.hover)))
       .cursor_pointer()
@@ -224,18 +214,21 @@ export default class NeedsYou extends View {
 
   cardView(t) {
     const q = this.current();
-    const root = v_flex().id("answer-card").size_full().p(16).gap(10).bg(t.popover).text_size(13).text_color(t.foreground);
+    // The design's answer card: the menu's surface, edged in the needs-you colour.
+    const root = v_flex().id("answer-card").size_full().p(14).gap(10).bg(t.chrome).border(1).border_color(t.blocked).rounded(12)
+      .font_family(fonts.base).text_size(13).text_color(t.foreground);
+    const title = (text) => div().font_family(fonts.heading).text_size(design.titleSize).font_semibold().child(text);
     if (!q) {
       return root
-        .child(div().text_size(14).font_semibold().child("Needs you"))
-        .child(div().text_color(this.problem ? t.blocked : t.muted).child(this.problem ?? (this.loaded ? "Nothing is waiting on you." : "Reading Backlog…")))
+        .child(title("Needs you"))
+        .child(div().text_color(this.problem ? t.errorText : t.muted).child(this.problem ?? (this.loaded ? "Nothing is waiting on you." : "Reading Backlog…")))
         .child(h_flex().mt_auto().justify_end().child(this.button(t, "card-close", "Close", {}, () => this.later())));
     }
     const spec = q.answer;
     const session = sessionOf(q);
     return root
       .child(h_flex().gap(8).items_center()
-        .child(div().flex_1().text_size(14).font_semibold().child(q.title))
+        .child(title(q.title).flex_1())
         .when(this.open.length > 1, (el) => el.child(div().text_size(11).text_color(t.muted)
           .child(`${this.index + 1} of ${this.open.length}`))))
       .when(Boolean(session), (el) => el.child(div().text_size(11).text_color(t.muted).truncate().child(`Session ${session}`)))
@@ -243,10 +236,10 @@ export default class NeedsYou extends View {
       .when(Boolean(spec?.choices.length), (el) => el.child(h_flex().flex_wrap().gap(8)
         .children(spec.choices.map((c) => this.button(t, `choice-${c.id}`, c.label, { on: this.picked.includes(c.id) }, (cx) => this.pick(c.id, cx))))))
       .when(Boolean(spec?.takesText || spec?.choices.some((c) => c.takesText)), (el) => el.child(
-        div().h(36).px(10).flex().items_center().rounded(8).border(1).border_color(t.input).bg(t.background)
+        div().h(36).px(10).flex().items_center().rounded(8).border(1).border_color(t.strong).bg(t.background)
           .child(Input.new(this.input).flex_1().text_size(13).text_color(t.foreground))))
       .when(!spec, (el) => el.child(div().text_size(12).text_color(t.muted).child("This one takes no answer here: answer it in Backlog.")))
-      .when(Boolean(this.problem), (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.problem)))
+      .when(Boolean(this.problem), (el) => el.child(div().text_size(12).text_color(t.errorText).child(this.problem)))
       .child(div().text_size(11).text_color(t.muted).child("Answers go through Backlog, so the phone app can answer too."))
       .child(h_flex().gap(8)
         .when(this.open.length > 1, (el) => el.child(this.button(t, "card-next", "Next", {}, (cx) => {
@@ -262,7 +255,7 @@ export default class NeedsYou extends View {
   }
 
   render() {
-    const t = theme();
+    const t = palette(theme());
     return this.card ? this.cardView(t) : this.bell(t);
   }
 }

@@ -6,6 +6,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
 import { closeOverlay, shared, setShared, theme } from "herdr";
+import { palette } from "./backlog-theme.js";
 import { NotesClient } from "./notes-client.js";
 import { NOTES, added, noteOf, requestOf } from "./changes.js";
 
@@ -44,7 +45,7 @@ export default class ChangeNote {
   }
 
   render(cx) {
-    const t = theme(), i = this.info, c = this.choice;
+    const t = palette(theme()), i = this.info, c = this.choice;
     return v_flex().id("change-note").w_full().h_full().min_h(0).p(14).gap(9)
       .bg(t.popover).text_color(t.foreground).text_size(12.5)
       .child(div().font_semibold().text_size(15).truncate().child("Note for the session"))
@@ -53,7 +54,7 @@ export default class ChangeNote {
           (_e, cx) => { this.choice = at; this.input.focus(); cx.notify(); }))))
       .child(div().truncate().text_color(t.dim).child(c.text || "(empty line)"))
       .child(Textarea.new(this.input).flex_1().min_h(40).px(8).py(6).border_1().border_color(t.input).rounded(6).bg(t.background))
-      .when(Boolean(this.error), (e) => e.child(div().text_size(11.5).text_color(t.ansi1).child(this.error)))
+      .when(Boolean(this.error), (e) => e.child(div().text_size(11.5).text_color(t.errorText).child(this.error)))
       .child(h_flex().gap(6).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child("Kept in Backlog · " + i.repository))
         .child(button("cancel", "Cancel", t, () => closeOverlay(this.id)))

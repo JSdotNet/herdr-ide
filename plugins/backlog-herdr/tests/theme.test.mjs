@@ -167,3 +167,35 @@ test("stateColor maps herdr's states and falls back to idle", () => {
   assert.equal(theme.stateColor("done"), theme.state.done);
   assert.equal(theme.stateColor("nonsense"), theme.state.idle);
 });
+
+test("palette: Backlog's colour for every herdr name, whatever theme herdr picked", () => {
+  const picked = { background: "#ffffff", foreground: "#000000", accent: "#0000ff", ansi: ["#111111"], selection: "#222222" };
+  const t = theme.palette(picked);
+  for (const [name, value] of Object.entries(theme.herdr.colors)) assert.equal(t[name], value, name);
+  assert.deepEqual(t.ansi, picked.ansi);
+  assert.equal(t.selection, picked.selection);
+  assert.equal(t.strong, theme.colors.borderStrong);
+  assert.equal(t.warning, theme.colors.warning);
+  assert.equal(t.errorText, theme.colors.errorText);
+  assert.equal(t.info, theme.colors.info);
+  assert.equal(theme.palette().background, theme.colors.background);
+});
+
+// Every local mod draws in Backlog's look: it imports its copy of the theme and reads herdr's
+// theme only through palette(), never bare.
+test("every local mod draws from the theme module, not herdr's theme alone", () => {
+  const lock = JSON.parse(fs.readFileSync(path.join(ROOT, "mods.lock.json"), "utf8"));
+  const mods = lock.filter((e) => e.kind === "mod" && e.source.startsWith("local:"));
+  assert.ok(mods.length > 0);
+  for (const mod of mods) {
+    const folder = path.join(ROOT, mod.source.slice("local:".length));
+    const sources = fs.readdirSync(folder).filter((f) => f.endsWith(".js") && f !== "backlog-theme.js")
+      .map((f) => [f, fs.readFileSync(path.join(folder, f), "utf8")]);
+    const main = sources.find(([f]) => f === "main.js")?.[1] ?? "";
+    assert.match(main, /from "\.\/backlog-theme\.js"/, `${mod.name}/main.js imports ./backlog-theme.js`);
+    for (const [file, text] of sources) {
+      const bare = text.split("\n").filter((line) => /\btheme\(\)/.test(line) && !/[pP]alette\(theme\(\)\)/.test(line) && !/^\s*\/\//.test(line));
+      assert.deepEqual(bare, [], `${mod.name}/${file} reads herdr's theme() outside palette()`);
+    }
+  }
+});

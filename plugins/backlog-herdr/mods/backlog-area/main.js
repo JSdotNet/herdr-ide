@@ -10,6 +10,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { layout, panes, focused, props, run, shared, setShared, theme } from "herdr";
+import { badge, fonts, palette, sectionHeader } from "./backlog-theme.js";
 
 export const AREAS = ["sidebar", "session", "session-sidebar", "tools", "queue"];
 // The area shown full screen: { area, shown: [ids hidden on the way in], zoomed: pane | null }.
@@ -103,19 +104,19 @@ export default class Area extends View {
       .gap(10)
       .items_center()
       .bg(t.chrome)
+      .font_family(fonts.base)
       .cursor_pointer()
       .on_click(() => expand(area))
       .child(this.button(t, `rail-open-${area}`, "rail", `Expand ${label}`, () => expand(area), t.accent))
       .child(v_flex().items_center().text_size(11).font_semibold().text_color(t.muted)
         .children([...label.toUpperCase()].map((c, i) => div().id(`rail-${area}-${i}`).child(c === " " ? " " : c))))
       .when(count > 0 || queue?.paused === true, (el) => el.child(
-        div().px(5).rounded(8).text_size(11).font_semibold()
-          .bg(queue?.paused ? t.blocked : t.accent).text_color(t.accent_foreground)
+        badge(div(), { tone: queue?.paused ? "needsYou" : "working" })
           .child(queue?.paused ? "!" : String(count))));
   }
 
   render() {
-    const t = theme();
+    const t = palette(theme());
     const { area, label = area ?? "", rail: isRail } = props() ?? {};
     if (!area) return div();
     if (isRail) return this.railView(t, area, label);
@@ -142,7 +143,8 @@ export default class Area extends View {
       .gap(4)
       .items_center()
       .bg(t.chrome)
-      .child(div().flex_1().truncate().text_size(11).font_semibold().text_color(t.muted).child(label.toUpperCase()))
+      .font_family(fonts.base)
+      .child(sectionHeader(div().flex_1().truncate().px(0).py(0), label))
       .when(Boolean(views), (el) => el.child(h_flex().gap(2).text_size(11)
         .child(view(VIEWS.chat, "Chat"))
         .child(view(VIEWS.terminal, "Terminal"))))

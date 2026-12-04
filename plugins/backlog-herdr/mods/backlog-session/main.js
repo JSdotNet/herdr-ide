@@ -16,6 +16,7 @@ import { readFile, readdir, exists } from "fs/promises";
 import os from "os";
 import { agents, checking, exec, focused, hc, home, panes, props, shared, terminals, theme, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
+import { fonts, palette, sectionHeader } from "./backlog-theme.js";
 import {
   SELECTED, contextPercent, emptyFacts, entryView, folderName, followedAddress, foldText, labelledSession, taskLook, worktreeText,
 } from "./session.js";
@@ -203,7 +204,7 @@ export default class SessionSidebar extends View {
 
   heading(t, text, right = null) {
     return h_flex().items_center().justify_between()
-      .child(div().text_size(11).font_semibold().text_color(t.muted).child(text))
+      .child(sectionHeader(div().px(0).py(0), text))
       .when(right !== null, (el) => el.child(div().text_size(12).text_color(t.foreground).child(right)));
   }
 
@@ -225,13 +226,13 @@ export default class SessionSidebar extends View {
     const view = this.entry?.id === facts.entryId ? this.entry.view : null;
     if (!view) {
       const said = this.entry?.error ? `Backlog: ${this.entry.error}` : "Reading the entry…";
-      return section.child(div().text_size(12).text_color(this.entry?.error ? t.blocked : t.muted).child(said));
+      return section.child(div().text_size(12).text_color(this.entry?.error ? t.errorText : t.muted).child(said));
     }
     return section
       .child(div().font_semibold().line_height(1.4).child(view.title))
       .child(h_flex().gap(6)
-        .when(Boolean(view.type), (el) => el.child(this.chip(view.type, t.selected, t.accent)))
-        .when(Boolean(view.status), (el) => el.child(this.chip(view.status, t.raised ?? t.hover, t.muted))));
+        .when(Boolean(view.type), (el) => el.child(this.chip(view.type, t.info, t.working)))
+        .when(Boolean(view.status), (el) => el.child(this.chip(view.status, t.raised, t.muted))));
   }
 
   environment(t, facts) {
@@ -241,7 +242,7 @@ export default class SessionSidebar extends View {
     const pr = facts.pullRequest ?? (this.entry?.id === facts.entryId ? this.entry?.pr : null);
     return v_flex().gap(6)
       .child(this.heading(t, "ENVIRONMENT"))
-      .child(div().truncate().text_size(12).text_color(t.muted).child(branch || "No branch"))
+      .child(div().truncate().font_family(fonts.mono).text_size(12).text_color(t.muted).child(branch || "No branch"))
       .when(Boolean(folder), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).tooltip(folder).child(`Worktree · ${worktreeText(folder)}`)))
       .child(pr
         ? this.link(t, "session-pr", `Pull request #${pr.number}`, pr.url).text_size(12)
@@ -252,7 +253,7 @@ export default class SessionSidebar extends View {
     const look = {
       done: { ring: t.done, fill: t.done, ink: t.muted },
       now: { ring: t.accent, fill: null, ink: t.foreground },
-      todo: { ring: t.dim, fill: null, ink: t.muted },
+      todo: { ring: t.strong, fill: null, ink: t.muted },
     };
     return v_flex().gap(8)
       .child(this.heading(t, "TASKS"))
@@ -269,7 +270,7 @@ export default class SessionSidebar extends View {
     const pct = contextPercent(facts.context, props()?.contextWindow ?? null);
     return v_flex().gap(6)
       .child(this.heading(t, "CONTEXT", pct === null ? "—" : `${pct}%`))
-      .child(div().h(6).rounded(3).bg(t.hover)
+      .child(div().h(6).rounded(3).bg(t.raised)
         .child(div().h(6).rounded(3).w(`${pct ?? 0}%`).bg(pct !== null && pct >= 85 ? t.blocked : t.accent)));
   }
 
@@ -283,9 +284,9 @@ export default class SessionSidebar extends View {
   }
 
   render(_cx) {
-    const t = theme();
+    const t = palette(theme());
     const root = v_flex().id("backlog-session").size_full().px(14).py(16).gap(18)
-      .bg(t.chrome).text_size(13).text_color(t.foreground).overflow_y_scrollbar();
+      .bg(t.chrome).font_family(fonts.base).text_size(13).text_color(t.foreground).overflow_y_scrollbar();
     if (!this.shown) return root.child(div().text_size(12).text_color(t.muted).child("Pick a session in the menu, or focus a Claude tab."));
     if (this.problem && !this.shown.file) return root.child(div().text_size(12).text_color(t.muted).child(this.problem));
     const facts = this.shown.facts;
@@ -295,6 +296,6 @@ export default class SessionSidebar extends View {
       .child(this.tasks(t, facts))
       .child(this.context(t, facts))
       .child(this.outputs(t, facts))
-      .when(Boolean(this.problem), (el) => el.child(div().text_size(11).text_color(t.blocked).child(this.problem)));
+      .when(Boolean(this.problem), (el) => el.child(div().text_size(11).text_color(t.errorText).child(this.problem)));
   }
 }

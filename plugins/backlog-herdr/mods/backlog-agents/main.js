@@ -14,6 +14,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, appHome, checking, focused, hc, nextCommand, props, run, setShared, shared, spaces, terminals, theme } from "herdr";
 import { LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, startArguments, startable, stateOf, terminalOf, tickText, unlabelledIn } from "./agents.js";
+import { badge, button, fonts, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -201,47 +202,34 @@ export default class Agents extends View {
     else if (row.tab) run("tab.select", { id: row.tab.id });
   }
 
+  // The design's needs-you dot: the state colour ringed in its own tint.
   badge(t) {
-    return div().w(8).h(8).rounded(4).flex_none().bg(t.blocked).border(2).border_color(t.chrome);
+    return div().w(14).h(14).rounded(7).flex_none().bg(t.blocked).border(3).border_color(t.warning);
   }
 
   row(t, row, selected) {
     const { agent, state } = row;
     const offer = startable(state);
-    const el = h_flex()
-      .id(`agent-${agent.key}`)
-      .h(30)
-      .px(8)
-      .gap(8)
-      .items_center()
-      .rounded(6)
-      .when(selected, (el) => el.bg(t.selected))
+    const el = rowStyle(h_flex().id(`agent-${agent.key}`), { selected, hover: !offer })
       .child(div().w(8).h(8).rounded(4).flex_none().bg(offer ? t.dim : t[DOT[state]] ?? t.unknown))
       .child(div().flex_1().truncate().text_color(offer ? t.muted : t.foreground).child(agent.title))
       .when(row.needs, (el) => el.child(this.badge(t)));
     if (offer) {
       return el
         .when(state === "stopped", (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("stopped")))
-        .child(div()
-          .id(`start-${agent.key}`)
-          .px(8)
-          .rounded(4)
-          .border(1)
-          .border_color(t.input)
+        .child(button(div().id(`start-${agent.key}`))
+          .h(22)
           .text_size(11)
-          .text_color(t.foreground)
-          .hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => this.start(row, cx))
           .child("Start"));
     }
     return el
-      .hover((s) => s.bg(selected ? t.selected : t.hover))
       .on_click(() => row.terminal && this.open(row))
       .child(div().flex_none().text_size(11).text_color(t.muted).child(tickText({ state, lastTick: row.lastTick, pace: agent.pace, now: this.now })));
   }
 
   render(_cx) {
-    const t = theme();
+    const t = palette(theme());
     const rows = this.rows();
     const selected = shared(SELECTED)?.terminal ?? null;
     const needs = rows.filter((r) => r.needs).length;
@@ -252,12 +240,12 @@ export default class Agents extends View {
       .py(4)
       .gap(2)
       .bg(t.chrome)
+      .font_family(fonts.base)
       .text_size(13)
       .text_color(t.foreground)
-      .child(h_flex().px(8).py(4).gap(8).items_center()
-        .child(div().flex_1().text_size(11).font_semibold().text_color(t.muted).child("2 · AGENTS"))
-        .when(needs > 0, (el) => el.child(div().min_w(18).h(18).px(5).rounded(9).bg(t.blocked).text_color(t.background)
-          .text_size(11).font_semibold().items_center().justify_center().flex().child(String(needs)))))
+      .child(sectionHeader(h_flex())
+        .child(div().flex_1().child("2 · AGENTS"))
+        .when(needs > 0, (el) => el.child(badge(div()).child(String(needs)))))
       .child(v_flex().id("agents-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
         .children(rows.map((r) => this.row(t, r, selected !== null && r.terminal?.address === selected))))
       .when(this.error !== null, (el) => el.child(div().px(8).text_size(11).text_color(t.blocked).child(this.error)));

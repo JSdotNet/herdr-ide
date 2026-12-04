@@ -11,6 +11,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, checking, exec, focused, panes, run, shared, terminals, theme, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
+import { design, fonts, palette } from "./backlog-theme.js";
 import { SELECTED, followedAddress, labelledSession, pickRun, runView, worktreeKey } from "./delivery.js";
 
 // How often the shown run is re-read, and the worktree's run list looked at again.
@@ -107,8 +108,8 @@ export default class DeliveryTab extends View {
   stage(t, stage, i, last) {
     const look = {
       done: { ring: t.done, fill: t.done, rail: t.done, ink: t.foreground, weight: "medium" },
-      waiting: { ring: t.working, fill: null, rail: t.border, ink: t.foreground, weight: "bold" },
-      todo: { ring: t.dim, fill: null, rail: t.border, ink: t.muted, weight: "normal" },
+      waiting: { ring: t.blocked, fill: null, rail: t.border, ink: t.foreground, weight: "bold" },
+      todo: { ring: t.strong, fill: null, rail: t.border, ink: t.muted, weight: "normal" },
     }[stage.mark];
     const name = div().text_color(look.ink).child(stage.name);
     return h_flex().id(`stage-${i}`).gap(12).items_start()
@@ -123,7 +124,7 @@ export default class DeliveryTab extends View {
   card(t) {
     const address = this.shown?.address;
     return h_flex().id("validation").mx(12).mb(12).p(12).gap(10).items_center().rounded(10)
-      .border(1).border_color(t.working).bg(t.surface ?? t.raised ?? t.hover)
+      .border(1).border_color(t.blocked).bg(t.warning)
       .child(div().flex_1().line_height(1.4).child("Personal Validation waits on you: the draft pull request is ready to check."))
       .child(div().id("validate").h(32).px(12).flex().items_center().rounded(8).cursor_pointer()
         .bg(t.accent).text_color(t.accent_foreground).font_semibold()
@@ -134,22 +135,22 @@ export default class DeliveryTab extends View {
   }
 
   render(_cx) {
-    const t = theme();
-    const root = v_flex().id("backlog-delivery").size_full().bg(t.chrome).text_size(13).text_color(t.foreground);
+    const t = palette(theme());
+    const root = v_flex().id("backlog-delivery").size_full().bg(t.background).font_family(fonts.base).text_size(13).text_color(t.foreground);
     const say = (text, color = t.muted) => root.child(div().px(16).py(14).text_size(12).text_color(color).child(text));
     if (!this.shown) return say("Pick a session in the menu, or focus a Claude tab.");
     const view = this.shown.view;
     if (!view) {
-      if (this.problem) return say(`Backlog: ${this.problem}`, t.blocked);
+      if (this.problem) return say(`Backlog: ${this.problem}`, t.errorText);
       return say(this.shown.worktree ? "No delivery run in this session's worktree yet." : "This terminal has no working folder.");
     }
     return root
       .child(v_flex().px(16).py(14).gap(6).border_b(1).border_color(t.border)
-        .child(div().font_semibold().text_size(15).truncate().child(view.title))
+        .child(div().font_family(fonts.heading).font_semibold().text_size(design.headingSize).truncate().child(view.title))
         .when(Boolean(view.sub), (el) => el.child(div().text_size(12).text_color(t.muted).child(view.sub))))
       .child(v_flex().id("stages").flex_1().px(16).py(14).overflow_y_scrollbar()
         .children(view.stages.map((s, i) => this.stage(t, s, i, i === view.stages.length - 1))))
       .when(view.waits, (el) => el.child(this.card(t)))
-      .when(Boolean(this.problem), (el) => el.child(div().px(16).pb(8).text_size(11).text_color(t.blocked).child(this.problem)));
+      .when(Boolean(this.problem), (el) => el.child(div().px(16).pb(8).text_size(11).text_color(t.errorText).child(this.problem)));
   }
 }

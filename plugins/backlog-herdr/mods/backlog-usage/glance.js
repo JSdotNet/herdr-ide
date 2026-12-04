@@ -14,9 +14,10 @@
 
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { readTextFile, exec, home, appHome, theme, settings, layout, run, checking, agents, shared, setShared, window as app } from "herdr";
+import { readTextFile, exec, home, appHome, theme, layout, run, checking, agents, shared, setShared, window as app } from "herdr";
 import { fromCache, codexLast, codexPick, sampledCodexWeek, widgetRows, widgetForecast, levelColor } from "./limits.js";
 import { WEEK_MS } from "./pace.js";
+import { fonts, palette } from "./backlog-theme.js";
 
 const CACHE = () => `${home()}/.claude/statusline/.usage-cache.json`;
 const COLLECT = () => `${appHome()}/mods/backlog-usage/collect.mjs`;
@@ -38,7 +39,7 @@ done
 [ $# -gt 0 ] || exit 0
 f=$(ls -1t "$@" | head -n 1)
 tail -c 524288 "$f" | grep '"rate_limits":{' | tail -n 8`;
-const MONO = () => settings()?.font_family ?? "JetBrains Mono";
+const MONO = () => fonts.mono;
 // The agents' own icons, in full color, from the app's home.
 export const ICON = { claude: "icons/claude.svg", codex: "icons/codex.svg" };
 export const agentIcon = (agent, size) => image(ICON[agent] ?? ICON.claude).w(size).h(size).flex_none();
@@ -193,7 +194,7 @@ export default class Glance {
   render(_cx) {
     this.syncDashboard(Date.now());
     const rows = this.shown ?? [];
-    const t = theme(), width = sidebarWidth();
+    const t = palette(theme()), width = sidebarWidth();
     return width < 160
       ? v_flex().size_full().items_center().pb(2).child(this.rail(t, rows)).child(this.refreshButton(t))
       : this.side(t, rows, width);

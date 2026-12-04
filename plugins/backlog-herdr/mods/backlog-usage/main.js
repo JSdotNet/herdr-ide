@@ -35,6 +35,7 @@ import { HOUR_MS, localMidnight, nextLocalMidnight, usableStart, WEEK_MS, evenAt
 import { verdict, limitBlock, paceWords, levelColor, dayWord, clock, dur, dryAt, byDanger, shortWhen as whenShort } from "./limits.js";
 import Glance, { agentIcon, publishLimits } from "./glance.js";
 import * as alias from "./alias.js";
+import { colors as backlogColors, fonts, palette as backlogPalette, state } from "./backlog-theme.js";
 
 const HERE = () => `${appHome()}/mods/backlog-usage`;
 const SNAPSHOT = () => `${home()}/.local/state/herdr-usage/view.json`;
@@ -57,15 +58,15 @@ const QUIET_MS = 15 * 60_000;
 // The bars rise once, on the first figures after the dialog opens.
 const RISE_MS = 350;
 
-// One color a project (palette()). Neighbours are told apart by color-blind eyes on the dialog's
-// surface. Green is left out: it is the "spare" level's color.
-const PALETTE = ["#5b8def", "#e3814f", "#8b7cf6", "#22a99a", "#b08d1e", "#d9649a"];
+// One color a project (palette()): Backlog's chart bands, then its secondary and error inks.
+// Green is left out: it is the "spare" level's color.
+const PALETTE = [backlogColors.primary, state.working, state.needsYou, state.idle, backlogColors.secondary, backlogColors.errorText];
 // The sidebar's space-avatar colors (MARK in spaces-sidebar).
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
-const GREEN = "#3fae6a";
+const GREEN = state.done;
 
 // Type, px at zoom 1: words in the app's UI font, every figure in MONO.
-const MONO = "Geist Mono";
+const MONO = fonts.mono;
 const LABEL = 11.5, BODY = 13, SECTION = 15, FIGURE = 20, HEADLINE = 28;
 const ROW_H_ = 20;
 const PAD = 24;
@@ -1798,13 +1799,13 @@ export default class Usage extends View {
   }
 
   draw(cx) {
-    const t = theme();
+    const t = backlogPalette(theme());
     this.relink(cx);
     const rv = this.snap ? this.ensure(cx) : null;
     this.colors = this.palette(rv ?? this.snap?.ranges?.[this.range]);
     const range = RANGES.find((r) => r.id === this.range);
     const lay = this.fit();
-    const root = v_flex().id("usage").size_full().min_h(0).bg(t.popover).text_color(t.foreground).text_size(BODY)
+    const root = v_flex().id("usage").size_full().min_h(0).bg(t.popover).font_family(fonts.base).text_color(t.foreground).text_size(BODY)
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx))
       .on_size_change((size, cx) => {
@@ -1816,7 +1817,7 @@ export default class Usage extends View {
     const body = v_flex().id("usage-body").flex_1().min_h(0).overflow_y_scroll();
     if (this.failed) {
       body.child(h_flex().flex_none().px(PAD).py(8).gap(12).items_center().border_b(1).border_color(t.border).text_size(BODY)
-        .child(div().flex_1().min_w(0).truncate().text_color(t.ansi1).child(this.failed))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.errorText).child(this.failed))
         .child(div().id("usage-retry").px(8).py(3).rounded(5).cursor_pointer().text_color(t.muted)
           .hover((st) => st.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => cx.spawn(async (cx) => this.collect(cx)))

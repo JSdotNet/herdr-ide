@@ -278,8 +278,10 @@ export function widgetForecast(rows, hoveredAgent) {
 }
 
 // Theme color of a level.
+// Backlog's state colours, not the terminal's ANSI ones: spare in done's green, tight in the
+// needs-you amber, dry in the error ink.
 export function levelColor(level, t) {
-  return level === "ok" ? t.ansi2 : level === "tight" ? t.ansi3 : level === "none" ? t.dim : t.ansi1;
+  return level === "ok" ? t.done : level === "tight" ? t.blocked : level === "none" ? t.dim : t.errorText;
 }
 
 export { HOUR_MS };

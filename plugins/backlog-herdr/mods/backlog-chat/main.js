@@ -16,6 +16,8 @@ import { readFile, readdir, exists, writeFile } from "fs/promises";
 import os from "os";
 import { Buffer } from "buffer";
 import { agents, terminals, panes, focused, props, layout, hc, exec, home, run, theme, settings, watchFolder, shared, setShared, openOverlay, appHome, readTextFile, writeTextFile, fonts, checking, window as app } from "herdr";
+// Backlog's look (../../theme): herdr's own `fonts()` keeps its name, so the theme's families come in as backlogFonts.
+import { design, fonts as backlogFonts, palette } from "./backlog-theme.js";
 import COMMANDS from "./commands.js";
 import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
@@ -125,7 +127,7 @@ function lookColors(look) {
     // Whether the theme itself is dark comes from its `solid` (a primary button: paper in a dark
     // theme, ink in a light one), a color the chat never writes: `foreground` is already the
     // chat's own override once written (it kept the palette from landing, 2026-11-17).
-    const themeDark = HEX.test(theme().solid) ? !isDark(theme().solid) : null;
+    const themeDark = HEX.test(palette(theme()).solid) ? !isDark(palette(theme()).solid) : null;
     if (themeDark !== null && themeDark !== dark) {
       if (!out.foreground) out.foreground = dark ? "#e6edf3" : "#24292f";
       ANSI[dark ? "dark" : "light"].forEach((color, i) => { out[`ansi${i}`] = color; });
@@ -229,7 +231,7 @@ if (shared(DEV_CHOICE) == null && /^win/.test(os.platform())) {
 const GAPS = { tight: 6, normal: 10, roomy: 16 };
 // The theme with the chat's accent and background swapped in.
 function chatTheme() {
-  const t = theme();
+  const t = palette(theme());
   const look = chatLook();
   const out = { ...t, accent: HEX.test(look.accent) ? look.accent : t.accent, background: HEX.test(look.bg) ? look.bg : t.background };
   // A chosen text color also makes the secondary text: the same color, fainter.
@@ -1413,7 +1415,7 @@ export default class ClaudeChat extends View {
     const choice = (c) => {
       const on = this.bqPicked.includes(c.id);
       return div().id(`bq-choice-${c.id}`).h(px(30)).px(12).flex().items_center().rounded(8).border(1)
-        .border_color(on ? t.accent : t.border).text_size(px(13)).cursor_pointer()
+        .border_color(on ? t.accent : t.strong).text_size(px(13)).cursor_pointer()
         .when(on, (el) => el.bg(t.accent).text_color(t.accent_foreground ?? t.background).font_semibold())
         .when(!on, (el) => el.text_color(t.foreground).hover((s) => s.bg(t.hover)))
         .when(this.bqSending, (el) => el.opacity(0.6))
@@ -1421,7 +1423,7 @@ export default class ClaudeChat extends View {
         .child(c.label);
     };
     const question = q.summary && q.summary !== q.title ? q.summary : q.title;
-    return v_flex().id("backlog-question").gap(10).p(12).rounded(10).border(1).border_color(t.blocked).bg(fade(t.blocked, "1f"))
+    return v_flex().id("backlog-question").gap(10).p(12).rounded(10).border(1).border_color(t.blocked).bg(t.warning)
       .child(h_flex().gap(8).items_center()
         .child(div().size(8).flex_none().rounded(4).bg(t.blocked))
         .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child("Question for you"))
@@ -1429,10 +1431,10 @@ export default class ClaudeChat extends View {
       .when(Boolean(q.summary) && q.summary !== q.title, (el) => el.child(div().text_size(px(12)).text_color(t.muted).child(q.title)))
       .child(div().id("bq-text").max_h(this.cardMax()).overflow_y_scrollbar().text_color(t.foreground).child(question))
       .when(Boolean(spec?.choices.length), (el) => el.child(h_flex().flex_wrap().gap(8).children(spec.choices.map(choice))))
-      .when(words, (el) => el.child(div().h(px(34)).px(10).flex().items_center().rounded(8).border(1).border_color(t.input).bg(t.background)
+      .when(words, (el) => el.child(div().h(px(34)).px(10).flex().items_center().rounded(8).border(1).border_color(t.strong).bg(t.background)
         .child(Input.new(this.bqText).flex_1().text_size(px(13)).text_color(t.foreground))))
       .when(!spec, (el) => el.child(div().text_size(px(12)).text_color(t.muted).child("This one takes no answer here: answer it in Backlog.")))
-      .when(Boolean(this.bqProblem), (el) => el.child(div().text_size(px(12)).text_color(t.blocked).child(this.bqProblem)))
+      .when(Boolean(this.bqProblem), (el) => el.child(div().text_size(px(12)).text_color(t.errorText).child(this.bqProblem)))
       .child(h_flex().gap(8).items_center()
         .child(div().flex_1().min_w(0).text_size(px(11)).text_color(t.dim).child("Answers go through Backlog, so the phone app can answer too."))
         .when(Boolean(spec) && (words || spec.allowMultiple), (el) => el.child(
@@ -1444,10 +1446,10 @@ export default class ClaudeChat extends View {
   headerTitle(t, agent) {
     const { prefix, rest } = titleParts(sessionTitle(this.titles, this.sessionId(), agent.title));
     return v_flex().flex_1().min_w(0)
-      .child(h_flex().min_w(0).gap(6).font_semibold().text_color(t.foreground)
+      .child(h_flex().min_w(0).gap(6).font_family(backlogFonts.heading).text_size(design.titleSize).font_semibold().text_color(t.foreground)
         .when(Boolean(prefix), (el) => el.child(div().flex_none().text_color(t.accent).child(prefix)))
         .child(div().flex_1().min_w(0).truncate().child(rest || "Claude")))
-      .child(div().min_w(0).truncate().text_size(11).text_color(t.dim)
+      .child(div().min_w(0).truncate().text_size(12).text_color(t.muted)
         .child(subtitle(agent.space_name, agent.status, this.bq.length > 0)));
   }
 
@@ -2450,7 +2452,8 @@ export default class ClaudeChat extends View {
       .when(item.error, (el) => el.child(div().p(8).border_t(1).border_color(t.border).text_color(t.blocked).child(item.result || "(failed)")));
   }
 
-  mono() { return settings().font_family ?? settings().font ?? "JetBrains Mono"; }
+  // Backlog's code face, whatever font the terminal uses.
+  mono() { return backlogFonts.mono; }
 
   button(t, id, label, onClick, strong) {
     return div().id(id).px(10).py(4).rounded(6).text_size(px(12)).cursor_pointer()
@@ -2531,7 +2534,7 @@ export default class ClaudeChat extends View {
   // color on its sliders, and the sliders' color.
   dialStart(key) {
     const now = chatLook()[key];
-    const own = String(theme()[{ accent: "accent", bg: "background", fg: "foreground" }[key]] ?? "");
+    const own = String(palette(theme())[{ accent: "accent", bg: "background", fg: "foreground" }[key]] ?? "");
     return HEX.test(now) ? now : /^#[0-9a-f]{6}/i.test(own) ? own.slice(0, 7) : "#808080";
   }
   loadDial(color) {
@@ -2588,7 +2591,7 @@ export default class ClaudeChat extends View {
     const colors = (key, label, choices) => v_flex()
       .child(row(label, h_flex().flex_none().gap(6).items_center()
         .children(Object.entries({ theme: "Theme's", ...choices }).map(([value, name]) => div().id(`look-${key}-${value}`).size(18).rounded(9).cursor_pointer()
-          .bg(value !== "theme" ? value : key === "bg" ? "#00000000" : theme()[key === "fg" ? "foreground" : "accent"])
+          .bg(value !== "theme" ? value : key === "bg" ? "#00000000" : palette(theme())[key === "fg" ? "foreground" : "accent"])
           .border(2).border_color(look[key].toLowerCase() === value ? ring(key) : t.border)
           .tooltip(name)
           .on_click((_e, cx) => {
@@ -2928,7 +2931,7 @@ export default class ClaudeChat extends View {
   }
 
   render(cx) {
-    if (props()?.settings) return this.settingsMenu(theme());
+    if (props()?.settings) return this.settingsMenu(palette(theme()));
     const t = chatTheme();
     const agent = this.target();
     // Another agent: show what's kept of it now and catch up at once, not on the next 2 s tick.
@@ -2942,7 +2945,7 @@ export default class ClaudeChat extends View {
     if (seen && seen !== this.seen) cx.timer.after(50, () => this.box.focus());
     this.seen = seen;
     const look = chatLook();
-    const root = v_flex().size_full().min_h(0).bg(t.background).text_size(px(13));
+    const root = v_flex().size_full().min_h(0).bg(t.background).font_family(backlogFonts.base).text_size(px(13));
     // The chosen font goes to the messages and the box, not the header.
     const family = look.font === "mono" ? this.mono() : ownFont(look) ? look.font : null;
     const font = (el) => el.when(Boolean(family), (el) => el.font_family(family));

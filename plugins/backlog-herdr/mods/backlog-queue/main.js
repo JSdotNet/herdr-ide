@@ -14,6 +14,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, props, setShared, checking, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
+import { design, fonts, fontWeight, palette } from "./backlog-theme.js";
 
 const POLL_MS = 5_000;
 // After a failure (the app closed, no grant) it backs off to this.
@@ -23,7 +24,8 @@ const STUCK_MS = 60_000;
 export const SHARED = "backlog.queue";
 // Shown in the list: a request still on its way to a session.
 const ACTIVE = new Set(["requested", "claimed", "started"]);
-const TAG = { requested: "idle", claimed: "working", started: "done" };
+// The design's request tags: a tint behind the state's ink, by palette name.
+const TAG = { requested: ["raised", "muted"], claimed: ["info", "working"], started: ["success", "successText"] };
 
 export default class Queue extends View {
   init(_props, cx) {
@@ -201,8 +203,8 @@ export default class Queue extends View {
   }
 
   tag(t, state) {
-    const color = t[TAG[state]] ?? t.muted;
-    return div().px(6).rounded(4).border(1).border_color(color).text_color(color).child(state);
+    const [bg, ink] = TAG[state] ?? TAG.requested;
+    return div().px(6).rounded(4).bg(t[bg]).text_color(t[ink]).child(state);
   }
 
   // Why a waiting request is not handed out, or null: the kill switch, or its repository paused
@@ -218,14 +220,14 @@ export default class Queue extends View {
     const repo = r.repository.split("/").pop();
     const held = this.heldBy(r);
     return this.card(t, `req-${r.id}`)
-      .child(div().text_size(13).font_semibold().text_color(t.foreground).child(this.title(r)))
+      .child(div().text_size(13).font_weight(fontWeight.medium).text_color(t.foreground).child(this.title(r)))
       .child(h_flex().gap(6).items_center().text_size(11).text_color(t.muted)
         .child(this.tag(t, r.state))
         .child(div().truncate().child(repo))
         .child(div().ml_auto().child(r.kind)))
       .when(Boolean(r.claimedBy), (el) => el.child(div().text_size(11).text_color(t.muted).truncate()
         .tooltip(r.claimedBy).child(`claimed by ${r.claimedBy}`)))
-      .when(Boolean(held), (el) => el.child(div().text_size(11).text_color(t.blocked).child(held)));
+      .when(Boolean(held), (el) => el.child(div().text_size(11).text_color(t.errorText).child(held)));
   }
 
   deliveryCard(t, d) {
@@ -235,12 +237,12 @@ export default class Queue extends View {
     return this.card(t, `del-${d.id}`)
       .child(div().text_size(13).text_color(t.foreground).child(`“${first(d.answer)}” → ${to}`))
       .child(div().text_size(11).text_color(t.muted).truncate().child(first(d.question)))
-      .child(div().text_size(11).text_color(d.desktopSessionId ? t.muted : t.blocked).child(waits));
+      .child(div().text_size(11).text_color(d.desktopSessionId ? t.muted : t.errorText).child(waits));
   }
 
   action(t, id, label, color, onClick) {
-    return div().id(id).h(28).px(10).flex().items_center().rounded(6).border(1).border_color(color)
-      .text_size(12).text_color(color).cursor_pointer().hover((s) => s.bg(t.hover))
+    return div().id(id).h(design.buttonHeight).px(10).flex().items_center().rounded(design.rowRadius).border(1).border_color(color)
+      .text_size(design.buttonSize).text_color(color).cursor_pointer().hover((s) => s.bg(t.raised))
       .when(this.switching, (el) => el.opacity(0.5))
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
       .child(label);
@@ -253,11 +255,11 @@ export default class Queue extends View {
     const rows = held.length ? held : ["Every repository"];
     return v_flex().gap(8)
       .child(this.heading(t, "PAUSED", null))
-      .children(rows.map((repo) => h_flex().id(`paused-${repo}`).gap(8).items_center().px(10).py(8).rounded(8).border(1).border_color(t.blocked)
+      .children(rows.map((repo) => h_flex().id(`paused-${repo}`).gap(8).items_center().px(10).py(8).rounded(8).border(1).border_color(t.errorText).bg(t.error)
         .child(v_flex().flex_1().min_w(0).gap(2)
           .child(div().text_size(13).text_color(t.foreground).truncate().child(repo.split("/").pop()))
-          .child(div().text_size(11).text_color(t.blocked).child("dispatching is paused")))
-        .child(this.action(t, `resume-${repo}`, "Resume", t.blocked, (cx) => this.setPaused(cx, false)))));
+          .child(div().text_size(11).text_color(t.errorText).child("dispatching is paused")))
+        .child(this.action(t, `resume-${repo}`, "Resume", t.errorText, (cx) => this.setPaused(cx, false)))));
   }
 
   // The repositories paused after three failed sessions in a row (local ADR 0079 §5), each with
@@ -265,15 +267,15 @@ export default class Queue extends View {
   failedSection(t) {
     return v_flex().gap(8)
       .child(this.heading(t, "PAUSED AFTER FAILURES", this.pausedRepositories.length))
-      .children(this.pausedRepositories.map((p) => h_flex().id(`failed-${p.repository}`).gap(8).items_center().px(10).py(8).rounded(8).border(1).border_color(t.blocked)
+      .children(this.pausedRepositories.map((p) => h_flex().id(`failed-${p.repository}`).gap(8).items_center().px(10).py(8).rounded(8).border(1).border_color(t.errorText).bg(t.error)
         .child(v_flex().flex_1().min_w(0).gap(2)
           .child(div().text_size(13).text_color(t.foreground).truncate().tooltip(p.repository).child(p.repository.split("/").pop()))
-          .child(div().text_size(11).text_color(t.blocked).child(`${p.failuresInRow} failed sessions in a row`)))
-        .child(this.action(t, `resume-failed-${p.repository}`, "Resume", t.blocked, (cx) => this.resumeRepository(cx, p.repository)))));
+          .child(div().text_size(11).text_color(t.errorText).child(`${p.failuresInRow} failed sessions in a row`)))
+        .child(this.action(t, `resume-failed-${p.repository}`, "Resume", t.errorText, (cx) => this.resumeRepository(cx, p.repository)))));
   }
 
   killSwitchBanner(t) {
-    return div().id("kill-switch").px(10).py(8).rounded(8).border(1).border_color(t.blocked).text_size(12).text_color(t.blocked)
+    return div().id("kill-switch").px(10).py(8).rounded(8).border(1).border_color(t.errorText).bg(t.error).text_size(12).text_color(t.errorText)
       .child("Every agent is stopped: nothing is handed out until the kill switch is released (Settings, Agent limits, or the top bar).");
   }
 
@@ -286,13 +288,13 @@ export default class Queue extends View {
       .on_click((_e, cx) => this.setPaused(cx, on))
       .child(h_flex().w(28).h(16).p(2).rounded(8).bg(on ? t.accent : t.border).when(on, (el) => el.justify_end())
         .child(div().size(12).rounded(6).bg(t.background)))
-      .child(div().text_size(12).text_color(on ? t.muted : t.blocked).child(on ? "Dispatch on" : "Dispatch paused"));
+      .child(div().text_size(12).text_color(on ? t.muted : t.errorText).child(on ? "Dispatch on" : "Dispatch paused"));
   }
 
   render(cx) {
-    const t = theme();
+    const t = palette(theme());
     const body = v_flex().id("queue-body").flex_1().min_h(0).gap(16).overflow_y_scrollbar();
-    const empty = (text) => div().text_size(12).text_color(t.dim).child(text);
+    const empty = (text) => div().text_size(12).text_color(t.muted).child(text);
     return v_flex()
       .id("backlog-queue")
       .size_full()
@@ -300,10 +302,11 @@ export default class Queue extends View {
       .py(14)
       .gap(16)
       .bg(t.chrome)
+      .font_family(fonts.base)
       .text_size(13)
       .text_color(t.foreground)
       .child(h_flex().gap(8).items_center()
-        .child(div().flex_1().text_size(15).font_semibold().child("Queue"))
+        .child(div().flex_1().font_family(fonts.heading).text_size(design.headingSize).font_semibold().child("Queue"))
         .when(this.loaded, (el) => el.child(this.dispatchSwitch(t))))
       .child(body
         .when(this.killSwitch, (el) => el.child(this.killSwitchBanner(t)))
@@ -317,7 +320,7 @@ export default class Queue extends View {
           .when(this.deliveries.length === 0, (el) => el.child(empty(this.loaded ? "None waiting." : "")))
           .children(this.deliveries.map((d) => this.deliveryCard(t, d))))
         .when(this.paused, (el) => el.child(this.pausedSection(t))))
-      .child(div().text_size(11).text_color(this.switchError || this.error ? t.blocked : t.dim)
+      .child(div().text_size(11).text_color(this.switchError || this.error ? t.errorText : t.muted)
         .child(this.switchError ?? this.error ?? "The orchestrator claims from here inside the daily budget and capacity."));
   }
 }

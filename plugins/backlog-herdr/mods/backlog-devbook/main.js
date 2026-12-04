@@ -10,10 +10,11 @@
 // agent; its repository is its folder's GitHub remote. props: { build? } — "release" or "debug" to
 // pin which Backlog app is asked.
 
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { agents, checking, exec, focused, panes, props, shared, terminals, theme, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
+import { badge, button as buttonStyle, fonts, palette } from "./backlog-theme.js";
 import { SELECTED, followedAddress, noteAddress, noteBody, repositoryOfRemote, treeOf } from "./devbook.js";
 
 // How often the followed session is looked at, and the tree read again for new note counts.
@@ -159,16 +160,17 @@ export default class DevbookTab extends View {
   }
 
   button(t, id, label, primary, enabled, onClick) {
-    return div().id(id).h(28).px(10).flex().items_center().rounded(6).text_size(12)
-      .when(primary, (el) => el.bg(t.solid).text_color(t.solid_foreground).font_semibold())
-      .when(!primary, (el) => el.border(1).border_color(t.border).text_color(t.foreground))
+    return buttonStyle(div().id(id), { primary })
+      .px(10)
+      .when(primary, (el) => el.font_semibold())
+      .when(!primary, (el) => el.border_color(t.strong))
       .when(!enabled, (el) => el.opacity(0.5))
       .when(enabled, (el) => el.cursor_pointer().on_click((_e, cx) => onClick(cx)))
       .child(label);
   }
 
   count(t, n) {
-    return div().px(6).rounded(9).text_size(11).font_bold().bg(t.accent).text_color(t.accent_foreground).child(String(n));
+    return badge(div()).child(String(n));
   }
 
   tree(t) {
@@ -183,7 +185,7 @@ export default class DevbookTab extends View {
       list.child(h_flex().id(`folder-${f.key}`).gap(6).h(26).px(6).items_center().rounded(6).cursor_pointer()
         .text_color(t.muted).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => { if (shut) this.collapsed.delete(f.key); else this.collapsed.add(f.key); cx.notify(); })
-        .child(div().w(12).child(shut ? "▸" : "▾"))
+        .child(div().w(12).child(svg(`mods/backlog-devbook/chevron-${shut ? "right" : "down"}.svg`).size(12)))
         .child(div().flex_1().truncate().child(f.label))
         .when(shut && f.notes > 0, (el) => el.child(this.count(t, f.notes))));
       if (shut) continue;
@@ -213,7 +215,7 @@ export default class DevbookTab extends View {
     const sel = this.selection;
     const box = v_flex().gap(8).p(10).rounded(8).bg(t.chrome).border(1).border_color(t.accent)
       .child(div().text_size(12).text_color(t.muted).truncate().child(`Note on “${sel.text}”`))
-      .child(div().rounded(6).border(1).border_color(t.border).p(6).child(Textarea.new(this.note)))
+      .child(div().rounded(6).border(1).border_color(t.strong).bg(t.background).p(6).child(Textarea.new(this.note)))
       .child(h_flex().gap(8).justify_end()
         .child(this.button(t, "note-cancel", "Cancel", false, !this.posting, (cx) => { this.selection = null; this.note.set_value(""); cx.notify(); }))
         .child(this.button(t, "note-post", this.posting ? "Posting…" : "Post note", true, !this.posting, (cx) => this.postNote(cx))));
@@ -223,7 +225,7 @@ export default class DevbookTab extends View {
   chapter(t) {
     const pane = v_flex().id("devbook-chapter").flex_1().min_h(0).p(16).gap(12).overflow_y_scrollbar();
     if (!this.open) return pane.child(div().text_size(12).text_color(t.muted).child("Pick a chapter. Select words in it to leave a note."));
-    if (this.open.error) return pane.child(div().text_size(12).text_color(t.blocked).child(`Backlog: ${this.open.error}`));
+    if (this.open.error) return pane.child(div().text_size(12).text_color(t.errorText).child(`Backlog: ${this.open.error}`));
     if (this.open.markdown === null) return pane.child(div().text_size(12).text_color(t.muted).child("Reading the chapter…"));
     const path = this.open.path;
     const md = this.open.markdown;
@@ -243,19 +245,19 @@ export default class DevbookTab extends View {
       .child(view)
       .when(this.selection?.path === path && !archived, (el) => el.child(this.noteBox(t)))
       .when(this.selection?.path === path && archived, (el) => el.child(div().text_size(12).text_color(t.muted).child("This repository is archived: its devbook takes no new notes.")))
-      .when(Boolean(this.said), (el) => el.child(div().text_size(12).text_color(this.said.ok ? t.done : t.blocked).child(this.said.text)));
+      .when(Boolean(this.said), (el) => el.child(div().text_size(12).text_color(this.said.ok ? t.done : t.errorText).child(this.said.text)));
   }
 
   render(_cx) {
-    const t = theme();
-    const root = v_flex().id("backlog-devbook").size_full().bg(t.background).text_size(13).text_color(t.foreground);
+    const t = palette(theme());
+    const root = v_flex().id("backlog-devbook").size_full().bg(t.background).font_family(fonts.base).text_size(13).text_color(t.foreground);
     if (!this.repository) {
       return root.p(14).child(div().text_size(12).text_color(t.muted)
         .child(this.address() ? "This session's folder has no GitHub remote, so it has no devbook in Backlog." : "Pick a session in the menu, or focus a Claude tab."));
     }
     return root
       .child(h_flex().px(14).py(10).gap(8).items_center().border_b(1).border_color(t.border)
-        .child(div().flex_1().h(32).px(10).flex().items_center().rounded(8).border(1).border_color(t.border)
+        .child(div().flex_1().h(32).px(10).flex().items_center().rounded(8).border(1).border_color(t.strong).bg(t.chrome)
           .child(Input.new(this.search).flex_1().text_size(13))))
       .child(this.tree(t))
       .child(this.chapter(t))

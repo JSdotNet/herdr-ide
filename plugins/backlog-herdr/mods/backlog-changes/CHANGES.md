@@ -18,6 +18,7 @@ original.
 | `notes-client.js` | New: `postNote`, over `backlog.js`'s token and 401 retry. |
 | `backlog.js` | New: `mods/backlog-queue/backlog.js`, copied unchanged (`tests/shared-copies.test.mjs`). |
 | `changes.test.mjs` | New: holds `changes.js` (`node --test changes.test.mjs`). |
+| `main.js`, `change-note.js`, `notes.js`, `file-picker.js` | Restyled in Backlog's look from `backlog-theme.js` (`../../theme/`), a copy of which is new here: colours come from its `palette()` whatever herdr theme is picked; additions and deletions are Backlog's success and error inks on their tints instead of the terminal's ANSI green and red at 25 % opacity; the diff is in Fira Code instead of the terminal's font, the rest in Inter instead of the system UI font, as the design's Changes artboard draws it. Syntax colours other than green and red stay the terminal's. |
 
 ## Not changed
 

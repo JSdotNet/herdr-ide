@@ -20,6 +20,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme, props, shared, setShared, notify, checking, openOverlay, exec, appHome, run, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
+import { badge, fonts, palette } from "./backlog-theme.js";
 import { SHARED, MOD, publish, unreachable, fresh, toast } from "./needs-you.js";
 import { USAGE_SHARED, USAGE_MOD, claudeWeek, level, weekTip, bellLabel, budgetDay, budgetTip, stopButton } from "./topbar.js";
 
@@ -176,10 +177,11 @@ export default class TopBar extends View {
         .justify_center()
         .bg(t.accent)
         .text_color(t.accent_foreground)
+        .font_family(fonts.heading)
         .text_size(13)
         .font_semibold()
         .child("B"))
-      .child(div().text_size(14).font_semibold().child("Backlog"))
+      .child(div().font_family(fonts.heading).text_size(14).font_semibold().child("Backlog"))
       .child(div().text_color(t.muted).child("in herdr"));
   }
 
@@ -201,7 +203,7 @@ export default class TopBar extends View {
         .w(96)
         .h(6)
         .rounded(3)
-        .bg(t.border)
+        .bg(t.raised)
         .child(div().w(Math.round((96 * (pct ?? 0)) / 100)).h(6).rounded(3).bg(fill)))
       .child(div().min_w(34).child(pct == null ? "—" : `${pct}%`));
   }
@@ -249,21 +251,10 @@ export default class TopBar extends View {
       .tooltip(bellLabel(published, this.error))
       .on_click((_e, cx) => { cx.stop_propagation(); this.openCards(); })
       .child(svg("mods/backlog-topbar/bell.svg").size(16))
-      .when(count > 0, (el) => el.child(div()
+      .when(count > 0, (el) => el.child(badge(div())
         .absolute()
         .top(-6)
         .right(-6)
-        .min_w(18)
-        .h(18)
-        .px(4)
-        .rounded(9)
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(t.working)
-        .text_color(t.background)
-        .text_size(11)
-        .font_semibold()
         .child(String(count))));
   }
 
@@ -278,16 +269,18 @@ export default class TopBar extends View {
       .flex()
       .flex_none()
       .items_center()
+      .gap(8)
       .rounded(8)
       .border(1)
-      .border_color(t.blocked)
-      .bg(stopped ? t.background : t.blocked)
-      .text_color(stopped ? t.blocked : t.background)
+      .border_color(t.errorText)
+      .bg(stopped ? t.errorText : t.error)
+      .text_color(stopped ? t.accent_foreground : t.errorText)
       .font_semibold()
       .cursor_pointer()
       .hover((s) => s.opacity(0.85))
       .tooltip(button.tip)
       .on_click((_e, cx) => { cx.stop_propagation(); this.setKillSwitch(cx, button.on); })
+      .when(!stopped, (el) => el.child(svg("mods/backlog-topbar/stop.svg").size(14)))
       .child(button.label);
   }
 
@@ -297,7 +290,7 @@ export default class TopBar extends View {
   }
 
   render() {
-    const t = theme();
+    const t = palette(theme());
     return h_flex()
       .id("backlog-topbar")
       .size_full()
@@ -305,6 +298,7 @@ export default class TopBar extends View {
       .gap(24)
       .items_center()
       .bg(t.chrome)
+      .font_family(fonts.base)
       .text_size(13)
       .text_color(t.foreground)
       .child(this.brand(t))

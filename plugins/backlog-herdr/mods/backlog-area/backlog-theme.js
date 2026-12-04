@@ -206,7 +206,28 @@ export const SOURCE = Object.freeze({
 // corner — are the design's (the Backlog layout in herdr artboards) and live in `design`.
 
 // The design's measures that are not stylesheet tokens.
-export const design = Object.freeze({ rowHeight: 30, rowRadius: 6, labelSize: 11, bodySize: 13, badgeSize: 18, buttonHeight: 28, buttonSize: 12 });
+export const design = Object.freeze({ rowHeight: 30, rowRadius: 6, labelSize: 11, bodySize: 13, badgeSize: 18, buttonHeight: 28, buttonSize: 12, titleSize: 14, headingSize: 15, cardRadius: 8 });
+
+// The colours a mod draws with, by herdr's theme names, always Backlog's: pass herdr's `theme()`
+// and every name the layout sets comes back as Backlog's value, whatever theme the person picked,
+// while the names Backlog has no token for (the terminal's `ansi`, `selection`) stay herdr's. The
+// design's tints that herdr has no name for are added under their own: `strong` (the stronger
+// border of an input or an outlined button), `light` (the hovered brand), `warning` (the needs-you
+// card), `error` and `errorText`, `success` and `successText`, `info` (the working tag).
+export function palette(base = {}) {
+  return Object.freeze({
+    ...base,
+    ...herdr.colors,
+    strong: colors.borderStrong,
+    light: colors.primaryLight,
+    warning: colors.warning,
+    error: colors.error,
+    errorText: colors.errorText,
+    success: colors.success,
+    successText: colors.successText,
+    info: colors.info,
+  });
+}
 
 // The state colour for a herdr agent state: working, blocked (needs you), done, idle; anything
 // else is idle.

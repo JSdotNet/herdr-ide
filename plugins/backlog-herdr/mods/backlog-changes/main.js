@@ -33,6 +33,7 @@ import { guard } from "./git-guard.js";
 import FilePicker, { FILE_PICK } from "./file-picker.js";
 import ReviewNotes from "./notes.js";
 import ChangeNote from "./change-note.js";
+import { fonts, palette } from "./backlog-theme.js";
 import { SELECTED, NOTES, sessionOf, repositoryOf, choicesOf, notesFor, markedSent, deliveryText, countText } from "./changes.js";
 
 const MOD = "backlog-changes";
@@ -84,7 +85,7 @@ const VIEWED_MOST = 800;
 
 const base = (path) => path.slice(path.lastIndexOf("/") + 1);
 const parent = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
-const markColor = (t, mark) => (mark === "A" || mark === "U" ? t.ansi2 : mark === "D" || mark === "!" ? t.ansi1 : t.blocked);
+const markColor = (t, mark) => (mark === "A" || mark === "U" ? t.successText : mark === "D" || mark === "!" ? t.errorText : t.blocked);
 const toneColor = { keyword: "ansi5", string: "ansi2", number: "ansi6", comment: "muted" };
 const lineKey = (line) => line.pair == null ? line.text : `${line.text}\0${line.pair}`;
 // A space the text element can't drop at the start or the end of a piece of a line.
@@ -231,7 +232,7 @@ export default class GitDiff extends View {
           .child(h_flex().gap(8).items_center()
             .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`Note · ${n.path} · line ${n.line}${n.side === "old" ? " (removed)" : ""}`))
             .child(n.sent
-              ? div().flex_none().text_size(11).text_color(t.ansi2).child("Sent")
+              ? div().flex_none().text_size(11).text_color(t.successText).child("Sent")
               : div().id("bc-send-" + n.id).flex_none().px(10).py(4).rounded(6).bg(t.accent).text_color(t.background).text_size(12).font_semibold()
                 .cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); this.send(n, cx); cx.notify(); })
                 .child(this.sending === n.id ? "Sending…" : "Send to session")))))))
@@ -778,7 +779,7 @@ export default class GitDiff extends View {
       .child(div().flex_none().max_w("55%").truncate().font_semibold().child(title))
       .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(sub))
       .when(all.length > 0, (e) => e
-        .when(!compact, (x) => x.child(div().flex_none().text_size(11).text_color(seen === all.length ? t.ansi2 : t.dim).child(`${seen} / ${all.length} viewed`)))
+        .when(!compact, (x) => x.child(div().flex_none().text_size(11).text_color(seen === all.length ? t.successText : t.dim).child(`${seen} / ${all.length} viewed`)))
         .child(compact
           ? this.button(t, "gd-mode", ICON(side ? "split" : "unified"), "Switch diff layout (S)", "mode", { label: side ? "Split" : "Unified", on: true })
           : h_flex().flex_none().rounded(7).gap(1).p(2).bg(t.raised)
@@ -815,7 +816,7 @@ export default class GitDiff extends View {
         out.push(h_flex().id(`gd-f-${g.id}-${n}`).h(25).flex_none().px(8).gap(6).items_center().rounded(6).cursor_pointer().tooltip(f.path)
           .when(on, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => { this.select(file, cx); this.handle.focus(); cx.notify(); })
-          .child(viewed ? svg(CHROME("check")).size(11).flex_none().text_color(t.ansi2) : div().w(11).flex_none())
+          .child(viewed ? svg(CHROME("check")).size(11).flex_none().text_color(t.successText) : div().w(11).flex_none())
           .child(div().w(10).flex_none().text_size(11).text_color(markColor(t, f.mark)).child(f.mark))
           .child(div().flex_none().max_w(150).truncate().text_color(viewed ? t.muted : t.foreground).child(base(f.path)))
           .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(parent(f.path)))
@@ -830,8 +831,8 @@ export default class GitDiff extends View {
 
   counts(t, file) {
     return h_flex().flex_none().gap(4).items_center().text_size(11)
-      .when(file.add > 0, (e) => e.child(div().text_color(t.ansi2).child(`+${file.add}`)))
-      .when(file.del > 0, (e) => e.child(div().text_color(t.ansi1).child(`−${file.del}`)));
+      .when(file.add > 0, (e) => e.child(div().text_color(t.successText).child(`+${file.add}`)))
+      .when(file.del > 0, (e) => e.child(div().text_color(t.errorText).child(`−${file.del}`)));
   }
 
   // The bar over a file's diff: which file, how much changed, and what can be done with it.
@@ -862,7 +863,7 @@ export default class GitDiff extends View {
   // The text of one line: in pieces where words changed, so those are colored stronger.
   text(doc, line, t, part, ends) {
     if (part > 0 && (!ends || part >= ends.length)) return div();
-    const strong = line.kind === "+" ? t.ansi2 + "50" : t.ansi1 + "50";
+    const strong = line.kind === "+" ? t.successText + "50" : t.errorText + "50";
     let pieces = doc.styles.get(lineKey(line));
     const start = ends?.[part - 1] ?? 0, end = ends?.[part] ?? line.text.length;
     if (!pieces) return div().flex_none().whitespace_nowrap().child(hard(line.text.slice(start, end)) || " ");
@@ -878,7 +879,7 @@ export default class GitDiff extends View {
     const words = `${count}${!hide && count < remaining ? ` of ${remaining}` : ""} unchanged line${count === 1 ? "" : "s"}`;
     const reading = !hide && this.gapBusy?.doc === doc && this.gapBusy.hunk === row.hunk;
     return h_flex().w_full().h(ROW).flex_none().px(10).gap(5).items_center().bg(t.surface)
-      .font_family(".SystemUIFont").text_size(11).text_color(doc.oldBlob ? t.accent : t.dim)
+      .font_family(fonts.base).text_size(11).text_color(doc.oldBlob ? t.accent : t.dim)
       .when(Boolean(doc.oldBlob), (e) => e.cursor_pointer())
       .child(div().flex_none().child(hide ? "▴" : "▾"))
       .child(div().min_w(0).truncate().child(doc.oldBlob ? (reading ? "Reading context…" : `${hide ? "Hide" : "Show"} ${words}`) : words));
@@ -889,13 +890,14 @@ export default class GitDiff extends View {
     const busy = this.hunkBusy?.doc === doc && this.hunkBusy.index === row.hunk;
     return h_flex().w_full().h(ROW).flex_none().px(10).gap(8).items_center().bg(t.raised).border_t(1).border_color(t.border)
       .text_size(11).when(Boolean(action && !this.hunkBusy), (e) => e.cursor_pointer())
-      .when(Boolean(action), (e) => e.child(div().flex_none().px(7).rounded(4).bg(t.surface).font_family(".SystemUIFont")
+      .when(Boolean(action), (e) => e.child(div().flex_none().px(7).rounded(4).bg(t.surface).font_family(fonts.base)
         .text_color(busy ? t.muted : t.foreground).child(busy ? "Updating index…" : doc.stage.staged ? "Unstage hunk" : "Stage hunk")))
       .child(div().flex_none().text_color(t.dim).child(`@@ ${row.old} → ${row.next}`))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(hard(row.note || "")));
   }
 
-  tint(kind, t) { return kind === "+" ? t.ansi2 + "40" : kind === "-" ? t.ansi1 + "40" : null; }
+  // The design's added and removed line backgrounds: the success and error tints.
+  tint(kind, t) { return kind === "+" ? t.success : kind === "-" ? t.error : null; }
 
   number(n, t) {
     return div().w(NUMBER).flex_none().pr(8).text_right().text_color(t.dim).child(n === undefined || n === null ? "" : String(n));
@@ -907,7 +909,7 @@ export default class GitDiff extends View {
     const bg = this.tint(row.kind, t);
     return h_flex().w_full().h(ROW).flex_none().items_center().when(Boolean(bg), (e) => e.bg(bg))
       .child(this.number(part ? null : row.old, t)).child(this.number(part ? null : row.next, t))
-      .child(div().w(SIGN).flex_none().text_color(row.kind === "+" ? t.ansi2 : row.kind === "-" ? t.ansi1 : t.dim).child(part || row.kind === " " ? "" : row.kind === "-" ? "−" : "+"))
+      .child(div().w(SIGN).flex_none().text_color(row.kind === "+" ? t.successText : row.kind === "-" ? t.errorText : t.dim).child(part || row.kind === " " ? "" : row.kind === "-" ? "−" : "+"))
       .child(this.text(doc, row, t, part, ends));
   }
 
@@ -1000,7 +1002,7 @@ export default class GitDiff extends View {
         else if (row?.kind === "hunk") this.stageHunk(doc, row.hunk, cx);
         else this.noteLine(row, side);
       });
-    return div().size_full().relative().font_family(settings().font_family ?? "JetBrains Mono").text_size(SIZE)
+    return div().size_full().relative().font_family(fonts.mono).text_size(SIZE)
       .child(side || this.wrap ? lines : div().id("gd-x").size_full().overflow_x_scrollbar().child(div().w_full().min_w(width).h_full().child(lines)))
       .child(Scrollbar.vertical("gd-rows").viewport_from_layout().absolute().inset_0())
       .when(doc.cut, (e) => e.child(div().absolute().bottom(8).right(16).px(8).py(3).rounded(6).bg(t.raised).text_size(11).text_color(t.muted).child(`Only the first ${diff.MOST} lines are shown`)));
@@ -1019,8 +1021,8 @@ export default class GitDiff extends View {
     this.follow(cx);
     this.filePicked(cx);
     this.arrived(cx);
-    const t = theme();
-    return v_flex().id("git-diff").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(12.5)
+    const t = palette(theme());
+    return v_flex().id("git-diff").size_full().min_h(0).bg(t.background).font_family(fonts.base).text_color(t.foreground).text_size(12.5)
       .track_focus(this.handle)
       .on_size_change((size, cx) => { this.size = size; cx.notify(); })
       // The mouse's side buttons: back to the file before, forward to the next one.
@@ -1042,7 +1044,7 @@ export default class GitDiff extends View {
         .child(v_flex().flex_1().min_w(0).min_h(0)
           .child(this.bar(t))
           .when(Boolean(this.actionError), (e) => e.child(h_flex().flex_none().px(10).py(5).gap(6).items_center().bg(t.surface)
-            .child(div().flex_1().min_w(0).text_size(11).text_color(t.ansi1).child(this.actionError))
+            .child(div().flex_1().min_w(0).text_size(11).text_color(t.errorText).child(this.actionError))
             .child(div().id("gd-dismiss-error").cursor_pointer().text_color(t.muted).tooltip("Dismiss")
               .on_click((_e, cx) => { this.actionError = null; cx.notify(); }).child("×"))))
           .child(div().flex_1().min_h(0).child(this.table(t, cx)))))

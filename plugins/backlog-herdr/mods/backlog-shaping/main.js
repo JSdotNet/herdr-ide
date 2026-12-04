@@ -13,6 +13,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, run, setShared, shared, spaces, terminals, theme } from "herdr";
 import { rowsFrom } from "./shaping.js";
+import { badge, fonts, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -39,24 +40,17 @@ export default class Shaping extends View {
   }
 
   row(t, row, selected) {
-    return h_flex()
-      .id(`shaping-${row.address}`)
-      .h(30)
-      .px(8)
-      .gap(8)
-      .items_center()
-      .rounded(6)
-      .when(selected, (el) => el.bg(t.selected))
-      .hover((s) => s.bg(selected ? t.selected : t.hover))
+    return rowStyle(h_flex().id(`shaping-${row.address}`), { selected })
       .on_click(() => this.open(row))
       .child(div().w(8).h(8).rounded(4).flex_none().bg(t[DOT[row.state]] ?? t.unknown))
       .child(div().w(58).flex_none().text_size(10).font_bold().text_color(t.accent).child(row.prefix))
       .child(div().flex_1().truncate().child(row.title))
-      .when(row.state === "needs", (el) => el.child(div().w(8).h(8).rounded(4).flex_none().bg(t.blocked).border(2).border_color(t.chrome)));
+      // The design's needs-you dot: the state colour ringed in its own tint.
+      .when(row.state === "needs", (el) => el.child(div().w(14).h(14).rounded(7).flex_none().bg(t.blocked).border(3).border_color(t.warning)));
   }
 
   render(_cx) {
-    const t = theme();
+    const t = palette(theme());
     const rows = this.rows();
     const selected = shared(SELECTED)?.terminal ?? null;
     const needs = rows.filter((r) => r.state === "needs").length;
@@ -67,12 +61,12 @@ export default class Shaping extends View {
       .py(4)
       .gap(2)
       .bg(t.chrome)
+      .font_family(fonts.base)
       .text_size(13)
       .text_color(t.foreground)
-      .child(h_flex().px(8).py(4).gap(8).items_center()
-        .child(div().flex_1().text_size(11).font_semibold().text_color(t.muted).child("1 · SHAPING"))
-        .when(needs > 0, (el) => el.child(div().min_w(18).h(18).px(5).rounded(9).bg(t.blocked).text_color(t.background)
-          .text_size(11).font_semibold().items_center().justify_center().flex().child(String(needs)))))
+      .child(sectionHeader(h_flex())
+        .child(div().flex_1().child("1 · SHAPING"))
+        .when(needs > 0, (el) => el.child(badge(div()).child(String(needs)))))
       .child(v_flex().id("shaping-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
         .when(rows.length === 0, (el) => el.child(div().px(8).py(4).text_size(11).text_color(t.muted)
           .child("No shaping sessions. Start a tab named ARTIFACT, DESIGN, RESEARCH or PLAN.")))
