@@ -173,6 +173,25 @@ Apache-2.0 project) and says in `CHANGES.md` where it came from and what changed
 | Copy | Derived from | Why |
 | --- | --- | --- |
 | `mods/backlog-usage` | Power Tools `agent-usage` at `a611f0b` | Windows paths put every project in "Other folders" and left each worktree a project of its own |
+| `mods/backlog-chat` | Herdr Zoo `claude-chat` at `b5f79d4` | Backlog's header and question card ([The chat](#the-chat)); it worked on Windows as it was |
+
+## The chat
+
+`backlog-chat` is the Session area's Chat view: Herdr Zoo's `claude-chat` with the design's Chat
+artboard on top. It shows the session picked in the menu (`backlog.selected`) until focus moves to
+another tab, then the focused tab's Claude, as the original does.
+
+| Part | Shows | From |
+| --- | --- | --- |
+| Header | the session's title with its prefix (`RESEARCH`, `PLAN`, …) in the accent colour, then `Claude Code · <space> · <state>` | Backlog's `list_sessions`, else herdr's title; herdr's terminal state, `needs you` while a question waits |
+| Chat / Terminal | the switch between the chat and the tab's terminals | the layout's `views` stack, unchanged |
+| Question for you | the first open question Backlog holds for the session, with its choices and, when it takes them, words | `list_needs_you`, subject `sessions/session/<transcript id>` |
+
+The card answers through `answer_question`, as the bell's card does, so Backlog hands the answer
+to the session's waiting hook (local ADR 0041) and a question answered on the phone or in the
+Backlog app drops off the card on the next read. The chat reads Backlog about every 5 seconds while it
+shows, and not at all while the bell's `backlog.needsYou` lists nothing for the session.
+`mods/backlog-chat/CHANGES.md` lists every change to the original.
 
 ## Claude after a reboot
 
@@ -212,7 +231,7 @@ running session, the tool panes and the Queue. `layout.switch {"name":"backlog"}
 | --- | --- | --- | --- |
 | Top bar | `topbar` | usage limits, and the needs-you bell | `backlog-usage`, props `{ "role": "side" }`; `backlog-notify`, props `{ "role": "bell" }` |
 | Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `workspace-chrome` (footer) |
-| Session | `session` | the focused agent's chat, or the tab's terminals | Herdr Zoo `claude-chat` over a `views` stack |
+| Session | `session` | the selected or focused agent's chat, or the tab's terminals | `backlog-chat` over a `views` stack |
 | Tool panes | `tools` | the working tree's diff | Power Tools `git-diff` |
 | Queue | `queue` | Backlog's queue and the Dispatch switch | `backlog-queue` |
 
