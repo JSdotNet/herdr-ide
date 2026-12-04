@@ -1,7 +1,7 @@
 // node --test agents.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AGENTS, GRACE_MS, LABEL, agentsFrom, lastTickOf, startArguments, startable, stateOf, terminalOf, tickText, unlabelledIn } from "./agents.js";
+import { AGENTS, GRACE_MS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, startArguments, startable, stateOf, terminalOf, tickText, unlabelledIn } from "./agents.js";
 
 const MIN = 60_000;
 
@@ -90,4 +90,20 @@ test("tick text", () => {
   assert.equal(tickText({ state: "blocked", lastTick: now - 45 * MIN, pace: 30, now }), "45m ago · due");
   assert.equal(tickText({ state: "idle", lastTick: now - 90 * MIN, pace: null, now }), "1h 30m ago");
   assert.equal(tickText({ state: "idle", lastTick: now - 10_000, pace: 30, now }), "<1m ago · in 30m");
+});
+
+test("Start names the conversation when given a transcript id", () => {
+  const [orch] = agentsFrom();
+  const { argv } = startArguments(orch, { launcher: "l", folder: null, transcriptId: "abc" });
+  assert.deepEqual(argv.slice(-4), ["--session-id", "abc", "--permission-mode", "acceptEdits"]);
+  assert.match(newTranscriptId(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+});
+
+test("needs you: blocked in herdr, or a Backlog question from its session", () => {
+  const terminal = { labels: { "claude.session": "s1" } };
+  assert.equal(needsYou("blocked", null, null), true);
+  assert.equal(needsYou("idle", terminal, { sessions: ["s1"] }), true);
+  assert.equal(needsYou("idle", terminal, { sessions: ["s2"] }), false);
+  assert.equal(needsYou("idle", { labels: {} }, { sessions: ["s1"] }), false);
+  assert.equal(needsYou("idle", terminal, null), false);
 });

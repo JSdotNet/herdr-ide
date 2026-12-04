@@ -2,7 +2,7 @@
 // per long-running agent — the orchestrator, tend-brain, the Goal tracker and the assistant — each
 // a pinned herdr tab running its skill under /loop through the start-claude.ps1 launcher. A row
 // shows the agent's herdr state, its last and next tick, a needs-you badge while it is blocked on
-// the person, and opens its tab on click; a missing or stopped agent's row offers Start, which
+// the person or Backlog holds a question its session asked, and opens its tab on click; a missing or stopped agent's row offers Start, which
 // opens its pinned tab. props: { agents?: { <key>: { folder?, pace?, skill? } }, launcher? }
 // (./agents.js).
 //
@@ -13,10 +13,12 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, appHome, checking, focused, hc, nextCommand, props, run, setShared, shared, spaces, terminals, theme } from "herdr";
-import { LABEL, agentsFrom, lastTickOf, startArguments, startable, stateOf, terminalOf, tickText, unlabelledIn } from "./agents.js";
+import { LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, startArguments, startable, stateOf, terminalOf, tickText, unlabelledIn } from "./agents.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selected";
+// The questions Backlog holds for the person, published by backlog-notify.
+const NEEDS_YOU = "backlog.needsYou";
 const TICK_MS = 15_000;
 // A Start whose tab has shown no terminal by then is given up; its tab stays.
 const START_MS = 30_000;
@@ -84,6 +86,7 @@ export default class Agents extends View {
     const reporting = new Map(agents().map((a) => [a.address, a]));
     const tabs = tabsById();
     const now = Date.now();
+    const waiting = shared(NEEDS_YOU);
     return this.agents().map((agent) => {
       const terminal = terminalOf(agent.key, all);
       const reported = terminal ? reporting.get(terminal.address) : null;
@@ -99,7 +102,7 @@ export default class Agents extends View {
         }
       }
       const lastTick = lastTickOf({ state, workingSince: since, remembered: this.ticks[agent.key], address: terminal?.address, changedAt: tab?.changed_at });
-      return { agent, terminal, reported, tab, state, lastTick };
+      return { agent, terminal, reported, tab, state, lastTick, needs: needsYou(state, terminal, waiting) };
     });
   }
 
@@ -152,7 +155,7 @@ export default class Agents extends View {
         start.phase = "label";
         start.address = terminal.address;
         cx.spawn(async (cx) => {
-          const labelled = await hc(["label", terminal.address, `${LABEL}=${key}`]).catch(failure);
+          const labelled = await hc(["label", terminal.address, `${LABEL}=${key}`, `claude.session=${start.transcriptId}`]).catch(failure);
           if (labelled.code === 0) start.phase = "pin";
           else {
             this.pending.delete(key);
@@ -178,11 +181,11 @@ export default class Agents extends View {
     if (this.pending.has(agent.key)) return;
     this.error = null;
     const space = spaces().find((s) => s.id === focused()?.space);
-    this.pending.set(agent.key, { since: Date.now(), tabs: new Set(tabsById().keys()), phase: "tab", address: null });
+    this.pending.set(agent.key, { since: Date.now(), tabs: new Set(tabsById().keys()), phase: "tab", address: null, transcriptId: newTranscriptId() });
     const old = row.state === "stopped" ? row.terminal?.address : null;
     cx.spawn(async (cx) => {
       if (old) await hc(["label", old, `${LABEL}=`]).catch(failure);
-      run("tab.new", startArguments(agent, { launcher: this.launcher(), folder: space?.folder || null }));
+      run("tab.new", startArguments(agent, { launcher: this.launcher(), folder: space?.folder || null, transcriptId: this.pending.get(agent.key)?.transcriptId }));
       if (!this.claiming) {
         this.claiming = true;
         cx.timer.after(1_000, (cx) => this.claimLoop(cx));
@@ -215,7 +218,7 @@ export default class Agents extends View {
       .when(selected, (el) => el.bg(t.selected))
       .child(div().w(8).h(8).rounded(4).flex_none().bg(offer ? t.dim : t[DOT[state]] ?? t.unknown))
       .child(div().flex_1().truncate().text_color(offer ? t.muted : t.foreground).child(agent.title))
-      .when(state === "blocked", (el) => el.child(this.badge(t)));
+      .when(row.needs, (el) => el.child(this.badge(t)));
     if (offer) {
       return el
         .when(state === "stopped", (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("stopped")))
@@ -241,7 +244,7 @@ export default class Agents extends View {
     const t = theme();
     const rows = this.rows();
     const selected = shared(SELECTED)?.terminal ?? null;
-    const needs = rows.filter((r) => r.state === "blocked").length;
+    const needs = rows.filter((r) => r.needs).length;
     return v_flex()
       .id("backlog-agents")
       .size_full()

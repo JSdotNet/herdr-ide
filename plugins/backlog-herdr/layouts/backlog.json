@@ -7,10 +7,13 @@
   "children": [
     {
       "id": "topbar",
-      "type": "block",
+      "type": "row",
       "size": { "px": 62 },
       "background": "chrome",
-      "content": { "mod": "backlog-usage", "props": { "role": "side" } }
+      "children": [
+        { "id": "usage", "type": "block", "background": "chrome", "content": { "mod": "backlog-usage", "props": { "role": "side" } } },
+        { "id": "needs-you", "type": "block", "size": { "px": 56 }, "background": "chrome", "content": { "mod": "backlog-notify", "props": { "role": "bell" } } }
+      ]
     },
     {
       "id": "body",

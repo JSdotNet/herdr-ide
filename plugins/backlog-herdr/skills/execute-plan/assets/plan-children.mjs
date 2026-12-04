@@ -1,0 +1,147 @@
+// How herdr's execute-plan starts and finds the entry sessions of a plan: each one a child of the
+// plan session's own terminal, started with `hc run --bg` from that tab, in its own worktree,
+// running Claude through the start-claude.ps1 launcher. As a child it ends when the plan session
+// ends (no --outlive-parent), herdr types a note into the plan session when it blocks, fails or
+// exits, and `hc wait --children any` returns its news. Measured in docs/rehearsal.md against
+// hc 0.1.23: a child of `hc run` carries only `where`, so the plan session's own `herdr.space` is
+// copied onto it, with a `herdr.tab` of its own, so the herdr app shows it as a tab of its own
+// under the plan.
+//
+// Kept free of Node imports, like the orchestrator's adapter: `run(command, args)` answers
+// { status, stdout, stderr }, `newId()` makes a transcript id and `newTab()` a herdr tab id.
+// children-call.mjs gives the real ones; tests/plan-children.test.mjs gives recorded ones.
+
+export const WORKTREE_ROOT = "D:/worktrees/herdr";
+export const PERMISSION_MODE = "acceptEdits";
+
+const GUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const slugOf = (text, max) =>
+    String(text ?? "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, max)
+        .replace(/-+$/, "");
+
+// The child's terminal name, unique among live terminals and at most 32 of a-z 0-9 - _ . : the
+// entry's title as a slug, then the first eight characters of its id.
+export function childName(title, entryId) {
+    const suffix = String(entryId ?? "").replace(/[^a-z0-9]/gi, "").slice(0, 8).toLowerCase();
+    const slug = slugOf(title, 23);
+    return slug ? `${slug}-${suffix}` : `entry-${suffix}`;
+}
+
+// The worktree an entry branch gets: one folder per branch under <root>/<repo>, its slashes dashes.
+export function worktreeFolder({ root = WORKTREE_ROOT, repo, branch }) {
+    const base = String(root).replace(/\\/g, "/").replace(/\/+$/, "");
+    return `${base}/${repo}/${String(branch).replace(/[\\/]+/g, "-")}`;
+}
+
+// The folder `git worktree list --porcelain` shows checked out on a branch, or null.
+export function worktreeOf(porcelain, branch) {
+    let folder = null;
+    for (const line of String(porcelain ?? "").split(/\r?\n/)) {
+        if (line.startsWith("worktree ")) folder = line.slice("worktree ".length).trim();
+        else if (line.trim() === `branch refs/heads/${branch}`) return folder?.replace(/\\/g, "/") ?? null;
+    }
+    return null;
+}
+
+// The labels `hc get <t> --json` answers: an object of key → value.
+export function labelsOf(stdout) {
+    const parsed = JSON.parse(String(stdout ?? ""));
+    const labels = parsed?.labels ?? parsed?.terminal?.labels ?? {};
+    return typeof labels === "object" && labels !== null ? labels : {};
+}
+
+// The entry a child works on, read off its worktree folder: entry branches end in the entry's id.
+export function entryOfFolder(cwd) {
+    const name = String(cwd ?? "").replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() ?? "";
+    return name.match(GUID)?.[0].toLowerCase() ?? null;
+}
+
+// The argv the child runs: the launcher, on a conversation named up front, in acceptEdits — a
+// child takes the person's default mode otherwise, not its parent's — with the brief as its prompt.
+export function launchArgv({ launcher, transcriptId, brief, shell = "pwsh" }) {
+    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, "--session-id", transcriptId, "--permission-mode", PERMISSION_MODE, brief];
+}
+
+// The `hc run` arguments for one child. No --outlive-parent: stopping the plan session stops it.
+// No --no-notify: its notes reach the plan session. --keep: a lost terminal comes back on the
+// launcher's resume command.
+export function runArguments({ name, folder, space, tab, entryId, transcriptId, launcher, brief, shell }) {
+    const labels = [];
+    if (space) labels.push("--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`);
+    labels.push("--label", `backlog.entry=${entryId}`, "--label", `claude.session=${transcriptId}`);
+    return ["run", "--bg", "--json", "--keep", "--name", name, "--cwd", folder, ...labels, ...launchArgv({ launcher, transcriptId, brief, shell })];
+}
+
+// The terminal `hc run --bg --json` started, from its answer.
+export function startedTerminal(stdout) {
+    try {
+        const parsed = JSON.parse(String(stdout ?? "").trim());
+        return parsed?.address ?? parsed?.terminal?.address ?? parsed?.terminal ?? null;
+    } catch {
+        return null;
+    }
+}
+
+// The plan session's children over hc and git, run from the plan session's own terminal (`self`).
+export function planChildren({ run, newId, newTab, launcher, self, root = WORKTREE_ROOT, shell = "pwsh" }) {
+    const call = async (command, args) => {
+        const answer = await run(command, args);
+        return { status: answer?.status ?? 1, stdout: String(answer?.stdout ?? ""), stderr: String(answer?.stderr ?? "") };
+    };
+    const failed = (what, answer) => new Error(`${what} failed: ${(answer.stderr || answer.stdout || `exit ${answer.status}`).trim()}`);
+    if (!self) throw new Error("Not in a herdr terminal (no HC_TERMINAL_ID): run execute-plan from the plan's herdr tab.");
+
+    return {
+        // Starts one entry session as a child: its worktree on `branch` — the one already checked
+        // out on it, else a new one, cut from `cutFrom` when the branch is new — then `hc run --bg`.
+        async start({ cwd, repo, entryId, title, branch, cutFrom, brief }) {
+            await call("git", ["-C", cwd, "fetch", "--quiet", "origin"]);
+            const listed = await call("git", ["-C", cwd, "worktree", "list", "--porcelain"]);
+            if (listed.status !== 0) throw failed("git worktree list", listed);
+            let folder = worktreeOf(listed.stdout, branch);
+            let added = false;
+            if (!folder) {
+                folder = worktreeFolder({ root, repo, branch });
+                const args = cutFrom ? ["worktree", "add", "--no-track", "-b", branch, folder, cutFrom] : ["worktree", "add", folder, branch];
+                const answer = await call("git", ["-C", cwd, ...args]);
+                if (answer.status !== 0) throw failed("git worktree add", answer);
+                added = true;
+            }
+            const got = await call("hc", ["get", self, "--json"]);
+            const space = got.status === 0 ? labelsOf(got.stdout)["herdr.space"] ?? null : null;
+            const transcriptId = String(newId());
+            const name = childName(title, entryId);
+            const ran = await call("hc", runArguments({ name, folder, space, tab: newTab(), entryId, transcriptId, launcher, brief, shell }));
+            if (ran.status !== 0) {
+                // Nothing runs in a worktree made for it: take it and its branch back, so a retry starts clean.
+                if (added) {
+                    await call("git", ["-C", cwd, "worktree", "remove", "--force", folder]);
+                    if (cutFrom) await call("git", ["-C", cwd, "branch", "-D", branch]);
+                }
+                throw failed("hc run", ran);
+            }
+            return { entryId, terminal: startedTerminal(ran.stdout), name, transcriptId, folder, branch, tab: space !== null };
+        },
+        // This plan session's children, live and finished: the `hc ls` rows whose parent is this
+        // terminal (hc ls takes no parent filter), each with the entry its `backlog.entry` label
+        // names — `hc ls` rows carry no labels, `hc get` does — else the one its worktree names.
+        async children() {
+            const answer = await call("hc", ["ls", "--json", "--all"]);
+            if (answer.status !== 0) throw failed("hc ls", answer);
+            const rows = JSON.parse(answer.stdout)?.terminals;
+            if (!Array.isArray(rows)) throw new Error("hc ls answered no terminals list.");
+            const listed = [];
+            for (const row of rows.filter((r) => r.parent === self)) {
+                const got = await call("hc", ["get", row.address, "--json"]);
+                const label = got.status === 0 ? labelsOf(got.stdout)["backlog.entry"] ?? null : null;
+                listed.push({ terminal: row.address, entryId: label ?? entryOfFolder(row.cwd), state: row.state, status: row.status ?? null, turn: row.turn ?? null, cwd: row.cwd });
+            }
+            return listed;
+        },
+    };
+}

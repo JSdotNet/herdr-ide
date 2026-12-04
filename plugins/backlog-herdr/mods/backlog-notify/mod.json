@@ -1,0 +1,20 @@
+{
+  "place": "none",
+  "title": "Backlog needs you",
+  "overlay": {
+    "kind": "dialog",
+    "width": 440,
+    "height": 460
+  },
+  "palette": [
+    {
+      "title": "Answer what Backlog is waiting on",
+      "command": "mod.open",
+      "args": {
+        "name": "backlog-notify"
+      },
+      "group": "Backlog",
+      "words": "needs you question answer notification"
+    }
+  ]
+}

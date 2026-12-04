@@ -48,12 +48,13 @@ export function unlabelledIn(tabId, terminals) {
 // The tab.new arguments that start an agent: its pinned tab, named for the agent, running Claude
 // through the start-claude.ps1 launcher (so a reboot brings it back on the same conversation) with
 // `/loop <skill>` as its first message. herdr appends `task` to argv as one more argument.
-export function startArguments(agent, { launcher, folder, shell = "pwsh" }) {
-  const args = {
-    name: agent.title,
-    argv: [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, "--permission-mode", "acceptEdits"],
-    focus: true,
-  };
+// The conversation is named up front (`--session-id`), so the terminal can carry it as
+// `claude.session=<id>` and a Backlog question its session asks reaches the row's badge.
+export function startArguments(agent, { launcher, folder, transcriptId, shell = "pwsh" }) {
+  const argv = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher];
+  if (transcriptId) argv.push("--session-id", transcriptId);
+  argv.push("--permission-mode", "acceptEdits");
+  const args = { name: agent.title, argv, focus: true };
   const where = agent.folder ?? folder;
   if (where) args.folder = where;
   if (agent.skill) args.task = `/loop ${agent.skill}`;
@@ -73,6 +74,24 @@ export function stateOf(terminal, agent, now = Date.now()) {
   if (["working", "blocked", "done", "idle"].includes(status)) return status;
   const made = Number(terminal.created_ms);
   return Number.isFinite(made) && now - made > GRACE_MS ? "stopped" : "starting";
+}
+
+// A random version-4 UUID, the shape Claude's --session-id takes.
+export function newTranscriptId(random = Math.random) {
+  const hex = Array.from({ length: 32 }, () => Math.floor(random() * 16).toString(16));
+  hex[12] = "4";
+  hex[16] = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
+  const s = hex.join("");
+  return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20)}`;
+}
+
+// Whether the agent waits on the person: herdr reports it blocked, or Backlog holds a question its
+// session asked — `backlog.needsYou`, which backlog-notify publishes, lists those sessions by the
+// transcript id the terminal carries as `claude.session`.
+export function needsYou(state, terminal, waiting) {
+  if (state === "blocked") return true;
+  const session = labelsOf(terminal)["claude.session"];
+  return Boolean(session) && Array.isArray(waiting?.sessions) && waiting.sessions.includes(session);
 }
 
 // Whether a row offers Start: no agent runs for it.
