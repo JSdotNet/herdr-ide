@@ -4,7 +4,7 @@ The herdr half of the Backlog tooling. Install it under herdr beside
 [`backlog-tools`](../backlog-tools/README.md), the shared plugin, which it declares as a
 dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md) instead.
 
-It holds two skills, [`orchestrator`](#the-orchestrator) and [`execute-plan`](#execute-plan), beside the herdr layout and mods below
+It holds three skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager) and [`execute-plan`](#execute-plan), beside the herdr layout and mods below
 and the `start-claude.ps1` launcher. It is the home of
 the parts that only work in herdr — the herdr side of the session-host port local ADR 0038 names —
 so a herdr counterpart of `backlog-desktop`'s `execute-plan` or `dispatch-sessions` lands here,
@@ -110,6 +110,34 @@ and its terminal is labelled `claude.session=<id>` and `backlog.request=<id>`, s
 the transcript id the session linked reaches its tab. `BACKLOG_HERDR_WORKTREES` moves the
 worktree root. Run it or `dispatch-sessions` on a machine, never both: they claim under one
 dispatcher name.
+
+## The project manager
+
+`skills/project-manager` is local ADR 0079 §2's project manager: one per repository, started as
+`/loop /backlog-herdr:project-manager <owner/name>` from that repository's head row in the
+[Projects](#projects) menu, in a pinned tab in its clone folder. Each tick it reads the
+repository's goals and plans through the `backlog` MCP server and its arc42 chapters 1, 2 and 10,
+then:
+
+| Step | Through |
+| --- | --- |
+| Stops at once while Backlog's kill switch is on; queues nothing while the queue or the repository is paused | `list_session_requests` (`killSwitch`, `paused`, `pausedRepositories`) |
+| Queues the first ready prompt entry of the repository, in rank order, that no open request holds and whose dependencies are all done; the orchestrator starts it | `list_entries`, `read_item` for a dependency elsewhere, `start_session` |
+| Answers a waiting question of one of its sessions that the entry, its plan and the chapters settle; Backlog hands the answer to the session (local ADR 0041 §3) | `list_needs_you`, `answer_question` |
+| Passes a question that crosses projects — the budget, a cap, capacity, a paused repository, another repository Backlog knows — up to the orchestrator: one line into the tab labelled `backlog.agent=orchestrator` naming the question by id | `hc send` |
+| Leaves every gate (Personal Validation, approving, merging) and anything else it cannot settle to the person, on the bell (`backlog-notify`) where it already waits | — |
+
+`assets/pm-logic.mjs` decides — the next entry and each question's route — and
+`tests/project-manager.test.mjs` holds the routing; `assets/pm-call.mjs` runs each step and keeps,
+per repository, the questions it has routed on in
+`~/.config/herdr-app/backlog/project-manager/`, so none is weighed twice. It changes no file in a
+repository and never merges.
+
+It calls Backlog through the orchestrator's `manager-call.mjs` under the **Manager** grant. That
+grant's scopes do not reach `list_needs_you`, `answer_question` or `start_session` (`herdr:mods`
+tools); the app admits those three to a grant token holding `sessions:dispatch`
+(`McpManagerAccess`), and to no static or tokenless caller. ADR 0079 §2's grant of its own, bound to
+one repository, is not built: the skill keeps to its repository itself.
 
 ## execute-plan
 
@@ -476,8 +504,18 @@ Props: `{ "agents": { "<key>": { "folder", "pace", "skill" } }, "launcher" }` �
 ### Projects
 
 `backlog-projects` is part 3, below Agents: one folding group per repository, each headed by its
-project-manager row — a placeholder until stage 4 adds project managers — then the sessions
-working there, ordered as Shaping orders them: needs you, working, idle, done.
+project-manager row, then the sessions working there, ordered as Shaping orders them: needs you,
+working, idle, done.
+
+The head row is the repository's [project manager](#the-project-manager): the live terminal
+labelled `backlog.agent=project-manager`, its group found from its folder. It shows the agent's
+herdr state and the needs-you badge, and a click opens its tab. With none running the row offers
+**Start**: `tab.new` named `PM <name>` in the clone folder (git's common dir), running Claude
+through `bin/start-claude.ps1` in `acceptEdits` on a conversation named up front, with
+`/loop /backlog-herdr:project-manager <owner/name>` (its `origin`) as its first message; the mod
+labels the terminal `backlog.agent=project-manager`, `backlog.repository=<owner/name>` and
+`claude.session=<id>`, and pins it once its agent reports. A project manager is not listed in
+Agents, and a group with only a project manager still shows.
 
 | Row | Is | Shows |
 | --- | --- | --- |
@@ -495,4 +533,4 @@ it counts the sub-sessions, a finished terminal as done. A click opens
 the session's tab (`agent.focus`, else `tab.select`) and selects it in the menu
 (`backlog.selectedSession`); the chevron folds a group or a plan, kept across window restarts.
 
-Props: `{ "build": "release" | "debug" }`, as `backlog-queue` takes it.
+Props: `{ "build": "release" | "debug", "launcher" }`, `build` as `backlog-queue` takes it.

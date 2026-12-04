@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AGENT_LABEL, ENTRY_LABEL, groupsOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { AGENT_LABEL, ENTRY_LABEL, MANAGER_KEY, REPOSITORY_LABEL, cloneFolderOf, groupsOf, isManager, managerLabels, managerStartArguments, managerTabName, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -118,6 +118,56 @@ test("folding toggles one key and leaves the set it was given alone", () => {
   assert.deepEqual([...after].sort(), ["plan:p1", "repo:Brain"]);
   assert.deepEqual([...toggled(after, "repo:Brain")], ["plan:p1"]);
   assert.equal(before.size, 1);
+});
+
+test("a repository's project manager heads its group and is no session row", () => {
+  const manager = { address: "pm", state: "live", status: "idle", cwd: "D:/Repos/Backlog", labels: { [AGENT_LABEL]: MANAGER_KEY, [REPOSITORY_LABEL]: "JSdotNet/Backlog", "claude.session": "pm-1" } };
+  const session = { address: "s1", state: "live", status: "working", cwd: "D:/Repos/Backlog/.claude/worktrees/x" };
+  const orchestrator = { address: "o", state: "live", status: "idle", cwd: "D:/Repos/Backlog", labels: { [AGENT_LABEL]: "orchestrator" } };
+  const [group] = groupsOf([session, manager, orchestrator]);
+  assert.equal(group.repository, "Backlog");
+  assert.equal(group.manager.address, "pm");
+  assert.equal(group.manager.repository, "JSdotNet/Backlog");
+  assert.deepEqual(group.rows.map((r) => r.address), ["s1"]);
+  assert.equal(group.count, 1);
+  assert.equal(isManager(manager), true);
+  assert.equal(isManager(orchestrator), false);
+});
+
+test("a project manager alone still makes its repository's group, and its question counts as needs you", () => {
+  const manager = { address: "pm", state: "live", status: "idle", cwd: "D:/Repos/Brain", labels: { [AGENT_LABEL]: MANAGER_KEY, "claude.session": "pm-1" } };
+  const [group] = groupsOf([manager], { waiting: { sessions: ["pm-1"] } });
+  assert.equal(group.repository, "Brain");
+  assert.equal(group.manager.state, "needs");
+  assert.equal(group.needs, 1);
+  assert.deepEqual(group.rows, []);
+});
+
+test("a group with no project manager reads null, and a finished one is not its head", () => {
+  const ended = { address: "pm", state: "finished", cwd: "D:/Repos/Backlog", labels: { [AGENT_LABEL]: MANAGER_KEY } };
+  const session = { address: "s1", state: "live", status: "idle", cwd: "D:/Repos/Backlog" };
+  const [group] = groupsOf([ended, session]);
+  assert.equal(group.manager, null);
+});
+
+test("a project manager starts in its clone, under /loop, labelled for its repository", () => {
+  const args = managerStartArguments({ repository: "JSdotNet/Backlog", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1" });
+  assert.equal(args.name, "PM Backlog");
+  assert.equal(args.folder, "D:/Repos/Backlog");
+  assert.equal(args.task, "/loop /backlog-herdr:project-manager JSdotNet/Backlog");
+  assert.deepEqual(args.argv.slice(-6), ["-File", "L.ps1", "--session-id", "t-1", "--permission-mode", "acceptEdits"]);
+  assert.equal(managerTabName("JSdotNet/Backlog"), "PM Backlog");
+  assert.deepEqual(managerLabels({ repository: "JSdotNet/Backlog", transcriptId: "t-1" }), ["backlog.agent=project-manager", "backlog.repository=JSdotNet/Backlog", "claude.session=t-1"]);
+});
+
+test("the clone folder and owner/name come from git's answers", () => {
+  assert.equal(cloneFolderOf("D:/Repos/Backlog/.git"), "D:/Repos/Backlog");
+  assert.equal(cloneFolderOf("D:\\Repos\\Backlog\\.git\\"), "D:/Repos/Backlog");
+  assert.equal(cloneFolderOf("D:/srv/thing.git"), null);
+  assert.equal(ownerNameOf("https://github.com/JSdotNet/Backlog.git"), "JSdotNet/Backlog");
+  assert.equal(ownerNameOf("git@github.com:JSdotNet/Backlog.git"), "JSdotNet/Backlog");
+  assert.equal(ownerNameOf("https://github.com/JSdotNet/Backlog"), "JSdotNet/Backlog");
+  assert.equal(ownerNameOf("https://example.com/x/y"), null);
 });
 
 test("backlog.js is backlog-queue's client, unchanged", () => {

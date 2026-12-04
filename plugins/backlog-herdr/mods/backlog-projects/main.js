@@ -1,11 +1,12 @@
 // The Projects part of the menu column (layouts/backlog.json, design artboard MenuProjects): one
-// folding group per repository, headed by its project-manager row — a placeholder until stage 4
-// adds project managers — then the sessions working there, ordered by state the way Shaping orders
+// folding group per repository, headed by its project-manager row — the repository's
+// /loop /backlog-herdr:project-manager tab (local ADR 0079 §2), or Start while none runs — then the
+// sessions working there, ordered by state the way Shaping orders
 // them: needs you, working, idle, done. A plan session (the parent execute-plan starts its entry
 // sessions under) is a folding row with a progress bar marked the way Backlog's plan-based task
 // list marks it, and under it one row per sub-session in its state. A row carries the needs-you
 // badge while herdr reports it blocked or `backlog.needsYou` lists its session, and a click opens
-// its tab and selects it in the menu (`backlog.selectedSession`). props: { build?: "release" | "debug" }.
+// its tab and selects it in the menu (`backlog.selectedSession`). props: { build?: "release" | "debug", launcher? }.
 //
 // Sessions come from herdr's live data (terminals(), agents(), spaces()), which re-renders the mod
 // on a change. Two things it reads beside them, each cached: the repository a folder belongs to
@@ -15,9 +16,9 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, checking, exec, props, run, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, hc, props, run, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
-import { progressOf, groupsOf, repositoryOf, segmentsOf, toggled } from "./projects.js";
+import { AGENT_LABEL, cloneFolderOf, groupsOf, managerLabels, managerStartArguments, managerTabName, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled } from "./projects.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -29,6 +30,9 @@ const FOLDED = "backlog-projects.folded";
 const TICK_MS = 5_000;
 const POLL_MS = 30_000;
 const RETRY_MS = 120_000;
+// A project manager's Start: its tab is looked for this long, then its agent watched this long to pin it.
+const START_MS = 30_000;
+const PIN_MS = 120_000;
 const DOT = { needs: "blocked", working: "working", starting: "working", idle: "idle", done: "done", ended: "dim" };
 // The task list's marks: done green, in a session yellow, ready teal.
 const MARK = { done: "#72C086", inSession: "#F2C14E", ready: "#7FD1C1" };
@@ -47,6 +51,13 @@ export default class Projects extends View {
     this.folded = readFolded();
     // cwd → the repository git names for it; a cwd being asked is held as null.
     this.repos = new Map();
+    // repository name → its clone folder, from git's common dir.
+    this.clones = new Map();
+    // repository name → a project manager's Start in progress:
+    // { since, tabs (ids before it), phase: "origin" | "tab" | "label" | "pin", address, transcriptId, repository }.
+    this.pending = new Map();
+    this.claiming = false;
+    this.error = null;
     // plan tag → { entries, at }; a tag being read is held with its last answer.
     this.plans = new Map();
     this.client = new BacklogClient(props()?.build);
@@ -91,6 +102,8 @@ export default class Projects extends View {
         const common = out?.code === 0 ? String(out.stdout ?? "").trim() : null;
         const repo = repositoryOf(cwd, common);
         this.repos.set(cwd, repo);
+        const clone = cloneFolderOf(common);
+        if (repo && clone && !this.clones.has(repo)) this.clones.set(repo, clone);
         if (repo !== repositoryOf(cwd)) cx.notify();
       });
     }
@@ -147,6 +160,126 @@ export default class Projects extends View {
     setShared(SELECTED, { terminal: row.address, tab: row.tab ?? null, from: "projects" });
     if (row.reported) run("agent.focus", { terminal: row.address });
     else if (row.tab) run("tab.select", { id: row.tab });
+  }
+
+  // Opens the repository's project-manager tab in its clone folder, labelled so its group finds it
+  // again and pinned once it reports (local ADR 0079 §2). Its owner/name is its origin's.
+  startManager(group, cx) {
+    const name = group.repository;
+    if (this.pending.has(name)) return;
+    const folder = this.clones.get(name);
+    if (!folder) {
+      this.error = `No clone folder is known for ${name} yet.`;
+      return;
+    }
+    this.error = null;
+    const start = { since: Date.now(), tabs: new Set(this.tabsById().keys()), phase: "origin", address: null, transcriptId: newTranscriptId(), repository: null };
+    this.pending.set(name, start);
+    cx.spawn(async (cx) => {
+      const out = await exec("git", ["-C", folder, "remote", "get-url", "origin"], { timeout: 10_000 }).catch(() => null);
+      const repository = out?.code === 0 ? ownerNameOf(out.stdout) : null;
+      if (!repository) {
+        this.pending.delete(name);
+        this.error = `${name} has no GitHub origin to manage.`;
+        cx.notify();
+        return;
+      }
+      start.repository = repository;
+      start.phase = "tab";
+      start.since = Date.now();
+      const launcher = props()?.launcher ?? `${appHome()}/bin/start-claude.ps1`;
+      run("tab.new", managerStartArguments({ repository, folder, launcher, transcriptId: start.transcriptId }));
+      if (!this.claiming) {
+        this.claiming = true;
+        cx.timer.after(1_000, (cx) => this.claimLoop(cx));
+      }
+      cx.notify();
+    });
+  }
+
+  claimLoop(cx) {
+    this.claim(cx);
+    if (this.pending.size > 0) cx.timer.after(1_000, (cx) => this.claimLoop(cx));
+    else this.claiming = false;
+    cx.notify();
+  }
+
+  // A Start's tab is the new one named for the project manager: its terminal is labelled, then
+  // pinned once its agent reports, as the Agents mod pins its agents.
+  claim(cx) {
+    const all = terminals();
+    const reporting = new Map(agents().map((a) => [a.address, a]));
+    const now = Date.now();
+    for (const [name, start] of this.pending) {
+      if (start.phase === "tab") {
+        const tab = [...this.tabsById().values()].find((t) => !start.tabs.has(t.id) && t.name === managerTabName(start.repository));
+        const terminal = tab ? all.find((t) => t?.state === "live" && t.labels?.["herdr.tab"] === tab.id && !t.labels?.[AGENT_LABEL]) : null;
+        if (!terminal) {
+          if (now - start.since > START_MS) {
+            this.pending.delete(name);
+            this.error = `The project manager for ${name} started, but its terminal was not found to label.`;
+          }
+          continue;
+        }
+        start.phase = "label";
+        start.address = terminal.address;
+        cx.spawn(async (cx) => {
+          const labelled = await hc(["label", terminal.address, ...managerLabels(start)]).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
+          if (labelled.code === 0) start.phase = "pin";
+          else {
+            this.pending.delete(name);
+            this.error = `Could not label the project manager's terminal ${terminal.address}: ${(labelled.stderr ?? "").trim()}`;
+          }
+          cx.notify();
+        });
+      } else if (start.phase === "pin") {
+        const reported = reporting.get(start.address);
+        if (reported?.pinned || now - start.since > PIN_MS) this.pending.delete(name);
+        else if (reported && !(now - (start.pinnedAt ?? 0) < 5_000)) {
+          start.pinnedAt = now;
+          run("terminal.pin", { terminal: start.address, pinned: true });
+        }
+      }
+    }
+  }
+
+  // The group's head row: its project manager, opened on a click, or Start while none runs.
+  manager(t, group, selected) {
+    const m = group.manager;
+    const head = h_flex()
+      .id(`manager-${group.repository}`)
+      .h(30)
+      .pl(28)
+      .pr(8)
+      .gap(8)
+      .items_center()
+      .rounded(6);
+    const pm = div().flex_none().px(4).rounded(4).border(1).border_color(t.input).text_size(10).text_color(t.muted).child("PM");
+    if (m) {
+      return head
+        .when(m.address === selected, (el) => el.bg(t.selected))
+        .hover((s) => s.bg(m.address === selected ? t.selected : t.hover))
+        .on_click(() => this.open(m))
+        .child(div().w(8).h(8).rounded(4).flex_none().bg(t[DOT[m.state]] ?? t.unknown))
+        .child(div().flex_1().truncate().font_semibold().child("Project manager"))
+        .child(pm)
+        .when(m.needs, (el) => el.child(this.badge(t)));
+    }
+    const starting = this.pending.has(group.repository);
+    return head
+      .child(div().w(8).h(8).rounded(4).flex_none().bg(starting ? t.working : t.dim))
+      .child(div().flex_1().truncate().text_color(t.muted).child("Project manager"))
+      .child(div()
+        .id(`start-manager-${group.repository}`)
+        .px(8)
+        .rounded(4)
+        .border(1)
+        .border_color(t.input)
+        .text_size(11)
+        .text_color(t.foreground)
+        .hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.startManager(group, cx); cx.notify(); })
+        .child(starting ? "Starting" : "Start"));
   }
 
   badge(t) {
@@ -228,19 +361,7 @@ export default class Projects extends View {
       .when(!open && group.needs > 0, (el) => el.child(this.badge(t)))
       .child(div().flex_none().text_size(11).text_color(t.muted).child(String(group.count)));
     if (!open) return [head];
-    // Stage 4 gives each repository a project-manager session; until then its row holds the place.
-    const manager = h_flex()
-      .id(`manager-${group.repository}`)
-      .h(30)
-      .pl(28)
-      .pr(8)
-      .gap(8)
-      .items_center()
-      .tooltip("Project managers arrive in stage 4")
-      .child(div().w(8).h(8).rounded(4).flex_none().bg(t.dim))
-      .child(div().flex_1().truncate().text_color(t.muted).child("Project manager"))
-      .child(div().flex_none().px(4).rounded(4).border(1).border_color(t.input).text_size(10).text_color(t.muted).child("PM"));
-    return [head, manager, ...group.rows.flatMap((r) => (r.plan ? this.plan(t, r, selected) : [this.session(t, r, 28, selected)]))];
+    return [head, this.manager(t, group, selected), ...group.rows.flatMap((r) => (r.plan ? this.plan(t, r, selected) : [this.session(t, r, 28, selected)]))];
   }
 
   render(_cx) {
@@ -263,6 +384,7 @@ export default class Projects extends View {
           .text_size(11).font_semibold().items_center().justify_center().flex().child(String(needs)))))
       .child(v_flex().id("projects-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
         .when(groups.length === 0, (el) => el.child(div().px(8).py(4).text_size(12).text_color(t.muted).child("No sessions running")))
-        .children(groups.flatMap((g) => this.group(t, g, selected))));
+        .children(groups.flatMap((g) => this.group(t, g, selected))))
+      .when(this.error !== null, (el) => el.child(div().px(8).text_size(11).text_color(t.blocked).child(this.error)));
   }
 }
