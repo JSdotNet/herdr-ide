@@ -333,7 +333,7 @@ running session, its session sidebar, the tool panes and the Queue. `layout.swit
 
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
-| Top bar | `topbar` | usage limits, and the needs-you bell | `backlog-usage`, props `{ "role": "side" }`; `backlog-notify`, props `{ "role": "bell" }` |
+| Top bar | `topbar` | the Backlog mark, Claude's weekly limit, and the notifications button | `backlog-topbar` |
 | Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `workspace-chrome` (footer) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals | `backlog-chat` over a `views` stack |
 | Session sidebar | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
@@ -357,9 +357,30 @@ Dispatch switch pauses and resumes the orchestrator's dispatching through `set_d
 while paused it lists the repositories the pause holds back, each with Resume. Backlog pauses the
 queue as a whole, so Resume resumes every repository.
 
+## The top bar
+
+`backlog-topbar` is the design's TopBar, 48 px above every area. Left to right: the Backlog mark,
+as wide as the menu under it; Claude's weekly limit; on the right the notifications button. Plan
+step 22 adds the daily budget beside the weekly meter and Stop all agents after the button; the
+bar is laid out to take them (`meters()` and `actions()` in its `main.js`).
+
+The weekly meter runs Agent Usage's limits step — `collect.mjs --limits` in the installed
+`backlog-usage`, the same light poll its glance makes — every minute while the window is visible,
+and takes the reading the Agent Usage dialog publishes in `backlog-usage.limits` when that one is
+newer. It reads *—* until Claude Code's statusline has written a reading. A click opens the Agent
+Usage dialog.
+
+The notifications button is the needs-you bell below: it shows the count `backlog.needsYou` holds,
+and a click opens `backlog-notify`'s answer card on the first waiting question, Next stepping to
+the others. The top bar runs that bell's poll itself, from byte copies of `backlog-notify`'s
+`needs-you.js` and `backlog-queue`'s `backlog.js` (`tests/shared-copies.test.mjs` holds them), so
+`backlog-notify` serves only as the card in this layout; its `{ "role": "bell" }` stays for a
+layout without the top bar.
+
 ## Needs you
 
-`backlog-notify`, the top bar's bell, reads `list_needs_you` every 5 seconds: every question
+The bell — the top bar's notifications button, or `backlog-notify` with props `{ "role": "bell" }`
+— reads `list_needs_you` every 5 seconds: every question
 Backlog holds open for the person — a Claude session's through the question relay (local ADR
 0041), a delivery run's gate, a long-running agent's `ask`. It raises a herdr notification through
 `notify()` for each new one and shows the count on the bell. herdr's toast runs one action when

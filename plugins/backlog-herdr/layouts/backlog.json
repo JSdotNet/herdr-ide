@@ -5,16 +5,7 @@
   "terminal_padding": [14, 12],
   "divider": { "width": 1, "color": "border" },
   "children": [
-    {
-      "id": "topbar",
-      "type": "row",
-      "size": { "px": 62 },
-      "background": "chrome",
-      "children": [
-        { "id": "usage", "type": "block", "background": "chrome", "content": { "mod": "backlog-usage", "props": { "role": "side" } } },
-        { "id": "needs-you", "type": "block", "size": { "px": 56 }, "background": "chrome", "content": { "mod": "backlog-notify", "props": { "role": "bell" } } }
-      ]
-    },
+    { "id": "topbar", "type": "block", "size": { "px": 48 }, "background": "chrome", "content": { "mod": "backlog-topbar" } },
     {
       "id": "body",
       "type": "row",

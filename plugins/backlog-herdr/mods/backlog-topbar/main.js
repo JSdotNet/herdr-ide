@@ -1,0 +1,238 @@
+// The top bar: the design's TopBar artboard (props { build? }). Left to right: the Backlog mark,
+// Claude's weekly limit, then on the right the notifications button. Plan step 22 adds the daily
+// budget beside the weekly meter (meters()) and the Stop all agents button after the bell
+// (actions()); both are laid out to take them.
+//
+// - The weekly meter runs Agent Usage's limits step (`collect.mjs --limits` in the installed
+//   backlog-usage, the poll its own glance makes) every TICK_MS while the window is visible, and
+//   takes the dialog's published reading when that is newer (./topbar.js). A click opens the
+//   Agent Usage dialog.
+// - The bell is the needs-you poller backlog-notify's bell role was: it reads list_needs_you every
+//   POLL_MS under the Herdr mods grant (./backlog.js), publishes backlog.needsYou for the menu
+//   mods' badges and the chat (./needs-you.js, backlog-notify's own, byte for byte), raises a herdr
+//   notification for each new question and shows the count. A click opens backlog-notify's answer
+//   card, the waiting questions one after another.
+
+import { View, div, svg } from "gpui-kit";
+import { h_flex } from "gpui-base";
+import { theme, props, shared, setShared, notify, checking, openOverlay, exec, appHome, run, window as app } from "herdr";
+import { BacklogClient } from "./backlog.js";
+import { SHARED, MOD, publish, unreachable, fresh, toast } from "./needs-you.js";
+import { USAGE_SHARED, USAGE_MOD, claudeWeek, level, weekTip, bellLabel } from "./topbar.js";
+
+const POLL_MS = 5_000;
+// After a failure (the app closed, no grant) the bell backs off to this.
+const RETRY_MS = 30_000;
+const STUCK_MS = 60_000;
+const TICK_MS = 60_000;
+// The limits step waits for the usage state folder's lock while a collection holds it (up to 15 s).
+const LIMITS_TIMEOUT = 20_000;
+const COLLECT = () => `${appHome()}/mods/${USAGE_MOD}/collect.mjs`;
+// The brand's width matches the menu column under it.
+const BRAND_W = 232;
+
+export default class TopBar extends View {
+  init(_props, cx) {
+    this.client = new BacklogClient(props()?.build);
+    this.error = null;
+    this.signature = null;
+    this.busy = 0;
+    this.nextAt = 0;
+    this.step = null;
+    this.reading = false;
+    // What an earlier run published was raised then: a reload does not raise it again.
+    this.seen = new Set((shared(SHARED)?.questions ?? []).map((q) => q.id));
+    if (checking()) return;
+    this.refresh(cx);
+    this.readWeek(cx);
+    cx.timer.every(POLL_MS, (cx) => {
+      if (app()?.visible === false || Date.now() < this.nextAt) return;
+      this.refresh(cx);
+    });
+    cx.timer.every(TICK_MS, (cx) => {
+      if (app()?.visible === false) return;
+      this.readWeek(cx);
+    });
+  }
+
+  // --- Claude's week ---------------------------------------------------------------------------
+
+  readWeek(cx) {
+    if (this.reading) return;
+    this.reading = true;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await exec("node", [COLLECT(), "--limits"], { timeout: LIMITS_TIMEOUT });
+        if (r.code === 0) this.step = r.stdout;
+      } catch {
+        // No node, or no Agent Usage installed: the dialog's published reading stands alone.
+      } finally {
+        this.reading = false;
+        cx.notify();
+      }
+    });
+  }
+
+  // --- Needs you -------------------------------------------------------------------------------
+
+  refresh(cx) {
+    // A read the listener never answers (fetch has no timeout) is given up after STUCK_MS.
+    if (this.busy && Date.now() - this.busy < STUCK_MS) return;
+    const started = (this.busy = Date.now());
+    cx.spawn(async (cx) => {
+      try {
+        const listed = await this.client.call("list_needs_you");
+        const questions = listed?.questions ?? [];
+        for (const q of fresh(questions, this.seen)) notify(toast(q));
+        this.apply(cx, questions, null);
+      } catch (e) {
+        this.client.forget();
+        this.nextAt = Date.now() + RETRY_MS;
+        this.apply(cx, null, String(e?.message ?? e));
+      } finally {
+        if (this.busy === started) this.busy = 0;
+      }
+    });
+  }
+
+  // `questions` null: Backlog could not be read, and what was published stays, flagged.
+  apply(cx, questions, error) {
+    const next = questions ? publish(questions, error) : unreachable(shared(SHARED));
+    this.error = error;
+    const signature = JSON.stringify([next, error]);
+    if (signature === this.signature) return;
+    this.signature = signature;
+    setShared(SHARED, next);
+    cx.notify();
+  }
+
+  openCards() {
+    openOverlay({ mod: MOD, kind: "dialog", width: 440, height: 460, props: { build: props()?.build } });
+  }
+
+  // --- Drawing ---------------------------------------------------------------------------------
+
+  brand(t) {
+    return h_flex()
+      .id("topbar-brand")
+      .w(BRAND_W)
+      .flex_none()
+      .gap(10)
+      .items_center()
+      .child(div()
+        .w(22)
+        .h(22)
+        .rounded(6)
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(t.accent)
+        .text_color(t.accent_foreground)
+        .text_size(13)
+        .font_semibold()
+        .child("B"))
+      .child(div().text_size(14).font_semibold().child("Backlog"))
+      .child(div().text_color(t.muted).child("in herdr"));
+  }
+
+  // One meter of the design: a label, a 96 px bar and the percentage.
+  meter(t, id, label, pct, fill, tip, onClick) {
+    return h_flex()
+      .id(id)
+      .gap(8)
+      .items_center()
+      .px(6)
+      .h(28)
+      .rounded(6)
+      .cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .tooltip(tip)
+      .on_click((_e, cx) => { cx.stop_propagation(); onClick(); })
+      .child(div().text_color(t.muted).child(label))
+      .child(div()
+        .w(96)
+        .h(6)
+        .rounded(3)
+        .bg(t.border)
+        .child(div().w(Math.round((96 * (pct ?? 0)) / 100)).h(6).rounded(3).bg(fill)))
+      .child(div().min_w(34).child(pct == null ? "—" : `${pct}%`));
+  }
+
+  // The meters, left aligned after the brand. Step 22's daily budget joins them here.
+  meters(t) {
+    const week = claudeWeek(this.step, shared(USAGE_SHARED));
+    const lv = week ? level(week.pct) : "ok";
+    const fill = lv === "over" ? t.blocked : lv === "tight" ? t.working : t.accent;
+    return h_flex()
+      .id("topbar-meters")
+      .flex_1()
+      .min_w(0)
+      .gap(20)
+      .items_center()
+      .child(this.meter(t, "topbar-claude-week", "Claude, week", week?.pct ?? null, fill, weekTip(week), () => run("mod.open", { name: USAGE_MOD })));
+  }
+
+  // The notifications button, as the design draws it: a bell with the count of backlog.needsYou.
+  bell(t) {
+    // What is published, so an answer given on the card shows at once and an unreachable Backlog
+    // keeps the last count.
+    const published = shared(SHARED);
+    const count = published?.count ?? 0;
+    return div()
+      .id("topbar-notifications")
+      .relative()
+      .w(36)
+      .h(32)
+      .flex()
+      .flex_none()
+      .items_center()
+      .justify_center()
+      .rounded(8)
+      .border(1)
+      .border_color(t.border)
+      .bg(t.background)
+      .cursor_pointer()
+      .text_color(this.error ? t.dim : t.foreground)
+      .hover((s) => s.bg(t.hover))
+      .tooltip(bellLabel(published, this.error))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.openCards(); })
+      .child(svg("mods/backlog-topbar/bell.svg").size(16))
+      .when(count > 0, (el) => el.child(div()
+        .absolute()
+        .top(-6)
+        .right(-6)
+        .min_w(18)
+        .h(18)
+        .px(4)
+        .rounded(9)
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(t.working)
+        .text_color(t.background)
+        .text_size(11)
+        .font_semibold()
+        .child(String(count))));
+  }
+
+  // The right-hand actions: the bell, then step 22's Stop all agents.
+  actions(t) {
+    return h_flex().id("topbar-actions").flex_none().gap(12).items_center().child(this.bell(t));
+  }
+
+  render() {
+    const t = theme();
+    return h_flex()
+      .id("backlog-topbar")
+      .size_full()
+      .px(16)
+      .gap(24)
+      .items_center()
+      .bg(t.chrome)
+      .text_size(13)
+      .text_color(t.foreground)
+      .child(this.brand(t))
+      .child(this.meters(t))
+      .child(this.actions(t));
+  }
+}
