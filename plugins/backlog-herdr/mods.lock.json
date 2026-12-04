@@ -10,6 +10,7 @@
   { "kind": "mod", "name": "backlog-session", "source": "local:mods/backlog-session" },
   { "kind": "mod", "name": "backlog-changes", "source": "local:mods/backlog-changes" },
   { "kind": "mod", "name": "backlog-devbook", "source": "local:mods/backlog-devbook" },
+  { "kind": "mod", "name": "backlog-artifacts", "source": "local:mods/backlog-artifacts" },
   { "kind": "mod", "name": "backlog-delivery", "source": "local:mods/backlog-delivery" },
   { "kind": "layout", "name": "backlog", "source": "local:layouts/backlog.json" },
   { "kind": "file", "name": "start-claude.ps1", "source": "local:scripts/start-claude.ps1" }
