@@ -1,0 +1,10 @@
+{
+  "place": "none",
+  "title": "Backlog agents",
+  "palette": [
+    { "title": "Open the orchestrator", "command": "backlog-agents.open-orchestrator", "group": "Agents", "words": "dispatcher start loop" },
+    { "title": "Open tend-brain", "command": "backlog-agents.open-tend-brain", "group": "Agents", "words": "brain tender start loop" },
+    { "title": "Open the Goal tracker", "command": "backlog-agents.open-goal-tracker", "group": "Agents", "words": "goals track-goals start loop" },
+    { "title": "Open the assistant", "command": "backlog-agents.open-assistant", "group": "Agents", "words": "claude start" }
+  ]
+}

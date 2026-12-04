@@ -4,6 +4,7 @@
   { "kind": "mod", "name": "backlog-usage", "source": "local:mods/backlog-usage" },
   { "kind": "mod", "name": "backlog-area", "source": "local:mods/backlog-area" },
   { "kind": "mod", "name": "backlog-queue", "source": "local:mods/backlog-queue" },
+  { "kind": "mod", "name": "backlog-agents", "source": "local:mods/backlog-agents" },
   { "kind": "layout", "name": "backlog", "source": "local:layouts/backlog.json" },
   { "kind": "file", "name": "start-claude.ps1", "source": "local:scripts/start-claude.ps1" }
 ]

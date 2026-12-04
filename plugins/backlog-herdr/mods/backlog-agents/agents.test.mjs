@@ -1,0 +1,93 @@
+// node --test agents.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { AGENTS, GRACE_MS, LABEL, agentsFrom, lastTickOf, startArguments, startable, stateOf, terminalOf, tickText, unlabelledIn } from "./agents.js";
+
+const MIN = 60_000;
+
+test("the four long-running agents, in the design's order", () => {
+  assert.deepEqual(AGENTS.map((a) => a.title), ["Orchestrator", "tend-brain", "Goal tracker", "Assistant"]);
+  assert.deepEqual(AGENTS.map((a) => a.skill), ["/backlog-herdr:orchestrator", "/backlog-tools:tend-brain", "/backlog-tools:track-goals", null]);
+});
+
+test("layout overrides set a folder, a pace and a skill; nonsense is ignored", () => {
+  const [orch, brain, goals] = agentsFrom({ "tend-brain": { folder: "D:/Brain", pace: 15 }, "goal-tracker": { pace: "soon", skill: "" }, orchestrator: 7 });
+  assert.equal(orch.folder, null);
+  assert.equal(orch.pace, 30);
+  assert.equal(brain.folder, "D:/Brain");
+  assert.equal(brain.pace, 15);
+  assert.equal(goals.pace, 30);
+  assert.equal(goals.skill, "/backlog-tools:track-goals");
+  assert.equal(agentsFrom(null).length, 4);
+});
+
+test("an agent's terminal is the live one labelled with its key", () => {
+  const all = [
+    { address: "t1", state: "finished", labels: { [LABEL]: "orchestrator" } },
+    { address: "t2", state: "live", labels: { [LABEL]: "tend-brain" } },
+    { address: "t3", state: "live", labels: { [LABEL]: "orchestrator" } },
+    { address: "t4", state: "live" },
+  ];
+  assert.equal(terminalOf("orchestrator", all)?.address, "t3");
+  assert.equal(terminalOf("assistant", all), null);
+  assert.equal(terminalOf("orchestrator", undefined), null);
+});
+
+test("a Start's terminal is its tab's live terminal no agent label claims", () => {
+  const all = [
+    { address: "t5", state: "live", labels: { "herdr.tab": "b", [LABEL]: "orchestrator" } },
+    { address: "t6", state: "live", labels: { "herdr.tab": "b" } },
+    { address: "t7", state: "live", labels: { "herdr.tab": "c" } },
+  ];
+  assert.equal(unlabelledIn("b", all)?.address, "t6");
+  assert.equal(unlabelledIn("z", all), null);
+});
+
+test("Start opens a named, focused tab running the launcher with /loop <skill>", () => {
+  const [orch] = agentsFrom();
+  assert.deepEqual(startArguments(orch, { launcher: "C:/h/bin/start-claude.ps1", folder: "D:/Repos/Backlog" }), {
+    name: "Orchestrator",
+    argv: ["pwsh", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/h/bin/start-claude.ps1", "--permission-mode", "acceptEdits"],
+    focus: true,
+    folder: "D:/Repos/Backlog",
+    task: "/loop /backlog-herdr:orchestrator",
+  });
+  const brain = agentsFrom({ "tend-brain": { folder: "D:/Brain" } })[1];
+  assert.equal(startArguments(brain, { launcher: "l", folder: "D:/x" }).folder, "D:/Brain");
+  const assistant = agentsFrom()[3];
+  const args = startArguments(assistant, { launcher: "l", folder: null });
+  assert.equal("task" in args, false);
+  assert.equal("folder" in args, false);
+});
+
+test("state: missing, starting until it reports, stopped once a shell outlives the grace, else herdr's status", () => {
+  const now = 100 * MIN;
+  assert.equal(stateOf(null, null, now), "missing");
+  assert.equal(stateOf({ status: null, created_ms: now - 5_000 }, null, now), "starting");
+  assert.equal(stateOf({ status: null }, null, now), "starting");
+  assert.equal(stateOf({ status: null, created_ms: now - GRACE_MS - 1 }, null, now), "stopped");
+  assert.equal(stateOf({ status: "idle", created_ms: 0 }, { status: "blocked" }, now), "blocked");
+  assert.equal(stateOf({ status: "done" }, null, now), "done");
+  assert.deepEqual(["missing", "stopped", "starting", "idle"].map(startable), [true, true, false, false]);
+});
+
+test("last tick: working since, else remembered for this terminal, else the tab's last change", () => {
+  const kept = { address: "t3", at: 3 };
+  assert.equal(lastTickOf({ state: "working", workingSince: 5, remembered: kept, address: "t3", changedAt: 1 }), 5);
+  assert.equal(lastTickOf({ state: "idle", workingSince: null, remembered: kept, address: "t3", changedAt: 1 }), 3);
+  assert.equal(lastTickOf({ state: "idle", workingSince: null, remembered: kept, address: "t9", changedAt: 1 }), 1);
+  assert.equal(lastTickOf({ state: "idle", workingSince: null, remembered: undefined, address: "t3", changedAt: 1 }), 1);
+  assert.equal(lastTickOf({ state: "idle" }), null);
+});
+
+test("tick text", () => {
+  const now = 1_000 * MIN;
+  assert.equal(tickText({ state: "missing", lastTick: now, pace: 30, now }), "");
+  assert.equal(tickText({ state: "stopped", lastTick: now, pace: 30, now }), "stopped");
+  assert.equal(tickText({ state: "working", lastTick: now, pace: 30, now }), "now");
+  assert.equal(tickText({ state: "idle", lastTick: null, pace: 30, now }), "");
+  assert.equal(tickText({ state: "idle", lastTick: now - 8 * MIN, pace: 30, now }), "8m ago · in 22m");
+  assert.equal(tickText({ state: "blocked", lastTick: now - 45 * MIN, pace: 30, now }), "45m ago · due");
+  assert.equal(tickText({ state: "idle", lastTick: now - 90 * MIN, pace: null, now }), "1h 30m ago");
+  assert.equal(tickText({ state: "idle", lastTick: now - 10_000, pace: 30, now }), "<1m ago · in 30m");
+});

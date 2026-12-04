@@ -1,0 +1,108 @@
+// The Agents menu's model, free of herdr so `node --test agents.test.mjs` can hold it: which
+// long-running agents there are, how one is found among herdr's terminals, how one is started, and
+// what its row says about its ticks.
+
+// The label a started agent's terminal carries, so its row finds it again after a restart of the
+// window or a reboot (a kept terminal keeps its address and labels).
+export const LABEL = "backlog.agent";
+
+// The long-running agents, in the design's order. `skill` runs under `/loop`; the assistant has
+// none and is a plain Claude session kept in its tab. `pace` is the skill's own fallback tick in
+// minutes when its /loop gets no interval (orchestrator, tend-brain and track-goals: 30).
+export const AGENTS = [
+  { key: "orchestrator", title: "Orchestrator", skill: "/backlog-herdr:orchestrator", pace: 30 },
+  { key: "tend-brain", title: "tend-brain", skill: "/backlog-tools:tend-brain", pace: 30 },
+  { key: "goal-tracker", title: "Goal tracker", skill: "/backlog-tools:track-goals", pace: 30 },
+  { key: "assistant", title: "Assistant", skill: null, pace: null },
+];
+
+// The agents with the layout's overrides: props.agents = { <key>: { folder?, pace?, skill? } }.
+// A folder is where the agent's tab starts (tend-brain's is the Brain folder); none starts it where
+// the focused space's terminals are.
+export function agentsFrom(overrides) {
+  const given = overrides && typeof overrides === "object" ? overrides : {};
+  return AGENTS.map((a) => {
+    const o = given[a.key] && typeof given[a.key] === "object" ? given[a.key] : {};
+    return {
+      ...a,
+      folder: typeof o.folder === "string" && o.folder ? o.folder : null,
+      pace: o.pace === null ? null : Number.isFinite(o.pace) && o.pace > 0 ? o.pace : a.pace,
+      skill: o.skill === null ? null : typeof o.skill === "string" && o.skill ? o.skill : a.skill,
+    };
+  });
+}
+
+const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
+
+// The live terminal running an agent: the one labelled with its key. Two (a second Start before
+// the first was labelled) → the first in herdr's order, which is the older.
+export function terminalOf(key, terminals) {
+  return (terminals ?? []).find((t) => t?.state === "live" && labelsOf(t)[LABEL] === key) ?? null;
+}
+
+// A tab's live terminal no agent label claims yet: the one a Start just opened.
+export function unlabelledIn(tabId, terminals) {
+  return (terminals ?? []).find((t) => t?.state === "live" && labelsOf(t)["herdr.tab"] === tabId && !labelsOf(t)[LABEL]) ?? null;
+}
+
+// The tab.new arguments that start an agent: its pinned tab, named for the agent, running Claude
+// through the start-claude.ps1 launcher (so a reboot brings it back on the same conversation) with
+// `/loop <skill>` as its first message. herdr appends `task` to argv as one more argument.
+export function startArguments(agent, { launcher, folder, shell = "pwsh" }) {
+  const args = {
+    name: agent.title,
+    argv: [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, "--permission-mode", "acceptEdits"],
+    focus: true,
+  };
+  const where = agent.folder ?? folder;
+  if (where) args.folder = where;
+  if (agent.skill) args.task = `/loop ${agent.skill}`;
+  return args;
+}
+
+// How long a labelled terminal may run without its agent reporting before its row reads stopped:
+// Claude reports within seconds of starting, and a terminal lost in a reboot, or one Claude left on
+// its own, is a plain shell that keeps its labels.
+export const GRACE_MS = 60_000;
+
+// An agent's state for its row: herdr's agent status when it reports one; a live terminal that has
+// not reported yet is starting, and stopped once GRACE_MS passed since it was made; none is missing.
+export function stateOf(terminal, agent, now = Date.now()) {
+  if (!terminal) return "missing";
+  const status = agent?.status ?? terminal.status ?? null;
+  if (["working", "blocked", "done", "idle"].includes(status)) return status;
+  const made = Number(terminal.created_ms);
+  return Number.isFinite(made) && now - made > GRACE_MS ? "stopped" : "starting";
+}
+
+// Whether a row offers Start: no agent runs for it.
+export const startable = (state) => state === "missing" || state === "stopped";
+
+// When the agent last ticked: since when it works while it works, else the last working start the
+// mod saw for this very terminal, else when its tab last changed state.
+export function lastTickOf({ state, workingSince, remembered, address, changedAt }) {
+  if (state === "working" && Number.isFinite(workingSince)) return workingSince;
+  if (remembered && remembered.address === address && Number.isFinite(remembered.at)) return remembered.at;
+  return Number.isFinite(changedAt) ? changedAt : null;
+}
+
+function span(ms) {
+  const minutes = Math.round(Math.abs(ms) / 60_000);
+  if (minutes < 1) return "<1m";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ""}` : `${Math.floor(hours / 24)}d`;
+}
+
+// The row's tick text: "now" while it ticks, else "<last> ago · in <next>" ("due" once the next
+// tick is late). An agent with no pace shows its last tick only; one never seen ticking, nothing.
+export function tickText({ state, lastTick, pace, now }) {
+  if (state === "missing") return "";
+  if (state === "stopped") return "stopped";
+  if (state === "working" || state === "starting") return "now";
+  if (!Number.isFinite(lastTick)) return "";
+  const last = `${span(now - lastTick)} ago`;
+  if (!pace) return last;
+  const next = lastTick + pace * 60_000 - now;
+  return `${last} · ${next > 0 ? `in ${span(next)}` : "due"}`;
+}

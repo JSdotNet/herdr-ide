@@ -193,7 +193,7 @@ running session, the tool panes and the Queue. `layout.switch {"name":"backlog"}
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
 | Top bar | `topbar` | usage limits | `backlog-usage`, props `{ "role": "side" }` |
-| Menu | `sidebar` | herdr's shipped sidebar | `spaces`, `agents`, `workspace-chrome` (footer) |
+| Menu | `sidebar` | the long-running agents, then herdr's shipped sidebar | `backlog-agents`, `spaces`, `agents`, `workspace-chrome` (footer) |
 | Session | `session` | the focused agent's chat, or the tab's terminals | Herdr Zoo `claude-chat` over a `views` stack |
 | Tool panes | `tools` | the working tree's diff | Power Tools `git-diff` |
 | Queue | `queue` | Backlog's queue, read-only | `backlog-queue` |
@@ -212,3 +212,35 @@ no change feed a mod may reach. It lists the requests still on their way to a se
 (`requested`, `claimed`, `started`) by their entry's title, the answers not yet delivered, and —
 while the person has paused dispatching — the repositories that pause holds back. It writes
 nothing to Backlog.
+
+## The Agents menu
+
+The menu column is three mods stacked, each installed, updated and restyled on its own: Shaping,
+Agents and Projects. They share only the session selected in the menu, as herdr shared state
+`backlog.selected` (`{ terminal, tab, from }`); every key they share starts `backlog.`.
+
+`backlog-agents` is part 2: one row per long-running agent, each a pinned herdr tab.
+
+| Row | Runs | Tick |
+| --- | --- | --- |
+| Orchestrator | `/loop /backlog-herdr:orchestrator` | 30 min |
+| tend-brain | `/loop /backlog-tools:tend-brain` | 30 min |
+| Goal tracker | `/loop /backlog-tools:track-goals` | 30 min |
+| Assistant | Claude, no loop | — |
+
+A row reads herdr's live data only, never Backlog: its dot is the agent's herdr state, a needs-you
+badge shows while it is `blocked` on the person (the header counts them), and the tick column
+says `now` while it works, else how long ago its last tick started and when the next is due — the
+last working start herdr reported, kept by the mod across window restarts, plus the skill's
+fallback pace (the `/loop` interval is not visible to herdr). A click opens the agent's tab
+(`agent.focus`) and selects it in the menu.
+
+An agent is the live terminal labelled `backlog.agent=<key>`. A row without one offers **Start**:
+`tab.new` named for the agent, focused, in the agent's folder or else the focused space's, running
+Claude through `bin/start-claude.ps1` in `acceptEdits` with `/loop <skill>` as its first message,
+so a reboot brings it back on the same conversation. The mod then labels that tab's terminal and
+pins it (`terminal.pin`). The palette's **Open the orchestrator** and its siblings
+(`backlog-agents.open-<key>`) do what a click does.
+
+Props: `{ "agents": { "<key>": { "folder", "pace", "skill" } }, "launcher" }` — tend-brain wants
+`folder` set to the Brain folder; `pace` (minutes) matches a `/loop` given an interval.
