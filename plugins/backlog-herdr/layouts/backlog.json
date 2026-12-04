@@ -99,8 +99,10 @@
               "id": "tool-tabs",
               "type": "stack",
               "active": "changes",
+              "header": "tabs",
               "children": [
                 { "id": "changes", "title": "Changes", "type": "block", "content": { "mod": "backlog-changes" } },
+                { "id": "artifacts", "title": "Artifacts", "type": "block", "content": { "mod": "backlog-artifacts" } },
                 { "id": "delivery", "title": "Delivery", "type": "block", "content": { "mod": "backlog-delivery" } }
               ]
             }
