@@ -242,6 +242,20 @@ transcript. Its transcript under `~/.claude/projects/` is read every 2 seconds w
 shows, a new part at a time; the entry is read again every 30 seconds. `mods/backlog-session/session.js`
 folds the transcript, held by `session.test.mjs`. A dev container's Claude is not followed.
 
+## The Delivery tab
+
+`backlog-delivery` is the Delivery tab of the tool panes, the design's Delivery artboard: the
+delivery run of the session picked in the menu (`backlog.selectedSession`), else of the focused
+tab's agent, as Backlog's delivery surface records it.
+
+| Shows | From |
+| --- | --- |
+| The run's flow and title, its kind, repository and status | `list_runs` for the terminal's worktree (`git rev-parse --show-toplevel` of its folder, a drive path spelled with backslashes as the surface files it) under the Herdr mods grant: the newest run naming the terminal's `claude.session`, else the newest still open, else the newest |
+| Its stages in order: done (done or skipped), waiting (under way or blocked) and to do, each with how it went | `get_run`, read again every 3 seconds while the window shows, so a stage that moves redraws the tab; the run list is read again every 15 seconds |
+| A highlighted card while Personal Validation waits on the person; its **Validate** focuses the session's terminal | its stage under way or blocked, or a pending decision recorded, with no approval or rejection yet and the run not done or cancelled |
+
+`mods/backlog-delivery/delivery.js` picks the run and reads its stages, held by `delivery.test.mjs`.
+
 ## Claude after a reboot
 
 herdr-core brings a kept terminal (`hc run --keep`, `hc keep`; every `tab.new` terminal is kept)
@@ -282,7 +296,7 @@ running session, its session sidebar, the tool panes and the Queue. `layout.swit
 | Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `workspace-chrome` (footer) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals | `backlog-chat` over a `views` stack |
 | Session sidebar | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
-| Tool panes | `tools` | a `tool-tabs` stack: Changes, the selected session's diff | `backlog-changes` |
+| Tool panes | `tools` | a `tool-tabs` stack: Changes, the selected session's diff; Delivery, the session's delivery run | `backlog-changes`; `backlog-delivery` |
 | Queue | `queue` | Backlog's queue and the Dispatch switch | `backlog-queue` |
 
 Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. Collapse

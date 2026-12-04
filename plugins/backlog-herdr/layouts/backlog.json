@@ -100,7 +100,8 @@
               "type": "stack",
               "active": "changes",
               "children": [
-                { "id": "changes", "title": "Changes", "type": "block", "content": { "mod": "backlog-changes" } }
+                { "id": "changes", "title": "Changes", "type": "block", "content": { "mod": "backlog-changes" } },
+                { "id": "delivery", "title": "Delivery", "type": "block", "content": { "mod": "backlog-delivery" } }
               ]
             }
           ]
