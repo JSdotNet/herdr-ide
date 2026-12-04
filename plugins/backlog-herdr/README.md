@@ -192,11 +192,11 @@ running session, the tool panes and the Queue. `layout.switch {"name":"backlog"}
 
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
-| Top bar | `topbar` | usage limits | `backlog-usage`, props `{ "role": "side" }` |
+| Top bar | `topbar` | usage limits, and the needs-you bell | `backlog-usage`, props `{ "role": "side" }`; `backlog-notify`, props `{ "role": "bell" }` |
 | Menu | `sidebar` | herdr's shipped sidebar | `spaces`, `agents`, `workspace-chrome` (footer) |
 | Session | `session` | the focused agent's chat, or the tab's terminals | Herdr Zoo `claude-chat` over a `views` stack |
 | Tool panes | `tools` | the working tree's diff | Power Tools `git-diff` |
-| Queue | `queue` | Backlog's queue, read-only | `backlog-queue` |
+| Queue | `queue` | Backlog's queue and the Dispatch switch | `backlog-queue` |
 
 Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. Collapse
 toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
@@ -209,6 +209,30 @@ starts polling at once and keeps the rail's count current once collapsed.
 `backlog-queue` reads `list_session_requests` and `list_deliveries` under the Herdr mods grant
 every 5 seconds while the window is visible, and redraws only when they changed: the listener has
 no change feed a mod may reach. It lists the requests still on their way to a session
-(`requested`, `claimed`, `started`) by their entry's title, the answers not yet delivered, and —
-while the person has paused dispatching — the repositories that pause holds back. It writes
-nothing to Backlog.
+(`requested`, `claimed`, `started`) by their entry's title, with the dispatcher holding each claim,
+and the answers not yet delivered with the session each goes to, named from `list_sessions`. Its
+Dispatch switch pauses and resumes the orchestrator's dispatching through `set_dispatch_paused`;
+while paused it lists the repositories the pause holds back, each with Resume. Backlog pauses the
+queue as a whole, so Resume resumes every repository.
+
+## Needs you
+
+`backlog-notify`, the top bar's bell, reads `list_needs_you` every 5 seconds: every question
+Backlog holds open for the person — a Claude session's through the question relay (local ADR
+0041), a delivery run's gate, a long-running agent's `ask`. It raises a herdr notification through
+`notify()` for each new one and shows the count on the bell. herdr's toast runs one action when
+clicked: the click is Open, which opens the answer card (`mod.open backlog-notify`); Later is
+letting the toast go, the question staying on the bell. The card answers through
+`answer_question`, as this desktop, so the phone app and the Backlog app see the same question
+answered; its Later closes it and leaves the question open.
+
+The bell publishes what waits in herdr's shared state, for the menu mods' badges:
+
+```js
+shared("backlog.needsYou") // { count, sessions: [transcript id], questions: [{ id, title, session, askedAt }], error }
+```
+
+`sessions` holds each Claude session with an open question once, by the transcript id its
+`link_session` carries and the orchestrator labels its terminal with (`claude.session=<id>`);
+`error` is true while Backlog cannot be read, so a menu keeps its badges rather than clearing
+them.

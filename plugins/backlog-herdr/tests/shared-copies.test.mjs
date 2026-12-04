@@ -31,6 +31,15 @@ for (const [own, shared] of copies) {
   });
 }
 
+// A mod imports only from its own folder, so each mod that calls Backlog carries backlog-queue's
+// client.
+for (const mod of ["backlog-notify"]) {
+  test(`mods/${mod}/backlog.js is mods/backlog-queue/backlog.js, unchanged`, () => {
+    const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "backlog.js"), "utf8").replace(/\r\n/g, "\n");
+    assert.equal(read(mod), read("backlog-queue"), `edit mods/backlog-queue/backlog.js and copy it to mods/${mod}/backlog.js`);
+  });
+}
+
 test("the adapter's assets folder holds every shared dispatch asset and the herdr adapter alone besides", () => {
   const held = fs.readdirSync(path.join(ROOT, ADAPTER)).sort();
   assert.deepEqual(held, [...dispatchAssets, ...OWN].sort());
