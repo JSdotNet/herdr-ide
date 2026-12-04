@@ -109,7 +109,7 @@
               "type": "stack",
               "active": "changes",
               "children": [
-                { "id": "changes", "title": "Changes", "type": "block", "content": { "mod": "git-diff" } },
+                { "id": "changes", "title": "Changes", "type": "block", "content": { "mod": "backlog-changes" } },
                 { "id": "devbook", "title": "Devbook", "type": "block", "content": { "mod": "backlog-devbook" } }
               ]
             }
