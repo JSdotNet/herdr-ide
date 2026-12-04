@@ -110,7 +110,8 @@
               "active": "changes",
               "children": [
                 { "id": "changes", "title": "Changes", "type": "block", "content": { "mod": "backlog-changes" } },
-                { "id": "devbook", "title": "Devbook", "type": "block", "content": { "mod": "backlog-devbook" } }
+                { "id": "devbook", "title": "Devbook", "type": "block", "content": { "mod": "backlog-devbook" } },
+                { "id": "delivery", "title": "Delivery", "type": "block", "content": { "mod": "backlog-delivery" } }
               ]
             }
           ]
