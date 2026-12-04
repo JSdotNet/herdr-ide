@@ -4,7 +4,7 @@ The herdr half of the Backlog tooling. Install it under herdr beside
 [`backlog-tools`](../backlog-tools/README.md), the shared plugin, which it declares as a
 dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md) instead.
 
-It holds one skill, [`orchestrator`](#the-orchestrator), beside the herdr layout and mods below
+It holds two skills, [`orchestrator`](#the-orchestrator) and [`execute-plan`](#execute-plan), beside the herdr layout and mods below
 and the `start-claude.ps1` launcher. It is the home of
 the parts that only work in herdr — the herdr side of the session-host port local ADR 0038 names —
 so a herdr counterpart of `backlog-desktop`'s `execute-plan` or `dispatch-sessions` lands here,
@@ -106,6 +106,24 @@ and its terminal is labelled `claude.session=<id>` and `backlog.request=<id>`, s
 the transcript id the session linked reaches its tab. `BACKLOG_HERDR_WORKTREES` moves the
 worktree root. Run it or `dispatch-sessions` on a machine, never both: they claim under one
 dispatcher name.
+
+## execute-plan
+
+`skills/execute-plan` is `backlog-desktop`'s `execute-plan` for herdr, started by the person as
+`/backlog-herdr:execute-plan +<tag> [branch|stacked]` in the plan's herdr tab. Each prompt entry runs
+as a **child** of that tab's terminal, so the plan session owns its entry sessions:
+
+| | herdr |
+| --- | --- |
+| Start | `assets/children-call.mjs start`: the entry branch's worktree under `D:/worktrees/herdr/<repo>/` (`BACKLOG_HERDR_WORKTREES` moves it), then `hc run --bg --keep` from the plan's terminal running `start-claude.ps1 --session-id <new id> --permission-mode acceptEdits <brief>` |
+| Tab | labels `herdr.space` (the plan tab's own) and `herdr.tab` (a new one), so the child shows as its own tab under the plan; `backlog.entry` and `claude.session` say which entry and conversation |
+| Wait | `hc wait --children any`, which answers on a child's news — a turn ended, it blocked, failed or exited — instead of polling; herdr also types a note into the plan session when a child blocks, fails or exits |
+| Read, steer | `hc read`, `hc send` (never `--force`: a blocked child waits on the person) |
+| Stop | no `--outlive-parent`: ending the plan session ends every child still running |
+
+The brief, the landing modes and the handoff are `backlog-tools/resources/execute-plan/assets/`'s,
+byte for byte, held by `tests/shared-copies.test.mjs`; `tests/plan-children.test.mjs` drives the
+child start against hc's recorded answers.
 
 ## Install
 

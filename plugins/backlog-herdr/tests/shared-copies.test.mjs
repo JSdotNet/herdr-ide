@@ -17,7 +17,15 @@ const ADAPTER = "skills/orchestrator/assets";
 const OWN = ["herdr-host.mjs", "herdr-call.mjs"];
 const dispatchAssets = fs.readdirSync(path.join(SHARED, DISPATCH)).filter((file) => file !== "fake-session-host.mjs");
 
+// The execute-plan brief, landing modes and handoff live in backlog-tools/resources/execute-plan/assets;
+// herdr's execute-plan reads its copies beside its own child-start helper.
+const PLAN = "resources/execute-plan/assets";
+const PLAN_OWN_FOLDER = "skills/execute-plan/assets";
+const PLAN_OWN = ["plan-children.mjs", "children-call.mjs"];
+const planAssets = fs.readdirSync(path.join(SHARED, PLAN));
+
 const copies = [
+  ...planAssets.map((file) => [`${PLAN_OWN_FOLDER}/${file}`, `${PLAN}/${file}`]),
   // manager-call.mjs and wait-requests.mjs import ../../../hooks/backlog-grant.mjs.
   ["hooks/backlog-grant.mjs", "hooks/backlog-grant.mjs"],
   ...dispatchAssets.map((file) => [`${ADAPTER}/${file}`, `${DISPATCH}/${file}`]),
@@ -34,4 +42,9 @@ for (const [own, shared] of copies) {
 test("the adapter's assets folder holds every shared dispatch asset and the herdr adapter alone besides", () => {
   const held = fs.readdirSync(path.join(ROOT, ADAPTER)).sort();
   assert.deepEqual(held, [...dispatchAssets, ...OWN].sort());
+});
+
+test("execute-plan's assets folder holds every shared plan asset and its child-start helper alone besides", () => {
+  const held = fs.readdirSync(path.join(ROOT, PLAN_OWN_FOLDER)).sort();
+  assert.deepEqual(held, [...planAssets, ...PLAN_OWN].sort());
 });

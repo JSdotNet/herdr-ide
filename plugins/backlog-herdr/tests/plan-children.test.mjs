@@ -1,0 +1,155 @@
+// herdr's execute-plan child start (skills/execute-plan/assets/plan-children.mjs), driven against a
+// stand-in for git and hc that answers the way hc 0.1.23 did in docs/rehearsal.md.
+//   node --test plugins/backlog-herdr/tests/plan-children.test.mjs
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+    childName,
+    entryOfFolder,
+    labelsOf,
+    planChildren,
+    runArguments,
+    worktreeFolder,
+    worktreeOf,
+} from "../skills/execute-plan/assets/plan-children.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SKILL = fs.readFileSync(path.join(HERE, "..", "skills", "execute-plan", "SKILL.md"), "utf8");
+const LAUNCHER = "C:/Users/you/.config/herdr-app/bin/start-claude.ps1";
+const ENTRY = "e8c9925d-24c5-4e2a-b6e4-c89b50957bc2";
+const OTHER = "22f9a850-3281-481f-83cf-c1d310b2dd6e";
+const BRANCH = `herdr-ide/${ENTRY}`;
+const PLAN_LABELS = { "herdr.seen": "0", "herdr.space": "sp3e96e46b807be42202003e9b3a33b320", "herdr.tab": "tb8957d3fd85063f3d6b57b57326668e1a", where: "Backlog / plan" };
+
+function stand({ porcelain = "worktree D:/Repos/Backlog\nHEAD abc\nbranch refs/heads/main\n", get = { labels: PLAN_LABELS }, runFails = false } = {}) {
+    const calls = [];
+    const run = async (command, args) => {
+        calls.push([command, ...args]);
+        if (command === "git") {
+            if (args.includes("list")) return { status: 0, stdout: porcelain, stderr: "" };
+            return { status: 0, stdout: "", stderr: "" };
+        }
+        if (args[0] === "get" && args[1] === "t21") return { status: 0, stdout: JSON.stringify({ address: "t21", labels: { "backlog.entry": OTHER, where: "x" } }), stderr: "" };
+        if (args[0] === "get" && args[1] !== "t14") return { status: 0, stdout: JSON.stringify({ address: args[1], labels: {} }), stderr: "" };
+        if (args[0] === "get") return get ? { status: 0, stdout: JSON.stringify({ address: "t14", ...get }), stderr: "" } : { status: 4, stdout: "", stderr: "no such terminal" };
+        if (args[0] === "run") return runFails ? { status: 2, stdout: "", stderr: "no core" } : { status: 0, stdout: "{\"address\":\"t21\",\"state\":\"live\"}", stderr: "" };
+        if (args[0] === "ls")
+            return {
+                status: 0,
+                stdout: JSON.stringify({ terminals: [
+                    { address: "t21", agent: "claude-code", cwd: `D:\\worktrees\\herdr\\Backlog\\herdr-ide-${ENTRY}`, state: "live", status: "done", turn: 2, parent: "t14" },
+                    { address: "t22", agent: "pwsh.exe", cwd: `D:\\worktrees\\herdr\\Backlog\\herdr-ide-${ENTRY}`, state: "finished", turn: 0, parent: "t14" },
+                    { address: "t23", agent: "pwsh.exe", cwd: "D:\\somewhere", state: "finished", turn: 0, parent: "t14" },
+                    { address: "t9", agent: "claude-code", cwd: "D:\\Repos\\Backlog", state: "live", status: "working", turn: 4 },
+                ] }),
+                stderr: "",
+            };
+        return { status: 2, stdout: "", stderr: `unexpected ${command} ${args.join(" ")}` };
+    };
+    const plan = planChildren({ run, newId: () => "11111111-2222-3333-4444-555555555555", newTab: () => "tbnew", launcher: LAUNCHER, self: "t14" });
+    return { calls, plan };
+}
+
+const start = (plan, extra = {}) => plan.start({ cwd: "D:/Repos/Backlog", repo: "Backlog", entryId: ENTRY, title: "9 - Add execute-plan for herdr", branch: BRANCH, cutFrom: "origin/plan/herdr-ide", brief: "You run one entry…", ...extra });
+
+test("a child's name is the title's slug and the entry's first eight characters, within hc's 32", () => {
+    const name = childName("9 - Add execute-plan for herdr with sub-sessions", ENTRY);
+    assert.equal(name, "9-add-execute-plan-for-e8c9925d");
+    assert.ok(name.length <= 32 && /^[a-z0-9_.-]+$/.test(name));
+    assert.equal(childName("", ENTRY), "entry-e8c9925d");
+});
+
+test("an entry's worktree is one folder per branch under the herdr root", () => {
+    assert.equal(worktreeFolder({ repo: "Backlog", branch: BRANCH }), `D:/worktrees/herdr/Backlog/herdr-ide-${ENTRY}`);
+    assert.equal(entryOfFolder(`D:\\worktrees\\herdr\\Backlog\\herdr-ide-${ENTRY}`), ENTRY);
+    assert.equal(entryOfFolder("D:/elsewhere"), null);
+});
+
+test("the worktree already on a branch is found in git's porcelain list", () => {
+    const porcelain = `worktree D:/Repos/Backlog\nbranch refs/heads/main\n\nworktree D:\\worktrees\\x\nbranch refs/heads/${BRANCH}\n`;
+    assert.equal(worktreeOf(porcelain, BRANCH), "D:/worktrees/x");
+    assert.equal(worktreeOf(porcelain, "other"), null);
+});
+
+test("hc get's labels are read as an object", () => {
+    assert.deepEqual(labelsOf(JSON.stringify({ labels: PLAN_LABELS })), PLAN_LABELS);
+    assert.deepEqual(labelsOf("{}"), {});
+});
+
+test("a child is started in the background from this tab, never outliving it, through the launcher", () => {
+    const args = runArguments({ name: "n", folder: "D:/w", space: "sp1", tab: "tb2", entryId: ENTRY, transcriptId: "id-1", launcher: LAUNCHER, brief: "brief" });
+    assert.deepEqual(args.slice(0, 4), ["run", "--bg", "--json", "--keep"]);
+    assert.ok(!args.includes("--outlive-parent") && !args.includes("--no-notify") && !args.includes("--no-parent") && !args.includes("--parent"));
+    assert.ok(args.includes("herdr.space=sp1") && args.includes("herdr.tab=tb2"));
+    assert.ok(args.includes(`backlog.entry=${ENTRY}`) && args.includes("claude.session=id-1"));
+    assert.deepEqual(args.slice(-7), ["-File", LAUNCHER, "--session-id", "id-1", "--permission-mode", "acceptEdits", "brief"]);
+});
+
+test("start cuts a new worktree, copies the plan's space and gives the child a tab of its own", async () => {
+    const { calls, plan } = stand();
+    const started = await start(plan);
+    const folder = `D:/worktrees/herdr/Backlog/herdr-ide-${ENTRY}`;
+    assert.deepEqual(calls.find((c) => c.includes("add")), ["git", "-C", "D:/Repos/Backlog", "worktree", "add", "--no-track", "-b", BRANCH, folder, "origin/plan/herdr-ide"]);
+    const ran = calls.find((c) => c[1] === "run");
+    assert.ok(ran.includes(`herdr.space=${PLAN_LABELS["herdr.space"]}`) && ran.includes("herdr.tab=tbnew"));
+    assert.ok(!ran.includes(`herdr.tab=${PLAN_LABELS["herdr.tab"]}`), "a child is never put in the plan's own tab");
+    assert.equal(ran[ran.indexOf("--cwd") + 1], folder);
+    assert.deepEqual(started, { entryId: ENTRY, terminal: "t21", name: "9-add-execute-plan-for-e8c9925d", transcriptId: "11111111-2222-3333-4444-555555555555", folder, branch: BRANCH, tab: true });
+});
+
+test("start reuses the worktree already on the branch and adds none", async () => {
+    const { calls, plan } = stand({ porcelain: `worktree D:/worktrees/herdr/Backlog/old\nbranch refs/heads/${BRANCH}\n` });
+    const started = await start(plan, { cutFrom: null });
+    assert.equal(calls.some((c) => c.includes("add")), false);
+    assert.equal(started.folder, "D:/worktrees/herdr/Backlog/old");
+});
+
+test("an existing branch with no worktree is checked out, not cut again", async () => {
+    const { calls, plan } = stand();
+    await start(plan, { cutFrom: null });
+    assert.deepEqual(calls.find((c) => c.includes("add")), ["git", "-C", "D:/Repos/Backlog", "worktree", "add", `D:/worktrees/herdr/Backlog/herdr-ide-${ENTRY}`, BRANCH]);
+});
+
+test("outside a herdr tab the child starts without herdr labels, and says so", async () => {
+    const { calls, plan } = stand({ get: null });
+    const started = await start(plan);
+    assert.equal(started.tab, false);
+    assert.ok(!calls.find((c) => c[1] === "run").some((a) => String(a).startsWith("herdr.")));
+});
+
+test("a failed hc run takes back the worktree and branch it made", async () => {
+    const { calls, plan } = stand({ runFails: true });
+    await assert.rejects(start(plan), /hc run failed: no core/);
+    assert.ok(calls.some((c) => c.includes("remove")));
+    assert.ok(calls.some((c) => c.includes("-D") && c.includes(BRANCH)));
+});
+
+test("children lists only this terminal's children, by their backlog.entry label, else their worktree", async () => {
+    const { calls, plan } = stand();
+    const children = await plan.children();
+    assert.deepEqual(calls.find((c) => c[1] === "ls"), ["hc", "ls", "--json", "--all"]);
+    assert.deepEqual(children.map((c) => c.terminal), ["t21", "t22", "t23"]);
+    assert.equal(children[0].entryId, OTHER, "the label wins over the folder");
+    assert.equal(children[0].status, "done");
+    assert.equal(children[1].entryId, ENTRY);
+    assert.equal(children[2].entryId, null);
+});
+
+test("without HC_TERMINAL_ID there is no plan tab to start children from", () => {
+    assert.throws(() => planChildren({ run: async () => ({}), newId: () => "x", newTab: () => "t", launcher: LAUNCHER, self: undefined }), /HC_TERMINAL_ID/);
+});
+
+test("the skill waits on hc, never polls, and never answers a child's dialog", () => {
+    assert.match(SKILL, /hc wait --children any/);
+    assert.match(SKILL, /hc read/);
+    assert.match(SKILL, /hc send/);
+    assert.match(SKILL, /never `--force`/);
+    assert.doesNotMatch(SKILL, /--children-of/);
+    assert.match(SKILL, /`<switch>` `git switch <entry-branch>`/);
+    assert.match(SKILL, /^disable-model-invocation: true$/m);
+});

@@ -1,0 +1,57 @@
+#!/usr/bin/env node
+// execute-plan's two herdr steps that are more than one hc command, each printing JSON:
+//
+//   node children-call.mjs start <entry id> <entry branch> <cut-from|-> <title> @<brief file>
+//       one entry session, a child of this terminal, in its own worktree ("-": the branch exists)
+//   node children-call.mjs children
+//       this terminal's children, each with the entry its worktree names
+//
+// Run from the plan session's own herdr terminal, in the repository's checkout. Waiting, reading
+// and steering are hc's own: `hc wait --children any`, `hc read`, `hc send`. Exits 0, or prints
+// why on stderr and exits 1.
+
+import { spawnSync } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { planChildren } from "./plan-children.mjs";
+
+const LAUNCHER = path.join(os.homedir(), ".config", "herdr-app", "bin", "start-claude.ps1").replace(/\\/g, "/");
+const ROOT = process.env.BACKLOG_HERDR_WORKTREES ?? "D:/worktrees/herdr";
+
+const run = (command, args) => {
+    const answer = spawnSync(command, args, { encoding: "utf8", windowsHide: true, timeout: 120_000 });
+    if (answer.error) return { status: 127, stdout: "", stderr: answer.error.message };
+    return { status: answer.status ?? 1, stdout: answer.stdout ?? "", stderr: answer.stderr ?? "" };
+};
+
+const textOf = (value) => (String(value ?? "").startsWith("@") ? fs.readFileSync(String(value).slice(1), "utf8") : String(value ?? ""));
+
+async function main([command, ...rest]) {
+    const cwd = process.cwd();
+    const plan = planChildren({ run, newId: randomUUID, newTab: () => `tb${randomBytes(16).toString("hex")}`, launcher: LAUNCHER, self: process.env.HC_TERMINAL_ID, root: ROOT });
+    switch (command) {
+        case "start": {
+            const [entryId, branch, cutFrom, title, brief] = rest;
+            if (!entryId || !branch || !cutFrom || !brief) throw new Error("usage: start <entry id> <entry branch> <cut-from|-> <title> @<brief file>");
+            const top = run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+            if (top.status !== 0) throw new Error("Not in a git checkout.");
+            const repo = path.basename(path.dirname(top.stdout.trim()));
+            return plan.start({ cwd, repo, entryId, title: textOf(title), branch, cutFrom: cutFrom === "-" ? null : cutFrom, brief: textOf(brief) });
+        }
+        case "children":
+            return plan.children();
+        default:
+            throw new Error("usage: children-call.mjs start|children");
+    }
+}
+
+main(process.argv.slice(2)).then(
+    (answer) => console.log(JSON.stringify(answer)),
+    (error) => {
+        console.error(error.message);
+        process.exit(1);
+    },
+);
