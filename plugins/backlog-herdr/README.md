@@ -40,6 +40,9 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Start a session for a prompt entry | `start_session` |
 | Post a Devbook note | `devbook_post_note` |
 | Pause or resume dispatching | `set_dispatch_paused` |
+| Read Backlog's limits on the agents: today's budget, the kill switch, the paused repositories | `get_agent_limits` |
+| Stop or release every orchestrating agent | `set_kill_switch` |
+| Resume a repository paused after failed sessions | `resume_repository` |
 | Note a changed line for a session | `POST /change-notes` ([The Changes tab](#the-changes-tab)) |
 
 Every other tool, every route but `/mcp` and `/change-notes`, and `request_access` answer 403.
@@ -333,7 +336,7 @@ running session, its session sidebar, the tool panes and the Queue. `layout.swit
 
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
-| Top bar | `topbar` | the Backlog mark, Claude's weekly limit, and the notifications button | `backlog-topbar` |
+| Top bar | `topbar` | the Backlog mark, Claude's weekly limit, today's token budget, the notifications button and Stop all agents | `backlog-topbar` |
 | Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `workspace-chrome` (footer) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals | `backlog-chat` over a `views` stack |
 | Session sidebar | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
@@ -357,18 +360,31 @@ Dispatch switch pauses and resumes the orchestrator's dispatching through `set_d
 while paused it lists the repositories the pause holds back, each with Resume. Backlog pauses the
 queue as a whole, so Resume resumes every repository.
 
+Apart from that switch, a repository Backlog paused after three failed sessions in a row (local
+ADR 0079 §5) is listed under *Paused after failures* with its own Resume, through
+`resume_repository`, and its waiting requests read as held; while the kill switch is on (§6) a
+banner says every agent is stopped. Both come in the `list_session_requests` answer
+(`pausedRepositories`, `killSwitch`).
+
 ## The top bar
 
 `backlog-topbar` is the design's TopBar, 48 px above every area. Left to right: the Backlog mark,
-as wide as the menu under it; Claude's weekly limit; on the right the notifications button. Plan
-step 22 adds the daily budget beside the weekly meter and Stop all agents after the button; the
-bar is laid out to take them (`meters()` and `actions()` in its `main.js`).
+as wide as the menu under it; Claude's weekly limit and today's token budget; on the right the
+notifications button and Stop all agents.
 
 The weekly meter runs Agent Usage's limits step — `collect.mjs --limits` in the installed
 `backlog-usage`, the same light poll its glance makes — every minute while the window is visible,
 and takes the reading the Agent Usage dialog publishes in `backlog-usage.limits` when that one is
 newer. It reads *—* until Claude Code's statusline has written a reading. A click opens the Agent
 Usage dialog.
+
+The budget meter and Stop all agents read `get_agent_limits` every 30 seconds while the window is
+visible (local ADR 0079 §4, §6). The meter is today's uncached spend — the figure
+`list_run_usage` reports — over the daily budget set in Backlog's Settings, *Agent limits*; it
+reads *—* while no budget is set, and turns blocked once the budget is reached. Stop all agents
+sets the kill switch through `set_kill_switch`: the orchestrator and every project manager stop
+at their next check-in, and running sessions finish their turn. While it is on the button reads
+Release agents and clears it.
 
 The notifications button is the needs-you bell below: it shows the count `backlog.needsYou` holds,
 and a click opens `backlog-notify`'s answer card on the first waiting question, Next stepping to

@@ -1,7 +1,9 @@
 // The Queue: Backlog's session requests with their state and the dispatcher that claimed each, the
 // answers waiting to be delivered and the session each goes to, and the Dispatch switch, which
 // pauses and resumes the orchestrator's dispatching (set_dispatch_paused); while paused, the
-// repositories the pause holds back, each with Resume. Data comes from Backlog's MCP listener under
+// repositories the pause holds back, each with Resume. A repository paused after three failed
+// sessions in a row (local ADR 0079 §5) is listed with its own Resume (resume_repository), and its
+// waiting requests read as held; the kill switch (§6) shows as a banner over the list. Data comes from Backlog's MCP listener under
 // the Herdr mods grant (./backlog.js). props: { build?: "release" | "debug" } (default: the first
 // build whose settings carry the grant).
 //
@@ -29,6 +31,9 @@ export default class Queue extends View {
     this.requests = [];
     this.deliveries = [];
     this.paused = false;
+    // Backlog's limits (local ADR 0079 §5, §6), as list_session_requests reports them.
+    this.killSwitch = false;
+    this.pausedRepositories = [];
     this.error = null;
     this.loaded = false;
     this.updatedAt = null;
@@ -70,11 +75,17 @@ export default class Queue extends View {
         await this.resolveTitles(requests);
         await this.resolveSessions(pending);
         if (generation !== this.generation) return;
-        this.apply(cx, { requests, deliveries: pending, paused: Boolean(queue?.paused), error: null });
+        this.apply(cx, {
+          requests, deliveries: pending, paused: Boolean(queue?.paused),
+          killSwitch: Boolean(queue?.killSwitch), pausedRepositories: queue?.pausedRepositories ?? [], error: null,
+        });
       } catch (e) {
         this.client.forget();
         this.nextAt = Date.now() + RETRY_MS;
-        this.apply(cx, { requests: this.requests, deliveries: this.deliveries, paused: this.paused, error: String(e?.message ?? e) });
+        this.apply(cx, {
+          requests: this.requests, deliveries: this.deliveries, paused: this.paused,
+          killSwitch: this.killSwitch, pausedRepositories: this.pausedRepositories, error: String(e?.message ?? e),
+        });
       } finally {
         if (this.busy === run) this.busy = 0;
       }
@@ -132,9 +143,33 @@ export default class Queue extends View {
     });
   }
 
+  // Resume on a repository paused after failed sessions: only the person lifts that pause.
+  resumeRepository(cx, repository) {
+    if (this.switching) return;
+    this.switching = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const answered = await this.client.call("resume_repository", { repository });
+        this.pausedRepositories = answered?.pausedRepositories ?? [];
+        this.switchError = null;
+      } catch (e) {
+        this.switchError = `Could not resume ${repository}: ${e?.message ?? e}`;
+      } finally {
+        this.generation++;
+        this.switching = false;
+        this.signature = "";
+        this.busy = 0;
+        cx.notify();
+        this.refresh(cx);
+      }
+    });
+  }
+
   apply(cx, next) {
     const signature = JSON.stringify([
-      next.paused, next.error,
+      next.paused, next.error, next.killSwitch,
+      next.pausedRepositories.map((p) => [p.repository, p.failuresInRow]),
       next.requests.map((r) => [r.id, r.state, r.claimedBy]),
       [...this.sessions.entries()],
       next.deliveries.map((d) => [d.id, d.state, d.desktopSessionId]),
@@ -144,7 +179,10 @@ export default class Queue extends View {
     if (signature === this.signature) return;
     this.signature = signature;
     Object.assign(this, next);
-    setShared(SHARED, { requests: next.requests.length, deliveries: next.deliveries.length, paused: next.paused, error: Boolean(next.error) });
+    setShared(SHARED, {
+      requests: next.requests.length, deliveries: next.deliveries.length, paused: next.paused,
+      killSwitch: next.killSwitch, pausedRepositories: next.pausedRepositories.length, error: Boolean(next.error),
+    });
     cx.notify();
   }
 
@@ -167,8 +205,18 @@ export default class Queue extends View {
     return div().px(6).rounded(4).border(1).border_color(color).text_color(color).child(state);
   }
 
+  // Why a waiting request is not handed out, or null: the kill switch, or its repository paused
+  // after failed sessions.
+  heldBy(r) {
+    if (r.state !== "requested") return null;
+    if (this.killSwitch) return "held: every agent is stopped";
+    const lower = r.repository.toLowerCase();
+    return this.pausedRepositories.some((p) => p.repository.toLowerCase() === lower) ? "held: repository paused after failed sessions" : null;
+  }
+
   requestCard(t, r) {
     const repo = r.repository.split("/").pop();
+    const held = this.heldBy(r);
     return this.card(t, `req-${r.id}`)
       .child(div().text_size(13).font_semibold().text_color(t.foreground).child(this.title(r)))
       .child(h_flex().gap(6).items_center().text_size(11).text_color(t.muted)
@@ -176,7 +224,8 @@ export default class Queue extends View {
         .child(div().truncate().child(repo))
         .child(div().ml_auto().child(r.kind)))
       .when(Boolean(r.claimedBy), (el) => el.child(div().text_size(11).text_color(t.muted).truncate()
-        .tooltip(r.claimedBy).child(`claimed by ${r.claimedBy}`)));
+        .tooltip(r.claimedBy).child(`claimed by ${r.claimedBy}`)))
+      .when(Boolean(held), (el) => el.child(div().text_size(11).text_color(t.blocked).child(held)));
   }
 
   deliveryCard(t, d) {
@@ -211,6 +260,23 @@ export default class Queue extends View {
         .child(this.action(t, `resume-${repo}`, "Resume", t.blocked, (cx) => this.setPaused(cx, false)))));
   }
 
+  // The repositories paused after three failed sessions in a row (local ADR 0079 §5), each with
+  // its own Resume. Apart from the Dispatch switch: that pause is the whole queue's.
+  failedSection(t) {
+    return v_flex().gap(8)
+      .child(this.heading(t, "PAUSED AFTER FAILURES", this.pausedRepositories.length))
+      .children(this.pausedRepositories.map((p) => h_flex().id(`failed-${p.repository}`).gap(8).items_center().px(10).py(8).rounded(8).border(1).border_color(t.blocked)
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(div().text_size(13).text_color(t.foreground).truncate().tooltip(p.repository).child(p.repository.split("/").pop()))
+          .child(div().text_size(11).text_color(t.blocked).child(`${p.failuresInRow} failed sessions in a row`)))
+        .child(this.action(t, `resume-failed-${p.repository}`, "Resume", t.blocked, (cx) => this.resumeRepository(cx, p.repository)))));
+  }
+
+  killSwitchBanner(t) {
+    return div().id("kill-switch").px(10).py(8).rounded(8).border(1).border_color(t.blocked).text_size(12).text_color(t.blocked)
+      .child("Every agent is stopped: nothing is handed out until the kill switch is released (Settings, Agent limits, or the top bar).");
+  }
+
   // The design's Dispatch on switch: on while the orchestrator may claim, off while paused.
   dispatchSwitch(t) {
     const on = !this.paused;
@@ -240,6 +306,8 @@ export default class Queue extends View {
         .child(div().flex_1().text_size(15).font_semibold().child("Queue"))
         .when(this.loaded, (el) => el.child(this.dispatchSwitch(t))))
       .child(body
+        .when(this.killSwitch, (el) => el.child(this.killSwitchBanner(t)))
+        .when(this.pausedRepositories.length > 0, (el) => el.child(this.failedSection(t)))
         .child(v_flex().gap(8)
           .child(this.heading(t, "SESSION REQUESTS", this.requests.length))
           .when(this.requests.length === 0, (el) => el.child(empty(this.loaded ? "Nothing queued." : "Reading Backlog…")))

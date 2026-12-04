@@ -58,3 +58,46 @@ export function bellLabel(published, error) {
   if (error) return `Backlog unreachable: ${error}`;
   return count ? `Notifications, ${count} waiting on you` : "Notifications, nothing waiting on you";
 }
+
+// get_agent_limits (local ADR 0079 §4, §6), as the daily budget meter and the Stop all agents
+// button read it: { killSwitch, killSwitchSetAt, budget: { day, dailyTokens, spentTodayTokens,
+// leftTodayTokens, reached, itemCapTokens }, pausedRepositories, entriesAtCap }.
+
+// "1.2 M", "350 k", "900": a token count as the tooltip says it.
+export function tokens(n) {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)} M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)} k`;
+  return String(n);
+}
+
+// Today's spend against the daily budget: { pct, reached }, pct null with no budget set or no
+// reading. Clamped to 0..100; a budget spent past reads 100.
+export function budgetDay(limits) {
+  const b = limits?.budget;
+  if (!b || typeof b.dailyTokens !== "number" || b.dailyTokens <= 0) return { pct: null, reached: false };
+  const spent = b.spentTodayTokens ?? 0;
+  const pct = Math.max(0, Math.min(100, Math.round((100 * spent) / b.dailyTokens)));
+  return { pct, reached: Boolean(b.reached) || spent >= b.dailyTokens };
+}
+
+// The budget meter's tooltip.
+export function budgetTip(limits, error) {
+  if (error) return `Backlog unreachable: ${error}`;
+  const b = limits?.budget;
+  if (!b) return "No reading of today's token budget yet";
+  const spent = tokens(b.spentTodayTokens ?? 0);
+  if (typeof b.dailyTokens !== "number") return `Today (UTC): ${spent} tokens spent, no daily budget — set one in Backlog's Settings, Agent limits`;
+  const tail = b.reached ? " — reached: no session starts until tomorrow (UTC)" : `, ${tokens(b.leftTodayTokens ?? 0)} left`;
+  return `Today's token budget: ${spent} of ${tokens(b.dailyTokens)} spent${tail}`;
+}
+
+// The kill switch button: its label, its tooltip, and the value a click sets.
+export function stopButton(limits, error) {
+  if (limits?.killSwitch) {
+    return { label: "Release agents", on: false, tip: "Every orchestrating agent is stopped — click to let them start sessions again" };
+  }
+  const tip = error
+    ? `Backlog unreachable: ${error}`
+    : "Stops the orchestrator and every project manager at their next check-in; running sessions finish their turn";
+  return { label: "Stop all agents", on: true, tip };
+}

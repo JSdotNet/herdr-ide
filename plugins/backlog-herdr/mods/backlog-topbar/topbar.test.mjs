@@ -1,7 +1,7 @@
 // node --test plugins/backlog-herdr/mods/backlog-topbar/topbar.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { claudeWeek, level, until, weekTip, bellLabel } from "./topbar.js";
+import { claudeWeek, level, until, weekTip, bellLabel, tokens, budgetDay, budgetTip, stopButton } from "./topbar.js";
 
 const NOW = Date.UTC(2026, 11, 4, 12);
 const HOUR = 3_600_000;
@@ -58,4 +58,44 @@ test("the bell's label counts what waits, or says Backlog cannot be read", () =>
   assert.equal(bellLabel({ count: 0 }, null), "Notifications, nothing waiting on you");
   assert.equal(bellLabel(undefined, null), "Notifications, nothing waiting on you");
   assert.equal(bellLabel({ count: 2 }, "refused"), "Backlog unreachable: refused");
+});
+
+test("token counts read as M, k or the number", () => {
+  assert.equal(tokens(5_000_000), "5.0 M");
+  assert.equal(tokens(12_400_000), "12 M");
+  assert.equal(tokens(350_400), "350 k");
+  assert.equal(tokens(900), "900");
+});
+
+const limits = (budget, killSwitch = false) => ({ killSwitch, budget, pausedRepositories: [], entriesAtCap: [] });
+
+test("the budget meter is today's spend over the daily budget, clamped", () => {
+  assert.deepEqual(budgetDay(limits({ dailyTokens: 1_000, spentTodayTokens: 250, reached: false })), { pct: 25, reached: false });
+  assert.deepEqual(budgetDay(limits({ dailyTokens: 1_000, spentTodayTokens: 1_400, reached: true })), { pct: 100, reached: true });
+  assert.deepEqual(budgetDay(limits({ dailyTokens: 1_000, spentTodayTokens: null, reached: false })), { pct: 0, reached: false });
+});
+
+test("no budget set, or no reading, draws no percentage", () => {
+  assert.deepEqual(budgetDay(limits({ dailyTokens: null, spentTodayTokens: 500 })), { pct: null, reached: false });
+  assert.deepEqual(budgetDay(null), { pct: null, reached: false });
+});
+
+test("the budget meter's tooltip says the spend, what is left, or that it is reached", () => {
+  assert.equal(budgetTip(limits({ dailyTokens: 5_000_000, spentTodayTokens: 1_250_000, leftTodayTokens: 3_750_000, reached: false })),
+    "Today's token budget: 1.3 M of 5.0 M spent, 3.8 M left");
+  assert.equal(budgetTip(limits({ dailyTokens: 1_000, spentTodayTokens: 1_000, leftTodayTokens: 0, reached: true })),
+    "Today's token budget: 1 k of 1 k spent — reached: no session starts until tomorrow (UTC)");
+  assert.equal(budgetTip(limits({ dailyTokens: null, spentTodayTokens: 900 })),
+    "Today (UTC): 900 tokens spent, no daily budget — set one in Backlog's Settings, Agent limits");
+  assert.equal(budgetTip(null), "No reading of today's token budget yet");
+  assert.equal(budgetTip(null, "refused"), "Backlog unreachable: refused");
+});
+
+test("Stop all agents sets the kill switch; once on, the button releases it", () => {
+  assert.equal(stopButton(limits(null)).label, "Stop all agents");
+  assert.equal(stopButton(limits(null)).on, true);
+  assert.equal(stopButton(null).on, true);
+  const on = stopButton(limits(null, true));
+  assert.equal(on.label, "Release agents");
+  assert.equal(on.on, false);
 });

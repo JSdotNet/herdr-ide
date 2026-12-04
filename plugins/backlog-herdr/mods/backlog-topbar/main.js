@@ -1,7 +1,6 @@
 // The top bar: the design's TopBar artboard (props { build? }). Left to right: the Backlog mark,
-// Claude's weekly limit, then on the right the notifications button. Plan step 22 adds the daily
-// budget beside the weekly meter (meters()) and the Stop all agents button after the bell
-// (actions()); both are laid out to take them.
+// Claude's weekly limit and today's token budget, then on the right the notifications button and
+// Stop all agents.
 //
 // - The weekly meter runs Agent Usage's limits step (`collect.mjs --limits` in the installed
 //   backlog-usage, the poll its own glance makes) every TICK_MS while the window is visible, and
@@ -12,15 +11,21 @@
 //   mods' badges and the chat (./needs-you.js, backlog-notify's own, byte for byte), raises a herdr
 //   notification for each new question and shows the count. A click opens backlog-notify's answer
 //   card, the waiting questions one after another.
+// - The budget meter and Stop all agents read get_agent_limits every LIMITS_MS under the same
+//   grant (local ADR 0079 §4, §6). The meter is today's uncached spend over the daily budget set
+//   in Backlog's Settings, Agent limits; a click opens Agent Usage. Stop all agents sets the kill
+//   switch through set_kill_switch, and once it is on the button releases it.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme, props, shared, setShared, notify, checking, openOverlay, exec, appHome, run, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { SHARED, MOD, publish, unreachable, fresh, toast } from "./needs-you.js";
-import { USAGE_SHARED, USAGE_MOD, claudeWeek, level, weekTip, bellLabel } from "./topbar.js";
+import { USAGE_SHARED, USAGE_MOD, claudeWeek, level, weekTip, bellLabel, budgetDay, budgetTip, stopButton } from "./topbar.js";
 
 const POLL_MS = 5_000;
+// The limits change slowly (a run's tokens, a setting): read every 30 s, and at once after a click.
+const LIMITS_MS = 30_000;
 // After a failure (the app closed, no grant) the bell backs off to this.
 const RETRY_MS = 30_000;
 const STUCK_MS = 60_000;
@@ -40,11 +45,21 @@ export default class TopBar extends View {
     this.nextAt = 0;
     this.step = null;
     this.reading = false;
+    this.limits = null;
+    this.limitsError = null;
+    this.limitsBusy = false;
+    // Bumped by every Stop or Release, so an older poll's answer is dropped.
+    this.limitsGeneration = 0;
     // What an earlier run published was raised then: a reload does not raise it again.
     this.seen = new Set((shared(SHARED)?.questions ?? []).map((q) => q.id));
     if (checking()) return;
     this.refresh(cx);
     this.readWeek(cx);
+    this.readLimits(cx);
+    cx.timer.every(LIMITS_MS, (cx) => {
+      if (app()?.visible === false) return;
+      this.readLimits(cx);
+    });
     cx.timer.every(POLL_MS, (cx) => {
       if (app()?.visible === false || Date.now() < this.nextAt) return;
       this.refresh(cx);
@@ -68,6 +83,39 @@ export default class TopBar extends View {
         // No node, or no Agent Usage installed: the dialog's published reading stands alone.
       } finally {
         this.reading = false;
+        cx.notify();
+      }
+    });
+  }
+
+  // --- Backlog's limits on the agents ----------------------------------------------------------
+
+  readLimits(cx) {
+    this.callLimits(cx, "get_agent_limits", {});
+  }
+
+  // Stop all agents, or Release them: the answer is the limits read back.
+  setKillSwitch(cx, on) {
+    this.callLimits(cx, "set_kill_switch", { on });
+  }
+
+  callLimits(cx, tool, args) {
+    // A poll already reading is enough; a click is never dropped, and a poll started before it
+    // cannot put the old state back.
+    if (this.limitsBusy && tool === "get_agent_limits") return;
+    this.limitsBusy = true;
+    const generation = tool === "get_agent_limits" ? this.limitsGeneration : ++this.limitsGeneration;
+    cx.spawn(async (cx) => {
+      try {
+        const answered = await this.client.call(tool, args);
+        if (generation !== this.limitsGeneration) return;
+        this.limits = answered;
+        this.limitsError = null;
+      } catch (e) {
+        this.client.forget();
+        this.limitsError = String(e?.message ?? e);
+      } finally {
+        this.limitsBusy = false;
         cx.notify();
       }
     });
@@ -158,18 +206,22 @@ export default class TopBar extends View {
       .child(div().min_w(34).child(pct == null ? "—" : `${pct}%`));
   }
 
-  // The meters, left aligned after the brand. Step 22's daily budget joins them here.
+  // The meters, left aligned after the brand: Claude's week, then today's token budget.
   meters(t) {
     const week = claudeWeek(this.step, shared(USAGE_SHARED));
     const lv = week ? level(week.pct) : "ok";
     const fill = lv === "over" ? t.blocked : lv === "tight" ? t.working : t.accent;
+    const day = budgetDay(this.limits);
+    const dayLv = day.reached ? "over" : day.pct == null ? "ok" : level(day.pct);
+    const dayFill = dayLv === "over" ? t.blocked : dayLv === "tight" ? t.working : t.accent;
     return h_flex()
       .id("topbar-meters")
       .flex_1()
       .min_w(0)
       .gap(20)
       .items_center()
-      .child(this.meter(t, "topbar-claude-week", "Claude, week", week?.pct ?? null, fill, weekTip(week), () => run("mod.open", { name: USAGE_MOD })));
+      .child(this.meter(t, "topbar-claude-week", "Claude, week", week?.pct ?? null, fill, weekTip(week), () => run("mod.open", { name: USAGE_MOD })))
+      .child(this.meter(t, "topbar-budget-today", "Budget, today", day.pct, dayFill, budgetTip(this.limits, this.limitsError), () => run("mod.open", { name: USAGE_MOD })));
   }
 
   // The notifications button, as the design draws it: a bell with the count of backlog.needsYou.
@@ -215,9 +267,33 @@ export default class TopBar extends View {
         .child(String(count))));
   }
 
-  // The right-hand actions: the bell, then step 22's Stop all agents.
+  // Stop all agents (local ADR 0079 §6): sets the kill switch; once on, Release agents clears it.
+  stop(t) {
+    const button = stopButton(this.limits, this.limitsError);
+    const stopped = !button.on;
+    return div()
+      .id("topbar-stop-agents")
+      .h(32)
+      .px(12)
+      .flex()
+      .flex_none()
+      .items_center()
+      .rounded(8)
+      .border(1)
+      .border_color(t.blocked)
+      .bg(stopped ? t.background : t.blocked)
+      .text_color(stopped ? t.blocked : t.background)
+      .font_semibold()
+      .cursor_pointer()
+      .hover((s) => s.opacity(0.85))
+      .tooltip(button.tip)
+      .on_click((_e, cx) => { cx.stop_propagation(); this.setKillSwitch(cx, button.on); })
+      .child(button.label);
+  }
+
+  // The right-hand actions: the bell, then Stop all agents.
   actions(t) {
-    return h_flex().id("topbar-actions").flex_none().gap(12).items_center().child(this.bell(t));
+    return h_flex().id("topbar-actions").flex_none().gap(12).items_center().child(this.bell(t)).child(this.stop(t));
   }
 
   render() {
