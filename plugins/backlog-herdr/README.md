@@ -193,6 +193,26 @@ Backlog app drops off the card on the next read. The chat reads Backlog about ev
 shows, and not at all while the bell's `backlog.needsYou` lists nothing for the session.
 `mods/backlog-chat/CHANGES.md` lists every change to the original.
 
+## The session sidebar
+
+`backlog-session` stands beside the chat, the design's SessionSidebar artboard: what the session
+shown in the chat is working on, as Claude Desktop shows it beside a session. It follows the
+session picked in the menu (`backlog.selectedSession`), else the focused tab's agent.
+
+| Section | Shows | From |
+| --- | --- | --- |
+| Backlog entry | the entry's title, its type (the metadata line's first token: `prompt`, `task`, …) and its status | the entry the transcript names — its `link_session` call, else a pasted `entry \`<id>\`` marker — read through `read_item` under the Herdr mods grant |
+| Environment | the branch, the worktree the session started in, and its pull request | herdr's pane, else the transcript's `gitBranch` and first `cwd`; the pull request its `link_change` or `gh pr create` named, else one the entry's text links |
+| Tasks | the task list, done, now and to do | the transcript's `update_plan` (the Code tab's plan), `TodoWrite` and `TaskCreate`/`TaskUpdate` calls |
+| Context | how full the context is | the last main-thread reply's tokens over a 200k window — 1M for a `[1m]` model or a context already past 200k; props `{ "contextWindow" }` moves the 200k |
+| Outputs | the artifacts the session published, each a link | the transcript's `Artifact` publishes and the url each answered |
+
+The session is the terminal's `claude.session` label, else the Claude found in its process tree
+(`~/.claude/sessions/<pid>.json`), looked up again each minute so a `/clear` moves it to the new
+transcript. Its transcript under `~/.claude/projects/` is read every 2 seconds while the window
+shows, a new part at a time; the entry is read again every 30 seconds. `mods/backlog-session/session.js`
+folds the transcript, held by `session.test.mjs`. A dev container's Claude is not followed.
+
 ## Claude after a reboot
 
 herdr-core brings a kept terminal (`hc run --keep`, `hc keep`; every `tab.new` terminal is kept)
@@ -224,7 +244,7 @@ terminal's `OSC7577_TOKEN`. `docs/rehearsal.md` records the run that proved it.
 ## The Backlog layout
 
 `layouts/backlog.json` is the whole window: the top bar above, then left to right the menu, the
-running session, the tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
+running session, its session sidebar, the tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
 `ctrl-shift-l` cycles back.
 
 | Area | Node id | Shows | Mod |
@@ -232,6 +252,7 @@ running session, the tool panes and the Queue. `layout.switch {"name":"backlog"}
 | Top bar | `topbar` | usage limits, and the needs-you bell | `backlog-usage`, props `{ "role": "side" }`; `backlog-notify`, props `{ "role": "bell" }` |
 | Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `workspace-chrome` (footer) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals | `backlog-chat` over a `views` stack |
+| Session sidebar | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
 | Tool panes | `tools` | the working tree's diff | Power Tools `git-diff` |
 | Queue | `queue` | Backlog's queue and the Dispatch switch | `backlog-queue` |
 

@@ -8,6 +8,7 @@
   { "kind": "mod", "name": "backlog-projects", "source": "local:mods/backlog-projects" },
   { "kind": "mod", "name": "backlog-notify", "source": "local:mods/backlog-notify" },
   { "kind": "mod", "name": "backlog-chat", "source": "local:mods/backlog-chat" },
+  { "kind": "mod", "name": "backlog-session", "source": "local:mods/backlog-session" },
   { "kind": "layout", "name": "backlog", "source": "local:layouts/backlog.json" },
   { "kind": "file", "name": "start-claude.ps1", "source": "local:scripts/start-claude.ps1" }
 ]
