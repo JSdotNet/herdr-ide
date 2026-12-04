@@ -4,12 +4,15 @@
 //   node pm-call.mjs tick <owner/name>                        what this tick acts on, as JSON
 //   node pm-call.mjs queue <owner/name> <entry id>            queue a session request (start_session)
 //   node pm-call.mjs answer <owner/name> <question id> @file  answer through Backlog's answer flow
-//   node pm-call.mjs up <owner/name> <question id> <why…>     pass a question up to the orchestrator's tab
+//   node pm-call.mjs up <owner/name> <question id>            pass a question up: the orchestrator's inbox
+//   node pm-call.mjs settle <owner/name> <question id>        remove an inbox file once acted on
 //   node pm-call.mjs person <owner/name> <question id>        leave a question to the person
 //
-// Backlog is reached through the orchestrator's manager-call.mjs under the Manager grant, which
-// admits list_needs_you, answer_question and start_session for this (McpManagerAccess in the app);
-// herdr through `hc`. The decisions are pm-logic.mjs'. Each command prints JSON and exits 0, or
+// Backlog is reached through the orchestrator's manager-call.mjs under the app's Manager grant,
+// which admits list_needs_you, list_sessions, answer_question (a session's own question only) and
+// start_session for this (McpManagerAccess in the app). A question passed up is one JSON file in
+// ~/.config/herdr-app/backlog/orchestrator-inbox/, in the shape orchestrator-logic.mjs routes and
+// answers in place; `tick` reads the answered ones back. The decisions are pm-logic.mjs'. Each command prints JSON and exits 0, or
 // prints why on stderr and exits 1.
 //
 // What it routed on is kept per repository in ~/.config/herdr-app/backlog/project-manager/, so a
@@ -21,11 +24,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { handUpLine, holdsOf, nextReady, routeAll } from "./pm-logic.mjs";
+import { holdsOf, nextReady, passUpOf, returnedOf, routeAll, sessionOf } from "./pm-logic.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MANAGER_CALL = path.join(HERE, "..", "..", "orchestrator", "assets", "manager-call.mjs");
 const STATE_DIR = path.join(os.homedir(), ".config", "herdr-app", "backlog", "project-manager");
+const INBOX = path.join(os.homedir(), ".config", "herdr-app", "backlog", "orchestrator-inbox");
 // Dependencies outside the repository's own list are read one by one, at most this many a tick.
 const MAX_READS = 20;
 
@@ -116,28 +120,46 @@ function tick(repository) {
         next: next.entry ? { id: next.entry.id, title: next.entry.title, plan: next.entry.planId ?? null } : null,
         held: next.held,
         questions,
+        // What the orchestrator answered of the questions passed up: act on each, then settle it.
+        returned: returnedOf(readInbox(), repository),
     };
 }
 
-// The orchestrator's live terminal: the one the Agents mod labels backlog.agent=orchestrator.
-function orchestratorTerminal() {
-    const answer = run("hc", ["ls", "--json", "--all"]);
-    if (answer.status !== 0) throw new Error(`hc ls failed: ${answer.stderr.trim()}`);
-    const terminals = JSON.parse(answer.stdout)?.terminals ?? [];
-    return terminals.find((t) => t?.state === "live" && t?.labels?.["backlog.agent"] === "orchestrator") ?? null;
+// The orchestrator's inbox, as herdr-call.mjs' fileInbox names it: one <id>.json per question.
+const inboxFile = (id) => path.join(INBOX, `${String(id).replace(/[^A-Za-z0-9_-]/g, "_")}.json`);
+
+function readInbox() {
+    if (!fs.existsSync(INBOX)) return [];
+    const held = [];
+    for (const name of fs.readdirSync(INBOX).filter((n) => n.endsWith(".json"))) {
+        try {
+            held.push(JSON.parse(fs.readFileSync(path.join(INBOX, name), "utf8")));
+        } catch {
+            // Not a file this project manager can read: the orchestrator leaves it for the person.
+        }
+    }
+    return held;
 }
 
-function up(repository, questionId, why) {
-    const terminal = orchestratorTerminal();
-    if (!terminal) {
-        // No orchestrator runs: the question stays on the person's bell, where it already is.
-        recordPassed(repository, questionId, "person", "no orchestrator running");
-        return { questionId, to: "person", why: "no orchestrator running" };
-    }
-    const sent = run("hc", ["send", "--json", terminal.address, handUpLine({ repository, questionId, why })]);
-    if (sent.status !== 0) throw new Error(`hc send to the orchestrator failed: ${sent.stderr.trim() || sent.stdout.trim()}`);
-    recordPassed(repository, questionId, "orchestrator", why);
-    return { questionId, to: "orchestrator", terminal: terminal.address };
+// Pass one question up: write it into the orchestrator's inbox, which its next tick routes.
+function up(repository, questionId) {
+    const question = (call("list_needs_you", {}).questions ?? []).find((q) => String(q.id) === String(questionId));
+    if (!question) throw new Error(`No open question ${questionId}.`);
+    const sessionId = sessionOf(question);
+    const request = sessionId ? (call("list_session_requests", {}).requests ?? []).find((r) => r.sessionId === sessionId) : null;
+    const passed = passUpOf({ question, repository, entryId: request?.entryId ?? null, sessionId });
+    fs.mkdirSync(INBOX, { recursive: true });
+    fs.writeFileSync(inboxFile(passed.id), JSON.stringify(passed, null, 2));
+    recordPassed(repository, questionId, "orchestrator", passed.about ?? null);
+    return { questionId, to: "orchestrator", file: inboxFile(passed.id), about: passed.about ?? null };
+}
+
+// The orchestrator's routing acted on: its file is removed, so the inbox holds what is still open.
+function settle(questionId) {
+    const file = inboxFile(questionId);
+    const existed = fs.existsSync(file);
+    if (existed) fs.rmSync(file);
+    return { questionId, settled: existed };
 }
 
 function readArgs(spec) {
@@ -148,7 +170,7 @@ function readArgs(spec) {
 
 function main([command, repository, ...rest]) {
     if (!command || !repository || !/^[^/\s]+\/[^/\s]+$/.test(repository)) {
-        throw new Error("Usage: node pm-call.mjs <tick|queue|answer|up|person> <owner/name> [...]");
+        throw new Error("Usage: node pm-call.mjs <tick|queue|answer|up|settle|person> <owner/name> [...]");
     }
     switch (command) {
         case "tick":
@@ -161,7 +183,9 @@ function main([command, repository, ...rest]) {
             return answered;
         }
         case "up":
-            return up(repository, rest[0], rest.slice(1).join(" "));
+            return up(repository, rest[0]);
+        case "settle":
+            return settle(rest[0]);
         case "person":
             recordPassed(repository, rest[0], "person");
             return { questionId: rest[0], to: "person" };

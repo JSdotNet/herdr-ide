@@ -143,6 +143,19 @@ test("a project manager alone still makes its repository's group, and its questi
   assert.deepEqual(group.rows, []);
 });
 
+test("a project manager whose agent stopped reads stopped, and a running one started after it heads the group", () => {
+  const labels = { [AGENT_LABEL]: MANAGER_KEY, [REPOSITORY_LABEL]: "JSdotNet/Backlog" };
+  const stale = { address: "old", state: "live", cwd: "D:/Repos/Backlog", labels };
+  const [alone] = groupsOf([stale]);
+  assert.equal(alone.manager.address, "old");
+  assert.equal(alone.manager.stopped, true);
+
+  const fresh = { address: "new", state: "live", cwd: "D:/Repos/Backlog", labels };
+  const [group] = groupsOf([stale, fresh], { reporting: new Set(["new"]) });
+  assert.equal(group.manager.address, "new");
+  assert.equal(group.manager.stopped, false);
+});
+
 test("a group with no project manager reads null, and a finished one is not its head", () => {
   const ended = { address: "pm", state: "finished", cwd: "D:/Repos/Backlog", labels: { [AGENT_LABEL]: MANAGER_KEY } };
   const session = { address: "s1", state: "live", status: "idle", cwd: "D:/Repos/Backlog" };

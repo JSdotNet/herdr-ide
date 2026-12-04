@@ -150,13 +150,16 @@ export function groupsOf(terminals, { reporting = new Set(), waiting = null, rep
   };
   const childAddresses = new Set([...children.values()].flat().map((t) => t.address));
   const groups = new Map();
-  // Each repository's project manager heads its group: the first live one in herdr's order.
+  // Each repository's project manager heads its group: the first live one in herdr's order that
+  // still runs its agent, else the first whose agent stopped — a tab left at its shell, which no
+  // longer reports and has no status — so the head row offers Start again.
   for (const t of all) {
     if (t.state !== "live" || !isManager(t)) continue;
     const repo = repoOf(t) ?? "Other folders";
     const group = groups.get(repo) ?? { repository: repo, rows: [] };
-    if (!group.manager) {
-      const m = row(t);
+    const m = row(t);
+    m.stopped = !m.reported && !reporting.has(t.address) && !t.status;
+    if (!group.manager || (group.manager.stopped && !m.stopped)) {
       m.needs = m.state === "needs";
       m.repository = labelsOf(t)[REPOSITORY_LABEL] ?? null;
       group.manager = m;

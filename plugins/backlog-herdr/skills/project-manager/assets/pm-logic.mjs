@@ -3,6 +3,8 @@
 // of its sessions waits on goes — answered here, passed up to the orchestrator, or left for the
 // person. pm-call.mjs feeds them what Backlog answered; the model writes the answer itself.
 
+import { aboutOf as orchestratorAboutOf } from "../../orchestrator/assets/orchestrator-logic.mjs";
+
 // A request still on its way to a session, or running one: the entry is taken.
 export const OPEN_REQUEST_STATES = new Set(["requested", "claimed", "started", "linked"]);
 
@@ -31,6 +33,12 @@ export function nextReady({ entries = [], repository, requests = [], known = new
   const held = [];
   for (const e of entries) {
     if (!e || e.type !== "prompt" || statusOf(e) !== "ready" || !namesRepository(e, repository)) continue;
+    // A plan's entry is queued with its plan, which execute-plan runs: start_session refuses it
+    // (session_start.plan_member), and picking it would hold every entry after it.
+    if (e.planId) {
+      held.push({ id: e.id, title: e.title, why: "plan", plan: e.planId });
+      continue;
+    }
     if (taken.has(String(e.id))) {
       held.push({ id: e.id, title: e.title, why: "queued" });
       continue;
@@ -96,11 +104,42 @@ export function routeAll(questions, context) {
   return (questions ?? []).map((q) => ({ question: q, ...routeQuestion(q, context) })).filter((r) => r.mine);
 }
 
-// The line handed up to the orchestrator's tab: one line, naming the repository, the question by
-// id and why it crosses projects, so the orchestrator reads it from Backlog rather than the line.
-export function handUpLine({ repository, questionId, why }) {
-  const reason = String(why ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
-  return `Project manager for ${repository} passes up Backlog question ${questionId}: ${reason || "it crosses projects"}. Read it with list_needs_you and route it per local ADR 0079 §3.`;
+// ── Passing a question up (the orchestrator's inbox, ADR 0079 §3) ─────────────────────────────
+//
+// One JSON file per question in the orchestrator's inbox,
+// ~/.config/herdr-app/backlog/orchestrator-inbox/<id>.json, in the shape its
+// orchestrator-logic.mjs reads: { id, repository, question, about?, entryId?, sessionId?, passedAt }.
+// The orchestrator adds `routed` to that same file — { to: "project-manager", answer, about,
+// routedAt } or { to: "person", reason, about, routedAt } — and the project manager acts on it,
+// then deletes the file.
+
+// What a question's words cross, or null — the orchestrator's own reading, so the `about` the
+// project manager writes is the one the orchestrator would have read itself.
+export function aboutOf(text) {
+  return orchestratorAboutOf({ question: String(text ?? "") });
+}
+
+// The inbox file for one question passed up. `question` is list_needs_you's row; its title and
+// summary are the words the orchestrator reads.
+export function passUpOf({ question, repository, entryId = null, sessionId = null, now = () => new Date().toISOString() }) {
+  const words = [question?.title, question?.summary].map((s) => String(s ?? "").trim()).filter(Boolean).join("\n");
+  const passed = { id: String(question.id), repository, question: words, passedAt: now() };
+  const about = aboutOf(words);
+  if (about) passed.about = about;
+  if (entryId) passed.entryId = String(entryId);
+  if (sessionId) passed.sessionId = String(sessionId);
+  return passed;
+}
+
+// The inbox files the orchestrator has answered for this repository, each with what to do:
+//   answer  → answer the session's question with the orchestrator's `answer`, Backlog's figure
+//   person  → raise it to the person with the orchestrator's `reason`
+export function returnedOf(inboxFiles, repository) {
+  return (inboxFiles ?? [])
+    .filter((f) => f?.id && f.routed && same(f.repository, repository))
+    .map((f) => f.routed.to === "project-manager"
+      ? { id: f.id, act: "answer", text: String(f.routed.answer ?? ""), about: f.routed.about ?? null }
+      : { id: f.id, act: "person", reason: String(f.routed.reason ?? ""), about: f.routed.about ?? null });
 }
 
 // Whether the tick does anything: Backlog's kill switch stops it, and a paused queue or a

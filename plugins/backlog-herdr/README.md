@@ -111,6 +111,34 @@ the transcript id the session linked reaches its tab. `BACKLOG_HERDR_WORKTREES` 
 worktree root. Run it or `dispatch-sessions` on a machine, never both: they claim under one
 dispatcher name.
 
+### Inside Backlog's limits
+
+The orchestrator also follows local ADR 0079; `assets/orchestrator-logic.mjs` holds the rules,
+herdr's own beside the shared copies, and `tests/orchestrator-limits.test.mjs` drives each
+against the fake session host. The skill writes its `check_in` answer to a file and hands it to
+every `herdr-call.mjs` step as `--limits <file>`; each step also reads the kill switch and the
+paused repositories again from `list_session_requests`.
+
+| Rule | What the orchestrator does |
+| --- | --- |
+| Kill switch on | `check_in` answers `stop`: the loop ends. A step that finds it on since starts, delivers and routes nothing |
+| Day's budget spent | `dispatch` answers `held` with `all: true`: the rest of the queue waits; no fixer starts |
+| An entry past its cap | That request answers `held`, `all: false`; the next is looked at. A plan request or a fixer has no cap |
+| Repository paused | Its requests and fixers answer `held`; other repositories' start |
+| A session dispatched | Reported against its request with the transcript id — what Backlog's count of failed sessions in a row reads — and recorded with the request's repository |
+| A question passed up | Answered in its inbox file (below) |
+| Each tick | `herdr-call.mjs report`: a few lines, the turn's last message in the orchestrator's own tab |
+
+**Passing a question up.** A project manager writes one file per question to
+`~/.config/herdr-app/backlog/orchestrator-inbox/<id>.json`:
+`{ id, repository, question, about?, entryId?, sessionId?, passedAt }`, `about` one of
+`kill-switch`, `budget`, `cap`, `paused`, `capacity` (else the question's words decide). The
+orchestrator adds `routed` to the same file: `{ to: "project-manager", answer, about, routedAt }`
+when Backlog's own figure settles it, so the project manager answers its session with it, or
+`{ to: "person", reason, about, routedAt }`, so the project manager raises it to the person. The
+project manager deletes the file once it has acted; the orchestrator never sends to a session
+itself.
+
 ## The project manager
 
 `skills/project-manager` is local ADR 0079 §2's project manager: one per repository, started as
@@ -124,7 +152,7 @@ then:
 | Stops at once while Backlog's kill switch is on; queues nothing while the queue or the repository is paused | `list_session_requests` (`killSwitch`, `paused`, `pausedRepositories`) |
 | Queues the first ready prompt entry of the repository, in rank order, that no open request holds and whose dependencies are all done; the orchestrator starts it | `list_entries`, `read_item` for a dependency elsewhere, `start_session` |
 | Answers a waiting question of one of its sessions that the entry, its plan and the chapters settle; Backlog hands the answer to the session (local ADR 0041 §3) | `list_needs_you`, `answer_question` |
-| Passes a question that crosses projects — the budget, a cap, capacity, a paused repository, another repository Backlog knows — up to the orchestrator: one line into the tab labelled `backlog.agent=orchestrator` naming the question by id | `hc send` |
+| Passes a question that crosses projects — the budget, a cap, capacity, a paused repository, another repository Backlog knows — up to the orchestrator as one file in its inbox, in the shape above; next tick it answers the session with the orchestrator's answer, or notifies the person with its reason, and removes the file | `orchestrator-inbox/<id>.json`, `answer_question`, `notify` |
 | Leaves every gate (Personal Validation, approving, merging) and anything else it cannot settle to the person, on the bell (`backlog-notify`) where it already waits | — |
 
 `assets/pm-logic.mjs` decides — the next entry and each question's route — and
@@ -134,9 +162,11 @@ per repository, the questions it has routed on in
 repository and never merges.
 
 It calls Backlog through the orchestrator's `manager-call.mjs` under the **Manager** grant. That
-grant's scopes do not reach `list_needs_you`, `answer_question` or `start_session` (`herdr:mods`
-tools); the app admits those three to a grant token holding `sessions:dispatch`
-(`McpManagerAccess`), and to no static or tokenless caller. ADR 0079 §2's grant of its own, bound to
+grant's scopes do not reach `list_needs_you`, `answer_question`, `start_session` (`herdr:mods`) or
+`list_sessions` (`runs:write`); the app admits those four to a token of the Manager grant it made
+itself, still holding `sessions:dispatch` (`McpManagerAccess`) — never a person-made or delegated
+grant, a static or a tokenless caller — and answers only an open question a Claude session asked
+about itself through it, never a gate. ADR 0079 §2's grant of its own, bound to
 one repository, is not built: the skill keeps to its repository itself.
 
 ## execute-plan
@@ -509,7 +539,8 @@ working, idle, done.
 
 The head row is the repository's [project manager](#the-project-manager): the live terminal
 labelled `backlog.agent=project-manager`, its group found from its folder. It shows the agent's
-herdr state and the needs-you badge, and a click opens its tab. With none running the row offers
+herdr state and the needs-you badge, and a click opens its tab. With none running — or only one
+whose agent stopped, a tab left at its shell that reports no status — the row offers
 **Start**: `tab.new` named `PM <name>` in the clone folder (git's common dir), running Claude
 through `bin/start-claude.ps1` in `acceptEdits` on a conversation named up front, with
 `/loop /backlog-herdr:project-manager <owner/name>` (its `origin`) as its first message; the mod

@@ -14,7 +14,7 @@ const SHARED = path.join(ROOT, "..", "backlog-tools");
 // orchestrator skill, their herdr adapter, runs its copies from its own assets folder.
 const DISPATCH = "resources/dispatch/assets";
 const ADAPTER = "skills/orchestrator/assets";
-const OWN = ["herdr-host.mjs", "herdr-call.mjs"];
+const OWN = ["herdr-host.mjs", "herdr-call.mjs", "orchestrator-logic.mjs"];
 const dispatchAssets = fs.readdirSync(path.join(SHARED, DISPATCH)).filter((file) => file !== "fake-session-host.mjs");
 
 // The execute-plan brief, landing modes and handoff live in backlog-tools/resources/execute-plan/assets;

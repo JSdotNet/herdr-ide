@@ -3,7 +3,8 @@
 //   node --test plugins/backlog-herdr/tests/project-manager.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { handUpLine, holdsOf, nextReady, routeAll, routeQuestion, sessionOf, takenEntries } from "../skills/project-manager/assets/pm-logic.mjs";
+import { memoryInbox, routeInbox } from "../skills/orchestrator/assets/orchestrator-logic.mjs";
+import { aboutOf, holdsOf, nextReady, passUpOf, returnedOf, routeAll, routeQuestion, sessionOf, takenEntries } from "../skills/project-manager/assets/pm-logic.mjs";
 
 const REPO = "JSdotNet/Backlog";
 const MINE = "11111111-1111-4111-8111-111111111111";
@@ -88,10 +89,66 @@ test("sessionOf reads the transcript id off a sessions/session subject only", ()
   assert.equal(sessionOf({ subject: { context: "runs", type: "run", id: "r" } }), null);
 });
 
-test("the hand-up line names the repository, the question and the reason on one line", () => {
-  const line = handUpLine({ repository: REPO, questionId: "q9", why: "Backlog's\nlimits" });
-  assert.match(line, /^Project manager for JSdotNet\/Backlog passes up Backlog question q9: Backlog's limits\./);
-  assert.doesNotMatch(line, /\n/);
+// ── Passing up: the orchestrator's inbox (skills/orchestrator/assets/orchestrator-logic.mjs) ──
+
+const AT = () => "2026-12-04T09:00:00.000Z";
+
+test("a question passed up is written in the orchestrator's inbox shape", () => {
+  const q = question("Is there budget left today?", { id: "q9", summary: "The run is long." });
+  assert.deepEqual(passUpOf({ question: q, repository: REPO, entryId: "e1", sessionId: MINE, now: AT }), {
+    id: "q9",
+    repository: REPO,
+    question: "Is there budget left today?\nThe run is long.",
+    passedAt: AT(),
+    about: "budget",
+    entryId: "e1",
+    sessionId: MINE,
+  });
+  // Words the orchestrator would not place carry no `about`, and absent ids are left out.
+  const plain = passUpOf({ question: question("Does JSdotNet/devbook-marketplace ship this first?", { id: "q8" }), repository: REPO, now: AT });
+  assert.deepEqual(Object.keys(plain).sort(), ["id", "passedAt", "question", "repository"]);
+});
+
+test("aboutOf is the orchestrator's own reading of the words", () => {
+  assert.equal(aboutOf("Is the kill switch on?"), "kill-switch");
+  assert.equal(aboutOf("Is this repository paused?"), "paused");
+  assert.equal(aboutOf("How many sessions at once?"), "capacity");
+  assert.equal(aboutOf("Which folder?"), null);
+});
+
+test("returnedOf reads only this repository's answered files, as answer or person", () => {
+  const files = [
+    { id: "a", repository: REPO, routed: { to: "project-manager", answer: "Today's budget has 10k left.", about: "budget" } },
+    { id: "b", repository: REPO, routed: { to: "person", reason: "Only the person sets or clears the kill switch.", about: "kill-switch" } },
+    { id: "c", repository: REPO },
+    { id: "d", repository: "JSdotNet/devbook-marketplace", routed: { to: "person", reason: "x" } },
+  ];
+  assert.deepEqual(returnedOf(files, REPO), [
+    { id: "a", act: "answer", text: "Today's budget has 10k left.", about: "budget" },
+    { id: "b", act: "person", reason: "Only the person sets or clears the kill switch.", about: "kill-switch" },
+  ]);
+});
+
+test("a passed-up file round-trips through the orchestrator's routeInbox and back", () => {
+  const budget = passUpOf({ question: question("Is there budget left today?", { id: "q1" }), repository: REPO, now: AT });
+  const kill = passUpOf({ question: question("Can you turn the kill switch off?", { id: "q2" }), repository: REPO, now: AT });
+  const theirs = passUpOf({ question: question("Is there budget?", { id: "q3" }), repository: "JSdotNet/devbook-marketplace", now: AT });
+  const inbox = memoryInbox([budget, kill, theirs]);
+  const limits = { killSwitch: false, budget: { reached: false, leftTodayTokens: 10_000, dailyTokens: 50_000 } };
+
+  const { routed } = routeInbox({ inbox, limits, capacity: null, now: AT });
+  assert.equal(routed.length, 3);
+
+  const back = returnedOf(inbox.all(), REPO);
+  assert.deepEqual(back.map((r) => [r.id, r.act, r.about]), [["q1", "answer", "budget"], ["q2", "person", "kill-switch"]]);
+  assert.match(back[0].text, /budget/);
+  assert.match(back[1].reason, /kill switch/);
+});
+
+test("a plan's entry is held for its plan, not queued alone", () => {
+  const { entry: next, held } = nextReady({ entries: [entry("p1", { planId: "plan-1" }), entry("e2")], repository: REPO });
+  assert.equal(next.id, "e2");
+  assert.deepEqual(held, [{ id: "p1", title: "p1", why: "plan", plan: "plan-1" }]);
 });
 
 const entry = (id, over = {}) => ({ id, title: id, type: "prompt", status: "ready", repositories: [REPO], dependsOn: [], ...over });

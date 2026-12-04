@@ -225,8 +225,10 @@ export default class Projects extends View {
         start.address = terminal.address;
         cx.spawn(async (cx) => {
           const labelled = await hc(["label", terminal.address, ...managerLabels(start)]).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
-          if (labelled.code === 0) start.phase = "pin";
-          else {
+          if (labelled.code === 0) {
+            start.phase = "pin";
+            this.error = null;
+          } else {
             this.pending.delete(name);
             this.error = `Could not label the project manager's terminal ${terminal.address}: ${(labelled.stderr ?? "").trim()}`;
           }
@@ -255,7 +257,7 @@ export default class Projects extends View {
       .items_center()
       .rounded(6);
     const pm = div().flex_none().px(4).rounded(4).border(1).border_color(t.input).text_size(10).text_color(t.muted).child("PM");
-    if (m) {
+    if (m && !m.stopped) {
       return head
         .when(m.address === selected, (el) => el.bg(t.selected))
         .hover((s) => s.bg(m.address === selected ? t.selected : t.hover))
@@ -268,7 +270,7 @@ export default class Projects extends View {
     const starting = this.pending.has(group.repository);
     return head
       .child(div().w(8).h(8).rounded(4).flex_none().bg(starting ? t.working : t.dim))
-      .child(div().flex_1().truncate().text_color(t.muted).child("Project manager"))
+      .child(div().flex_1().truncate().text_color(t.muted).child(m && !starting ? "Project manager stopped" : "Project manager"))
       .child(div()
         .id(`start-manager-${group.repository}`)
         .px(8)
