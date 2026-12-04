@@ -4,8 +4,8 @@ The herdr half of the Backlog tooling. Install it under herdr beside
 [`backlog-tools`](../backlog-tools/README.md), the shared plugin, which it declares as a
 dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md) instead.
 
-It holds no skill, hook or resource yet: only the herdr layout and mods below, and the
-`start-claude.ps1` launcher. It is the home of
+It holds one skill, [`orchestrator`](#the-orchestrator), beside the herdr layout and mods below
+and the `start-claude.ps1` launcher. It is the home of
 the parts that only work in herdr — the herdr side of the session-host port local ADR 0038 names —
 so a herdr counterpart of `backlog-desktop`'s `execute-plan` or `dispatch-sessions` lands here,
 never in `backlog-tools`.
@@ -78,6 +78,34 @@ const reply = await fetch(`http://127.0.0.1:${port}/mcp`, {
     params: { name: "list_session_requests", arguments: {} } }),
 });
 ```
+
+## The orchestrator
+
+`skills/orchestrator` is the dispatcher of local ADR 0038 for herdr, the counterpart of
+`backlog-desktop`'s `dispatch-sessions`: started by hand as `/loop /backlog-herdr:orchestrator` in a
+pinned herdr tab, it turns each session request the app queues into a herdr tab and hands each
+answer the app accepted back to the tab waiting on it (local ADR 0041). It runs the host-neutral
+dispatch assets of `backlog-tools/resources/dispatch/assets/` from its own copies, which
+`tests/shared-copies.test.mjs` holds byte for byte, with `hooks/backlog-grant.mjs` beside them.
+`assets/herdr-host.mjs` is its adapter for the session-host port; `assets/herdr-call.mjs` runs each
+of the skill's steps, so a brief and an answer go from Backlog to herdr without passing through a
+model turn.
+
+| Port operation | herdr |
+| --- | --- |
+| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `start-claude.ps1 --session-id <new id> --permission-mode acceptEdits`, and the brief as `task` |
+| Report id | that new id — Claude's transcript id, the one its `link_session` carries |
+| List | `hc ls --json --all`: the sessions started here by transcript id, and the person's own Claude terminals by address |
+| Read state | the terminal's status: `working` working, `blocked` waiting, `idle` or `done` idle; a live terminal that has not reported yet working |
+| Deliver | `hc send`, which waits for a person's unfinished draft and refuses a blocked program |
+
+A `tab.new` terminal has no parent, so stopping the orchestrator never stops a session it
+started — the `--outlive-parent` semantics, without the flag only `hc run` takes. Each start is
+recorded against its request and transcript id in `~/.config/herdr-app/backlog/orchestrator-sessions.json`,
+and its terminal is labelled `claude.session=<id>` and `backlog.request=<id>`, so an answer for
+the transcript id the session linked reaches its tab. `BACKLOG_HERDR_WORKTREES` moves the
+worktree root. Run it or `dispatch-sessions` on a machine, never both: they claim under one
+dispatcher name.
 
 ## Install
 
