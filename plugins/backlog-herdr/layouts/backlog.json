@@ -84,6 +84,19 @@
         },
         { "id": "session-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "content": { "mod": "backlog-area", "props": { "area": "session", "label": "Session", "rail": true } } },
         {
+          "id": "session-sidebar",
+          "type": "column",
+          "size": { "px": 232 },
+          "min": 200,
+          "max": 420,
+          "background": "chrome",
+          "children": [
+            { "id": "session-sidebar-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "session-sidebar", "label": "Session sidebar" } } },
+            { "id": "session-details", "type": "block", "content": { "mod": "backlog-session" } }
+          ]
+        },
+        { "id": "session-sidebar-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "content": { "mod": "backlog-area", "props": { "area": "session-sidebar", "label": "Session sidebar", "rail": true } } },
+        {
           "id": "tools",
           "type": "column",
           "size": { "weight": 2 },
