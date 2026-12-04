@@ -98,12 +98,11 @@
           "size": { "weight": 2 },
           "min": 280,
           "children": [
-            { "id": "tools-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "tools", "label": "Tool panes" } } },
+            { "id": "tools-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "tools", "label": "Tool panes", "stack": "tool-tabs" } } },
             {
               "id": "tool-tabs",
               "type": "stack",
               "active": "changes",
-              "header": "tabs",
               "children": [
                 { "id": "changes", "title": "Changes", "type": "block", "content": { "mod": "backlog-changes" } },
                 { "id": "devbook", "title": "Devbook", "type": "block", "content": { "mod": "backlog-devbook" } },

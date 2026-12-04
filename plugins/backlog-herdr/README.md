@@ -409,6 +409,11 @@ Full screen hides every other area and rail (`layout.hide`) and shows them again
 (`layout.resize`) and its width back after. The Queue starts open, unlike the design, so its mod
 starts polling at once and keeps the rail's count current once collapsed.
 
+The tool panes' header draws the `tool-tabs` tabs itself (`backlog-area` with `props.stack`, one tab
+per child `title`, `layout.select` on click): herdr-app 0.1.20 takes a stack's `header` only as an
+object naming a mod, and refuses the whole layout on the `"tabs"` shorthand. `tests/layout.test.mjs`
+holds every `header` in the layout to the fields that version accepts.
+
 `backlog-queue` reads `list_session_requests` and `list_deliveries` under the Herdr mods grant
 every 5 seconds while the window is visible, and redraws only when they changed: the listener has
 no change feed a mod may reach. It lists the requests still on their way to a session

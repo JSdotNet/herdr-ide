@@ -1,5 +1,7 @@
 // One area of the Backlog layout (layouts/backlog.json): its header strip with full screen and
-// collapse, or, with props.rail, the 36 px rail it collapses to. props: { area, label, rail? }.
+// collapse, or, with props.rail, the 36 px rail it collapses to. props: { area, label, rail?, stack? }.
+// With props.stack the strip also draws one tab per child of that stack, by its `title`: herdr-app
+// 0.1.20 takes a stack `header` only as an object naming a mod, not the "tabs" shorthand.
 //
 // The layout pairs every area column `<area>` with a hidden block `<area>-rail`. Collapsing
 // toggles both (`layout.toggle`); the session and tool columns are weights, so they take the
@@ -117,23 +119,26 @@ export default class Area extends View {
 
   render() {
     const t = palette(theme());
-    const { area, label = area ?? "", rail: isRail } = props() ?? {};
+    const { area, label = area ?? "", rail: isRail, stack } = props() ?? {};
     if (!area) return div();
     if (isRail) return this.railView(t, area, label);
 
     const full = shared(FULL);
     const isFull = full?.area === area;
     const views = area === "session" ? find(tree(), VIEWS.stack) : null;
-    const view = (child, text) => div()
-      .id(`view-${child}`)
+    const tab = (node, id, child, text) => div()
+      .id(`view-${id}-${child}`)
       .px(8)
       .rounded(5)
       .cursor_pointer()
-      .text_color(views?.active === child ? t.foreground : t.muted)
-      .when(views?.active === child, (el) => el.bg(t.selected))
+      .text_color(node?.active === child ? t.foreground : t.muted)
+      .when(node?.active === child, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
-      .on_click(() => run("layout.select", { stack: VIEWS.stack, child }))
+      .on_click(() => run("layout.select", { stack: id, child }))
       .child(text);
+    const view = (child, text) => tab(views, VIEWS.stack, child, text);
+    const tabs = stack ? find(tree(), stack) : null;
+    const shown = (tabs?.children ?? []).filter((c) => !c.hidden && c.id);
 
     return h_flex()
       .id(`head-${area}`)
@@ -148,6 +153,8 @@ export default class Area extends View {
       .when(Boolean(views), (el) => el.child(h_flex().gap(2).text_size(11)
         .child(view(VIEWS.chat, "Chat"))
         .child(view(VIEWS.terminal, "Terminal"))))
+      .when(shown.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
+        .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id)))))
       .child(this.button(t, `full-${area}`, isFull ? "unfull" : "full",
         `${isFull ? "Exit full screen" : "Full screen"}: ${label}`,
         () => (isFull ? leaveFull() : (leaveFull(), enterFull(area)))))
