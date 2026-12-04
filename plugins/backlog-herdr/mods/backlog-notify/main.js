@@ -1,0 +1,267 @@
+// Needs you: the questions Backlog holds open for the person — a Claude session's, through the
+// question relay (local ADR 0041), a delivery run's gate, a long-running agent's `ask` — raised in
+// herdr and answered here. Data comes from Backlog's MCP listener under the Herdr mods grant
+// (./backlog.js, the same file as backlog-queue's).
+//
+// One mod, two copies:
+// - In the layout (props { role: "bell", build? }): the top bar's bell with its count. It reads
+//   list_needs_you every POLL_MS, publishes the open questions and the sessions waiting under
+//   backlog.needsYou (./needs-you.js, read by the menu mods for their badges) and raises a herdr
+//   notification through notify() for each new one. Clicking the bell opens the answer card.
+// - As an overlay (mod.json's dialog, opened by the bell or a toast's click): the answer card. Its
+//   answer goes to Backlog through answer_question, so the phone app and the Backlog app see the
+//   same question answered; Later closes it and leaves the question open.
+
+import { View, div, svg } from "gpui-kit";
+import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { theme, props, shared, setShared, notify, checking, closeOverlay, openOverlay, window as app } from "herdr";
+import { BacklogClient } from "./backlog.js";
+import { SHARED, MOD, publish, unreachable, without, fresh, toast, answerArgs, sessionOf } from "./needs-you.js";
+
+const POLL_MS = 5_000;
+// After a failure (the app closed, no grant) it backs off to this.
+const RETRY_MS = 30_000;
+const STUCK_MS = 60_000;
+
+export default class NeedsYou extends View {
+  init(_props, cx) {
+    const p = props() ?? {};
+    this.client = new BacklogClient(p.build);
+    this.card = Boolean(p.overlay);
+    if (this.card) return this.initCard(p, cx);
+    this.questions = [];
+    this.error = null;
+    this.signature = null;
+    this.busy = 0;
+    this.nextAt = 0;
+    // What an earlier run published was raised then: a reload does not raise it again.
+    this.seen = new Set((shared(SHARED)?.questions ?? []).map((q) => q.id));
+    if (checking()) return;
+    this.refresh(cx);
+    cx.timer.every(POLL_MS, (cx) => {
+      if (app()?.visible === false || Date.now() < this.nextAt) return;
+      this.refresh(cx);
+    });
+  }
+
+  refresh(cx) {
+    // A read the listener never answers (fetch has no timeout) is given up after STUCK_MS.
+    if (this.busy && Date.now() - this.busy < STUCK_MS) return;
+    const run = (this.busy = Date.now());
+    cx.spawn(async (cx) => {
+      try {
+        const listed = await this.client.call("list_needs_you");
+        const questions = listed?.questions ?? [];
+        for (const q of fresh(questions, this.seen)) notify(toast(q));
+        this.apply(cx, questions, null);
+      } catch (e) {
+        this.client.forget();
+        this.nextAt = Date.now() + RETRY_MS;
+        this.apply(cx, null, String(e?.message ?? e));
+      } finally {
+        if (this.busy === run) this.busy = 0;
+      }
+    });
+  }
+
+  // `questions` null: Backlog could not be read, and what was published stays, flagged.
+  apply(cx, questions, error) {
+    const next = questions ? publish(questions, error) : unreachable(shared(SHARED));
+    if (questions) this.questions = questions;
+    this.error = error;
+    const signature = JSON.stringify([next, this.questions.map((q) => q.id), error]);
+    if (signature === this.signature) return;
+    this.signature = signature;
+    setShared(SHARED, next);
+    cx.notify();
+  }
+
+  openCard() {
+    openOverlay({ mod: MOD, kind: "dialog", width: 440, height: 460, props: { build: props()?.build } });
+  }
+
+  // The bell, as the design's top bar draws it: a count of what waits on the person.
+  bell(t) {
+    // What is published, so an answer given on the card shows at once and an unreachable Backlog
+    // keeps the last count.
+    const count = shared(SHARED)?.count ?? 0;
+    const label = this.error ? `Backlog unreachable: ${this.error}` : count ? `${count} waiting on you` : "Nothing waiting on you";
+    return h_flex()
+      .id("needs-you-bell")
+      .size_full()
+      .items_center()
+      .justify_center()
+      .bg(t.chrome)
+      .child(div()
+        .id("needs-you-button")
+        .relative()
+        .w(36)
+        .h(32)
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(8)
+        .border(1)
+        .border_color(t.border)
+        .bg(t.background)
+        .cursor_pointer()
+        .text_color(this.error ? t.dim : t.foreground)
+        .hover((s) => s.bg(t.hover))
+        .tooltip(label)
+        .on_click((_e, cx) => { cx.stop_propagation(); this.openCard(); })
+        .child(svg(`mods/${MOD}/bell.svg`).size(16))
+        .when(count > 0, (el) => el.child(div()
+          .absolute()
+          .top(-6)
+          .right(-6)
+          .min_w(18)
+          .h(18)
+          .px(4)
+          .rounded(9)
+          .flex()
+          .items_center()
+          .justify_center()
+          .bg(t.working)
+          .text_color(t.background)
+          .text_size(11)
+          .font_semibold()
+          .child(String(count)))));
+  }
+
+  // --- The answer card -------------------------------------------------------------------------
+
+  initCard(p, cx) {
+    this.overlay = p.overlay;
+    this.open = [];
+    this.index = 0;
+    this.picked = [];
+    this.problem = null;
+    this.sending = false;
+    this.loaded = false;
+    this.input = InputState.new({ placeholder: "Or answer in your words" });
+    this.input.on("change", (_e, cx) => { this.problem = null; cx.notify(); });
+    this.input.on("submit", (_e, cx) => this.send(cx));
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      try {
+        const listed = await this.client.call("list_needs_you");
+        this.open = listed?.questions ?? [];
+      } catch (e) {
+        this.problem = String(e?.message ?? e);
+      }
+      this.loaded = true;
+      cx.notify();
+    });
+  }
+
+  current() {
+    return this.open[Math.min(this.index, this.open.length - 1)] ?? null;
+  }
+
+  later() {
+    this.input.release?.();
+    closeOverlay(this.overlay);
+  }
+
+  pick(id, cx) {
+    const spec = this.current()?.answer;
+    if (spec?.allowMultiple) this.picked = this.picked.includes(id) ? this.picked.filter((c) => c !== id) : [...this.picked, id];
+    else this.picked = this.picked[0] === id ? [] : [id];
+    this.problem = null;
+    // A single-pick question with no text to add is answered by the pick itself.
+    const choice = spec?.choices.find((c) => c.id === id);
+    if (!spec?.allowMultiple && !choice?.takesText && !this.input.value().trim() && this.picked.length) return this.send(cx);
+    cx.notify();
+  }
+
+  send(cx) {
+    const q = this.current();
+    if (!q || this.sending) return;
+    const made = answerArgs(q, { choices: this.picked, text: this.input.value() });
+    if (made.error) { this.problem = made.error; cx.notify(); return; }
+    this.sending = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await this.client.call("answer_question", made.args);
+        // Settled in Backlog: the bell's next read drops it; this card moves on, or closes.
+        this.open = this.open.filter((o) => o.id !== q.id);
+        this.picked = [];
+        this.input.set_value("");
+        this.problem = null;
+        const published = shared(SHARED);
+        if (published) setShared(SHARED, without(published, q.id));
+        if (this.open.length === 0) return this.later();
+      } catch (e) {
+        // Answered elsewhere already, or the choices no longer fit: say so and keep the card.
+        this.problem = String(e?.message ?? e);
+      } finally {
+        this.sending = false;
+        cx.notify();
+      }
+    });
+  }
+
+  button(t, id, label, { primary = false, on = false } = {}, onClick) {
+    const lit = primary || on;
+    return div()
+      .id(id)
+      .h(32)
+      .px(12)
+      .flex()
+      .items_center()
+      .rounded(8)
+      .border(1)
+      .border_color(lit ? t.accent : t.border)
+      .when(lit, (el) => el.bg(t.accent).text_color(t.accent_foreground).font_semibold())
+      .when(!lit, (el) => el.text_color(t.foreground).hover((s) => s.bg(t.hover)))
+      .cursor_pointer()
+      .text_size(13)
+      .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
+      .child(label);
+  }
+
+  cardView(t) {
+    const q = this.current();
+    const root = v_flex().id("answer-card").size_full().p(16).gap(10).bg(t.popover).text_size(13).text_color(t.foreground);
+    if (!q) {
+      return root
+        .child(div().text_size(14).font_semibold().child("Needs you"))
+        .child(div().text_color(this.problem ? t.blocked : t.muted).child(this.problem ?? (this.loaded ? "Nothing is waiting on you." : "Reading Backlog…")))
+        .child(h_flex().mt_auto().justify_end().child(this.button(t, "card-close", "Close", {}, () => this.later())));
+    }
+    const spec = q.answer;
+    const session = sessionOf(q);
+    return root
+      .child(h_flex().gap(8).items_center()
+        .child(div().flex_1().text_size(14).font_semibold().child(q.title))
+        .when(this.open.length > 1, (el) => el.child(div().text_size(11).text_color(t.muted)
+          .child(`${this.index + 1} of ${this.open.length}`))))
+      .when(Boolean(session), (el) => el.child(div().text_size(11).text_color(t.muted).truncate().child(`Session ${session}`)))
+      .child(div().id("card-question").flex_1().min_h(0).overflow_y_scrollbar().child(div().child(q.summary || q.title)))
+      .when(Boolean(spec?.choices.length), (el) => el.child(h_flex().flex_wrap().gap(8)
+        .children(spec.choices.map((c) => this.button(t, `choice-${c.id}`, c.label, { on: this.picked.includes(c.id) }, (cx) => this.pick(c.id, cx))))))
+      .when(Boolean(spec?.takesText || spec?.choices.some((c) => c.takesText)), (el) => el.child(
+        div().h(36).px(10).flex().items_center().rounded(8).border(1).border_color(t.input).bg(t.background)
+          .child(Input.new(this.input).flex_1().text_size(13).text_color(t.foreground))))
+      .when(!spec, (el) => el.child(div().text_size(12).text_color(t.muted).child("This one takes no answer here: answer it in Backlog.")))
+      .when(Boolean(this.problem), (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.problem)))
+      .child(div().text_size(11).text_color(t.muted).child("Answers go through Backlog, so the phone app can answer too."))
+      .child(h_flex().gap(8)
+        .when(this.open.length > 1, (el) => el.child(this.button(t, "card-next", "Next", {}, (cx) => {
+          this.index = (this.index + 1) % this.open.length;
+          this.picked = [];
+          this.input.set_value("");
+          this.problem = null;
+          cx.notify();
+        })))
+        .child(div().flex_1())
+        .child(this.button(t, "card-later", "Later", {}, () => this.later()))
+        .when(Boolean(spec), (el) => el.child(this.button(t, "card-send", this.sending ? "Sending…" : "Answer", { primary: true }, (cx) => this.send(cx)))));
+  }
+
+  render() {
+    const t = theme();
+    return this.card ? this.cardView(t) : this.bell(t);
+  }
+}

@@ -1,7 +1,9 @@
-// The Queue: Backlog's session requests with their state, the answers waiting to be delivered and
-// whether dispatching is paused, read-only. Data comes from Backlog's MCP listener under the Herdr
-// mods grant (./backlog.js). props: { build?: "release" | "debug" } (default: the first build
-// whose settings carry the grant).
+// The Queue: Backlog's session requests with their state and the dispatcher that claimed each, the
+// answers waiting to be delivered and the session each goes to, and the Dispatch switch, which
+// pauses and resumes the orchestrator's dispatching (set_dispatch_paused); while paused, the
+// repositories the pause holds back, each with Resume. Data comes from Backlog's MCP listener under
+// the Herdr mods grant (./backlog.js). props: { build?: "release" | "debug" } (default: the first
+// build whose settings carry the grant).
 //
 // Refresh: Backlog's listener has no change feed a mod may reach, so the queue is read every
 // POLL_MS while the window is visible and redrawn only when what it shows changed.
@@ -31,6 +33,13 @@ export default class Queue extends View {
     this.loaded = false;
     this.updatedAt = null;
     this.titles = new Map();
+    // A delivery's session by its id: its title in Backlog, read once per session.
+    this.sessions = new Map();
+    this.switching = false;
+    // Why the last Dispatch switch or Resume failed, kept until the next one succeeds.
+    this.switchError = null;
+    // Bumped by every pause or resume, so a read started before it cannot put the old state back.
+    this.generation = 0;
     this.signature = "";
     this.nextAt = 0;
     this.busy = 0;
@@ -49,6 +58,7 @@ export default class Queue extends View {
     // hung request cannot stop the polling for good.
     if (this.busy && Date.now() - this.busy < STUCK_MS) return;
     const run = (this.busy = Date.now());
+    const generation = this.generation;
     cx.spawn(async (cx) => {
       try {
         const [queue, deliveries] = await Promise.all([
@@ -56,8 +66,11 @@ export default class Queue extends View {
           this.client.call("list_deliveries"),
         ]);
         const requests = (queue?.requests ?? []).filter((r) => ACTIVE.has(r.state));
+        const pending = deliveries?.deliveries ?? [];
         await this.resolveTitles(requests);
-        this.apply(cx, { requests, deliveries: deliveries?.deliveries ?? [], paused: Boolean(queue?.paused), error: null });
+        await this.resolveSessions(pending);
+        if (generation !== this.generation) return;
+        this.apply(cx, { requests, deliveries: pending, paused: Boolean(queue?.paused), error: null });
       } catch (e) {
         this.client.forget();
         this.nextAt = Date.now() + RETRY_MS;
@@ -81,10 +94,49 @@ export default class Queue extends View {
     }
   }
 
+  // Each delivery's session title, from one list_sessions read whenever a delivery names a session
+  // not seen yet. A session Backlog no longer lists keeps its id.
+  async resolveSessions(deliveries) {
+    const unknown = deliveries.map((d) => d.sessionId).filter((id) => id && !this.sessions.has(id));
+    if (unknown.length === 0) return;
+    try {
+      const listed = await this.client.call("list_sessions");
+      for (const s of listed?.sessions ?? []) if (s.title) this.sessions.set(s.id, s.title);
+    } catch {
+      // Not kept: the next read tries again.
+      return;
+    }
+    for (const id of unknown) if (!this.sessions.has(id)) this.sessions.set(id, null);
+  }
+
+  // The Dispatch switch and Resume: pause or resume the whole queue, then read it again.
+  setPaused(cx, paused) {
+    if (this.switching) return;
+    this.switching = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const answered = await this.client.call("set_dispatch_paused", { paused });
+        this.paused = Boolean(answered?.paused);
+        this.switchError = null;
+      } catch (e) {
+        this.switchError = `Could not ${paused ? "pause" : "resume"} dispatching: ${e?.message ?? e}`;
+      } finally {
+        this.generation++;
+        this.switching = false;
+        this.signature = "";
+        this.busy = 0;
+        cx.notify();
+        this.refresh(cx);
+      }
+    });
+  }
+
   apply(cx, next) {
     const signature = JSON.stringify([
       next.paused, next.error,
-      next.requests.map((r) => [r.id, r.state]),
+      next.requests.map((r) => [r.id, r.state, r.claimedBy]),
+      [...this.sessions.entries()],
       next.deliveries.map((d) => [d.id, d.state, d.desktopSessionId]),
     ]);
     this.loaded = true;
@@ -122,28 +174,53 @@ export default class Queue extends View {
       .child(h_flex().gap(6).items_center().text_size(11).text_color(t.muted)
         .child(this.tag(t, r.state))
         .child(div().truncate().child(repo))
-        .child(div().ml_auto().child(r.kind)));
+        .child(div().ml_auto().child(r.kind)))
+      .when(Boolean(r.claimedBy), (el) => el.child(div().text_size(11).text_color(t.muted).truncate()
+        .tooltip(r.claimedBy).child(`claimed by ${r.claimedBy}`)));
   }
 
   deliveryCard(t, d) {
     const first = (text) => (text ?? "").split("\n", 1)[0];
-    const waits = d.desktopSessionId ? (d.state === "claimed" ? "being delivered" : "waits for the session to go idle") : "no open session to deliver to";
+    const waits = d.desktopSessionId ? (d.state === "claimed" ? `being delivered by ${d.claimedBy ?? "a dispatcher"}` : "waits for the session to go idle") : "no open session to deliver to";
+    const to = this.sessions.get(d.sessionId) ?? `session ${(d.sessionId ?? "").slice(0, 8)}`;
     return this.card(t, `del-${d.id}`)
-      .child(div().text_size(13).text_color(t.foreground).child(`“${first(d.answer)}”`))
+      .child(div().text_size(13).text_color(t.foreground).child(`“${first(d.answer)}” → ${to}`))
       .child(div().text_size(11).text_color(t.muted).truncate().child(first(d.question)))
       .child(div().text_size(11).text_color(d.desktopSessionId ? t.muted : t.blocked).child(waits));
   }
 
+  action(t, id, label, color, onClick) {
+    return div().id(id).h(28).px(10).flex().items_center().rounded(6).border(1).border_color(color)
+      .text_size(12).text_color(color).cursor_pointer().hover((s) => s.bg(t.hover))
+      .when(this.switching, (el) => el.opacity(0.5))
+      .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
+      .child(label);
+  }
+
   pausedSection(t) {
-    // Dispatching pauses for the whole queue; the repositories it holds back are those with
-    // requests waiting.
+    // Backlog pauses dispatching for the whole queue, so Resume resumes it everywhere; the
+    // repositories listed are the ones the pause holds back, those with requests waiting.
     const held = [...new Set(this.requests.filter((r) => r.state === "requested").map((r) => r.repository))];
     const rows = held.length ? held : ["Every repository"];
     return v_flex().gap(8)
       .child(this.heading(t, "PAUSED", null))
-      .children(rows.map((repo) => v_flex().id(`paused-${repo}`).gap(2).px(10).py(8).rounded(8).border(1).border_color(t.blocked)
-        .child(div().text_size(13).text_color(t.foreground).child(repo.split("/").pop()))
-        .child(div().text_size(11).text_color(t.blocked).child("dispatching is paused in Backlog"))));
+      .children(rows.map((repo) => h_flex().id(`paused-${repo}`).gap(8).items_center().px(10).py(8).rounded(8).border(1).border_color(t.blocked)
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(div().text_size(13).text_color(t.foreground).truncate().child(repo.split("/").pop()))
+          .child(div().text_size(11).text_color(t.blocked).child("dispatching is paused")))
+        .child(this.action(t, `resume-${repo}`, "Resume", t.blocked, (cx) => this.setPaused(cx, false)))));
+  }
+
+  // The design's Dispatch on switch: on while the orchestrator may claim, off while paused.
+  dispatchSwitch(t) {
+    const on = !this.paused;
+    return h_flex().id("dispatch-switch").gap(6).items_center().cursor_pointer()
+      .tooltip(on ? "Pause the orchestrator's dispatching" : "Resume the orchestrator's dispatching")
+      .when(this.switching, (el) => el.opacity(0.5))
+      .on_click((_e, cx) => this.setPaused(cx, on))
+      .child(h_flex().w(28).h(16).p(2).rounded(8).bg(on ? t.accent : t.border).when(on, (el) => el.justify_end())
+        .child(div().size(12).rounded(6).bg(t.background)))
+      .child(div().text_size(12).text_color(on ? t.muted : t.blocked).child(on ? "Dispatch on" : "Dispatch paused"));
   }
 
   render(cx) {
@@ -161,8 +238,7 @@ export default class Queue extends View {
       .text_color(t.foreground)
       .child(h_flex().gap(8).items_center()
         .child(div().flex_1().text_size(15).font_semibold().child("Queue"))
-        .child(div().text_size(12).text_color(this.paused ? t.blocked : t.muted)
-          .child(this.loaded ? (this.paused ? "Dispatch paused" : "Dispatch on") : "")))
+        .when(this.loaded, (el) => el.child(this.dispatchSwitch(t))))
       .child(body
         .child(v_flex().gap(8)
           .child(this.heading(t, "SESSION REQUESTS", this.requests.length))
@@ -173,7 +249,7 @@ export default class Queue extends View {
           .when(this.deliveries.length === 0, (el) => el.child(empty(this.loaded ? "None waiting." : "")))
           .children(this.deliveries.map((d) => this.deliveryCard(t, d))))
         .when(this.paused, (el) => el.child(this.pausedSection(t))))
-      .child(div().text_size(11).text_color(this.error ? t.blocked : t.dim)
-        .child(this.error ?? "Read-only. The orchestrator claims from here inside the daily budget and capacity."));
+      .child(div().text_size(11).text_color(this.switchError || this.error ? t.blocked : t.dim)
+        .child(this.switchError ?? this.error ?? "The orchestrator claims from here inside the daily budget and capacity."));
   }
 }
