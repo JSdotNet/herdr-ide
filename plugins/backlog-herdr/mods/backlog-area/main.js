@@ -1,0 +1,154 @@
+// One area of the Backlog layout (layouts/backlog.json): its header strip with full screen and
+// collapse, or, with props.rail, the 36 px rail it collapses to. props: { area, label, rail? }.
+//
+// The layout pairs every area column `<area>` with a hidden block `<area>-rail`. Collapsing
+// toggles both (`layout.toggle`); the session and tool columns are weights, so they take the
+// width. Full screen hides every other area and rail (`layout.hide`) and shows them again on the
+// way out (`layout.show`), giving a fixed-width area a weight meanwhile (`layout.resize`); the session area also zooms the focused pane of a split tab
+// (`pane.zoom`). The session header switches its Chat / Terminal stack (`layout.select`).
+
+import { View, div, svg } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { layout, panes, focused, props, run, shared, setShared, theme } from "herdr";
+
+export const AREAS = ["sidebar", "session", "tools", "queue"];
+// The area shown full screen: { area, shown: [ids hidden on the way in], zoomed: pane | null }.
+const FULL = "backlog.full";
+// What backlog-queue publishes for the rail's count.
+const QUEUE = "backlog.queue";
+const VIEWS = { stack: "views", chat: "chat", terminal: "main" };
+
+const rail = (area) => `${area}-rail`;
+
+function find(node, id) {
+  if (!node || typeof node !== "object") return null;
+  if (node.id === id) return node;
+  for (const child of node.children ?? []) {
+    const hit = find(child, id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+const tree = () => layout();
+const exists = (id) => find(tree(), id) !== null;
+const hidden = (id) => find(tree(), id)?.hidden === true;
+
+export function collapse(area) {
+  if (!hidden(area)) run("layout.toggle", { id: area });
+  if (hidden(rail(area))) run("layout.toggle", { id: rail(area) });
+}
+
+export function expand(area) {
+  if (shared(FULL)) leaveFull();
+  if (hidden(area)) run("layout.toggle", { id: area });
+  if (!hidden(rail(area))) run("layout.toggle", { id: rail(area) });
+}
+
+function enterFull(area) {
+  const shown = AREAS.filter((a) => a !== area)
+    .flatMap((a) => [a, rail(a)])
+    .filter((id) => exists(id) && !hidden(id));
+  for (const id of shown) run("layout.hide", { id });
+  // A fixed-width area (Menu, Queue) would keep its px with the rest of the row empty: it takes a
+  // weight while full screen and its px back on the way out.
+  const px = find(tree(), area)?.size?.px ?? null;
+  if (px !== null) run("layout.resize", { id: area, weight: 1 });
+  let zoomed = null;
+  if (area === "session") {
+    const f = focused();
+    const mine = panes().filter((p) => p.tab === f?.tab);
+    const pane = mine.find((p) => p.pane === f?.pane);
+    if (pane && mine.length > 1 && !pane.zoomed) {
+      run("pane.zoom", { pane: pane.pane });
+      zoomed = pane.pane;
+    }
+  }
+  setShared(FULL, { area, shown, zoomed, px });
+}
+
+function leaveFull() {
+  const full = shared(FULL);
+  if (!full) return;
+  if (full.px !== null && full.px !== undefined) run("layout.resize", { id: full.area, px: full.px });
+  for (const id of full.shown ?? []) run("layout.show", { id });
+  if (full.zoomed && panes().find((p) => p.pane === full.zoomed)?.zoomed) run("pane.zoom", { pane: full.zoomed });
+  setShared(FULL, null);
+}
+
+export default class Area extends View {
+  button(t, id, icon, label, onClick, color) {
+    return div()
+      .id(id)
+      .p(3)
+      .rounded(5)
+      .cursor_pointer()
+      .text_color(color ?? t.muted)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(label)
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        onClick();
+      })
+      .child(svg(`mods/backlog-area/${icon}.svg`).size(14));
+  }
+
+  railView(t, area, label) {
+    const queue = area === "queue" ? shared(QUEUE) : null;
+    const count = queue ? (queue.requests ?? 0) + (queue.deliveries ?? 0) : 0;
+    return v_flex()
+      .id(`rail-${area}`)
+      .size_full()
+      .pt(4)
+      .gap(10)
+      .items_center()
+      .bg(t.chrome)
+      .cursor_pointer()
+      .on_click(() => expand(area))
+      .child(this.button(t, `rail-open-${area}`, "rail", `Expand ${label}`, () => expand(area), t.accent))
+      .child(v_flex().items_center().text_size(11).font_semibold().text_color(t.muted)
+        .children([...label.toUpperCase()].map((c, i) => div().id(`rail-${area}-${i}`).child(c === " " ? " " : c))))
+      .when(count > 0 || queue?.paused === true, (el) => el.child(
+        div().px(5).rounded(8).text_size(11).font_semibold()
+          .bg(queue?.paused ? t.blocked : t.accent).text_color(t.accent_foreground)
+          .child(queue?.paused ? "!" : String(count))));
+  }
+
+  render() {
+    const t = theme();
+    const { area, label = area ?? "", rail: isRail } = props() ?? {};
+    if (!area) return div();
+    if (isRail) return this.railView(t, area, label);
+
+    const full = shared(FULL);
+    const isFull = full?.area === area;
+    const views = area === "session" ? find(tree(), VIEWS.stack) : null;
+    const view = (child, text) => div()
+      .id(`view-${child}`)
+      .px(8)
+      .rounded(5)
+      .cursor_pointer()
+      .text_color(views?.active === child ? t.foreground : t.muted)
+      .when(views?.active === child, (el) => el.bg(t.selected))
+      .hover((s) => s.bg(t.hover))
+      .on_click(() => run("layout.select", { stack: VIEWS.stack, child }))
+      .child(text);
+
+    return h_flex()
+      .id(`head-${area}`)
+      .size_full()
+      .pl(10)
+      .pr(6)
+      .gap(4)
+      .items_center()
+      .bg(t.chrome)
+      .child(div().flex_1().truncate().text_size(11).font_semibold().text_color(t.muted).child(label.toUpperCase()))
+      .when(Boolean(views), (el) => el.child(h_flex().gap(2).text_size(11)
+        .child(view(VIEWS.chat, "Chat"))
+        .child(view(VIEWS.terminal, "Terminal"))))
+      .child(this.button(t, `full-${area}`, isFull ? "unfull" : "full",
+        `${isFull ? "Exit full screen" : "Full screen"}: ${label}`,
+        () => (isFull ? leaveFull() : (leaveFull(), enterFull(area)))))
+      .when(!isFull, (el) => el.child(this.button(t, `collapse-${area}`, "rail", `Collapse ${label}`, () => collapse(area))));
+  }
+}

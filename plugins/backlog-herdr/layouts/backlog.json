@@ -1,0 +1,109 @@
+{
+  "id": "root",
+  "type": "column",
+  "background": "canvas",
+  "terminal_padding": [14, 12],
+  "divider": { "width": 1, "color": "border" },
+  "children": [
+    {
+      "id": "topbar",
+      "type": "block",
+      "size": { "px": 62 },
+      "background": "chrome",
+      "content": { "mod": "backlog-usage", "props": { "role": "side" } }
+    },
+    {
+      "id": "body",
+      "type": "row",
+      "divider": { "width": 1, "color": "border" },
+      "children": [
+        {
+          "id": "sidebar",
+          "type": "column",
+          "size": { "px": 268 },
+          "min": 200,
+          "max": 480,
+          "background": "chrome",
+          "resizable": false,
+          "children": [
+            { "id": "sidebar-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "sidebar", "label": "Menu" } } },
+            {
+              "id": "sidebar-lists",
+              "type": "column",
+              "children": [
+                { "id": "spaces", "type": "block", "size": { "weight": 1 }, "min": 90, "content": { "mod": "spaces" } },
+                { "id": "agents", "type": "block", "size": { "weight": 1 }, "min": 90, "content": { "mod": "agents" } }
+              ]
+            },
+            { "id": "sidebar-footer", "type": "block", "size": { "px": 69 }, "content": { "mod": "workspace-chrome", "props": { "footer": true } } }
+          ]
+        },
+        { "id": "sidebar-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "content": { "mod": "backlog-area", "props": { "area": "sidebar", "label": "Menu", "rail": true } } },
+        {
+          "id": "session",
+          "type": "column",
+          "size": { "weight": 3 },
+          "min": 320,
+          "children": [
+            { "id": "session-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "session", "label": "Session" } } },
+            {
+              "id": "views",
+              "type": "stack",
+              "active": "chat",
+              "children": [
+                {
+                  "id": "chat",
+                  "title": "Chat",
+                  "type": "block",
+                  "content": { "mod": "claude-chat", "props": { "stack": "views", "self": "chat", "other": "main" } }
+                },
+                {
+                  "id": "main",
+                  "title": "Terminal",
+                  "type": "block",
+                  "padding": 8,
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "gap": 8,
+                      "radius": 10,
+                      "background": "background",
+                      "lone": true,
+                      "border": { "width": 1, "color": "border" },
+                      "focus": { "width": 1, "color": "accent" },
+                      "header": { "content": { "mod": "pane" }, "height": 30, "position": "top", "reveal": "always" }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        { "id": "session-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "content": { "mod": "backlog-area", "props": { "area": "session", "label": "Session", "rail": true } } },
+        {
+          "id": "tools",
+          "type": "column",
+          "size": { "weight": 2 },
+          "min": 280,
+          "children": [
+            { "id": "tools-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "tools", "label": "Tool panes" } } },
+            { "id": "git-diff", "type": "block", "content": { "mod": "git-diff" } }
+          ]
+        },
+        { "id": "tools-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "content": { "mod": "backlog-area", "props": { "area": "tools", "label": "Tool panes", "rail": true } } },
+        {
+          "id": "queue",
+          "type": "column",
+          "size": { "px": 260 },
+          "min": 220,
+          "max": 420,
+          "children": [
+            { "id": "queue-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "queue", "label": "Queue" } } },
+            { "id": "queue-list", "type": "block", "content": { "mod": "backlog-queue" } }
+          ]
+        },
+        { "id": "queue-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "content": { "mod": "backlog-area", "props": { "area": "queue", "label": "Queue", "rail": true } } }
+      ]
+    }
+  ]
+}
