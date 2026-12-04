@@ -3,6 +3,11 @@
 // The terminal stays the real Claude: when it asks something (a permission), the bottom of its
 // screen shows here with buttons that press its keys. props: { terminal } (else the shown tab's
 // Claude agent). A dev container's Claude (docker exec ... claude) is read through docker.
+//
+// backlog-chat: Herdr Zoo's claude-chat with Backlog's parts (CHANGES.md). It follows the menu's
+// selected session (backlog.selected), names it in the header with its prefix and state, and
+// shows a question Backlog holds for it as a card answered through answer_question, so the same
+// question answered on the phone or in the Backlog app closes the card (./session.js).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, TextareaState, Textarea, InputState, Input, Popover,
@@ -10,9 +15,18 @@ import { v_flex, h_flex, TextView, TextareaState, Textarea, InputState, Input, P
 import { readFile, readdir, exists, writeFile } from "fs/promises";
 import os from "os";
 import { Buffer } from "buffer";
-import { agents, terminals, panes, focused, props, layout, hc, exec, home, run, theme, settings, watchFolder, shared, setShared, openOverlay, appHome, readTextFile, writeTextFile, fonts } from "herdr";
+import { agents, terminals, panes, focused, props, layout, hc, exec, home, run, theme, settings, watchFolder, shared, setShared, openOverlay, appHome, readTextFile, writeTextFile, fonts, checking, window as app } from "herdr";
 import COMMANDS from "./commands.js";
 import * as ask from "./question.js";
+import { BacklogClient } from "./backlog.js";
+import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
+import { SELECTED, followed, titleParts, subtitle, sessionTitle, questionsFor, bellSaysNone } from "./session.js";
+
+// Backlog's open questions are read at most this often while the chat shows; after a failure (the
+// app closed, the grant revoked) it backs off. Titles change rarely.
+const BACKLOG_MS = 5_000;
+const BACKLOG_RETRY_MS = 30_000;
+const TITLES_MS = 60_000;
 
 const CLAUDE = `${home()}/.claude`;
 // The chat's look, shared by every copy and kept across restarts; the ⚙ popup changes it.
@@ -878,6 +892,16 @@ export default class ClaudeChat extends View {
     });
     // From the newest hit up: Enter goes to the older one, Shift+Enter the newer.
     this.findBox.on("submit", (e, cx) => this.findStep(e.shift ? 1 : -1, cx));
+    // Backlog: the session the menu picked, Backlog's session titles and its open questions for
+    // the shown session, with the card's own pick and words.
+    this.follow = {};
+    this.backlog = new BacklogClient(props()?.build);
+    this.titles = []; this.titlesAt = 0;
+    this.bq = []; this.bqAt = 0; this.bqNext = 0; this.bqBusy = 0; this.bqError = null;
+    this.bqPicked = []; this.bqProblem = null; this.bqSending = false;
+    this.bqText = InputState.new({ placeholder: "Or answer in your words" });
+    this.bqText.on("change", (_e, cx) => { if (this.bqProblem) { this.bqProblem = null; cx.notify(); } });
+    this.bqText.on("submit", (_e, cx) => this.answerBacklog(cx));
     cx.timer.every(2000, (cx) => this.tick(cx));
     this.tick(cx);
   }
@@ -974,6 +998,9 @@ export default class ClaudeChat extends View {
     const claude = agents().filter((a) => a.app === "claude-code");
     if (props()?.terminal) return claude.find((a) => a.address === props().terminal) ?? null;
     const f = focused();
+    // Backlog: the session picked in the menu, until focus moves to another tab.
+    const picked = this.follow ? followed(shared(SELECTED), f?.tab, claude, this.follow) : null;
+    if (picked) return claude.find((a) => a.address === picked) ?? null;
     const mine = claude.filter((a) => a.tab === f?.tab);
     return mine.find((a) => a.address === (f?.agent ?? f?.terminal)) ?? mine.find((a) => a.address === this.address) ?? mine[0] ?? null;
   }
@@ -1267,6 +1294,163 @@ export default class ClaudeChat extends View {
     if (address) run("pane.focus", { terminal: address });
   }
 
+  // --- Backlog ---------------------------------------------------------------------------------
+
+  // The shown session's transcript id: what Backlog's question relay and list_sessions key on.
+  sessionId() { return this.session?.sessionId ?? null; }
+
+  // From tick: Backlog's titles now and then, and the shown session's open questions every
+  // BACKLOG_MS while the chat is on screen. The bell's backlog.needsYou says when there is nothing
+  // to ask for, so a chat with no question costs no call.
+  backlogTick(cx) {
+    if (checking() || app()?.visible === false || !this.showing()) return;
+    const id = this.sessionId();
+    if (Date.now() - this.titlesAt > TITLES_MS && Date.now() >= this.bqNext) {
+      this.titlesAt = Date.now();
+      cx.spawn(async (cx) => {
+        try {
+          const listed = await this.backlog.call("list_sessions");
+          const titles = (listed?.sessions ?? []).map((s) => ({ id: s.id, title: s.title, state: s.state }));
+          if (JSON.stringify(titles) !== JSON.stringify(this.titles)) { this.titles = titles; cx.notify(); }
+        } catch {
+          // The header keeps herdr's title; the question read below says what went wrong.
+        }
+      });
+    }
+    // Another session shown: the last one's card goes at once, and its questions are read now.
+    if (id !== this.bqFor) {
+      this.bqFor = id;
+      this.bqGen = (this.bqGen ?? 0) + 1;
+      this.bqAt = 0;
+      this.showQuestions(cx, [], null);
+    }
+    if (!id) return;
+    const none = bellSaysNone(shared(NEEDS_YOU), id);
+    if (none) return this.showQuestions(cx, [], null);
+    if (Date.now() < this.bqNext || Date.now() - this.bqAt < BACKLOG_MS) return;
+    // A read the listener never answers (fetch has no timeout) is given up after a minute.
+    if (this.bqBusy && Date.now() - this.bqBusy < 60_000) return;
+    const started = (this.bqBusy = this.bqAt = Date.now());
+    // A read started before an answer or a session switch is dropped when it lands.
+    const gen = this.bqGen;
+    const current = () => gen === this.bqGen && this.sessionId() === id;
+    cx.spawn(async (cx) => {
+      try {
+        const listed = await this.backlog.call("list_needs_you");
+        if (current()) this.showQuestions(cx, questionsFor(listed?.questions, id), null);
+      } catch (e) {
+        this.backlog.forget();
+        this.bqNext = Date.now() + BACKLOG_RETRY_MS;
+        if (current()) this.showQuestions(cx, this.bq, String(e?.message ?? e));
+      } finally {
+        if (this.bqBusy === started) this.bqBusy = 0;
+      }
+    });
+  }
+
+  // Redraws only when the questions or the error changed; a question gone (answered here, on the
+  // phone or in the Backlog app) clears what was picked and typed for it.
+  showQuestions(cx, questions, error) {
+    const was = this.bq[0]?.id ?? null;
+    const same = JSON.stringify(questions.map((q) => q.id)) === JSON.stringify(this.bq.map((q) => q.id)) && error === this.bqError;
+    this.bq = questions;
+    this.bqError = error;
+    if ((questions[0]?.id ?? null) !== was) {
+      this.bqPicked = []; this.bqProblem = null;
+      this.bqText.set_value("");
+    }
+    if (!same) cx.notify();
+  }
+
+  pickBacklog(id, cx) {
+    const q = this.bq[0];
+    const spec = q?.answer;
+    if (!spec || this.bqSending) return;
+    if (spec.allowMultiple) this.bqPicked = this.bqPicked.includes(id) ? this.bqPicked.filter((c) => c !== id) : [...this.bqPicked, id];
+    else this.bqPicked = this.bqPicked[0] === id ? [] : [id];
+    this.bqProblem = null;
+    // A single pick with nothing to add answers the question, as the bell's card does.
+    const choice = spec.choices.find((c) => c.id === id);
+    if (!spec.allowMultiple && !choice?.takesText && !this.bqText.value().trim() && this.bqPicked.length) return this.answerBacklog(cx);
+    cx.notify();
+  }
+
+  // The answer goes to Backlog, never to Claude's keys: Backlog hands it to the session's waiting
+  // hook (local ADR 0041), as it does an answer given on the phone or in the app.
+  answerBacklog(cx) {
+    const q = this.bq[0];
+    if (!q || this.bqSending) return;
+    const made = answerArgs(q, { choices: this.bqPicked, text: this.bqText.value() });
+    if (made.error) { this.bqProblem = made.error; return cx.notify(); }
+    this.bqSending = true;
+    this.bqGen = (this.bqGen ?? 0) + 1;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await this.backlog.call("answer_question", made.args);
+        this.bqGen += 1;
+        const published = shared(NEEDS_YOU);
+        if (published) setShared(NEEDS_YOU, without(published, q.id));
+        this.showQuestions(cx, this.bq.filter((o) => o.id !== q.id), null);
+        this.bqAt = 0;
+      } catch (e) {
+        // Answered elsewhere already, or the choices no longer fit: say so and keep the card.
+        this.bqProblem = String(e?.message ?? e);
+        this.bqAt = 0;
+      } finally {
+        this.bqSending = false;
+        cx.notify();
+      }
+    });
+  }
+
+  // The design's question card: the first open question Backlog holds for this session.
+  backlogCard(t) {
+    const q = this.bq[0];
+    if (!q) return null;
+    const spec = q.answer;
+    const words = Boolean(spec?.takesText || spec?.choices.some((c) => c.takesText));
+    const choice = (c) => {
+      const on = this.bqPicked.includes(c.id);
+      return div().id(`bq-choice-${c.id}`).h(px(30)).px(12).flex().items_center().rounded(8).border(1)
+        .border_color(on ? t.accent : t.border).text_size(px(13)).cursor_pointer()
+        .when(on, (el) => el.bg(t.accent).text_color(t.accent_foreground ?? t.background).font_semibold())
+        .when(!on, (el) => el.text_color(t.foreground).hover((s) => s.bg(t.hover)))
+        .when(this.bqSending, (el) => el.opacity(0.6))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.pickBacklog(c.id, cx); })
+        .child(c.label);
+    };
+    const question = q.summary && q.summary !== q.title ? q.summary : q.title;
+    return v_flex().id("backlog-question").gap(10).p(12).rounded(10).border(1).border_color(t.blocked).bg(fade(t.blocked, "1f"))
+      .child(h_flex().gap(8).items_center()
+        .child(div().size(8).flex_none().rounded(4).bg(t.blocked))
+        .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child("Question for you"))
+        .when(this.bq.length > 1, (el) => el.child(div().flex_none().text_size(px(11)).text_color(t.dim).child(`1 of ${this.bq.length}`))))
+      .when(Boolean(q.summary) && q.summary !== q.title, (el) => el.child(div().text_size(px(12)).text_color(t.muted).child(q.title)))
+      .child(div().id("bq-text").max_h(this.cardMax()).overflow_y_scrollbar().text_color(t.foreground).child(question))
+      .when(Boolean(spec?.choices.length), (el) => el.child(h_flex().flex_wrap().gap(8).children(spec.choices.map(choice))))
+      .when(words, (el) => el.child(div().h(px(34)).px(10).flex().items_center().rounded(8).border(1).border_color(t.input).bg(t.background)
+        .child(Input.new(this.bqText).flex_1().text_size(px(13)).text_color(t.foreground))))
+      .when(!spec, (el) => el.child(div().text_size(px(12)).text_color(t.muted).child("This one takes no answer here: answer it in Backlog.")))
+      .when(Boolean(this.bqProblem), (el) => el.child(div().text_size(px(12)).text_color(t.blocked).child(this.bqProblem)))
+      .child(h_flex().gap(8).items_center()
+        .child(div().flex_1().min_w(0).text_size(px(11)).text_color(t.dim).child("Answers go through Backlog, so the phone app can answer too."))
+        .when(Boolean(spec) && (words || spec.allowMultiple), (el) => el.child(
+          this.button(t, "bq-send", this.bqSending ? "Sending…" : "Answer", (_e, cx) => this.answerBacklog(cx), true))));
+  }
+
+  // The header's title line: Backlog's title for the session, its prefix coloured as the design's
+  // Chat artboard draws it, then herdr's state for the terminal.
+  headerTitle(t, agent) {
+    const { prefix, rest } = titleParts(sessionTitle(this.titles, this.sessionId(), agent.title));
+    return v_flex().flex_1().min_w(0)
+      .child(h_flex().min_w(0).gap(6).font_semibold().text_color(t.foreground)
+        .when(Boolean(prefix), (el) => el.child(div().flex_none().text_color(t.accent).child(prefix)))
+        .child(div().flex_1().min_w(0).truncate().child(rest || "Claude")))
+      .child(div().min_w(0).truncate().text_size(11).text_color(t.dim)
+        .child(subtitle(agent.space_name, agent.status, this.bq.length > 0)));
+  }
+
   // Every 2 s: which session the agent is on now (/clear and /resume change it), and while
   // it's asking something, the bottom of its screen.
   tick(cx) {
@@ -1305,6 +1489,7 @@ export default class ClaudeChat extends View {
     const agent = this.target();
     if ((agent?.address ?? null) !== this.address) { this.reset(agent?.address ?? null); cx.notify(); }
     this.autoView(agent);
+    this.backlogTick(cx);
     // One tick at a time per agent; a slow one for the agent left behind doesn't hold this one up.
     if (!agent || this.busy === agent.address) return;
     const address = agent.address;
@@ -2817,7 +3002,9 @@ export default class ClaudeChat extends View {
     }
     // Built once each: they're shown only when there is one.
     const chips = this.subChips(t);
-    const status = this.status(t, agent);
+    // Backlog's question for this session first: its relay holds Claude's own question until
+    // Backlog answers it, so the card that answers through Backlog is the one to show.
+    const status = this.backlogCard(t) ?? this.status(t, agent);
     const images = this.imageCount(agent.address);
     const menu = this.menu(t);
     this.settlePick();
@@ -2833,10 +3020,9 @@ export default class ClaudeChat extends View {
         cx.stop_propagation();
         this.openFind(cx);
       })
-      .child(h_flex().h(34).flex_none().text_size(13).px(12).gap(8).items_center().border_b(1).border_color(t.border).bg(t.chrome)
-        .child(div().size(8).flex_none().rounded(4).bg(t[agent.status] ?? t.dim))
-        .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(agent.title || "Claude"))
-        .child(div().flex_none().text_size(11).text_color(t.dim).child(`${agent.space_name} · ${agent.address}`))
+      .child(h_flex().h(48).flex_none().text_size(13).px(12).gap(8).items_center().border_b(1).border_color(t.border).bg(t.chrome)
+        .child(div().size(8).flex_none().rounded(4).bg(this.bq.length ? t.blocked : t[agent.status] ?? t.dim))
+        .child(this.headerTitle(t, agent))
         .when(Boolean(this.forkNote), (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child(this.forkNote)))
         .child(div().id("chat-find").flex_none().p(4).rounded(6).cursor_pointer()
           .text_color(this.findOpen ? t.foreground : t.dim).when(this.findOpen, (el) => el.bg(t.selected))
@@ -2847,7 +3033,7 @@ export default class ClaudeChat extends View {
         .child(div().id("chat-settings").flex_none().p(4).rounded(6).text_color(t.dim).cursor_pointer()
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .tooltip("Chat settings")
-          .on_click(() => openOverlay({ mod: "claude-chat", kind: "popup", width: 360, height: 680, props: { settings: true } }))
+          .on_click(() => openOverlay({ mod: "backlog-chat", kind: "popup", width: 360, height: 680, props: { settings: true } }))
           .child(svg("mods/workspace-chrome/settings.svg").size(14)))
         .child(props()?.stack ? viewSwitch(t, "chat", () => this.toTerminal(agent.address))
           : this.button(t, "terminal", "Terminal", () => this.toTerminal(agent.address))))
