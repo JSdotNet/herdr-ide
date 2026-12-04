@@ -11,7 +11,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { layout, panes, focused, props, run, shared, setShared, theme } from "herdr";
 
-export const AREAS = ["sidebar", "session", "tools", "queue"];
+export const AREAS = ["sidebar", "session", "session-sidebar", "tools", "queue"];
 // The area shown full screen: { area, shown: [ids hidden on the way in], zoomed: pane | null }.
 const FULL = "backlog.full";
 // What backlog-queue publishes for the rail's count.

@@ -1,0 +1,165 @@
+// The Projects menu's model, free of herdr so `node --test projects.test.mjs` can hold it: which
+// repository a session works in, which sessions are plans and which are a plan's sub-sessions,
+// the order rows take by state, and a plan's progress as the plan-based task list marks it.
+
+// The label the Agents mod gives a long-running agent's terminal: those rows are part 2's.
+export const AGENT_LABEL = "backlog.agent";
+// The label execute-plan gives each entry session it starts as a child of the plan's terminal.
+export const ENTRY_LABEL = "backlog.entry";
+
+const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
+const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+const last = (p) => slashed(p).split("/").filter(Boolean).pop() ?? null;
+
+// The repository a folder belongs to, by its path alone: a worktree the orchestrator, execute-plan
+// or Claude Desktop made (`…/worktrees/<host>/<repo>/<name>`, `<clone>/.claude/worktrees/<name>`)
+// names its repository; any other folder is taken for a clone and named by its last segment.
+// `common` — `git rev-parse --git-common-dir`, when it has answered — wins: it is the clone's `.git`.
+export function repositoryOf(cwd, common = null) {
+  const git = slashed(common);
+  if (git) {
+    const parts = git.split("/").filter(Boolean);
+    if (parts.at(-1) === ".git" && parts.length > 1) return parts.at(-2);
+    if (parts.at(-1)?.endsWith(".git")) return parts.at(-1).slice(0, -4) || null;
+  }
+  const path = slashed(cwd);
+  if (!path) return null;
+  const parts = path.split("/").filter(Boolean);
+  const claude = parts.lastIndexOf(".claude");
+  if (claude > 0 && parts[claude + 1] === "worktrees") return parts[claude - 1];
+  const worktrees = parts.lastIndexOf("worktrees");
+  if (worktrees >= 0 && parts.length >= worktrees + 4) return parts[worktrees + 2];
+  return last(path);
+}
+
+// The plan tag a plan session runs, with its `+`: execute-plan titles its tab `<tag>:execute-plan`
+// (handoff.md, Names); a session the orchestrator started carries `/backlog-herdr:execute-plan
+// +<tag>` in its launch argv. herdr keeps no first message's text.
+export function planTagOf(terminal, title = null) {
+  const named = /^\+?([A-Za-z0-9][\w.-]*):execute-plan(?![\w-])/.exec(String(title ?? terminal?.name ?? "").trim());
+  if (named) return `+${named[1]}`;
+  const argv = Array.isArray(terminal?.argv) ? terminal.argv.join(" ") : "";
+  const m = /execute-plan\s+(\+[A-Za-z0-9][\w.-]*)/.exec(argv);
+  return m ? m[1] : null;
+}
+
+// Rank by state, the Shaping mod's order: needs you, working, idle, done; a finished terminal last.
+export const RANK = { needs: 0, blocked: 0, working: 1, starting: 1, idle: 2, done: 3, ended: 4 };
+
+// A session's state for its row: blocked or asked → needs; herdr's report; a finished terminal
+// ended; a live one that has not reported, starting.
+export function stateOf(terminal, waiting) {
+  if (terminal?.state && terminal.state !== "live") return "ended";
+  const status = terminal?.status ?? null;
+  const session = labelsOf(terminal)["claude.session"];
+  const asked = Boolean(session) && Array.isArray(waiting?.sessions) && waiting.sessions.includes(session);
+  if (status === "blocked" || asked) return "needs";
+  if (["working", "idle", "done"].includes(status)) return status;
+  return "starting";
+}
+
+// Whether a terminal is a session the menu lists: a Claude (or other agent) terminal — one that
+// reports a status, or carries a transcript id — that no long-running agent claims.
+export function isSession(terminal, reporting = new Set()) {
+  const labels = labelsOf(terminal);
+  if (labels[AGENT_LABEL]) return false;
+  return reporting.has(terminal?.address) || Boolean(terminal?.status) || Boolean(labels["claude.session"]);
+}
+
+const PROVIDER = { "claude-code": "Claude", claude: "Claude", codex: "Codex", copilot: "Copilot", pi: "Pi" };
+export const providerOf = (app) => (app ? PROVIDER[app] ?? app : "");
+
+const byState = (a, b) => (RANK[a.state] ?? 9) - (RANK[b.state] ?? 9) || String(a.title).localeCompare(String(b.title));
+
+// The menu's groups: one per repository, in name order, each with its rows ordered by state. A plan
+// is the terminal its entry sessions name as parent (or one running execute-plan); its sub-sessions
+// sit under it, live and finished, and leave the repository's own rows. `info(t)` gives a row's
+// facts herdr knows beyond the terminal: { title, tab, app, reported } (main.js reads them).
+export function groupsOf(terminals, { reporting = new Set(), waiting = null, repoOf = (t) => repositoryOf(t.cwd), info = () => ({}) } = {}) {
+  const all = (terminals ?? []).filter(Boolean);
+  const children = new Map();
+  for (const t of all) {
+    if (!t.parent || !labelsOf(t)[ENTRY_LABEL]) continue;
+    const list = children.get(t.parent) ?? [];
+    list.push(t);
+    children.set(t.parent, list);
+  }
+  const row = (t) => {
+    const facts = info(t) ?? {};
+    return {
+      address: t.address,
+      title: facts.title || t.name || t.title || t.address,
+      tab: facts.tab ?? labelsOf(t)["herdr.tab"] ?? null,
+      reported: Boolean(facts.reported),
+      provider: providerOf(facts.app ?? t.report?.app ?? null),
+      entry: labelsOf(t)[ENTRY_LABEL] ?? null,
+      state: stateOf(t, waiting),
+    };
+  };
+  const childAddresses = new Set([...children.values()].flat().map((t) => t.address));
+  const groups = new Map();
+  for (const t of all) {
+    if (t.state !== "live" || labelsOf(t)[AGENT_LABEL]) continue;
+    // A sub-session shows under its plan while the plan runs; one whose plan is gone stands alone.
+    if (childAddresses.has(t.address) && all.some((p) => p.address === t.parent && p.state === "live")) continue;
+    const subs = (children.get(t.address) ?? []).map(row).sort(byState);
+    const tag = planTagOf(t, info(t)?.title);
+    if (subs.length === 0 && !tag && !isSession(t, reporting)) continue;
+    const repo = repoOf(t) ?? "Other folders";
+    const r = row(t);
+    r.ownNeeds = r.state === "needs";
+    for (const s of subs) s.needs = s.state === "needs";
+    if (subs.length > 0 || tag) {
+      r.plan = { tag, sessions: subs };
+      // A plan row takes its most urgent session's state, so a folded plan still says it needs you.
+      const most = [r.state, ...subs.map((s) => s.state)].sort((a, b) => (RANK[a] ?? 9) - (RANK[b] ?? 9))[0];
+      if (most !== "ended") r.state = most;
+    }
+    r.needs = r.state === "needs";
+    const group = groups.get(repo) ?? { repository: repo, rows: [] };
+    group.rows.push(r);
+    groups.set(repo, group);
+  }
+  return [...groups.values()]
+    .map((g) => {
+      g.rows.sort(byState);
+      g.count = g.rows.reduce((n, r) => n + 1 + (r.plan?.sessions.filter((s) => s.state !== "ended").length ?? 0), 0);
+      g.needs = g.rows.reduce((n, r) => n + (r.ownNeeds ? 1 : 0) + (r.plan?.sessions.filter((s) => s.needs).length ?? 0), 0);
+      return g;
+    })
+    .sort((a, b) => a.repository.localeCompare(b.repository));
+}
+
+// A plan's progress as the plan-based task list marks it: done (green), in a session (yellow),
+// ready (teal), out of every entry the plan holds that is not archived. From Backlog's
+// get_plan_items when it answered; else from the sub-sessions herdr shows.
+export function progressOf({ entries = null, sessions = [] } = {}) {
+  if (Array.isArray(entries)) {
+    const live = entries.filter((e) => e?.status !== "archived");
+    const count = (s) => live.filter((e) => e.status === s).length;
+    return { total: live.length, done: count("done"), inSession: count("in_progress"), ready: count("ready"), from: "backlog" };
+  }
+  const total = sessions.length;
+  // Only a finished terminal is a finished entry: herdr's `done` is a turn ended unseen.
+  const done = sessions.filter((s) => s.state === "ended").length;
+  return { total, done, inSession: total - done, ready: 0, from: "sessions" };
+}
+
+// The bar's segments, as fractions of its width, in the task list's order.
+export function segmentsOf(progress) {
+  const total = progress?.total ?? 0;
+  if (!total) return [];
+  return [
+    { mark: "done", part: progress.done / total },
+    { mark: "inSession", part: progress.inSession / total },
+    { mark: "ready", part: progress.ready / total },
+  ].filter((s) => s.part > 0);
+}
+
+// The fold state, kept as the set of keys folded: `repo:<name>` and `plan:<address>`.
+export function toggled(folded, key) {
+  const next = new Set(folded);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
+}

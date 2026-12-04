@@ -1,0 +1,127 @@
+// node --test projects.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { AGENT_LABEL, ENTRY_LABEL, groupsOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+test("a folder's repository: git's common dir first, else the worktree layouts, else the folder", () => {
+  assert.equal(repositoryOf("D:/x/y", "D:/Repos/Backlog/.git"), "Backlog");
+  assert.equal(repositoryOf("D:\\worktrees\\herdr\\Backlog\\herdr-ide-13"), "Backlog");
+  assert.equal(repositoryOf("D:/worktrees/claude/jsdotnet-devbook/brave-cat-1a2b3c"), "jsdotnet-devbook");
+  assert.equal(repositoryOf("D:/Repos/Backlog/.claude/worktrees/elated-bohr"), "Backlog");
+  assert.equal(repositoryOf("D:/Repos/Brain/"), "Brain");
+  assert.equal(repositoryOf("D:/srv/thing", "D:/srv/thing.git"), "thing");
+  assert.equal(repositoryOf(null), null);
+});
+
+test("a plan session's tag: its `<tag>:execute-plan` title, else its launch argv", () => {
+  assert.equal(planTagOf({}, "+herdr-ide:execute-plan"), "+herdr-ide");
+  assert.equal(planTagOf({}, "zero-trust-auth:execute-plan @Backlog"), "+zero-trust-auth");
+  assert.equal(planTagOf({ name: "+agent-factory:execute-plan" }), "+agent-factory");
+  assert.equal(planTagOf({ argv: ["pwsh", "-File", "start-claude.ps1", "/backlog-herdr:execute-plan +herdr-ide stacked"] }, "4"), "+herdr-ide");
+  assert.equal(planTagOf({ argv: ["pwsh"] }, "fix the bug"), null);
+  assert.equal(planTagOf({}), null);
+});
+
+test("a session's state: asked or blocked needs you; a finished terminal has ended", () => {
+  const waiting = { sessions: ["s-1"] };
+  assert.equal(stateOf({ state: "live", status: "blocked" }, null), "needs");
+  assert.equal(stateOf({ state: "live", status: "idle", labels: { "claude.session": "s-1" } }, waiting), "needs");
+  assert.equal(stateOf({ state: "live", status: "working" }, waiting), "working");
+  assert.equal(stateOf({ state: "live" }, null), "starting");
+  assert.equal(stateOf({ state: "finished", status: "done" }, null), "ended");
+});
+
+test("providers read as people say them", () => {
+  assert.equal(providerOf("claude-code"), "Claude");
+  assert.equal(providerOf("codex"), "Codex");
+  assert.equal(providerOf("aider"), "aider");
+  assert.equal(providerOf(null), "");
+});
+
+const T = (address, over = {}) => ({ address, state: "live", status: "idle", cwd: "D:/Repos/Backlog", labels: {}, ...over });
+
+test("one group per repository, in name order, rows ordered needs, working, idle, done", () => {
+  const groups = groupsOf([
+    T("t1", { name: "done one", status: "done" }),
+    T("t2", { name: "idle one" }),
+    T("t3", { name: "asks", labels: { "claude.session": "s-3" } }),
+    T("t4", { name: "busy", status: "working" }),
+    T("t5", { name: "brain", cwd: "D:/Repos/Brain" }),
+    T("t6", { name: "orchestrator", status: "working", labels: { [AGENT_LABEL]: "orchestrator" } }),
+    T("t7", { name: "a shell", status: null }),
+    T("t8", { name: "gone", state: "finished" }),
+  ], { waiting: { sessions: ["s-3"] } });
+  assert.deepEqual(groups.map((g) => g.repository), ["Backlog", "Brain"]);
+  assert.deepEqual(groups[0].rows.map((r) => r.title), ["asks", "busy", "idle one", "done one"]);
+  assert.deepEqual(groups[0].rows.map((r) => r.needs), [true, false, false, false]);
+  assert.equal(groups[0].count, 4);
+  assert.equal(groups[0].needs, 1);
+});
+
+test("a plan folds its sub-sessions, live and finished, and takes their most urgent state", () => {
+  const plan = T("p1", { name: "+herdr-ide:execute-plan", status: "idle" });
+  const child = (address, over) => T(address, { parent: "p1", cwd: "D:/worktrees/herdr/Backlog/x", labels: { [ENTRY_LABEL]: address }, ...over });
+  const groups = groupsOf([
+    plan,
+    child("c1", { name: "landed", state: "finished" }),
+    child("c2", { name: "working", status: "working" }),
+    child("c3", { name: "blocked", status: "blocked" }),
+    T("t9", { name: "my own", status: "working" }),
+  ], { info: (t) => (t.address === "c2" ? { app: "claude-code", reported: true, tab: "b2" } : {}) });
+  const [g] = groups;
+  assert.equal(g.rows.length, 2);
+  const [planRow, own] = g.rows;
+  assert.equal(planRow.plan.tag, "+herdr-ide");
+  assert.equal(planRow.state, "needs");
+  assert.equal(planRow.needs, true);
+  assert.deepEqual(planRow.plan.sessions.map((s) => [s.title, s.state]), [["blocked", "needs"], ["working", "working"], ["landed", "ended"]]);
+  assert.equal(planRow.plan.sessions[1].provider, "Claude");
+  assert.equal(planRow.plan.sessions[1].tab, "b2");
+  assert.equal(own.title, "my own");
+  assert.equal(g.count, 4);
+  assert.equal(g.needs, 1);
+});
+
+test("a long-running agent stays in the Agents menu, even running a plan", () => {
+  const groups = groupsOf([
+    T("a1", { name: "+x:execute-plan", labels: { [AGENT_LABEL]: "assistant" } }),
+    T("c1", { parent: "a1", labels: { [ENTRY_LABEL]: "e1" } }),
+  ]);
+  assert.deepEqual(groups.flatMap((g) => g.rows.map((r) => r.address)), []);
+});
+
+test("a sub-session whose plan is gone stands on its own", () => {
+  const [g] = groupsOf([T("c1", { parent: "p9", labels: { [ENTRY_LABEL]: "e1" } })]);
+  assert.deepEqual(g.rows.map((r) => r.address), ["c1"]);
+  assert.equal(g.rows[0].plan, undefined);
+});
+
+test("a plan's progress counts Backlog's entries the way the task list marks them", () => {
+  const entries = [
+    { status: "done" }, { status: "done" }, { status: "in_progress" }, { status: "ready" },
+    { status: "draft" }, { status: "archived" },
+  ];
+  assert.deepEqual(progressOf({ entries }), { total: 5, done: 2, inSession: 1, ready: 1, from: "backlog" });
+  assert.deepEqual(progressOf({ sessions: [{ state: "ended" }, { state: "working" }, { state: "done" }] }), { total: 3, done: 1, inSession: 2, ready: 0, from: "sessions" });
+  assert.deepEqual(segmentsOf({ total: 4, done: 2, inSession: 1, ready: 0 }), [{ mark: "done", part: 0.5 }, { mark: "inSession", part: 0.25 }]);
+  assert.deepEqual(segmentsOf({ total: 0 }), []);
+});
+
+test("folding toggles one key and leaves the set it was given alone", () => {
+  const before = new Set(["repo:Brain"]);
+  const after = toggled(before, "plan:p1");
+  assert.deepEqual([...after].sort(), ["plan:p1", "repo:Brain"]);
+  assert.deepEqual([...toggled(after, "repo:Brain")], ["plan:p1"]);
+  assert.equal(before.size, 1);
+});
+
+test("backlog.js is backlog-queue's client, unchanged", () => {
+  const mine = fs.readFileSync(path.join(HERE, "backlog.js"), "utf8").replace(/\r\n/g, "\n");
+  const theirs = fs.readFileSync(path.join(HERE, "..", "backlog-queue", "backlog.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(mine, theirs, "edit mods/backlog-queue/backlog.js and copy it here");
+});
