@@ -1,0 +1,89 @@
+// The Shaping menu's model, free of herdr so `node --test shaping.test.mjs` can hold it: which
+// sessions are shaping work, what their row says, and the order the rows come in.
+
+// The prefixes a person puts on a session's title to mark shaping work (an artifact, a design
+// canvas, an investigation, a plan being drafted, `+PLAN` once it is imported), plus CHECK, which
+// the mod gives a final-check run.
+export const PREFIXES = ["+PLAN", "PLAN", "ARTIFACT", "DESIGN", "RESEARCH", "CHECK"];
+
+// The row order: needs you, working, idle, done; within a state the latest activity first.
+export const RANK = { needs: 0, working: 1, idle: 2, done: 3 };
+
+// The prefix, then a separator — a colon, a dash, a space — or the title's end; `PLANNING` is no
+// PLAN. `+PLAN` is listed before PLAN so it wins.
+const PREFIX = new RegExp(`^(${PREFIXES.map((p) => p.replace("+", "\\+")).join("|")})(?=$|[\\s:\\-–—])[\\s:\\-–—]*`);
+const FINAL_CHECK = /(^|[\s/:])final-check\b/i;
+
+const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
+
+// A name as a person reads it: Claude Code's title starts with a spinner or a ✳, which is not part
+// of what it says.
+export function clean(name) {
+  return typeof name === "string" ? name.replace(/^[^\p{L}\p{N}+]+/u, "").trim() : "";
+}
+
+// What a name marks: { prefix, title } for a shaping name, else null. A final-check run named for
+// its skill reads CHECK with its name kept whole.
+export function parse(name) {
+  const text = clean(name);
+  if (!text) return null;
+  const m = PREFIX.exec(text);
+  if (m) return { prefix: m[1], title: text.slice(m[0].length).trim() || m[1] };
+  if (/^final-check\b/i.test(text)) return { prefix: "CHECK", title: text };
+  return null;
+}
+
+// Whether a terminal runs the final-check skill: its argv names it.
+export function runsFinalCheck(terminal) {
+  const argv = Array.isArray(terminal?.argv) ? terminal.argv.join(" ") : "";
+  return FINAL_CHECK.test(argv);
+}
+
+// Whether a terminal belongs to another part of the menu: a long-running agent (Agents), or a
+// session a plan started (Projects, under its project) — a child of the plan's terminal, labelled
+// with the entry it runs. A `+PLAN` session itself stays here, even one the orchestrator started
+// (labelled `backlog.request`).
+export function elsewhere(terminal) {
+  const labels = labelsOf(terminal);
+  return Boolean(terminal?.parent) || Boolean(labels["backlog.agent"]) || Boolean(labels["backlog.entry"]);
+}
+
+// A session's state for its row: needs you while herdr reports it blocked or `backlog.needsYou`
+// lists its conversation, else herdr's status; one that has not reported is idle.
+export function stateOf(status, session, waiting) {
+  if (status === "blocked") return "needs";
+  if (session && Array.isArray(waiting?.sessions) && waiting.sessions.includes(session)) return "needs";
+  return ["working", "idle", "done"].includes(status) ? status : "idle";
+}
+
+// The rows, one per shaping session, in RANK order. `agents` is herdr's agents(), `terminals` its
+// terminals(), `tabs` a Map of tab id → TabInfo, `waiting` shared("backlog.needsYou"). A session's
+// name is the first of its pane's name, its tab's name and its terminal's title that carries a
+// prefix; a final-check run with none reads CHECK under its title.
+export function rowsFrom({ agents, terminals, tabs, waiting }) {
+  const byAddress = new Map((terminals ?? []).map((t) => [t.address, t]));
+  const rows = [];
+  for (const agent of agents ?? []) {
+    const terminal = byAddress.get(agent.address) ?? null;
+    if (elsewhere(terminal)) continue;
+    const names = [agent.pane_name, agent.tab_name, agent.title];
+    let mark = null;
+    for (const n of names) if ((mark = parse(n))) break;
+    if (!mark && runsFinalCheck(terminal)) mark = { prefix: "CHECK", title: clean(agent.tab_name) || clean(agent.title) || "final-check" };
+    if (!mark) continue;
+    const session = labelsOf(terminal)["claude.session"] ?? null;
+    const tab = tabs?.get?.(agent.tab) ?? null;
+    const activity = [tab?.changed_at, tab?.working_since, terminal?.created_ms].find(Number.isFinite) ?? 0;
+    rows.push({
+      address: agent.address,
+      tab: agent.tab,
+      prefix: mark.prefix,
+      title: mark.title,
+      status: agent.status,
+      state: stateOf(agent.status, session, waiting),
+      activity,
+      seq: Number.isFinite(agent.seq) ? agent.seq : 0,
+    });
+  }
+  return rows.sort((a, b) => RANK[a.state] - RANK[b.state] || b.activity - a.activity || b.seq - a.seq);
+}

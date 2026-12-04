@@ -5,7 +5,7 @@
 // sessions under) is a folding row with a progress bar marked the way Backlog's plan-based task
 // list marks it, and under it one row per sub-session in its state. A row carries the needs-you
 // badge while herdr reports it blocked or `backlog.needsYou` lists its session, and a click opens
-// its tab and selects it in the menu (`backlog.selected`). props: { build?: "release" | "debug" }.
+// its tab and selects it in the menu (`backlog.selectedSession`). props: { build?: "release" | "debug" }.
 //
 // Sessions come from herdr's live data (terminals(), agents(), spaces()), which re-renders the mod
 // on a change. Two things it reads beside them, each cached: the repository a folder belongs to
@@ -20,7 +20,7 @@ import { BacklogClient } from "./backlog.js";
 import { progressOf, groupsOf, repositoryOf, segmentsOf, toggled } from "./projects.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
-export const SELECTED = "backlog.selected";
+export const SELECTED = "backlog.selectedSession";
 // The questions Backlog holds for the person, published by backlog-notify.
 const NEEDS_YOU = "backlog.needsYou";
 // The groups and plans folded, kept across window restarts.

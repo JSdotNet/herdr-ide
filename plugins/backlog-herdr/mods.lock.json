@@ -4,6 +4,7 @@
   { "kind": "mod", "name": "backlog-usage", "source": "local:mods/backlog-usage" },
   { "kind": "mod", "name": "backlog-area", "source": "local:mods/backlog-area" },
   { "kind": "mod", "name": "backlog-queue", "source": "local:mods/backlog-queue" },
+  { "kind": "mod", "name": "backlog-shaping", "source": "local:mods/backlog-shaping" },
   { "kind": "mod", "name": "backlog-agents", "source": "local:mods/backlog-agents" },
   { "kind": "mod", "name": "backlog-projects", "source": "local:mods/backlog-projects" },
   { "kind": "mod", "name": "backlog-notify", "source": "local:mods/backlog-notify" },

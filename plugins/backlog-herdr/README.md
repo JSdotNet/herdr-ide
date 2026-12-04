@@ -211,7 +211,7 @@ running session, the tool panes and the Queue. `layout.switch {"name":"backlog"}
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
 | Top bar | `topbar` | usage limits, and the needs-you bell | `backlog-usage`, props `{ "role": "side" }`; `backlog-notify`, props `{ "role": "bell" }` |
-| Menu | `sidebar` | the long-running agents, the sessions by repository, then herdr's shipped sidebar | `backlog-agents`, `backlog-projects`, `spaces`, `agents`, `workspace-chrome` (footer) |
+| Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `workspace-chrome` (footer) |
 | Session | `session` | the focused agent's chat, or the tab's terminals | Herdr Zoo `claude-chat` over a `views` stack |
 | Tool panes | `tools` | the working tree's diff | Power Tools `git-diff` |
 | Queue | `queue` | Backlog's queue and the Dispatch switch | `backlog-queue` |
@@ -255,11 +255,34 @@ shared("backlog.needsYou") // { count, sessions: [transcript id], questions: [{ 
 `error` is true while Backlog cannot be read, so a menu keeps its badges rather than clearing
 them.
 
-## The Agents menu
+## The menu column
 
 The menu column is three mods stacked, each installed, updated and restyled on its own: Shaping,
-Agents and Projects. They share only the session selected in the menu, as herdr shared state
-`backlog.selected` (`{ terminal, tab, from }`); every key they share starts `backlog.`.
+Agents and Projects. They replace herdr's shipped sidebar (its `spaces` and `agents` lists) and
+share only the session selected in the menu, as herdr shared state `backlog.selectedSession`
+(`{ terminal, tab, from }`); every key they share starts `backlog.`.
+
+### Shaping
+
+`backlog-shaping` is part 1, at the top: one row per session a person marked as shaping work by
+starting its name with `ARTIFACT`, `DESIGN`, `RESEARCH`, `PLAN` or `+PLAN` (a colon, dash or space
+after it), and one per final-check run, which reads `CHECK`. The name is the first of the pane's
+name, the tab's name and the terminal's title that carries a prefix, Claude's spinner left off; a
+final-check run is also known by its argv naming the skill.
+
+| Row | From |
+| --- | --- |
+| Prefix, title | the name, split at the prefix |
+| Dot | herdr's state: needs you (`blocked`, or a question in `backlog.needsYou` for its `claude.session`), working, idle, done |
+| Badge | needs you; the header counts those rows |
+| Order | needs you, working, idle, done; within a state the tab's latest change first |
+
+A click focuses the session (`agent.focus`) and writes it to `backlog.selectedSession`. Long-running
+agents (`backlog.agent`) belong to Agents, and the sessions a plan starts (children of its terminal,
+labelled `backlog.entry`) to Projects, under their project; the `+PLAN` session itself stays here.
+The model is `shaping.js`, held by `shaping.test.mjs`.
+
+### Agents
 
 `backlog-agents` is part 2: one row per long-running agent, each a pinned herdr tab.
 
@@ -289,9 +312,9 @@ mod then labels that tab's terminal `backlog.agent=<key>` and `claude.session=<i
 Props: `{ "agents": { "<key>": { "folder", "pace", "skill" } }, "launcher" }` — tend-brain wants
 `folder` set to the Brain folder; `pace` (minutes) matches a `/loop` given an interval.
 
-## The Projects menu
+### Projects
 
-`backlog-projects` is part 3: one folding group per repository, each headed by its
+`backlog-projects` is part 3, below Agents: one folding group per repository, each headed by its
 project-manager row — a placeholder until stage 4 adds project managers — then the sessions
 working there, ordered as Shaping orders them: needs you, working, idle, done.
 
@@ -309,6 +332,6 @@ entries from `get_plan_items` under the Herdr mods grant every 30 seconds while 
 visible (archived entries left out) once the plan's tag is known; without it, or without Backlog,
 it counts the sub-sessions, a finished terminal as done. A click opens
 the session's tab (`agent.focus`, else `tab.select`) and selects it in the menu
-(`backlog.selected`); the chevron folds a group or a plan, kept across window restarts.
+(`backlog.selectedSession`); the chevron folds a group or a plan, kept across window restarts.
 
 Props: `{ "build": "release" | "debug" }`, as `backlog-queue` takes it.
