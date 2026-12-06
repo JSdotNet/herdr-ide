@@ -44,7 +44,7 @@
           "size": { "weight": 3 },
           "min": 320,
           "children": [
-            { "id": "session-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "session", "label": "Session" } } },
+            { "id": "session-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "session", "label": "Session", "scope": "session" } } },
             {
               "id": "views",
               "type": "stack",
@@ -87,11 +87,11 @@
           "max": 420,
           "background": "chrome",
           "children": [
-            { "id": "session-sidebar-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "session-sidebar", "label": "Session sidebar" } } },
+            { "id": "session-sidebar-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "session-sidebar", "label": "Session details", "scope": "session" } } },
             { "id": "session-details", "type": "block", "content": { "mod": "backlog-session" } }
           ]
         },
-        { "id": "session-sidebar-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "content": { "mod": "backlog-area", "props": { "area": "session-sidebar", "label": "Session sidebar", "rail": true } } },
+        { "id": "session-sidebar-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "content": { "mod": "backlog-area", "props": { "area": "session-sidebar", "label": "Session details", "rail": true } } },
         {
           "id": "tools",
           "type": "column",
@@ -120,7 +120,7 @@
           "min": 220,
           "max": 420,
           "children": [
-            { "id": "queue-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "queue", "label": "Queue" } } },
+            { "id": "queue-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "queue", "label": "Queue", "scope": "all" } } },
             { "id": "queue-list", "type": "block", "content": { "mod": "backlog-queue" } }
           ]
         },

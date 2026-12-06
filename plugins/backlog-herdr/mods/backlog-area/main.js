@@ -8,11 +8,16 @@
 // width. Full screen hides every other area and rail (`layout.hide`) and shows them again on the
 // way out (`layout.show`), giving a fixed-width area a weight meanwhile (`layout.resize`); the session area also zooms the focused pane of a split tab
 // (`pane.zoom`). The session header switches its Chat / Terminal stack (`layout.select`).
+//
+// props.scope says what the area covers (./scope.js). "session": the Session area and its Session
+// details share an accent underline and both name the session they show. "all": the Queue
+// carries an "All sessions" chip, since it spans every session and repository.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { layout, panes, focused, props, run, shared, setShared, theme } from "herdr";
+import { agents, layout, panes, focused, props, run, shared, setShared, spaces, theme } from "herdr";
 import { badge, fonts, palette, sectionHeader } from "./backlog-theme.js";
+import { ALL_SESSIONS, ALL_SESSIONS_TIP, SELECTED, followedSessionName } from "./scope.js";
 
 export const AREAS = ["sidebar", "session", "session-sidebar", "tools", "queue"];
 // The area shown full screen: { area, shown: [ids hidden on the way in], zoomed: pane | null }.
@@ -119,7 +124,7 @@ export default class Area extends View {
 
   render() {
     const t = palette(theme());
-    const { area, label = area ?? "", rail: isRail, stack } = props() ?? {};
+    const { area, label = area ?? "", rail: isRail, stack, scope } = props() ?? {};
     if (!area) return div();
     if (isRail) return this.railView(t, area, label);
 
@@ -139,6 +144,10 @@ export default class Area extends View {
     const view = (child, text) => tab(views, VIEWS.stack, child, text);
     const tabs = stack ? find(tree(), stack) : null;
     const shown = (tabs?.children ?? []).filter((c) => !c.hidden && c.id);
+    const ofSession = scope === "session";
+    const here = ofSession ? focused() : null;
+    const tabName = here ? spaces().flatMap((s) => s.tabs ?? []).find((tb) => tb.id === here.tab)?.name ?? null : null;
+    const sessionName = ofSession ? followedSessionName(shared(SELECTED), here?.agent, agents(), tabName) : null;
 
     return h_flex()
       .id(`head-${area}`)
@@ -149,7 +158,14 @@ export default class Area extends View {
       .items_center()
       .bg(t.chrome)
       .font_family(fonts.base)
-      .child(sectionHeader(div().flex_1().truncate().px(0).py(0), label))
+      .when(ofSession, (el) => el.border_b_2().border_color(t.accent))
+      .child(h_flex().flex_1().min_w(0).gap(6).items_center()
+        .child(sectionHeader(div().flex_none().px(0).py(0), label))
+        .when(Boolean(sessionName), (el) => el.child(div().id(`scope-${area}`).min_w(0).truncate().text_size(11)
+          .text_color(t.foreground).tooltip(`Shows the session ${sessionName}`).child(sessionName)))
+        .when(scope === "all", (el) => el.child(div().id(`scope-${area}`).flex_none().px(6).rounded(9)
+          .border_1().border_color(t.muted).text_size(10).text_color(t.muted)
+          .tooltip(ALL_SESSIONS_TIP).child(ALL_SESSIONS))))
       .when(Boolean(views), (el) => el.child(h_flex().gap(2).text_size(11)
         .child(view(VIEWS.chat, "Chat"))
         .child(view(VIEWS.terminal, "Terminal"))))

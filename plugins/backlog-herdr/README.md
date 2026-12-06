@@ -397,9 +397,9 @@ running session, its session sidebar, the tool panes and the Queue. `layout.swit
 | Top bar | `topbar` | the Backlog mark, Claude's weekly limit, today's token budget, the notifications button and Stop all agents | `backlog-topbar` |
 | Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `workspace-chrome` (footer) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals | `backlog-chat` over a `views` stack |
-| Session sidebar | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
+| Session details | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
 | Tool panes | `tools` | a `tool-tabs` stack, a tab each: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` |
-| Queue | `queue` | Backlog's queue and the Dispatch switch | `backlog-queue` |
+| Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
 Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. Collapse
 toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
@@ -413,6 +413,12 @@ The tool panes' header draws the `tool-tabs` tabs itself (`backlog-area` with `p
 per child `title`, `layout.select` on click): herdr-app 0.1.20 takes a stack's `header` only as an
 object naming a mod, and refuses the whole layout on the `"tabs"` shorthand. `tests/layout.test.mjs`
 holds every `header` in the layout to the fields that version accepts.
+
+`props.scope` on a header says what the area covers (`mods/backlog-area/scope.js`). The Session and
+Session details headers are `"session"`: both carry the same accent underline and name the session they
+show, the menu's pick or else the focused tab's agent, so the details read as that session's. The
+Queue's is `"all"`: an "All sessions" chip, since it lists requests and answers for every session
+in every repository, whichever session is open.
 
 `backlog-queue` reads `list_session_requests` and `list_deliveries` under the Herdr mods grant
 every 5 seconds while the window is visible, and redraws only when they changed: the listener has
