@@ -582,7 +582,8 @@ function promptText(screen) {
 }
 
 const plainMarkdown = (s) => s.replace(/\r/g, "").split(/\n\s*\n/)
-  .map((p) => plainEscape(p).replace(/\n/g, "\\\n")).join("\n\n");
+  // One pass: punctuation, backslash included, escaped and each line break made a hard one.
+  .map((p) => p.replace(/[\\`*_{}[\]()<>#+\-.!|~&\n]/g, (c) => (c === "\n" ? "\\\n" : `\\${c}`))).join("\n\n");
 // A random v4 UUID, for a forked session's id.
 const newUuid = () => "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) =>
   (c === "x" ? Math.random() * 16 | 0 : (Math.random() * 4 | 0) + 8).toString(16));
