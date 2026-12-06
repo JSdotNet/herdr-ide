@@ -2,7 +2,8 @@
 // of a file, so a token is recognized only from text on that line.
 const SLASH = String.raw`\/\/.*|\/\*.*?(?:\*\/|$)`;
 const HASH = "#.*";
-const MARKUP = "<!--.*?(?:-->|$)";
+// [\s\S] and --!> as a browser reads them, though a line here holds no newline.
+const MARKUP = String.raw`<!--[\s\S]*?(?:--!?>|$)`;
 const STRING = String.raw`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'` + '|`(?:\\\\.|[^`\\\\])*`';
 const NUMBER = String.raw`\b(?:0[xob][0-9a-f_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:e[+-]?\d[\d_]*)?)\b`;
 const IDENTIFIER = "[a-z_][a-z0-9_]*";
