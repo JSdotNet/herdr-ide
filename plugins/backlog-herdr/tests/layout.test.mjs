@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { followedSessionName } from "../mods/backlog-area/scope.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const layout = JSON.parse(fs.readFileSync(path.join(ROOT, "layouts", "backlog.json"), "utf8"));
@@ -45,6 +46,28 @@ test("every header is an object herdr-app 0.1.20 accepts", () => {
     assert.ok(value !== null && !Array.isArray(value), `${at} must be an object`);
     for (const key of Object.keys(value)) assert.ok(HEADER_FIELDS.has(key), `${at} has unknown field ${key}`);
   }
+});
+
+test("the session's two headers are scoped to it and the queue to every session", () => {
+  const scopeOf = (id) => find(layout, id)?.content?.props?.scope;
+  assert.equal(scopeOf("session-head"), "session");
+  assert.equal(scopeOf("session-sidebar-head"), "session");
+  assert.equal(find(layout, "session-sidebar-head").content.props.label, "Session details");
+  assert.equal(scopeOf("queue-head"), "all");
+  for (const id of ["sidebar-head", "tools-head"]) assert.equal(scopeOf(id), undefined, `${id} has no scope`);
+});
+
+test("a session-scoped header names the menu's live pick, else the focused agent's tab", () => {
+  const list = [
+    { address: "a", tab_name: "PLAN herdr-ide", pane_name: null, title: "claude" },
+    { address: "b", tab_name: "", pane_name: "fix", title: "claude" },
+  ];
+  assert.equal(followedSessionName({ terminal: "a" }, "b", list), "PLAN herdr-ide");
+  assert.equal(followedSessionName({ terminal: "gone" }, "b", list), "fix");
+  assert.equal(followedSessionName(null, null, list), null);
+  assert.equal(followedSessionName(null, "a", []), null);
+  assert.equal(followedSessionName(null, null, list, "Claude Code"), "Claude Code", "no agent: the focused tab");
+  assert.equal(followedSessionName({ terminal: "a" }, null, list, "other"), "PLAN herdr-ide", "an agent wins over the tab");
 });
 
 test("the tool panes header switches the tool-tabs stack", () => {
