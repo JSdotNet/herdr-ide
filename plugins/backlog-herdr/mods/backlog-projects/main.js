@@ -1,6 +1,6 @@
 // The Projects part of the menu column (layouts/backlog.json, design artboard MenuProjects): one
 // folding group per repository, headed by its project-manager row — the repository's
-// /loop /backlog-herdr:project-manager tab (local ADR 0079 §2), or Start while none runs — then the
+// /loop /backlog-herdr:project-manager tab (local ADR 0080 §2), or Start while none runs — then the
 // sessions working there, ordered by state the way Shaping orders
 // them: needs you, working, idle, done. A plan session (the parent execute-plan starts its entry
 // sessions under) is a folding row with a progress bar marked the way Backlog's plan-based task
@@ -164,7 +164,7 @@ export default class Projects extends View {
   }
 
   // Opens the repository's project-manager tab in its clone folder, labelled so its group finds it
-  // again and pinned once it reports (local ADR 0079 §2). Its owner/name is its origin's.
+  // again and pinned once it reports (local ADR 0080 §2). Its owner/name is its origin's.
   startManager(group, cx) {
     const name = group.repository;
     if (this.pending.has(name)) return;

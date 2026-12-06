@@ -1,5 +1,5 @@
 // The orchestrator's rules over Backlog's limits (skills/orchestrator/assets/orchestrator-logic.mjs,
-// local ADR 0079 §1, §3–§6), each driven against backlog-tools' fake session host and a stand-in
+// local ADR 0080 §1, §3–§6), each driven against backlog-tools' fake session host and a stand-in
 // for the Backlog tools the Manager grant calls.
 //   node --test plugins/backlog-herdr/tests/orchestrator-limits.test.mjs
 

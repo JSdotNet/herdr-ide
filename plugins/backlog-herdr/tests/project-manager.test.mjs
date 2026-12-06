@@ -1,5 +1,5 @@
 // The project manager's decisions (skills/project-manager/assets/pm-logic.mjs): the answer routing
-// of local ADR 0079 §3 and the next ready entry it queues.
+// of local ADR 0080 §3 and the next ready entry it queues.
 //   node --test plugins/backlog-herdr/tests/project-manager.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";

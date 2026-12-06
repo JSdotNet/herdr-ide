@@ -1,4 +1,4 @@
-// What the orchestrator adds to the dispatcher (local ADR 0079 §1, §3–§6): it starts nothing
+// What the orchestrator adds to the dispatcher (local ADR 0080 §1, §3–§6): it starts nothing
 // Backlog's limits hold, records each session it dispatched against its request's repository,
 // routes the questions a project manager passes up, and reports each tick in a few lines.
 //
@@ -93,7 +93,7 @@ export const holdsAll = (held) => held?.hold === "kill-switch" || held?.hold ===
 // the queue too (the kill switch, the day's budget) and false when it holds this request alone (a
 // paused repository, a capped entry), so the next is looked at. A dispatched one is recorded
 // against its request and repository (`record(sessionId, request)`): Backlog's count of failed
-// sessions in a row (ADR 0079 §5) reads the session a request reports, and this orchestrator's
+// sessions in a row (ADR 0080 §5) reads the session a request reports, and this orchestrator's
 // own record names the repository for its report.
 export async function dispatchWithinLimits(request, { backlog, host, dispatcher, title, limits, record = () => {} }) {
     const held = holdOf(request, limits);
@@ -144,7 +144,7 @@ export function endedByRepository(sessions) {
     return [...byRepository.values()].map(({ counting, ...row }) => row);
 }
 
-// ── Routing (ADR 0079 §1, §3) ───────────────────────────────────────────────────────────────
+// ── Routing (ADR 0080 §1, §3) ───────────────────────────────────────────────────────────────
 //
 // A project manager passes up a question that crosses projects by writing one JSON file to the
 // orchestrator's inbox: { id, repository, question, about?, entryId?, sessionId?, passedAt }.
@@ -218,7 +218,7 @@ export function routeQuestion(question, { limits = null, capacity = null } = {})
 }
 
 // Routes every unrouted question in `inbox` — { all(), put(question) } — while the kill switch is
-// off; with it on, nothing is routed (ADR 0079 §6). Answers one { id, repository, to, about } per
+// off; with it on, nothing is routed (ADR 0080 §6). Answers one { id, repository, to, about } per
 // question routed.
 export function routeInbox({ inbox, limits, capacity, now = () => new Date().toISOString() }) {
     if (limits?.killSwitch) return { stopped: true, routed: [] };
@@ -244,10 +244,10 @@ export function memoryInbox(initial = []) {
     };
 }
 
-// The kill switch stops deliveries too (ADR 0079 §6): the delivery step runs only without it.
+// The kill switch stops deliveries too (ADR 0080 §6): the delivery step runs only without it.
 export const mayDeliver = (limits) => !limits?.killSwitch;
 
-// ── Report (ADR 0079 §1) ────────────────────────────────────────────────────────────────────
+// ── Report (ADR 0080 §1) ────────────────────────────────────────────────────────────────────
 
 const count = (list, outcome) => (list ?? []).filter((o) => o.outcome === outcome).length;
 

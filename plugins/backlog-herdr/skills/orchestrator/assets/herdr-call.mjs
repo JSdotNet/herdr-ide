@@ -14,7 +14,7 @@
 //
 // `--limits <file>` before the command gives it the check-in answer (or its `limits`) as JSON: the
 // day's budget, the entries at their cap, the paused repositories and the kill switch (local ADR
-// 0079). deliver, dispatch, mend, route and report read it, and each reads the kill switch and the
+// 0080). deliver, dispatch, mend, route and report read it, and each reads the kill switch and the
 // paused repositories again from list_session_requests. Without it, only those two hold.
 //
 // Backlog is reached through manager-call.mjs under the Manager grant; herdr through `git`,

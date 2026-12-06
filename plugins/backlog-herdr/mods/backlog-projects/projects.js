@@ -6,7 +6,7 @@
 export const AGENT_LABEL = "backlog.agent";
 // The label execute-plan gives each entry session it starts as a child of the plan's terminal.
 export const ENTRY_LABEL = "backlog.entry";
-// A project manager is a long-running agent of one repository (local ADR 0079 §2): its terminal
+// A project manager is a long-running agent of one repository (local ADR 0080 §2): its terminal
 // carries `backlog.agent=project-manager` and `backlog.repository=<owner/name>`, and heads its
 // repository's group here rather than standing in the Agents part.
 export const MANAGER_KEY = "project-manager";

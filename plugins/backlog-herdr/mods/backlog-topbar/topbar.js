@@ -59,7 +59,7 @@ export function bellLabel(published, error) {
   return count ? `Notifications, ${count} waiting on you` : "Notifications, nothing waiting on you";
 }
 
-// get_agent_limits (local ADR 0079 §4, §6), as the daily budget meter and the Stop all agents
+// get_agent_limits (local ADR 0080 §4, §6), as the daily budget meter and the Stop all agents
 // button read it: { killSwitch, killSwitchSetAt, budget: { day, dailyTokens, spentTodayTokens,
 // leftTodayTokens, reached, itemCapTokens }, pausedRepositories, entriesAtCap }.
 

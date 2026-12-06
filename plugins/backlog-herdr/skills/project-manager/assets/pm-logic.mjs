@@ -1,5 +1,5 @@
 // The project manager's decisions, free of Node and of herdr so `node --test` can hold them (local
-// ADR 0079 §2–§3): which ready entry of its repository it queues next, and where each question one
+// ADR 0080 §2–§3): which ready entry of its repository it queues next, and where each question one
 // of its sessions waits on goes — answered here, passed up to the orchestrator, or left for the
 // person. pm-call.mjs feeds them what Backlog answered; the model writes the answer itself.
 
@@ -59,11 +59,11 @@ export function sessionOf(question) {
   return s && same(s.context, "sessions") && same(s.type, "session") && s.id ? String(s.id) : null;
 }
 
-// A gate is the person's and no agent answers one (ADR 0079 §3): Personal Validation, approving
+// A gate is the person's and no agent answers one (ADR 0080 §3): Personal Validation, approving
 // or merging a pull request, signing off, a delivery run's own question.
 const GATE = /personal validation|\bapprov(e|al|ing)\b|\bmerg(e|ing)\b|ready for review|create (the |a )?pull request|open (the |a )?pull request|sign[ -]?off|\bgate\b/i;
 
-// What crosses projects and is the orchestrator's (ADR 0079 §1, §3): Backlog's limits and capacity.
+// What crosses projects and is the orchestrator's (ADR 0080 §1, §3): Backlog's limits and capacity.
 const CROSSING = /\bbudget\b|\b(per-item |token )?cap\b|capacity|paused repositor|repository (is )?paused|kill switch|stop all agents|another repositor|other repositor|across repositor|cross-repo/i;
 
 // The known repositories, other than its own, a text names: matched whole and without regard to
@@ -104,7 +104,7 @@ export function routeAll(questions, context) {
   return (questions ?? []).map((q) => ({ question: q, ...routeQuestion(q, context) })).filter((r) => r.mine);
 }
 
-// ── Passing a question up (the orchestrator's inbox, ADR 0079 §3) ─────────────────────────────
+// ── Passing a question up (the orchestrator's inbox, ADR 0080 §3) ─────────────────────────────
 //
 // One JSON file per question in the orchestrator's inbox,
 // ~/.config/herdr-app/backlog/orchestrator-inbox/<id>.json, in the shape its

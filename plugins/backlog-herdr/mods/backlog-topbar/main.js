@@ -12,7 +12,7 @@
 //   notification for each new question and shows the count. A click opens backlog-notify's answer
 //   card, the waiting questions one after another.
 // - The budget meter and Stop all agents read get_agent_limits every LIMITS_MS under the same
-//   grant (local ADR 0079 §4, §6). The meter is today's uncached spend over the daily budget set
+//   grant (local ADR 0080 §4, §6). The meter is today's uncached spend over the daily budget set
 //   in Backlog's Settings, Agent limits; a click opens Agent Usage. Stop all agents sets the kill
 //   switch through set_kill_switch, and once it is on the button releases it.
 
@@ -258,7 +258,7 @@ export default class TopBar extends View {
         .child(String(count))));
   }
 
-  // Stop all agents (local ADR 0079 §6): sets the kill switch; once on, Release agents clears it.
+  // Stop all agents (local ADR 0080 §6): sets the kill switch; once on, Release agents clears it.
   stop(t) {
     const button = stopButton(this.limits, this.limitsError);
     const stopped = !button.on;

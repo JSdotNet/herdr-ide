@@ -113,7 +113,7 @@ dispatcher name.
 
 ### Inside Backlog's limits
 
-The orchestrator also follows local ADR 0079; `assets/orchestrator-logic.mjs` holds the rules,
+The orchestrator also follows local ADR 0080; `assets/orchestrator-logic.mjs` holds the rules,
 herdr's own beside the shared copies, and `tests/orchestrator-limits.test.mjs` drives each
 against the fake session host. The skill writes its `check_in` answer to a file and hands it to
 every `herdr-call.mjs` step as `--limits <file>`; each step also reads the kill switch and the
@@ -141,7 +141,7 @@ itself.
 
 ## The project manager
 
-`skills/project-manager` is local ADR 0079 §2's project manager: one per repository, started as
+`skills/project-manager` is local ADR 0080 §2's project manager: one per repository, started as
 `/loop /backlog-herdr:project-manager <owner/name>` from that repository's head row in the
 [Projects](#projects) menu, in a pinned tab in its clone folder. Each tick it reads the
 repository's goals and plans through the `backlog` MCP server and its arc42 chapters 1, 2 and 10,
@@ -166,7 +166,7 @@ grant's scopes do not reach `list_needs_you`, `answer_question`, `start_session`
 `list_sessions` (`runs:write`); the app admits those four to a token of the Manager grant it made
 itself, still holding `sessions:dispatch` (`McpManagerAccess`) — never a person-made or delegated
 grant, a static or a tokenless caller — and answers only an open question a Claude session asked
-about itself through it, never a gate. ADR 0079 §2's grant of its own, bound to
+about itself through it, never a gate. ADR 0080 §2's grant of its own, bound to
 one repository, is not built: the skill keeps to its repository itself.
 
 ## execute-plan
@@ -424,7 +424,7 @@ while paused it lists the repositories the pause holds back, each with Resume. B
 queue as a whole, so Resume resumes every repository.
 
 Apart from that switch, a repository Backlog paused after three failed sessions in a row (local
-ADR 0079 §5) is listed under *Paused after failures* with its own Resume, through
+ADR 0080 §5) is listed under *Paused after failures* with its own Resume, through
 `resume_repository`, and its waiting requests read as held; while the kill switch is on (§6) a
 banner says every agent is stopped. Both come in the `list_session_requests` answer
 (`pausedRepositories`, `killSwitch`).
@@ -491,7 +491,7 @@ newer. It reads *—* until Claude Code's statusline has written a reading. A cl
 Usage dialog.
 
 The budget meter and Stop all agents read `get_agent_limits` every 30 seconds while the window is
-visible (local ADR 0079 §4, §6). The meter is today's uncached spend — the figure
+visible (local ADR 0080 §4, §6). The meter is today's uncached spend — the figure
 `list_run_usage` reports — over the daily budget set in Backlog's Settings, *Agent limits*; it
 reads *—* while no budget is set, and turns blocked once the budget is reached. Stop all agents
 sets the kill switch through `set_kill_switch`: the orchestrator and every project manager stop

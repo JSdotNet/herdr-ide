@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The project manager's steps, one command each (local ADR 0079 §2–§3):
+// The project manager's steps, one command each (local ADR 0080 §2–§3):
 //
 //   node pm-call.mjs tick <owner/name>                        what this tick acts on, as JSON
 //   node pm-call.mjs queue <owner/name> <entry id>            queue a session request (start_session)
