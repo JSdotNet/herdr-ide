@@ -15,6 +15,7 @@ The exact command and API surface of those versions sits beside this file in
 | `tab.new` with `argv` and `task` | Starts Claude, but through a shell, with the task as a command-line argument |
 | States in `hc ls --json` | `idle`, `working`, `blocked` (kinds `question`, `permission`, `auth`) and `done` all reported |
 | Answer with `hc send`, read with `hc read --lines 40` | Works, but only with `--force`: a plain `hc send` to a blocked terminal is refused |
+| End an open `AskUserQuestion` with `hc interrupt`, then `hc send` (2026-12-07) | Works: Esc ends the dialog as declined and the message lands once as the next turn — how the orchestrator delivers a dialog's answer from Backlog (below) |
 | Child with `hc run --bg claude` from inside the tab, note to the parent | Child started as the tab's child after a permission prompt; **no note when its turn ended**, a note when it exited |
 | Window closed | The agent keeps running; the tab comes back when the window reopens |
 
@@ -93,6 +94,20 @@ after its turn, while reporting `done`.
 
 **A permission prompt needs the person.** `blocked` with kind `permission` names the command in
 `msg`; the person answered it in the herdr window.
+
+**A dialog answered in Backlog ends with Esc.** Measured 2026-12-07 with hc 0.1.23 and Claude
+Code 2.1.336, a `hc run --bg claude` terminal asking one `AskUserQuestion` (Red · Blue):
+
+| Step | Answer |
+| --- | --- |
+| `hc get --json t1b` | `status` `{"app":"claude-code","kind":"question","msg":"answer: Which colour do you prefer? (Red · Blue)","state":"blocked"}`; `hc ls` flattens it to `blocked` |
+| `hc send --json t1b <answer>` | Refused, exit 9, `t1b is blocked (question)` |
+| `hc interrupt --json t1b` | `{"key":"esc","outcome":"stopped"}`, exit 0; the status goes to `working`, and the transcript shows `Declined to answer Claude's questions` |
+| `hc send --json t1b <answer>` | `{"started":true,"status":"idle","turn":2}`: the message is the next turn, typed nowhere near the dialog; Claude answered `Blue.` |
+
+`herdr-host.mjs` `deliver` does exactly this for a dialog's answer (local ADR 0041 §3), and only
+when `hc get` names the block a `question`: Esc on a `permission` or `auth` block would refuse
+what the person is asked. A prose question's answer never interrupts.
 
 ## Terminal to transcript
 

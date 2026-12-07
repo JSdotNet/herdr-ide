@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { deliverAnswers, dispatchRequest, countSessions, requestBackground } from "../skills/orchestrator/assets/dispatcher-logic.mjs";
 import {
+    blockKind,
     deliveryTarget,
     herdrBrief,
     herdrHost,
@@ -41,7 +42,13 @@ const LAUNCHER = "C:/Users/you/.config/herdr-app/bin/start-claude.ps1";
 
 // git, herdr-app and hc as this machine answered them: `hc ls` starts from the recorded output, and
 // a tab.new adds the terminal herdr would, in the folder it was given, before Claude reports.
-function herdr({ clock = { now: 1_000_000 }, sendAnswer = { status: 0, stdout: "{\"sent\":true}", stderr: "" }, tabFails = false } = {}) {
+function herdr({
+    clock = { now: 1_000_000 },
+    sendAnswer = { status: 0, stdout: "{\"sent\":true}", stderr: "" },
+    getAnswer = { status: 0, stdout: recorded("hc-get-blocked-question.json"), stderr: "" },
+    interruptAnswer = { status: 0, stdout: recorded("hc-interrupt-stopped.json"), stderr: "" },
+    tabFails = false,
+} = {}) {
     const calls = [];
     const terminals = terminalsOf(recorded("hc-ls-recorded.json"));
     let next = 20;
@@ -57,6 +64,8 @@ function herdr({ clock = { now: 1_000_000 }, sendAnswer = { status: 0, stdout: "
         if (args[0] === "ls") return { status: 0, stdout: JSON.stringify({ hidden_finished: 0, terminals }), stderr: "" };
         if (args[0] === "label") return { status: 0, stdout: "", stderr: "" };
         if (args[0] === "send") return sendAnswer;
+        if (args[0] === "get") return getAnswer;
+        if (args[0] === "interrupt") return interruptAnswer;
         return { status: 2, stdout: "", stderr: `unexpected ${command} ${args.join(" ")}` };
     };
     let ids = 0;
@@ -240,6 +249,73 @@ test("an answer reaches the tab of the session that linked it, through hc send, 
     assert.deepEqual(calls.find((c) => c[1] === "send"), ["hc", "send", "--json", "t20", "You asked: Which database?. The answer from Backlog: Postgres"]);
     assert.deepEqual(marks, [["q1", "released"]]);
     assert.equal(outcomes[0].reason, "t9 is blocked (auth) (typing would answer its dialog; read its screen first (hc read t9), or --force)");
+});
+
+// One delivery of `questionKind` to the session started on t20, with t20's hc status `status`.
+async function deliverOne({ questionKind, status, ...answers }) {
+    const { calls, records, terminals, host } = herdr(answers);
+    const id = await host.sessionId(await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "T", background: requestBackground("r4") }));
+    const t20 = terminals.find((t) => t.address === "t20");
+    t20.agent = "claude-code";
+    t20.status = status;
+    const marks = [];
+    const backlog = {
+        async call(tool, args) {
+            if (tool === "list_deliveries") return { deliveries: [{ id: "q1", desktopSessionId: id, question: "Which colour?", answer: "Blue", questionKind }] };
+            if (tool === "claim_delivery") return { claimed: true };
+            marks.push([args.id, args.outcome]);
+            return { marked: true };
+        },
+    };
+    const outcomes = await deliverAnswers({ backlog, host, dispatcher: "d", target: (d) => deliveryTarget(d, { records }) });
+    const hc = calls.filter((c) => c[0] === "hc" && ["get", "interrupt", "send"].includes(c[1])).map((c) => c.slice(1, 4).join(" "));
+    return { hc, marks, outcomes };
+}
+
+test("a dialog's answer to a tab blocked on that question ends the dialog with hc interrupt, then sends it once", async () => {
+    const { hc, marks } = await deliverOne({ questionKind: "dialog", status: "blocked" });
+    assert.deepEqual(hc, ["get --json t20", "interrupt --json t20", "send --json t20"]);
+    assert.deepEqual(marks, [["q1", "delivered"]]);
+});
+
+test("a dialog's answer never presses Esc on a permission or auth block, nor on a tab no longer blocked", async () => {
+    const permission = await deliverOne({
+        questionKind: "dialog",
+        status: "blocked",
+        getAnswer: { status: 0, stdout: JSON.stringify({ address: "t20", status: { app: "claude-code", kind: "permission", state: "blocked" } }), stderr: "" },
+        sendAnswer: { status: 9, stdout: recorded("hc-send-blocked.json"), stderr: "" },
+    });
+    assert.deepEqual(permission.hc, ["get --json t20", "send --json t20"]);
+    assert.deepEqual(permission.marks, [["q1", "released"]]);
+    for (const status of ["idle", "done", "working"]) {
+        const { hc, marks } = await deliverOne({ questionKind: "dialog", status });
+        assert.deepEqual(hc, ["send --json t20"], status);
+        assert.deepEqual(marks, [["q1", "delivered"]], status);
+    }
+});
+
+test("a prose question's answer never interrupts: a blocked tab refuses it and it is released", async () => {
+    const { hc, marks } = await deliverOne({ questionKind: "prose", status: "blocked", sendAnswer: { status: 9, stdout: recorded("hc-send-blocked.json"), stderr: "" } });
+    assert.deepEqual(hc, ["send --json t20"]);
+    assert.deepEqual(marks, [["q1", "released"]]);
+});
+
+test("a failed hc interrupt releases the dialog's answer unsent, with herdr's reason", async () => {
+    const { hc, marks, outcomes } = await deliverOne({
+        questionKind: "dialog",
+        status: "blocked",
+        interruptAnswer: { status: 1, stdout: JSON.stringify({ error: { kind: "unavailable", message: "unavailable" } }), stderr: "" },
+    });
+    assert.deepEqual(hc, ["get --json t20", "interrupt --json t20"]);
+    assert.deepEqual(marks, [["q1", "released"]]);
+    assert.equal(outcomes[0].reason, "unavailable");
+});
+
+test("blockKind reads what hc get says a blocked terminal waits on", () => {
+    assert.equal(blockKind(recorded("hc-get-blocked-question.json")), "question");
+    assert.equal(blockKind(JSON.stringify({ status: { state: "blocked" } })), null);
+    assert.equal(blockKind(JSON.stringify({ status: { state: "idle", kind: "question" } })), null);
+    assert.equal(blockKind("not json"), null);
 });
 
 test("a delivery for a session started elsewhere goes to the terminal labelled with its transcript id, else nowhere", () => {

@@ -16,7 +16,10 @@
 //   Read state  the terminal's `status` there: working → working, blocked → waiting, idle or
 //               done → idle; a live terminal that has not reported yet is working (hc's own rule)
 //   Deliver     `hc send <terminal> <message>`, which waits for a person's unfinished draft and
-//               refuses a blocked program
+//               refuses a blocked program; a dialog's answer to a terminal blocked on a question
+//               (`hc get`'s status kind) is preceded by `hc interrupt`, Esc, which ends the dialog
+//               as the person's own Esc does — Claude records the question as declined — so the
+//               send lands as the next turn (local ADR 0041 §3)
 //   Clean Up    once the session's tab ended (its terminal gone, finished or back to a bare shell)
 //               and its worktree holds no uncommitted change (`git status --porcelain`): the
 //               Docker resources labelled backlog.worktree=<worktree> — `docker compose -p <project>
@@ -173,7 +176,18 @@ export function stateOf(row, { ended = false } = {}) {
     return STATE_OF_STATUS[String(row.status).toLowerCase()] ?? "idle";
 }
 
-// What `hc send` answered, as the port's delivery answer.
+// What a blocked terminal is blocked on, from `hc get --json`: question, permission or auth; null
+// when it does not say or the output is not herdr's.
+export function blockKind(stdout) {
+    try {
+        const status = JSON.parse(String(stdout ?? ""))?.status;
+        return status && typeof status === "object" && status.state === "blocked" ? (status.kind ?? null) : null;
+    } catch {
+        return null;
+    }
+}
+
+// What `hc send` (or the `hc interrupt` before it) answered, as the port's delivery answer.
 export function sendOutcome({ status, stdout, stderr }) {
     if (status === 0) return { delivered: true };
     const text = `${stdout ?? ""}\n${stderr ?? ""}`.trim();
@@ -394,9 +408,19 @@ export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT,
             if (!row) throw new Error(`No session ${id}.`);
             return stateOf(row, { ended: shellOnly(row, record, now()) });
         },
-        async deliver(id, message) {
+        async deliver(id, message, { dialog = false } = {}) {
             const { row } = await resolve(id);
             if (!row || row.state !== "live") return { delivered: false, reason: `No live terminal runs session ${id}.` };
+            // A dialog's answer to a terminal still blocked on that question: Esc ends the dialog, as
+            // the person's own would, so the message lands as the next turn (local ADR 0041 §3). Only
+            // a question block — Esc on a permission or auth block would refuse what the person is asked.
+            if (dialog && row.status === "blocked") {
+                const got = await call("hc", ["get", "--json", row.address]);
+                if (got.status === 0 && blockKind(got.stdout) === "question") {
+                    const stopped = await call("hc", ["interrupt", "--json", row.address]);
+                    if (stopped.status !== 0) return sendOutcome(stopped);
+                }
+            }
             return sendOutcome(await call("hc", ["send", "--json", row.address, message]));
         },
         // Clean Up: only a session started here, only once its tab ended, never a worktree with

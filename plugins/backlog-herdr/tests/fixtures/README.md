@@ -6,6 +6,8 @@ What the adapter tests read in place of a running herdr. The home folder is writ
 | --- | --- | --- |
 | `hc-ls-recorded.json` | 2026-12-04, hc 0.1.23 | `hc ls --json --all` on the development machine: an idle Claude Code terminal, shells, and two killed terminals |
 | `hc-send-blocked.json` | 2026-12-03, hc 0.1.23 | `hc send` to a terminal blocked on Claude's login, exit 9, as `docs/rehearsal.md` quotes it |
+| `hc-get-blocked-question.json` | 2026-12-07, hc 0.1.23 | `hc get --json` of a Claude terminal blocked on its `AskUserQuestion` dialog, trimmed to the fields the adapter reads |
+| `hc-interrupt-stopped.json` | 2026-12-07, hc 0.1.23 | `hc interrupt --json` to that terminal, exit 0: Esc ended the dialog |
 | `session-context.jsonl` | 2026-12-08, Claude Code 2.1.335 line shapes | synthetic and trimmed: the main-thread `api-request-shape`, `api-request` and listing attachments a terminal transcript carries, and a sub-agent request between them; `mods/backlog-session/session.test.mjs` folds it |
 | `session-subagent.jsonl` | 2026-12-09, Claude Code sub-agent transcript shapes | synthetic and trimmed after `<session>/subagents/agent-*.jsonl` of a herdr session whose sub-agent opened its pull request: `isSidechain` lines with a TodoWrite, a reply's usage, a `git push`, a `gh pr create` and its result (with `toolUseResult.gitOperation.pr`), and an `api-request-blob` echo; `mods/backlog-session/session.test.mjs` folds it |
 | `devbook/.devbook/` | 2026-12-10, devbook contract shapes | synthetic: one chapter per folder with `meta` blocks per heading, a status in each folder's vocabulary and one outside it, fences that hide `#` lines, and a `_tools/` file that is no chapter; `mods/backlog-devbook/devbook-source.test.mjs` parses it |
