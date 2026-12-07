@@ -11,8 +11,10 @@
 //   list()                                     → [{ id, name, prNumber?, archived? }] — the sessions
 //                                                the host holds, archived ones included where it keeps any
 //   state(id)                                  → "working" | "waiting" | "idle"
-//   deliver(id, message)                       → sends one message to one session, starting a turn
-//                                                when it is idle (local ADR 0041 §3); throws, or
+//   deliver(id, message, { dialog })           → sends one message to one session, starting a turn
+//                                                when it is idle (local ADR 0041 §3); with dialog,
+//                                                the session is mid-turn on the question dialog it
+//                                                asked, which deliver ends first; throws, or
 //                                                answers { delivered: false, reason }, when it cannot
 //
 // The port takes the clone folder, the fixed brief, a session id and a message built only from a

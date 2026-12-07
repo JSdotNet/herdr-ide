@@ -52,7 +52,7 @@ export async function deliverAnswers({ backlog, host, dispatcher, target }) {
         }
         let sent;
         try {
-            sent = await host.deliver(session, deliveryMessage(delivery.question, delivery.answer));
+            sent = await host.deliver(session, deliveryMessage(delivery.question, delivery.answer), { dialog: delivery.questionKind === "dialog" });
         } catch (failure) {
             sent = { delivered: false, reason: failure?.message ?? String(failure) };
         }
