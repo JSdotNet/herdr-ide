@@ -1,5 +1,6 @@
-// The top bar's logic without herdr: Claude's weekly limit as the bar shows it and the bell's
-// label. main.js draws it; topbar.test.mjs holds it.
+// The top bar's logic without herdr: Claude's weekly limit as the bar shows it, the bell's
+// label, and the window buttons it draws as the window's title bar. main.js draws it;
+// topbar.test.mjs holds it.
 
 // What the Agent Usage dialog publishes after each collection (backlog-usage/glance.js,
 // publishLimits): { at, claude: { at, pct, resets, ... }, codex }.
@@ -100,4 +101,26 @@ export function stopButton(limits, error) {
     ? `Backlog unreachable: ${error}`
     : "Stops the orchestrator and every project manager at their next check-in; running sessions finish their turn";
   return { label: "Stop all agents", on: true, tip };
+}
+
+// The window buttons the bar draws itself, from herdr's window(): none where the system draws its
+// own (macOS's traffic lights) or with no window, else minimise, maximise — restore once
+// maximised, the same command toggling it back — and close, each { id, icon, command, label }.
+export function windowButtons(w) {
+  if (!w?.buttons) return [];
+  return [
+    { id: "topbar-minimize", icon: "win-min", command: "window.minimize", label: "Minimize" },
+    w.maximized
+      ? { id: "topbar-maximize", icon: "win-restore", command: "window.maximize", label: "Restore" }
+      : { id: "topbar-maximize", icon: "win-max", command: "window.maximize", label: "Maximize" },
+    { id: "topbar-close", icon: "win-close", command: "window.close", label: "Close", danger: true },
+  ];
+}
+
+// The room the brand leaves at its left for macOS's traffic lights, which the layout places at
+// x 16 (`traffic_lights`) and which span about 54 px. The brand stays as wide as the menu under it,
+// so the meters keep their place: the mark and name fit in what is left.
+const TRAFFIC_LIGHTS_ROOM = 64;
+export function brandInset(w) {
+  return w?.platform === "macos" ? TRAFFIC_LIGHTS_ROOM : 0;
 }

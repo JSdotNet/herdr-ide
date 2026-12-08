@@ -1,7 +1,7 @@
 // node --test plugins/backlog-herdr/mods/backlog-topbar/topbar.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { claudeWeek, level, until, weekTip, bellLabel, tokens, budgetDay, budgetTip, stopButton } from "./topbar.js";
+import { claudeWeek, level, until, weekTip, bellLabel, tokens, budgetDay, budgetTip, stopButton, windowButtons, brandInset } from "./topbar.js";
 
 const NOW = Date.UTC(2026, 11, 4, 12);
 const HOUR = 3_600_000;
@@ -98,4 +98,32 @@ test("Stop all agents sets the kill switch; once on, the button releases it", ()
   const on = stopButton(limits(null, true));
   assert.equal(on.label, "Release agents");
   assert.equal(on.on, false);
+});
+
+test("no window buttons without a window or where the system draws them", () => {
+  assert.deepEqual(windowButtons(null), []);
+  assert.deepEqual(windowButtons({ platform: "macos", buttons: false, maximized: false }), []);
+});
+
+test("where the system draws none, minimise, maximise and close, in that order", () => {
+  const shown = windowButtons({ platform: "windows", buttons: true, maximized: false });
+  assert.deepEqual(shown.map((b) => b.command), ["window.minimize", "window.maximize", "window.close"]);
+  assert.deepEqual(shown.map((b) => b.icon), ["win-min", "win-max", "win-close"]);
+  assert.deepEqual(shown.map((b) => b.label), ["Minimize", "Maximize", "Close"]);
+  assert.deepEqual(shown.map((b) => Boolean(b.danger)), [false, false, true]);
+  assert.equal(new Set(shown.map((b) => b.id)).size, 3, "each button has its own id");
+});
+
+test("a maximised window offers restore on the same command", () => {
+  const max = windowButtons({ platform: "windows", buttons: true, maximized: true })[1];
+  assert.equal(max.icon, "win-restore");
+  assert.equal(max.label, "Restore");
+  assert.equal(max.command, "window.maximize");
+});
+
+test("the brand leaves the traffic lights room on macOS only", () => {
+  assert.ok(brandInset({ platform: "macos", buttons: false }) >= 60);
+  assert.equal(brandInset({ platform: "windows", buttons: true }), 0);
+  assert.equal(brandInset({ platform: "linux", buttons: true }), 0);
+  assert.equal(brandInset(null), 0);
 });

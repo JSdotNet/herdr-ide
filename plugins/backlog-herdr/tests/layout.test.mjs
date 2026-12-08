@@ -80,3 +80,15 @@ test("the tool panes header switches the tool-tabs stack", () => {
   assert.equal(head?.content?.mod, "backlog-area");
   assert.equal(head.content.props?.stack, "tool-tabs");
 });
+
+test("the top bar is the window's title bar: no system bar, dragged by the bar", () => {
+  assert.equal(layout.titlebar, "none");
+  assert.ok(Array.isArray(layout.traffic_lights) && layout.traffic_lights.length === 2, "traffic_lights is [x, y]");
+  for (const n of layout.traffic_lights) assert.equal(typeof n, "number");
+  const topbar = find(layout, "topbar");
+  assert.equal(topbar.window_drag, true);
+  assert.equal(topbar.content?.mod, "backlog-topbar");
+  assert.equal(layout.children[0], topbar, "the top bar is the window's first row");
+  assert.ok(topbar.size.px >= 44, "tall enough for 44 px window buttons");
+  assert.ok(layout.traffic_lights[1] <= topbar.size.px, "the traffic lights sit in the top bar");
+});
