@@ -1,5 +1,6 @@
 // One area of the Backlog layout (layouts/backlog.json): its header strip with full screen and
-// collapse, or, with props.rail, the 36 px rail it collapses to. props: { area, label, rail?, stack? }.
+// collapse, or, with props.rail, the 36 px rail it collapses to. props: { area, label, rail?, stack?,
+// full? } — full: false drops the full screen button (Session details, a card sized to its content).
 // With props.stack the strip also draws one tab per child of that stack, by its `title`: herdr-app
 // 0.1.20 takes a stack `header` only as an object naming a mod, not the "tabs" shorthand.
 //
@@ -124,7 +125,7 @@ export default class Area extends View {
 
   render() {
     const t = palette(theme());
-    const { area, label = area ?? "", rail: isRail, stack, scope } = props() ?? {};
+    const { area, label = area ?? "", rail: isRail, stack, scope, full: canFull = true } = props() ?? {};
     if (!area) return div();
     if (isRail) return this.railView(t, area, label);
 
@@ -171,9 +172,9 @@ export default class Area extends View {
         .child(view(VIEWS.terminal, "Terminal"))))
       .when(shown.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
         .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id)))))
-      .child(this.button(t, `full-${area}`, isFull ? "unfull" : "full",
+      .when(canFull !== false, (el) => el.child(this.button(t, `full-${area}`, isFull ? "unfull" : "full",
         `${isFull ? "Exit full screen" : "Full screen"}: ${label}`,
-        () => (isFull ? leaveFull() : (leaveFull(), enterFull(area)))))
+        () => (isFull ? leaveFull() : (leaveFull(), enterFull(area))))))
       .when(!isFull, (el) => el.child(this.button(t, `collapse-${area}`, "rail", `Collapse ${label}`, () => collapse(area))));
   }
 }

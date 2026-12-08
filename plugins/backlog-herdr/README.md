@@ -404,7 +404,7 @@ running session, its session sidebar, the tool panes and the Queue. `layout.swit
 Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. Collapse
 toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
 Full screen hides every other area and rail (`layout.hide`) and shows them again on the way out
-(`layout.show`); the session's full screen also zooms the focused pane of a split tab
+(`layout.show`); Session details has none (`props.full: false`). The session's full screen also zooms the focused pane of a split tab
 (`pane.zoom`); a fixed-width area (Menu, Queue) is given a weight while full screen
 (`layout.resize`) and its width back after. The Queue starts open, unlike the design, so its mod
 starts polling at once and keeps the rail's count current once collapsed.
