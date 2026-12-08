@@ -103,6 +103,52 @@ export function folderChoices({ picked = [], clones = [], liveFolders = [], rece
   return out.slice(0, Math.max(0, limit));
 }
 
+// The repositories the project select offers, from list_repositories' answer (the answer or its
+// `repositories`): in Backlog's order, without the archived ones and those with no clone folder,
+// which there is nowhere to start in.
+export function usableRepositories(answer) {
+  const list = Array.isArray(answer) ? answer : Array.isArray(answer?.repositories) ? answer.repositories : [];
+  return list.filter((r) => r && !r.archived && slashed(r.cloneDirectory) && r.alias);
+}
+
+// The project select: Backlog's repositories by alias, owner/name beside, their clone folder the
+// value; then the folders picked with Browse… and the recent starts that are not a repository's
+// clone folder, capped at `limit`. Browse… follows them in the view. Null when no repository can
+// be offered — list_repositories failed, or none has a clone — and the view lists folderChoices.
+export function projectChoices({ repositories, picked = [], recent = [], limit = FOLDER_LIMIT, windows = true, repoOf = (f) => repositoryOf(f) } = {}) {
+  const usable = usableRepositories(repositories);
+  if (usable.length === 0) return null;
+  const seen = new Set();
+  const out = [];
+  for (const r of usable) {
+    const folder = slashed(r.cloneDirectory);
+    const key = keyOf(folder, windows);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ folder, label: r.alias, detail: r.fullName ?? folder, kind: "repository" });
+  }
+  const folders = [];
+  for (const [list, kind] of [[picked, "picked"], [recent, "recent"]]) {
+    for (const entry of list ?? []) {
+      const folder = slashed(entry);
+      const key = keyOf(folder, windows);
+      if (!folder || seen.has(key)) continue;
+      seen.add(key);
+      folders.push({ folder, label: repoOf(folder) || last(folder) || folder, detail: folder, kind });
+    }
+  }
+  return [...out, ...folders.slice(0, Math.max(0, limit))];
+}
+
+// The folder the view starts on: the last one used while it is still offered, else the first
+// repository, else the first folder offered.
+export function defaultFolder(choices, lastUsed, windows = true) {
+  const list = choices ?? [];
+  const key = lastUsed ? keyOf(lastUsed, windows) : null;
+  const used = key && list.find((c) => keyOf(c.folder, windows) === key);
+  return (used ?? list.find((c) => c.kind === "repository") ?? list[0])?.folder ?? null;
+}
+
 // The recent starts after one in `folder`: it first, without its earlier spelling, capped.
 export function rememberFolder(recent, folder, limit = RECENT_LIMIT, windows = true) {
   const list = (Array.isArray(recent) ? recent : []).filter((f) => typeof f === "string" && f.trim());

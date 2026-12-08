@@ -36,6 +36,7 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Read delivery runs and their stages | `list_runs`, `get_run` |
 | Read devbook chapters and their notes | `list_knowledge_contexts`, `list_knowledge_chapters`, `read_knowledge_chapter`, `devbook_list_notes`, `list_annotations` |
 | Read the needs-you list | `list_needs_you`: the open questions |
+| Read Backlog's repositories: owner/name, alias, clone folder, archived — never a token | `list_repositories` |
 | Answer a question | `answer_question`, as this desktop |
 | Start a session for a prompt entry | `start_session` |
 | Post a Devbook note | `devbook_post_note` |
@@ -726,10 +727,12 @@ Terminal in that header, or picking a session in Shaping, Agents or Projects lea
 It asks git about new folders only while it shows. It starts a person's own Claude session, outside Backlog's
 queue.
 
-In the middle, a little above it, the folders to work in: one picked with **Browse…** (herdr's
-`pickFolder`), then the clone of every repository a live session works in (git's common dir), the
-live sessions' folders and the recent starts (this mod's `localStorage`, newest first), each once
-and named by its repository, the chosen one checked. At the bottom, where the chat's composer sits,
+In the middle, a little above it, the project select lists Backlog's repositories (`list_repositories`,
+by alias with owner/name beside, the archived ones and those with no clone folder left out), then the
+recent folders that are not a repository's clone, then **Browse…** (herdr's `pickFolder`); the chosen
+one is checked, and the last folder used is chosen while it is offered, else the first repository.
+When Backlog cannot be read, or offers no repository with a clone, the clone of every repository a
+live session works in (git's common dir), the live sessions' folders and the recent starts stand in. At the bottom, where the chat's composer sits,
 one box — *Describe a task or ask a question*, Enter starts, Shift+Enter a new line — and under it
 the chips, each with a small dropdown of its own:
 

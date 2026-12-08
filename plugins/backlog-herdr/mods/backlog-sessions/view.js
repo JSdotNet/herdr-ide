@@ -3,9 +3,14 @@
 // Picking a session in the menu while it shows turns the area to the chat (Shaping, Agents, Projects).
 // Claude Desktop's New session screen. No dialog: the area itself becomes it.
 //
-// - Middle: where Claude works. The clone of every repository a live session works in (git's
-//   common dir, as backlog-projects reads it), the live sessions' folders, the recent starts (this
-//   mod's localStorage) and Browse… (herdr's pickFolder). The chosen one carries a check.
+// - Middle: the project select, where Claude works. Backlog's repositories first, from the
+//   listener's list_repositories under the Herdr mods grant (./backlog.js, backlog-queue's copy): by
+//   alias, owner/name beside, the clone folder the value, archived ones and those with no clone left
+//   out; then the folders picked with Browse… and the recent starts (this mod's localStorage) that
+//   are not a repository's clone; then Browse… (herdr's pickFolder). The chosen one carries a check;
+//   the last folder used is chosen while it is offered, else the first repository. When Backlog
+//   cannot be read, or offers no repository with a clone, the clones of the live sessions' folders
+//   (git's common dir, as backlog-projects reads it), those folders and the recent starts stand in.
 // - Bottom, where the chat's composer sits: one box, "Describe a task or ask a question" (Enter
 //   starts, Shift+Enter a new line), and under it the chips: the folder, Worktree (a folder inside
 //   a clone), the model and effort, the permission mode. Each opens a small dropdown on its chip.
@@ -24,10 +29,11 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, Popover, Textarea, TextareaState } from "gpui-base";
 import { appHome, checking, exec, layout, pickFolder, props, run, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
 import { fonts, palette } from "./backlog-theme.js";
+import { BacklogClient } from "./backlog.js";
 import {
   AGENT_LABEL, DEFAULT, DEFAULT_PERMISSION_MODE, EFFORTS, MODELS, PENDING_STARTS, PERMISSION_MODES, SESSION_LABEL,
-  addPendingStart, branchFrom, cloneFolderOf, effortLabel, folderChoices, modeLabel, modelLabel, newTranscriptId,
-  rememberFolder, repositoryOf, sessionNameFrom, slashed, startArguments, worktreePlan, worktreeRoot,
+  addPendingStart, branchFrom, cloneFolderOf, defaultFolder, effortLabel, folderChoices, modeLabel, modelLabel, newTranscriptId,
+  projectChoices, rememberFolder, repositoryOf, sessionNameFrom, slashed, startArguments, worktreePlan, worktreeRoot,
 } from "./sessions.js";
 
 // This mod's recent starts.
@@ -38,6 +44,8 @@ const STACK = "views";
 const CHAT = "chat";
 // New live folders are asked of git this often while the view shows.
 const RESOLVE_MS = 5_000;
+// Backlog's repositories are read again this often while the view shows; a failed read too.
+const REPOSITORIES_MS = 60_000;
 const LEAVE = "backlog_sessions_leave";
 
 function readRecent() {
@@ -60,6 +68,13 @@ export default class NewSessionView {
     this.git = new Map();
     this.picked = [];
     this.folder = this.recent[0] ?? null;
+    // Whether the person chose the folder; until then the default follows Backlog's answer.
+    this.chosen = false;
+    // list_repositories' answer: undefined while unread, null when Backlog could not be read.
+    this.repositories = undefined;
+    this.repositoriesAt = 0;
+    this.repositoriesBusy = false;
+    this.client = new BacklogClient(props()?.build);
     this.mode = DEFAULT_PERMISSION_MODE;
     this.model = DEFAULT;
     this.effort = DEFAULT;
@@ -82,10 +97,35 @@ export default class NewSessionView {
     }
     this.handle = cx.focus_handle();
     if (checking()) return;
+    this.readRepositories(cx);
     for (const folder of [...this.liveFolders(), ...this.recent]) this.resolve(folder, cx);
     cx.timer.every(RESOLVE_MS, (cx) => {
       if (!this.showing()) return;
-      for (const f of this.liveFolders()) this.resolve(f, cx);
+      if (Date.now() - this.repositoriesAt > REPOSITORIES_MS) this.readRepositories(cx);
+      // The live folders are listed only while Backlog's repositories are not.
+      if (!projectChoices({ repositories: this.repositories })) for (const f of this.liveFolders()) this.resolve(f, cx);
+    });
+  }
+
+  // Backlog's repositories, for the project select. A failure keeps the folders herdr knows.
+  readRepositories(cx) {
+    if (this.repositoriesBusy) return;
+    this.repositoriesBusy = true;
+    cx.spawn(async (cx) => {
+      try {
+        this.repositories = await this.client.call("list_repositories");
+      } catch {
+        this.client.forget();
+        this.repositories = null;
+      } finally {
+        this.repositoriesAt = Date.now();
+        this.repositoriesBusy = false;
+      }
+      if (!this.chosen) {
+        this.folder = defaultFolder(this.choices(), this.recent[0], windows());
+        if (this.folder) this.resolve(this.folder, cx);
+      }
+      cx.notify();
     });
   }
 
@@ -120,6 +160,8 @@ export default class NewSessionView {
   }
 
   choices() {
+    const projects = projectChoices({ repositories: this.repositories, picked: this.picked, recent: this.recent, windows: windows() });
+    if (projects) return projects;
     const known = [...this.git.values()].filter(Boolean);
     const clones = [...new Map(known.map((g) => [keyOf(g.clone), { folder: g.clone, repository: g.repository }])).values()]
       .sort((a, b) => a.repository.localeCompare(b.repository));
@@ -129,6 +171,7 @@ export default class NewSessionView {
 
   choose(folder, cx) {
     this.folder = slashed(folder);
+    this.chosen = true;
     this.error = null;
     this.drop = null;
     this.resolve(this.folder, cx);

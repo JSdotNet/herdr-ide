@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_ROOT, PENDING_STARTS, RECENT_LIMIT, SHAPING_PREFIXES, UNREAD, addPendingStart,
-  branchFrom, branchProblem, effortLabel, folderChoices, modeLabel, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
+  branchFrom, branchProblem, defaultFolder, effortLabel, folderChoices, modeLabel, projectChoices, usableRepositories, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
   shapingName, slugOf, startArguments, unreadList, withUnread, worktreePlan, worktreeRoot,
 } from "./sessions.js";
 
@@ -237,4 +237,69 @@ test("the chips name their setting as a person reads it", () => {
   assert.equal(modeLabel("acceptEdits"), "Accept edits");
   assert.equal(modeLabel("dontAsk"), "Don't ask");
   assert.equal(modeLabel("auto"), "Auto");
+});
+
+// ---- the project select: Backlog's repositories (list_repositories), then recent folders, then Browse
+
+const REPOS = [
+  { fullName: "JSdotNet/Backlog", alias: "backlog", cloneDirectory: "D:\\Repos\\Backlog", archived: false },
+  { fullName: "JSdotNet/Almanac", alias: "almanac", cloneDirectory: "D:/Repos/Almanac", archived: true },
+  { fullName: "JSdotNet/Brain", alias: "brain", cloneDirectory: null, archived: false },
+  { fullName: "JSdotNet/Zebra", alias: "zebra", cloneDirectory: "  ", archived: false },
+  { fullName: "JSdotNet/Devbook", alias: "devbook", cloneDirectory: "D:/Repos/Devbook/", archived: false },
+];
+
+test("the repositories offered skip the archived ones and those with no clone folder, in Backlog's order", () => {
+  assert.deepEqual(usableRepositories(REPOS).map((r) => r.alias), ["backlog", "devbook"]);
+  assert.deepEqual(usableRepositories(null), []);
+  assert.deepEqual(usableRepositories({ repositories: REPOS }).map((r) => r.alias), ["backlog", "devbook"], "the tool's answer as it comes");
+  assert.deepEqual(usableRepositories([null, {}, { alias: "x", cloneDirectory: "D:/x" }]).map((r) => r.alias), ["x"]);
+});
+
+test("the project select lists the repositories by alias, owner/name beside, then the recent folders", () => {
+  const choices = projectChoices({ repositories: REPOS, recent: ["D:/worktrees/herdr/Backlog/x", "E:/notes"] });
+  assert.deepEqual(choices, [
+    { folder: "D:/Repos/Backlog", label: "backlog", detail: "JSdotNet/Backlog", kind: "repository" },
+    { folder: "D:/Repos/Devbook", label: "devbook", detail: "JSdotNet/Devbook", kind: "repository" },
+    { folder: "D:/worktrees/herdr/Backlog/x", label: "Backlog", detail: "D:/worktrees/herdr/Backlog/x", kind: "recent" },
+    { folder: "E:/notes", label: "notes", detail: "E:/notes", kind: "recent" },
+  ]);
+});
+
+test("a recent folder that is a repository's clone is listed once, as the repository, whatever its spelling", () => {
+  const choices = projectChoices({ repositories: REPOS, recent: ["d:\\repos\\backlog\\","D:/Repos/Devbook", "E:/notes", "e:/NOTES"] });
+  assert.deepEqual(choices.map((c) => [c.kind, c.folder]), [
+    ["repository", "D:/Repos/Backlog"],
+    ["repository", "D:/Repos/Devbook"],
+    ["recent", "E:/notes"],
+  ]);
+  const posix = projectChoices({ repositories: [{ fullName: "o/a", alias: "a", cloneDirectory: "/src/A" }], recent: ["/src/a", "/src/A"], windows: false });
+  assert.deepEqual(posix.map((c) => c.folder), ["/src/A", "/src/a"], "case counts off Windows");
+});
+
+test("a folder picked with Browse comes before the recent ones, and the cap never drops a repository", () => {
+  const choices = projectChoices({ repositories: REPOS, picked: ["F:\\picked"], recent: ["a/1", "a/2", "a/3"], limit: 2 });
+  assert.deepEqual(choices.map((c) => [c.kind, c.folder]), [
+    ["repository", "D:/Repos/Backlog"],
+    ["repository", "D:/Repos/Devbook"],
+    ["picked", "F:/picked"],
+    ["recent", "a/1"],
+  ]);
+});
+
+test("without a repository to offer the select falls back to the folders herdr knows", () => {
+  assert.equal(projectChoices({ repositories: null, recent: ["E:/notes"] }), null, "list_repositories failed");
+  assert.equal(projectChoices({ repositories: undefined }), null);
+  assert.equal(projectChoices({ repositories: [REPOS[1], REPOS[2]], recent: ["E:/notes"] }), null, "none archived-free with a clone");
+});
+
+test("the default is the last folder used while it is offered, else the first repository", () => {
+  const choices = projectChoices({ repositories: REPOS, recent: ["E:/notes"] });
+  assert.equal(defaultFolder(choices, "e:\\notes"), "E:/notes");
+  assert.equal(defaultFolder(choices, "d:/repos/devbook/"), "D:/Repos/Devbook");
+  assert.equal(defaultFolder(choices, "Z:/gone"), "D:/Repos/Backlog");
+  assert.equal(defaultFolder(choices, null), "D:/Repos/Backlog");
+  assert.equal(defaultFolder([{ folder: "E:/notes", kind: "recent" }], null), "E:/notes", "no repository: the first offered");
+  assert.equal(defaultFolder([], "E:/notes"), null);
+  assert.equal(defaultFolder(choices, "E:/NOTES", false), "D:/Repos/Backlog", "case counts off Windows");
 });

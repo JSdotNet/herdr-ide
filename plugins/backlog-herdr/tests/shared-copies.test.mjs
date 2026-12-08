@@ -41,7 +41,7 @@ for (const [own, shared] of copies) {
 
 // A mod imports only from its own folder, so each mod that calls Backlog carries backlog-queue's
 // client.
-for (const mod of ["backlog-notify", "backlog-chat", "backlog-session", "backlog-changes", "backlog-devbook", "backlog-delivery", "backlog-topbar"]) {
+for (const mod of ["backlog-notify", "backlog-chat", "backlog-session", "backlog-changes", "backlog-devbook", "backlog-delivery", "backlog-topbar", "backlog-sessions"]) {
   test(`mods/${mod}/backlog.js is mods/backlog-queue/backlog.js, unchanged`, () => {
     const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "backlog.js"), "utf8").replace(/\r\n/g, "\n");
     assert.equal(read(mod), read("backlog-queue"), `edit mods/backlog-queue/backlog.js and copy it to mods/${mod}/backlog.js`);
