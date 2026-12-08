@@ -749,18 +749,6 @@ function codeParts(item) {
 const plainMarked = (s, re, color) => s.replace(/\r/g, "").split(/\n\s*\n/)
   .map((p) => p.split("\n").map(marker(re, color, plainEscape)).join("\\\n")).join("\n\n");
 
-// The Chat / Terminal switch, the same in my-pane's header (a mod can't import another's).
-function viewSwitch(t, here, flip) {
-  const seg = (id, label) => div().id(`view-${id}`).px(8).h(20).flex().items_center().rounded(5)
-    .text_size(11.5).font_medium()
-    .when(id === here, (el) => el.bg(t.selected).text_color(t.foreground))
-    .when(id !== here, (el) => el.text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
-      .on_click((_e, cx) => { cx.stop_propagation(); flip(); }))
-    .child(label);
-  return h_flex().flex_none().p(2).gap(2).rounded(7).bg(t.surface).border(1).border_color(t.border)
-    .child(seg("chat", "Chat")).child(seg("terminal", "Terminal"));
-}
-
 // A tab running Claude before Herdr sees an agent there (its first seconds): it opens on the
 // chat, not the terminal. `panes()` knows the program at once (key "claude"); `terminals()`
 // doesn't list a new terminal yet (seen 2026-11-01).
@@ -3039,8 +3027,8 @@ export default class ClaudeChat extends View {
           .tooltip("Chat settings")
           .on_click(() => openOverlay({ mod: "backlog-chat", kind: "popup", width: 360, height: 680, props: { settings: true } }))
           .child(svg("mods/workspace-chrome/settings.svg").size(14)))
-        .child(props()?.stack ? viewSwitch(t, "chat", () => this.toTerminal(agent.address))
-          : this.button(t, "terminal", "Terminal", () => this.toTerminal(agent.address))))
+        // Stacked, the session area's header (backlog-area) carries the Chat / Terminal switch.
+        .when(!props()?.stack, (el) => el.child(this.button(t, "terminal", "Terminal", () => this.toTerminal(agent.address)))))
       .when(Boolean(sub), (el) => el.child(this.subBar(t, sub)))
       .when(this.findOpen, (el) => el.child(this.findBar(t)))
       .child(font(this.log(t, agent, rows, sub)))
