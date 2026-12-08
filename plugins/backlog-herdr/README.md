@@ -424,7 +424,7 @@ running session, its session sidebar, the tool panes and the Queue. `layout.swit
 
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
-| Top bar | `topbar` | the Backlog mark, Claude's weekly limit, today's token budget, the notifications button and Stop all agents | `backlog-topbar` |
+| Top bar | `topbar` | the window's title bar: the Backlog mark, Claude's weekly limit, today's token budget, the notifications button, Stop all agents and, on Windows and Linux, the window buttons | `backlog-topbar` |
 | Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository; New session and the session menu, over a one-row footer: Add machine with the Settings button beside it | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session | `backlog-chat`, the tab, and `backlog-sessions` (New session) in a `views` stack |
 | Session details | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
@@ -531,6 +531,15 @@ taken on herdr-app 0.1.20 from a sandbox home with no Backlog app running.
 `backlog-topbar` is the design's TopBar, 48 px above every area. Left to right: the Backlog mark,
 as wide as the menu under it; Claude's weekly limit and today's token budget; on the right the
 notifications button and Stop all agents.
+
+The bar is also the window's title bar. The layout sets `"titlebar": "none"` on its root, so herdr
+draws no system title bar, and `"window_drag": true` on `topbar`. Dragging the brand or the empty
+space between the meters and the actions moves the window, and a double-click there maximises or
+restores it. The meters, the bell, Stop all agents and the window buttons take their own press, so
+none of them starts a drag. On Windows and Linux, where herdr's `window().buttons` is true,
+minimise, maximise — restore once maximised — and close sit flush at the right end, each the bar's
+full 48 px high and 46 px wide; close turns the error colour on hover. On macOS the system's traffic
+lights stay, at the root's `traffic_lights`, and the brand leaves them room inside the menu's width.
 
 The weekly meter runs Agent Usage's limits step — `collect.mjs --limits` in the installed
 `backlog-usage`, the same light poll its glance makes — every minute while the window is visible,
