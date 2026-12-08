@@ -1,7 +1,7 @@
 // node --test plugins/backlog-herdr/mods/backlog-notify/needs-you.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SHARED, MOD, sessionOf, publish, unreachable, without, fresh, toast, answerArgs } from "./needs-you.js";
+import { SHARED, MOD, CARD, metaOf, ageOf, sessionOf, publish, unreachable, without, fresh, toast, answerArgs } from "./needs-you.js";
 
 // As list_needs_you answers them, newest first.
 const relay = {
@@ -86,4 +86,31 @@ test("what the question would refuse is refused before it is sent", () => {
   assert.match(answerArgs(gate, { choices: ["no"] }).error, /needs a few words/);
   assert.match(answerArgs(gate, { choices: ["zz"] }).error, /Pick an answer/);
   assert.match(answerArgs({ id: "x" }, { text: "hi" }).error, /answer it in Backlog/);
+});
+
+test("the card opens big enough for the evidence", () => {
+  assert.ok(CARD.width >= 700 && CARD.height >= 600);
+});
+
+test("the meta line reads as the phone's: severity, origin and age", () => {
+  const now = Date.parse("2026-12-04T12:05:00Z");
+  const asked = { ...relay, severity: "warning", origin: { system: "Claude Code", place: "maatschappelijke-pas" } };
+  assert.deepEqual(metaOf(asked, now), {
+    kind: "question", severity: "warning", severityLabel: "Warning",
+    origin: { system: "Claude Code", place: "maatschappelijke-pas" }, age: "2h",
+  });
+  // An older Backlog sends neither: info, no origin.
+  const bare = metaOf(relay, now);
+  assert.equal(bare.severity, "info");
+  assert.equal(bare.origin, null);
+});
+
+test("an age in the phone's short words", () => {
+  const at = "2026-12-04T10:00:00Z";
+  const after = (ms) => Date.parse(at) + ms;
+  assert.equal(ageOf(at, after(30_000)), "just now");
+  assert.equal(ageOf(at, after(5 * 60_000)), "5m");
+  assert.equal(ageOf(at, after(3 * 3_600_000)), "3h");
+  assert.equal(ageOf(at, after(50 * 3_600_000)), "2d");
+  assert.equal(ageOf("not a date", after(0)), "just now");
 });

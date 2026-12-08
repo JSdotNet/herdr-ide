@@ -14,11 +14,11 @@
 //   same question answered; Later closes it and leaves the question open.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
 import { theme, props, shared, setShared, notify, checking, closeOverlay, openOverlay, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { badge, design, fonts, message, palette } from "./backlog-theme.js";
-import { SHARED, MOD, publish, unreachable, without, fresh, toast, answerArgs, sessionOf } from "./needs-you.js";
+import { SHARED, MOD, CARD, publish, unreachable, without, fresh, toast, answerArgs, sessionOf, metaOf, CLAUDE_CODE, MAX_DOTS } from "./needs-you.js";
 
 const POLL_MS = 5_000;
 // After a failure (the app closed, no grant) it backs off to this.
@@ -79,7 +79,7 @@ export default class NeedsYou extends View {
   }
 
   openCard() {
-    openOverlay({ mod: MOD, kind: "dialog", width: 440, height: 460, props: { build: props()?.build } });
+    openOverlay({ mod: MOD, kind: "dialog", width: CARD.width, height: CARD.height, props: { build: props()?.build } });
   }
 
   // The bell, as the design's top bar draws it: a count of what waits on the person.
@@ -212,12 +212,61 @@ export default class NeedsYou extends View {
       .child(label);
   }
 
+  move(step, cx) {
+    const n = this.open.length;
+    if (n < 2) return;
+    this.index = (Math.min(this.index, n - 1) + step + n) % n;
+    this.picked = [];
+    this.input.set_value("");
+    this.problem = null;
+    cx.notify();
+  }
+
+  // The phone's pager row: Previous, "n / total" with a dot per question, Next.
+  pager(t) {
+    const n = this.open.length;
+    const at = Math.min(this.index, n - 1);
+    const step = (id, icon, label, by) => div().id(id).w(28).h(28).flex().items_center().justify_center().rounded(8)
+      .text_color(n > 1 ? t.foreground : t.dim)
+      .when(n > 1, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
+      .tooltip(label)
+      .on_click((_e, cx) => { cx.stop_propagation(); this.move(by, cx); })
+      .child(svg(`mods/${MOD}/${icon}.svg`).size(18));
+    return h_flex().id("card-pager").gap(8).items_center().justify_center()
+      .child(step("card-previous", "chevron-left", "Previous", -1))
+      .child(v_flex().items_center().gap(4)
+        .child(div().text_size(12).text_color(t.muted).child(`${at + 1} / ${n}`))
+        .when(n > 1 && n <= MAX_DOTS, (el) => el.child(h_flex().gap(4).items_center().children(this.open.map((q, i) => i === at
+          ? div().w(8).h(8).rounded(4).border(1).border_color(t.foreground).bg(t.accent)
+          : div().w(6).h(6).rounded(3).bg(t.strong))))))
+      .child(step("card-next", "chevron-right", "Next", 1));
+  }
+
+  // The phone card's meta line: kind and severity as glyphs, where it came from, then its age.
+  meta(t, q) {
+    const m = metaOf(q);
+    const tone = m.severity === "critical" ? t.errorText : m.severity === "warning" ? t.warning : t.muted;
+    const tag = (id, icon, word, color) => div().id(id).w(24).h(22).flex().items_center().justify_center().rounded(6)
+      .border(1).border_color(t.border).text_color(color).tooltip(word).child(svg(`mods/${MOD}/${icon}.svg`).size(14));
+    const session = sessionOf(q);
+    const place = m.origin?.place ?? (session ? `Session ${session}` : null);
+    return h_flex().id("card-meta").gap(6).items_center().text_size(12).text_color(t.muted)
+      .child(tag("card-kind", "question", "Question", t.blocked))
+      .child(tag("card-severity", m.severity, m.severityLabel, tone))
+      .when(Boolean(m.origin), (el) => el.child(m.origin.system === CLAUDE_CODE
+        ? tag("card-system", "sparkles", m.origin.system, t.foreground)
+        : div().h(22).px(8).flex().items_center().rounded(6).border(1).border_color(t.border).child(m.origin.system)))
+      .when(Boolean(place), (el) => el.child(div().flex_1().min_w(0).truncate().tooltip(place).child(place)))
+      .when(!place, (el) => el.child(div().flex_1()))
+      .child(div().flex_none().child(m.age));
+  }
+
   cardView(t) {
     const q = this.current();
     // The design's answer card: the menu's surface, edged in the needs-you colour.
-    const root = v_flex().id("answer-card").size_full().p(14).gap(10).bg(t.chrome).border(1).border_color(t.blocked).rounded(12)
+    const root = v_flex().id("answer-card").size_full().p(16).gap(12).bg(t.chrome).border(1).border_color(t.blocked).rounded(12)
       .font_family(fonts.base).text_size(13).text_color(t.foreground);
-    const title = (text) => div().font_family(fonts.heading).text_size(design.titleSize).font_semibold().child(text);
+    const title = (text) => div().font_family(fonts.heading).text_size(design.headingSize).font_semibold().child(text);
     if (!q) {
       return root
         .child(title("Needs you"))
@@ -227,14 +276,17 @@ export default class NeedsYou extends View {
         .child(h_flex().mt_auto().justify_end().child(this.button(t, "card-close", "Close", {}, () => this.later())));
     }
     const spec = q.answer;
-    const session = sessionOf(q);
+    const summary = q.summary && q.summary !== q.title ? q.summary : null;
+    const body = (q.bodyMarkdown ?? "").trim();
     return root
-      .child(h_flex().gap(8).items_center()
-        .child(title(q.title).flex_1())
-        .when(this.open.length > 1, (el) => el.child(div().text_size(11).text_color(t.muted)
-          .child(`${this.index + 1} of ${this.open.length}`))))
-      .when(Boolean(session), (el) => el.child(div().text_size(11).text_color(t.muted).truncate().child(`Session ${session}`)))
-      .child(div().id("card-question").flex_1().min_h(0).overflow_y_scrollbar().child(div().child(q.summary || q.title)))
+      .child(this.pager(t))
+      .child(this.meta(t, q))
+      // The question, the summary and the evidence scroll together; the answers stay in reach below.
+      .child(div().id("card-question").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().gap(10).pr(6)
+        .child(title(q.title))
+        .when(Boolean(summary), (el) => el.child(div().text_color(t.muted).child(summary)))
+        .when(Boolean(body), (el) => el.child(div().id("card-evidence").pt(10).border_t(1).border_color(t.border)
+          .child(TextView.markdown(`card-evidence-${q.id}`, body).raw_html(false).selectable(true))))))
       .when(Boolean(spec?.choices.length), (el) => el.child(h_flex().flex_wrap().gap(8)
         .children(spec.choices.map((c) => this.button(t, `choice-${c.id}`, c.label, { on: this.picked.includes(c.id) }, (cx) => this.pick(c.id, cx))))))
       .when(Boolean(spec?.takesText || spec?.choices.some((c) => c.takesText)), (el) => el.child(
@@ -243,16 +295,8 @@ export default class NeedsYou extends View {
       .when(!spec, (el) => el.child(div().text_size(12).text_color(t.muted).child("This one takes no answer here: answer it in Backlog.")))
       .when(Boolean(this.problem), (el) => el.child(message(h_flex(), { marker: div() })
         .child(div().flex_1().min_w(0).child(this.problem))))
-      .child(div().text_size(11).text_color(t.muted).child("Answers go through Backlog, so the phone app can answer too."))
-      .child(h_flex().gap(8)
-        .when(this.open.length > 1, (el) => el.child(this.button(t, "card-next", "Next", {}, (cx) => {
-          this.index = (this.index + 1) % this.open.length;
-          this.picked = [];
-          this.input.set_value("");
-          this.problem = null;
-          cx.notify();
-        })))
-        .child(div().flex_1())
+      .child(h_flex().gap(8).items_center()
+        .child(div().flex_1().text_size(11).text_color(t.muted).child("Answers go through Backlog, so the phone app can answer too."))
         .child(this.button(t, "card-later", "Later", {}, () => this.later()))
         .when(Boolean(spec), (el) => el.child(this.button(t, "card-send", this.sending ? "Sending…" : "Answer", { primary: true }, (cx) => this.send(cx)))));
   }
