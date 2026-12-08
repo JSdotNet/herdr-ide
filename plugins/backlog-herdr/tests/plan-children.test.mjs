@@ -90,6 +90,28 @@ test("a child is started in the background from this tab, never outliving it, th
     assert.deepEqual(args.slice(-7), ["-File", LAUNCHER, "--session-id", "id-1", "--permission-mode", "acceptEdits", "brief"]);
 });
 
+test("a child launches with the entry-session profile the person set, the brief still last", () => {
+    const file = "C:/Users/you/.config/herdr-app/backlog/plugin-cache-read.json";
+    const args = runArguments({ name: "n", folder: "D:/w", space: null, tab: "tb2", entryId: ENTRY, transcriptId: "id-1", launcher: LAUNCHER, brief: "brief", profile: { mode: "dontAsk", pluginCache: true }, pluginCacheFile: file });
+    assert.deepEqual(args.slice(-7), ["--session-id", "id-1", "--permission-mode", "dontAsk", "--settings", file, "brief"]);
+    const bypass = runArguments({ name: "n", folder: "D:/w", space: null, tab: "tb2", entryId: ENTRY, transcriptId: "id-1", launcher: LAUNCHER, brief: "brief", profile: { mode: "bypassPermissions" } });
+    assert.deepEqual(bypass.slice(-3), ["--permission-mode", "acceptEdits", "brief"]);
+});
+
+test("planChildren starts each child with the profile it was given", async () => {
+    const calls = [];
+    const run = async (command, args) => {
+        calls.push([command, ...args]);
+        if (args[0] === "worktree" || args[2] === "worktree") return { status: 0, stdout: "", stderr: "" };
+        return { status: 0, stdout: "{}", stderr: "" };
+    };
+    const launch = async () => ({ profile: { mode: "auto", pluginCache: false }, pluginCacheFile: null });
+    const plan = planChildren({ run, newId: () => "id-2", newTab: () => "tbx", launcher: LAUNCHER, self: "t1", launch });
+    await plan.start({ cwd: "D:/Repos/Backlog", repo: "Backlog", entryId: ENTRY, title: "t", branch: BRANCH, cutFrom: "origin/main", brief: "brief" });
+    const ran = calls.find((c) => c[1] === "run");
+    assert.deepEqual(ran.slice(-3), ["--permission-mode", "auto", "brief"]);
+});
+
 test("start cuts a new worktree, copies the plan's space and gives the child a tab of its own", async () => {
     const { calls, plan } = stand();
     const started = await start(plan);

@@ -14,14 +14,14 @@ const SHARED = path.join(ROOT, "..", "backlog-tools");
 // orchestrator skill, their herdr adapter, runs its copies from its own assets folder.
 const DISPATCH = "resources/dispatch/assets";
 const ADAPTER = "skills/orchestrator/assets";
-const OWN = ["herdr-host.mjs", "herdr-call.mjs", "orchestrator-logic.mjs"];
+const OWN = ["herdr-host.mjs", "herdr-call.mjs", "orchestrator-logic.mjs", "agent-settings.mjs"];
 const dispatchAssets = fs.readdirSync(path.join(SHARED, DISPATCH)).filter((file) => file !== "fake-session-host.mjs");
 
 // The execute-plan brief, landing modes and handoff live in backlog-tools/resources/execute-plan/assets;
 // herdr's execute-plan reads its copies beside its own child-start helper.
 const PLAN = "resources/execute-plan/assets";
 const PLAN_OWN_FOLDER = "skills/execute-plan/assets";
-const PLAN_OWN = ["plan-children.mjs", "children-call.mjs"];
+const PLAN_OWN = ["plan-children.mjs", "children-call.mjs", "agent-settings.mjs"];
 const planAssets = fs.readdirSync(path.join(SHARED, PLAN));
 
 const copies = [
@@ -45,6 +45,16 @@ for (const mod of ["backlog-notify", "backlog-chat", "backlog-session", "backlog
   test(`mods/${mod}/backlog.js is mods/backlog-queue/backlog.js, unchanged`, () => {
     const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "backlog.js"), "utf8").replace(/\r\n/g, "\n");
     assert.equal(read(mod), read("backlog-queue"), `edit mods/backlog-queue/backlog.js and copy it to mods/${mod}/backlog.js`);
+  });
+}
+
+// Every launch site reads the person's agent settings by the same rules: the Agents mod's
+// agent-settings.js, copied into the Projects mod and beside the orchestrator's and execute-plan's
+// node steps (as .mjs, so node loads it as a module there).
+for (const copy of ["mods/backlog-projects/agent-settings.js", `${ADAPTER}/agent-settings.mjs`, "skills/execute-plan/assets/agent-settings.mjs"]) {
+  test(`${copy} is mods/backlog-agents/agent-settings.js, unchanged`, () => {
+    const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8").replace(/\r\n/g, "\n");
+    assert.equal(read(copy), read("mods/backlog-agents/agent-settings.js"), `edit mods/backlog-agents/agent-settings.js and copy it to ${copy}`);
   });
 }
 

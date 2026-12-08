@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Execute a Backlog plan in herdr
 
-Open the reply with `backlog-herdr@<version>`, `version` read from `../../.claude-plugin/plugin.json`, not recalled. A `backlog-tools/` path is in the `backlog-tools` plugin this one depends on: `../../../backlog-tools/` in a checkout of this repository, else the newest version folder under `../../../../backlog-tools/` where the host installed it.
+Open the reply with `backlog-herdr@<version>`, `version` read from `../../.claude-plugin/plugin.json`, not recalled: read by its absolute path with the file-read tool, not a shell command. A `backlog-tools/` path is in the `backlog-tools` plugin this one depends on: `../../../backlog-tools/` in a checkout of this repository, else the newest version folder under `../../../../backlog-tools/` where the host installed it.
 
 The layer above a flow, herdr's counterpart of `backlog-desktop`'s `execute-plan`: it orders the plan and hands out entries, and changes no file itself. Run it in the plan's herdr tab, in the repository's checkout; every entry session is a child of this terminal. Read `backlog-tools/skills/import-plan/assets/backlog-import-grammar.md` — `## Metadata line`, `## Entry kinds`, `## Two levels` — and this skill's `assets/landing-modes.md` (modes, branch names, every merge), `assets/item-brief.md` (the brief) and `assets/handoff.md` (names, other repositories). They are `backlog-tools/resources/execute-plan/assets/`'s, byte for byte (`tests/shared-copies.test.mjs`), so where they name a Claude Desktop tool, herdr's way replaces it:
 

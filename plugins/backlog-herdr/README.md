@@ -97,7 +97,7 @@ model turn.
 
 | Port operation | herdr |
 | --- | --- |
-| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `start-claude.ps1 --session-id <new id> --permission-mode acceptEdits`, and the brief as `task` |
+| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `start-claude.ps1 --session-id <new id>` with the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode acceptEdits` when none is set), and the brief as `task` |
 | Report id | that new id — Claude's transcript id, the one its `link_session` carries |
 | List | `hc ls --json --all`: the sessions started here by transcript id, and the person's own Claude terminals by address |
 | Read state | the terminal's status: `working` working, `blocked` waiting, `idle` or `done` idle; a live terminal that has not reported yet working |
@@ -177,7 +177,7 @@ as a **child** of that tab's terminal, so the plan session owns its entry sessio
 
 | | herdr |
 | --- | --- |
-| Start | `assets/children-call.mjs start`: the entry branch's worktree under `D:/worktrees/herdr/<repo>/` (`BACKLOG_HERDR_WORKTREES` moves it), then `hc run --bg --keep` from the plan's terminal running `start-claude.ps1 --session-id <new id> --permission-mode acceptEdits <brief>` |
+| Start | `assets/children-call.mjs start`: the entry branch's worktree under `D:/worktrees/herdr/<repo>/` (`BACKLOG_HERDR_WORKTREES` moves it), then `hc run --bg --keep` from the plan's terminal running `start-claude.ps1 --session-id <new id>`, the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode acceptEdits` when none is set) and `<brief>` |
 | Tab | labels `herdr.space` (the plan tab's own) and `herdr.tab` (a new one), so the child shows as its own tab under the plan; `backlog.entry` and `claude.session` say which entry and conversation |
 | Wait | `hc wait --children any`, which answers on a child's news — a turn ended, it blocked, failed or exited — instead of polling; herdr also types a note into the plan session when a child blocks, fails or exits |
 | Read, steer | `hc read`, `hc send` (never `--force`: a blocked child waits on the person) |
@@ -377,6 +377,8 @@ hc run --keep --bg pwsh -NoProfile -ExecutionPolicy Bypass -File $HOME\.config\h
 | Drops `--fork-session` from the resume command | a restore does not fork again |
 | Waits for Claude, then withdraws the announcement when Claude ends on its own, a crash included | a session that ended comes back as a shell |
 | Announces nothing outside a herdr-core terminal, or for `--print`, `--no-session-persistence` or `-w`/`--worktree` | it starts Claude and nothing else |
+| Refuses, with exit code 2, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, a `--permission-mode` of `bypassPermissions` (either spelling, any case), and a `--settings` value, inline JSON or a file, whose `permissions.defaultMode` is `bypassPermissions` once parsed as JSON (a `\u`-escaped spelling included); a `--settings` value it cannot check (unreadable, not JSON, or a `--settings=<path>` PowerShell splits at the drive colon) is refused too. A prompt or any other argument may name `bypassPermissions` | no launch it is handed asks Claude Code for `bypassPermissions`; settings Claude Code loads from elsewhere (the person's own settings files) are outside what it checks |
+| Keeps `--permission-mode`, `--settings` and `--add-dir` with their values in the resume command | a restored session runs under the profile it was started with |
 
 Telling the prompt from an option's value takes a list of Claude's value-less options: an option
 that takes several values keeps only its first in the resume command, and a prompt after a
@@ -385,6 +387,34 @@ value-less option the list lacks is kept as its value.
 The report is the one `crates/herdr-core/src/resume/protocol.rs` reads (herdr-core 0.1.23): the
 launcher's own pid, the time, the base64 argv and folder, and a SHA-256 over them and the
 terminal's `OSC7577_TOKEN`. `docs/rehearsal.md` records the run that proved it.
+
+The launcher answers no dialog Claude Code shows and records no workspace trust for it.
+`tests/start-claude.test.mjs` runs it in PowerShell 7 to hold the refusal and the resume
+command's flags.
+
+## Launch settings
+
+The **Backlog agents settings** dialog (the gear on the Agents header, or the palette) holds what
+each start launches with, in `<herdr app home>/backlog/agent-settings.json`. Every launch site
+reads it through its own copy of `mods/backlog-agents/agent-settings.js`, held byte for byte by
+`tests/shared-copies.test.mjs`. A change applies to the next start.
+
+| Setting | For | Launches with |
+| --- | --- | --- |
+| Folder, chosen with the folder picker | each of the four long-running agents | its tab's folder. Never the home folder, where Claude Code asks for workspace trust on every start: a chosen folder asks once at most |
+| Permission mode: Accept edits, Auto or Don't ask | the long-running agents and project managers; separately, the entry sessions the orchestrator and execute-plan start in their worktrees | `--permission-mode acceptEdits`, `auto` or `dontAsk`; `acceptEdits` when nothing is set. `bypassPermissions` is never offered, a stored one reads as `acceptEdits`, and the launcher refuses it |
+| Read installed plugin files without asking, off by default | the same two profiles | `--settings <herdr app home>/backlog/plugin-cache-read.json`, a file allowing `Read(~/.claude/plugins/cache/**)` and nothing else, so a skill reads its plugin's files with the file-read tool without a prompt |
+
+The switch is a settings file rather than `--add-dir`: an added folder the workspace trust does not
+cover raises a trust dialog of its own, and under `acceptEdits` it would let edits into the cache.
+Every skill of this repository's plugins reads its own version from `plugin.json` by its absolute
+path with the file-read tool, never a shell command. The cache is outside the working folder, so
+without the switch that read may still ask, once per session; with the switch on it does not.
+
+The herdr app home is `$HERDR_APP_HOME` when set, else `~/.config/herdr-app`, for the dialog and
+the orchestrator's and execute-plan's starts alike. A start whose plugin-cache file cannot be
+written launches without the switch and says so, in the Agents or Projects part or on the step's
+stderr; it never fails the step.
 
 ## The Backlog layout
 
@@ -581,15 +611,20 @@ fallback pace (the `/loop` interval is not visible to herdr). A click opens the 
 (`agent.focus`) and selects it in the menu.
 
 An agent is the live terminal labelled `backlog.agent=<key>`. A row without one offers **Start**:
-`tab.new` named for the agent, focused, in the agent's folder or else the focused space's, running
-Claude through `bin/start-claude.ps1` in `acceptEdits` with `/loop <skill>` as its first message,
+`tab.new` named for the agent, focused, in the agent's folder ([Launch settings](#launch-settings)),
+running Claude through `bin/start-claude.ps1` under the long-running agents' profile with
+`/loop <skill>` as its first message,
 so a reboot brings it back on the same conversation, which it names up front (`--session-id`). The
 mod then labels that tab's terminal `backlog.agent=<key>` and `claude.session=<id>`, and pins it
 (`terminal.pin`) once its agent reports. The palette's **Open the orchestrator** and its siblings
-(`backlog-agents.open-<key>`) do what a click does.
+(`backlog-agents.open-<key>`) do what a click does. An agent with no folder, or only the home
+folder, starts nowhere else: Start opens the folder picker first and keeps the folder chosen;
+cancelling starts nothing. The gear on the header, and the palette's **Backlog agents settings**,
+open the settings dialog.
 
-Props: `{ "agents": { "<key>": { "folder", "pace", "skill" } }, "launcher" }` — tend-brain wants
-`folder` set to the Brain folder; `pace` (minutes) matches a `/loop` given an interval.
+Props: `{ "agents": { "<key>": { "folder", "pace", "skill" } }, "launcher" }` — a `folder` serves only
+while the settings dialog sets none for that agent; `pace` (minutes) matches a `/loop` given an
+interval.
 
 ### Projects
 
@@ -602,7 +637,8 @@ labelled `backlog.agent=project-manager`, its group found from its folder. It sh
 herdr state and the needs-you badge, and a click opens its tab. With none running — or only one
 whose agent stopped, a tab left at its shell that reports no status — the row offers
 **Start**: `tab.new` named `PM <name>` in the clone folder (git's common dir), running Claude
-through `bin/start-claude.ps1` in `acceptEdits` on a conversation named up front, with
+through `bin/start-claude.ps1` under the long-running agents' profile ([Launch
+settings](#launch-settings)) on a conversation named up front, with
 `/loop /backlog-herdr:project-manager <owner/name>` (its `origin`) as its first message; the mod
 labels the terminal `backlog.agent=project-manager`, `backlog.repository=<owner/name>` and
 `claude.session=<id>`, and pins it once its agent reports. A project manager is not listed in

@@ -92,6 +92,35 @@ test("tab.new runs Claude through the launcher, in acceptEdits, on a named conve
     assert.ok(!launchArgv({ launcher: LAUNCHER, transcriptId: "i" }).includes("--parent"));
 });
 
+test("a dispatched session launches with the entry-session profile the person set, never bypassPermissions", () => {
+    const file = "C:/Users/you/.config/herdr-app/backlog/plugin-cache-read.json";
+    assert.deepEqual(launchArgv({ launcher: LAUNCHER, transcriptId: "i", profile: { mode: "dontAsk", pluginCache: true }, pluginCacheFile: file }).slice(-6), ["--session-id", "i", "--permission-mode", "dontAsk", "--settings", file]);
+    assert.deepEqual(launchArgv({ launcher: LAUNCHER, transcriptId: "i", profile: { mode: "auto", pluginCache: false }, pluginCacheFile: file }).slice(-4), ["--session-id", "i", "--permission-mode", "auto"]);
+    assert.deepEqual(launchArgv({ launcher: LAUNCHER, transcriptId: "i", profile: { mode: "bypassPermissions" } }).slice(-2), ["--permission-mode", "acceptEdits"]);
+});
+
+test("the host reads the launch profile at each start, and only there", async () => {
+    const calls = [];
+    const run = async (command, args) => {
+        calls.push([command, ...args]);
+        if (args[0] === "ls") return { status: 0, stdout: JSON.stringify({ terminals: [] }), stderr: "" };
+        return { status: 0, stdout: "", stderr: "" };
+    };
+    let reads = 0;
+    const launch = async () => {
+        reads += 1;
+        return { profile: { mode: "auto", pluginCache: true }, pluginCacheFile: null };
+    };
+    const host = herdrHost({ run, records: memoryRecords(), newId: () => "id-9", launcher: LAUNCHER, launch });
+    await host.list();
+    assert.equal(reads, 0, "a step that starts nothing never reads the settings");
+    await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "t" });
+    assert.equal(reads, 1);
+    const tab = JSON.parse(calls.find((c) => c[0] === "herdr-app")[3]);
+    // The switch is on, but its file could not be written: the session starts without it.
+    assert.deepEqual(tab.argv.slice(-2), ["--permission-mode", "auto"]);
+});
+
 test("a request dispatched through herdr adds the worktree, opens the tab, labels the terminal and reports the transcript id", async () => {
     const { calls, records, host } = herdr();
     const reported = [];
