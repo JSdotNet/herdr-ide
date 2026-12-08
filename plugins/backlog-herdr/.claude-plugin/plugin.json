@@ -1,7 +1,7 @@
 {
   "name": "backlog-herdr",
   "description": "The herdr half of the Backlog tooling, installed beside backlog-tools in herdr only: the Backlog layout for the herdr desktop app — menu, the running session as a chat beside its session sidebar, the tool panes — the diff and the session's artifacts, a still of each local HTML page taken with headless Chrome — and a read-only Queue of Backlog's session requests, each collapsible to a rail or full screen — its own mods, a Windows-fixed copy of the Power Tools usage mod, the pinned gallery mods it uses, listed in mods.lock.json, a launcher that brings Claude Code back on the same conversation when a kept herdr terminal is restored after a reboot — the orchestrator, the herdr dispatcher that turns each session request the app queues into a herdr tab running Claude Code in its own worktree and hands each accepted answer back to the tab waiting on it, inside Backlog's daily budget, per-item cap, repository pauses and kill switch, answering the questions project managers pass up and reporting each tick — execute-plan, which runs a whole Backlog plan through child sessions of the plan's herdr tab, each its own tab and worktree, waited on with hc wait and stopped with the plan session — and project-manager, one per repository under /loop, which queues the next ready entry and answers its sessions' questions from the plan and the repository's arc42 chapters 1, 2 and 10, passing the rest up to the orchestrator or to the person.",
-  "version": "0.15.1",
+  "version": "0.16.0",
   "author": {
     "name": "Job Schepers"
   },

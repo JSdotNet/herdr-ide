@@ -18,7 +18,9 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, appHome, checking, exec, hc, props, run, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
+import { mkdir } from "fs/promises";
+import { agents, appHome, checking, exec, hc, home, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile, window as app } from "herdr";
+import { launchProfile } from "./agent-settings.js";
 import { BacklogClient } from "./backlog.js";
 import { badge, button, colors, fonts, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
 import { AGENT_LABEL, cloneFolderOf, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerTabName, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled } from "./projects.js";
@@ -39,6 +41,16 @@ const PIN_MS = 120_000;
 const DOT = { needs: "blocked", working: "working", starting: "working", idle: "idle", done: "done", ended: "dim" };
 // The task list's marks: done green, in a session yellow, ready teal.
 const MARK = { done: state.done, inSession: colors.primary, ready: state.working };
+
+// The long-running agents' profile the person set in the Backlog agents settings (acceptEdits when
+// none is), with the plugin-cache settings file its switch names (./agent-settings.js).
+const managerProfile = () => launchProfile("agents", {
+  appHome: appHome(),
+  home: home(),
+  read: (path) => readTextFile(path),
+  write: (path, text, previous) => writeTextFile(path, text, previous),
+  mkdir: (folder) => mkdir(folder, { recursive: true }),
+});
 
 function readFolded() {
   try {
@@ -200,9 +212,13 @@ export default class Projects extends View {
     const start = { since: Date.now(), tabs: new Set(this.tabsById().keys()), phase: "tab", address: null, transcriptId: newTranscriptId(), repository };
     this.pending.set(name, start);
     cx.spawn(async (cx) => {
-      start.since = Date.now();
       const launcher = props()?.launcher ?? `${appHome()}/bin/start-claude.ps1`;
-      run("tab.new", managerStartArguments({ repository, folder, launcher, transcriptId: start.transcriptId }));
+      const { profile, pluginCacheFile, warning } = await managerProfile();
+      if (warning) this.error = warning;
+      // Looked for only from here: the tab is requested right after.
+      start.tabs = new Set(this.tabsById().keys());
+      start.since = Date.now();
+      run("tab.new", managerStartArguments({ repository, folder, launcher, transcriptId: start.transcriptId, profile, pluginCacheFile }));
       if (!this.claiming) {
         this.claiming = true;
         cx.timer.after(1_000, (cx) => this.claimLoop(cx));
