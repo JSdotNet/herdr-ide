@@ -505,8 +505,8 @@ at their next check-in, and running sessions finish their turn. While it is on t
 Release agents and clears it.
 
 The notifications button is the needs-you bell below: it shows the count `backlog.needsYou` holds,
-and a click opens `backlog-notify`'s answer card on the first waiting question, Next stepping to
-the others. The top bar runs that bell's poll itself, from byte copies of `backlog-notify`'s
+and a click opens `backlog-notify`'s answer card on the first waiting question, Previous and Next
+stepping through the others. The top bar runs that bell's poll itself, from byte copies of `backlog-notify`'s
 `needs-you.js` and `backlog-queue`'s `backlog.js` (`tests/shared-copies.test.mjs` holds them), so
 `backlog-notify` serves only as the card in this layout; its `{ "role": "bell" }` stays for a
 layout without the top bar.
@@ -519,8 +519,11 @@ Backlog holds open for the person — a Claude session's through the question re
 0041), a delivery run's gate, a long-running agent's `ask`. It raises a herdr notification through
 `notify()` for each new one and shows the count on the bell. herdr's toast runs one action when
 clicked: the click is Open, which opens the answer card (`mod.open backlog-notify`); Later is
-letting the toast go, the question staying on the bell. The card answers through
-`answer_question`, as this desktop, so the phone app and the Backlog app see the same question
+letting the toast go, the question staying on the bell. The card (760 by 680) is the phone's card: on top the
+phone's pager row — Previous, *n / total* with a dot per question, Next — then its meta line — the
+kind and severity as glyphs, where the question came from and its age — then the whole title, the
+summary and the question's Markdown body, the evidence the asker gave, scrolling above the answers.
+It answers through `answer_question`, as this desktop, so the phone app and the Backlog app see the same question
 answered; its Later closes it and leaves the question open.
 
 The bell publishes what waits in herdr's shared state, for the menu mods' badges:

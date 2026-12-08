@@ -3,8 +3,8 @@
   "title": "Backlog needs you",
   "overlay": {
     "kind": "dialog",
-    "width": 440,
-    "height": 460
+    "width": 760,
+    "height": 680
   },
   "palette": [
     {
