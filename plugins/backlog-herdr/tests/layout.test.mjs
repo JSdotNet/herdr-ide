@@ -52,10 +52,18 @@ test("the session's two headers are scoped to it and the queue to every session"
   const scopeOf = (id) => find(layout, id)?.content?.props?.scope;
   assert.equal(scopeOf("session-head"), "session");
   assert.equal(scopeOf("session-sidebar-head"), "session");
-  assert.equal(find(layout, "session-sidebar-head").content.props.label, "Session details");
-  assert.equal(find(layout, "session-sidebar-head").content.props.full, false, "Session details has no full screen");
+  assert.equal(find(layout, "session-sidebar-head").content.props.full, false, "Activity has no full screen");
   assert.equal(scopeOf("queue-head"), "all");
   for (const id of ["sidebar-head", "tools-head"]) assert.equal(scopeOf(id), undefined, `${id} has no scope`);
+});
+
+test("the session details column reads Activity, its ids and mod unchanged", () => {
+  for (const id of ["session-sidebar-head", "session-sidebar-rail"]) {
+    assert.equal(find(layout, id).content.props.label, "Activity", `${id} reads Activity`);
+    assert.equal(find(layout, id).content.props.area, "session-sidebar", `${id} still toggles the session-sidebar area`);
+  }
+  for (const id of ["session-sidebar", "session-details"]) assert.ok(find(layout, id), `${id} keeps its id`);
+  assert.equal(find(layout, "session-details").content.mod, "backlog-session");
 });
 
 test("a session-scoped header names the menu's live pick, else the focused agent's tab", () => {

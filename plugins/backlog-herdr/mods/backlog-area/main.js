@@ -1,6 +1,6 @@
 // One area of the Backlog layout (layouts/backlog.json): its header strip with full screen and
 // collapse, or, with props.rail, the 36 px rail it collapses to. props: { area, label, rail?, stack?,
-// full? } — full: false drops the full screen button (Session details, a card sized to its content).
+// full? } — full: false drops the full screen button (Activity, a card sized to its content).
 // With props.stack the strip also draws one tab per child of that stack, by its `title`: herdr-app
 // 0.1.20 takes a stack `header` only as an object naming a mod, not the "tabs" shorthand.
 //
