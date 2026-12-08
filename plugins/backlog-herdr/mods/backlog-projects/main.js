@@ -374,6 +374,7 @@ export default class Projects extends View {
         .hover((s) => s.bg(m.address === selected ? t.selected : t.hover))
         .on_click(() => this.open(m))
         .child(div().w(8).h(8).rounded(4).flex_none().bg(t[DOT[m.state]] ?? t.unknown))
+        .child(this.managerIcon(t.foreground))
         .child(div().flex_1().truncate().font_semibold().child("Project manager"))
         .child(pm)
         .when(m.needs, (el) => el.child(this.badge(t)));
@@ -381,12 +382,18 @@ export default class Projects extends View {
     const starting = this.pending.has(group.repository);
     return head
       .child(div().w(8).h(8).rounded(4).flex_none().bg(starting ? t.working : t.dim))
+      .child(this.managerIcon(t.muted))
       .child(div().flex_1().truncate().text_color(t.muted).child(m && !starting ? "Project manager stopped" : "Project manager"))
       .child(button(div().id(`start-manager-${group.repository}`))
         .h(22)
         .text_size(11)
         .on_click((_e, cx) => { cx.stop_propagation(); this.startManager(group, cx); cx.notify(); })
         .child(starting ? "Starting" : "Start"));
+  }
+
+  // The project manager's glyph, coloured as its row's title.
+  managerIcon(color) {
+    return div().w(14).flex_none().text_color(color).child(svg("mods/backlog-projects/clipboard.svg").size(14));
   }
 
   // The design's needs-you dot: the state colour ringed in its own tint.

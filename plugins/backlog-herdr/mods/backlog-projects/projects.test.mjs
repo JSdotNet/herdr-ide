@@ -295,3 +295,10 @@ test("every error the view sets is a { tone, text } line", () => {
   const assigned = [...main.matchAll(/this\.error = ([^;]+);/g)].map((m) => m[1].trim());
   for (const value of assigned) assert.ok(value === "null" || value.startsWith("{ tone:") || value.startsWith("errorLineOf("), `this.error = ${value}`);
 });
+
+test("the project manager's row carries its clipboard glyph, shipped beside the mod", () => {
+  assert.ok(fs.existsSync(path.join(HERE, "clipboard.svg")));
+  const main = fs.readFileSync(path.join(HERE, "main.js"), "utf8");
+  assert.match(main, /svg\("mods\/backlog-projects\/clipboard\.svg"\)/);
+  assert.equal(main.match(/this\.managerIcon\(/g)?.length, 2);
+});

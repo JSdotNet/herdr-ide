@@ -707,12 +707,15 @@ The model is `shaping.js`, held by `shaping.test.mjs`.
 
 `backlog-agents` is part 2: one row per long-running agent, each a pinned herdr tab.
 
-| Row | Runs | Tick |
-| --- | --- | --- |
-| Orchestrator | `/loop /backlog-herdr:orchestrator` | 30 min |
-| tend-brain | `/loop /backlog-tools:tend-brain` | 30 min |
-| Goal tracker | `/loop /backlog-tools:track-goals` | 30 min |
-| Assistant | Claude, no loop | — |
+| Row | Glyph | Runs | Tick |
+| --- | --- | --- | --- |
+| Orchestrator | network | `/loop /backlog-herdr:orchestrator` | 30 min |
+| tend-brain | brain | `/loop /backlog-tools:tend-brain` | 30 min |
+| Goal tracker | target | `/loop /backlog-tools:track-goals` | 30 min |
+| Assistant | chat bubble | Claude, no loop | — |
+
+Each row carries its agent's own glyph (`icon` in `agents.js`, an SVG beside the mod) after the dot,
+coloured as its title: muted while the row offers Start.
 
 A row reads herdr's live data, never Backlog itself: its dot is the agent's herdr state, a
 needs-you badge shows while it is `blocked` on the person or `backlog.needsYou` lists its session
@@ -749,8 +752,8 @@ project-manager row, then the sessions working there, ordered as Shaping orders 
 working, idle, done.
 
 The head row is the repository's [project manager](#the-project-manager): the live terminal
-labelled `backlog.agent=project-manager`, its group found from its folder. It shows the agent's
-herdr state and the needs-you badge, and a click opens its tab. With none running — or only one
+labelled `backlog.agent=project-manager`, its group found from its folder. It shows a clipboard
+glyph (`clipboard.svg`), coloured as its title, the agent's herdr state and the needs-you badge, and a click opens its tab. With none running — or only one
 whose agent stopped, a tab left at its shell that reports no status — the row offers
 **Start**: `tab.new` named `PM <name>` in the clone folder (git's common dir), running Claude
 through `bin/start-claude.ps1` under the long-running agents' profile ([Launch
