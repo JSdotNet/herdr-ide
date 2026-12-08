@@ -231,8 +231,8 @@ export function buildModule(css, helpers) {
     "//",
     "// Backlog's dark design tokens for herdr mods: colours, the Inter, Poppins and Fira Code",
     "// families, type sizes, spacing and radii in px, the state colours for working, needs you, done",
-    "// and idle, herdr's theme colour names, and helpers for a row, a badge, a section header and a",
-    "// button. A mod imports only its own folder, so every local mod carries a copy of this file.",
+    "// and idle, herdr's theme colour names, and helpers for a row, a badge, a section header, a",
+    "// button and an inline message. A mod imports only its own folder, so every local mod carries a copy of this file.",
     "",
   ];
   for (const group of Object.keys(TOKENS)) lines.push(`export const ${group} = Object.freeze(${object(values[group])});`, "");

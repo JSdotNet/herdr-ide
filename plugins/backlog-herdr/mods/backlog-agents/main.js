@@ -21,7 +21,7 @@ import { mkdir } from "fs/promises";
 import { agents, appHome, checking, closeOverlay, hc, home, nextCommand, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile } from "herdr";
 import { AGENTS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, startArguments, startable, stateOf, terminalOf, tickText, unlabelledIn } from "./agents.js";
 import { MODES, ensurePluginCacheFile, settingsFrom, settingsPath, settingsText, withFolder, withProfile } from "./agent-settings.js";
-import { badge, button, fonts, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
+import { badge, button, fonts, message as messageStyle, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -376,7 +376,8 @@ export default class Agents extends View {
         .child(this.profileBlock(t, "entries"))
         .child(div().px(8).text_size(11).text_color(t.muted)
           .child("A change applies to the next start. Read installed plugin files hands Claude a settings file allowing Read(~/.claude/plugins/cache/**) and nothing more.")))
-      .when(d.error !== null, (el) => el.child(div().px(8).text_size(11).text_color(t.blocked).child(d.error)))
+      .when(d.error !== null, (el) => el.child(messageStyle(h_flex().mx(8), { marker: div() })
+        .child(div().flex_1().min_w(0).child(d.error))))
       .child(h_flex().justify_end()
         .child(button(div().id("settings-close"), { primary: true }).on_click(() => closeOverlay(this.overlay)).child("Close")));
   }
@@ -439,6 +440,7 @@ export default class Agents extends View {
           .child(svg("mods/workspace-chrome/settings.svg").size(12))))
       .child(v_flex().id("agents-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
         .children(rows.map((r) => this.row(t, r, selected !== null && r.terminal?.address === selected))))
-      .when(this.error !== null, (el) => el.child(div().px(8).text_size(11).text_color(t.blocked).child(this.error)));
+      .when(this.error !== null, (el) => el.child(messageStyle(h_flex().mx(8), { marker: div() })
+        .child(div().flex_1().min_w(0).child(this.error))));
   }
 }

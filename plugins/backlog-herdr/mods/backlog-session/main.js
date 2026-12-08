@@ -18,7 +18,7 @@ import { readFile, readdir, exists } from "fs/promises";
 import os from "os";
 import { agents, checking, exec, focused, hc, home, panes, props, shared, terminals, theme, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
-import { design, fonts, palette } from "./backlog-theme.js";
+import { design, fonts, message, palette } from "./backlog-theme.js";
 import {
   SELECTED, contextBreakdown, emptyFacts, entryView, folderName, followedAddress, foldText, formatShare, formatTokens, labelledSession,
   resolveWindow, taskLook, windowLabel, worktreeText,
@@ -127,6 +127,8 @@ export default class SessionSidebar extends View {
     this.shown = null;
     this.entry = null; // { id, view, pr, at }
     this.problem = null;
+    // "info" for a terminal with no session or transcript yet, "error" for a failure.
+    this.problemTone = "error";
     this.busy = false;
     // The Claude Code settings read for the shown session's folder: { cwd, at, list }.
     this.settings = { cwd: undefined, at: 0, list: [] };
@@ -152,6 +154,7 @@ export default class SessionSidebar extends View {
         if (await this.refresh()) cx.notify();
       } catch (e) {
         this.problem = failure(e);
+        this.problemTone = "error";
         cx.notify();
       } finally {
         this.busy = false;
@@ -185,6 +188,7 @@ export default class SessionSidebar extends View {
       if (!id) {
         if (this.problem === null) changed = true;
         this.problem = "No Claude session runs in this terminal.";
+        this.problemTone = "info";
         return changed;
       }
     }
@@ -193,6 +197,7 @@ export default class SessionSidebar extends View {
       s.file = await transcriptOf(s.sessionId, pane?.cwd ?? null);
       if (!s.file) {
         this.problem = "No transcript yet: the session has not said anything.";
+        this.problemTone = "info";
         return true;
       }
     }
@@ -277,6 +282,11 @@ export default class SessionSidebar extends View {
     return div().px(8).py(4).text_size(12).text_color(t.muted).child(text);
   }
 
+  // An inline message, inset like a muted line.
+  said(text, tone) {
+    return message(h_flex().mx(8).my(4), { tone, marker: div() }).child(div().flex_1().min_w(0).child(text));
+  }
+
   rule(t) {
     return div().h(1).mx(8).my(6).bg(t.border);
   }
@@ -295,7 +305,7 @@ export default class SessionSidebar extends View {
     const view = this.entry?.id === facts.entryId ? this.entry.view : null;
     if (!view) {
       const said = this.entry?.error ? `Backlog: ${this.entry.error}` : "Reading the entry…";
-      return section.child(this.muted(t, said).when(Boolean(this.entry?.error), (el) => el.text_color(t.errorText)));
+      return section.child(this.entry?.error ? this.said(said, "error") : this.muted(t, said));
     }
     const note = [view.type, view.status].filter(Boolean).join(" · ") || null;
     return section.child(this.line(t, "session-entry", "entry", div().truncate().tooltip(view.title).child(view.title), note));
@@ -420,7 +430,7 @@ export default class SessionSidebar extends View {
     const card = v_flex().w_full().flex_none().py(8).px(4).rounded(design.cardRadius)
       .border(1).border_color(t.border).bg(t.chrome);
     if (!this.shown) return root.child(card.child(this.muted(t, "Pick a session in the menu, or focus a Claude tab.")));
-    if (this.problem && !this.shown.file) return root.child(card.child(this.muted(t, this.problem)));
+    if (this.problem && !this.shown.file) return root.child(card.child(this.said(this.problem, this.problemTone)));
     const facts = this.shown.facts;
     return root.child(card
       .child(this.entrySection(t, facts))
@@ -432,6 +442,6 @@ export default class SessionSidebar extends View {
       .child(this.tasks(t, facts))
       .child(this.rule(t))
       .child(this.outputs(t, facts))
-      .when(Boolean(this.problem), (el) => el.child(this.muted(t, this.problem).text_size(11).text_color(t.errorText))));
+      .when(Boolean(this.problem), (el) => el.child(this.said(this.problem, this.problemTone))));
   }
 }

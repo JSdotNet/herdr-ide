@@ -48,13 +48,13 @@ test("every header is an object herdr-app 0.1.20 accepts", () => {
   }
 });
 
-test("the session's two headers are scoped to it and the queue to every session", () => {
+test("the session's two headers are scoped to it, and no other header is", () => {
   const scopeOf = (id) => find(layout, id)?.content?.props?.scope;
   assert.equal(scopeOf("session-head"), "session");
   assert.equal(scopeOf("session-sidebar-head"), "session");
   assert.equal(find(layout, "session-sidebar-head").content.props.full, false, "Activity has no full screen");
-  assert.equal(scopeOf("queue-head"), "all");
-  for (const id of ["sidebar-head", "tools-head"]) assert.equal(scopeOf(id), undefined, `${id} has no scope`);
+  assert.equal(find(layout, "queue-head").content.props.full, false, "the Queue has no full screen");
+  for (const id of ["sidebar-head", "tools-head", "queue-head"]) assert.equal(scopeOf(id), undefined, `${id} has no scope`);
 });
 
 test("the session details column reads Activity, its ids and mod unchanged", () => {
@@ -79,6 +79,13 @@ test("a session-scoped header names the menu's live pick, else the focused agent
   assert.equal(followedSessionName({ terminal: "a" }, null, list, "other"), "PLAN herdr-ide", "an agent wins over the tab");
 });
 
+test("the Menu's footer is backlog-area's one row, not workspace-chrome's two", () => {
+  const footer = find(layout, "sidebar-footer");
+  assert.equal(footer?.content?.mod, "backlog-area");
+  assert.equal(footer.content.props?.footer, true);
+  assert.ok(footer.size.px < 69, "one row is shorter than the two it replaces");
+});
+
 test("the tool panes header switches the tool-tabs stack", () => {
   const stack = find(layout, "tool-tabs");
   assert.equal(stack?.type, "stack");
@@ -87,4 +94,16 @@ test("the tool panes header switches the tool-tabs stack", () => {
   const head = find(layout, "tools-head");
   assert.equal(head?.content?.mod, "backlog-area");
   assert.equal(head.content.props?.stack, "tool-tabs");
+});
+
+test("the top bar is the window's title bar: no system bar, dragged by the bar", () => {
+  assert.equal(layout.titlebar, "none");
+  assert.ok(Array.isArray(layout.traffic_lights) && layout.traffic_lights.length === 2, "traffic_lights is [x, y]");
+  for (const n of layout.traffic_lights) assert.equal(typeof n, "number");
+  const topbar = find(layout, "topbar");
+  assert.equal(topbar.window_drag, true);
+  assert.equal(topbar.content?.mod, "backlog-topbar");
+  assert.equal(layout.children[0], topbar, "the top bar is the window's first row");
+  assert.ok(topbar.size.px >= 44, "tall enough for 44 px window buttons");
+  assert.ok(layout.traffic_lights[1] <= topbar.size.px, "the traffic lights sit in the top bar");
 });

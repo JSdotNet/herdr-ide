@@ -17,7 +17,7 @@ import os from "os";
 import { Buffer } from "buffer";
 import { agents, terminals, panes, focused, props, layout, hc, exec, home, run, theme, settings, watchFolder, shared, setShared, openOverlay, appHome, readTextFile, writeTextFile, fonts, checking, window as app } from "herdr";
 // Backlog's look (../../theme): herdr's own `fonts()` keeps its name, so the theme's families come in as backlogFonts.
-import { design, fonts as backlogFonts, palette } from "./backlog-theme.js";
+import { design, fonts as backlogFonts, message as messageStyle, palette } from "./backlog-theme.js";
 import COMMANDS from "./commands.js";
 import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
@@ -1423,7 +1423,8 @@ export default class ClaudeChat extends View {
       .when(words, (el) => el.child(div().h(px(34)).px(10).flex().items_center().rounded(8).border(1).border_color(t.strong).bg(t.background)
         .child(Input.new(this.bqText).flex_1().text_size(px(13)).text_color(t.foreground))))
       .when(!spec, (el) => el.child(div().text_size(px(12)).text_color(t.muted).child("This one takes no answer here: answer it in Backlog.")))
-      .when(Boolean(this.bqProblem), (el) => el.child(div().text_size(px(12)).text_color(t.errorText).child(this.bqProblem)))
+      .when(Boolean(this.bqProblem), (el) => el.child(messageStyle(h_flex(), { marker: div() }).text_size(px(12))
+        .child(div().flex_1().min_w(0).child(this.bqProblem))))
       .child(h_flex().gap(8).items_center()
         .child(div().flex_1().min_w(0).text_size(px(11)).text_color(t.dim).child("Answers go through Backlog, so the phone app can answer too."))
         .when(Boolean(spec) && (words || spec.allowMultiple), (el) => el.child(

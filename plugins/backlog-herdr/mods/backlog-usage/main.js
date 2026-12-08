@@ -35,7 +35,7 @@ import { HOUR_MS, localMidnight, nextLocalMidnight, usableStart, WEEK_MS, evenAt
 import { verdict, limitBlock, paceWords, levelColor, dayWord, clock, dur, dryAt, byDanger, shortWhen as whenShort } from "./limits.js";
 import Glance, { agentIcon, publishLimits } from "./glance.js";
 import * as alias from "./alias.js";
-import { colors as backlogColors, fonts, palette as backlogPalette, state } from "./backlog-theme.js";
+import { colors as backlogColors, fonts, message, palette as backlogPalette, state } from "./backlog-theme.js";
 
 const HERE = () => `${appHome()}/mods/backlog-usage`;
 const SNAPSHOT = () => `${home()}/.local/state/herdr-usage/view.json`;
@@ -1765,7 +1765,7 @@ export default class Usage extends View {
     const burn = this.burnLines();
     const stackNotes = W < WIDE_CHARTS && this.reading().verdicts.length > 1;
     const headlineH = stackNotes ? STACKED_HEADLINE_H : HEADLINE_H;
-    const one = HEAD_H + headlineH + rulersH + CHART_FIXED + burnH(burn) + (this.failed ? 36 : 0);
+    const one = HEAD_H + headlineH + rulersH + CHART_FIXED + burnH(burn) + (this.failed ? 48 : 0);
     const spare = H - one - 1 - TOOLBAR_H - yearH;
     let chart, lower;
     if (three && spare >= CHART_MIN + LOWER_MIN) {
@@ -1816,9 +1816,9 @@ export default class Usage extends View {
       .child(this.header(t));
     const body = v_flex().id("usage-body").flex_1().min_h(0).overflow_y_scroll();
     if (this.failed) {
-      body.child(h_flex().flex_none().px(PAD).py(8).gap(12).items_center().border_b(1).border_color(t.border).text_size(BODY)
-        .child(div().flex_1().min_w(0).truncate().text_color(t.errorText).child(this.failed))
-        .child(div().id("usage-retry").px(8).py(3).rounded(5).cursor_pointer().text_color(t.muted)
+      body.child(message(h_flex().flex_none().mx(PAD).my(4), { marker: div() })
+        .child(div().flex_1().min_w(0).truncate().child(this.failed))
+        .child(div().id("usage-retry").flex_none().px(8).py(3).rounded(5).cursor_pointer().text_color(t.muted)
           .hover((st) => st.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => cx.spawn(async (cx) => this.collect(cx)))
           .child("Try again")));

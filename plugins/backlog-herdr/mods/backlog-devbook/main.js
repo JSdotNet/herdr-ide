@@ -14,7 +14,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { agents, checking, exec, focused, panes, props, shared, terminals, theme, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
-import { badge, button as buttonStyle, fonts, palette } from "./backlog-theme.js";
+import { badge, button as buttonStyle, fonts, message, palette } from "./backlog-theme.js";
 import { SELECTED, followedAddress, noteAddress, noteBody, repositoryOfRemote, treeOf } from "./devbook.js";
 
 // How often the followed session is looked at, and the tree read again for new note counts.
@@ -225,7 +225,8 @@ export default class DevbookTab extends View {
   chapter(t) {
     const pane = v_flex().id("devbook-chapter").flex_1().min_h(0).p(16).gap(12).overflow_y_scrollbar();
     if (!this.open) return pane.child(div().text_size(12).text_color(t.muted).child("Pick a chapter. Select words in it to leave a note."));
-    if (this.open.error) return pane.child(div().text_size(12).text_color(t.errorText).child(`Backlog: ${this.open.error}`));
+    if (this.open.error) return pane.child(message(h_flex(), { marker: div() })
+      .child(div().flex_1().min_w(0).child(`Backlog: ${this.open.error}`)));
     if (this.open.markdown === null) return pane.child(div().text_size(12).text_color(t.muted).child("Reading the chapter…"));
     const path = this.open.path;
     const md = this.open.markdown;
@@ -245,7 +246,9 @@ export default class DevbookTab extends View {
       .child(view)
       .when(this.selection?.path === path && !archived, (el) => el.child(this.noteBox(t)))
       .when(this.selection?.path === path && archived, (el) => el.child(div().text_size(12).text_color(t.muted).child("This repository is archived: its devbook takes no new notes.")))
-      .when(Boolean(this.said), (el) => el.child(div().text_size(12).text_color(this.said.ok ? t.done : t.errorText).child(this.said.text)));
+      .when(Boolean(this.said) && this.said.ok, (el) => el.child(div().text_size(12).text_color(t.done).child(this.said.text)))
+      .when(Boolean(this.said) && !this.said.ok, (el) => el.child(message(h_flex(), { marker: div() })
+        .child(div().flex_1().min_w(0).child(this.said.text))));
   }
 
   render(_cx) {

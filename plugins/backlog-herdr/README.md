@@ -449,18 +449,19 @@ running session, its Activity pane, the tool panes and the Queue. `layout.switch
 
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
-| Top bar | `topbar` | the Backlog mark, Claude's weekly limit, today's token budget, the notifications button and Stop all agents | `backlog-topbar` |
-| Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `workspace-chrome` (footer) |
+| Top bar | `topbar` | the window's title bar: the Backlog mark, Claude's weekly limit, today's token budget, the notifications button, Stop all agents and, on Windows and Linux, the window buttons | `backlog-topbar` |
+| Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository, over a one-row footer: Add machine with the Settings button beside it | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-area` (`props.footer`) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals | `backlog-chat` over a `views` stack |
 | Activity | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
 | Tool panes | `tools` | a `tool-tabs` stack, a tab each: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
-Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. Collapse
-toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
+Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. The header
+names no area — its content already does — so `props.label` is the rail's text and the buttons'
+tooltips. Collapse toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
 Full screen hides every other area and rail (`layout.hide`) and shows them again on the way out
-(`layout.show`); Activity has none (`props.full: false`). The session's full screen also zooms the focused pane of a split tab
-(`pane.zoom`); a fixed-width area (Menu, Queue) is given a weight while full screen
+(`layout.show`); Activity and the Queue have none (`props.full: false`). The session's full screen also zooms the focused pane of a split tab
+(`pane.zoom`); a fixed-width area (the Menu) is given a weight while full screen
 (`layout.resize`) and its width back after. The Queue starts open, unlike the design, so its mod
 starts polling at once and keeps the rail's count current once collapsed.
 
@@ -472,8 +473,9 @@ holds every `header` in the layout to the fields that version accepts.
 `props.scope` on a header says what the area covers (`mods/backlog-area/scope.js`). The Session and
 Activity headers are `"session"`: both carry the same accent underline and name the session they
 show, the menu's pick or else the focused tab's agent, so the Activity pane reads as that session's. The
-Queue's is `"all"`: an "All sessions" chip, since it lists requests and answers for every session
-in every repository, whichever session is open.
+Queue's header carries the Dispatch switch: `backlog-area` draws it from what `backlog-queue`
+publishes (`backlog.queue`) and hands a click back as `backlog.queue.dispatch`, which
+`backlog-queue` carries out, since only it talks to Backlog. The tool panes' tabs sit on the left.
 
 `backlog-queue` reads `list_session_requests` and `list_deliveries` under the Herdr mods grant
 every 5 seconds while the window is visible, and redraws only when they changed: the listener has
@@ -499,14 +501,21 @@ banner says every agent is stopped. Both come in the `list_session_requests` ans
 design tokens from the `:root` block of `src/Core/Backlog.UI.Components/wwwroot/components.css` —
 the colours, the Inter, Poppins and Fira Code families, type sizes, weights, spacing, radii and
 border widths, in px at 16px to the rem — the state colours the design draws for working, needs
-you, done and idle, herdr's theme colour names, `palette` (below), and four helpers that style an
-element a mod built and return it: `row`, `badge`, `sectionHeader` and `button`.
+you, done and idle, herdr's theme colour names, `palette` (below), and five helpers that style an
+element a mod built and return it: `row`, `badge`, `sectionHeader`, `button` and `message`.
+
+`message` is every inline error, warning or info line a mod shows: a bordered strip on the tone's
+surface, led by a round marker whose glyph says the tone (✕ error, ! warning, i info), so the tone
+never rests on colour alone. The helpers build no element, so the mod passes its own `div()` as
+`marker`, then adds the text and any action. `messageTone(tone)` returns the tone's `surface`,
+`ink` and `glyph`; any other tone is an error.
 
 ```js
-import { row, badge, sectionHeader, state } from "./backlog-theme.js";
+import { row, badge, sectionHeader, message, state } from "./backlog-theme.js";
 
 sectionHeader(h_flex(), "2 · agents");
 row(h_flex().id("agent-x"), { selected }).child(...).child(badge(div(), { tone: "needsYou" }).child("1"));
+message(h_flex().mx(8), { tone: "warning", marker: div() }).child(div().flex_1().min_w(0).child(text));
 ```
 
 | State | Colour | Stylesheet token |
@@ -547,6 +556,15 @@ taken on herdr-app 0.1.20 from a sandbox home with no Backlog app running.
 `backlog-topbar` is the design's TopBar, 48 px above every area. Left to right: the Backlog mark,
 as wide as the menu under it; Claude's weekly limit and today's token budget; on the right the
 notifications button and Stop all agents.
+
+The bar is also the window's title bar. The layout sets `"titlebar": "none"` on its root, so herdr
+draws no system title bar, and `"window_drag": true` on `topbar`. Dragging the brand or the empty
+space between the meters and the actions moves the window, and a double-click there maximises or
+restores it. The meters, the bell, Stop all agents and the window buttons take their own press, so
+none of them starts a drag. On Windows and Linux, where herdr's `window().buttons` is true,
+minimise, maximise — restore once maximised — and close sit flush at the right end, each the bar's
+full 48 px high and 46 px wide; close turns the error colour on hover. On macOS the system's traffic
+lights stay, at the root's `traffic_lights`, and the brand leaves them room inside the menu's width.
 
 The weekly meter runs Agent Usage's limits step — `collect.mjs --limits` in the installed
 `backlog-usage`, the same light poll its glance makes — every minute while the window is visible,

@@ -161,6 +161,32 @@ test("button: outlined by default, the brand fill when primary", () => {
   assert.deepEqual(callOf(primary, "hover")[1], [["bg", theme.colors.primaryLight]]);
 });
 
+test("message: each tone's surface, edge and marker ink, and its own glyph; any other tone is an error", () => {
+  const tones = {
+    error: [theme.colors.error, theme.colors.errorText, "✕"],
+    warning: [theme.colors.warning, theme.state.needsYou, "!"],
+    info: [theme.colors.info, theme.state.working, "i"],
+  };
+  for (const [tone, [surface, ink, glyph]] of Object.entries(tones)) {
+    assert.deepEqual({ ...theme.messageTone(tone) }, { surface, ink, glyph }, tone);
+    const marker = element();
+    const strip = theme.message(element(), { tone, marker });
+    assert.deepEqual(callOf(strip, "bg"), ["bg", surface], tone);
+    assert.deepEqual(callOf(strip, "border_color"), ["border_color", ink], tone);
+    assert.deepEqual(callOf(strip, "text_color"), ["text_color", theme.colors.textPrimary], tone);
+    assert.equal(strip.calls.filter((c) => c[0] === "child")[0][1], marker, `${tone}: the marker leads`);
+    assert.deepEqual(callOf(marker, "border_color"), ["border_color", ink], tone);
+    assert.deepEqual(callOf(marker, "text_color"), ["text_color", ink], tone);
+    assert.deepEqual(callOf(marker, "rounded"), ["rounded", theme.radius.full], tone);
+    assert.deepEqual(callOf(marker, "child"), ["child", glyph], tone);
+  }
+  assert.equal(new Set(Object.values(tones).map(([, , glyph]) => glyph)).size, 3, "every tone has its own glyph");
+  assert.deepEqual(theme.messageTone("nonsense"), theme.messageTone("error"));
+  assert.deepEqual(callOf(theme.message(element()), "bg"), ["bg", theme.colors.error]);
+  assert.deepEqual(callOf(theme.message(element(), { tone: "nonsense" }), "border_color"), ["border_color", theme.colors.errorText]);
+  assert.equal(callOf(theme.message(element()), "child"), undefined, "no marker without one passed");
+});
+
 test("stateColor maps herdr's states and falls back to idle", () => {
   assert.equal(theme.stateColor("working"), theme.state.working);
   assert.equal(theme.stateColor("blocked"), theme.state.needsYou);
