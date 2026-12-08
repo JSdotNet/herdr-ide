@@ -25,7 +25,7 @@ import { agents, appHome, checking, exec, hc, home, layout, openOverlay, props, 
 import { launchProfile } from "./agent-settings.js";
 import { BacklogClient } from "./backlog.js";
 import { badge, button, colors, fonts, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
-import { AGENT_LABEL, PENDING_STARTS, UNREAD, cloneFolderOf, inPlan, pendingStarts, startedTerminal, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerTabName, markedRead, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
+import { AGENT_LABEL, PENDING_STARTS, UNREAD, cloneFolderOf, errorLineOf, inPlan, pendingStarts, startedTerminal, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerTabName, markedRead, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -254,7 +254,7 @@ export default class Projects extends View {
     cx.spawn(async (cx) => {
       const launcher = props()?.launcher ?? `${appHome()}/bin/start-claude.ps1`;
       const { profile, pluginCacheFile, warning } = await managerProfile();
-      if (warning) this.error = warning;
+      if (warning) this.error = errorLineOf(warning, "warning");
       // Looked for only from here: the tab is requested right after.
       start.tabs = new Set(this.tabsById().keys());
       start.since = Date.now();
@@ -333,7 +333,7 @@ export default class Projects extends View {
       if (!terminal) {
         if (Date.now() - (start.since || 0) > START_MS) {
           setShared(PENDING_STARTS, withoutStart(shared(PENDING_STARTS), start.transcriptId));
-          this.error = "A new session started, but its terminal was not found to label: Backlog may not list it.";
+          this.error = { tone: "warning", text: "A new session started, but its terminal was not found to label: Backlog may not list it." };
           cx.notify();
         }
         continue;
@@ -347,7 +347,7 @@ export default class Projects extends View {
           setShared(SELECTED, { terminal: terminal.address, tab: terminal.labels?.["herdr.tab"] ?? null, from: "projects" });
           this.error = null;
         } else {
-          this.error = `Could not label the new session's terminal ${terminal.address}: ${(labelled.stderr ?? "").trim()}`;
+          this.error = { tone: "error", text: `Could not label the new session's terminal ${terminal.address}: ${(labelled.stderr ?? "").trim()}` };
         }
         cx.notify();
       });
@@ -476,6 +476,7 @@ export default class Projects extends View {
     const selected = shared(SELECTED)?.terminal ?? null;
     this.unread = unreadOf(shared(UNREAD));
     const needs = groups.reduce((n, g) => n + g.needs, 0);
+    const error = errorLineOf(this.error);
     return v_flex()
       .id("backlog-projects")
       .size_full()
@@ -492,7 +493,7 @@ export default class Projects extends View {
       .child(v_flex().id("projects-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
         .when(groups.length === 0, (el) => el.child(div().px(8).py(4).text_size(12).text_color(t.muted).child("No sessions running")))
         .children(groups.flatMap((g) => this.group(t, g, selected))))
-      .when(this.error !== null, (el) => el.child(message(h_flex().mx(8), { tone: this.error.tone, marker: div() })
-        .child(div().flex_1().min_w(0).child(this.error.text))));
+      .when(error !== null, (el) => el.child(message(h_flex().mx(8), { tone: error.tone, marker: div() })
+        .child(div().flex_1().min_w(0).child(error.text))));
   }
 }
