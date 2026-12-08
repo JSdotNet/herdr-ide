@@ -10,13 +10,13 @@
 // the Herdr mods grant (read_item, ./backlog.js). props: { contextWindow? } — the tokens a session
 // may hold when its model does not say (200k).
 
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { readFile, readdir, exists } from "fs/promises";
 import os from "os";
 import { agents, checking, exec, focused, hc, home, panes, props, shared, terminals, theme, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
-import { fonts, palette, sectionHeader } from "./backlog-theme.js";
+import { design, fonts, palette } from "./backlog-theme.js";
 import {
   SELECTED, contextPercent, emptyFacts, entryView, folderName, followedAddress, foldText, labelledSession, taskLook, worktreeText,
 } from "./session.js";
@@ -202,37 +202,55 @@ export default class SessionSidebar extends View {
     return was !== JSON.stringify(this.entry.view) + JSON.stringify(this.entry.pr) || Boolean(this.entry.error);
   }
 
+
+  // The card reads like the Code tab's environment popover: title-case headings, one 28px row per
+  // fact with a muted icon in front and a muted note behind, and a rule between the sections.
   heading(t, text, right = null) {
-    return h_flex().items_center().justify_between()
-      .child(sectionHeader(div().px(0).py(0), text))
-      .when(right !== null, (el) => el.child(div().text_size(12).text_color(t.foreground).child(right)));
+    return h_flex().h(24).px(8).items_center().justify_between()
+      .child(div().font_semibold().text_size(13).text_color(t.foreground).child(text))
+      .when(right !== null, (el) => el.child(right));
+  }
+
+  icon(t, name) {
+    return div().w(16).flex_none().text_color(t.muted).child(svg(`mods/backlog-session/${name}.svg`).size(15));
+  }
+
+  // One fact: icon, text (a node or a string), and an optional muted note on the right.
+  line(t, id, iconName, text, note = null) {
+    const body = typeof text === "string" ? div().flex_1().min_w(0).truncate().child(text) : text.flex_1().min_w(0);
+    return h_flex().id(id).h(28).px(8).gap(10).items_center().rounded(design.rowRadius)
+      .hover((s) => s.bg(t.raised))
+      .child(this.icon(t, iconName))
+      .child(body)
+      .when(note !== null, (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(note)));
+  }
+
+  muted(t, text) {
+    return div().px(8).py(4).text_size(12).text_color(t.muted).child(text);
+  }
+
+  rule(t) {
+    return div().h(1).mx(8).my(6).bg(t.border);
   }
 
   link(t, id, text, url) {
-    return div().id(id).truncate().text_color(t.accent).cursor_pointer()
-      .hover((s) => s.text_color(t.foreground))
+    return div().id(id).truncate().cursor_pointer()
+      .hover((s) => s.text_color(t.accent))
       .tooltip(url)
       .on_click((_e, cx) => cx.open_url(url))
       .child(text);
   }
 
-  chip(text, bg, ink) {
-    return div().px(6).py(1).rounded(4).text_size(11).bg(bg).text_color(ink).child(text);
-  }
-
   entrySection(t, facts) {
-    const section = v_flex().gap(6).child(this.heading(t, "BACKLOG ENTRY"));
-    if (!facts.entryId) return section.child(div().text_size(12).text_color(t.muted).child("No Backlog entry named in this session."));
+    const section = v_flex().child(this.heading(t, "Backlog entry"));
+    if (!facts.entryId) return section.child(this.muted(t, "No Backlog entry named in this session."));
     const view = this.entry?.id === facts.entryId ? this.entry.view : null;
     if (!view) {
       const said = this.entry?.error ? `Backlog: ${this.entry.error}` : "Reading the entry…";
-      return section.child(div().text_size(12).text_color(this.entry?.error ? t.errorText : t.muted).child(said));
+      return section.child(this.muted(t, said).when(Boolean(this.entry?.error), (el) => el.text_color(t.errorText)));
     }
-    return section
-      .child(div().font_semibold().line_height(1.4).child(view.title))
-      .child(h_flex().gap(6)
-        .when(Boolean(view.type), (el) => el.child(this.chip(view.type, t.info, t.working)))
-        .when(Boolean(view.status), (el) => el.child(this.chip(view.status, t.raised, t.muted))));
+    const note = [view.type, view.status].filter(Boolean).join(" · ") || null;
+    return section.child(this.line(t, "session-entry", "entry", div().truncate().tooltip(view.title).child(view.title), note));
   }
 
   environment(t, facts) {
@@ -240,13 +258,24 @@ export default class SessionSidebar extends View {
     const branch = pane?.branch || facts.branch;
     const folder = facts.cwd || pane?.cwd;
     const pr = facts.pullRequest ?? (this.entry?.id === facts.entryId ? this.entry?.pr : null);
-    return v_flex().gap(6)
-      .child(this.heading(t, "ENVIRONMENT"))
-      .child(div().truncate().font_family(fonts.mono).text_size(12).text_color(t.muted).child(branch || "No branch"))
-      .when(Boolean(folder), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).tooltip(folder).child(`Worktree · ${worktreeText(folder)}`)))
+    return v_flex()
+      .child(this.heading(t, "Environment"))
+      .when(Boolean(folder), (el) => el.child(this.line(t, "session-folder", "folder", div().truncate().tooltip(folder).child(worktreeText(folder)))))
+      .child(this.line(t, "session-branch", "branch",
+        div().truncate().font_family(fonts.mono).text_size(12).when(!branch, (d) => d.text_color(t.muted)).child(branch || "No branch"),
+        folder && branch ? "Worktree" : null))
       .child(pr
-        ? this.link(t, "session-pr", `Pull request #${pr.number}`, pr.url).text_size(12)
-        : div().text_size(12).text_color(t.muted).child("No pull request yet"));
+        ? this.line(t, "session-pr", "pull-request", this.link(t, "session-pr-link", `Pull request #${pr.number}`, pr.url), pr.repository)
+        : this.line(t, "session-pr", "pull-request", div().truncate().text_color(t.muted).child("No pull request yet")));
+  }
+
+  context(t, facts) {
+    const pct = contextPercent(facts.context, props()?.contextWindow ?? null);
+    const meter = h_flex().gap(8).items_center()
+      .child(div().text_size(12).text_color(t.muted).child(pct === null ? "—" : `${pct}%`))
+      .child(div().w(28).h(4).rounded(2).bg(t.raised)
+        .child(div().h(4).rounded(2).w(`${pct ?? 0}%`).bg(pct !== null && pct >= 85 ? t.blocked : t.accent)));
+    return this.heading(t, "Context", meter).h(28);
   }
 
   tasks(t, facts) {
@@ -255,47 +284,47 @@ export default class SessionSidebar extends View {
       now: { ring: t.accent, fill: null, ink: t.foreground },
       todo: { ring: t.strong, fill: null, ink: t.muted },
     };
-    return v_flex().gap(8)
-      .child(this.heading(t, "TASKS"))
-      .when(facts.tasks.length === 0, (el) => el.child(div().text_size(12).text_color(t.muted).child("No task list yet.")))
+    const doneCount = facts.tasks.filter((task) => taskLook(task.status) === "done").length;
+    const count = facts.tasks.length ? div().text_size(12).text_color(t.muted).child(`${doneCount}/${facts.tasks.length}`) : null;
+    return v_flex()
+      .child(this.heading(t, "Tasks", count))
+      .when(facts.tasks.length === 0, (el) => el.child(this.muted(t, "No task list yet.")))
       .children(facts.tasks.map((task, i) => {
         const l = look[taskLook(task.status)];
-        return h_flex().id(`task-${i}`).gap(8).items_start()
-          .child(div().w(14).h(14).mt(1).flex_none().rounded(7).border(1.5).border_color(l.ring).when(l.fill !== null, (el) => el.bg(l.fill)))
-          .child(div().flex_1().line_height(1.35).text_color(l.ink).child(task.label));
+        return h_flex().id(`task-${i}`).px(8).py(4).gap(10).items_start()
+          .child(div().w(16).flex_none().pt(2).child(div().w(12).h(12).ml(2).rounded(6).border(1.5).border_color(l.ring).when(l.fill !== null, (el) => el.bg(l.fill))))
+          .child(div().flex_1().min_w(0).line_height(1.35).text_color(l.ink).child(task.label));
       }));
   }
 
-  context(t, facts) {
-    const pct = contextPercent(facts.context, props()?.contextWindow ?? null);
-    return v_flex().gap(6)
-      .child(this.heading(t, "CONTEXT", pct === null ? "—" : `${pct}%`))
-      .child(div().h(6).rounded(3).bg(t.raised)
-        .child(div().h(6).rounded(3).w(`${pct ?? 0}%`).bg(pct !== null && pct >= 85 ? t.blocked : t.accent)));
-  }
-
   outputs(t, facts) {
-    return v_flex().gap(6)
-      .child(this.heading(t, "OUTPUTS"))
-      .when(facts.artifacts.length === 0, (el) => el.child(div().text_size(12).text_color(t.muted).child("Nothing published yet.")))
-      .children(facts.artifacts.map((a, i) => v_flex().gap(0)
-        .child(this.link(t, `artifact-${i}`, a.title, a.url))
-        .child(div().text_size(11).text_color(t.muted).child(a.kind))));
+    return v_flex()
+      .child(this.heading(t, "Outputs"))
+      .when(facts.artifacts.length === 0, (el) => el.child(this.muted(t, "Nothing published yet.")))
+      .children(facts.artifacts.map((a, i) =>
+        this.line(t, `artifact-${i}`, "output", this.link(t, `artifact-link-${i}`, a.title, a.url), a.kind)));
   }
 
   render(_cx) {
     const t = palette(theme());
-    const root = v_flex().id("backlog-session").size_full().px(14).py(16).gap(18)
-      .bg(t.chrome).font_family(fonts.base).text_size(13).text_color(t.foreground).overflow_y_scrollbar();
-    if (!this.shown) return root.child(div().text_size(12).text_color(t.muted).child("Pick a session in the menu, or focus a Claude tab."));
-    if (this.problem && !this.shown.file) return root.child(div().text_size(12).text_color(t.muted).child(this.problem));
+    const root = v_flex().id("backlog-session").size_full().p(8)
+      .bg(t.background).font_family(fonts.base).text_size(13).text_color(t.foreground).overflow_y_scrollbar();
+    // A card sized to what it holds, not the column's height.
+    const card = v_flex().w_full().flex_none().py(8).px(4).rounded(design.cardRadius)
+      .border(1).border_color(t.border).bg(t.chrome);
+    if (!this.shown) return root.child(card.child(this.muted(t, "Pick a session in the menu, or focus a Claude tab.")));
+    if (this.problem && !this.shown.file) return root.child(card.child(this.muted(t, this.problem)));
     const facts = this.shown.facts;
-    return root
+    return root.child(card
       .child(this.entrySection(t, facts))
+      .child(this.rule(t))
       .child(this.environment(t, facts))
-      .child(this.tasks(t, facts))
+      .child(this.rule(t))
       .child(this.context(t, facts))
+      .child(this.rule(t))
+      .child(this.tasks(t, facts))
+      .child(this.rule(t))
       .child(this.outputs(t, facts))
-      .when(Boolean(this.problem), (el) => el.child(div().text_size(11).text_color(t.errorText).child(this.problem)));
+      .when(Boolean(this.problem), (el) => el.child(this.muted(t, this.problem).text_size(11).text_color(t.errorText))));
   }
 }

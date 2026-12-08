@@ -54,6 +54,7 @@ test("the session's two headers are scoped to it and the queue to every session"
   assert.equal(scopeOf("session-head"), "session");
   assert.equal(scopeOf("session-sidebar-head"), "session");
   assert.equal(find(layout, "session-sidebar-head").content.props.label, "Session details");
+  assert.equal(find(layout, "session-sidebar-head").content.props.full, false, "Session details has no full screen");
   assert.equal(scopeOf("queue-head"), "all");
   for (const id of ["sidebar-head", "tools-head"]) assert.equal(scopeOf(id), undefined, `${id} has no scope`);
 });
@@ -81,13 +82,18 @@ test("the tool panes header switches the tool-tabs stack", () => {
   assert.equal(head.content.props?.stack, "tool-tabs");
 });
 
-test("the Menu header has no full screen and starts a new session; the other areas keep full screen", () => {
+test("the Menu header has no full screen and starts a new session; Session details has no full screen; the other areas keep it", () => {
   const propsOf = (id) => find(layout, id)?.content?.props ?? {};
   const sidebar = propsOf("sidebar-head");
   assert.equal(sidebar.full, false, "sidebar-head turns full screen off");
   assert.equal(sidebar.newSession, true, "sidebar-head draws New session");
   assert.deepEqual(headerButtons(sidebar), ["new", "collapse"]);
-  for (const id of ["session-head", "session-sidebar-head", "tools-head", "queue-head"]) {
+  // Session details is a card sized to its content: no full screen either, and no New session.
+  const details = propsOf("session-sidebar-head");
+  assert.equal(details.full, false, "session-sidebar-head turns full screen off");
+  assert.equal(details.newSession, undefined, "session-sidebar-head starts no session");
+  assert.deepEqual(headerButtons(details), ["collapse"]);
+  for (const id of ["session-head", "tools-head", "queue-head"]) {
     const p = propsOf(id);
     assert.equal(p.full, undefined, `${id} keeps full screen`);
     assert.equal(p.newSession, undefined, `${id} starts no session`);

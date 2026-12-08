@@ -1,4 +1,5 @@
-// The Queue: Backlog's session requests with their state and the dispatcher that claimed each, the
+// The Queue: Backlog's session requests with their state and the dispatcher that claimed each, a
+// plan request with its plan's progress bar (./progress.js, the Projects mod's copy), the
 // answers waiting to be delivered and the session each goes to, and the Dispatch switch, which
 // pauses and resumes the orchestrator's dispatching (set_dispatch_paused); while paused, the
 // repositories the pause holds back, each with Resume. A repository paused after three failed
@@ -14,7 +15,8 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, props, setShared, checking, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
-import { design, fonts, fontWeight, palette } from "./backlog-theme.js";
+import { colors, design, fonts, fontWeight, palette, state } from "./backlog-theme.js";
+import { progressOf, segmentsOf } from "./progress.js";
 
 const POLL_MS = 5_000;
 // After a failure (the app closed, no grant) it backs off to this.
@@ -26,6 +28,8 @@ export const SHARED = "backlog.queue";
 const ACTIVE = new Set(["requested", "claimed", "started"]);
 // The design's request tags: a tint behind the state's ink, by palette name.
 const TAG = { requested: ["raised", "muted"], claimed: ["info", "working"], started: ["success", "successText"] };
+// A plan request's progress bar, marked as the Projects mod and the plan-based task list mark it.
+const MARK = { done: state.done, inSession: colors.primary, ready: state.working };
 
 export default class Queue extends View {
   init(_props, cx) {
@@ -40,6 +44,9 @@ export default class Queue extends View {
     this.loaded = false;
     this.updatedAt = null;
     this.titles = new Map();
+    // A plan request's entries by its tag, from get_plan_items on every read; absent until Backlog
+    // answers, and kept as last read when a read fails.
+    this.plans = new Map();
     // A delivery's session by its id: its title in Backlog, read once per session.
     this.sessions = new Map();
     this.switching = false;
@@ -75,6 +82,7 @@ export default class Queue extends View {
         const requests = (queue?.requests ?? []).filter((r) => ACTIVE.has(r.state));
         const pending = deliveries?.deliveries ?? [];
         await this.resolveTitles(requests);
+        await this.resolvePlans(requests);
         await this.resolveSessions(pending);
         if (generation !== this.generation) return;
         this.apply(cx, {
@@ -105,6 +113,25 @@ export default class Queue extends View {
         // Not kept: the next read tries again.
       }
     }
+  }
+
+  // Each plan request's entries, read again on every poll so its bar moves as entries finish.
+  async resolvePlans(requests) {
+    const tags = new Set(requests.filter((r) => r.kind === "plan" && r.planTag).map((r) => r.planTag));
+    for (const tag of this.plans.keys()) if (!tags.has(tag)) this.plans.delete(tag);
+    await Promise.all([...tags].map(async (tag) => {
+      try {
+        const answer = await this.client.call("get_plan_items", { planId: tag });
+        this.plans.set(tag, answer?.entries ?? []);
+      } catch {
+        // Kept as last read: the next read tries again.
+      }
+    }));
+  }
+
+  progress(r) {
+    const entries = r.kind === "plan" ? this.plans.get(r.planTag) : undefined;
+    return entries ? progressOf({ entries }) : null;
   }
 
   // Each delivery's session title, from one list_sessions read whenever a delivery names a session
@@ -172,7 +199,10 @@ export default class Queue extends View {
     const signature = JSON.stringify([
       next.paused, next.error, next.killSwitch,
       next.pausedRepositories.map((p) => [p.repository, p.failuresInRow]),
-      next.requests.map((r) => [r.id, r.state, r.claimedBy]),
+      next.requests.map((r) => {
+        const p = this.progress(r);
+        return [r.id, r.state, r.claimedBy, p && [p.total, p.done, p.inSession, p.ready]];
+      }),
       [...this.sessions.entries()],
       next.deliveries.map((d) => [d.id, d.state, d.desktopSessionId]),
     ]);
@@ -216,11 +246,29 @@ export default class Queue extends View {
     return this.pausedRepositories.some((p) => p.repository.toLowerCase() === lower) ? "held: repository paused after failed sessions" : null;
   }
 
+  // The plan's bar as the Projects mod draws it: done, in a session, ready, then what is left.
+  bar(t, progress) {
+    const segments = segmentsOf(progress);
+    const used = segments.reduce((n, s) => n + s.part, 0);
+    return h_flex()
+      .h(4)
+      .rounded(2)
+      .overflow_hidden()
+      .bg(t.chrome)
+      .children(segments.map((s) => div().h(4).flex_basis(0).flex_grow(s.part).bg(MARK[s.mark])))
+      .when(used < 1, (el) => el.child(div().h(4).flex_basis(0).flex_grow(1 - used)));
+  }
+
   requestCard(t, r) {
     const repo = r.repository.split("/").pop();
     const held = this.heldBy(r);
+    const progress = this.progress(r);
+    const shown = Boolean(progress?.total);
     return this.card(t, `req-${r.id}`)
-      .child(div().text_size(13).font_weight(fontWeight.medium).text_color(t.foreground).child(this.title(r)))
+      .child(h_flex().gap(8).items_center()
+        .child(div().flex_1().min_w(0).text_size(13).font_weight(fontWeight.medium).text_color(t.foreground).child(this.title(r)))
+        .when(shown, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child(`${progress.done} / ${progress.total}`))))
+      .when(shown, (el) => el.child(this.bar(t, progress)))
       .child(h_flex().gap(6).items_center().text_size(11).text_color(t.muted)
         .child(this.tag(t, r.state))
         .child(div().truncate().child(repo))
