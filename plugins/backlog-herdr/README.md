@@ -253,6 +253,7 @@ Apache-2.0 project) and says in `CHANGES.md` where it came from and what changed
 | `mods/backlog-chat` | Herdr Zoo `claude-chat` at `b5f79d4` | Backlog's header and question card ([The chat](#the-chat)); it worked on Windows as it was |
 | `mods/backlog-changes` | Power Tools `git-diff` at `a611f0b` | The selected session's diff, and notes on its lines a session reads from Backlog ([The Changes tab](#the-changes-tab)) |
 | `mods/backlog-artifacts` | Power Tools `file-editor` at `a611f0b`, its HTML preview alone | The Artifacts tab ([Artifacts](#artifacts)); its `html-preview.py` found no Chrome on Windows, which keeps it off `PATH` |
+| `mods/backlog-sessions`, its `commands.js`, `composer.js` and the / menu in `view.js` alone | Herdr Zoo `claude-chat` at `b5f79d4`, by way of `mods/backlog-chat` | The New session box's / menu ([New session](#new-session)); the rest of the mod is Backlog's own |
 
 ## The Changes tab
 
@@ -297,6 +298,34 @@ The card answers through `answer_question`, as the bell's card does, so Backlog 
 to the session's waiting hook (local ADR 0041) and a question answered on the phone or in the
 Backlog app drops off the card on the next read. The chat reads Backlog about every 5 seconds while it
 shows, and not at all while the bell's `backlog.needsYou` lists nothing for the session.
+
+A `/` at the start of the box or after a space opens the / menu: Claude's commands, then every
+skill the transcript's skill listing names, a plugin's as `plugin:skill` (`backlog-tools:catch-up`)
+and those listed without a description too. The skills on disk for the session's folder give a
+listed skill with no description its own and stand in until the transcript has a listing; the
+listing's names win. The menu ranks an exact name or the part after the colon first, so
+`/catch-up` finds `backlog-tools:catch-up`, then names starting with what's typed, then the part
+after the colon starting with it, then names containing it. It shows 8 rows and ↑ ↓ scroll
+through every match; Tab or a click fills the name in with a space after it, and so does Enter
+further into the message, but Enter on a `/` that starts the box runs the highlighted entry at
+once, as Claude's own menu does. Esc closes it.
+
+The **+** left of the box opens a menu:
+
+| Item | Does |
+| --- | --- |
+| Add files or photos | herdr's file picker; each file goes in at the caret as an `@` reference, quoted when its path has a space |
+| Add folder | herdr's folder picker, then sends `/add-dir <folder>`, which Claude confirms in its terminal |
+| Slash commands | puts a `/` at the caret and opens the / menu |
+| Plugins | each enabled plugin with its skill count; one picked lists its skills, each list with a back row, and a skill picked puts `/plugin:skill ` in the box |
+
+In a dev container session Add files and Add folder are off, their tooltip saying why: the
+container cannot see this machine's files, and the skills on disk are not read. Whenever no
+plugin was found on disk, a dev container always, Plugins groups the listing's namespaced skills
+instead; it is off while neither has one. An image pasted into the box still goes to Claude's
+own paste, as before. The composer's model is
+`composer.js` and the disk discovery `skills.js`, held by `composer.test.mjs` and
+`skills.test.mjs`; `backlog-sessions` holds a byte-for-byte copy of each.
 `mods/backlog-chat/CHANGES.md` lists every change to the original.
 
 ## The Activity pane
@@ -807,6 +836,31 @@ and selects it in the menu, so it appears in Projects (or Shaping) and the Sessi
 one not found within 30 seconds is dropped with an error line under Projects. A value Claude would
 not take is refused before anything starts. The model is `sessions.js`, held by
 `sessions.test.mjs`.
+
+The box has the chat's / menu and **+** menu ([The chat](#the-chat)), from copies of its
+`composer.js`, `skills.js` and `commands.js`. A new session has no transcript to list its skills,
+so the / menu offers Claude's commands and the skills Claude Code would offer in the chosen folder,
+found on disk:
+
+- each enabled plugin's skills as `plugin:skill`, from `~/.claude/plugins/installed_plugins.json`
+  (a project-scope install only for its own folder) and the `enabledPlugins` of
+  `~/.claude/settings.json`, then the folder's `.claude/settings.json` and
+  `.claude/settings.local.json`, a plugin counting when the last of those to name it says `true`;
+  each read from
+  `<installPath>/skills/*/SKILL.md`, or the folders its `.claude-plugin/plugin.json` names;
+- `~/.claude/skills/*/SKILL.md` and the folder's `.claude/skills/*/SKILL.md` by bare name.
+
+A skill whose frontmatter says `user-invocable: false` is left out; its description is the
+frontmatter's. Claude's built-in and claude.ai skills are on no disk, so they are not offered.
+The folder is read off the UI thread, again when the folder changes or **+** opens, and never
+while `herdr-app check` loads the mod. The menu ranks and scrolls as the chat's does, but Enter
+always fills the name in, since nothing runs until the session starts; Esc closes it, and a second
+Esc leaves the view.
+
+On the **+** menu, Add files or photos and Slash commands do what they do in the chat, and Plugins
+drills into the same folder's plugins. Add folder takes herdr's folder picker and puts the folder
+as a removable chip above the box; Start passes each as `--add-dir <folder>`, which
+`start-claude.ps1` hands on to Claude.
 
 ### The session menu
 
