@@ -11,6 +11,7 @@ import * as mine from './pace.js';
 
 const SL = path.join(os.homedir(), '.claude', 'statusline', 'statusline.mjs');
 const has = fs.existsSync(SL) && process.env.CLAUDE_DAY_START_HOUR === undefined;
+const skip = !has && 'the statusline is not on this machine, or CLAUDE_DAY_START_HOUR moves its day';
 const theirs = has ? await import(pathToFileURL(SL).href) : null;
 
 // A small deterministic random walk over a few weeks, clock changes included.
@@ -26,7 +27,7 @@ function* readings() {
   }
 }
 
-test('pace equals the statusline', { skip: !has }, () => {
+test('pace equals the statusline', { skip }, () => {
   for (const { pct, resets, now } of readings()) {
     const a = mine.pace(pct, resets, now);
     const b = theirs.getPace({ sevenDay: pct, sevenDayResets: new Date(resets) }, new Date(now));
@@ -41,7 +42,7 @@ test('pace equals the statusline', { skip: !has }, () => {
   }
 });
 
-test('usable time equals the statusline', { skip: !has }, () => {
+test('usable time equals the statusline', { skip }, () => {
   for (const { resets, now } of readings()) {
     const from = resets - mine.WEEK_MS;
     assert.equal(mine.usableMsBetween(from, now), theirs.usableMsBetween(new Date(from), new Date(now)));
@@ -51,7 +52,7 @@ test('usable time equals the statusline', { skip: !has }, () => {
   }
 });
 
-test('burst equals the statusline at the moment of the reading', { skip: !has }, () => {
+test('burst equals the statusline at the moment of the reading', { skip }, () => {
   const resets = Date.parse('2026-11-29T04:00:00Z');
   const at = Date.parse('2026-11-24T15:00:00Z');
   const cases = [
