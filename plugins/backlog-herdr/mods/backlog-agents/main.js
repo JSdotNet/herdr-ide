@@ -1,8 +1,9 @@
 // The Agents part of the menu column (layouts/backlog.json, design artboard MenuAgents): one row
 // per long-running agent — the orchestrator, tend-brain, the Goal tracker and the assistant — each
 // a pinned herdr tab running its skill under /loop through the start-claude.ps1 launcher. A row
-// shows the agent's own glyph (`icon` in ./agents.js), its herdr state, its last and next tick, a needs-you badge while it is blocked on
-// the person or Backlog holds a question its session asked, and opens its tab on click; a running
+// shows the agent's own glyph (`icon` in ./agents.js), its herdr state, its last and next tick, a
+// needs-you badge while it is blocked on the person or Backlog holds a question its session asked,
+// and opens its tab on click; a running
 // agent's row offers Stop, which closes its tab; a missing or stopped agent's row offers Start, which
 // opens its pinned tab in the agent's folder — asking for one with the folder picker when none is
 // set. props: { agents?: { <key>: { folder?, pace?, skill? } }, launcher? } (./agents.js).
@@ -323,10 +324,11 @@ export default class Agents extends View {
   row(t, row, selected) {
     const { agent, state } = row;
     const offer = startable(state);
+    const ink = offer ? t.muted : t.foreground;
     const el = rowStyle(h_flex().id(`agent-${agent.key}`), { selected, hover: !offer })
       .child(div().w(8).h(8).rounded(4).flex_none().bg(offer ? t.dim : t[DOT[state]] ?? t.unknown))
-      .child(div().w(14).flex_none().text_color(offer ? t.muted : t.foreground).child(svg(`mods/backlog-agents/${agent.icon}.svg`).size(14)))
-      .child(div().flex_1().truncate().text_color(offer ? t.muted : t.foreground).child(agent.title))
+      .child(div().w(14).flex_none().text_color(ink).child(svg(`mods/backlog-agents/${agent.icon}.svg`).size(14)))
+      .child(div().flex_1().truncate().text_color(ink).child(agent.title))
       .when(row.needs, (el) => el.child(this.badge(t)));
     if (offer) {
       return el

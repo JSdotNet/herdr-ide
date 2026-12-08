@@ -753,8 +753,8 @@ working, idle, done.
 
 The head row is the repository's [project manager](#the-project-manager): the live terminal
 labelled `backlog.agent=project-manager`, its group found from its folder. It shows a clipboard
-glyph (`clipboard.svg`), coloured as its title, the agent's herdr state and the needs-you badge, and a click opens its tab. With none running — or only one
-whose agent stopped, a tab left at its shell that reports no status — the row offers
+glyph (`clipboard.svg`), coloured as its title, the agent's herdr state and the needs-you badge,
+and a click opens its tab. With none running — or only one whose agent stopped, a tab left at its shell that reports no status — the row offers
 **Start**: `tab.new` named `PM <name>` in the clone folder (git's common dir), running Claude
 through `bin/start-claude.ps1` under the long-running agents' profile ([Launch
 settings](#launch-settings)) on a conversation named up front, with
