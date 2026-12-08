@@ -2,6 +2,8 @@
 // long-running agents there are, how one is found among herdr's terminals, how one is started, and
 // what its row says about its ticks.
 
+import { folderFor, profileArguments } from "./agent-settings.js";
+
 // The label a started agent's terminal carries, so its row finds it again after a restart of the
 // window or a reboot (a kept terminal keeps its address and labels).
 export const LABEL = "backlog.agent";
@@ -17,8 +19,7 @@ export const AGENTS = [
 ];
 
 // The agents with the layout's overrides: props.agents = { <key>: { folder?, pace?, skill? } }.
-// A folder is where the agent's tab starts (tend-brain's is the Brain folder); none starts it where
-// the focused space's terminals are.
+// A layout folder is where the agent's tab starts when the person set none in the settings dialog.
 export function agentsFrom(overrides) {
   const given = overrides && typeof overrides === "object" ? overrides : {};
   return AGENTS.map((a) => {
@@ -45,18 +46,21 @@ export function unlabelledIn(tabId, terminals) {
   return (terminals ?? []).find((t) => t?.state === "live" && labelsOf(t)["herdr.tab"] === tabId && !labelsOf(t)[LABEL]) ?? null;
 }
 
-// The tab.new arguments that start an agent: its pinned tab, named for the agent, running Claude
-// through the start-claude.ps1 launcher (so a reboot brings it back on the same conversation) with
+// The tab.new arguments that start an agent: its pinned tab, named for the agent, in the folder the
+// person set for it (./agent-settings.js), running Claude through the start-claude.ps1 launcher (so
+// a reboot brings it back on the same conversation) under the long-running agents' profile, with
 // `/loop <skill>` as its first message. herdr appends `task` to argv as one more argument.
 // The conversation is named up front (`--session-id`), so the terminal can carry it as
 // `claude.session=<id>` and a Backlog question its session asks reaches the row's badge.
-export function startArguments(agent, { launcher, folder, transcriptId, shell = "pwsh" }) {
+// null when the agent has no folder to start in, the home folder included: Start asks for one then,
+// rather than open it where Claude Code would ask for workspace trust on every start.
+export function startArguments(agent, { launcher, settings, home = null, pluginCacheFile = null, transcriptId, shell = "pwsh" }) {
+  const folder = folderFor(agent.key, settings, agent.folder, { home });
+  if (!folder) return null;
   const argv = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher];
   if (transcriptId) argv.push("--session-id", transcriptId);
-  argv.push("--permission-mode", "acceptEdits");
-  const args = { name: agent.title, argv, focus: true };
-  const where = agent.folder ?? folder;
-  if (where) args.folder = where;
+  argv.push(...profileArguments(settings?.agents, { pluginCacheFile }));
+  const args = { name: agent.title, argv, focus: true, folder };
   if (agent.skill) args.task = `/loop ${agent.skill}`;
   return args;
 }
