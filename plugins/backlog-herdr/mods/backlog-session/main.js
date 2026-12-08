@@ -134,6 +134,8 @@ export default class SessionSidebar extends View {
     this.settings = { cwd: undefined, at: 0, list: [] };
     // The Context rows opened in place, by key.
     this.open = new Set();
+    // The Context section folded to its heading; it opens expanded.
+    this.contextCollapsed = false;
     if (checking()) return;
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     cx.timer.after(50, (cx) => this.tick(cx));
@@ -329,7 +331,8 @@ export default class SessionSidebar extends View {
 
   // Context, as Claude Desktop's Context view: how full against the auto-compact window, a stacked
   // bar, a row per category (≈ where estimated) that opens in place to what it counts, the buffer
-  // and free space, the tools kept out of context and the compactions so far.
+  // and free space, the tools kept out of context and the compactions so far. Clicking the heading
+  // folds the section to it, the share used kept on the right.
   context(t, facts) {
     const resolved = resolveWindow({
       model: facts.model ?? facts.context?.model ?? null,
@@ -339,9 +342,20 @@ export default class SessionSidebar extends View {
       configured: props()?.contextWindow ?? null,
     });
     const b = contextBreakdown(facts, resolved);
-    const section = v_flex().child(this.heading(t, "Context", div().text_size(12)
+    const title = h_flex().gap(6).items_center()
+      .child(div().w(10).flex_none().text_size(10).text_color(t.muted).child(this.contextCollapsed ? "▸" : "▾"))
+      .child("Context");
+    const heading = this.heading(t, title, div().text_size(12)
       .text_color(b.percent !== null && b.percent >= 85 ? t.blocked : t.muted)
-      .child(b.percent === null ? "—" : `${b.percent}% used`)));
+      .child(b.percent === null ? "—" : `${b.percent}% used`))
+      .id("context-heading").rounded(design.rowRadius).cursor_pointer()
+      .hover((s) => s.bg(t.raised))
+      .on_click((_e, cx) => {
+        this.contextCollapsed = !this.contextCollapsed;
+        cx.notify();
+      });
+    const section = v_flex().child(heading);
+    if (this.contextCollapsed) return section;
     if (b.used === null) return section.child(this.muted(t, "No reply yet to measure."));
     const auto = windowLabel(resolved.source);
     const model = facts.model ?? facts.context?.model ?? "unknown model";
