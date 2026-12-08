@@ -95,6 +95,15 @@ export const managerLabels = ({ repository, transcriptId }) => [
   ...(transcriptId ? [`claude.session=${transcriptId}`] : []),
 ];
 
+// A group's head row: "manager" while a labelled project manager heads it, running or stopped;
+// else "start" when its repository is a clone with a GitHub origin (`ownerName`, from
+// ownerNameOf), as a project manager needs one (local ADR 0080 §2); else null, no row — a folder
+// that is no clone, has no GitHub origin, or has not been asked yet.
+export function managerRowOf(group, ownerName) {
+  if (group?.manager) return "manager";
+  return ownerName ? "start" : null;
+}
+
 // Rank by state, the Shaping mod's order: needs you, working, idle, done; a finished terminal last.
 export const RANK = { needs: 0, blocked: 0, working: 1, starting: 1, idle: 2, done: 3, ended: 4 };
 
