@@ -21,6 +21,7 @@ passed `herdr-app check` and opened on Windows (`../../docs/rehearsal.md`).
 | `needs-you.js` | New: `backlog-notify`'s question logic, byte for byte; the card builds its `answer_question` call with it. |
 | `session.js`, `session.test.mjs` | New: which session is followed, the title's prefix, the state word, and which questions are the session's (`node --test session.test.mjs`). |
 | `main.js` | Restyled in Backlog's look from `backlog-theme.js` (`../../theme/`), a copy of which is new here: the chat's base colours come from its `palette()` whatever herdr theme is picked, so a chosen accent, background or text colour still overrides them; the words are in Inter, the header's title in Poppins at 14 px over a 12 px state line, and code, tool lines and the terminal screen in Fira Code instead of the terminal's font; the "Question for you" card sits on the needs-you tint with the stronger border on its choices and its input, as the design's Chat artboard draws it. |
+| `main.js` | Its Chat / Terminal flip leaves the stack alone while a third view shows: the Backlog layout's `views` stack also holds the New session view (`backlog-sessions`). |
 
 The shared keys the original writes (`chat.look`, `chat.views`, `chat.flipped`, …) keep their
 names, so a person moving from `claude-chat` keeps their chat settings. Run one of the two, not

@@ -19,7 +19,7 @@ export const PARTS = Object.freeze([
   { id: "backlog-shaping", label: "Shaping", group: "Menu", parent: "sidebar" },
   { id: "backlog-agents", label: "Agents", group: "Menu", parent: "sidebar" },
   { id: "backlog-projects", label: "Projects", group: "Menu", parent: "sidebar" },
-  { id: "session-sidebar", label: "Session details", group: "Session", rail: "session-sidebar-rail" },
+  { id: "session-sidebar", label: "Activity", group: "Session", rail: "session-sidebar-rail" },
   { id: "tools", label: "Tool panes", group: "Tool panes", rail: "tools-rail" },
   { id: "changes", label: "Changes", group: "Tool panes", parent: "tools", stack: "tool-tabs" },
   { id: "devbook", label: "Devbook", group: "Tool panes", parent: "tools", stack: "tool-tabs" },

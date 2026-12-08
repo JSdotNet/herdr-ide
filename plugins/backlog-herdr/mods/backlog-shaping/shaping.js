@@ -87,3 +87,18 @@ export function rowsFrom({ agents, terminals, tabs, waiting }) {
   }
   return rows.sort((a, b) => RANK[a.state] - RANK[b.state] || b.activity - a.activity || b.seq - a.seq);
 }
+
+// The rows a person marked unread from the session menu (backlog-sessions): terminal addresses,
+// shared as `backlog.unread`. A row draws the unread dot while its address is listed.
+export const UNREAD = "backlog.unread";
+
+export function unreadOf(value) {
+  return new Set((Array.isArray(value) ? value : []).filter((a) => typeof a === "string" && a));
+}
+
+// The marks once the row at `address` is opened, or null when it carried none (nothing to write).
+export function markedRead(value, address) {
+  const marks = unreadOf(value);
+  if (!marks.delete(address)) return null;
+  return [...marks];
+}

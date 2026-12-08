@@ -1,7 +1,7 @@
 // node --test shaping.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clean, elsewhere, parse, rowsFrom, runsFinalCheck, stateOf } from "./shaping.js";
+import { UNREAD, clean, elsewhere, markedRead, parse, rowsFrom, runsFinalCheck, stateOf, unreadOf } from "./shaping.js";
 
 test("a shaping name is a prefix, a separator, then its title", () => {
   assert.deepEqual(parse("PLAN: Agent factory, revised"), { prefix: "PLAN", title: "Agent factory, revised" });
@@ -76,4 +76,12 @@ test("rows: shaping sessions only, ordered needs you, working, idle, done, then 
     ["DESIGN", "mod", "done"],
   ]);
   assert.deepEqual(rowsFrom({}), []);
+});
+
+test("the unread marks: a row is unread while its address is listed; opening it clears the mark", () => {
+  assert.equal(UNREAD, "backlog.unread");
+  assert.deepEqual([...unreadOf(["t1", 2, "t2"])], ["t1", "t2"]);
+  assert.equal(unreadOf("x").size, 0);
+  assert.deepEqual(markedRead(["t1", "t2"], "t1"), ["t2"]);
+  assert.equal(markedRead(["t2"], "t1"), null);
 });

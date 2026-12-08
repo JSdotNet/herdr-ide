@@ -7,6 +7,7 @@
     "height": 560
   },
   "palette": [
+    { "title": "New session", "command": "backlog-area.new-session", "group": "Backlog", "words": "start claude session folder worktree new" },
     { "title": "Backlog layout settings", "command": "mod.open", "args": { "name": "backlog-area" }, "group": "Layout", "words": "show hide parts panes tabs top bar menu queue settings" }
   ]
 }

@@ -7,7 +7,9 @@
 // sessions under) is a folding row with a progress bar marked the way Backlog's plan-based task
 // list marks it, and under it one row per sub-session in its state. A row carries the needs-you
 // badge while herdr reports it blocked or `backlog.needsYou` lists its session, and a click opens
-// its tab and selects it in the menu (`backlog.selectedSession`). props: { build?: "release" | "debug", launcher? }.
+// its tab and selects it in the menu (`backlog.selectedSession`). A right-click on a session, plan
+// or sub-session row opens backlog-sessions' session menu; a row marked unread there carries an
+// accent dot until it is opened (`backlog.unread`). props: { build?: "release" | "debug", launcher? }.
 //
 // Sessions come from herdr's live data (terminals(), agents(), spaces()), which re-renders the mod
 // on a change. Three things it reads beside them, each cached: the repository a folder belongs to
@@ -19,16 +21,23 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { mkdir } from "fs/promises";
-import { agents, appHome, checking, exec, hc, home, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile, window as app } from "herdr";
+import { agents, appHome, checking, exec, hc, home, layout, openOverlay, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile, window as app } from "herdr";
 import { launchProfile } from "./agent-settings.js";
 import { BacklogClient } from "./backlog.js";
 import { badge, button, colors, fonts, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
-import { AGENT_LABEL, cloneFolderOf, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerTabName, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled } from "./projects.js";
+import { AGENT_LABEL, PENDING_STARTS, UNREAD, cloneFolderOf, inPlan, pendingStarts, startedTerminal, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerTabName, markedRead, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
 // The questions Backlog holds for the person, published by the top bar (backlog-topbar).
 const NEEDS_YOU = "backlog.needsYou";
+// The mod whose popup is a session row's right-click menu (props.menu), and its height: four items
+// and a rule, or Move to Shaping's four prefixes under its way back.
+const SESSIONS = "backlog-sessions";
+const MENU_W = 210;
+const MENU_H = 5 * 31 + 19;
+// A plan row or a plan's sub-session: Rename, Mark as unread and Archive, no Move to Shaping.
+const PLAN_MENU_H = 3 * 31 + 19;
 // The groups and plans folded, kept across window restarts.
 const FOLDED = "backlog-projects.folded";
 // New folders and plans are looked up every TICK_MS; a plan's entries are read again every POLL_MS.
@@ -61,9 +70,18 @@ function readFolded() {
   }
 }
 
+
+// A session picked in the menu while the Session area shows New session (backlog-sessions): the
+// area turns to the chat, where the picked session is (backlog-area/buttons.js viewAfterPick).
+function showPicked() {
+  const find = (node) => (node?.id === "views" ? node : (node?.children ?? []).map(find).find(Boolean));
+  if (find(layout())?.active === "new") run("layout.select", { stack: "views", child: "chat" });
+}
+
 export default class Projects extends View {
   init(_props, cx) {
     this.folded = readFolded();
+    this.unread = new Set();
     // cwd → the repository git names for it; a cwd being asked is held as null.
     this.repos = new Map();
     // repository name → its clone folder, from git's common dir.
@@ -74,6 +92,8 @@ export default class Projects extends View {
     // { since, tabs (ids before it), phase: "tab" | "label" | "pin", address, transcriptId, repository }.
     this.pending = new Map();
     this.claiming = false;
+    // The New session starts being labelled, by transcript id.
+    this.labelling = new Set();
     this.error = null;
     // plan tag → { entries, at }; a tag being read is held with its last answer.
     this.plans = new Map();
@@ -83,6 +103,7 @@ export default class Projects extends View {
     if (checking()) return;
     cx.timer.after(0, (cx) => this.tick(cx));
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
+    cx.timer.every(1_000, (cx) => this.claimStarts(cx));
   }
 
   // Asks git for the folders not seen yet, and Backlog for the plans not read yet — or for every
@@ -188,8 +209,27 @@ export default class Projects extends View {
 
   open(row) {
     setShared(SELECTED, { terminal: row.address, tab: row.tab ?? null, from: "projects" });
+    showPicked();
+    const marks = markedRead(shared(UNREAD), row.address);
+    if (marks) setShared(UNREAD, marks);
     if (row.reported) run("agent.focus", { terminal: row.address });
     else if (row.tab) run("tab.select", { id: row.tab });
+  }
+
+  // A session, plan or sub-session row's right-click: the session menu (backlog-sessions) at the
+  // pointer, about the row's tab under its own name. The project manager's row opens none.
+  menu(row) {
+    const tab = row.tab ? this.tabsById().get(row.tab) : null;
+    const terminal = terminals().find((t) => t.address === row.address) ?? null;
+    const height = !row.tab ? 41 : inPlan(row, terminal) ? PLAN_MENU_H : MENU_H;
+    openOverlay({ mod: SESSIONS, kind: "popup", width: MENU_W, height, props: {
+      menu: { address: row.address, tab: row.tab ?? null, title: tab?.name || row.title, plan: Boolean(row.plan), from: "projects" },
+    } });
+  }
+
+  // The unread mark: a small accent dot, set from the session menu, cleared by opening the row.
+  unreadDot(t, row) {
+    return div().id(`unread-${row.address}`).w(6).h(6).rounded(3).flex_none().bg(t.accent).tooltip("Unread");
   }
 
   // Opens the repository's project-manager tab in its clone folder, labelled so its group finds it
@@ -275,6 +315,45 @@ export default class Projects extends View {
     }
   }
 
+  // The New session starts backlog-sessions handed on (`backlog.pendingStarts`): each one's new
+  // terminal is labelled with its conversation and selected in the menu, so Backlog lists it and the
+  // Session area follows it, whether or not the New session view still shows. One not found within START_MS
+  // is dropped with an error line.
+  claimStarts(cx) {
+    const list = pendingStarts(shared(PENDING_STARTS));
+    if (list.length === 0) return;
+    const tabs = [...this.tabsById().values()];
+    const all = terminals();
+    const windows = (app()?.platform ?? "windows") === "windows";
+    for (const start of list) {
+      if (this.labelling.has(start.transcriptId)) continue;
+      // A project manager starting at the same time is never taken for it: without an argv to
+      // match, a start waits until none is.
+      const terminal = startedTerminal(start, { tabs, terminals: all, windows, fallback: this.pending.size === 0 });
+      if (!terminal) {
+        if (Date.now() - (start.since || 0) > START_MS) {
+          setShared(PENDING_STARTS, withoutStart(shared(PENDING_STARTS), start.transcriptId));
+          this.error = "A new session started, but its terminal was not found to label: Backlog may not list it.";
+          cx.notify();
+        }
+        continue;
+      }
+      this.labelling.add(start.transcriptId);
+      cx.spawn(async (cx) => {
+        const labelled = await hc(["label", terminal.address, `claude.session=${start.transcriptId}`]).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
+        setShared(PENDING_STARTS, withoutStart(shared(PENDING_STARTS), start.transcriptId));
+        this.labelling.delete(start.transcriptId);
+        if (labelled.code === 0) {
+          setShared(SELECTED, { terminal: terminal.address, tab: terminal.labels?.["herdr.tab"] ?? null, from: "projects" });
+          this.error = null;
+        } else {
+          this.error = `Could not label the new session's terminal ${terminal.address}: ${(labelled.stderr ?? "").trim()}`;
+        }
+        cx.notify();
+      });
+    }
+  }
+
   // The group's head row: its project manager, opened on a click, or Start while none runs and the
   // repository has a GitHub origin; else no row.
   manager(t, group, selected) {
@@ -324,8 +403,10 @@ export default class Projects extends View {
       .h(height)
       .pl(indent)
       .on_click(() => this.open(row))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu(row); })
       .child(div().w(8).h(8).rounded(4).flex_none().bg(t[DOT[row.state]] ?? t.unknown))
       .child(div().flex_1().truncate().text_color(row.state === "ended" ? t.muted : t.foreground).child(row.title))
+      .when(this.unread.has(row.address), (el) => el.child(this.unreadDot(t, row)))
       .when(Boolean(row.provider), (el) => el.child(div().flex_none().text_size(10).text_color(t.muted).child(row.provider)))
       .when(row.needs, (el) => el.child(this.badge(t)));
   }
@@ -358,10 +439,12 @@ export default class Projects extends View {
       .child(h_flex().gap(8).items_center()
         .child(div().id(`fold-${row.address}`).on_click((_e, cx) => { cx.stop_propagation(); this.fold(key); cx.notify(); }).child(this.chevron(t, open, t.foreground)))
         .child(div().flex_1().truncate().font_semibold().child(row.title))
+        .when(this.unread.has(row.address), (el) => el.child(this.unreadDot(t, row)))
         .child(div().flex_none().text_size(11).text_color(t.muted).child(progress.total ? `${progress.done} / ${progress.total}` : ""))
         .when(row.needs, (el) => el.child(this.badge(t))))
       .child(this.bar(t, progress))
-      .on_click(() => this.open(row));
+      .on_click(() => this.open(row))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu(row); });
     const subs = open ? row.plan.sessions.map((s) => this.session(t, s, 48, selected, 28)) : [];
     return [head, ...subs];
   }
@@ -391,6 +474,7 @@ export default class Projects extends View {
     const t = palette(theme());
     const groups = this.groups();
     const selected = shared(SELECTED)?.terminal ?? null;
+    this.unread = unreadOf(shared(UNREAD));
     const needs = groups.reduce((n, g) => n + g.needs, 0);
     return v_flex()
       .id("backlog-projects")

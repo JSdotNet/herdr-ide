@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AGENT_LABEL, ENTRY_LABEL, MANAGER_KEY, REPOSITORY_LABEL, cloneFolderOf, groupsOf, isManager, managerLabels, managerStartArguments, managerRowOf, managerTabName, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { AGENT_LABEL, ENTRY_LABEL, MANAGER_KEY, PENDING_STARTS, REPOSITORY_LABEL, UNREAD, inPlan, pendingStarts, startedTerminal, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerTabName, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -209,4 +209,71 @@ test("backlog.js is backlog-queue's client, unchanged", () => {
   const mine = fs.readFileSync(path.join(HERE, "backlog.js"), "utf8").replace(/\r\n/g, "\n");
   const theirs = fs.readFileSync(path.join(HERE, "..", "backlog-queue", "backlog.js"), "utf8").replace(/\r\n/g, "\n");
   assert.equal(mine, theirs, "edit mods/backlog-queue/backlog.js and copy it here");
+});
+
+test("the unread marks: a row is unread while its address is listed; opening it clears the mark", () => {
+  assert.equal(UNREAD, "backlog.unread");
+  assert.deepEqual([...unreadOf(["t1", 2, "t2"])], ["t1", "t2"]);
+  assert.equal(unreadOf(null).size, 0);
+  assert.deepEqual(markedRead(["t1", "t2"], "t1"), ["t2"]);
+  assert.equal(markedRead(["t2"], "t1"), null, "nothing to clear writes nothing");
+  assert.equal(markedRead(undefined, "t1"), null);
+});
+
+test("a pending start: its new tab's unlabelled live terminal in its folder, named as asked", () => {
+  assert.equal(PENDING_STARTS, "backlog.pendingStarts");
+  const start = { transcriptId: "s-1", before: ["old"], folder: "D:/Repos/Backlog", name: "PLAN: x", since: 1 };
+  const tabs = [{ id: "old", name: "PLAN: x" }, { id: "new", name: "PLAN: x" }, { id: "other", name: "y" }];
+  const live = (address, tab, over = {}) => ({ address, state: "live", cwd: "D:\\Repos\\backlog", labels: { "herdr.tab": tab }, ...over });
+  assert.equal(startedTerminal(start, { tabs, terminals: [live("t1", "old"), live("t2", "new")] })?.address, "t2");
+  assert.equal(startedTerminal(start, { tabs, terminals: [live("t3", "other")] }), null, "another name is another tab");
+  assert.equal(startedTerminal({ ...start, name: null }, { tabs, terminals: [live("t3", "other")] })?.address, "t3");
+  assert.equal(startedTerminal(start, { tabs, terminals: [live("t2", "new", { labels: { "herdr.tab": "new", "claude.session": "z" } })] }), null, "already labelled");
+  assert.equal(startedTerminal(start, { tabs, terminals: [live("t2", "new", { labels: { "herdr.tab": "new", [AGENT_LABEL]: "x" } })] }), null);
+  assert.equal(startedTerminal(start, { tabs, terminals: [live("t2", "new", { cwd: "D:/elsewhere" })] }), null, "another folder");
+  assert.equal(startedTerminal(start, { tabs, terminals: [live("t2", "new", { state: "finished" })] }), null);
+});
+
+test("the pending starts: well-formed entries only; a claimed or expired one leaves", () => {
+  const a = { transcriptId: "s-1", before: [], folder: "D:/a", since: 1 };
+  assert.deepEqual(pendingStarts([a, null, { folder: "D:/b" }, "x"]), [a]);
+  assert.deepEqual(pendingStarts({}), []);
+  assert.deepEqual(withoutStart([a, { ...a, transcriptId: "s-2" }], "s-1").map((s) => s.transcriptId), ["s-2"]);
+});
+
+test("a pending start claims the terminal whose argv names its conversation, never a project manager's", () => {
+  const start = { transcriptId: "s-1", before: ["old"], folder: "D:/Repos/Backlog", name: null, since: 1 };
+  const tabs = [{ id: "old" }, { id: "pm" }, { id: "mine" }];
+  const run = (address, tab, id) => ({ address, state: "live", cwd: "D:/Repos/Backlog", labels: { "herdr.tab": tab },
+    argv: ["pwsh", "-NoLogo", "-File", "start-claude.ps1", "--session-id", id, "--permission-mode", "acceptEdits"] });
+  // A project manager's Start in the same clone, its tab new and its terminal not labelled yet.
+  const pm = run("t-pm", "pm", "pm-1");
+  const mine = run("t-mine", "mine", "s-1");
+  assert.equal(startedTerminal(start, { tabs, terminals: [pm, mine] })?.address, "t-mine");
+  assert.equal(startedTerminal(start, { tabs, terminals: [pm] }), null, "the project manager's terminal is not this start's");
+});
+
+test("two quick starts in one folder each claim their own terminal", () => {
+  const tabs = [{ id: "a" }, { id: "b" }];
+  const run = (address, tab, id) => ({ address, state: "live", cwd: "D:/Repos/Backlog", labels: { "herdr.tab": tab }, argv: ["pwsh", "--session-id", id] });
+  const terminals = [run("t-a", "a", "s-2"), run("t-b", "b", "s-1")];
+  const first = { transcriptId: "s-1", before: [], folder: "D:/Repos/Backlog", name: null, since: 1 };
+  const second = { transcriptId: "s-2", before: [], folder: "D:/Repos/Backlog", name: null, since: 2 };
+  assert.equal(startedTerminal(first, { tabs, terminals })?.address, "t-b");
+  assert.equal(startedTerminal(second, { tabs, terminals })?.address, "t-a");
+});
+
+test("without an argv a start falls back to its new tab, only when no project manager is starting", () => {
+  const start = { transcriptId: "s-1", before: [], folder: "D:/Repos/Backlog", name: null, since: 1 };
+  const bare = { address: "t1", state: "live", cwd: "D:/Repos/Backlog", labels: { "herdr.tab": "n" } };
+  assert.equal(startedTerminal(start, { tabs: [{ id: "n" }], terminals: [bare] })?.address, "t1");
+  assert.equal(startedTerminal(start, { tabs: [{ id: "n" }], terminals: [bare], fallback: false }), null);
+});
+
+test("a plan row and a plan's sub-session have no Move to Shaping, so their menu is shorter", () => {
+  assert.equal(inPlan({ plan: { tag: null, sessions: [] } }, null), true);
+  assert.equal(inPlan({ entry: "e1" }, null), true);
+  assert.equal(inPlan({}, { parent: "t1" }), true);
+  assert.equal(inPlan({}, { labels: { [ENTRY_LABEL]: "e1" } }), true);
+  assert.equal(inPlan({}, { labels: {} }), false);
 });

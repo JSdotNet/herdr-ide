@@ -18,7 +18,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { mkdir } from "fs/promises";
-import { agents, appHome, checking, closeOverlay, hc, home, nextCommand, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile } from "herdr";
+import { agents, appHome, checking, closeOverlay, hc, home, layout, nextCommand, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile } from "herdr";
 import { AGENTS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, startArguments, startable, stateOf, terminalOf, tickText, unlabelledIn } from "./agents.js";
 import { MODES, ensurePluginCacheFile, settingsFrom, settingsPath, settingsText, withFolder, withProfile } from "./agent-settings.js";
 import { badge, button, fonts, message as messageStyle, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
@@ -82,6 +82,14 @@ const PROFILE_TEXT = {
   entries: ["Entry sessions", "Sessions the orchestrator dispatches and execute-plan starts, each in its own worktree."],
 };
 const MODE_TEXT = { acceptEdits: "Accept edits", auto: "Auto", dontAsk: "Don't ask" };
+
+
+// A session picked in the menu while the Session area shows New session (backlog-sessions): the
+// area turns to the chat, where the picked session is (backlog-area/buttons.js viewAfterPick).
+function showPicked() {
+  const find = (node) => (node?.id === "views" ? node : (node?.children ?? []).map(find).find(Boolean));
+  if (find(layout())?.active === "new") run("layout.select", { stack: "views", child: "chat" });
+}
 
 export default class Agents extends View {
   init(_props, cx) {
@@ -384,6 +392,7 @@ export default class Agents extends View {
 
   open(row) {
     setShared(SELECTED, { terminal: row.terminal.address, tab: row.tab?.id ?? null, from: "agents" });
+    showPicked();
     if (row.reported) run("agent.focus", { terminal: row.terminal.address });
     else if (row.tab) run("tab.select", { id: row.tab.id });
   }
