@@ -30,7 +30,8 @@ export const DEFAULT_ROOT = "D:/worktrees/herdr";
 // The start settings, as Claude's CLI takes them (`claude --help`). acceptEdits is every herdr
 // start's mode, so it is the view's default too; a model or effort left at Default adds no flag.
 // bypassPermissions is not one: start-claude.ps1 refuses it, as it refuses every launch that asks for it.
-export const PERMISSION_MODES = ["acceptEdits", "plan", "auto", "manual", "dontAsk"];
+// Listed from the most permission to the least: dontAsk denies every tool not pre-approved.
+export const PERMISSION_MODES = ["auto", "acceptEdits", "manual", "plan", "dontAsk"];
 export const DEFAULT_PERMISSION_MODE = "acceptEdits";
 // The aliases backlog-chat lists.
 export const MODELS = ["opus", "fable", "sonnet", "haiku"];
@@ -207,11 +208,21 @@ const pick = (value, list, what) => {
   return value;
 };
 
+// An added folder as `--add-dir` takes it: slashed like the start folder, and absolute — a drive
+// (`D:/…`), a UNC share (`//server/…`) or a POSIX root — since the launcher starts Claude in a
+// different folder a relative path would read against. Throws on anything else.
+function addedFolder(p) {
+  const at = typeof p === "string" ? slashed(p) : "";
+  if (!/^(?:[A-Za-z]:\/|\/)/.test(at)) throw new Error(`An added folder must be an absolute path: ${p}`);
+  return at;
+}
+
 // The tab.new arguments a New session runs: a tab in the folder, focused, running Claude through
 // the start-claude.ps1 launcher on a conversation named up front, so a reboot resumes it, with
-// `--permission-mode` and, when set, `--model` and `--effort`. A name or a first message only when
-// given. Throws on a value Claude would not take, rather than passing it on.
-export function startArguments({ folder, name, permissionMode, model, effort, task, launcher, transcriptId, shell = "pwsh" }) {
+// `--permission-mode` and, when set, `--model`, `--effort` and one `--add-dir` per added folder. A
+// name or a first message only when given. Throws on a value Claude would not take, rather than
+// passing it on.
+export function startArguments({ folder, name, permissionMode, model, effort, task, launcher, transcriptId, addDirs, shell = "pwsh" }) {
   const at = slashed(folder);
   if (!at) throw new Error("Choose a folder to start in.");
   if (!launcher) throw new Error("No launcher is known to start Claude with.");
@@ -223,6 +234,7 @@ export function startArguments({ folder, name, permissionMode, model, effort, ta
   const argv = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, "--session-id", transcriptId, "--permission-mode", mode];
   if (m) argv.push("--model", m);
   if (e) argv.push("--effort", e);
+  for (const dir of addDirs ?? []) argv.push("--add-dir", addedFolder(dir));
   const title = String(name ?? "").trim();
   const first = String(task ?? "").trim();
   return { ...(title ? { name: title } : {}), folder: at, argv, ...(first ? { task: first } : {}), focus: true };
@@ -356,11 +368,30 @@ export function branchFrom(message, random = Math.random) {
 const MODE_LABELS = { acceptEdits: "Accept edits", plan: "Plan", auto: "Auto", manual: "Manual", dontAsk: "Don't ask" };
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
+// Claude Code's own picker wording; dontAsk, which that picker does not list, in the same voice.
+const MODE_DESCRIPTIONS = {
+  auto: "Runs what it judges lower-risk, blocks the rest, rarely asks",
+  acceptEdits: "Edits and deletes project files without asking",
+  manual: "Asks before edits and most commands",
+  plan: "Explores and presents a plan before editing",
+  dontAsk: "Runs only pre-approved tools, denies the rest without asking",
+};
+
 export const modeLabel = (mode) => MODE_LABELS[mode] ?? String(mode);
+export const modeDescription = (mode) => MODE_DESCRIPTIONS[mode] ?? "";
 export const effortLabel = (effort) => (effort === "xhigh" ? "Extra high" : capital(String(effort)));
 
 // The model chip: the model, then the effort when one is set.
 export function modelLabel(model, effort) {
   const m = !model || model === DEFAULT ? "Default model" : capital(model);
   return !effort || effort === DEFAULT ? m : `${m} · ${effortLabel(effort)}`;
+}
+
+// Leaves a space after an insert into the box (composer.js insertAt's { text, caret }), so the next
+// word typed does not run into a file reference or a skill's name: the caret steps over a space
+// that follows, and otherwise one is put in — before a line break too, so the caret stays on the
+// insert's line.
+export function spaceAfter({ text, caret }) {
+  if (text[caret] === " ") return { text, caret: caret + 1 };
+  return { text: `${text.slice(0, caret)} ${text.slice(caret)}`, caret: caret + 1 };
 }

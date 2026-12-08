@@ -10,12 +10,13 @@ export const LABEL = "backlog.agent";
 
 // The long-running agents, in the design's order. `skill` runs under `/loop`; the assistant has
 // none and is a plain Claude session kept in its tab. `pace` is the skill's own fallback tick in
-// minutes when its /loop gets no interval (orchestrator, tend-brain and track-goals: 30).
+// minutes when its /loop gets no interval (orchestrator, tend-brain and track-goals: 30). `icon`
+// names the row's glyph, `<icon>.svg` beside this file.
 export const AGENTS = [
-  { key: "orchestrator", title: "Orchestrator", skill: "/backlog-herdr:orchestrator", pace: 30 },
-  { key: "tend-brain", title: "tend-brain", skill: "/backlog-tools:tend-brain", pace: 30 },
-  { key: "goal-tracker", title: "Goal tracker", skill: "/backlog-tools:track-goals", pace: 30 },
-  { key: "assistant", title: "Assistant", skill: null, pace: null },
+  { key: "orchestrator", title: "Orchestrator", skill: "/backlog-herdr:orchestrator", pace: 30, icon: "network" },
+  { key: "tend-brain", title: "tend-brain", skill: "/backlog-tools:tend-brain", pace: 30, icon: "brain" },
+  { key: "goal-tracker", title: "Goal tracker", skill: "/backlog-tools:track-goals", pace: 30, icon: "target" },
+  { key: "assistant", title: "Assistant", skill: null, pace: null, icon: "chat" },
 ];
 
 // The agents with the layout's overrides: props.agents = { <key>: { folder?, pace?, skill? } }.

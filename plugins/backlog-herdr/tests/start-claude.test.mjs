@@ -23,6 +23,19 @@ function launch(args) {
   return spawnSync(PWSH, ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LAUNCHER, ...args], { encoding: "utf8", env, timeout: 60_000 });
 }
 
+test("after claude ends the launcher turns mouse and focus reporting off and keeps claude's exit code", { skip: skip || (process.platform !== "win32" && "the stand-in claude is a .cmd") }, () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-"));
+  try {
+    fs.writeFileSync(path.join(folder, "claude.cmd"), "@exit /b 3\r\n");
+    const env = { ...process.env, PATH: `${folder}${path.delimiter}${path.dirname(PWSH)}`, OSC7577_TOKEN: "" };
+    const ran = spawnSync(PWSH, ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LAUNCHER, "task"], { encoding: "utf8", env, timeout: 60_000 });
+    assert.equal(ran.status, 3, ran.stderr);
+    for (const mode of [1000, 1002, 1003, 1005, 1006, 1015, 1004]) assert.ok(ran.stdout.includes(`\x1b[?${mode}l`), `?${mode}l missing`);
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 test("the launcher refuses bypassPermissions in every spelling, before it looks for claude", { skip }, () => {
   for (const args of [
     ["--permission-mode", "bypassPermissions", "task"],
@@ -64,24 +77,35 @@ test("the launcher refuses settings whose defaultMode is bypassPermissions, inli
   }
 });
 
-test("the launcher refuses settings it cannot check: unreadable, not JSON, or split by PowerShell", { skip }, () => {
+test("the launcher refuses settings it cannot check: unreadable or not JSON", { skip }, () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-"));
   try {
-    const cache = path.join(folder, "plugin-cache-read.json");
-    fs.writeFileSync(cache, "{}");
     const broken = path.join(folder, "broken.json");
     fs.writeFileSync(broken, "{ not json");
     for (const args of [
       ["--settings", path.join(folder, "missing.json")],
       ["--settings", broken],
       ["--settings", "{ not json"],
-      // PowerShell hands '--settings=C:\…' over as '--settings=C' and '\…'.
-      [`--settings=${cache}`],
     ]) {
       const ran = launch(args);
       assert.equal(ran.status, 2, `${args.join(" ")}: ${ran.stderr}`);
       assert.match(ran.stderr, /cannot check/);
     }
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+// PowerShell hands '--settings=C:\…' over as '--settings=C' and '\…'; a path with no drive letter
+// stays whole, so there is nothing to split elsewhere.
+test("the launcher refuses a --settings= value PowerShell split at the drive letter", { skip: skip || (process.platform !== "win32" && "only a drive-letter path is split") }, () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-"));
+  try {
+    const cache = path.join(folder, "plugin-cache-read.json");
+    fs.writeFileSync(cache, "{}");
+    const ran = launch([`--settings=${cache}`]);
+    assert.equal(ran.status, 2, ran.stderr);
+    assert.match(ran.stderr, /cannot check/);
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }

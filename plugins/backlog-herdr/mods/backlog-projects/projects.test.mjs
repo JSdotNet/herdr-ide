@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AGENT_LABEL, ENTRY_LABEL, MANAGER_KEY, PENDING_STARTS, REPOSITORY_LABEL, UNREAD, inPlan, pendingStarts, startedTerminal, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerTabName, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { AGENT_LABEL, ENTRY_LABEL, MANAGER_KEY, PENDING_STARTS, REPOSITORY_LABEL, UNREAD, errorLineOf, inPlan, pendingStarts, startedTerminal, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerTabName, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -276,4 +276,29 @@ test("a plan row and a plan's sub-session have no Move to Shaping, so their menu
   assert.equal(inPlan({}, { parent: "t1" }), true);
   assert.equal(inPlan({}, { labels: { [ENTRY_LABEL]: "e1" } }), true);
   assert.equal(inPlan({}, { labels: {} }), false);
+});
+
+test("an error line: a plain string becomes { tone, text }, so the view never renders undefined", () => {
+  // The New session start set this.error to a string; render read .tone and .text and child(undefined) threw.
+  assert.deepEqual(errorLineOf("Could not label the new session's terminal 1:2: boom"), { tone: "error", text: "Could not label the new session's terminal 1:2: boom" });
+  assert.deepEqual(errorLineOf("terminal not found", "warning"), { tone: "warning", text: "terminal not found" });
+  assert.deepEqual(errorLineOf({ tone: "warning", text: "No clone folder" }), { tone: "warning", text: "No clone folder" });
+  assert.deepEqual(errorLineOf({ text: "no tone" }), { tone: "error", text: "no tone" });
+  assert.deepEqual(errorLineOf({ tone: "warning" }), { tone: "warning", text: "" });
+  assert.equal(errorLineOf(null), null);
+  assert.equal(errorLineOf(undefined), null);
+  assert.equal(errorLineOf(""), null);
+});
+
+test("every error the view sets is a { tone, text } line", () => {
+  const main = fs.readFileSync(path.join(HERE, "main.js"), "utf8");
+  const assigned = [...main.matchAll(/this\.error = ([^;]+);/g)].map((m) => m[1].trim());
+  for (const value of assigned) assert.ok(value === "null" || value.startsWith("{ tone:") || value.startsWith("errorLineOf("), `this.error = ${value}`);
+});
+
+test("the project manager's row carries its clipboard glyph, shipped beside the mod", () => {
+  assert.ok(fs.existsSync(path.join(HERE, "clipboard.svg")));
+  const main = fs.readFileSync(path.join(HERE, "main.js"), "utf8");
+  assert.match(main, /svg\("mods\/backlog-projects\/clipboard\.svg"\)/);
+  assert.equal(main.match(/this\.managerIcon\(/g)?.length, 2);
 });

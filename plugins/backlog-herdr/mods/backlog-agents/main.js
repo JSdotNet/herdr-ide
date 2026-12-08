@@ -1,16 +1,17 @@
 // The Agents part of the menu column (layouts/backlog.json, design artboard MenuAgents): one row
 // per long-running agent — the orchestrator, tend-brain, the Goal tracker and the assistant — each
 // a pinned herdr tab running its skill under /loop through the start-claude.ps1 launcher. A row
-// shows the agent's herdr state, its last and next tick, a needs-you badge while it is blocked on
-// the person or Backlog holds a question its session asked, and opens its tab on click; a running
+// shows the agent's own glyph (`icon` in ./agents.js), its herdr state, its last and next tick, a
+// needs-you badge while it is blocked on the person or Backlog holds a question its session asked,
+// and opens its tab on click; a running
 // agent's row offers Stop, which closes its tab; a missing or stopped agent's row offers Start, which
 // opens its pinned tab in the agent's folder — asking for one with the folder picker when none is
 // set. props: { agents?: { <key>: { folder?, pace?, skill? } }, launcher? } (./agents.js).
 //
-// Opened as an overlay (the gear on the header, or the palette's "Backlog agents settings"), it is
-// that dialog instead: a folder per agent, and the permission profile of the long-running agents
-// and of the entry sessions, kept in <app home>/backlog/agent-settings.json (./agent-settings.js),
-// where the Projects mod and the orchestrator's and execute-plan's starts read them too.
+// The gear on the header opens the Agents tab of the Backlog settings dialog (backlog-area): a folder
+// per agent, and the permission profile of the long-running agents and of the entry sessions, kept
+// in <app home>/backlog/agent-settings.json (./agent-settings.js), where this mod, the Projects mod
+// and the orchestrator's and execute-plan's starts read them.
 //
 // Everything comes from herdr's live data (terminals(), agents(), spaces()), which re-renders the
 // mod on a change; one timer keeps the relative tick times current, another finishes a Start. The
@@ -19,9 +20,9 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { mkdir } from "fs/promises";
-import { agents, appHome, checking, closeOverlay, hc, home, layout, nextCommand, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile } from "herdr";
+import { agents, appHome, checking, hc, home, layout, nextCommand, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile } from "herdr";
 import { AGENTS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, startArguments, startable, stateOf, stopCommand, terminalOf, tickText, unlabelledIn } from "./agents.js";
-import { MODES, ensurePluginCacheFile, settingsFrom, settingsPath, settingsText, withFolder, withProfile } from "./agent-settings.js";
+import { ensurePluginCacheFile, settingsFrom, settingsPath, settingsText, withFolder } from "./agent-settings.js";
 import { badge, button, fonts, message as messageStyle, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
@@ -78,11 +79,9 @@ async function saveSettings(text, settings) {
 // The settings file `--settings` names when a profile's plugin-cache switch is on, written when
 // missing or changed. Its path, or null when it could not be written (Claude would not start).
 const pluginCacheFile = () => ensurePluginCacheFile({ appHome: appHome(), ...files }).catch(() => null);
-const PROFILE_TEXT = {
-  agents: ["Long-running agents", "The four agents above and each repository's project manager."],
-  entries: ["Entry sessions", "Sessions the orchestrator dispatches and execute-plan starts, each in its own worktree."],
-};
-const MODE_TEXT = { acceptEdits: "Accept edits", auto: "Auto", dontAsk: "Don't ask" };
+// The Backlog settings dialog opens on the tab written here just before `mod.open`
+// (backlog-area/buttons.js SETTINGS_TAB).
+const SETTINGS_TAB = "backlog.settingsTab";
 
 
 // A session picked in the menu while the Session area shows New session (backlog-sessions): the
@@ -94,7 +93,6 @@ function showPicked() {
 
 export default class Agents extends View {
   init(_props, cx) {
-    if (props()?.overlay) return this.initDialog(cx);
     this.ticks = readTicks();
     this.ticksDirty = false;
     // key → a Start in progress: { since, tabs (ids before it), phase: "tab" | "label" | "pin",
@@ -311,123 +309,6 @@ export default class Agents extends View {
     if (stop) run(stop.command, stop.args);
   }
 
-  // --- The settings dialog ---------------------------------------------------------------------
-
-  initDialog(cx) {
-    this.overlay = props().overlay;
-    this.dialog = { text: null, settings: settingsFrom(null), loaded: false, busy: false, error: null };
-    if (checking()) return;
-    cx.spawn(async (cx) => {
-      Object.assign(this.dialog, await loadSettings(), { loaded: true });
-      cx.notify();
-    });
-  }
-
-  // Applies one change and keeps it. A change refused (the home folder, a mode not offered) or a
-  // file changed elsewhere since it was read leaves the stored settings as they were, and says why.
-  change(cx, apply) {
-    const d = this.dialog;
-    if (d.busy || !d.loaded) return;
-    let next;
-    try {
-      next = apply(d.settings);
-    } catch (e) {
-      d.error = message(e);
-      cx.notify();
-      return;
-    }
-    d.busy = true;
-    d.error = null;
-    cx.spawn(async (cx) => {
-      try {
-        d.text = await saveSettings(d.text, next);
-        d.settings = next;
-        if (next.agents.pluginCache || next.entries.pluginCache) {
-          if (!(await pluginCacheFile())) d.error = "The plugin-cache settings file could not be written.";
-        }
-      } catch (e) {
-        Object.assign(d, await loadSettings());
-        d.error = `Not kept: ${message(e)}. The settings were read again; try once more.`;
-      }
-      d.busy = false;
-      cx.notify();
-    });
-    cx.notify();
-  }
-
-  chooseFolder(cx, agent) {
-    cx.spawn(async (cx) => {
-      const picked = await pickFolder({ prompt: `Use for ${agent.title}` }).catch(() => null);
-      if (picked) this.change(cx, (s) => withFolder(s, agent.key, picked, { home: home() }));
-    });
-  }
-
-  folderRow(t, agent) {
-    const folder = this.dialog.settings.folders[agent.key] ?? null;
-    return h_flex().id(`folder-${agent.key}`).h(34).px(8).gap(8).items_center()
-      .child(div().w(100).flex_none().truncate().child(agent.title))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(folder ? t.foreground : t.muted)
-        .child(folder ?? "Not set: Start asks for one"))
-      .child(button(div().id(`choose-${agent.key}`)).h(24).text_size(11).on_click((_e, cx) => this.chooseFolder(cx, agent)).child("Choose…"))
-      .when(folder !== null, (el) => el.child(button(div().id(`clear-${agent.key}`)).h(24).text_size(11)
-        .on_click((_e, cx) => this.change(cx, (s) => withFolder(s, agent.key, null)))
-        .child("Clear")));
-  }
-
-  // A profile: its mode, one of the three offered (bypassPermissions is not among them), and the
-  // switch that lets its sessions read the installed plugins' files without asking.
-  profileBlock(t, which) {
-    const profile = this.dialog.settings[which];
-    const [title, note] = PROFILE_TEXT[which];
-    const mode = (value) => div().id(`${which}-mode-${value}`).px(8).h(22).flex().items_center().rounded(5).text_size(12).cursor_pointer()
-      .when(profile.mode === value, (el) => el.bg(t.selected).text_color(t.foreground))
-      .when(profile.mode !== value, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
-      .on_click((_e, cx) => this.change(cx, (s) => withProfile(s, which, { mode: value })))
-      .child(MODE_TEXT[value]);
-    const on = profile.pluginCache;
-    return v_flex().gap(2)
-      .child(sectionHeader(h_flex(), title))
-      .child(div().px(8).text_size(11).text_color(t.muted).child(note))
-      .child(h_flex().h(34).px(8).gap(8).items_center()
-        .child(div().flex_1().child("Permission mode"))
-        .child(h_flex().flex_none().p(2).gap(2).rounded(7).bg(t.background).border(1).border_color(t.border).children(MODES.map(mode))))
-      .child(h_flex().id(`${which}-plugin-cache`).h(34).px(8).gap(8).items_center().cursor_pointer()
-        .on_click((_e, cx) => this.change(cx, (s) => withProfile(s, which, { pluginCache: !on })))
-        .child(div().flex_1().child("Read installed plugin files without asking"))
-        .child(div().w(34).h(18).flex_none().rounded(9).p(2).flex().items_center()
-          .bg(on ? t.accent : t.background).border(1).border_color(on ? t.accent : t.border)
-          .when(on, (el) => el.justify_end())
-          .child(div().size(12).rounded(6).bg(on ? t.background : t.muted))));
-  }
-
-  renderDialog() {
-    const t = palette(theme());
-    const d = this.dialog;
-    return v_flex()
-      .id("backlog-agents-settings")
-      .size_full()
-      .p(12)
-      .gap(8)
-      .bg(t.chrome)
-      .font_family(fonts.base)
-      .text_size(13)
-      .text_color(t.foreground)
-      .child(div().text_size(15).child("Backlog agents settings"))
-      .child(v_flex().id("settings-body").flex_1().min_h(0).gap(10).overflow_y_scrollbar()
-        .child(v_flex().gap(2)
-          .child(sectionHeader(h_flex(), "Folders"))
-          .child(div().px(8).text_size(11).text_color(t.muted).child("Where each agent starts. Never the home folder: Claude Code would ask for workspace trust on every start."))
-          .children(AGENTS.map((a) => this.folderRow(t, a))))
-        .child(this.profileBlock(t, "agents"))
-        .child(this.profileBlock(t, "entries"))
-        .child(div().px(8).text_size(11).text_color(t.muted)
-          .child("A change applies to the next start. Read installed plugin files hands Claude a settings file allowing Read(~/.claude/plugins/cache/**) and nothing more.")))
-      .when(d.error !== null, (el) => el.child(messageStyle(h_flex().mx(8), { marker: div() })
-        .child(div().flex_1().min_w(0).child(d.error))))
-      .child(h_flex().justify_end()
-        .child(button(div().id("settings-close"), { primary: true }).on_click(() => closeOverlay(this.overlay)).child("Close")));
-  }
-
   open(row) {
     setShared(SELECTED, { terminal: row.terminal.address, tab: row.tab?.id ?? null, from: "agents" });
     showPicked();
@@ -443,9 +324,11 @@ export default class Agents extends View {
   row(t, row, selected) {
     const { agent, state } = row;
     const offer = startable(state);
+    const ink = offer ? t.muted : t.foreground;
     const el = rowStyle(h_flex().id(`agent-${agent.key}`), { selected, hover: !offer })
       .child(div().w(8).h(8).rounded(4).flex_none().bg(offer ? t.dim : t[DOT[state]] ?? t.unknown))
-      .child(div().flex_1().truncate().text_color(offer ? t.muted : t.foreground).child(agent.title))
+      .child(div().w(14).flex_none().text_color(ink).child(svg(`mods/backlog-agents/${agent.icon}.svg`).size(14)))
+      .child(div().flex_1().truncate().text_color(ink).child(agent.title))
       .when(row.needs, (el) => el.child(this.badge(t)));
     if (offer) {
       return el
@@ -468,7 +351,6 @@ export default class Agents extends View {
   }
 
   render(_cx) {
-    if (this.dialog) return this.renderDialog();
     const t = palette(theme());
     const rows = this.rows();
     const selected = shared(SELECTED)?.terminal ?? null;
@@ -489,7 +371,11 @@ export default class Agents extends View {
         .child(div().id("agents-settings").flex_none().p(2).rounded(5).text_color(t.dim).cursor_pointer()
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .tooltip("Backlog agents settings")
-          .on_click((_e, cx) => { cx.stop_propagation(); run("mod.open", { name: "backlog-agents" }); })
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            setShared(SETTINGS_TAB, { tab: "agents", at: Date.now() });
+            run("mod.open", { name: "backlog-area" });
+          })
           .child(svg("mods/workspace-chrome/settings.svg").size(12))))
       .child(v_flex().id("agents-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
         .children(rows.map((r) => this.row(t, r, selected !== null && r.terminal?.address === selected))))

@@ -15,7 +15,7 @@ import { v_flex, h_flex, TextView, TextareaState, Textarea, InputState, Input, P
 import { readFile, readdir, exists, writeFile, unlink } from "fs/promises";
 import os from "os";
 import { Buffer } from "buffer";
-import { agents, terminals, panes, focused, props, layout, hc, exec, home, run, theme, settings, watchFolder, shared, setShared, openOverlay, appHome, readTextFile, writeTextFile, fonts, checking, window as app } from "herdr";
+import { agents, terminals, panes, focused, props, layout, hc, exec, home, run, theme, settings, watchFolder, shared, setShared, openOverlay, appHome, readTextFile, writeTextFile, fonts, checking, pickFiles, pickFolder, window as app } from "herdr";
 // Backlog's look (../../theme): herdr's own `fonts()` keeps its name, so the theme's families come in as backlogFonts.
 import { design, fonts as backlogFonts, message as messageStyle, palette } from "./backlog-theme.js";
 import COMMANDS from "./commands.js";
@@ -23,6 +23,9 @@ import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
 import { SELECTED, followed, titleParts, subtitle, sessionTitle, questionsFor, bellSaysNone } from "./session.js";
+import { cleanScreen, promptGone } from "./screen.js";
+import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
+import { discoverSkills } from "./skills.js";
 import { attachmentsFrom, clipboardResult, clipboardScript, composeMessage, containerTarget, dockerCopyArgs, withAttachments, withoutAttachment } from "./attachments.js";
 
 // Backlog's open questions are read at most this often while the chat shows; after a failure (the
@@ -284,6 +287,15 @@ const OPENS = new Set(["add-dir", "agents", "artifacts", "color", "config", "con
   "hooks", "ide", "keybindings", "list-agents", "login", "logout", "mcp", "memory", "mobile", "model", "output-style",
   "permissions", "plugin", "powerup", "radio", "rate-limit-options", "release-notes", "remote-control", "resume",
   "rewind", "skills", "status", "statusline", "tasks", "theme", "tui", "usage", "workflows"]);
+// The / menu shows this many rows at a time; ↑ ↓ scroll the window over the whole match list.
+const MENU_ROWS = 8;
+// skills.js's file system: this machine's, a missing file null and a missing folder empty.
+const DISK = {
+  readText: (path) => readFile(path, "utf8").catch(() => null),
+  readdir: (path) => readdir(path).catch(() => []),
+};
+// A folder's skills found on disk are read again after this long (the "+" menu reads them on open).
+const DISK_MS = 60_000;
 
 // The header's model / effort bar (see pick), as Claude's /model list names them; the alias is
 // how settings.json's "model" names the default. Read off Claude 2.1.318, 2026-11-05. The
@@ -334,20 +346,6 @@ function caretAfter(was, now) {
   return now.length - b;
 }
 
-// The "/word" the caret is in, if the "/" starts the box or follows a space or line break:
-// { text, start (the "/"), end, q (what's after the "/") }, else null.
-function slashAt(text, caret) {
-  let start = caret;
-  while (start > 0 && /[\w:-]/.test(text[start - 1])) start--;
-  if (text[start - 1] !== "/") return null;
-  start--;
-  if (start > 0 && !/\s/.test(text[start - 1])) return null;
-  let end = caret;
-  while (end < text.length && /[\w:-]/.test(text[end])) end++;
-  return { text, start, end, q: text.slice(start + 1, end) };
-}
-
-const sameSlash = (a, b) => Boolean(a && b) && a.start === b.start && a.q === b.q;
 // The tool that starts a sub-agent ("Task" in older Claude Codes). Its rows are cards that open
 // the sub-agent's own conversation, read from <session>/subagents/agent-<id>.jsonl.
 const AGENT_TOOLS = new Set(["Agent", "Task"]);
@@ -822,7 +820,11 @@ export default class ClaudeChat extends View {
     this.box = TextareaState.new({ placeholder: "Message Claude…  (Enter sends, Shift+Enter: new line)" });
     this.box.set_auto_grow(1, 8);
     this.keyboard = cx.focus_handle();
-    this.typed = ""; this.menuAt = 0; this.menuOff = false;
+    this.typed = ""; this.menuAt = 0; this.menuTop = 0; this.menuOff = false;
+    // The skills on disk for each folder a session runs in: { at, plugins, skills } (see readDisk).
+    this.disk = new Map();
+    // The "+" menu: null (closed), "root", "plugins" or { plugin: name } (that plugin's skills).
+    this.plus = null;
     // The "/word" being typed, anywhere in the box (see slashAt), or null.
     this.slash = null;
     // The right-click menu over the log: { x, y (in the log), text (the message under the pointer),
@@ -839,7 +841,7 @@ export default class ClaudeChat extends View {
       // for submit to use; complete() drops the newline.
       if (had && this.typed === was.slice(0, had.end) + "\n" + was.slice(had.end)) return;
       this.slash = slashAt(this.typed, caretAfter(was, this.typed));
-      if (!sameSlash(had, this.slash)) { this.menuAt = 0; this.menuOff = false; }
+      if (!sameSlash(had, this.slash)) { this.menuAt = 0; this.menuTop = 0; this.menuOff = false; }
       if (had || this.slash) cx.notify();
     });
     // Enter has already put its newline in; Shift+Enter keeps it. With the / menu open,
@@ -909,6 +911,8 @@ export default class ClaudeChat extends View {
     this.items = kept.items ?? []; this.tools = kept.tools ?? new Map(); this.skills = kept.skills ?? new Map();
     // subs: each sub-agent by the id of the tool call that started it; trail: the ones opened.
     this.subs = kept.subs ?? new Map(); this.trail = [];
+    // The "+" menu is the shown session's: another session closes it.
+    this.plus = null;
     this.looked = kept.looked ?? 0; this.stale = Boolean(kept.file); this.lastReply = kept.lastReply ?? null;
     // The model as the transcript last named it (a reply's, or /model's output), and the effort
     // /effort last set: { level, model } (the model it was set on).
@@ -1457,6 +1461,8 @@ export default class ClaudeChat extends View {
       cx.spawn(async () => { try { await this.warm(); await this.scanOthers(); this.publish(); } finally { this.warming = false; } });
     }
     this.shareFill();
+    // The skills on disk for the shown session's folder, for the / and "+" menus.
+    this.readDisk(cx);
     // Claude's own settings, for the effort a session starts on (see effortNow), every 30 s.
     if (Date.now() - (this.claudeSettingsAt ?? 0) > 30000) {
       this.claudeSettingsAt = Date.now();
@@ -1557,7 +1563,7 @@ export default class ClaudeChat extends View {
     while (first > start && !/^\s*(❯\s*)?1\.\s/.test(lines[first])) first--;
     if (first === start) first = lines.length - 3;
     for (let i = first; i > start; i--) if (/^\s*[─━]{20,}/.test(lines[i])) { start = i + 1; break; }
-    return lines.slice(start).filter((l) => l.trim()).join("\n");
+    return cleanScreen(lines.slice(start).join("\n")).split("\n").filter((l) => l.trim()).join("\n");
   }
 
   // A box of Claude's own on the screen of an agent Herdr calls idle or done (see BOX_FOOTER):
@@ -1570,7 +1576,7 @@ export default class ClaudeChat extends View {
     const lines = text.trimEnd().split("\n");
     let start = Math.max(0, lines.length - 40);
     for (let i = lines.length - 1; i > start; i--) if (/^\s*([^\w\s])\1{19,}\s*$/.test(lines[i])) { start = i + 1; break; }
-    return lines.slice(start).filter((l) => l.trim()).join("\n");
+    return cleanScreen(lines.slice(start).join("\n")).split("\n").filter((l) => l.trim()).join("\n");
   }
 
   watch(file, cx) {
@@ -1778,22 +1784,76 @@ export default class ClaudeChat extends View {
     into.items.push({ kind: "user", text, before });
   }
 
-  // The session's skills ("- name: what it does" lines), for the / menu.
+  // The session's skills, for the / menu: its skill_listing's "- name: what it does" lines and
+  // the "- name" lines that came without a description (most plugin skills), names as listed.
   learnSkills(content) {
-    for (const line of String(content ?? "").split("\n")) {
-      const m = /^- ([\w:-]+): (.*)/.exec(line);
-      if (m) this.skills.set(m[1], m[2]);
-    }
+    for (const [name, about] of parseSkillListing(content)) this.skills.set(name, about);
   }
 
-  // The / menu: Claude's commands and this session's skills matching what's typed after "/",
-  // names that start with it first.
+  // The skills on disk for the shown session's folder, read off the UI thread and kept per
+  // folder for DISK_MS; `fresh` reads again now (the "+" menu opening). Not in a dev container,
+  // whose Claude sees its own folders, and not while herdr-app check loads the mod.
+  readDisk(cx, fresh = false) {
+    const folder = this.session?.cwd;
+    if (checking() || this.where?.container || !folder) return;
+    const kept = this.disk.get(folder);
+    if (kept?.busy || (!fresh && kept && Date.now() - kept.at < DISK_MS)) return;
+    this.disk.set(folder, { ...(kept ?? { plugins: [], skills: [] }), at: Date.now(), busy: true });
+    cx.spawn(async (cx) => {
+      let found = null;
+      try { found = await discoverSkills({ home: home(), folder, fs: DISK }); } catch {}
+      const now = this.disk.get(folder);
+      this.disk.set(folder, { ...(found ?? { plugins: now?.plugins ?? [], skills: now?.skills ?? [] }), at: Date.now(), busy: false });
+      cx.notify();
+    });
+  }
+
+  // The shown session's skills on disk, { plugins, skills }; empty in a dev container.
+  diskNow() {
+    const kept = !this.where?.container && this.session?.cwd ? this.disk.get(this.session.cwd) : null;
+    return { plugins: kept?.plugins ?? [], skills: kept?.skills ?? [] };
+  }
+
+  // The plugins the "+" menu drills into: those on disk, else the listing's namespaced skills
+  // grouped by plugin (a dev container's Claude, read only through its transcript).
+  plusPlugins() {
+    const { plugins } = this.diskNow();
+    if (plugins.length) return plugins;
+    const grouped = new Map();
+    for (const [name, description] of this.skills) {
+      const plugin = name.slice(0, Math.max(0, name.indexOf(":")));
+      if (!plugin) continue;
+      if (!grouped.has(plugin)) grouped.set(plugin, []);
+      grouped.get(plugin).push({ name, description });
+    }
+    return [...grouped].map(([name, skills]) => ({ name, skills }));
+  }
+
+  // The / menu: Claude's commands and this session's skills matching what's typed after "/"
+  // (matchSlash ranks them). The listing's names win; the skills on disk give a listed skill
+  // with no description its own, and stand in for the listing until the transcript has one.
   matches() {
     if (!this.slash || this.menuOff) return [];
-    const q = this.slash.q.toLowerCase();
-    const known = new Set(COMMANDS.map(([name]) => name));
-    const all = [...COMMANDS, ...[...this.skills].filter(([name]) => !known.has(name))];
-    return [...all.filter(([n]) => n.startsWith(q)), ...all.filter(([n]) => !n.startsWith(q) && n.includes(q))].slice(0, 8);
+    const { plugins, skills } = this.diskNow();
+    const disk = [...skills, ...plugins.flatMap((p) => p.skills)].map((s) => [s.name, s.description ?? ""]);
+    const about = new Map(disk);
+    const listed = this.skills.size
+      ? [...this.skills].map(([name, text]) => [name, text || about.get(name) || ""])
+      : disk;
+    const list = matchSlash(this.slash.q, [...COMMANDS, ...listed]);
+    // The list can shrink under the highlight while the menu is open (the listing replacing
+    // the disk set, a fresh disk read, a session switch): keep the row Tab and Enter act on real.
+    if (this.menuAt >= list.length) { this.menuAt = Math.max(0, list.length - 1); this.menuTop = Math.min(this.menuTop, this.menuAt); }
+    return list;
+  }
+
+  // The window of MENU_ROWS rows over `length` matches that keeps the highlighted one in view.
+  menuWindow(length) {
+    const last = Math.max(0, length - MENU_ROWS);
+    if (this.menuAt < this.menuTop) this.menuTop = this.menuAt;
+    else if (this.menuAt >= this.menuTop + MENU_ROWS) this.menuTop = this.menuAt - MENU_ROWS + 1;
+    this.menuTop = Math.max(0, Math.min(this.menuTop, last));
+    return this.menuTop;
   }
 
   // Puts the picked name in place of the "/word" being typed (Enter's newline dropped), with
@@ -1884,15 +1944,117 @@ export default class ClaudeChat extends View {
     const list = this.matches();
     if (!list.length) return null;
     const opens = (name) => OPENS.has(name);
+    const top = this.menuWindow(list.length);
+    const shown = list.slice(top, top + MENU_ROWS);
+    const more = list.length > MENU_ROWS ? ` · ${this.menuAt + 1} of ${list.length}` : "";
     return v_flex().p(4).rounded(8).bg(t.popover).border(1).border_color(t.border)
-      .children(list.map(([name, about], i) => h_flex().id(`cmd-${name}`).gap(10).px(8).py(4).rounded(6).items_center()
+      .children(shown.map(([name, about], k) => [name, about, top + k]).map(([name, about, i]) => h_flex().id(`cmd-${name}`).gap(10).px(8).py(4).rounded(6).items_center()
         .cursor_pointer().when(i === this.menuAt, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => { this.complete(name); cx.notify(); })
         .child(div().w(170).flex_none().truncate().text_color(t.foreground).child(`/${name}`))
         .child(div().flex_1().min_w(0).truncate().text_size(px(12)).text_color(t.dim).child(about))
         .when(opens(name), (el) => el.child(div().flex_none().text_size(px(10)).text_color(t.dim).child("opens in Terminal")))))
       .child(div().px(8).pt(4).text_size(px(10)).text_color(t.dim)
-        .child(this.slash.start > 0 ? "Enter, Tab or click fills in · ↑↓ · Esc" : "Enter runs · Tab or click fills in · ↑↓ · Esc"));
+        .child((this.slash.start > 0 ? "Enter, Tab or click fills in · ↑↓ · Esc" : "Enter runs · Tab or click fills in · ↑↓ · Esc") + more));
+  }
+
+  // --- The "+" menu ----------------------------------------------------------------------------
+
+  // Puts text in the box at the caret (insertAt), the caret after it, and focus back in the box.
+  // A `spaced` insert (a file reference) gets a space after it at the end of the box, so the
+  // next word typed doesn't run into the path.
+  insert(text, cx, spaced = false) {
+    const value = this.box.value();
+    const caret = Math.min(this.box.selected_range()?.end ?? value.length, value.length);
+    let next = insertAt(value, caret, text);
+    if (spaced && next.caret === next.text.length) next = { text: `${next.text} `, caret: next.caret + 1 };
+    this.box.set_value(next.text);
+    this.box.set_selected_range({ start: next.caret, end: next.caret });
+    this.typed = next.text;
+    // "/" opens the / menu on the empty word; a filled-in skill or a path leaves it closed.
+    this.slash = text === "/" ? slashAt(next.text, next.caret) : null;
+    this.menuAt = 0; this.menuTop = 0; this.menuOff = false;
+    this.box.focus();
+    cx.notify();
+  }
+
+  // A "+" menu pick (see plusMenu): files as "@" references at the caret, a folder as /add-dir
+  // sent to Claude (it asks in its own terminal), "/" to open the / menu, or the Plugins list.
+  plusPick(id, cx) {
+    if (id === "plugins") { this.plus = "plugins"; return cx.notify(); }
+    this.plus = null;
+    if (id === "slash") return this.insert("/", cx);
+    if (id === "files") {
+      const address = this.address;
+      cx.spawn(async (cx) => {
+        let files = null;
+        try { files = await pickFiles({ prompt: "Add", multiple: true }); } catch { return this.note("The file picker didn't open.", cx); }
+        // Another session shown by now: its draft is not the one the files were picked for.
+        if (files?.length && this.address === address) this.insert(files.map(fileRef).join(" "), cx, true);
+      });
+    } else if (id === "folder") {
+      const address = this.address;
+      cx.spawn(async (cx) => {
+        let folder = null;
+        try { folder = await pickFolder({ prompt: "Add" }); } catch { return this.note("The folder picker didn't open.", cx); }
+        if (folder && address) await this.addDir(address, folder, cx);
+      });
+    }
+    cx.notify();
+  }
+
+  // Adds a working folder to the session the way Claude Desktop does: /add-dir, which Claude
+  // confirms in its own terminal (add-dir is in OPENS), so the chat flips there.
+  async addDir(address, folder, cx) {
+    const agent = agents().find((a) => a.address === address);
+    if (["working", "blocked"].includes(agent?.status)) return this.note("Add a folder once Claude has stopped.", cx);
+    if (!(await this.leaveMenu(address, cx))) return this.note("Claude's terminal has a box open that Esc didn't close: answer it there first.", cx);
+    await hc(["send", address, `/add-dir ${folder}`]);
+    this.toTerminal(address);
+  }
+
+  // The "+" button left of the box and its popover: the four items, then Plugins, then a
+  // plugin's skills, each list after the first with a back row.
+  plusButton(t) {
+    const open = Boolean(this.plus);
+    const plugins = this.plusPlugins();
+    const row = (id, label, onClick, { enabled = true, why = "", dim = false } = {}) => h_flex().id(`plus-${id}`).gap(8).px(8).h(26)
+      .items_center().rounded(5).text_size(px(12.5))
+      .when(enabled, (el) => el.cursor_pointer().text_color(dim ? t.dim : t.foreground).hover((s) => s.bg(t.hover)).on_click((_e, cx) => onClick(cx)))
+      .when(!enabled, (el) => el.text_color(t.dim))
+      .when(Boolean(why), (el) => el.tooltip(why))
+      .child(div().flex_1().min_w(0).truncate().child(label));
+    const head = (text) => div().px(8).pt(4).pb(2).text_size(px(10.5)).text_color(t.dim).truncate().child(text);
+    let rows;
+    if (this.plus && typeof this.plus === "object") {
+      const drill = pluginSkills(plugins, this.plus.plugin);
+      rows = [row("back", `‹ ${drill?.back ?? "Plugins"}`, (cx) => { this.plus = "plugins"; cx.notify(); }, { dim: true }),
+        head(drill?.title ?? this.plus.plugin),
+        ...(drill?.skills ?? []).map((s) => row(`skill-${s.name}`, `/${s.name}`, (cx) => { this.plus = null; this.insert(s.fill.trimEnd(), cx, true); },
+          { why: s.description }))];
+    } else if (this.plus === "plugins") {
+      rows = [row("back", "‹ Back", (cx) => { this.plus = "root"; cx.notify(); }, { dim: true }), head("Plugins"),
+        ...pluginRows(plugins).map((p) => row(`plugin-${p.name}`, p.label, (cx) => { this.plus = { plugin: p.name }; cx.notify(); }))];
+    } else {
+      rows = plusMenu({ container: Boolean(this.where?.container), plugins })
+        .map((item) => row(item.id, item.label, (cx) => this.plusPick(item.id, cx), item));
+    }
+    const trigger = div().id("plus-trigger").flex_none().size(28).flex().items_center().justify_center().rounded(7)
+      .border(1).border_color(open ? t.accent : t.border).bg(t.background).cursor_pointer()
+      .text_size(px(16)).text_color(open ? t.foreground : t.muted)
+      .hover((s) => s.text_color(t.foreground).border_color(t.input))
+      .tooltip("Add files, a folder, a slash command or a plugin's skill")
+      .child("+");
+    return Popover.new("plus").anchor("bottom_left")
+      .open(open)
+      .on_open_change((o, cx) => {
+        this.plus = o ? "root" : null;
+        if (o) this.readDisk(cx, true);
+        cx.notify();
+      })
+      .trigger(trigger)
+      .content(v_flex().id("plus-list").w(280).max_h(360).overflow_y_scroll().p(4).gap(1).mb(6).rounded(8).bg(t.popover).border(1).border_color(t.border)
+        .children(rows));
   }
 
   // A paste with no text: files copied in Explorer, or an image. On Windows the clipboard is read
@@ -2528,6 +2690,16 @@ export default class ClaudeChat extends View {
   status(t, agent) {
     // A box of Claude's own while Herdr says idle or done (boxText): shown like a blocked prompt.
     const box = agent.status !== "working" && agent.status !== "blocked" && Boolean(this.screen);
+    // Herdr still says blocked, but Claude left the terminal and a shell drew over its prompt
+    // (./screen.js): no keys to press, since they would only type into that shell.
+    if (agent.status === "blocked" && promptGone(this.screen)) {
+      return v_flex().gap(8).p(10).rounded(8).bg(t.surface).border(1).border_color(t.border)
+        .child(div().font_semibold().text_color(t.foreground).child("Claude is no longer running in this terminal"))
+        .child(div().text_size(px(12)).text_color(t.muted)
+          .child("Its last question is still on screen, but a shell has taken over. Close the terminal, or start Claude again in it."))
+        .child(h_flex().child(div().flex_1())
+          .child(this.button(t, "to-terminal", "Open terminal", () => this.toTerminal(agent.address))));
+    }
     if (agent.status === "blocked" || box) {
       // An AskUserQuestion: its own card. Anything else (a permission prompt): the screen.
       const asking = box ? null : ask.card(this, t, px);
@@ -3130,6 +3302,7 @@ export default class ClaudeChat extends View {
           .on_action("claude_chat_menu_close", (_e, cx) => this.menuKey("close", cx))
           .on_action("claude_chat_menu_leave", (_e, cx) => this.menuKey("leave", cx))
           .gap(6).items_end()
+          .child(h_flex().flex_none().pb(4).child(this.plusButton(t)))
           .child(div().flex_1().min_w(0).p(6).rounded(8).bg(t.background).border(1).border_color(t.input)
             .child(Textarea.new(this.box)))
           .child(h_flex().flex_none().gap(6).pb(4).child(this.dropdown(t, agent)))));

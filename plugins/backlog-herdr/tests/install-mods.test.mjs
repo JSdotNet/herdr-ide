@@ -21,6 +21,7 @@ import {
   stampText,
   targetOf,
   updateState,
+  updateText,
 } from "../mods/backlog-area/mods-update.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -79,6 +80,16 @@ test("updateState offers a newer plugin, or any plugin over no stamp, and nothin
   assert.deepEqual(updateState(null, null), { available: false, installed: null, offered: null });
 });
 
+test("updateText says what the state is in one line, and offers Update only while available", () => {
+  const plugin = { version: "0.17.0", installPath: "/p" };
+  assert.equal(updateText(updateState(plugin, null)), "Mods 0.17.0 available — installed version unknown");
+  assert.equal(updateText(updateState(plugin, { version: "0.16.2" })), "Mods 0.17.0 available — installed 0.16.2");
+  assert.equal(updateText(updateState(plugin, { version: "0.17.0" })), "Mods up to date (0.17.0)");
+  assert.equal(updateText(updateState(plugin, { version: "0.18.0" })), "Mods up to date (0.18.0)");
+  assert.equal(updateText(updateState(null, { version: "0.17.0" })), "Mods 0.17.0 installed — no backlog-herdr plugin found");
+  assert.equal(updateText(updateState(null, null)), "Mods version unknown: no backlog-herdr plugin found");
+});
+
 test("appHomeFrom keeps agent-settings' rule", () => {
   assert.equal(appHomeFrom({ HERDR_APP_HOME: "D:\\h\\" }, "C:\\Users\\me"), "D:/h");
   assert.equal(appHomeFrom({}, "C:\\Users\\me"), "C:/Users/me/.config/herdr-app");
@@ -91,6 +102,19 @@ test("the real mods.lock.json passes lockEntriesFrom", () => {
     assert.ok(fs.existsSync(localSourceOf(e, ROOT)), `${e.name}: ${e.source} exists`);
   }
   assert.equal(copyOrder(entries).at(-1).name, "backlog-area");
+});
+
+test("the real mods.lock.json names every mods/ folder once, and each holds a mod.json that parses", () => {
+  const locked = lockEntriesFrom(fs.readFileSync(path.join(ROOT, "mods.lock.json"), "utf8"))
+    .filter((e) => e.kind === "mod" && e.source.startsWith("local:mods/"));
+  for (const e of locked) assert.equal(e.source, `local:mods/${e.name}`, `${e.name}: source names its own folder`);
+  const folders = fs.readdirSync(path.join(ROOT, "mods"), { withFileTypes: true })
+    .filter((d) => d.isDirectory()).map((d) => d.name);
+  assert.deepEqual(locked.map((e) => e.name).sort(), folders.sort(), "mods/ folders and the lock's local mods");
+  for (const name of folders) {
+    const file = path.join(ROOT, "mods", name, "mod.json");
+    assert.doesNotThrow(() => JSON.parse(fs.readFileSync(file, "utf8")), `mods/${name}/mod.json parses`);
+  }
 });
 
 test("lockEntriesFrom names the entry that breaks the README's rules", () => {

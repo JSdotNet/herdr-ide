@@ -1,6 +1,9 @@
 // node --test agents.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { AGENTS, GRACE_MS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, startArguments, startable, stateOf, stopCommand, terminalOf, tickText, unlabelledIn } from "./agents.js";
 import { settingsFrom } from "./agent-settings.js";
 
@@ -9,6 +12,14 @@ const MIN = 60_000;
 test("the four long-running agents, in the design's order", () => {
   assert.deepEqual(AGENTS.map((a) => a.title), ["Orchestrator", "tend-brain", "Goal tracker", "Assistant"]);
   assert.deepEqual(AGENTS.map((a) => a.skill), ["/backlog-herdr:orchestrator", "/backlog-tools:tend-brain", "/backlog-tools:track-goals", null]);
+});
+
+test("each agent has its own glyph, shipped beside the mod and kept through the layout's overrides", () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  assert.deepEqual(AGENTS.map((a) => a.icon), ["network", "brain", "target", "chat"]);
+  for (const a of AGENTS) assert.ok(fs.existsSync(path.join(here, `${a.icon}.svg`)), `${a.icon}.svg`);
+  assert.deepEqual(agentsFrom({ orchestrator: { folder: "D:/x" } }).map((a) => a.icon), AGENTS.map((a) => a.icon));
+  assert.match(fs.readFileSync(path.join(here, "main.js"), "utf8"), /svg\(`mods\/backlog-agents\/\$\{agent\.icon\}\.svg`\)/);
 });
 
 test("layout overrides set a folder, a pace and a skill; nonsense is ignored", () => {

@@ -2,11 +2,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_ROOT, PENDING_STARTS, RECENT_LIMIT, SHAPING_PREFIXES, UNREAD, addPendingStart,
-  attachmentFolders, branchFrom, branchProblem, defaultFolder, effortLabel, folderChoices, modeLabel, projectChoices, usableRepositories, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
-  shapingName, slugOf, startArguments, unreadList, withUnread, worktreePlan, worktreeRoot,
+  DEFAULT_PERMISSION_MODE, DEFAULT_ROOT, PENDING_STARTS, PERMISSION_MODES, RECENT_LIMIT, SHAPING_PREFIXES, UNREAD, addPendingStart,
+  attachmentFolders, branchFrom, branchProblem, defaultFolder, effortLabel, folderChoices, modeDescription, modeLabel, projectChoices, usableRepositories, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
+  shapingName, slugOf, spaceAfter, startArguments, unreadList, withUnread, worktreePlan, worktreeRoot,
 } from "./sessions.js";
 import { attachmentsFrom, composeMessage } from "./attachments.js";
+import { insertAt } from "./composer.js";
 
 test("a folder's repository: git's common dir first, else the worktree layouts, else the folder", () => {
   assert.equal(repositoryOf("D:/x/y", "D:/Repos/Backlog/.git"), "Backlog");
@@ -116,6 +117,29 @@ test("start: an unknown value is refused, never passed on", () => {
   assert.throws(() => startArguments({ ...BASE, folder: "" }), /folder/i);
   assert.throws(() => startArguments({ ...BASE, launcher: null }), /launcher/i);
   assert.throws(() => startArguments({ ...BASE, transcriptId: "not-a-uuid" }), /transcript/i);
+});
+
+test("start: each added folder becomes one --add-dir after the settings, in order, normalised like the folder", () => {
+  const args = startArguments({ ...BASE, model: "opus", addDirs: ["D:\\Repos\\Brain\\", "C:/My Files/notes", "//server/share/x"] });
+  assert.deepEqual(args.argv, [
+    ...LAUNCH, "--permission-mode", "acceptEdits", "--model", "opus",
+    "--add-dir", "D:/Repos/Brain", "--add-dir", "C:/My Files/notes", "--add-dir", "//server/share/x",
+  ]);
+  assert.deepEqual(startArguments({ ...BASE, addDirs: ["D:\\"] }).argv.slice(-2), ["--add-dir", "D:/"]);
+});
+
+test("start: no --add-dir when no folder is added", () => {
+  const plain = [...LAUNCH, "--permission-mode", "acceptEdits"];
+  assert.deepEqual(startArguments({ ...BASE, addDirs: [] }).argv, plain);
+  assert.deepEqual(startArguments({ ...BASE, addDirs: undefined }).argv, plain);
+  assert.deepEqual(startArguments({ ...BASE, addDirs: null }).argv, plain);
+});
+
+test("start: an added folder that is not an absolute path is refused", () => {
+  for (const bad of ["notes", "./notes", "..\\up", "D:notes", "", "   ", "--print"]) {
+    assert.throws(() => startArguments({ ...BASE, addDirs: [bad] }), /added folder/i, bad);
+  }
+  assert.throws(() => startArguments({ ...BASE, addDirs: ["D:/ok", null] }), /added folder/i);
 });
 
 test("a transcript id is a version-4 UUID", () => {
@@ -240,6 +264,14 @@ test("the chips name their setting as a person reads it", () => {
   assert.equal(modeLabel("auto"), "Auto");
 });
 
+test("the permission modes read as Claude Code's picker, from the most permission to the least", () => {
+  assert.deepEqual(PERMISSION_MODES, ["auto", "acceptEdits", "manual", "plan", "dontAsk"]);
+  assert.deepEqual(PERMISSION_MODES.map(modeLabel), ["Auto", "Accept edits", "Manual", "Plan", "Don't ask"]);
+  assert.equal(modeDescription("acceptEdits"), "Edits and deletes project files without asking");
+  for (const mode of PERMISSION_MODES) assert.ok(modeDescription(mode), `${mode} has a description`);
+  assert.equal(DEFAULT_PERMISSION_MODE, "acceptEdits");
+});
+
 // ---- the project select: Backlog's repositories (list_repositories), then recent folders, then Browse
 
 const REPOS = [
@@ -327,4 +359,12 @@ test("attachment folders kept: every tab, every labelled conversation, the pendi
   });
   assert.deepEqual([...keep].sort(), ["22222222-2222-4333-8444-555555555555", "33333333-2222-4333-8444-555555555555", ID, "t1", "t_2"].sort());
   assert.equal(attachmentFolders({}).size, 0);
+});
+
+test("an insert leaves a space after it on its own line: steps over a space, else puts one in", () => {
+  // The caret at the end of "fix this", a line break after it: the reference keeps the caret on that line.
+  assert.deepEqual(spaceAfter(insertAt("fix this\nthen that", 8, "@a.png")), { text: "fix this @a.png \nthen that", caret: 16 });
+  assert.deepEqual(spaceAfter(insertAt("fix this", 8, "@a.png")), { text: "fix this @a.png ", caret: 16 });
+  assert.deepEqual(spaceAfter(insertAt("fix  this", 4, "@a.png")), { text: "fix @a.png this", caret: 11 });
+  assert.deepEqual(spaceAfter(insertAt("", 0, "/plugin:skill")), { text: "/plugin:skill ", caret: 14 });
 });
