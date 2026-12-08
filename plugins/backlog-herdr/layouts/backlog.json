@@ -6,10 +6,12 @@
   "font": "Fira Code",
   "ui_font": "Inter",
   "background": "canvas",
+  "titlebar": "none",
+  "traffic_lights": [16, 24],
   "terminal_padding": [14, 12],
   "divider": { "width": 1, "color": "border" },
   "children": [
-    { "id": "topbar", "type": "block", "size": { "px": 48 }, "background": "chrome", "content": { "mod": "backlog-topbar" } },
+    { "id": "topbar", "type": "block", "size": { "px": 48 }, "background": "chrome", "window_drag": true, "content": { "mod": "backlog-topbar" } },
     {
       "id": "body",
       "type": "row",

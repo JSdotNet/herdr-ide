@@ -15,6 +15,11 @@
 //   grant (local ADR 0080 §4, §6). The meter is today's uncached spend over the daily budget set
 //   in Backlog's Settings, Agent limits; a click opens Agent Usage. Stop all agents sets the kill
 //   switch through set_kill_switch, and once it is on the button releases it.
+// - The bar is the window's title bar (the layout's `titlebar: none` and `window_drag`): a drag on
+//   the brand or the empty space moves the window and a double-click maximises it, so every control
+//   here takes its own press (own()). Where the system draws no window buttons (Windows, Linux),
+//   minimise, maximise or restore, and close sit flush at the right end, each the bar's full height
+//   and 46 px wide; macOS keeps its traffic lights, and the brand leaves them room (./topbar.js).
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -22,7 +27,7 @@ import { theme, props, shared, setShared, notify, checking, openOverlay, exec, a
 import { BacklogClient } from "./backlog.js";
 import { badge, fonts, palette } from "./backlog-theme.js";
 import { SHARED, MOD, CARD, publish, unreachable, fresh, toast } from "./needs-you.js";
-import { USAGE_SHARED, USAGE_MOD, claudeWeek, level, weekTip, bellLabel, budgetDay, budgetTip, stopButton } from "./topbar.js";
+import { USAGE_SHARED, USAGE_MOD, claudeWeek, level, weekTip, bellLabel, budgetDay, budgetTip, stopButton, windowButtons, brandInset } from "./topbar.js";
 
 const POLL_MS = 5_000;
 // The limits change slowly (a run's tokens, a setting): read every 30 s, and at once after a click.
@@ -36,6 +41,14 @@ const LIMITS_TIMEOUT = 20_000;
 const COLLECT = () => `${appHome()}/mods/${USAGE_MOD}/collect.mjs`;
 // The brand's width matches the menu column under it.
 const BRAND_W = 232;
+// A window button: Windows' own width, and the bar's full height (48 px), past the 44 px target.
+const WINDOW_BUTTON_W = 46;
+
+// A control in the draggable bar: the press is its own, not the window's (a left press would start
+// a drag, a right one open the system's window menu).
+function own(el) {
+  return el.on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_mouse_down("right", (_e, cx) => cx.stop_propagation());
+}
 
 export default class TopBar extends View {
   init(_props, cx) {
@@ -161,11 +174,13 @@ export default class TopBar extends View {
 
   // --- Drawing ---------------------------------------------------------------------------------
 
-  brand(t) {
+  // The brand is the bar's drag handle: it takes no press of its own.
+  brand(t, w) {
     return h_flex()
       .id("topbar-brand")
       .w(BRAND_W)
       .flex_none()
+      .pl(brandInset(w))
       .gap(10)
       .items_center()
       .child(div()
@@ -187,7 +202,7 @@ export default class TopBar extends View {
 
   // One meter of the design: a label, a 96 px bar and the percentage.
   meter(t, id, label, pct, fill, tip, onClick) {
-    return h_flex()
+    return own(h_flex())
       .id(id)
       .gap(8)
       .items_center()
@@ -232,7 +247,7 @@ export default class TopBar extends View {
     // keeps the last count.
     const published = shared(SHARED);
     const count = published?.count ?? 0;
-    return div()
+    return own(div())
       .id("topbar-notifications")
       .relative()
       .w(36)
@@ -262,7 +277,7 @@ export default class TopBar extends View {
   stop(t) {
     const button = stopButton(this.limits, this.limitsError);
     const stopped = !button.on;
-    return div()
+    return own(div())
       .id("topbar-stop-agents")
       .h(32)
       .px(12)
@@ -289,20 +304,52 @@ export default class TopBar extends View {
     return h_flex().id("topbar-actions").flex_none().gap(12).items_center().child(this.bell(t)).child(this.stop(t));
   }
 
+  // The window's own buttons, flat, the bar's full height and flush with the window's right edge;
+  // close turns the error colour on hover, as the system's does.
+  windowButtons(t, w) {
+    return h_flex()
+      .id("topbar-window")
+      .h_full()
+      .flex_none()
+      .children(windowButtons(w).map((b) => own(div())
+        .id(b.id)
+        .w(WINDOW_BUTTON_W)
+        .h_full()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .text_color(t.foreground)
+        .cursor_pointer()
+        .hover((s) => (b.danger ? s.bg(t.errorText).text_color(t.accent_foreground) : s.bg(t.hover)))
+        .tooltip(b.label)
+        .on_click((_e, cx) => { cx.stop_propagation(); run(b.command); })
+        .child(svg(`mods/backlog-topbar/${b.icon}.svg`).size(16))));
+  }
+
   render() {
     const t = palette(theme());
+    const w = app();
+    // The content keeps the bar's 16 px inset; the window buttons sit outside it, at the edge.
     return h_flex()
       .id("backlog-topbar")
       .size_full()
-      .px(16)
-      .gap(24)
       .items_center()
       .bg(t.chrome)
       .font_family(fonts.base)
       .text_size(13)
       .text_color(t.foreground)
-      .child(this.brand(t))
-      .child(this.meters(t))
-      .child(this.actions(t));
+      .child(h_flex()
+        .id("topbar-content")
+        .flex_1()
+        .min_w(0)
+        .h_full()
+        .px(16)
+        .gap(24)
+        .items_center()
+        .child(this.brand(t, w))
+        .child(this.meters(t))
+        .child(this.actions(t)))
+      .when(Boolean(w?.buttons), (el) => el.child(this.windowButtons(t, w)));
   }
 }
