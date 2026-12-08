@@ -28,7 +28,8 @@ export const DEFAULT_ROOT = "D:/worktrees/herdr";
 // The start settings, as Claude's CLI takes them (`claude --help`). acceptEdits is every herdr
 // start's mode, so it is the view's default too; a model or effort left at Default adds no flag.
 // bypassPermissions is not one: start-claude.ps1 refuses it, as it refuses every launch that asks for it.
-export const PERMISSION_MODES = ["acceptEdits", "plan", "auto", "manual", "dontAsk"];
+// Listed from the most permission to the least: dontAsk denies every tool not pre-approved.
+export const PERMISSION_MODES = ["auto", "acceptEdits", "manual", "plan", "dontAsk"];
 export const DEFAULT_PERMISSION_MODE = "acceptEdits";
 // The aliases backlog-chat lists.
 export const MODELS = ["opus", "fable", "sonnet", "haiku"];
@@ -340,7 +341,17 @@ export function branchFrom(message, random = Math.random) {
 const MODE_LABELS = { acceptEdits: "Accept edits", plan: "Plan", auto: "Auto", manual: "Manual", dontAsk: "Don't ask" };
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
+// Claude Code's own picker wording; dontAsk, which that picker does not list, in the same voice.
+const MODE_DESCRIPTIONS = {
+  auto: "Runs what it judges lower-risk, blocks the rest, rarely asks",
+  acceptEdits: "Edits and deletes project files without asking",
+  manual: "Asks before edits and most commands",
+  plan: "Explores and presents a plan before editing",
+  dontAsk: "Runs only pre-approved tools, denies the rest without asking",
+};
+
 export const modeLabel = (mode) => MODE_LABELS[mode] ?? String(mode);
+export const modeDescription = (mode) => MODE_DESCRIPTIONS[mode] ?? "";
 export const effortLabel = (effort) => (effort === "xhigh" ? "Extra high" : capital(String(effort)));
 
 // The model chip: the model, then the effort when one is set.

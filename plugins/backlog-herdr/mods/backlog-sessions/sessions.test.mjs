@@ -2,8 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_ROOT, PENDING_STARTS, RECENT_LIMIT, SHAPING_PREFIXES, UNREAD, addPendingStart,
-  branchFrom, branchProblem, defaultFolder, effortLabel, folderChoices, modeLabel, projectChoices, usableRepositories, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
+  DEFAULT_PERMISSION_MODE, DEFAULT_ROOT, PENDING_STARTS, PERMISSION_MODES, RECENT_LIMIT, SHAPING_PREFIXES, UNREAD, addPendingStart,
+  branchFrom, branchProblem, defaultFolder, effortLabel, folderChoices, modeDescription, modeLabel, projectChoices, usableRepositories, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
   shapingName, slugOf, startArguments, unreadList, withUnread, worktreePlan, worktreeRoot,
 } from "./sessions.js";
 
@@ -237,6 +237,14 @@ test("the chips name their setting as a person reads it", () => {
   assert.equal(modeLabel("acceptEdits"), "Accept edits");
   assert.equal(modeLabel("dontAsk"), "Don't ask");
   assert.equal(modeLabel("auto"), "Auto");
+});
+
+test("the permission modes read as Claude Code's picker, from the most permission to the least", () => {
+  assert.deepEqual(PERMISSION_MODES, ["auto", "acceptEdits", "manual", "plan", "dontAsk"]);
+  assert.deepEqual(PERMISSION_MODES.map(modeLabel), ["Auto", "Accept edits", "Manual", "Plan", "Don't ask"]);
+  assert.equal(modeDescription("acceptEdits"), "Edits and deletes project files without asking");
+  for (const mode of PERMISSION_MODES) assert.ok(modeDescription(mode), `${mode} has a description`);
+  assert.equal(DEFAULT_PERMISSION_MODE, "acceptEdits");
 });
 
 // ---- the project select: Backlog's repositories (list_repositories), then recent folders, then Browse
