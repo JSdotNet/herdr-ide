@@ -32,7 +32,7 @@ import { fonts, palette } from "./backlog-theme.js";
 import { BacklogClient } from "./backlog.js";
 import {
   AGENT_LABEL, DEFAULT, DEFAULT_PERMISSION_MODE, EFFORTS, MODELS, PENDING_STARTS, PERMISSION_MODES, SESSION_LABEL,
-  addPendingStart, branchFrom, cloneFolderOf, defaultFolder, effortLabel, folderChoices, modeLabel, modelLabel, newTranscriptId,
+  addPendingStart, branchFrom, cloneFolderOf, defaultFolder, effortLabel, folderChoices, modeDescription, modeLabel, modelLabel, newTranscriptId,
   projectChoices, rememberFolder, repositoryOf, sessionNameFrom, slashed, startArguments, worktreePlan, worktreeRoot,
 } from "./sessions.js";
 
@@ -317,6 +317,20 @@ export default class NewSessionView {
       .child(label);
   }
 
+  // A permission mode as Claude Code's picker shows one: its name over one line saying what it allows.
+  modeRow(t, mode) {
+    const on = mode === this.mode;
+    return h_flex().id(`mode-${mode}`).gap(8).px(8).py(5).items_start().rounded(5).cursor_pointer()
+      .text_color(on ? t.foreground : t.muted)
+      .when(on, (el) => el.bg(t.selected))
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => { this.mode = mode; this.drop = null; this.task.focus(); cx.notify(); })
+      .child(div().w(12).flex_none().text_size(12.5).text_color(t.accent).child(on ? "✓" : ""))
+      .child(v_flex().min_w(0).gap(1)
+        .child(div().text_size(12.5).child(modeLabel(mode)))
+        .child(div().text_size(11).text_color(t.dim).child(modeDescription(mode))));
+  }
+
   head(t, text) {
     return div().px(8).pt(4).pb(2).text_size(10.5).text_color(t.dim).child(text);
   }
@@ -347,7 +361,7 @@ export default class NewSessionView {
         .child(this.head(t, "Effort"))
         .children([DEFAULT, ...EFFORTS].map((e) => this.pickRow(t, `effort-${e}`, e === DEFAULT ? "Default" : effortLabel(e), e === this.effort, () => { this.effort = e; }))));
     const modeDrop = this.dropdown(t, "mode", "bottom_right", modeLabel(this.mode), "Permission mode",
-      v_flex().w(200).gap(1).children(PERMISSION_MODES.map((m) => this.pickRow(t, `mode-${m}`, modeLabel(m), m === this.mode, () => { this.mode = m; }))));
+      v_flex().w(320).gap(1).child(this.head(t, "Permission mode")).children(PERMISSION_MODES.map((m) => this.modeRow(t, m))));
     const worktree = h_flex().id("chip-worktree").flex_none().gap(6).px(8).h(26).items_center().rounded(7).cursor_pointer()
       .text_size(12).text_color(this.worktree ? t.foreground : t.muted)
       .hover((s) => s.bg(t.hover))
