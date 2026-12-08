@@ -284,9 +284,10 @@ Backlog app drops off the card on the next read. The chat reads Backlog about ev
 shows, and not at all while the bell's `backlog.needsYou` lists nothing for the session.
 `mods/backlog-chat/CHANGES.md` lists every change to the original.
 
-## The session sidebar
+## The Activity pane
 
-`backlog-session` stands beside the chat, the design's SessionSidebar artboard: what the session
+`backlog-session` is the Activity pane beside the chat, the design's SessionSidebar artboard, named as
+Claude Desktop names its side panel: what the session
 shown in the chat is working on, as Claude Desktop shows it beside a session. It follows the
 session picked in the menu (`backlog.selectedSession`), else the focused tab's agent.
 
@@ -295,7 +296,7 @@ session picked in the menu (`backlog.selectedSession`), else the focused tab's a
 | Backlog entry | the entry's title, its type (the metadata line's first token: `prompt`, `task`, …) and its status | the entry the transcript names — its `link_session` call, else a pasted `entry \`<id>\`` marker — read through `read_item` under the Herdr mods grant |
 | Environment | the branch, the worktree the session started in, and its pull request | herdr's pane, else the transcript's `gitBranch` and first `cwd`; the pull request its `link_change` or `gh pr create` named, else one the entry's text links |
 | Tasks | the task list, done, now and to do | the transcript's `update_plan` (the Code tab's plan), `TodoWrite` and `TaskCreate`/`TaskUpdate` calls |
-| Context | how full the context is | the last main-thread reply's tokens over a 200k window — 1M for a `[1m]` model or a context already past 200k; props `{ "contextWindow" }` moves the 200k |
+| Context | as Claude Desktop's Context view: "N% used", used / window and the auto-compact point, a stacked bar, a row per category — System tools, MCP tools, Messages, Memory files, System prompt, Skills, MCP server instructions, Custom agents — then the autocompact buffer and free space; MCP tools, Memory files, Skills and Custom agents open in place to their names; the deferred tools' counts on a "Not in context" line; the compactions so far | see below |
 | Outputs | the artifacts the session published, each a link | the transcript's `Artifact` publishes and the url each answered |
 
 The session is the terminal's `claude.session` label, else the Claude found in its process tree
@@ -303,6 +304,30 @@ The session is the terminal's `claude.session` label, else the Claude found in i
 transcript. Its transcript under `~/.claude/projects/` is read every 2 seconds while the window
 shows, a new part at a time; the entry is read again every 30 seconds. `mods/backlog-session/session.js`
 folds the transcript, held by `session.test.mjs`. A dev container's Claude is not followed.
+
+The Context section reads the main thread only; a sub-agent's request and reply never count.
+
+- **Used** is exact: the input, cache-read and cache-creation tokens of the last main-thread reply,
+  without its output, or what the last compaction kept.
+- **The window** is the auto-compact window, as Desktop shows it; the model's own window and where the
+  figure came from are in its tooltip. The first of these answers: props `{ "contextWindow" }`; the
+  settings — `modelSettings["<model>"].autoCompactWindow`, then `autoCompactWindow`, capped at the
+  model window, and `env.CLAUDE_CODE_DISABLE_1M_CONTEXT` for 200K — in the session folder's
+  `.claude/settings.local.json` and `.claude/settings.json`, then `~/.claude/settings.json`, read
+  once a minute; the last auto compaction made under the current model, its `preTokens` plus the
+  33K buffer snapped to 200K, 400K or 1M (one with no recorded model never past the model window,
+  one under this very model raising it, as a `[1m]` session whose id lacks the suffix does); else auto, 400K for a model
+  with a native 1M window or a `[1m]` id and 200K for the rest. A context already past the auto
+  window moves it a tier up. Only the layout and settings read "Set"; the rest read "Auto". A
+  `--autocompact` flag, a launch environment variable or managed settings are never read: a
+  compaction only lets the mod infer the nearest of those three tiers, not the exact value set.
+- **The categories** (≈) are counted from characters — the latest main-thread `api-request-shape`'s
+  system prompt and loaded tools, and the `instructions`, `skill_listing`, `mcp_instructions_delta`
+  and `agent_listing_delta` attachments — and scaled down so they never exceed the first request's
+  measured tokens; Messages is the rest. The counts are exact. A line the transcript lacks drops its
+  row; without a request shape the section shows the total alone.
+- **Deferred tools** are counts only, from `deferred_tools_delta`: the transcript names them, never
+  their size.
 
 ## The Devbook tab
 
@@ -419,7 +444,7 @@ stderr; it never fails the step.
 ## The Backlog layout
 
 `layouts/backlog.json` is the whole window: the top bar above, then left to right the menu, the
-running session, its session sidebar, the tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
+running session, its Activity pane, the tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
 `ctrl-shift-l` cycles back.
 
 | Area | Node id | Shows | Mod |
@@ -427,7 +452,7 @@ running session, its session sidebar, the tool panes and the Queue. `layout.swit
 | Top bar | `topbar` | the window's title bar: the Backlog mark, Claude's weekly limit, today's token budget, the notifications button, Stop all agents and, on Windows and Linux, the window buttons | `backlog-topbar` |
 | Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository; New session and the session menu, over a one-row footer: Add machine with the Settings button beside it | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session | `backlog-chat`, the tab, and `backlog-sessions` (New session) in a `views` stack |
-| Session details | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
+| Activity | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
 | Tool panes | `tools` | a `tool-tabs` stack, a tab each: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
@@ -435,7 +460,7 @@ Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-ra
 names no area — its content already does — so `props.label` is the rail's text and the buttons'
 tooltips. Collapse toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
 Full screen hides every other area and rail (`layout.hide`) and shows them again on the way out
-(`layout.show`); The Menu, Session details and the Queue have none (`props.full: false`); the Menu's header draws New session and Collapse (`newSession`, `mods/backlog-area/buttons.js`), New session showing the Session area's `new` view. The session's full screen also zooms the focused pane of a split tab
+(`layout.show`); The Menu, Activity and the Queue have none (`props.full: false`); the Menu's header draws New session and Collapse (`newSession`, `mods/backlog-area/buttons.js`), New session showing the Session area's `new` view. The session's full screen also zooms the focused pane of a split tab
 (`pane.zoom`); a fixed-width area is given a weight while full screen
 (`layout.resize`) and its width back after. The Queue starts open, unlike the design, so its mod
 starts polling at once and keeps the rail's count current once collapsed.
@@ -446,8 +471,8 @@ object naming a mod, and refuses the whole layout on the `"tabs"` shorthand. `te
 holds every `header` in the layout to the fields that version accepts.
 
 `props.scope` on a header says what the area covers (`mods/backlog-area/scope.js`). The Session and
-Session details headers are `"session"`: both carry the same accent underline and name the session they
-show, the menu's pick or else the focused tab's agent, so the details read as that session's. The
+Activity headers are `"session"`: both carry the same accent underline and name the session they
+show, the menu's pick or else the focused tab's agent, so the Activity pane reads as that session's. The
 Queue's header carries the Dispatch switch: `backlog-area` draws it from what `backlog-queue`
 publishes (`backlog.queue`) and hands a click back as `backlog.queue.dispatch`, which
 `backlog-queue` carries out, since only it talks to Backlog. The tool panes' tabs sit on the left.

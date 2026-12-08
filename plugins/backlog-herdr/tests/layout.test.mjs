@@ -53,10 +53,18 @@ test("the session's two headers are scoped to it, and no other header is", () =>
   const scopeOf = (id) => find(layout, id)?.content?.props?.scope;
   assert.equal(scopeOf("session-head"), "session");
   assert.equal(scopeOf("session-sidebar-head"), "session");
-  assert.equal(find(layout, "session-sidebar-head").content.props.label, "Session details");
-  assert.equal(find(layout, "session-sidebar-head").content.props.full, false, "Session details has no full screen");
+  assert.equal(find(layout, "session-sidebar-head").content.props.full, false, "Activity has no full screen");
   assert.equal(find(layout, "queue-head").content.props.full, false, "the Queue has no full screen");
   for (const id of ["sidebar-head", "tools-head", "queue-head"]) assert.equal(scopeOf(id), undefined, `${id} has no scope`);
+});
+
+test("the session details column reads Activity, its ids and mod unchanged", () => {
+  for (const id of ["session-sidebar-head", "session-sidebar-rail"]) {
+    assert.equal(find(layout, id).content.props.label, "Activity", `${id} reads Activity`);
+    assert.equal(find(layout, id).content.props.area, "session-sidebar", `${id} still toggles the session-sidebar area`);
+  }
+  for (const id of ["session-sidebar", "session-details"]) assert.ok(find(layout, id), `${id} keeps its id`);
+  assert.equal(find(layout, "session-details").content.mod, "backlog-session");
 });
 
 test("a session-scoped header names the menu's live pick, else the focused agent's tab", () => {
@@ -89,13 +97,13 @@ test("the tool panes header switches the tool-tabs stack", () => {
   assert.equal(head.content.props?.stack, "tool-tabs");
 });
 
-test("the Menu header has no full screen and starts a new session; Session details and the Queue have no full screen; the other areas keep it", () => {
+test("the Menu header has no full screen and starts a new session; Activity and the Queue have no full screen; the other areas keep it", () => {
   const propsOf = (id) => find(layout, id)?.content?.props ?? {};
   const sidebar = propsOf("sidebar-head");
   assert.equal(sidebar.full, false, "sidebar-head turns full screen off");
   assert.equal(sidebar.newSession, true, "sidebar-head draws New session");
   assert.deepEqual(headerButtons(sidebar), ["new", "collapse"]);
-  // Session details, a card sized to its content, and the Queue: no full screen either, and no New session.
+  // Activity, a card sized to its content, and the Queue: no full screen either, and no New session.
   for (const id of ["session-sidebar-head", "queue-head"]) {
     const p = propsOf(id);
     assert.equal(p.full, false, `${id} turns full screen off`);
