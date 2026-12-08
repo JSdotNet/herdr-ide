@@ -6,6 +6,8 @@
 // A mod reaches no sibling's files once installed, so what this shares with backlog-projects
 // (repositoryOf, cloneFolderOf, newTranscriptId) and backlog-shaping (its prefix rule) is copied.
 
+import { folderName } from "./attachments.js";
+
 // The labels the menu column reads: a long-running agent (backlog-agents, and a repository's
 // project manager in backlog-projects) and a Claude conversation.
 export const AGENT_LABEL = "backlog.agent";
@@ -239,6 +241,20 @@ export function addPendingStart(value, start) {
   };
   const list = (Array.isArray(value) ? value : []).filter((s) => s && typeof s === "object" && s.transcriptId && s.transcriptId !== entry.transcriptId);
   return [...list, entry];
+}
+
+// The folder names under %TEMP%\backlog-herdr still in use (./attachments.js): every tab's (the
+// chat saves a pasted image under its tab), every conversation a terminal is labelled with, every
+// start not yet claimed, and the one New session is drafting (a start saves under its conversation
+// id, as the tab does not exist yet). A folder named by none of them belongs to a closed tab.
+export function attachmentFolders({ spaces = [], terminals = [], pending = [], drafting = null } = {}) {
+  const ids = [];
+  for (const s of Array.isArray(spaces) ? spaces : []) for (const t of Array.isArray(s?.tabs) ? s.tabs : []) ids.push(t?.id);
+  for (const t of Array.isArray(terminals) ? terminals : []) ids.push(labelsOf(t)[SESSION_LABEL]);
+  for (const p of Array.isArray(pending) ? pending : []) ids.push(p?.transcriptId);
+  ids.push(drafting);
+  const safe = (id) => { try { return folderName(id); } catch { return null; } };
+  return new Set(ids.filter((id) => typeof id === "string" && id).map(safe).filter(Boolean));
 }
 
 // A random version-4 UUID, the shape Claude's --session-id takes.

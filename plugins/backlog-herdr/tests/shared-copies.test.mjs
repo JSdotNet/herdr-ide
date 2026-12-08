@@ -73,6 +73,13 @@ for (const mod of ["backlog-chat", "backlog-topbar"]) {
   });
 }
 
+// The chat's composer attaches files as New session does, from its own copy of the logic
+// (held by mods/backlog-sessions/attachments.test.mjs).
+test("mods/backlog-chat/attachments.js is mods/backlog-sessions/attachments.js, unchanged", () => {
+  const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "attachments.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("backlog-chat"), read("backlog-sessions"), "edit mods/backlog-sessions/attachments.js and copy it to mods/backlog-chat/attachments.js");
+});
+
 // Every mod imports the Backlog theme as ./backlog-theme.js, so each local mod in mods.lock.json
 // carries theme/backlog-theme.js, which theme/generate.mjs writes and copies.
 const localMods = JSON.parse(fs.readFileSync(path.join(ROOT, "mods.lock.json"), "utf8"))

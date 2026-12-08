@@ -3,9 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_ROOT, PENDING_STARTS, RECENT_LIMIT, SHAPING_PREFIXES, UNREAD, addPendingStart,
-  branchFrom, branchProblem, defaultFolder, effortLabel, folderChoices, modeLabel, projectChoices, usableRepositories, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
+  attachmentFolders, branchFrom, branchProblem, defaultFolder, effortLabel, folderChoices, modeLabel, projectChoices, usableRepositories, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
   shapingName, slugOf, startArguments, unreadList, withUnread, worktreePlan, worktreeRoot,
 } from "./sessions.js";
+import { attachmentsFrom, composeMessage } from "./attachments.js";
 
 test("a folder's repository: git's common dir first, else the worktree layouts, else the folder", () => {
   assert.equal(repositoryOf("D:/x/y", "D:/Repos/Backlog/.git"), "Backlog");
@@ -302,4 +303,28 @@ test("the default is the last folder used while it is offered, else the first re
   assert.equal(defaultFolder([{ folder: "E:/notes", kind: "recent" }], null), "E:/notes", "no repository: the first offered");
   assert.equal(defaultFolder([], "E:/notes"), null);
   assert.equal(defaultFolder(choices, "E:/NOTES", false), "D:/Repos/Backlog", "case counts off Windows");
+});
+
+test("start with attachments: the task carries their lines; the name and branch come from the text alone", () => {
+  const text = "Fix the header";
+  const task = composeMessage(text, attachmentsFrom(["C:\\T\\backlog-herdr\\x\\paste-1.png", "D:/specs/a.md"]));
+  const args = startArguments({ ...BASE, name: sessionNameFrom(text), task });
+  assert.equal(args.task, "Fix the header\n[Image: C:\\T\\backlog-herdr\\x\\paste-1.png]\n[File: D:/specs/a.md]");
+  assert.equal(args.name, "Fix the header");
+  assert.equal(branchFrom(text), "claude/fix-the-header");
+  // Attachments alone: no name, a spare branch, the lines the whole first message.
+  const bare = startArguments({ ...BASE, name: sessionNameFrom(""), task: composeMessage("", attachmentsFrom(["D:/specs/a.md"])) });
+  assert.equal(bare.name, undefined);
+  assert.equal(bare.task, "[File: D:/specs/a.md]");
+});
+
+test("attachment folders kept: every tab, every labelled conversation, the pending starts and the one being drafted", () => {
+  const keep = attachmentFolders({
+    spaces: [{ tabs: [{ id: "t1" }, { id: "t:2" }] }, { tabs: null }],
+    terminals: [{ labels: { "claude.session": ID } }, { labels: null }, null],
+    pending: [{ transcriptId: "22222222-2222-4333-8444-555555555555" }, "junk"],
+    drafting: "33333333-2222-4333-8444-555555555555",
+  });
+  assert.deepEqual([...keep].sort(), ["22222222-2222-4333-8444-555555555555", "33333333-2222-4333-8444-555555555555", ID, "t1", "t_2"].sort());
+  assert.equal(attachmentFolders({}).size, 0);
 });
