@@ -7,7 +7,9 @@
 // Opened as an overlay (that button, or the palette's "Backlog layout settings", the way back while
 // the Menu is off) it is the Backlog layout settings dialog: a switch per part of the layout
 // (./layout-settings.js), kept in <app home>/backlog/layout-settings.json and applied at once. The
-// session header applies the stored settings once per app start.
+// session header applies the stored settings once per app start. Its "Backlog mods" section offers
+// the mods' self-update (./mods-update.js) when the installed backlog-herdr plugin is newer than the
+// stamp the last copy left: one click runs the plugin's scripts/install-mods.mjs. Never on its own.
 // With props.stack the strip also draws one tab per child of that stack, by its `title`: herdr-app
 // 0.1.20 takes a stack `header` only as an object naming a mod, not the "tabs" shorthand.
 //
@@ -24,10 +26,11 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { mkdir } from "fs/promises";
-import { agents, appHome, checking, closeOverlay, layout, panes, focused, props, readTextFile, run, shared, setShared, spaces, theme, updates, writeTextFile } from "herdr";
+import { mkdir, readFile } from "fs/promises";
+import { agents, appHome, checking, closeOverlay, exec, home, layout, panes, focused, props, readTextFile, run, shared, setShared, spaces, theme, updates, writeTextFile } from "herdr";
 import { badge, button as buttonStyle, fonts, message as messageStyle, palette, sectionHeader } from "./backlog-theme.js";
 import { PARTS, applyTo, canTurnOff, find, isOn, layoutCommands, settingsFrom, settingsPath, settingsText, withPart } from "./layout-settings.js";
+import { installedPluginFrom, stampFrom, stampPath, updateState } from "./mods-update.js";
 import { SELECTED, followedSessionName } from "./scope.js";
 
 export const AREAS = ["sidebar", "session", "session-sidebar", "tools", "queue"];
@@ -121,6 +124,24 @@ function outOfFull() {
   return shown.length > 0 ? applyTo(layout(), shown) : layout();
 }
 
+// The installed backlog-herdr plugin and the mods' stamp, read once per dialog open and after an
+// update: { plugin, state } (./mods-update.js updateState).
+async function loadModsUpdate() {
+  const installed = await readFile(`${home()}/.claude/plugins/installed_plugins.json`, "utf8").catch(() => null);
+  const stamp = await readTextFile(stampPath(appHome())).catch(() => null);
+  const plugin = installedPluginFrom(installed);
+  return { plugin, state: updateState(plugin, stampFrom(stamp)) };
+}
+
+const NEWLINE = /\r?\n/;
+
+// The script's JSON summary as one line for the dialog, failures first.
+function updateFailure(summary, fallback) {
+  const failed = (summary?.checks ?? []).filter((c) => !c.ok).map((c) => `${c.name} failed its check`);
+  const all = [...(summary?.errors ?? []), ...failed];
+  return all.length > 0 ? all.join("; ") : fallback;
+}
+
 // Where a switch that cannot go off says why.
 const GUARD = { sidebar: "The last menu list shown: turn the Menu off instead.", tools: "The last tool tab shown: turn Tool panes off instead." };
 
@@ -143,11 +164,77 @@ export default class Area extends View {
   initDialog(cx) {
     this.overlay = props().overlay;
     this.dialog = { text: null, settings: settingsFrom(null), loaded: false, busy: false, error: null };
+    this.mods = { loaded: false, plugin: null, state: updateState(null, null), busy: false, error: null, info: null };
     if (checking()) return;
     cx.spawn(async (cx) => {
       Object.assign(this.dialog, await loadLayoutSettings(), { loaded: true });
       cx.notify();
     });
+    cx.spawn(async (cx) => {
+      try {
+        Object.assign(this.mods, await loadModsUpdate());
+      } catch (e) {
+        this.mods.error = `Could not read the mods' version: ${message(e)}`;
+      }
+      this.mods.loaded = true;
+      cx.notify();
+    });
+  }
+
+  // Copies the installed plugin's mods into herdr through its install-mods.mjs, only on this click.
+  // herdr reloads each mod as its files change; backlog-area, this dialog, goes last.
+  updateMods(cx) {
+    const m = this.mods;
+    if (m.busy || !m.state.available || !m.plugin) return;
+    m.busy = true;
+    m.error = null;
+    m.info = null;
+    const script = `${m.plugin.installPath}/scripts/install-mods.mjs`;
+    cx.spawn(async (cx) => {
+      try {
+        // A backlog-herdr before 0.17.0 ships no installer: say so rather than node's error.
+        if ((await readFile(script, "utf8").catch(() => null)) === null) {
+          throw new Error(`backlog-herdr ${m.plugin.version} has no scripts/install-mods.mjs at ${m.plugin.installPath}: one before 0.17.0, or an install whose folder is gone. Update the plugin, or run install-herdr.ps1`);
+        }
+        const r = await exec("node", [script, "--home", appHome(), "--json"], { timeout: 120000 });
+        let summary = null;
+        try {
+          summary = JSON.parse(String(r.stdout ?? "").trim().split(NEWLINE).pop() ?? "");
+        } catch {}
+        if (r.code === 0 && summary?.stamped) m.info = `Updated to ${summary.version}: ${summary.copied.length} copied and checked.`;
+        else m.error = `Not updated: ${updateFailure(summary, String(r.stderr || r.stdout || `exit ${r.code}`).trim())}`;
+      } catch (e) {
+        m.error = `Not updated: ${message(e)}`;
+      }
+      try {
+        Object.assign(m, await loadModsUpdate());
+      } catch {}
+      m.busy = false;
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  modsSection(t) {
+    const m = this.mods;
+    const { available, installed, offered } = m.state;
+    return v_flex().id("backlog-mods").gap(6)
+      .child(sectionHeader(h_flex(), "Backlog mods"))
+      .child(h_flex().px(8).gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted)
+          .child(m.loaded
+            ? `Installed ${installed ?? "unknown"} · Available ${offered ?? "none"}`
+            : "Reading the mods' version…"))
+        .when(available, (el) => el.child(buttonStyle(div().id("mods-update"), { primary: true })
+          .when(m.busy, (b) => b.opacity(0.5))
+          .when(!m.busy, (b) => b.cursor_pointer().on_click((_e, cx) => this.updateMods(cx)))
+          .child(m.busy ? "Updating…" : "Update"))))
+      .when(available && !m.busy, (el) => el.child(div().px(8).text_size(11).text_color(t.foreground)
+        .child("An update is ready: it copies the plugin's mods into herdr, which reloads them.")))
+      .when(m.info !== null, (el) => el.child(messageStyle(h_flex().mx(8), { tone: "info", marker: div() })
+        .child(div().flex_1().min_w(0).child(m.info))))
+      .when(m.error !== null, (el) => el.child(messageStyle(h_flex().mx(8), { marker: div() })
+        .child(div().flex_1().min_w(0).child(m.error))));
   }
 
   // Turns one part on or off: out of full screen first, so leaving it later re-shows nothing the
@@ -216,6 +303,7 @@ export default class Area extends View {
       .text_color(t.foreground)
       .child(div().text_size(15).child("Backlog layout settings"))
       .child(v_flex().id("layout-settings-body").flex_1().min_h(0).gap(8).overflow_y_scrollbar()
+        .child(this.modsSection(t))
         .children(groups.map((g) => v_flex().gap(0)
           .child(sectionHeader(h_flex(), g))
           .children(PARTS.filter((p) => p.group === g).map((p) => this.partRow(t, p)))))

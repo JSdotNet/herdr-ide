@@ -201,10 +201,24 @@ Not in Claude Desktop: there, install `backlog-desktop`.
 ## Pinned mods and layouts
 
 `mods.lock.json` lists every herdr mod and layout the Backlog IDE window uses, and the files beside
-them, each pinned so an upstream change never lands unseen. herdr has no mod installer: the
-person's `install-herdr.ps1` reads this file, copies each entry into `~/.config/herdr-app`,
-replacing only what the file names, and runs `herdr-app check` on every mod. Adding or moving a
-pin is a change to this file.
+them, each pinned so an upstream change never lands unseen. herdr has no mod installer:
+`scripts/install-mods.mjs` reads this file, copies each entry into the herdr app home
+(`$HERDR_APP_HOME`, else `~/.config/herdr-app`), replacing only what the file names, runs
+`herdr-app check` on every mod, and stamps the version it installed in
+`<herdr app home>/backlog/mods-version.json`. The person's `install-herdr.ps1` copies the same way;
+the [layout settings dialog](#mods-update) runs the script when the installed plugin is newer.
+Adding or moving a pin is a change to this file.
+
+```
+node <plugin folder>/scripts/install-mods.mjs [--plugin <folder>] [--home <herdr app home>] [--herdr-app <path>|none] [--json]
+```
+
+A mod's folder is made to match its source: every file written, then the files its source no
+longer has removed, inside that folder only; `backlog-area` goes last, since it hosts the dialog.
+A `github:` entry is fetched at its pinned commit with `git`. The stamp is written only when every
+copy and check passed, so a failed run leaves the update on offer; the script exits 1 then. A mod
+that fails its check is already copied and live by then — herdr keeps its old build running while
+a new one fails to load — so read the check's output before running the update again.
 
 The file is a JSON list. Each entry:
 
@@ -494,6 +508,17 @@ A part inside a column that is off keeps its own switch for when the column come
 Menu off, the palette's **Backlog layout settings** is the way back. With the top bar off the
 window has no title bar to drag and, on Windows and Linux, no window buttons. `mods/backlog-area/layout-settings.js`
 holds the rules, held by `tests/layout-settings.test.mjs` against the layout's own ids.
+
+#### Mods update
+
+The dialog's **Backlog mods** part compares the backlog-herdr version Claude Code has installed
+(`~/.claude/plugins/installed_plugins.json`) with the version stamped in
+`<herdr app home>/backlog/mods-version.json`. When the plugin is newer, or nothing is stamped yet,
+it says an update is ready and shows both versions; **Update** runs that plugin's
+`scripts/install-mods.mjs` ([Pinned mods and layouts](#pinned-mods-and-layouts)) and herdr reloads
+every mod and layout the copy changed. Nothing updates on its own, and herdr-app's own updates stay
+herdr's (Settings). `mods/backlog-area/mods-update.js` holds the comparison and the lock file's
+rules, held by `tests/install-mods.test.mjs`, which also runs the script end to end.
 
 ## The Backlog theme
 
