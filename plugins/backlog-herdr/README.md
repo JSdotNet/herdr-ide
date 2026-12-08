@@ -240,7 +240,10 @@ The file is a JSON list. Each entry:
 ]
 ```
 
-A layout's mods are entries of their own.
+A layout's mods are entries of their own. Every `mods/` folder is a `local:mods/<name>` entry with a
+`mod.json` that parses, held by `tests/install-mods.test.mjs`. The `herdr` job of
+`.github/workflows/pull-request.yml` runs it on every pull request touching this plugin, beside a
+module parse of every `.js` and `.mjs` here and every `*.test.mjs`.
 
 A gallery mod that fails on Windows is copied here at its pinned commit under a `backlog-*` name,
 fixed, and pinned as `local:`; its folder keeps the original `LICENSE` (and `NOTICE`, for an

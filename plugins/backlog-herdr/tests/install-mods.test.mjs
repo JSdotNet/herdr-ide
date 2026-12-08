@@ -104,6 +104,19 @@ test("the real mods.lock.json passes lockEntriesFrom", () => {
   assert.equal(copyOrder(entries).at(-1).name, "backlog-area");
 });
 
+test("the real mods.lock.json names every mods/ folder once, and each holds a mod.json that parses", () => {
+  const locked = lockEntriesFrom(fs.readFileSync(path.join(ROOT, "mods.lock.json"), "utf8"))
+    .filter((e) => e.kind === "mod" && e.source.startsWith("local:mods/"));
+  for (const e of locked) assert.equal(e.source, `local:mods/${e.name}`, `${e.name}: source names its own folder`);
+  const folders = fs.readdirSync(path.join(ROOT, "mods"), { withFileTypes: true })
+    .filter((d) => d.isDirectory()).map((d) => d.name);
+  assert.deepEqual(locked.map((e) => e.name).sort(), folders.sort(), "mods/ folders and the lock's local mods");
+  for (const name of folders) {
+    const file = path.join(ROOT, "mods", name, "mod.json");
+    assert.doesNotThrow(() => JSON.parse(fs.readFileSync(file, "utf8")), `mods/${name}/mod.json parses`);
+  }
+});
+
 test("lockEntriesFrom names the entry that breaks the README's rules", () => {
   const bad = (entry, pattern) => assert.throws(() => lockEntriesFrom(JSON.stringify([entry])), pattern);
   assert.throws(() => lockEntriesFrom("{"), /not JSON/);
