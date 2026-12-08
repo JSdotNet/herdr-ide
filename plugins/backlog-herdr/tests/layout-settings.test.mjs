@@ -1,0 +1,255 @@
+// The Backlog layout settings (mods/backlog-area/layout-settings.js) against the real layout.
+//   node --test plugins/backlog-herdr/tests/layout-settings.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  PARTS,
+  SETTINGS_FILE,
+  applyTo,
+  canTurnOff,
+  isOn,
+  layoutCommands,
+  settingsFrom,
+  settingsPath,
+  settingsText,
+  withPart,
+} from "../mods/backlog-area/layout-settings.js";
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const AREA = path.join(ROOT, "mods", "backlog-area");
+const LAYOUT = JSON.parse(fs.readFileSync(path.join(ROOT, "layouts", "backlog.json"), "utf8"));
+const fresh = () => structuredClone(LAYOUT);
+
+function find(node, id) {
+  if (!node || typeof node !== "object") return null;
+  if (node.id === id) return node;
+  for (const child of node.children ?? []) {
+    const hit = find(child, id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+const off = (...ids) => ids.reduce((s, id) => withPart(s, id, false), settingsFrom(null));
+const cmd = (command, args) => ({ command, args });
+
+// --- 1. A pure module whose parts are the layout's -----------------------------------------------
+
+test("the module imports nothing from herdr, gpui or Node", () => {
+  const text = fs.readFileSync(path.join(AREA, "layout-settings.js"), "utf8");
+  assert.doesNotMatch(text, /\bfrom\s+["'](herdr|gpui[^"']*|node:[^"']*|fs(\/promises)?|path)["']/);
+  assert.doesNotMatch(text, /\bimport\s*\(/, "no dynamic import either");
+  assert.doesNotMatch(text, /\brequire\s*\(/);
+});
+
+test("every part, rail and stack names a node of layouts/backlog.json, and the session is never a part", () => {
+  assert.ok(PARTS.length > 0);
+  assert.ok(Object.isFrozen(PARTS));
+  const ids = PARTS.map((p) => p.id);
+  assert.equal(new Set(ids).size, ids.length, "ids are unique");
+  assert.ok(!ids.includes("session"), "the session is always on");
+  for (const part of PARTS) {
+    assert.ok(find(LAYOUT, part.id), `${part.id} is in the layout`);
+    assert.equal(typeof part.label, "string");
+    assert.equal(typeof part.group, "string");
+    if (part.rail) assert.ok(find(LAYOUT, part.rail), `${part.rail} is in the layout`);
+    if (part.stack) {
+      const stack = find(LAYOUT, part.stack);
+      assert.equal(stack?.type, "stack", `${part.stack} is a stack`);
+      assert.ok(stack.children.some((c) => c.id === part.id), `${part.id} is a child of ${part.stack}`);
+    }
+    if (part.parent) {
+      assert.ok(ids.includes(part.parent), `${part.id}'s parent ${part.parent} is a part`);
+      assert.ok(find(find(LAYOUT, part.parent), part.id), `${part.id} sits inside ${part.parent}`);
+    }
+  }
+  for (const id of ["topbar", "sidebar", "backlog-shaping", "backlog-agents", "backlog-projects", "session-sidebar", "tools", "changes", "devbook", "artifacts", "delivery", "queue"]) {
+    assert.ok(ids.includes(id), `${id} is listed`);
+  }
+});
+
+test("the settings live under the app home's backlog folder", () => {
+  assert.equal(SETTINGS_FILE, "backlog/layout-settings.json");
+  assert.equal(settingsPath("C:\\Users\\me\\.config\\herdr-app\\"), "C:/Users/me/.config/herdr-app/backlog/layout-settings.json");
+  assert.equal(settingsPath("/home/me/.config/herdr-app"), "/home/me/.config/herdr-app/backlog/layout-settings.json");
+});
+
+// --- 2. Reading the file --------------------------------------------------------------------------
+
+test("a missing, malformed or partial file reads as everything on", () => {
+  for (const given of [null, undefined, "", "{not json", "[]", "42", {}, { parts: null }, { parts: [] }]) {
+    const s = settingsFrom(given);
+    for (const part of PARTS) assert.equal(isOn(s, part.id), true, `${JSON.stringify(given)}: ${part.id} on`);
+  }
+  const partial = settingsFrom(JSON.stringify({ parts: { queue: false, bogus: false, tools: "no", topbar: true } }));
+  assert.equal(isOn(partial, "queue"), false);
+  assert.equal(isOn(partial, "tools"), true, "a non-boolean value reads as on");
+  assert.equal(isOn(partial, "topbar"), true);
+  assert.equal(isOn(partial, "sidebar"), true, "a missing part reads as on");
+  assert.ok(!("bogus" in partial.parts), "an unknown key is dropped");
+});
+
+test("the settings round-trip through settingsText", () => {
+  for (const s of [settingsFrom(null), off("queue", "topbar"), off("changes", "devbook", "backlog-agents")]) {
+    const text = settingsText(s);
+    assert.ok(text.endsWith("\n"));
+    assert.deepEqual(settingsFrom(text), s);
+    assert.equal(settingsText(settingsFrom(text)), text, "the text is stable");
+  }
+});
+
+test("a file turning off every tab of a group reads with the first back on", () => {
+  const s = settingsFrom({ parts: { changes: false, devbook: false, artifacts: false, delivery: false } });
+  assert.equal(isOn(s, "changes"), true);
+  assert.equal(isOn(s, "devbook"), false);
+});
+
+// --- 3. The layout commands -----------------------------------------------------------------------
+
+test("all on against the shipped layout changes nothing", () => {
+  assert.deepEqual(layoutCommands(settingsFrom(null), fresh()), []);
+});
+
+test("a part that is off is hidden, and its rail with it", () => {
+  // Queue as shipped: shown, rail hidden.
+  assert.deepEqual(layoutCommands(off("queue"), fresh()), [cmd("layout.hide", { id: "queue" })]);
+  // Queue collapsed: hidden, rail shown.
+  const collapsed = fresh();
+  find(collapsed, "queue").hidden = true;
+  find(collapsed, "queue-rail").hidden = false;
+  assert.deepEqual(layoutCommands(off("queue"), collapsed), [cmd("layout.hide", { id: "queue-rail" })]);
+  assert.deepEqual(layoutCommands(off("topbar"), fresh()), [cmd("layout.hide", { id: "topbar" })]);
+});
+
+test("on start a collapsed area that is on stays collapsed", () => {
+  const collapsed = fresh();
+  find(collapsed, "queue").hidden = true;
+  find(collapsed, "queue-rail").hidden = false;
+  assert.deepEqual(layoutCommands(settingsFrom(null), collapsed), []);
+});
+
+test("turning a part back on shows it and leaves its rail hidden", () => {
+  const tree = applyTo(fresh(), layoutCommands(off("queue"), fresh()));
+  assert.equal(find(tree, "queue").hidden, true);
+  const on = settingsFrom(null);
+  assert.deepEqual(layoutCommands(on, tree, { changed: "queue" }), [cmd("layout.show", { id: "queue" })]);
+  // From collapsed: shown, and the rail it collapsed to hidden.
+  const collapsed = fresh();
+  find(collapsed, "queue").hidden = true;
+  find(collapsed, "queue-rail").hidden = false;
+  assert.deepEqual(layoutCommands(on, collapsed, { changed: "queue" }), [
+    cmd("layout.show", { id: "queue" }),
+    cmd("layout.hide", { id: "queue-rail" }),
+  ]);
+});
+
+test("a toggle touches only the part it changed", () => {
+  const s = off("queue", "topbar");
+  assert.deepEqual(layoutCommands(s, fresh(), { changed: "topbar" }), [cmd("layout.hide", { id: "topbar" })]);
+});
+
+test("a second run against the resulting tree returns no commands", () => {
+  const cases = [
+    [off("queue", "topbar", "sidebar"), null],
+    [off("changes", "backlog-agents", "session-sidebar"), null],
+    [off("tools", "changes"), null],
+    [settingsFrom(null), "queue"],
+    [off("changes"), "changes"],
+  ];
+  for (const [s, changed] of cases) {
+    let tree = fresh();
+    if (changed === "queue") {
+      find(tree, "queue").hidden = true;
+      find(tree, "queue-rail").hidden = false;
+    }
+    const first = layoutCommands(s, tree, { changed });
+    assert.ok(first.length > 0, "the first run does something");
+    tree = applyTo(tree, first);
+    assert.deepEqual(layoutCommands(s, tree, { changed }), [], `idempotent for ${JSON.stringify(s)} / ${changed}`);
+    assert.deepEqual(layoutCommands(s, tree), [], "and a start after it");
+  }
+});
+
+test("a child keeps its own setting while its column is off", () => {
+  const s = off("backlog-agents", "sidebar");
+  const tree = applyTo(fresh(), layoutCommands(s, fresh()));
+  assert.equal(find(tree, "sidebar").hidden, true);
+  assert.equal(find(tree, "backlog-agents").hidden, true);
+  const back = withPart(s, "sidebar", true);
+  const shown = applyTo(tree, layoutCommands(back, tree, { changed: "sidebar" }));
+  assert.notEqual(find(shown, "sidebar").hidden, true);
+  assert.equal(find(shown, "backlog-agents").hidden, true, "Agents stays off");
+});
+
+test("applyTo leaves the tree it is given unchanged", () => {
+  const tree = fresh();
+  applyTo(tree, [cmd("layout.hide", { id: "queue" })]);
+  assert.deepEqual(tree, LAYOUT);
+});
+
+// --- 4. The tool tabs and the guards --------------------------------------------------------------
+
+test("hiding the active tool tab selects the first shown tab", () => {
+  assert.equal(find(LAYOUT, "tool-tabs").active, "changes");
+  assert.deepEqual(layoutCommands(off("changes"), fresh(), { changed: "changes" }), [
+    cmd("layout.hide", { id: "changes" }),
+    cmd("layout.select", { stack: "tool-tabs", child: "devbook" }),
+  ]);
+  assert.deepEqual(layoutCommands(off("changes", "devbook"), fresh()), [
+    cmd("layout.hide", { id: "changes" }),
+    cmd("layout.hide", { id: "devbook" }),
+    cmd("layout.select", { stack: "tool-tabs", child: "artifacts" }),
+  ]);
+  // Hiding a tab that is not active selects nothing.
+  assert.deepEqual(layoutCommands(off("delivery"), fresh()), [cmd("layout.hide", { id: "delivery" })]);
+});
+
+test("the last shown tool tab and the last shown menu mod cannot be turned off", () => {
+  const tabs = off("changes", "devbook", "artifacts");
+  assert.equal(canTurnOff(tabs, "delivery"), false);
+  assert.throws(() => withPart(tabs, "delivery", false), /last/);
+  assert.equal(canTurnOff(tabs, "tools"), true, "the column itself may go");
+  const menu = off("backlog-shaping", "backlog-agents");
+  assert.equal(canTurnOff(menu, "backlog-projects"), false);
+  assert.throws(() => withPart(menu, "backlog-projects", false), /last/);
+  assert.equal(canTurnOff(menu, "sidebar"), true);
+  assert.equal(canTurnOff(settingsFrom(null), "changes"), true);
+  // Turning one back on lifts the guard.
+  assert.equal(canTurnOff(withPart(tabs, "changes", true), "delivery"), true);
+});
+
+test("an unknown part or the session cannot be changed", () => {
+  assert.equal(canTurnOff(settingsFrom(null), "session"), false);
+  assert.throws(() => withPart(settingsFrom(null), "session", false));
+  assert.throws(() => withPart(settingsFrom(null), "nope", true));
+});
+
+test("withPart leaves the settings it is given unchanged", () => {
+  const s = settingsFrom(null);
+  withPart(s, "queue", false);
+  assert.equal(isOn(s, "queue"), true);
+});
+
+// --- 5. The dialog's entry points -----------------------------------------------------------------
+
+test("backlog-area opens as a dialog from the palette", () => {
+  const mod = JSON.parse(fs.readFileSync(path.join(AREA, "mod.json"), "utf8"));
+  assert.equal(mod.place, "none");
+  assert.equal(mod.overlay?.kind, "dialog");
+  assert.ok(mod.overlay.width > 0 && mod.overlay.height > 0);
+  const entry = (mod.palette ?? []).find((e) => e.title === "Backlog layout settings");
+  assert.ok(entry, "the palette entry exists");
+  assert.equal(entry.command, "mod.open");
+  assert.deepEqual(entry.args, { name: "backlog-area" });
+});
+
+test("the Menu footer opens the dialog beside Settings", () => {
+  const main = fs.readFileSync(path.join(AREA, "main.js"), "utf8");
+  assert.match(main, /id\("layout-settings"\)/);
+  assert.match(main, /run\("mod\.open",\s*\{\s*name:\s*"backlog-area"\s*\}\)/);
+  assert.match(main, /run\("app\.settings"\)/, "Settings still opens herdr's settings");
+  assert.ok(fs.existsSync(path.join(AREA, "layout.svg")));
+});

@@ -3,7 +3,11 @@
 // full? } — full: false drops the full screen button (Session details, a card sized to its content;
 // the Queue). The strip names no area: what the area shows already says it, so `label` is the
 // rail's text and the buttons' tooltips. With props.footer it is instead the Menu's footer: one row,
-// Add machine with the Settings button beside it.
+// Add machine with the layout settings and Settings buttons beside it.
+// Opened as an overlay (that button, or the palette's "Backlog layout settings", the way back while
+// the Menu is off) it is the Backlog layout settings dialog: a switch per part of the layout
+// (./layout-settings.js), kept in <app home>/backlog/layout-settings.json and applied at once. The
+// session header applies the stored settings once per app start.
 // With props.stack the strip also draws one tab per child of that stack, by its `title`: herdr-app
 // 0.1.20 takes a stack `header` only as an object naming a mod, not the "tabs" shorthand.
 //
@@ -20,8 +24,10 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, layout, panes, focused, props, run, shared, setShared, spaces, theme, updates } from "herdr";
-import { badge, fonts, palette } from "./backlog-theme.js";
+import { mkdir } from "fs/promises";
+import { agents, appHome, checking, closeOverlay, layout, panes, focused, props, readTextFile, run, shared, setShared, spaces, theme, updates, writeTextFile } from "herdr";
+import { badge, button as buttonStyle, fonts, message as messageStyle, palette, sectionHeader } from "./backlog-theme.js";
+import { PARTS, applyTo, canTurnOff, find, isOn, layoutCommands, settingsFrom, settingsPath, settingsText, withPart } from "./layout-settings.js";
 import { SELECTED, followedSessionName } from "./scope.js";
 
 export const AREAS = ["sidebar", "session", "session-sidebar", "tools", "queue"];
@@ -32,18 +38,12 @@ const QUEUE = "backlog.queue";
 // The Dispatch switch's click, for backlog-queue to carry out: { paused, at }.
 const DISPATCH = "backlog.queue.dispatch";
 const VIEWS = { stack: "views", chat: "chat", terminal: "main" };
+// The app start whose session header last applied the layout settings. shared() is persisted, so
+// the flag holds a token of this start rather than `true`: a restart applies them again.
+const APPLIED = "backlog.layoutApplied";
+const START = `${Date.now()}-${Math.random()}`;
 
 const rail = (area) => `${area}-rail`;
-
-function find(node, id) {
-  if (!node || typeof node !== "object") return null;
-  if (node.id === id) return node;
-  for (const child of node.children ?? []) {
-    const hit = find(child, id);
-    if (hit) return hit;
-  }
-  return null;
-}
 
 const tree = () => layout();
 const exists = (id) => find(tree(), id) !== null;
@@ -91,7 +91,142 @@ function leaveFull() {
   setShared(FULL, null);
 }
 
+const message = (e) => String(e?.message ?? e);
+
+// The person's layout settings, as stored (`text`, the snapshot a write must still match) and read.
+async function loadLayoutSettings() {
+  const text = await readTextFile(settingsPath(appHome())).catch(() => null);
+  return { text, settings: settingsFrom(text) };
+}
+
+// Keeps the settings, unless the file changed since `text` was read (rejects then).
+async function saveLayoutSettings(text, settings) {
+  const next = settingsText(settings);
+  await mkdir(`${appHome()}/backlog`, { recursive: true });
+  await writeTextFile(settingsPath(appHome()), next, text);
+  return next;
+}
+
+// `tree` is herdr's layout() unless a toggle passes the one leaving full screen leaves.
+function applyLayout(settings, changed = null, tree = layout()) {
+  for (const c of layoutCommands(settings, tree, { changed })) run(c.command, c.args);
+}
+
+// Leaves full screen and answers the layout as it is once out of it: the areas full screen hid are
+// shown again whether or not layout() reflects those commands yet.
+function outOfFull() {
+  const full = shared(FULL);
+  leaveFull();
+  const shown = (full?.shown ?? []).map((id) => ({ command: "layout.show", args: { id } }));
+  return shown.length > 0 ? applyTo(layout(), shown) : layout();
+}
+
+// Where a switch that cannot go off says why.
+const GUARD = { sidebar: "The last menu list shown: turn the Menu off instead.", tools: "The last tool tab shown: turn Tool panes off instead." };
+
 export default class Area extends View {
+  init(_props, cx) {
+    const p = props() ?? {};
+    if (p.overlay) return this.initDialog(cx);
+    if (checking() || p.area !== "session" || p.rail || p.footer || shared(APPLIED) === START) return;
+    setShared(APPLIED, START);
+    // A start that cannot apply them leaves the layout as herdr restored it.
+    cx.spawn(async () => {
+      try {
+        applyLayout((await loadLayoutSettings()).settings);
+      } catch {}
+    });
+  }
+
+  // --- The layout settings dialog --------------------------------------------------------------
+
+  initDialog(cx) {
+    this.overlay = props().overlay;
+    this.dialog = { text: null, settings: settingsFrom(null), loaded: false, busy: false, error: null };
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      Object.assign(this.dialog, await loadLayoutSettings(), { loaded: true });
+      cx.notify();
+    });
+  }
+
+  // Turns one part on or off: out of full screen first, so leaving it later re-shows nothing the
+  // person turned off, then kept, then applied. A change refused or a file changed elsewhere since
+  // it was read leaves the layout and the stored settings as they were, and says why.
+  toggle(cx, id, on) {
+    const d = this.dialog;
+    if (d.busy || !d.loaded) return;
+    let next;
+    try {
+      next = withPart(d.settings, id, on);
+    } catch (e) {
+      d.error = message(e);
+      cx.notify();
+      return;
+    }
+    d.busy = true;
+    d.error = null;
+    cx.spawn(async (cx) => {
+      let kept = false;
+      try {
+        d.text = await saveLayoutSettings(d.text, next);
+        d.settings = next;
+        kept = true;
+        applyLayout(next, id, outOfFull());
+      } catch (e) {
+        if (kept) d.error = `Kept, but not applied: ${message(e)}. It applies on the next start.`;
+        else {
+          Object.assign(d, await loadLayoutSettings());
+          d.error = `Not kept: ${message(e)}. The settings were read again; try once more.`;
+        }
+      }
+      d.busy = false;
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  partRow(t, part) {
+    const settings = this.dialog.settings;
+    const on = isOn(settings, part.id);
+    const locked = on && !canTurnOff(settings, part.id);
+    return h_flex().id(`part-${part.id}`).h(32).px(8).gap(8).items_center()
+      .when(Boolean(part.parent), (el) => el.pl(26))
+      .when(!locked, (el) => el.cursor_pointer().on_click((_e, cx) => this.toggle(cx, part.id, !on)))
+      .when(locked, (el) => el.opacity(0.5).tooltip(GUARD[part.parent] ?? "This part cannot be turned off."))
+      .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(part.label))
+      .child(div().w(34).h(18).flex_none().rounded(9).p(2).flex().items_center()
+        .bg(on ? t.accent : t.background).border(1).border_color(on ? t.accent : t.border)
+        .when(on, (el) => el.justify_end())
+        .child(div().size(12).rounded(6).bg(on ? t.background : t.muted)));
+  }
+
+  renderDialog() {
+    const t = palette(theme());
+    const d = this.dialog;
+    const groups = [...new Set(PARTS.map((p) => p.group))];
+    return v_flex()
+      .id("backlog-layout-settings")
+      .size_full()
+      .p(12)
+      .gap(8)
+      .bg(t.chrome)
+      .font_family(fonts.base)
+      .text_size(13)
+      .text_color(t.foreground)
+      .child(div().text_size(15).child("Backlog layout settings"))
+      .child(v_flex().id("layout-settings-body").flex_1().min_h(0).gap(8).overflow_y_scrollbar()
+        .children(groups.map((g) => v_flex().gap(0)
+          .child(sectionHeader(h_flex(), g))
+          .children(PARTS.filter((p) => p.group === g).map((p) => this.partRow(t, p)))))
+        .child(div().px(8).text_size(11).text_color(t.muted)
+          .child("A switch applies at once and on every start. With the Menu off, the palette's Backlog layout settings opens this dialog.")))
+      .when(d.error !== null, (el) => el.child(messageStyle(h_flex().mx(8), { marker: div() })
+        .child(div().flex_1().min_w(0).child(d.error))))
+      .child(h_flex().justify_end()
+        .child(buttonStyle(div().id("layout-settings-close"), { primary: true }).on_click(() => closeOverlay(this.overlay)).child("Close")));
+  }
+
   button(t, id, icon, label, onClick, color) {
     return div()
       .id(id)
@@ -144,8 +279,8 @@ export default class Area extends View {
           .child(queue?.paused ? "!" : String(count))));
   }
 
-  // The Menu's footer, in place of workspace-chrome's two rows: Add machine, and Settings as an icon
-  // on the same line, dotted while an app update is ready.
+  // The Menu's footer, in place of workspace-chrome's two rows: Add machine, then the layout
+  // settings and Settings as icons on the same line, Settings dotted while an app update is ready.
   footerView(t) {
     const ready = Boolean(updates()?.app?.ready);
     return h_flex()
@@ -164,6 +299,11 @@ export default class Area extends View {
         .on_click(() => run("mod.open", { name: "machine-add" }))
         .child(svg("mods/workspace-chrome/plus.svg").size(14))
         .child("Add machine"))
+      .child(div().id("layout-settings").size(28).flex_none().flex().items_center().justify_center().rounded(8)
+        .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
+        .tooltip("Backlog layout settings")
+        .on_click(() => run("mod.open", { name: "backlog-area" }))
+        .child(svg("mods/backlog-area/layout.svg").size(14)))
       .child(div().id("settings").relative().size(28).flex_none().flex().items_center().justify_center().rounded(8)
         .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
         .tooltip(ready ? "Settings: an update is ready" : "Settings")
@@ -173,6 +313,7 @@ export default class Area extends View {
   }
 
   render() {
+    if (this.dialog) return this.renderDialog();
     const t = palette(theme());
     const { area, label = area ?? "", rail: isRail, stack, scope, full: canFull = true, footer } = props() ?? {};
     if (footer) return this.footerView(t);

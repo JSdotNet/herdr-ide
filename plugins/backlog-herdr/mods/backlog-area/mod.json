@@ -1,4 +1,12 @@
 {
   "place": "none",
-  "title": "Backlog area header"
+  "title": "Backlog area header",
+  "overlay": {
+    "kind": "dialog",
+    "width": 440,
+    "height": 560
+  },
+  "palette": [
+    { "title": "Backlog layout settings", "command": "mod.open", "args": { "name": "backlog-area" }, "group": "Layout", "words": "show hide parts panes tabs top bar menu queue settings" }
+  ]
 }

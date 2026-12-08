@@ -425,7 +425,7 @@ running session, its session sidebar, the tool panes and the Queue. `layout.swit
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
 | Top bar | `topbar` | the window's title bar: the Backlog mark, Claude's weekly limit, today's token budget, the notifications button, Stop all agents and, on Windows and Linux, the window buttons | `backlog-topbar` |
-| Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository, over a one-row footer: Add machine with the Settings button beside it | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-area` (`props.footer`) |
+| Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository, over a one-row footer: Add machine with the layout settings and Settings buttons beside it | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-area` (`props.footer`) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals | `backlog-chat` over a `views` stack |
 | Session details | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
 | Tool panes | `tools` | a `tool-tabs` stack, a tab each: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` |
@@ -469,6 +469,31 @@ ADR 0080 §5) is listed under *Paused after failures* with its own Resume, throu
 `resume_repository`, and its waiting requests read as held; while the kill switch is on (§6) a
 banner says every agent is stopped. Both come in the `list_session_requests` answer
 (`pausedRepositories`, `killSwitch`).
+
+### Layout settings
+
+The **Backlog layout settings** dialog (the layout button in the Menu's footer, beside Settings,
+or the palette) turns parts of the layout on or off, kept per person in
+`<herdr app home>/backlog/layout-settings.json` — the app home as [Launch settings](#launch-settings)
+resolves it, never the repository. Settings beside it still opens herdr's own settings.
+
+| Part | Node ids |
+| --- | --- |
+| Top bar | `topbar` |
+| Menu, and each of its parts: Shaping, Agents, Projects | `sidebar`; `backlog-shaping`, `backlog-agents`, `backlog-projects` |
+| Session details | `session-sidebar` |
+| Tool panes, and each tab: Changes, Devbook, Artifacts, Delivery | `tools`; `changes`, `devbook`, `artifacts`, `delivery` |
+| Queue | `queue` |
+
+The Session area is always on. A switch applies at once: off hides the part and its rail
+(`layout.hide`), on shows it again with its rail hidden (`layout.show`); a full screen is left
+first. Each start hides the parts that are off once, from the Session header, and leaves the rest
+as they are, so a collapsed area stays collapsed. The last tool tab and the last Menu part cannot
+be turned off — turn off the column instead — and hiding the shown tab selects the first tab left.
+A part inside a column that is off keeps its own switch for when the column comes back. With the
+Menu off, the palette's **Backlog layout settings** is the way back. With the top bar off the
+window has no title bar to drag and, on Windows and Linux, no window buttons. `mods/backlog-area/layout-settings.js`
+holds the rules, held by `tests/layout-settings.test.mjs` against the layout's own ids.
 
 ## The Backlog theme
 
