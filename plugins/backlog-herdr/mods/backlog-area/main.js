@@ -1,5 +1,8 @@
 // One area of the Backlog layout (layouts/backlog.json): its header strip with full screen and
-// collapse, or, with props.rail, the 36 px rail it collapses to. props: { area, label, rail?, stack? }.
+// collapse, or, with props.rail, the 36 px rail it collapses to.
+// props: { area, label, rail?, stack?, scope?, full?, newSession? }. `full: false` leaves full
+// screen off (the Menu); `newSession` adds New session, which opens backlog-sessions' dialog
+// (./buttons.js says which buttons a header draws).
 // With props.stack the strip also draws one tab per child of that stack, by its `title`: herdr-app
 // 0.1.20 takes a stack `header` only as an object naming a mod, not the "tabs" shorthand.
 //
@@ -18,8 +21,11 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, layout, panes, focused, props, run, shared, setShared, spaces, theme } from "herdr";
 import { badge, fonts, palette, sectionHeader } from "./backlog-theme.js";
 import { ALL_SESSIONS, ALL_SESSIONS_TIP, SELECTED, followedSessionName } from "./scope.js";
+import { headerButtons } from "./buttons.js";
 
 export const AREAS = ["sidebar", "session", "session-sidebar", "tools", "queue"];
+// The mod whose dialog New session opens (its mod.json overlay).
+const SESSIONS = "backlog-sessions";
 // The area shown full screen: { area, shown: [ids hidden on the way in], zoomed: pane | null }.
 const FULL = "backlog.full";
 // What backlog-queue publishes for the rail's count.
@@ -124,7 +130,7 @@ export default class Area extends View {
 
   render() {
     const t = palette(theme());
-    const { area, label = area ?? "", rail: isRail, stack, scope } = props() ?? {};
+    const { area, label = area ?? "", rail: isRail, stack, scope, full: fullScreen, newSession } = props() ?? {};
     if (!area) return div();
     if (isRail) return this.railView(t, area, label);
 
@@ -171,9 +177,16 @@ export default class Area extends View {
         .child(view(VIEWS.terminal, "Terminal"))))
       .when(shown.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
         .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id)))))
-      .child(this.button(t, `full-${area}`, isFull ? "unfull" : "full",
+      .children(headerButtons({ full: fullScreen, newSession, isFull }).map((b) => this.headerButton(t, b, area, label, isFull)));
+  }
+
+  headerButton(t, kind, area, label, isFull) {
+    if (kind === "new") return this.button(t, `new-session-${area}`, "new", "New session", () => run("mod.open", { name: SESSIONS }));
+    if (kind === "full") {
+      return this.button(t, `full-${area}`, isFull ? "unfull" : "full",
         `${isFull ? "Exit full screen" : "Full screen"}: ${label}`,
-        () => (isFull ? leaveFull() : (leaveFull(), enterFull(area)))))
-      .when(!isFull, (el) => el.child(this.button(t, `collapse-${area}`, "rail", `Collapse ${label}`, () => collapse(area))));
+        () => (isFull ? leaveFull() : (leaveFull(), enterFull(area))));
+    }
+    return this.button(t, `collapse-${area}`, "rail", `Collapse ${label}`, () => collapse(area));
   }
 }

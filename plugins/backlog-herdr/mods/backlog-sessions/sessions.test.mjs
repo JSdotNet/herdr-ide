@@ -1,0 +1,204 @@
+// node --test sessions.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  DEFAULT_ROOT, PENDING_STARTS, RECENT_LIMIT, SHAPING_PREFIXES, UNREAD, addPendingStart,
+  branchProblem, folderChoices, menuFor, newTranscriptId, rememberFolder, repositoryOf,
+  shapingName, slugOf, startArguments, unreadList, withUnread, worktreePlan, worktreeRoot,
+} from "./sessions.js";
+
+test("a folder's repository: git's common dir first, else the worktree layouts, else the folder", () => {
+  assert.equal(repositoryOf("D:/x/y", "D:/Repos/Backlog/.git"), "Backlog");
+  assert.equal(repositoryOf("D:\\worktrees\\herdr\\Backlog\\herdr-ide-13"), "Backlog");
+  assert.equal(repositoryOf("D:/Repos/Backlog/.claude/worktrees/elated-bohr"), "Backlog");
+  assert.equal(repositoryOf("D:/Repos/Brain/"), "Brain");
+  assert.equal(repositoryOf(null), null);
+});
+
+test("folders: clones first, then live sessions', then recent starts, once each, capped", () => {
+  const choices = folderChoices({
+    clones: [{ folder: "D:\\Repos\\Backlog", repository: "Backlog" }, { folder: "D:/Repos/Brain", repository: "Brain" }],
+    liveFolders: ["D:/worktrees/herdr/Backlog/fix-1", "d:/repos/backlog/", { folder: "D:/x/odd", repository: "Odd" }],
+    recent: ["D:/Repos/Brain", "C:\\Users\\me\\notes", "D:/worktrees/herdr/Backlog/FIX-1"],
+  });
+  assert.deepEqual(choices.map((c) => [c.kind, c.folder, c.label]), [
+    ["clone", "D:/Repos/Backlog", "Backlog"],
+    ["clone", "D:/Repos/Brain", "Brain"],
+    ["live", "D:/worktrees/herdr/Backlog/fix-1", "Backlog"],
+    ["live", "D:/x/odd", "Odd"],
+    ["recent", "C:/Users/me/notes", "notes"],
+  ]);
+  assert.equal(choices[2].detail, "D:/worktrees/herdr/Backlog/fix-1", "a worktree shows under its repository, its path beside");
+  assert.equal(folderChoices({ recent: ["a/1", "a/2", "a/3"], limit: 2 }).length, 2);
+  assert.equal(folderChoices({ recent: ["D:/A", "D:/a"], windows: false }).length, 2, "case counts off Windows");
+  assert.deepEqual(folderChoices({}), []);
+  assert.deepEqual(folderChoices({ clones: [null, ""], liveFolders: [undefined], recent: [" "] }), []);
+});
+
+test("a recent folder: most recent first, once, forward slashes, capped", () => {
+  assert.deepEqual(rememberFolder(["D:/a", "D:/b"], "D:\\b\\"), ["D:/b", "D:/a"]);
+  assert.deepEqual(rememberFolder(["D:/A"], "d:/a"), ["d:/a"]);
+  assert.deepEqual(rememberFolder(null, "D:/a"), ["D:/a"]);
+  assert.deepEqual(rememberFolder(["D:/a"], ""), ["D:/a"]);
+  assert.deepEqual(rememberFolder([], "D:\\"), ["D:/"], "a drive root keeps its slash");
+  const many = Array.from({ length: RECENT_LIMIT }, (_, i) => `D:/f${i}`);
+  const next = rememberFolder(many, "D:/new");
+  assert.equal(next.length, RECENT_LIMIT);
+  assert.equal(next[0], "D:/new");
+  assert.equal(next.at(-1), `D:/f${RECENT_LIMIT - 2}`);
+  assert.deepEqual(rememberFolder(["D:/a", "D:/b", "D:/c"], "D:/d", 2), ["D:/d", "D:/a"]);
+});
+
+test("the worktree root: BACKLOG_HERDR_WORKTREES when set, else the orchestrator's", () => {
+  assert.equal(DEFAULT_ROOT, "D:/worktrees/herdr");
+  assert.equal(worktreeRoot(""), DEFAULT_ROOT);
+  assert.equal(worktreeRoot(null), DEFAULT_ROOT);
+  assert.equal(worktreeRoot("  E:\\wt\\herdr\\ \r\n"), "E:/wt/herdr");
+});
+
+test("a branch name git takes, and its folder's slug", () => {
+  assert.equal(branchProblem("claude/new-session"), null);
+  for (const bad of ["", "  ", "has space", "-lead", "/lead", "trail/", "a..b", "a//b", "x.lock", "dot.", "a~b", "a^b", "a:b", "a?b", "a*b", "a[b", "a\\b", "a@{b", "@"]) {
+    assert.ok(branchProblem(bad), `${JSON.stringify(bad)} is no branch`);
+  }
+  assert.equal(slugOf("claude/new-session"), "claude-new-session");
+  assert.equal(slugOf("feat/Ünïcode_1.2"), "feat-Ünïcode_1.2");
+});
+
+test("a worktree plan: git -C <clone> worktree add -b <branch> <root>/<repo>/<slug>", () => {
+  assert.deepEqual(worktreePlan({ clone: "D:\\Repos\\Backlog", repository: "Backlog", branch: "claude/menu", root: "D:/worktrees/herdr" }), {
+    folder: "D:/worktrees/herdr/Backlog/claude-menu",
+    args: ["-C", "D:/Repos/Backlog", "worktree", "add", "-b", "claude/menu", "D:/worktrees/herdr/Backlog/claude-menu"],
+  });
+  assert.throws(() => worktreePlan({ clone: "D:/Repos/Backlog", repository: "Backlog", branch: "bad name", root: DEFAULT_ROOT }), /branch/i);
+  assert.throws(() => worktreePlan({ clone: null, repository: "Backlog", branch: "ok", root: DEFAULT_ROOT }), /clone/i);
+  assert.throws(() => worktreePlan({ clone: "D:/Repos/Backlog", repository: "", branch: "ok", root: DEFAULT_ROOT }), /repository/i);
+});
+
+const ID = "11111111-2222-4333-8444-555555555555";
+const BASE = { folder: "D:\\Repos\\Backlog", launcher: "C:/h/bin/start-claude.ps1", transcriptId: ID };
+const LAUNCH = ["pwsh", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/h/bin/start-claude.ps1", "--session-id", ID];
+
+test("start: the launcher on a named conversation in acceptEdits, the folder, focused, no name or task unless given", () => {
+  assert.deepEqual(startArguments(BASE), {
+    folder: "D:/Repos/Backlog",
+    argv: [...LAUNCH, "--permission-mode", "acceptEdits"],
+    focus: true,
+  });
+});
+
+test("start: each setting maps onto its flag in a fixed order; Default adds none", () => {
+  const args = startArguments({ ...BASE, name: "  PLAN: menu  ", permissionMode: "plan", model: "opus", effort: "high", task: "  do it\n" });
+  assert.deepEqual(args, {
+    name: "PLAN: menu",
+    folder: "D:/Repos/Backlog",
+    argv: [...LAUNCH, "--permission-mode", "plan", "--model", "opus", "--effort", "high"],
+    task: "do it",
+    focus: true,
+  });
+  assert.deepEqual(startArguments({ ...BASE, model: "default", effort: "default" }).argv, [...LAUNCH, "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(startArguments({ ...BASE, model: "", effort: null, name: "", task: "  " }).argv, [...LAUNCH, "--permission-mode", "acceptEdits"]);
+  for (const mode of ["acceptEdits", "plan", "auto", "manual", "dontAsk", "bypassPermissions"]) {
+    assert.equal(startArguments({ ...BASE, permissionMode: mode }).argv.at(-1), mode);
+  }
+  for (const model of ["opus", "fable", "sonnet", "haiku"]) assert.equal(startArguments({ ...BASE, model }).argv.at(-1), model);
+  for (const effort of ["low", "medium", "high", "xhigh", "max"]) assert.equal(startArguments({ ...BASE, effort }).argv.at(-1), effort);
+});
+
+test("start: an unknown value is refused, never passed on", () => {
+  assert.throws(() => startArguments({ ...BASE, permissionMode: "yolo" }), /permission mode/i);
+  assert.throws(() => startArguments({ ...BASE, permissionMode: "default" }), /permission mode/i);
+  assert.throws(() => startArguments({ ...BASE, model: "gpt" }), /model/i);
+  assert.throws(() => startArguments({ ...BASE, effort: "--print" }), /effort/i);
+  assert.throws(() => startArguments({ ...BASE, folder: "" }), /folder/i);
+  assert.throws(() => startArguments({ ...BASE, launcher: null }), /launcher/i);
+  assert.throws(() => startArguments({ ...BASE, transcriptId: "not-a-uuid" }), /transcript/i);
+});
+
+test("a transcript id is a version-4 UUID", () => {
+  assert.match(newTranscriptId(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(newTranscriptId(() => 0), "00000000-0000-4000-8000-000000000000");
+});
+
+test("Move to Shaping: the prefix, a colon, then the name as a person reads it", () => {
+  assert.deepEqual(SHAPING_PREFIXES, ["PLAN", "ARTIFACT", "DESIGN", "RESEARCH"]);
+  assert.equal(shapingName("PLAN", "✳ fix the menu"), "PLAN: fix the menu");
+  assert.equal(shapingName("RESEARCH", "PLAN: herdr menus"), "RESEARCH: herdr menus", "an earlier prefix gives way");
+  assert.equal(shapingName("DESIGN", "+PLAN orca"), "DESIGN: orca");
+  assert.equal(shapingName("ARTIFACT", "PLANNING week"), "ARTIFACT: PLANNING week", "PLANNING is no prefix");
+  assert.equal(shapingName("ARTIFACT", ""), "ARTIFACT");
+  assert.equal(shapingName("PLAN", "PLAN"), "PLAN");
+  assert.throws(() => shapingName("CHECK", "x"), /prefix/i);
+  assert.throws(() => shapingName("+PLAN", "x"), /prefix/i);
+});
+
+const row = { address: "t5", tab: "tab-5", title: "✳ fix the menu" };
+
+test("the session menu: Rename, Move to Shaping, Mark as unread, Archive, each herdr's command", () => {
+  const items = menuFor(row, { address: "t5", labels: { "claude.session": "s" } }, { from: "projects", unread: [] });
+  assert.deepEqual(items.map((i) => i.id), ["rename", "shaping", "unread", "archive"]);
+  assert.deepEqual([items[0].command, items[0].args], ["tab.rename", { id: "tab-5" }]);
+  assert.deepEqual(items[1].items.map((i) => [i.label, i.command, i.args]), [
+    ["PLAN", "tab.rename", { id: "tab-5", name: "PLAN: fix the menu" }],
+    ["ARTIFACT", "tab.rename", { id: "tab-5", name: "ARTIFACT: fix the menu" }],
+    ["DESIGN", "tab.rename", { id: "tab-5", name: "DESIGN: fix the menu" }],
+    ["RESEARCH", "tab.rename", { id: "tab-5", name: "RESEARCH: fix the menu" }],
+  ]);
+  assert.deepEqual([items[2].label, items[2].unread], ["Mark as unread", true]);
+  assert.deepEqual([items[3].label, items[3].command, items[3].args], ["Archive", "tab.close", { id: "tab-5" }]);
+});
+
+test("the session menu: an unread row offers Mark as read; a Shaping row no Move to Shaping", () => {
+  const unread = menuFor(row, { address: "t5" }, { from: "projects", unread: ["t5"] });
+  assert.deepEqual(unread.find((i) => i.id === "read")?.unread, false);
+  assert.equal(unread.find((i) => i.id === "unread"), undefined);
+  const shaping = menuFor(row, { address: "t5" }, { from: "shaping" });
+  assert.deepEqual(shaping.map((i) => i.id), ["rename", "unread", "archive"]);
+});
+
+test("the session menu: none for a long-running agent or a project manager, whatever mod draws it", () => {
+  assert.equal(menuFor(row, { address: "t5", labels: { "backlog.agent": "orchestrator" } }, { from: "projects" }), null);
+  assert.equal(menuFor(row, { address: "t5", labels: { "backlog.agent": "project-manager" } }, { from: "shaping" }), null);
+  assert.equal(menuFor(row, { address: "t5" }, { from: "agents" }), null);
+  assert.equal(menuFor(null, null, {}), null);
+  // A row whose tab is gone keeps only the unread mark.
+  assert.deepEqual(menuFor({ address: "t9" }, { address: "t9" }, { from: "projects" }).map((i) => i.id), ["unread"]);
+});
+
+test("the unread marks: a list of terminal addresses, kept to the live ones", () => {
+  assert.equal(UNREAD, "backlog.unread");
+  assert.deepEqual(unreadList(["t1", 3, null, "t1", "t2"]), ["t1", "t2"]);
+  assert.deepEqual(unreadList({ not: "a list" }), []);
+  assert.deepEqual(withUnread(["t1"], "t2", true), ["t1", "t2"]);
+  assert.deepEqual(withUnread(["t1", "t2"], "t1", false), ["t2"]);
+  assert.deepEqual(withUnread(["t1"], "t1", true), ["t1"]);
+  assert.deepEqual(withUnread(["gone", "t1"], "t2", true, new Set(["t1", "t2"])), ["t1", "t2"]);
+});
+
+test("a Browse… folder leads the list and outlives the cap", () => {
+  const clones = Array.from({ length: 14 }, (_, i) => ({ folder: `D:/Repos/r${i}`, repository: `r${i}` }));
+  const choices = folderChoices({ picked: ["E:\\elsewhere"], clones, liveFolders: ["E:/elsewhere"] });
+  assert.equal(choices.length, 12);
+  assert.deepEqual([choices[0].kind, choices[0].folder], ["picked", "E:/elsewhere"]);
+  assert.equal(choices.filter((c) => c.folder === "E:/elsewhere").length, 1);
+});
+
+test("Move to Shaping is not offered on a plan's sub-session or on a plan row", () => {
+  const ids = (r, term) => menuFor(r, term, { from: "projects" }).map((i) => i.id);
+  assert.deepEqual(ids(row, { address: "t5", parent: "t1", labels: { "backlog.entry": "e1" } }), ["rename", "unread", "archive"]);
+  assert.deepEqual(ids(row, { address: "t5", labels: { "backlog.entry": "e1" } }), ["rename", "unread", "archive"]);
+  assert.deepEqual(ids(row, { address: "t5", parent: "t1" }), ["rename", "unread", "archive"]);
+  assert.deepEqual(ids({ ...row, plan: true }, { address: "t5" }), ["rename", "unread", "archive"]);
+  assert.deepEqual(ids(row, { address: "t5" }), ["rename", "shaping", "unread", "archive"]);
+});
+
+test("a started session is handed on as a pending start, which backlog-projects claims", () => {
+  assert.equal(PENDING_STARTS, "backlog.pendingStarts");
+  const start = { transcriptId: ID, before: ["a", "b"], folder: "D:\\Repos\\Backlog", name: "PLAN: x", since: 5 };
+  assert.deepEqual(addPendingStart(null, start), [{ transcriptId: ID, before: ["a", "b"], folder: "D:/Repos/Backlog", name: "PLAN: x", since: 5 }]);
+  const other = { transcriptId: "22222222-2222-4333-8444-555555555555", before: [], folder: "D:/a", since: 6 };
+  assert.deepEqual(addPendingStart([other, "junk"], start).map((s) => s.transcriptId), [other.transcriptId, ID]);
+  assert.equal(addPendingStart([start], start).length, 1, "the same start once");
+  assert.deepEqual(addPendingStart([], { ...start, name: "" }).at(0).name, null);
+  assert.throws(() => addPendingStart([], { ...start, transcriptId: "nope" }), /transcript/i);
+});

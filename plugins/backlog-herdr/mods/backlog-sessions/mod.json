@@ -1,0 +1,20 @@
+{
+  "place": "none",
+  "title": "Backlog sessions",
+  "overlay": {
+    "kind": "dialog",
+    "width": 560,
+    "height": 0.86
+  },
+  "palette": [
+    {
+      "title": "New session",
+      "command": "mod.open",
+      "args": {
+        "name": "backlog-sessions"
+      },
+      "group": "Backlog",
+      "words": "start claude session folder worktree new"
+    }
+  ]
+}

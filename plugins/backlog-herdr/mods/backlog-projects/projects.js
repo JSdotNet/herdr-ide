@@ -233,3 +233,67 @@ export function toggled(folded, key) {
   else next.add(key);
   return next;
 }
+
+// The rows a person marked unread from the session menu (backlog-sessions): terminal addresses,
+// shared as `backlog.unread`. A row draws the unread dot while its address is listed.
+export const UNREAD = "backlog.unread";
+
+export function unreadOf(value) {
+  return new Set((Array.isArray(value) ? value : []).filter((a) => typeof a === "string" && a));
+}
+
+// The marks once the row at `address` is opened, or null when it carried none (nothing to write).
+export function markedRead(value, address) {
+  const marks = unreadOf(value);
+  if (!marks.delete(address)) return null;
+  return [...marks];
+}
+
+// The person's New session starts backlog-sessions' dialog hands on: { transcriptId, before (the
+// tab ids before its tab.new), folder, name, since }. This mod's pane outlives the dialog, so it
+// claims each one as it claims a project manager: labels its terminal `claude.session=<id>` and
+// selects it in the menu, then drops it.
+export const PENDING_STARTS = "backlog.pendingStarts";
+
+export function pendingStarts(value) {
+  return (Array.isArray(value) ? value : []).filter((s) => s && typeof s === "object" && typeof s.transcriptId === "string" && s.transcriptId);
+}
+
+export function withoutStart(value, transcriptId) {
+  return pendingStarts(value).filter((s) => s.transcriptId !== transcriptId);
+}
+
+const folderKey = (p, windows) => (windows ? slashed(p).toLowerCase() : slashed(p));
+
+// The --session-id a terminal's launch argv names, else null.
+export function sessionIdOf(terminal) {
+  const argv = Array.isArray(terminal?.argv) ? terminal.argv.map(String) : [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--session-id" && i + 1 < argv.length) return argv[i + 1];
+    if (argv[i].startsWith("--session-id=")) return argv[i].slice("--session-id=".length);
+  }
+  return null;
+}
+
+// A start's terminal: the live one whose launch argv names the start's conversation
+// (`--session-id <id>`), so a project manager starting in the same clone, or a second start in the
+// same folder, is never taken for it. Only when herdr gives no argv, and `fallback` allows it (no
+// project manager is starting), is it the unlabelled live terminal of a tab the snapshot did not
+// hold (named as asked, when it was named) in the start's folder. Else null.
+export function startedTerminal(start, { tabs = [], terminals = [], windows = true, fallback = true } = {}) {
+  const live = (terminals ?? []).filter((t) => t?.state === "live" && !labelsOf(t)[AGENT_LABEL] && !labelsOf(t)["claude.session"]);
+  const named = live.find((t) => sessionIdOf(t) === start?.transcriptId);
+  if (named || !fallback) return named ?? null;
+  const before = new Set(Array.isArray(start?.before) ? start.before : []);
+  const fresh = new Set((tabs ?? []).filter((t) => t && !before.has(t.id) && (!start?.name || t.name === start.name)).map((t) => t.id));
+  const want = folderKey(start?.folder, windows);
+  return live.find((t) => !Array.isArray(t.argv) && fresh.has(labelsOf(t)["herdr.tab"])
+    && (!t.cwd || !want || folderKey(t.cwd, windows) === want)) ?? null;
+}
+
+// Whether a row belongs to a plan — the plan's own row, or one of its entry sessions (a child of
+// its terminal, labelled backlog.entry) — which the session menu offers no Move to Shaping
+// (backlog-sessions' menuFor holds the same rule).
+export function inPlan(row, terminal) {
+  return Boolean(row?.plan) || Boolean(row?.entry) || Boolean(terminal?.parent) || Boolean(labelsOf(terminal)[ENTRY_LABEL]);
+}

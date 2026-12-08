@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { followedSessionName } from "../mods/backlog-area/scope.js";
+import { headerButtons } from "../mods/backlog-area/buttons.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const layout = JSON.parse(fs.readFileSync(path.join(ROOT, "layouts", "backlog.json"), "utf8"));
@@ -78,4 +79,28 @@ test("the tool panes header switches the tool-tabs stack", () => {
   const head = find(layout, "tools-head");
   assert.equal(head?.content?.mod, "backlog-area");
   assert.equal(head.content.props?.stack, "tool-tabs");
+});
+
+test("the Menu header has no full screen and starts a new session; the other areas keep full screen", () => {
+  const propsOf = (id) => find(layout, id)?.content?.props ?? {};
+  const sidebar = propsOf("sidebar-head");
+  assert.equal(sidebar.full, false, "sidebar-head turns full screen off");
+  assert.equal(sidebar.newSession, true, "sidebar-head draws New session");
+  assert.deepEqual(headerButtons(sidebar), ["new", "collapse"]);
+  for (const id of ["session-head", "session-sidebar-head", "tools-head", "queue-head"]) {
+    const p = propsOf(id);
+    assert.equal(p.full, undefined, `${id} keeps full screen`);
+    assert.equal(p.newSession, undefined, `${id} starts no session`);
+    assert.deepEqual(headerButtons(p), ["full", "collapse"], id);
+  }
+});
+
+test("header buttons: full screen unless turned off, collapse unless full, New session first when asked", () => {
+  assert.deepEqual(headerButtons({ area: "queue" }), ["full", "collapse"]);
+  assert.deepEqual(headerButtons({ area: "queue", isFull: true }), ["full"], "full screen shows its way out alone");
+  assert.deepEqual(headerButtons({ area: "sidebar", full: false }), ["collapse"]);
+  assert.deepEqual(headerButtons({ area: "sidebar", full: false, newSession: true }), ["new", "collapse"]);
+  assert.deepEqual(headerButtons({ area: "tools", newSession: true }), ["new", "full", "collapse"]);
+  assert.deepEqual(headerButtons({ area: "tools", newSession: true, isFull: true }), ["full"]);
+  assert.deepEqual(headerButtons(undefined), ["full", "collapse"]);
 });

@@ -3,7 +3,9 @@
 // (CHECK), with its prefix, title and herdr state, ordered needs you, working, idle, done and
 // within a state by last activity (./shaping.js). The header counts the sessions that need you and
 // such a row carries the badge, from herdr's blocked state and `backlog.needsYou`. A click focuses
-// the session's tab and selects it in the menu.
+// the session's tab and selects it in the menu. A right-click opens backlog-sessions' session menu
+// (no Move to Shaping here); a row marked unread there carries an accent dot until it is opened
+// (`backlog.unread`).
 //
 // Everything comes from herdr's live data (agents(), terminals(), spaces()), which re-renders the
 // mod on a change. The menu's three mods share only the selected session, as
@@ -11,8 +13,8 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, run, setShared, shared, spaces, terminals, theme } from "herdr";
-import { rowsFrom } from "./shaping.js";
+import { agents, openOverlay, run, setShared, shared, spaces, terminals, theme } from "herdr";
+import { UNREAD, markedRead, rowsFrom, unreadOf } from "./shaping.js";
 import { badge, fonts, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
@@ -20,6 +22,10 @@ export const SELECTED = "backlog.selectedSession";
 // The questions Backlog holds for the person, published by the top bar (backlog-topbar).
 const NEEDS_YOU = "backlog.needsYou";
 const DOT = { needs: "blocked", working: "working", idle: "idle", done: "done" };
+// The mod whose popup is a row's right-click menu (props.menu), and its size: three items and a rule.
+const SESSIONS = "backlog-sessions";
+const MENU_W = 210;
+const MENU_H = 3 * 31 + 19;
 
 function tabsById() {
   const map = new Map();
@@ -36,15 +42,27 @@ export default class Shaping extends View {
 
   open(row) {
     setShared(SELECTED, { terminal: row.address, tab: row.tab ?? null, from: "shaping" });
+    const marks = markedRead(shared(UNREAD), row.address);
+    if (marks) setShared(UNREAD, marks);
     run("agent.focus", { terminal: row.address });
   }
 
-  row(t, row, selected) {
+  // The session menu at the pointer, about the row's tab under its own name.
+  menu(row) {
+    const tab = row.tab ? tabsById().get(row.tab) : null;
+    openOverlay({ mod: SESSIONS, kind: "popup", width: MENU_W, height: row.tab ? MENU_H : 41, props: {
+      menu: { address: row.address, tab: row.tab ?? null, title: tab?.name || `${row.prefix}: ${row.title}`, from: "shaping" },
+    } });
+  }
+
+  row(t, row, selected, unread) {
     return rowStyle(h_flex().id(`shaping-${row.address}`), { selected })
       .on_click(() => this.open(row))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu(row); })
       .child(div().w(8).h(8).rounded(4).flex_none().bg(t[DOT[row.state]] ?? t.unknown))
       .child(div().w(58).flex_none().text_size(10).font_bold().text_color(t.accent).child(row.prefix))
       .child(div().flex_1().truncate().child(row.title))
+      .when(unread, (el) => el.child(div().id(`unread-${row.address}`).w(6).h(6).rounded(3).flex_none().bg(t.accent).tooltip("Unread")))
       // The design's needs-you dot: the state colour ringed in its own tint.
       .when(row.state === "needs", (el) => el.child(div().w(14).h(14).rounded(7).flex_none().bg(t.blocked).border(3).border_color(t.warning)));
   }
@@ -53,6 +71,7 @@ export default class Shaping extends View {
     const t = palette(theme());
     const rows = this.rows();
     const selected = shared(SELECTED)?.terminal ?? null;
+    const unread = unreadOf(shared(UNREAD));
     const needs = rows.filter((r) => r.state === "needs").length;
     return v_flex()
       .id("backlog-shaping")
@@ -70,6 +89,6 @@ export default class Shaping extends View {
       .child(v_flex().id("shaping-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
         .when(rows.length === 0, (el) => el.child(div().px(8).py(4).text_size(11).text_color(t.muted)
           .child("No shaping sessions. Start a tab named ARTIFACT, DESIGN, RESEARCH or PLAN.")))
-        .children(rows.map((r) => this.row(t, r, r.address === selected))));
+        .children(rows.map((r) => this.row(t, r, r.address === selected, unread.has(r.address)))));
   }
 }

@@ -395,7 +395,7 @@ running session, its session sidebar, the tool panes and the Queue. `layout.swit
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
 | Top bar | `topbar` | the Backlog mark, Claude's weekly limit, today's token budget, the notifications button and Stop all agents | `backlog-topbar` |
-| Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `workspace-chrome` (footer) |
+| Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository; New session and the session menu | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-sessions` (dialog and popup), `workspace-chrome` (footer) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals | `backlog-chat` over a `views` stack |
 | Session details | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
 | Tool panes | `tools` | a `tool-tabs` stack, a tab each: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` |
@@ -405,8 +405,10 @@ Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-ra
 toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
 Full screen hides every other area and rail (`layout.hide`) and shows them again on the way out
 (`layout.show`); the session's full screen also zooms the focused pane of a split tab
-(`pane.zoom`); a fixed-width area (Menu, Queue) is given a weight while full screen
-(`layout.resize`) and its width back after. The Queue starts open, unlike the design, so its mod
+(`pane.zoom`); a fixed-width area (the Queue) is given a weight while full screen
+(`layout.resize`) and its width back after. The Menu has no full screen (`"full": false` on its
+header's props): its header draws New session and Collapse (`newSession`,
+`mods/backlog-area/buttons.js`). The Queue starts open, unlike the design, so its mod
 starts polling at once and keeps the rail's count current once collapsed.
 
 The tool panes' header draws the `tool-tabs` tabs itself (`backlog-area` with `props.stack`, one tab
@@ -539,7 +541,9 @@ them.
 The menu column is three mods stacked, each installed, updated and restyled on its own: Shaping,
 Agents and Projects. They replace herdr's shipped sidebar (its `spaces` and `agents` lists) and
 share only the session selected in the menu, as herdr shared state `backlog.selectedSession`
-(`{ terminal, tab, from }`); every key they share starts `backlog.`.
+(`{ terminal, tab, from }`), and the rows marked unread, as `backlog.unread`; every key they share
+starts `backlog.`. A fourth, `backlog-sessions`, draws in none of them: it is the [New
+session](#new-session) dialog and the [session menu](#the-session-menu) they open.
 
 ### Shaping
 
@@ -625,3 +629,40 @@ the session's tab (`agent.focus`, else `tab.select`) and selects it in the menu
 (`backlog.selectedSession`); the chevron folds a group or a plan, kept across window restarts.
 
 Props: `{ "build": "release" | "debug", "launcher" }`, `build` as `backlog-queue` takes it.
+
+### New session
+
+The Menu header's **+** (New session) and the palette's **New session** (group Backlog) open
+`backlog-sessions`' dialog (`mod.open`, its `mod.json` overlay). It starts a person's own Claude
+session, outside Backlog's queue.
+
+| Setting | Offers | Becomes |
+| --- | --- | --- |
+| Folder | a folder picked with **Browse…** (herdr's `pickFolder`), then the clone of every repository a live session works in (git's common dir), the live sessions' folders and the recent starts (this mod's `localStorage`, newest first), each once and named by its repository | `tab.new.folder`; Start waits for one |
+| New worktree | for a folder inside a clone: a branch name | `git -C <clone> worktree add -b <branch> <root>/<repo>/<slug>` first, `<root>` being `BACKLOG_HERDR_WORKTREES` or else `D:/worktrees/herdr`; a git failure shows in the dialog and starts nothing |
+| Session name | free text; a Shaping prefix (`PLAN: …`) lists it in Shaping | `tab.new.name` |
+| Permission mode | Accept edits (default), Plan, Auto, Manual, Don't ask, Bypass | `--permission-mode` |
+| Model | Default, Opus, Fable, Sonnet, Haiku | `--model <alias>`; Default adds none |
+| Effort | Default, low, medium, high, xhigh, max | `--effort`; Default adds none |
+| First message | multi-line text | `tab.new.task` |
+
+Start runs `tab.new` in the focused space, focused, running `bin/start-claude.ps1 --session-id <new
+id>` with those flags, so a reboot resumes it on the same conversation, hands the start on as
+`backlog.pendingStarts` and closes. `backlog-projects`, whose pane outlives the dialog, labels the
+new tab's terminal `claude.session=<id>` — never `backlog.agent` — and selects it in the menu, so it
+appears in Projects (or Shaping) and the Session area follows it; one not found within 30 seconds
+is dropped with an error line under Projects. A value Claude would not take is
+refused before anything starts. The model is `sessions.js`, held by `sessions.test.mjs`.
+
+### The session menu
+
+A right-click on a Projects session, plan or sub-session row, or on a Shaping row, opens
+`backlog-sessions` as a popup at the pointer. The Agents rows, a project manager's row and any
+terminal labelled `backlog.agent` open none.
+
+| Item | Does |
+| --- | --- |
+| Rename | `tab.rename { id }`; herdr asks for the name |
+| Move to Shaping › | Projects session rows only, not a plan or its sub-sessions (Shaping never lists those): `PLAN`, `ARTIFACT`, `DESIGN` or `RESEARCH`, renaming the tab `<PREFIX>: <name>` so Shaping lists it |
+| Mark as unread / Mark as read | the row's terminal address in `backlog.unread`, herdr shared state and the marks' only copy; Projects and Shaping draw an accent dot, and opening the row clears it |
+| Archive | `tab.close { id }`; herdr asks first, and the transcript stays on disk to resume |
