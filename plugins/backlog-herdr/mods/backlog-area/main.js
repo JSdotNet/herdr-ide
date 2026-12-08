@@ -1,7 +1,7 @@
 // One area of the Backlog layout (layouts/backlog.json): its header strip with full screen and
 // collapse, or, with props.rail, the 36 px rail it collapses to.
 // props: { area, label, rail?, stack?, scope?, full?, newSession? }. `full: false` leaves full
-// screen off (the Menu; Session details, a card sized to its content); `newSession` adds New session, which opens backlog-sessions' dialog
+// screen off (the Menu; Session details, a card sized to its content); `newSession` adds New session, which shows backlog-sessions' New session view in the Session area
 // (./buttons.js says which buttons a header draws).
 // With props.stack the strip also draws one tab per child of that stack, by its `title`: herdr-app
 // 0.1.20 takes a stack `header` only as an object naming a mod, not the "tabs" shorthand.
@@ -18,14 +18,12 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, layout, panes, focused, props, run, shared, setShared, spaces, theme } from "herdr";
+import { agents, checking, layout, nextCommand, panes, focused, props, run, shared, setShared, spaces, theme } from "herdr";
 import { badge, fonts, palette, sectionHeader } from "./backlog-theme.js";
-import { ALL_SESSIONS, ALL_SESSIONS_TIP, SELECTED, followedSessionName } from "./scope.js";
-import { headerButtons } from "./buttons.js";
+import { ALL_SESSIONS, ALL_SESSIONS_TIP, SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
+import { NEW_SESSION_COMMAND, NEW_SESSION_VIEW, commandCopy, headerButtons } from "./buttons.js";
 
 export const AREAS = ["sidebar", "session", "session-sidebar", "tools", "queue"];
-// The mod whose dialog New session opens (its mod.json overlay).
-const SESSIONS = "backlog-sessions";
 // The area shown full screen: { area, shown: [ids hidden on the way in], zoomed: pane | null }.
 const FULL = "backlog.full";
 // What backlog-queue publishes for the rail's count.
@@ -47,6 +45,12 @@ function find(node, id) {
 const tree = () => layout();
 const exists = (id) => find(tree(), id) !== null;
 const hidden = (id) => find(tree(), id)?.hidden === true;
+
+// Shows backlog-sessions' New session view in the Session area, expanding the area first.
+export function openNewSession() {
+  expand("session");
+  run("layout.select", { ...NEW_SESSION_VIEW });
+}
 
 export function collapse(area) {
   if (!hidden(area)) run("layout.toggle", { id: area });
@@ -91,6 +95,21 @@ function leaveFull() {
 }
 
 export default class Area extends View {
+  // The palette's New session (mod.json): every shown copy hears it, and only the first header or
+  // rail shown (./buttons.js commandCopy) runs it.
+  init(_props, cx) {
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const command = await nextCommand();
+        const { area, rail: isRail } = props() ?? {};
+        const mine = area ? `${area}-${isRail ? "rail" : "head"}` : null;
+        if (command === NEW_SESSION_COMMAND && mine && commandCopy(tree()) === mine) openNewSession();
+        cx.notify();
+      }
+    });
+  }
+
   button(t, id, icon, label, onClick, color) {
     return div()
       .id(id)
@@ -153,7 +172,10 @@ export default class Area extends View {
     const ofSession = scope === "session";
     const here = ofSession ? focused() : null;
     const tabName = here ? spaces().flatMap((s) => s.tabs ?? []).find((tb) => tb.id === here.tab)?.name ?? null : null;
-    const sessionName = ofSession ? followedSessionName(shared(SELECTED), here?.agent, agents(), tabName) : null;
+    const followed = ofSession ? followedSessionName(shared(SELECTED), here?.agent, agents(), tabName) : null;
+    // The Session area's own header says New session while that view shows (Session details
+    // keeps naming the session it shows).
+    const sessionName = area === "session" ? sessionHeaderName(views?.active, followed) : followed;
 
     return h_flex()
       .id(`head-${area}`)
@@ -168,7 +190,7 @@ export default class Area extends View {
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
         .child(sectionHeader(div().flex_none().px(0).py(0), label))
         .when(Boolean(sessionName), (el) => el.child(div().id(`scope-${area}`).min_w(0).truncate().text_size(11)
-          .text_color(t.foreground).tooltip(`Shows the session ${sessionName}`).child(sessionName)))
+          .text_color(t.foreground).tooltip(sessionHeaderTip(area === "session" ? views?.active : null, sessionName)).child(sessionName)))
         .when(scope === "all", (el) => el.child(div().id(`scope-${area}`).flex_none().px(6).rounded(9)
           .border_1().border_color(t.muted).text_size(10).text_color(t.muted)
           .tooltip(ALL_SESSIONS_TIP).child(ALL_SESSIONS))))
@@ -181,7 +203,7 @@ export default class Area extends View {
   }
 
   headerButton(t, kind, area, label, isFull) {
-    if (kind === "new") return this.button(t, `new-session-${area}`, "new", "New session", () => run("mod.open", { name: SESSIONS }));
+    if (kind === "new") return this.button(t, `new-session-${area}`, "new", "New session", () => openNewSession());
     if (kind === "full") {
       return this.button(t, `full-${area}`, isFull ? "unfull" : "full",
         `${isFull ? "Exit full screen" : "Full screen"}: ${label}`,

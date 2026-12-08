@@ -1015,6 +1015,11 @@ export default class ClaudeChat extends View {
     const { stack, self, other } = props() ?? {};
     const tab = focused()?.tab;
     if (!stack || props()?.terminal || tab == null) return;
+    // Backlog: the stack also holds the New session view (backlog-sessions); while another view
+    // than the chat and the terminal shows, the chat flips nothing.
+    const find = (node) => (node?.id === stack ? node : (node?.children ?? []).map(find).find(Boolean));
+    const active = find(layout())?.active;
+    if (active && active !== self && active !== other) return;
     const empty = !agent && !starting(tab);
     const showing = this.showing();
     // Whether the Terminal side is the chat's own doing is shared (chat.flipped): my-tabs and

@@ -1,5 +1,5 @@
-// The New session dialog's and the session menu's model, free of herdr so
-// `node --test sessions.test.mjs` can hold it: which folders the dialog offers, the worktree it
+// The New session view's and the session menu's model, free of herdr so
+// `node --test sessions.test.mjs` can hold it: which folders the view offers, the worktree it
 // may make, the tab.new arguments a start runs, the labels it gives the new terminal, and the
 // items a session row's right-click menu holds.
 //
@@ -12,13 +12,13 @@ export const AGENT_LABEL = "backlog.agent";
 export const SESSION_LABEL = "claude.session";
 // The rows a person marked unread: terminal addresses, shared with Projects and Shaping.
 export const UNREAD = "backlog.unread";
-// The starts the dialog hands to backlog-projects, whose pane outlives the dialog, to claim: find
+// The starts the New session view hands to backlog-projects, whose pane always runs, to claim: find
 // the new tab's terminal, label it with its conversation, and select it in the menu.
 export const PENDING_STARTS = "backlog.pendingStarts";
 // The label execute-plan gives each entry session it starts under the plan's terminal.
 export const ENTRY_LABEL = "backlog.entry";
 
-// The folders the dialog lists, and the recent starts it remembers.
+// The folders the view lists, and the recent starts it remembers.
 export const FOLDER_LIMIT = 12;
 export const RECENT_LIMIT = 8;
 
@@ -26,8 +26,9 @@ export const RECENT_LIMIT = 8;
 export const DEFAULT_ROOT = "D:/worktrees/herdr";
 
 // The start settings, as Claude's CLI takes them (`claude --help`). acceptEdits is every herdr
-// start's mode, so it is the dialog's default too; a model or effort left at Default adds no flag.
-export const PERMISSION_MODES = ["acceptEdits", "plan", "auto", "manual", "dontAsk", "bypassPermissions"];
+// start's mode, so it is the view's default too; a model or effort left at Default adds no flag.
+// bypassPermissions is not one: start-claude.ps1 refuses it, as it refuses every launch that asks for it.
+export const PERMISSION_MODES = ["acceptEdits", "plan", "auto", "manual", "dontAsk"];
 export const DEFAULT_PERMISSION_MODE = "acceptEdits";
 // The aliases backlog-chat lists.
 export const MODELS = ["opus", "fable", "sonnet", "haiku"];
@@ -79,7 +80,7 @@ export function cloneFolderOf(common) {
   return git.endsWith("/.git") ? git.slice(0, -5) : null;
 }
 
-// The folders the dialog lists: the ones picked with Browse… first, so the cap never drops the one
+// The folders the view lists: the ones picked with Browse… first, so the cap never drops the one
 // just chosen, then the clones the menu knows, the live sessions' folders and the recent starts — once each (on Windows, `D:\A` and `d:/a/` are one), capped at `limit`. An
 // entry is a folder or { folder, repository }; each is named by its repository, so a worktree
 // shows under the repository it belongs to, its path beside it.
@@ -254,4 +255,50 @@ export function menuFor(row, terminal, { from, unread = [] } = {}) {
     : { id: "unread", label: "Mark as unread", unread: true, address: row.address });
   if (tab) items.push({ id: "archive", label: "Archive", command: "tab.close", args: { id: tab } });
   return items;
+}
+
+// The New session view has one box, Claude Desktop's: the first message names the session and,
+// with Worktree on, its branch.
+const NAME_WORDS = 6;
+const NAME_MAX = 60;
+const BRANCH_WORDS = 4;
+const BRANCH_MAX = 40;
+
+const firstLine = (message) => String(message ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
+const words = (text, n) => text.split(/\s+/).filter(Boolean).slice(0, n).join(" ");
+
+// The tab name a first message gives: its first words; a Shaping prefix it starts with is kept
+// as `<PREFIX>: …`, so the session lists in Shaping. Null for an empty message.
+export function sessionNameFrom(message) {
+  const line = firstLine(message);
+  if (!line) return null;
+  const m = PREFIX.exec(line);
+  const rest = words(m ? line.slice(m[0].length) : line, NAME_WORDS);
+  const name = m ? (rest ? `${m[1]}: ${rest}` : m[1]) : rest;
+  return name.length > NAME_MAX ? name.slice(0, NAME_MAX).trim() : name;
+}
+
+// The branch a worktree gets: `claude/` and the first message's first words, lower case, joined by
+// dashes (any Shaping prefix left off); else `claude/session-<4 hex>`. Always a name git takes.
+export function branchFrom(message, random = Math.random) {
+  const line = firstLine(message);
+  const m = PREFIX.exec(line);
+  const slug = words(m ? line.slice(m[0].length) : line, BRANCH_WORDS)
+    .normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "")
+    .slice(0, BRANCH_MAX).replace(/-+$/, "");
+  if (slug) return `claude/${slug}`;
+  const hex = Array.from({ length: 4 }, () => Math.floor(random() * 16).toString(16)).join("");
+  return `claude/session-${hex}`;
+}
+
+const MODE_LABELS = { acceptEdits: "Accept edits", plan: "Plan", auto: "Auto", manual: "Manual", dontAsk: "Don't ask" };
+const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export const modeLabel = (mode) => MODE_LABELS[mode] ?? String(mode);
+export const effortLabel = (effort) => (effort === "xhigh" ? "Extra high" : capital(String(effort)));
+
+// The model chip: the model, then the effort when one is set.
+export function modelLabel(model, effort) {
+  const m = !model || model === DEFAULT ? "Default model" : capital(model);
+  return !effort || effort === DEFAULT ? m : `${m} · ${effortLabel(effort)}`;
 }

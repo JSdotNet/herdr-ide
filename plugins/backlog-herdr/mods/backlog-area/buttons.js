@@ -1,7 +1,7 @@
 // The buttons an area header draws, left to right, from its props (layouts/backlog.json). Pure, so
 // the tests load it without herdr.
 //
-// "new": New session (props.newSession), which opens backlog-sessions' dialog. "full": full screen,
+// "new": New session (props.newSession), which shows backlog-sessions' New session view. "full": full screen,
 // or its way out while the area is full screen; props.full false leaves it off (the Menu, whose
 // column is the way to every session and is never wanted alone). "collapse": to the rail, while
 // the area is not full screen.
@@ -12,4 +12,49 @@ export function headerButtons({ full = true, newSession = false, isFull = false 
     ...(full === false ? [] : ["full"]),
     "collapse",
   ];
+}
+
+// The view New session selects: backlog-sessions' screen, a child of the Session area's stack
+// (layouts/backlog.json). The palette's "New session" (this mod's mod.json) shows it too.
+export const NEW_SESSION_VIEW = Object.freeze({ stack: "views", child: "new" });
+
+// The palette's New session: backlog-area's own command (`backlog-area.new-session`), so it
+// expands a collapsed Session area as the Menu header's + does.
+export const NEW_SESSION_COMMAND = "new-session";
+
+const findNode = (node, id) => {
+  if (!node || typeof node !== "object") return null;
+  if (node.id === id) return node;
+  for (const child of node.children ?? []) {
+    const hit = findNode(child, id);
+    if (hit) return hit;
+  }
+  return null;
+};
+
+// Whether a node shows: neither it nor any node above it hidden.
+function shownIn(tree, id, path = []) {
+  if (!tree || typeof tree !== "object") return null;
+  const here = [...path, tree];
+  if (tree.id === id) return here.every((n) => n.hidden !== true);
+  for (const child of tree.children ?? []) {
+    const hit = shownIn(child, id, here);
+    if (hit !== null) return hit;
+  }
+  return null;
+}
+
+const COPIES = ["sidebar", "session", "session-sidebar", "tools", "queue"].flatMap((a) => [`${a}-head`, `${a}-rail`]);
+
+// The one backlog-area copy that runs a mod command: the first header or rail shown, in the
+// areas' order. Every shown copy hears the command; the others leave it, so it runs once.
+export function commandCopy(tree) {
+  return COPIES.find((id) => shownIn(tree, id) === true) ?? null;
+}
+
+// A session picked in the menu while the Session area shows New session: the chat, where the
+// picked session is. Null when another view shows (a Terminal picked by hand stays).
+export function viewAfterPick(tree) {
+  const stack = findNode(tree, NEW_SESSION_VIEW.stack);
+  return stack?.active === NEW_SESSION_VIEW.child ? { stack: NEW_SESSION_VIEW.stack, child: "chat" } : null;
 }

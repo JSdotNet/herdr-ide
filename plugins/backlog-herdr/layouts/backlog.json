@@ -73,6 +73,12 @@
                       "header": { "content": { "mod": "pane" }, "height": 30, "position": "top", "reveal": "always" }
                     }
                   }
+                },
+                {
+                  "id": "new",
+                  "title": "New session",
+                  "type": "block",
+                  "content": { "mod": "backlog-sessions", "props": { "view": "new" } }
                 }
               ]
             }

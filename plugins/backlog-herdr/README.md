@@ -425,8 +425,8 @@ running session, its session sidebar, the tool panes and the Queue. `layout.swit
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
 | Top bar | `topbar` | the Backlog mark, Claude's weekly limit, today's token budget, the notifications button and Stop all agents | `backlog-topbar` |
-| Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository; New session and the session menu | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-sessions` (dialog and popup), `workspace-chrome` (footer) |
-| Session | `session` | the selected or focused agent's chat, or the tab's terminals | `backlog-chat` over a `views` stack |
+| Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository; New session and the session menu | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-sessions` (the session menu popup), `workspace-chrome` (footer) |
+| Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session | `backlog-chat`, the tab, and `backlog-sessions` (New session) in a `views` stack |
 | Session details | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
 | Tool panes | `tools` | a `tool-tabs` stack, a tab each: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
@@ -437,8 +437,8 @@ Full screen hides every other area and rail (`layout.hide`) and shows them again
 (`layout.show`); the session's full screen also zooms the focused pane of a split tab
 (`pane.zoom`); a fixed-width area (the Queue) is given a weight while full screen
 (`layout.resize`) and its width back after. The Menu and Session details have no full screen (`"full": false` on their
-headers' props): its header draws New session and Collapse (`newSession`,
-`mods/backlog-area/buttons.js`). The Queue starts open, unlike the design, so its mod
+headers' props); the Menu's draws New session and Collapse (`newSession`,
+`mods/backlog-area/buttons.js`), New session showing the Session area's `new` view. The Queue starts open, unlike the design, so its mod
 starts polling at once and keeps the rail's count current once collapsed.
 
 The tool panes' header draws the `tool-tabs` tabs itself (`backlog-area` with `props.stack`, one tab
@@ -576,7 +576,8 @@ Agents and Projects. They replace herdr's shipped sidebar (its `spaces` and `age
 share only the session selected in the menu, as herdr shared state `backlog.selectedSession`
 (`{ terminal, tab, from }`), and the rows marked unread, as `backlog.unread`; every key they share
 starts `backlog.`. A fourth, `backlog-sessions`, draws in none of them: it is the [New
-session](#new-session) dialog and the [session menu](#the-session-menu) they open.
+session](#new-session) view the Menu header's + shows in the Session area, and the [session
+menu](#the-session-menu) they open.
 
 ### Shaping
 
@@ -671,27 +672,40 @@ Props: `{ "build": "release" | "debug", "launcher" }`, `build` as `backlog-queue
 
 ### New session
 
-The Menu header's **+** (New session) and the palette's **New session** (group Backlog) open
-`backlog-sessions`' dialog (`mod.open`, its `mod.json` overlay). It starts a person's own Claude
-session, outside Backlog's queue.
+New session is a view of the Session area, Claude Desktop's New session screen, not a dialog: the
+`views` stack's third child, `new`, drawn by `backlog-sessions` (`props.view: "new"`). The Menu
+header's **+** expands the Session area and selects it (`layout.select { stack: "views", child:
+"new" }`). The palette's **New session** (group Backlog) does the same through `backlog-area`'s own
+command, `backlog-area.new-session`, which the first header or rail shown runs. While it shows,
+the Session header reads *New session* and draws no third tab beside Chat and Terminal; Esc, Chat or
+Terminal in that header, or picking a session in Shaping, Agents or Projects leaves it for the chat.
+It asks git about new folders only while it shows. It starts a person's own Claude session, outside Backlog's
+queue.
 
-| Setting | Offers | Becomes |
+In the middle, a little above it, the folders to work in: one picked with **Browse…** (herdr's
+`pickFolder`), then the clone of every repository a live session works in (git's common dir), the
+live sessions' folders and the recent starts (this mod's `localStorage`, newest first), each once
+and named by its repository, the chosen one checked. At the bottom, where the chat's composer sits,
+one box — *Describe a task or ask a question*, Enter starts, Shift+Enter a new line — and under it
+the chips, each with a small dropdown of its own:
+
+| Chip | Offers | Becomes |
 | --- | --- | --- |
-| Folder | a folder picked with **Browse…** (herdr's `pickFolder`), then the clone of every repository a live session works in (git's common dir), the live sessions' folders and the recent starts (this mod's `localStorage`, newest first), each once and named by its repository | `tab.new.folder`; Start waits for one |
-| New worktree | for a folder inside a clone: a branch name | `git -C <clone> worktree add -b <branch> <root>/<repo>/<slug>` first, `<root>` being `BACKLOG_HERDR_WORKTREES` or else `D:/worktrees/herdr`; a git failure shows in the dialog and starts nothing |
-| Session name | free text; a Shaping prefix (`PLAN: …`) lists it in Shaping | `tab.new.name` |
-| Permission mode | Accept edits (default), Plan, Auto, Manual, Don't ask, Bypass | `--permission-mode` |
-| Model | Default, Opus, Fable, Sonnet, Haiku | `--model <alias>`; Default adds none |
-| Effort | Default, low, medium, high, xhigh, max | `--effort`; Default adds none |
-| First message | multi-line text | `tab.new.task` |
+| Folder | the same folders, and Browse… | `tab.new.folder`; nothing starts without one |
+| Worktree | for a folder inside a clone | `git -C <clone> worktree add -b <branch> <root>/<repo>/<slug>` first, the branch `claude/` and the message's first words (else `claude/session-<hex>`), `<root>` being `BACKLOG_HERDR_WORKTREES` or else `D:/worktrees/herdr`; a git failure shows above the box and starts nothing |
+| Model · effort | Default, Opus, Fable, Sonnet, Haiku; Default, Low, Medium, High, Extra high, Max | `--model <alias>`, `--effort`; Default adds neither |
+| Permission mode | Accept edits (default), Plan, Auto, Manual, Don't ask | `--permission-mode`; never `bypassPermissions`, which the launcher refuses |
 
-Start runs `tab.new` in the focused space, focused, running `bin/start-claude.ps1 --session-id <new
-id>` with those flags, so a reboot resumes it on the same conversation, hands the start on as
-`backlog.pendingStarts` and closes. `backlog-projects`, whose pane outlives the dialog, labels the
-new tab's terminal `claude.session=<id>` — never `backlog.agent` — and selects it in the menu, so it
-appears in Projects (or Shaping) and the Session area follows it; one not found within 30 seconds
-is dropped with an error line under Projects. A value Claude would not take is
-refused before anything starts. The model is `sessions.js`, held by `sessions.test.mjs`.
+The box's text is the first message (`tab.new.task`), and its first words name the tab — a Shaping
+prefix it starts with (`PLAN: …`) kept, so the session lists in Shaping. Start runs `tab.new` in the
+focused space, focused, running `bin/start-claude.ps1 --session-id <new id>` with those flags, so a
+reboot resumes it on the same conversation, hands the start on as `backlog.pendingStarts` and turns
+the Session area to Chat, where the new session is. `backlog-projects` labels the new tab's
+terminal — the one whose launch argv names that id — `claude.session=<id>`, never `backlog.agent`,
+and selects it in the menu, so it appears in Projects (or Shaping) and the Session area follows it;
+one not found within 30 seconds is dropped with an error line under Projects. A value Claude would
+not take is refused before anything starts. The model is `sessions.js`, held by
+`sessions.test.mjs`.
 
 ### The session menu
 

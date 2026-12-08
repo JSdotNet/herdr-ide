@@ -21,7 +21,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { mkdir } from "fs/promises";
-import { agents, appHome, checking, exec, hc, home, openOverlay, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile, window as app } from "herdr";
+import { agents, appHome, checking, exec, hc, home, layout, openOverlay, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile, window as app } from "herdr";
 import { launchProfile } from "./agent-settings.js";
 import { BacklogClient } from "./backlog.js";
 import { badge, button, colors, fonts, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
@@ -68,6 +68,14 @@ function readFolded() {
   } catch {
     return new Set();
   }
+}
+
+
+// A session picked in the menu while the Session area shows New session (backlog-sessions): the
+// area turns to the chat, where the picked session is (backlog-area/buttons.js viewAfterPick).
+function showPicked() {
+  const find = (node) => (node?.id === "views" ? node : (node?.children ?? []).map(find).find(Boolean));
+  if (find(layout())?.active === "new") run("layout.select", { stack: "views", child: "chat" });
 }
 
 export default class Projects extends View {
@@ -201,6 +209,7 @@ export default class Projects extends View {
 
   open(row) {
     setShared(SELECTED, { terminal: row.address, tab: row.tab ?? null, from: "projects" });
+    showPicked();
     const marks = markedRead(shared(UNREAD), row.address);
     if (marks) setShared(UNREAD, marks);
     if (row.reported) run("agent.focus", { terminal: row.address });
@@ -308,7 +317,7 @@ export default class Projects extends View {
 
   // The New session starts backlog-sessions handed on (`backlog.pendingStarts`): each one's new
   // terminal is labelled with its conversation and selected in the menu, so Backlog lists it and the
-  // Session area follows it, whether or not the dialog is still open. One not found within START_MS
+  // Session area follows it, whether or not the New session view still shows. One not found within START_MS
   // is dropped with an error line.
   claimStarts(cx) {
     const list = pendingStarts(shared(PENDING_STARTS));

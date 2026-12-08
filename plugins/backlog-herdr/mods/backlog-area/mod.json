@@ -1,4 +1,7 @@
 {
   "place": "none",
-  "title": "Backlog area header"
+  "title": "Backlog area header",
+  "palette": [
+    { "title": "New session", "command": "backlog-area.new-session", "group": "Backlog", "words": "start claude session folder worktree new" }
+  ]
 }

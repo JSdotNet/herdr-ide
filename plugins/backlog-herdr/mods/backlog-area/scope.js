@@ -20,3 +20,18 @@ export function followedSessionName(selected, focusedAgent, agentList, focusedTa
   const name = agent?.tab_name || agent?.pane_name || agent?.title || focusedTabName || null;
   return name ? String(name) : null;
 }
+
+// While the Session area's stack shows the New session view, its header says so instead of
+// naming a session (the view is about one that does not run yet).
+export const NEW_SESSION = "New session";
+export const NEW_SESSION_CHILD = "new";
+
+export function sessionHeaderName(activeView, followedName) {
+  return activeView === NEW_SESSION_CHILD ? NEW_SESSION : followedName ?? null;
+}
+
+// The tip on the Session header's name.
+export function sessionHeaderTip(activeView, name) {
+  if (activeView === NEW_SESSION_CHILD) return "Starting a new session";
+  return name ? `Shows the session ${name}` : null;
+}

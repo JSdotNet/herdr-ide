@@ -13,7 +13,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, openOverlay, run, setShared, shared, spaces, terminals, theme } from "herdr";
+import { agents, layout, openOverlay, run, setShared, shared, spaces, terminals, theme } from "herdr";
 import { UNREAD, markedRead, rowsFrom, unreadOf } from "./shaping.js";
 import { badge, fonts, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
 
@@ -33,6 +33,14 @@ function tabsById() {
   return map;
 }
 
+
+// A session picked in the menu while the Session area shows New session (backlog-sessions): the
+// area turns to the chat, where the picked session is (backlog-area/buttons.js viewAfterPick).
+function showPicked() {
+  const find = (node) => (node?.id === "views" ? node : (node?.children ?? []).map(find).find(Boolean));
+  if (find(layout())?.active === "new") run("layout.select", { stack: "views", child: "chat" });
+}
+
 export default class Shaping extends View {
   init(_props, _cx) {}
 
@@ -42,6 +50,7 @@ export default class Shaping extends View {
 
   open(row) {
     setShared(SELECTED, { terminal: row.address, tab: row.tab ?? null, from: "shaping" });
+    showPicked();
     const marks = markedRead(shared(UNREAD), row.address);
     if (marks) setShared(UNREAD, marks);
     run("agent.focus", { terminal: row.address });

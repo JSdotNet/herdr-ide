@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { followedSessionName } from "../mods/backlog-area/scope.js";
-import { headerButtons } from "../mods/backlog-area/buttons.js";
+import { NEW_SESSION, followedSessionName, sessionHeaderName, sessionHeaderTip } from "../mods/backlog-area/scope.js";
+import { NEW_SESSION_COMMAND, NEW_SESSION_VIEW, commandCopy, headerButtons, viewAfterPick } from "../mods/backlog-area/buttons.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const layout = JSON.parse(fs.readFileSync(path.join(ROOT, "layouts", "backlog.json"), "utf8"));
@@ -109,4 +109,65 @@ test("header buttons: full screen unless turned off, collapse unless full, New s
   assert.deepEqual(headerButtons({ area: "tools", newSession: true }), ["new", "full", "collapse"]);
   assert.deepEqual(headerButtons({ area: "tools", newSession: true, isFull: true }), ["full"]);
   assert.deepEqual(headerButtons(undefined), ["full", "collapse"]);
+});
+
+test("New session is a view of the Session area's stack, which the Menu header's + and the palette select", () => {
+  assert.deepEqual(NEW_SESSION_VIEW, { stack: "views", child: "new" });
+  const stack = find(layout, NEW_SESSION_VIEW.stack);
+  assert.equal(stack?.type, "stack");
+  const view = stack.children.find((c) => c.id === NEW_SESSION_VIEW.child);
+  assert.equal(view?.type, "block");
+  assert.equal(view.content?.mod, "backlog-sessions");
+  assert.equal(view.content.props?.view, "new");
+  assert.equal(stack.active, "chat", "the Session area opens on the chat");
+  const mod = JSON.parse(fs.readFileSync(path.join(ROOT, "mods", "backlog-sessions", "mod.json"), "utf8"));
+  assert.equal(mod.overlay, undefined, "no dialog: the view is the New session screen");
+  assert.equal(mod.palette, undefined, "backlog-sessions offers no palette entry of its own");
+  // The palette's New session is backlog-area's own command, so it expands a collapsed Session
+  // area as the Menu header's + does: a bare layout.select would leave it collapsed.
+  assert.equal(NEW_SESSION_COMMAND, "new-session");
+  const area = JSON.parse(fs.readFileSync(path.join(ROOT, "mods", "backlog-area", "mod.json"), "utf8"));
+  const entry = area.palette?.find((e) => e.title === "New session");
+  assert.equal(entry?.command, `backlog-area.${NEW_SESSION_COMMAND}`);
+  assert.equal(entry.args, undefined, "a mod command takes no arguments");
+  assert.equal(entry.group, "Backlog");
+});
+
+test("one shown backlog-area copy takes the palette's command: the first header or rail shown", () => {
+  assert.equal(commandCopy(layout), "sidebar-head", "every area open: the Menu's header");
+  // The Menu collapsed: its rail shows instead.
+  const collapsed = structuredClone(layout);
+  find(collapsed, "sidebar").hidden = true;
+  find(collapsed, "sidebar-rail").hidden = false;
+  assert.equal(commandCopy(collapsed), "sidebar-rail");
+  // Another area full screen: everything else hidden, its header alone shown.
+  const full = structuredClone(layout);
+  for (const id of ["sidebar", "session", "session-sidebar", "queue", "sidebar-rail", "session-rail", "session-sidebar-rail", "tools-rail", "queue-rail"]) find(full, id).hidden = true;
+  assert.equal(commandCopy(full), "tools-head");
+  assert.equal(commandCopy(null), null);
+});
+
+test("picking a session while New session shows turns the Session area to its chat", () => {
+  const shown = structuredClone(layout);
+  find(shown, "views").active = "new";
+  assert.deepEqual(viewAfterPick(shown), { stack: "views", child: "chat" });
+  assert.equal(viewAfterPick(layout), null, "the chat already shows");
+  const terminal = structuredClone(layout);
+  find(terminal, "views").active = "main";
+  assert.equal(viewAfterPick(terminal), null, "the Terminal picked by hand stays");
+  assert.equal(viewAfterPick(null), null);
+});
+
+test("the Session header's tip says what it shows", () => {
+  assert.equal(sessionHeaderTip("new", "New session"), "Starting a new session");
+  assert.equal(sessionHeaderTip("chat", "PLAN herdr-ide"), "Shows the session PLAN herdr-ide");
+  assert.equal(sessionHeaderTip(undefined, null), null);
+});
+
+test("the Session header names New session while that view shows, else the followed session", () => {
+  assert.equal(NEW_SESSION, "New session");
+  assert.equal(sessionHeaderName("new", "PLAN herdr-ide"), "New session");
+  assert.equal(sessionHeaderName("chat", "PLAN herdr-ide"), "PLAN herdr-ide");
+  assert.equal(sessionHeaderName("main", null), null);
+  assert.equal(sessionHeaderName(undefined, "x"), "x");
 });

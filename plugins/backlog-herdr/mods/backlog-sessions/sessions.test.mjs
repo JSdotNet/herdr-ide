@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_ROOT, PENDING_STARTS, RECENT_LIMIT, SHAPING_PREFIXES, UNREAD, addPendingStart,
-  branchProblem, folderChoices, menuFor, newTranscriptId, rememberFolder, repositoryOf,
+  branchFrom, branchProblem, effortLabel, folderChoices, modeLabel, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
   shapingName, slugOf, startArguments, unreadList, withUnread, worktreePlan, worktreeRoot,
 } from "./sessions.js";
 
@@ -98,7 +98,7 @@ test("start: each setting maps onto its flag in a fixed order; Default adds none
   });
   assert.deepEqual(startArguments({ ...BASE, model: "default", effort: "default" }).argv, [...LAUNCH, "--permission-mode", "acceptEdits"]);
   assert.deepEqual(startArguments({ ...BASE, model: "", effort: null, name: "", task: "  " }).argv, [...LAUNCH, "--permission-mode", "acceptEdits"]);
-  for (const mode of ["acceptEdits", "plan", "auto", "manual", "dontAsk", "bypassPermissions"]) {
+  for (const mode of ["acceptEdits", "plan", "auto", "manual", "dontAsk"]) {
     assert.equal(startArguments({ ...BASE, permissionMode: mode }).argv.at(-1), mode);
   }
   for (const model of ["opus", "fable", "sonnet", "haiku"]) assert.equal(startArguments({ ...BASE, model }).argv.at(-1), model);
@@ -108,6 +108,8 @@ test("start: each setting maps onto its flag in a fixed order; Default adds none
 test("start: an unknown value is refused, never passed on", () => {
   assert.throws(() => startArguments({ ...BASE, permissionMode: "yolo" }), /permission mode/i);
   assert.throws(() => startArguments({ ...BASE, permissionMode: "default" }), /permission mode/i);
+  // start-claude.ps1 refuses bypassPermissions (exit 2), so the dialog never offers or passes it.
+  assert.throws(() => startArguments({ ...BASE, permissionMode: "bypassPermissions" }), /permission mode/i);
   assert.throws(() => startArguments({ ...BASE, model: "gpt" }), /model/i);
   assert.throws(() => startArguments({ ...BASE, effort: "--print" }), /effort/i);
   assert.throws(() => startArguments({ ...BASE, folder: "" }), /folder/i);
@@ -201,4 +203,38 @@ test("a started session is handed on as a pending start, which backlog-projects 
   assert.equal(addPendingStart([start], start).length, 1, "the same start once");
   assert.deepEqual(addPendingStart([], { ...start, name: "" }).at(0).name, null);
   assert.throws(() => addPendingStart([], { ...start, transcriptId: "nope" }), /transcript/i);
+});
+
+test("a session's name comes from its first message: a Shaping prefix kept, then its first words", () => {
+  assert.equal(sessionNameFrom("Fix the menu column's right-click so it opens at the pointer"), "Fix the menu column's right-click so");
+  assert.equal(sessionNameFrom("PLAN: a herdr menu for new sessions and more words here"), "PLAN: a herdr menu for new sessions");
+  assert.equal(sessionNameFrom("research - how herdr draws popovers"), "research - how herdr draws popovers", "lower case is no prefix");
+  assert.equal(sessionNameFrom("  first line\nsecond line"), "first line");
+  assert.equal(sessionNameFrom("PLAN"), "PLAN");
+  assert.equal(sessionNameFrom(""), null);
+  assert.equal(sessionNameFrom("   \n "), null);
+  assert.ok(sessionNameFrom("x".repeat(200)).length <= 60, "a long word is cut");
+});
+
+test("a worktree's branch comes from the first message, else a short generated name; git takes both", () => {
+  assert.equal(branchFrom("Fix the menu column's right-click"), "claude/fix-the-menu-column-s");
+  assert.equal(branchFrom("PLAN: herdr new session view"), "claude/herdr-new-session-view", "the prefix is no part of it");
+  assert.equal(branchFrom("Ünïcode café ok"), "claude/ünïcode-café-ok");
+  assert.equal(branchFrom("", () => 0), "claude/session-0000");
+  assert.equal(branchFrom("!!! ???", () => 0.5), "claude/session-8888");
+  for (const m of ["Fix the menu column's right-click", "a..b ~ c", "-x", "x.lock", "", "!!!"]) {
+    assert.equal(branchProblem(branchFrom(m)), null, m);
+  }
+  assert.ok(branchFrom("word ".repeat(40)).length <= 48);
+});
+
+test("the chips name their setting as a person reads it", () => {
+  assert.equal(modelLabel("default", "default"), "Default model");
+  assert.equal(modelLabel("opus", "medium"), "Opus · Medium");
+  assert.equal(modelLabel("default", "high"), "Default model · High");
+  assert.equal(modelLabel("sonnet", "default"), "Sonnet");
+  assert.equal(effortLabel("xhigh"), "Extra high");
+  assert.equal(modeLabel("acceptEdits"), "Accept edits");
+  assert.equal(modeLabel("dontAsk"), "Don't ask");
+  assert.equal(modeLabel("auto"), "Auto");
 });

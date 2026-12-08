@@ -238,8 +238,8 @@ export function markedRead(value, address) {
   return [...marks];
 }
 
-// The person's New session starts backlog-sessions' dialog hands on: { transcriptId, before (the
-// tab ids before its tab.new), folder, name, since }. This mod's pane outlives the dialog, so it
+// The person's New session starts backlog-sessions' view hands on: { transcriptId, before (the
+// tab ids before its tab.new), folder, name, since }. This mod's pane always runs, so it
 // claims each one as it claims a project manager: labels its terminal `claude.session=<id>` and
 // selects it in the menu, then drops it.
 export const PENDING_STARTS = "backlog.pendingStarts";
