@@ -3,11 +3,12 @@
   "title": "Backlog area header",
   "overlay": {
     "kind": "dialog",
-    "width": 440,
-    "height": 560
+    "width": 520,
+    "height": 600
   },
   "palette": [
     { "title": "New session", "command": "backlog-area.new-session", "group": "Backlog", "words": "start claude session folder worktree new" },
-    { "title": "Backlog layout settings", "command": "mod.open", "args": { "name": "backlog-area" }, "group": "Layout", "words": "show hide parts panes tabs top bar menu queue settings" }
+    { "title": "Backlog layout settings", "command": "mod.open", "args": { "name": "backlog-area" }, "group": "Layout", "words": "show hide parts panes tabs top bar menu queue settings mods update" },
+    { "title": "Backlog agents settings", "command": "backlog-area.agent-settings", "group": "Agents", "words": "folder permission mode plugin settings" }
   ]
 }

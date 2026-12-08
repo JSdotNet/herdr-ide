@@ -83,6 +83,13 @@ export function updateState(plugin, stamp) {
   return { available, installed, offered };
 }
 
+// The dialog's one status line for that state. Update is offered only while `available`.
+export function updateText({ available, installed, offered }) {
+  if (available) return `Mods ${offered} available — ${installed === null ? "installed version unknown" : `installed ${installed}`}`;
+  if (offered === null) return installed === null ? "Mods version unknown: no backlog-herdr plugin found" : `Mods ${installed} installed — no backlog-herdr plugin found`;
+  return `Mods up to date (${installed})`;
+}
+
 const PLAIN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const REPO = /^github:([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/;
 const COMMIT = /^[0-9a-f]{40}$/;

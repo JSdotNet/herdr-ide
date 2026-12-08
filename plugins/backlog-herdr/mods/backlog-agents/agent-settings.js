@@ -1,9 +1,9 @@
 // The person's launch settings for the agents herdr starts, free of herdr and Node so every launch
-// site can hold the same rules: the mods (backlog-agents, backlog-projects) and the orchestrator's
-// and execute-plan's node steps each carry a byte-for-byte copy (tests/shared-copies.test.mjs).
+// site can hold the same rules: the mods (backlog-agents, backlog-projects, backlog-area) and the
+// orchestrator's and execute-plan's node steps each carry a byte-for-byte copy (tests/shared-copies.test.mjs).
 //
-// Stored in <herdr app home>/backlog/agent-settings.json, which the Backlog agents settings dialog
-// writes:
+// Stored in <herdr app home>/backlog/agent-settings.json, which the Agents tab of the Backlog settings
+// dialog (backlog-area) writes:
 //   { folders: { <agent key>: <absolute folder> },
 //     agents:  { mode, pluginCache },    the long-running agents and the project managers
 //     entries: { mode, pluginCache } }   the dispatched and plan entry sessions (folder: their worktree)

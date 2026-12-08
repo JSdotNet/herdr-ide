@@ -21,6 +21,7 @@ import {
   stampText,
   targetOf,
   updateState,
+  updateText,
 } from "../mods/backlog-area/mods-update.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -77,6 +78,16 @@ test("updateState offers a newer plugin, or any plugin over no stamp, and nothin
   assert.deepEqual(updateState(plugin, { version: "0.18.0" }), { available: false, installed: "0.18.0", offered: "0.17.0" });
   assert.deepEqual(updateState(null, { version: "0.17.0" }), { available: false, installed: "0.17.0", offered: null });
   assert.deepEqual(updateState(null, null), { available: false, installed: null, offered: null });
+});
+
+test("updateText says what the state is in one line, and offers Update only while available", () => {
+  const plugin = { version: "0.17.0", installPath: "/p" };
+  assert.equal(updateText(updateState(plugin, null)), "Mods 0.17.0 available — installed version unknown");
+  assert.equal(updateText(updateState(plugin, { version: "0.16.2" })), "Mods 0.17.0 available — installed 0.16.2");
+  assert.equal(updateText(updateState(plugin, { version: "0.17.0" })), "Mods up to date (0.17.0)");
+  assert.equal(updateText(updateState(plugin, { version: "0.18.0" })), "Mods up to date (0.18.0)");
+  assert.equal(updateText(updateState(null, { version: "0.17.0" })), "Mods 0.17.0 installed — no backlog-herdr plugin found");
+  assert.equal(updateText(updateState(null, null)), "Mods version unknown: no backlog-herdr plugin found");
 });
 
 test("appHomeFrom keeps agent-settings' rule", () => {

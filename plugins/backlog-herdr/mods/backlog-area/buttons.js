@@ -22,6 +22,21 @@ export const NEW_SESSION_VIEW = Object.freeze({ stack: "views", child: "new" });
 // expands a collapsed Session area as the Menu header's + does.
 export const NEW_SESSION_COMMAND = "new-session";
 
+// The Backlog settings dialog (this mod's overlay) has three tabs; it opens on Layout unless an
+// opener asked for another just before: the palette's "Backlog agents settings" (backlog-area's
+// own command, `backlog-area.agent-settings`) and the Agents header's gear (backlog-agents) ask for
+// Agents by writing { tab, at } to the shared SETTINGS_TAB before `mod.open`.
+export const SETTINGS_TABS = Object.freeze(["layout", "agents", "mods"]);
+export const SETTINGS_TAB = "backlog.settingsTab";
+export const AGENT_SETTINGS_COMMAND = "agent-settings";
+const ASK_MS = 10_000;
+
+// The tab the dialog opens on: the one asked for within the last ASK_MS, else Layout.
+export function settingsTabFrom(asked, now = Date.now()) {
+  const fresh = asked && SETTINGS_TABS.includes(asked.tab) && Number.isFinite(asked.at) && now - asked.at >= 0 && now - asked.at < ASK_MS;
+  return fresh ? asked.tab : "layout";
+}
+
 const findNode = (node, id) => {
   if (!node || typeof node !== "object") return null;
   if (node.id === id) return node;

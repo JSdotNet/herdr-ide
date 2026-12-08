@@ -17,6 +17,8 @@ import {
   settingsText,
   withPart,
 } from "../mods/backlog-area/layout-settings.js";
+import { AGENT_SETTINGS_COMMAND, SETTINGS_TAB, SETTINGS_TABS, settingsTabFrom } from "../mods/backlog-area/buttons.js";
+import { AGENTS } from "../mods/backlog-agents/agents.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const AREA = path.join(ROOT, "mods", "backlog-area");
@@ -252,4 +254,40 @@ test("the Menu footer opens the dialog beside Settings", () => {
   assert.match(main, /run\("mod\.open",\s*\{\s*name:\s*"backlog-area"\s*\}\)/);
   assert.match(main, /run\("app\.settings"\)/, "Settings still opens herdr's settings");
   assert.ok(fs.existsSync(path.join(AREA, "layout.svg")));
+});
+
+// --- 6. One Backlog settings dialog: Layout, Agents, Mods ----------------------------------------
+
+test("the dialog opens on the tab asked for just before, else Layout", () => {
+  const now = 1_000_000;
+  assert.deepEqual([...SETTINGS_TABS], ["layout", "agents", "mods"]);
+  assert.equal(settingsTabFrom(undefined, now), "layout");
+  assert.equal(settingsTabFrom({ tab: "agents", at: now - 500 }, now), "agents");
+  assert.equal(settingsTabFrom({ tab: "agents", at: now - 60_000 }, now), "layout", "a stale ask is ignored");
+  assert.equal(settingsTabFrom({ tab: "elsewhere", at: now }, now), "layout");
+  assert.equal(settingsTabFrom({ tab: null, at: 0 }, now), "layout", "the cleared ask");
+});
+
+test("the palette's Backlog agents settings and the Agents gear open the dialog's Agents tab", () => {
+  const area = JSON.parse(fs.readFileSync(path.join(AREA, "mod.json"), "utf8"));
+  const entry = (area.palette ?? []).find((e) => e.title === "Backlog agents settings");
+  assert.ok(entry, "backlog-area offers the entry");
+  assert.equal(entry.command, `backlog-area.${AGENT_SETTINGS_COMMAND}`);
+  const main = fs.readFileSync(path.join(AREA, "main.js"), "utf8");
+  assert.match(main, /command === AGENT_SETTINGS_COMMAND\) openSettings\("agents"\)/);
+
+  const agentsDir = path.join(ROOT, "mods", "backlog-agents");
+  const agents = JSON.parse(fs.readFileSync(path.join(agentsDir, "mod.json"), "utf8"));
+  assert.equal(agents.overlay, undefined, "backlog-agents opens no dialog of its own");
+  assert.ok(!(agents.palette ?? []).some((e) => e.title === "Backlog agents settings"), "one palette entry, not two");
+  const agentsMain = fs.readFileSync(path.join(agentsDir, "main.js"), "utf8");
+  assert.ok(agentsMain.includes(`const SETTINGS_TAB = "${SETTINGS_TAB}"`), "the gear writes the key the dialog reads");
+  assert.match(agentsMain, /setShared\(SETTINGS_TAB, \{ tab: "agents"[^}]*\}\);\s*run\("mod\.open", \{ name: "backlog-area" \}\)/);
+});
+
+test("the Agents tab lists backlog-agents' agents, by key and title", () => {
+  const main = fs.readFileSync(path.join(AREA, "main.js"), "utf8");
+  const listed = [...main.slice(main.indexOf("AGENT_FOLDERS = Object.freeze(")).matchAll(/\{ key: "([^"]+)", title: "([^"]+)" \}/g)]
+    .slice(0, AGENTS.length).map(([, key, title]) => ({ key, title }));
+  assert.deepEqual(listed, AGENTS.map(({ key, title }) => ({ key, title })));
 });

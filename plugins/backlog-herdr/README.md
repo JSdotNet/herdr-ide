@@ -207,7 +207,7 @@ them, each pinned so an upstream change never lands unseen. herdr has no mod ins
 (`$HERDR_APP_HOME`, else `~/.config/herdr-app`), replacing only what the file names, runs
 `herdr-app check` on every mod, and stamps the version it installed in
 `<herdr app home>/backlog/mods-version.json`. The person's `install-herdr.ps1` copies the same way;
-the [layout settings dialog](#mods-update) runs the script when the installed plugin is newer.
+the [Backlog settings dialog's Mods tab](#mods-update) runs the script when the installed plugin is newer.
 Adding or moving a pin is a change to this file.
 
 ```
@@ -434,8 +434,8 @@ command's flags.
 
 ## Launch settings
 
-The **Backlog agents settings** dialog (the gear on the Agents header, or the palette) holds what
-each start launches with, in `<herdr app home>/backlog/agent-settings.json`. Every launch site
+The Agents tab of the [Backlog settings dialog](#layout-settings) (the gear on the Agents header,
+or the palette's **Backlog agents settings**) holds what each start launches with, in `<herdr app home>/backlog/agent-settings.json`. Every launch site
 reads it through its own copy of `mods/backlog-agents/agent-settings.js`, held byte for byte by
 `tests/shared-copies.test.mjs`. A change applies to the next start.
 
@@ -512,8 +512,16 @@ banner says every agent is stopped. Both come in the `list_session_requests` ans
 
 ### Layout settings
 
-The **Backlog layout settings** dialog (the layout button in the Menu's footer, beside Settings,
-or the palette) turns parts of the layout on or off, kept per person in
+The **Backlog settings** dialog is one window in three tabs — Layout, Agents
+([Launch settings](#launch-settings)) and Mods ([Mods update](#mods-update)) — hosted by
+`backlog-area`. It opens on Layout from the layout button in the Menu's footer, beside Settings, or
+the palette's **Backlog layout settings**, and on Agents from the Agents header's gear or the
+palette's **Backlog agents settings** (`backlog-area.agent-settings`); an opener names the tab in
+the shared `backlog.settingsTab` just before `mod.open`. Its body scrolls between the tabs and a
+footer holding Close.
+
+The Layout tab lists the parts in one column, each part of a column indented under it, and turns
+them on or off, kept per person in
 `<herdr app home>/backlog/layout-settings.json` — the app home as [Launch settings](#launch-settings)
 resolves it, never the repository. Settings beside it still opens herdr's own settings.
 
@@ -537,10 +545,11 @@ holds the rules, held by `tests/layout-settings.test.mjs` against the layout's o
 
 #### Mods update
 
-The dialog's **Backlog mods** part compares the backlog-herdr version Claude Code has installed
+The dialog's **Mods** tab compares the backlog-herdr version Claude Code has installed
 (`~/.claude/plugins/installed_plugins.json`) with the version stamped in
 `<herdr app home>/backlog/mods-version.json`. When the plugin is newer, or nothing is stamped yet,
-it says an update is ready and shows both versions; **Update** runs that plugin's
+its one status line reads `Mods <plugin version> available — installed <stamp>` (or `installed
+version unknown`) and the tab carries a dot; **Update**, shown only then, runs that plugin's
 `scripts/install-mods.mjs` ([Pinned mods and layouts](#pinned-mods-and-layouts)) and herdr reloads
 every mod and layout the copy changed. Nothing updates on its own, and herdr-app's own updates stay
 herdr's (Settings). `mods/backlog-area/mods-update.js` holds the comparison and the lock file's
@@ -727,10 +736,10 @@ agent works; `terminal.kill` when the tab is not known), so the row reads missin
 again. An agent with no folder, or only the home
 folder, starts nowhere else: Start opens the folder picker first and keeps the folder chosen;
 cancelling starts nothing. The gear on the header, and the palette's **Backlog agents settings**,
-open the settings dialog.
+open the Agents tab of the [Backlog settings dialog](#layout-settings).
 
 Props: `{ "agents": { "<key>": { "folder", "pace", "skill" } }, "launcher" }` — a `folder` serves only
-while the settings dialog sets none for that agent; `pace` (minutes) matches a `/loop` given an
+while the Agents tab sets none for that agent; `pace` (minutes) matches a `/loop` given an
 interval.
 
 ### Projects
