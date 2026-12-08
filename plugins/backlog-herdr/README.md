@@ -395,17 +395,18 @@ running session, its session sidebar, the tool panes and the Queue. `layout.swit
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
 | Top bar | `topbar` | the Backlog mark, Claude's weekly limit, today's token budget, the notifications button and Stop all agents | `backlog-topbar` |
-| Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `workspace-chrome` (footer) |
+| Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository, over a one-row footer: Add machine with the Settings button beside it | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-area` (`props.footer`) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals | `backlog-chat` over a `views` stack |
 | Session details | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
 | Tool panes | `tools` | a `tool-tabs` stack, a tab each: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
-Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. Collapse
-toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
+Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. The header
+names no area — its content already does — so `props.label` is the rail's text and the buttons'
+tooltips. Collapse toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
 Full screen hides every other area and rail (`layout.hide`) and shows them again on the way out
-(`layout.show`); Session details has none (`props.full: false`). The session's full screen also zooms the focused pane of a split tab
-(`pane.zoom`); a fixed-width area (Menu, Queue) is given a weight while full screen
+(`layout.show`); Session details and the Queue have none (`props.full: false`). The session's full screen also zooms the focused pane of a split tab
+(`pane.zoom`); a fixed-width area (the Menu) is given a weight while full screen
 (`layout.resize`) and its width back after. The Queue starts open, unlike the design, so its mod
 starts polling at once and keeps the rail's count current once collapsed.
 
@@ -417,8 +418,9 @@ holds every `header` in the layout to the fields that version accepts.
 `props.scope` on a header says what the area covers (`mods/backlog-area/scope.js`). The Session and
 Session details headers are `"session"`: both carry the same accent underline and name the session they
 show, the menu's pick or else the focused tab's agent, so the details read as that session's. The
-Queue's is `"all"`: an "All sessions" chip, since it lists requests and answers for every session
-in every repository, whichever session is open.
+Queue's header carries the Dispatch switch: `backlog-area` draws it from what `backlog-queue`
+publishes (`backlog.queue`) and hands a click back as `backlog.queue.dispatch`, which
+`backlog-queue` carries out, since only it talks to Backlog. The tool panes' tabs sit on the left.
 
 `backlog-queue` reads `list_session_requests` and `list_deliveries` under the Herdr mods grant
 every 5 seconds while the window is visible, and redraws only when they changed: the listener has

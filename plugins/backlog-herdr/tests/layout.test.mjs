@@ -48,14 +48,14 @@ test("every header is an object herdr-app 0.1.20 accepts", () => {
   }
 });
 
-test("the session's two headers are scoped to it and the queue to every session", () => {
+test("the session's two headers are scoped to it, and no other header is", () => {
   const scopeOf = (id) => find(layout, id)?.content?.props?.scope;
   assert.equal(scopeOf("session-head"), "session");
   assert.equal(scopeOf("session-sidebar-head"), "session");
   assert.equal(find(layout, "session-sidebar-head").content.props.label, "Session details");
   assert.equal(find(layout, "session-sidebar-head").content.props.full, false, "Session details has no full screen");
-  assert.equal(scopeOf("queue-head"), "all");
-  for (const id of ["sidebar-head", "tools-head"]) assert.equal(scopeOf(id), undefined, `${id} has no scope`);
+  assert.equal(find(layout, "queue-head").content.props.full, false, "the Queue has no full screen");
+  for (const id of ["sidebar-head", "tools-head", "queue-head"]) assert.equal(scopeOf(id), undefined, `${id} has no scope`);
 });
 
 test("a session-scoped header names the menu's live pick, else the focused agent's tab", () => {
@@ -69,6 +69,13 @@ test("a session-scoped header names the menu's live pick, else the focused agent
   assert.equal(followedSessionName(null, "a", []), null);
   assert.equal(followedSessionName(null, null, list, "Claude Code"), "Claude Code", "no agent: the focused tab");
   assert.equal(followedSessionName({ terminal: "a" }, null, list, "other"), "PLAN herdr-ide", "an agent wins over the tab");
+});
+
+test("the Menu's footer is backlog-area's one row, not workspace-chrome's two", () => {
+  const footer = find(layout, "sidebar-footer");
+  assert.equal(footer?.content?.mod, "backlog-area");
+  assert.equal(footer.content.props?.footer, true);
+  assert.ok(footer.size.px < 69, "one row is shorter than the two it replaces");
 });
 
 test("the tool panes header switches the tool-tabs stack", () => {
