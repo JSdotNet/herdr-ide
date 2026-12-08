@@ -219,6 +219,11 @@ if ($resumable) {
 & $claude.Source @claudeArguments
 $code = $LASTEXITCODE
 
+# A claude that crashed or was killed leaves the mouse and focus reporting it turned on, and the
+# shell after it then reads every mouse move as typed text ("[555;148;44M", "[I"). Off again.
+[Console]::Out.Write(-join (@(1000, 1002, 1003, 1005, 1006, 1015, 1004) | ForEach-Object { "$escape[?$($_)l" }))
+[Console]::Out.Flush()
+
 # claude ended on its own, crash included: the kept terminal comes back as a shell rather than
 # restarting a session that may fail the same way.
 if ($announced) { Send-ResumeReport -Fields 'clear=1' }
