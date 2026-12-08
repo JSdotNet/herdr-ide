@@ -17,7 +17,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { theme, props, shared, setShared, notify, checking, closeOverlay, openOverlay, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
-import { badge, design, fonts, palette } from "./backlog-theme.js";
+import { badge, design, fonts, message, palette } from "./backlog-theme.js";
 import { SHARED, MOD, publish, unreachable, without, fresh, toast, answerArgs, sessionOf } from "./needs-you.js";
 
 const POLL_MS = 5_000;
@@ -221,7 +221,9 @@ export default class NeedsYou extends View {
     if (!q) {
       return root
         .child(title("Needs you"))
-        .child(div().text_color(this.problem ? t.errorText : t.muted).child(this.problem ?? (this.loaded ? "Nothing is waiting on you." : "Reading Backlog…")))
+        .child(this.problem
+          ? message(h_flex(), { marker: div() }).child(div().flex_1().min_w(0).child(this.problem))
+          : div().text_color(t.muted).child(this.loaded ? "Nothing is waiting on you." : "Reading Backlog…"))
         .child(h_flex().mt_auto().justify_end().child(this.button(t, "card-close", "Close", {}, () => this.later())));
     }
     const spec = q.answer;
@@ -239,7 +241,8 @@ export default class NeedsYou extends View {
         div().h(36).px(10).flex().items_center().rounded(8).border(1).border_color(t.strong).bg(t.background)
           .child(Input.new(this.input).flex_1().text_size(13).text_color(t.foreground))))
       .when(!spec, (el) => el.child(div().text_size(12).text_color(t.muted).child("This one takes no answer here: answer it in Backlog.")))
-      .when(Boolean(this.problem), (el) => el.child(div().text_size(12).text_color(t.errorText).child(this.problem)))
+      .when(Boolean(this.problem), (el) => el.child(message(h_flex(), { marker: div() })
+        .child(div().flex_1().min_w(0).child(this.problem))))
       .child(div().text_size(11).text_color(t.muted).child("Answers go through Backlog, so the phone app can answer too."))
       .child(h_flex().gap(8)
         .when(this.open.length > 1, (el) => el.child(this.button(t, "card-next", "Next", {}, (cx) => {

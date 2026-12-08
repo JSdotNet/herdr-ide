@@ -33,7 +33,7 @@ import { guard } from "./git-guard.js";
 import FilePicker, { FILE_PICK } from "./file-picker.js";
 import ReviewNotes from "./notes.js";
 import ChangeNote from "./change-note.js";
-import { fonts, palette } from "./backlog-theme.js";
+import { fonts, message, palette } from "./backlog-theme.js";
 import { SELECTED, NOTES, sessionOf, repositoryOf, choicesOf, notesFor, markedSent, deliveryText, countText } from "./changes.js";
 
 const MOD = "backlog-changes";
@@ -1043,8 +1043,8 @@ export default class GitDiff extends View {
         .when(!this.narrow() && this.groups.length > 0, (e) => e.child(this.list(t)))
         .child(v_flex().flex_1().min_w(0).min_h(0)
           .child(this.bar(t))
-          .when(Boolean(this.actionError), (e) => e.child(h_flex().flex_none().px(10).py(5).gap(6).items_center().bg(t.surface)
-            .child(div().flex_1().min_w(0).text_size(11).text_color(t.errorText).child(this.actionError))
+          .when(Boolean(this.actionError), (e) => e.child(message(h_flex().flex_none().mx(10).my(5), { marker: div() })
+            .child(div().flex_1().min_w(0).child(this.actionError))
             .child(div().id("gd-dismiss-error").cursor_pointer().text_color(t.muted).tooltip("Dismiss")
               .on_click((_e, cx) => { this.actionError = null; cx.notify(); }).child("×"))))
           .child(div().flex_1().min_h(0).child(this.table(t, cx)))))

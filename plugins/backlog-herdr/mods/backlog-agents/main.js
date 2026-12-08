@@ -14,7 +14,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, appHome, checking, focused, hc, nextCommand, props, run, setShared, shared, spaces, terminals, theme } from "herdr";
 import { LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, startArguments, startable, stateOf, terminalOf, tickText, unlabelledIn } from "./agents.js";
-import { badge, button, fonts, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
+import { badge, button, fonts, message, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -248,6 +248,7 @@ export default class Agents extends View {
         .when(needs > 0, (el) => el.child(badge(div()).child(String(needs)))))
       .child(v_flex().id("agents-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
         .children(rows.map((r) => this.row(t, r, selected !== null && r.terminal?.address === selected))))
-      .when(this.error !== null, (el) => el.child(div().px(8).text_size(11).text_color(t.blocked).child(this.error)));
+      .when(this.error !== null, (el) => el.child(message(h_flex().mx(8), { marker: div() })
+        .child(div().flex_1().min_w(0).child(this.error))));
   }
 }

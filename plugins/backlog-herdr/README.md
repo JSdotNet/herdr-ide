@@ -444,14 +444,21 @@ banner says every agent is stopped. Both come in the `list_session_requests` ans
 design tokens from the `:root` block of `src/Core/Backlog.UI.Components/wwwroot/components.css` —
 the colours, the Inter, Poppins and Fira Code families, type sizes, weights, spacing, radii and
 border widths, in px at 16px to the rem — the state colours the design draws for working, needs
-you, done and idle, herdr's theme colour names, `palette` (below), and four helpers that style an
-element a mod built and return it: `row`, `badge`, `sectionHeader` and `button`.
+you, done and idle, herdr's theme colour names, `palette` (below), and five helpers that style an
+element a mod built and return it: `row`, `badge`, `sectionHeader`, `button` and `message`.
+
+`message` is every inline error, warning or info line a mod shows: a bordered strip on the tone's
+surface, led by a round marker whose glyph says the tone (✕ error, ! warning, i info), so the tone
+never rests on colour alone. The helpers build no element, so the mod passes its own `div()` as
+`marker`, then adds the text and any action. `messageTone(tone)` returns the tone's `surface`,
+`ink` and `glyph`; any other tone is an error.
 
 ```js
-import { row, badge, sectionHeader, state } from "./backlog-theme.js";
+import { row, badge, sectionHeader, message, state } from "./backlog-theme.js";
 
 sectionHeader(h_flex(), "2 · agents");
 row(h_flex().id("agent-x"), { selected }).child(...).child(badge(div(), { tone: "needsYou" }).child("1"));
+message(h_flex().mx(8), { tone: "warning", marker: div() }).child(div().flex_1().min_w(0).child(text));
 ```
 
 | State | Colour | Stylesheet token |

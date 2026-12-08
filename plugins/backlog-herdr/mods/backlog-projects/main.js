@@ -20,7 +20,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, appHome, checking, exec, hc, props, run, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
-import { badge, button, colors, fonts, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
+import { badge, button, colors, fonts, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
 import { AGENT_LABEL, cloneFolderOf, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerTabName, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled } from "./projects.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
@@ -188,12 +188,12 @@ export default class Projects extends View {
     if (this.pending.has(name)) return;
     const folder = this.clones.get(name);
     if (!folder) {
-      this.error = `No clone folder is known for ${name} yet.`;
+      this.error = { tone: "warning", text: `No clone folder is known for ${name} yet.` };
       return;
     }
     const repository = this.origins.get(name);
     if (!repository) {
-      this.error = `${name} has no GitHub origin to manage.`;
+      this.error = { tone: "warning", text: `${name} has no GitHub origin to manage.` };
       return;
     }
     this.error = null;
@@ -231,7 +231,7 @@ export default class Projects extends View {
         if (!terminal) {
           if (now - start.since > START_MS) {
             this.pending.delete(name);
-            this.error = `The project manager for ${name} started, but its terminal was not found to label.`;
+            this.error = { tone: "error", text: `The project manager for ${name} started, but its terminal was not found to label.` };
           }
           continue;
         }
@@ -244,7 +244,7 @@ export default class Projects extends View {
             this.error = null;
           } else {
             this.pending.delete(name);
-            this.error = `Could not label the project manager's terminal ${terminal.address}: ${(labelled.stderr ?? "").trim()}`;
+            this.error = { tone: "error", text: `Could not label the project manager's terminal ${terminal.address}: ${(labelled.stderr ?? "").trim()}` };
           }
           cx.notify();
         });
@@ -392,6 +392,7 @@ export default class Projects extends View {
       .child(v_flex().id("projects-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
         .when(groups.length === 0, (el) => el.child(div().px(8).py(4).text_size(12).text_color(t.muted).child("No sessions running")))
         .children(groups.flatMap((g) => this.group(t, g, selected))))
-      .when(this.error !== null, (el) => el.child(div().px(8).text_size(11).text_color(t.blocked).child(this.error)));
+      .when(this.error !== null, (el) => el.child(message(h_flex().mx(8), { tone: this.error.tone, marker: div() })
+        .child(div().flex_1().min_w(0).child(this.error.text))));
   }
 }

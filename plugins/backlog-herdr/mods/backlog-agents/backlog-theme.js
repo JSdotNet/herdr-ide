@@ -4,8 +4,8 @@
 //
 // Backlog's dark design tokens for herdr mods: colours, the Inter, Poppins and Fira Code
 // families, type sizes, spacing and radii in px, the state colours for working, needs you, done
-// and idle, herdr's theme colour names, and helpers for a row, a badge, a section header and a
-// button. A mod imports only its own folder, so every local mod carries a copy of this file.
+// and idle, herdr's theme colour names, and helpers for a row, a badge, a section header, a
+// button and an inline message. A mod imports only its own folder, so every local mod carries a copy of this file.
 
 export const colors = Object.freeze({
   "background": "#121214",
@@ -296,4 +296,55 @@ export function button(el, { primary = false } = {}) {
     .text_size(design.buttonSize)
     .font_weight(fontWeight.medium)
     .hover((s) => s.bg(primary ? colors.primaryLight : colors.backgroundRaised));
+}
+
+// The look of an inline message by tone: its surface, the ink of its edge and marker, and the
+// marker's glyph, so the tone never rests on colour alone. Warning and info take the herdr state
+// inks the needs-you and working cards already edge with: the design keeps the warning and info
+// tints as surfaces, never as ink. Any other tone is an error.
+const MESSAGE_TONES = Object.freeze({
+  error: Object.freeze({ surface: colors.error, ink: colors.errorText, glyph: "✕" }),
+  warning: Object.freeze({ surface: colors.warning, ink: state.needsYou, glyph: "!" }),
+  info: Object.freeze({ surface: colors.info, ink: state.working, glyph: "i" }),
+});
+
+export function messageTone(tone) {
+  return MESSAGE_TONES[tone] ?? MESSAGE_TONES.error;
+}
+
+// An inline error, warning or info message: a bordered strip on its tone's surface, led by a
+// round marker with the tone's glyph. The helpers build no element, so the mod passes its own
+// `div()` as `marker`; the text and any action follow as the mod's own children:
+//
+//   message(h_flex(), { tone: "warning", marker: div() }).child(div().flex_1().child(text))
+export function message(el, { tone = "error", marker } = {}) {
+  const { surface, ink, glyph } = messageTone(tone);
+  return el
+    .flex()
+    .items_center()
+    .gap(spacing.sm)
+    .px(spacing.sm)
+    .py(6)
+    .rounded(design.rowRadius)
+    .border(1)
+    .border_color(ink)
+    .bg(surface)
+    .text_size(12)
+    .text_color(colors.textPrimary)
+    .when(marker !== undefined, (s) => s.child(
+      marker
+        .flex()
+        .flex_none()
+        .w(16)
+        .h(16)
+        .rounded(radius.full)
+        .items_center()
+        .justify_center()
+        .border(1)
+        .border_color(ink)
+        .text_color(ink)
+        .text_size(design.labelSize)
+        .font_weight(fontWeight.bold)
+        .child(glyph),
+    ));
 }
