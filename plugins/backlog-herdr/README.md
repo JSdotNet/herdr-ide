@@ -434,7 +434,7 @@ running session, its session sidebar, the tool panes and the Queue. `layout.swit
 Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. Collapse
 toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
 Full screen hides every other area and rail (`layout.hide`) and shows them again on the way out
-(`layout.show`); the session's full screen also zooms the focused pane of a split tab
+(`layout.show`); Session details has none (`props.full: false`). The session's full screen also zooms the focused pane of a split tab
 (`pane.zoom`); a fixed-width area (Menu, Queue) is given a weight while full screen
 (`layout.resize`) and its width back after. The Queue starts open, unlike the design, so its mod
 starts polling at once and keeps the rail's count current once collapsed.
@@ -453,8 +453,11 @@ in every repository, whichever session is open.
 `backlog-queue` reads `list_session_requests` and `list_deliveries` under the Herdr mods grant
 every 5 seconds while the window is visible, and redraws only when they changed: the listener has
 no change feed a mod may reach. It lists the requests still on their way to a session
-(`requested`, `claimed`, `started`) by their entry's title, with the dispatcher holding each claim,
-and the answers not yet delivered with the session each goes to, named from `list_sessions`. Its
+(`requested`, `claimed`, `started`) by their entry's title, with the dispatcher holding each claim;
+a plan request also carries its plan's progress — *done / total* and the bar the Projects menu
+draws, done, in a session and ready — from `get_plan_items` for its tag on every read, through
+`progress.js`, a byte copy of `backlog-projects`' (`tests/shared-copies.test.mjs` holds it); and
+the answers not yet delivered with the session each goes to, named from `list_sessions`. Its
 Dispatch switch pauses and resumes the orchestrator's dispatching through `set_dispatch_paused`;
 while paused it lists the repositories the pause holds back, each with Resume. Backlog pauses the
 queue as a whole, so Resume resumes every repository.

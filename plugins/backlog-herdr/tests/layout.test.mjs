@@ -53,6 +53,7 @@ test("the session's two headers are scoped to it and the queue to every session"
   assert.equal(scopeOf("session-head"), "session");
   assert.equal(scopeOf("session-sidebar-head"), "session");
   assert.equal(find(layout, "session-sidebar-head").content.props.label, "Session details");
+  assert.equal(find(layout, "session-sidebar-head").content.props.full, false, "Session details has no full screen");
   assert.equal(scopeOf("queue-head"), "all");
   for (const id of ["sidebar-head", "tools-head"]) assert.equal(scopeOf(id), undefined, `${id} has no scope`);
 });

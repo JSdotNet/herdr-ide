@@ -1,6 +1,7 @@
 // The Projects part of the menu column (layouts/backlog.json, design artboard MenuProjects): one
 // folding group per repository, headed by its project-manager row — the repository's
-// /loop /backlog-herdr:project-manager tab (local ADR 0080 §2), or Start while none runs — then the
+// /loop /backlog-herdr:project-manager tab (local ADR 0080 §2), or Start while none runs and the
+// repository is a clone with a GitHub origin; a folder with neither has no such row — then the
 // sessions working there, ordered by state the way Shaping orders
 // them: needs you, working, idle, done. A plan session (the parent execute-plan starts its entry
 // sessions under) is a folding row with a progress bar marked the way Backlog's plan-based task
@@ -9,8 +10,9 @@
 // its tab and selects it in the menu (`backlog.selectedSession`). props: { build?: "release" | "debug", launcher? }.
 //
 // Sessions come from herdr's live data (terminals(), agents(), spaces()), which re-renders the mod
-// on a change. Two things it reads beside them, each cached: the repository a folder belongs to
-// (`git rev-parse --git-common-dir`, once per folder), and a plan's entries from Backlog's
+// on a change. Three things it reads beside them, each cached: the repository a folder belongs to
+// (`git rev-parse --git-common-dir`, once per folder), its clone's GitHub owner/name (`git remote
+// get-url origin`, once per repository), and a plan's entries from Backlog's
 // `get_plan_items` under the Herdr mods grant (./backlog.js, a copy of backlog-queue's), once it
 // shows and every POLL_MS after while the window is visible. Without Backlog a plan's bar counts its sub-sessions.
 
@@ -21,7 +23,7 @@ import { agents, appHome, checking, exec, hc, home, props, readTextFile, run, se
 import { launchProfile } from "./agent-settings.js";
 import { BacklogClient } from "./backlog.js";
 import { badge, button, colors, fonts, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
-import { AGENT_LABEL, cloneFolderOf, groupsOf, managerLabels, managerStartArguments, managerTabName, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled } from "./projects.js";
+import { AGENT_LABEL, cloneFolderOf, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerTabName, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled } from "./projects.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -66,8 +68,10 @@ export default class Projects extends View {
     this.repos = new Map();
     // repository name → its clone folder, from git's common dir.
     this.clones = new Map();
+    // repository name → its origin's GitHub owner/name, else null; a clone being asked is absent.
+    this.origins = new Map();
     // repository name → a project manager's Start in progress:
-    // { since, tabs (ids before it), phase: "origin" | "tab" | "label" | "pin", address, transcriptId, repository }.
+    // { since, tabs (ids before it), phase: "tab" | "label" | "pin", address, transcriptId, repository }.
     this.pending = new Map();
     this.claiming = false;
     this.error = null;
@@ -104,7 +108,8 @@ export default class Projects extends View {
     return this.repos.get(cwd) || repositoryOf(cwd);
   }
 
-  // Asks git, once per folder, which clone each live terminal's folder belongs to.
+  // Asks git, once per folder, which clone each live terminal's folder belongs to, and once per
+  // clone, its origin's owner/name.
   resolveRepos(cx) {
     for (const t of terminals()) {
       const cwd = t?.cwd;
@@ -116,10 +121,22 @@ export default class Projects extends View {
         const repo = repositoryOf(cwd, common);
         this.repos.set(cwd, repo);
         const clone = cloneFolderOf(common);
-        if (repo && clone && !this.clones.has(repo)) this.clones.set(repo, clone);
+        if (repo && clone && !this.clones.has(repo)) {
+          this.clones.set(repo, clone);
+          this.resolveOrigin(repo, clone, cx);
+        }
         if (repo !== repositoryOf(cwd)) cx.notify();
       });
     }
+  }
+
+  // Reads a clone's origin once: its GitHub owner/name, else null.
+  resolveOrigin(repo, clone, cx) {
+    cx.spawn(async (cx) => {
+      const out = await exec("git", ["-C", clone, "remote", "get-url", "origin"], { timeout: 10_000 }).catch(() => null);
+      this.origins.set(repo, out?.code === 0 ? ownerNameOf(out.stdout) : null);
+      cx.notify();
+    });
   }
 
   groups() {
@@ -176,7 +193,8 @@ export default class Projects extends View {
   }
 
   // Opens the repository's project-manager tab in its clone folder, labelled so its group finds it
-  // again and pinned once it reports (local ADR 0080 §2). Its owner/name is its origin's.
+  // again and pinned once it reports (local ADR 0080 §2). Its owner/name is its origin's, as
+  // resolveOrigin cached it.
   startManager(group, cx) {
     const name = group.repository;
     if (this.pending.has(name)) return;
@@ -185,25 +203,20 @@ export default class Projects extends View {
       this.error = `No clone folder is known for ${name} yet.`;
       return;
     }
+    const repository = this.origins.get(name);
+    if (!repository) {
+      this.error = `${name} has no GitHub origin to manage.`;
+      return;
+    }
     this.error = null;
-    const start = { since: Date.now(), tabs: new Set(this.tabsById().keys()), phase: "origin", address: null, transcriptId: newTranscriptId(), repository: null };
+    const start = { since: Date.now(), tabs: new Set(this.tabsById().keys()), phase: "tab", address: null, transcriptId: newTranscriptId(), repository };
     this.pending.set(name, start);
     cx.spawn(async (cx) => {
-      const out = await exec("git", ["-C", folder, "remote", "get-url", "origin"], { timeout: 10_000 }).catch(() => null);
-      const repository = out?.code === 0 ? ownerNameOf(out.stdout) : null;
-      if (!repository) {
-        this.pending.delete(name);
-        this.error = `${name} has no GitHub origin to manage.`;
-        cx.notify();
-        return;
-      }
-      start.repository = repository;
       const launcher = props()?.launcher ?? `${appHome()}/bin/start-claude.ps1`;
       const { profile, pluginCacheFile, warning } = await managerProfile();
       if (warning) this.error = warning;
       // Looked for only from here: the tab is requested right after.
       start.tabs = new Set(this.tabsById().keys());
-      start.phase = "tab";
       start.since = Date.now();
       run("tab.new", managerStartArguments({ repository, folder, launcher, transcriptId: start.transcriptId, profile, pluginCacheFile }));
       if (!this.claiming) {
@@ -262,8 +275,10 @@ export default class Projects extends View {
     }
   }
 
-  // The group's head row: its project manager, opened on a click, or Start while none runs.
+  // The group's head row: its project manager, opened on a click, or Start while none runs and the
+  // repository has a GitHub origin; else no row.
   manager(t, group, selected) {
+    if (!managerRowOf(group, this.origins.get(group.repository))) return null;
     const m = group.manager;
     const head = h_flex()
       .id(`manager-${group.repository}`)
@@ -368,7 +383,8 @@ export default class Projects extends View {
       .when(!open && group.needs > 0, (el) => el.child(this.badge(t)))
       .child(div().flex_none().text_size(11).text_color(t.muted).child(String(group.count)));
     if (!open) return [head];
-    return [head, this.manager(t, group, selected), ...group.rows.flatMap((r) => (r.plan ? this.plan(t, r, selected) : [this.session(t, r, 28, selected)]))];
+    const manager = this.manager(t, group, selected);
+    return [head, ...(manager ? [manager] : []), ...group.rows.flatMap((r) => (r.plan ? this.plan(t, r, selected) : [this.session(t, r, 28, selected)]))];
   }
 
   render(_cx) {

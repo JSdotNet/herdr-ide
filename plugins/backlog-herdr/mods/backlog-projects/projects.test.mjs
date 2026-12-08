@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AGENT_LABEL, ENTRY_LABEL, MANAGER_KEY, REPOSITORY_LABEL, cloneFolderOf, groupsOf, isManager, managerLabels, managerStartArguments, managerTabName, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { AGENT_LABEL, ENTRY_LABEL, MANAGER_KEY, REPOSITORY_LABEL, cloneFolderOf, groupsOf, isManager, managerLabels, managerStartArguments, managerRowOf, managerTabName, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -190,6 +190,19 @@ test("the clone folder and owner/name come from git's answers", () => {
   assert.equal(ownerNameOf("git@github.com:JSdotNet/Backlog.git"), "JSdotNet/Backlog");
   assert.equal(ownerNameOf("https://github.com/JSdotNet/Backlog"), "JSdotNet/Backlog");
   assert.equal(ownerNameOf("https://example.com/x/y"), null);
+});
+
+test("a group's head row: its project manager, else Start only for a clone with a GitHub origin", () => {
+  const running = { repository: "Backlog", rows: [], manager: { address: "m1", stopped: false } };
+  const stopped = { repository: "Backlog", rows: [], manager: { address: "m1", stopped: true } };
+  const none = { repository: "jobsc", rows: [], manager: null };
+  assert.equal(managerRowOf(running, "JSdotNet/Backlog"), "manager");
+  assert.equal(managerRowOf(running, null), "manager");
+  assert.equal(managerRowOf(stopped, null), "manager");
+  assert.equal(managerRowOf(stopped, undefined), "manager");
+  assert.equal(managerRowOf({ ...none, repository: "Backlog" }, "JSdotNet/Backlog"), "start");
+  assert.equal(managerRowOf(none, null), null);
+  assert.equal(managerRowOf(none, undefined), null);
 });
 
 test("backlog.js is backlog-queue's client, unchanged", () => {

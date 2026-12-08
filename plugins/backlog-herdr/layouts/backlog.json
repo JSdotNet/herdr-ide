@@ -87,7 +87,7 @@
           "max": 420,
           "background": "chrome",
           "children": [
-            { "id": "session-sidebar-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "session-sidebar", "label": "Session details", "scope": "session" } } },
+            { "id": "session-sidebar-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "session-sidebar", "label": "Session details", "scope": "session", "full": false } } },
             { "id": "session-details", "type": "block", "content": { "mod": "backlog-session" } }
           ]
         },
