@@ -11,6 +11,10 @@
     { "title": "Open tend-brain", "command": "backlog-agents.open-tend-brain", "group": "Agents", "words": "brain tender start loop" },
     { "title": "Open the Goal tracker", "command": "backlog-agents.open-goal-tracker", "group": "Agents", "words": "goals track-goals start loop" },
     { "title": "Open the assistant", "command": "backlog-agents.open-assistant", "group": "Agents", "words": "claude start" },
+    { "title": "Stop the orchestrator", "command": "backlog-agents.stop-orchestrator", "group": "Agents", "words": "dispatcher end kill close" },
+    { "title": "Stop tend-brain", "command": "backlog-agents.stop-tend-brain", "group": "Agents", "words": "brain tender end kill close" },
+    { "title": "Stop the Goal tracker", "command": "backlog-agents.stop-goal-tracker", "group": "Agents", "words": "goals track-goals end kill close" },
+    { "title": "Stop the assistant", "command": "backlog-agents.stop-assistant", "group": "Agents", "words": "claude end kill close" },
     { "title": "Backlog agents settings", "command": "mod.open", "args": { "name": "backlog-agents" }, "group": "Agents", "words": "folder permission mode plugin settings" }
   ]
 }

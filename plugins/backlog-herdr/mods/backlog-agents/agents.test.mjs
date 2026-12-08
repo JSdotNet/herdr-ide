@@ -1,7 +1,7 @@
 // node --test agents.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AGENTS, GRACE_MS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, startArguments, startable, stateOf, terminalOf, tickText, unlabelledIn } from "./agents.js";
+import { AGENTS, GRACE_MS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, startArguments, startable, stateOf, stopCommand, terminalOf, tickText, unlabelledIn } from "./agents.js";
 import { settingsFrom } from "./agent-settings.js";
 
 const MIN = 60_000;
@@ -131,4 +131,11 @@ test("needs you: blocked in herdr, or a Backlog question from its session", () =
   assert.equal(needsYou("idle", terminal, { sessions: ["s2"] }), false);
   assert.equal(needsYou("idle", { labels: {} }, { sessions: ["s1"] }), false);
   assert.equal(needsYou("idle", terminal, null), false);
+});
+
+test("Stop closes the agent's tab, or ends its terminal when no tab is known", () => {
+  const terminal = { address: "t3", state: "live", labels: { [LABEL]: "orchestrator" } };
+  assert.deepEqual(stopCommand(terminal, "tab-2"), { command: "tab.close", args: { id: "tab-2" } });
+  assert.deepEqual(stopCommand(terminal, null), { command: "terminal.kill", args: { terminal: "t3" } });
+  assert.equal(stopCommand(null, "tab-2"), null);
 });

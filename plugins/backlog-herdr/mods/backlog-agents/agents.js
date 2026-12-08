@@ -101,6 +101,14 @@ export function needsYou(state, terminal, waiting) {
 // Whether a row offers Start: no agent runs for it.
 export const startable = (state) => state === "missing" || state === "stopped";
 
+// The herdr command that stops a running agent: closing its tab ends the agent's terminals with it
+// (herdr asks first when the tab is busy); a terminal whose tab is not known is ended alone. null
+// when nothing runs to stop.
+export function stopCommand(terminal, tabId) {
+  if (!terminal?.address) return null;
+  return tabId ? { command: "tab.close", args: { id: tabId } } : { command: "terminal.kill", args: { terminal: terminal.address } };
+}
+
 // When the agent last ticked: since when it works while it works, else the last working start the
 // mod saw for this very terminal, else when its tab last changed state.
 export function lastTickOf({ state, workingSince, remembered, address, changedAt }) {

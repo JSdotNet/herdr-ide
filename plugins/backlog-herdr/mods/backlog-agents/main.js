@@ -2,7 +2,8 @@
 // per long-running agent — the orchestrator, tend-brain, the Goal tracker and the assistant — each
 // a pinned herdr tab running its skill under /loop through the start-claude.ps1 launcher. A row
 // shows the agent's herdr state, its last and next tick, a needs-you badge while it is blocked on
-// the person or Backlog holds a question its session asked, and opens its tab on click; a missing or stopped agent's row offers Start, which
+// the person or Backlog holds a question its session asked, and opens its tab on click; a running
+// agent's row offers Stop, which closes its tab; a missing or stopped agent's row offers Start, which
 // opens its pinned tab in the agent's folder — asking for one with the folder picker when none is
 // set. props: { agents?: { <key>: { folder?, pace?, skill? } }, launcher? } (./agents.js).
 //
@@ -19,7 +20,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { mkdir } from "fs/promises";
 import { agents, appHome, checking, closeOverlay, hc, home, layout, nextCommand, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile } from "herdr";
-import { AGENTS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, startArguments, startable, stateOf, terminalOf, tickText, unlabelledIn } from "./agents.js";
+import { AGENTS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, startArguments, startable, stateOf, stopCommand, terminalOf, tickText, unlabelledIn } from "./agents.js";
 import { MODES, ensurePluginCacheFile, settingsFrom, settingsPath, settingsText, withFolder, withProfile } from "./agent-settings.js";
 import { badge, button, fonts, message as messageStyle, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
 
@@ -106,13 +107,16 @@ export default class Agents extends View {
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     // `backlog-agents.open-<key>` and `backlog-agents.start-<key>` (the palette's entries) do what
     // a click on the row does: open a running agent's tab, or start one that is not running.
+    // `backlog-agents.stop-<key>` does what the row's Stop does.
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         const [verb, ...rest] = String(command).split("-");
         const row = this.rows().find((r) => r.agent.key === rest.join("-"));
-        if (!row || (verb !== "open" && verb !== "start")) continue;
-        if (startable(row.state)) this.start(row, cx);
+        if (!row || !["open", "start", "stop"].includes(verb)) continue;
+        if (verb === "stop") {
+          if (!startable(row.state)) this.stop(row);
+        } else if (startable(row.state)) this.start(row, cx);
         else if (verb === "open") this.open(row);
         cx.notify();
       }
@@ -194,18 +198,26 @@ export default class Agents extends View {
       if (start.phase === "folder") continue;
       if (start.phase === "tab") {
         const tab = [...tabsById().values()].find((t) => !start.tabs.has(t.id) && t.name === agent.title);
+        if (tab && start.cancelled) {
+          this.pending.delete(key);
+          run("tab.close", { id: tab.id });
+          continue;
+        }
         const terminal = tab ? unlabelledIn(tab.id, all) : null;
         if (!terminal) {
           if (now - start.since > START_MS) {
             this.pending.delete(key);
-            this.error = `${agent.title} started, but its terminal was not found to label.`;
+            if (!start.cancelled) this.error = `${agent.title} started, but its terminal was not found to label.`;
           }
           continue;
         }
         start.phase = "label";
         start.address = terminal.address;
+        start.tabId = tab.id;
         cx.spawn(async (cx) => {
+          if (start.cancelled) return;
           const labelled = await hc(["label", terminal.address, `${LABEL}=${key}`, `claude.session=${start.transcriptId}`]).catch(failure);
+          if (start.cancelled) return;
           if (labelled.code === 0) start.phase = "pin";
           else {
             this.pending.delete(key);
@@ -241,6 +253,11 @@ export default class Agents extends View {
       let args = startArguments(agent, { ...given(), settings });
       if (!args) {
         const picked = await pickFolder({ prompt: `Start ${agent.title} here` }).catch(() => null);
+        if (start.cancelled) {
+          this.pending.delete(agent.key);
+          cx.notify();
+          return;
+        }
         try {
           if (!picked) throw new Error(`${agent.title} has no folder to start in: choose one to start it.`);
           settings = withFolder(settings, agent.key, picked, { home: home() });
@@ -260,6 +277,11 @@ export default class Agents extends View {
         else this.error = "The plugin-cache settings file could not be written; started without it.";
       }
       if (old) await hc(["label", old, `${LABEL}=`]).catch(failure);
+      if (start.cancelled) {
+        this.pending.delete(agent.key);
+        cx.notify();
+        return;
+      }
       start.tabs = new Set(tabsById().keys());
       start.since = Date.now();
       start.phase = "tab";
@@ -271,6 +293,22 @@ export default class Agents extends View {
       cx.notify();
     });
     cx.notify();
+  }
+
+  // Stops a running agent: closes the agent's tab, which ends its terminal (herdr asks first while
+  // it works); the row then reads missing and offers Start. A Start in progress is cancelled: before
+  // its tab opens it opens none, and a tab already asked for is closed once claim() finds it.
+  stop(row) {
+    this.error = null;
+    const start = this.pending.get(row.agent.key);
+    if (start) {
+      start.cancelled = true;
+      if (start.phase === "folder" || start.phase === "tab") return;
+      this.pending.delete(row.agent.key);
+    }
+    const terminal = row.terminal ?? (start?.address ? { address: start.address } : null);
+    const stop = stopCommand(terminal, row.tab?.id ?? start?.tabId ?? null);
+    if (stop) run(stop.command, stop.args);
   }
 
   // --- The settings dialog ---------------------------------------------------------------------
@@ -420,7 +458,13 @@ export default class Agents extends View {
     }
     return el
       .on_click(() => row.terminal && this.open(row))
-      .child(div().flex_none().text_size(11).text_color(t.muted).child(tickText({ state, lastTick: row.lastTick, pace: agent.pace, now: this.now })));
+      .child(div().flex_none().text_size(11).text_color(t.muted).child(tickText({ state, lastTick: row.lastTick, pace: agent.pace, now: this.now })))
+      .child(button(div().id(`stop-${agent.key}`))
+        .h(22)
+        .text_size(11)
+        .tooltip(`Stop ${agent.title}: closes its tab`)
+        .on_click((_e, cx) => { cx.stop_propagation(); this.stop(row); cx.notify(); })
+        .child("Stop"));
   }
 
   render(_cx) {

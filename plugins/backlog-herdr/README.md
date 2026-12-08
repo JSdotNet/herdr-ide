@@ -720,7 +720,11 @@ running Claude through `bin/start-claude.ps1` under the long-running agents' pro
 so a reboot brings it back on the same conversation, which it names up front (`--session-id`). The
 mod then labels that tab's terminal `backlog.agent=<key>` and `claude.session=<id>`, and pins it
 (`terminal.pin`) once its agent reports. The palette's **Open the orchestrator** and its siblings
-(`backlog-agents.open-<key>`) do what a click does. An agent with no folder, or only the home
+(`backlog-agents.open-<key>`) do what a click does. A running agent's row offers **Stop**, as does
+the palette's **Stop the orchestrator** and its siblings (`backlog-agents.stop-<key>`): it cancels a
+Start still in progress and closes the agent's tab (`tab.close`, which herdr confirms while the
+agent works; `terminal.kill` when the tab is not known), so the row reads missing and offers Start
+again. An agent with no folder, or only the home
 folder, starts nowhere else: Start opens the folder picker first and keeps the folder chosen;
 cancelling starts nothing. The gear on the header, and the palette's **Backlog agents settings**,
 open the settings dialog.
