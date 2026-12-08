@@ -26,6 +26,7 @@
 // carries it as the labels claude.session and backlog.request, so it survives the file. Beside it,
 // orchestrator-inbox/ holds one <id>.json per question a project manager passed up, answered in
 // place, and orchestrator-tick.jsonl what this tick's commands answered, until `report` reads it.
+// agent-settings.json under herdr's app home is the person's: a start reads its entry-session profile.
 
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -34,6 +35,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { launchFrom } from "./agent-settings.mjs";
 import { countSessions, deliverAnswers, releaseHeld } from "./dispatcher-logic.mjs";
 import { deliveryTarget, herdrHost } from "./herdr-host.mjs";
 import { dispatchedSessions, dispatchWithinLimits, limitsFrom, mayDeliver, routeInbox, startFixerWithinLimits, tickReport } from "./orchestrator-logic.mjs";
@@ -117,8 +119,12 @@ const backlog = {
     },
 };
 
+// The entry-session profile the person set in herdr's Backlog agents settings, read at a start only
+// (agent-settings.mjs' launchFrom); a plugin-cache file it cannot write is said on stderr.
+const launch = () => launchFrom("entries", { env: process.env, homeDir: os.homedir(), fs, warn: (m) => console.error(m) });
+
 const records = fileRecords(RECORD);
-const host = herdrHost({ run, records, newId: randomUUID, launcher: LAUNCHER, root: ROOT, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) });
+const host = herdrHost({ run, records, newId: randomUUID, launcher: LAUNCHER, root: ROOT, launch, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) });
 const dispatcher = dispatcherName(os.hostname());
 // The sessions this orchestrator counts against its limit: the ones it started.
 const own = (row) => row.requestId !== null || records.all().some((r) => r.transcriptId === row.id);

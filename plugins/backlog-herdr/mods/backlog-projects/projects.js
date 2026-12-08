@@ -5,6 +5,8 @@
 
 export { progressOf, segmentsOf } from "./progress.js";
 
+import { profileArguments } from "./agent-settings.js";
+
 // The label the Agents mod gives a long-running agent's terminal: those rows are part 2's.
 export const AGENT_LABEL = "backlog.agent";
 // The label execute-plan gives each entry session it starts as a child of the plan's terminal.
@@ -70,11 +72,12 @@ export function ownerNameOf(url) {
 
 // The tab.new arguments that start a repository's project manager: a tab named for it, in the
 // clone folder, running Claude through the start-claude.ps1 launcher on a conversation named up
-// front, with `/loop /backlog-herdr:project-manager <owner/name>` as its first message.
-export function managerStartArguments({ repository, folder, launcher, transcriptId, shell = "pwsh" }) {
+// front under the long-running agents' profile (./agent-settings.js; acceptEdits when none is set),
+// with `/loop /backlog-herdr:project-manager <owner/name>` as its first message.
+export function managerStartArguments({ repository, folder, launcher, transcriptId, profile = null, pluginCacheFile = null, shell = "pwsh" }) {
   const argv = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher];
   if (transcriptId) argv.push("--session-id", transcriptId);
-  argv.push("--permission-mode", "acceptEdits");
+  argv.push(...profileArguments(profile, { pluginCacheFile }));
   return { name: managerTabName(repository), folder, argv, task: `/loop ${MANAGER_SKILL} ${repository}`, focus: true };
 }
 

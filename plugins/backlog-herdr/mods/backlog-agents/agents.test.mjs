@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AGENTS, GRACE_MS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, startArguments, startable, stateOf, terminalOf, tickText, unlabelledIn } from "./agents.js";
+import { settingsFrom } from "./agent-settings.js";
 
 const MIN = 60_000;
 
@@ -43,21 +44,45 @@ test("a Start's terminal is its tab's live terminal no agent label claims", () =
   assert.equal(unlabelledIn("z", all), null);
 });
 
-test("Start opens a named, focused tab running the launcher with /loop <skill>", () => {
+const HOME = "C:/Users/you";
+const withOrchestrator = settingsFrom({ folders: { orchestrator: "D:/Repos/Backlog" } }, { home: HOME });
+
+test("Start opens a named, focused tab in the agent's folder running the launcher with /loop <skill>", () => {
   const [orch] = agentsFrom();
-  assert.deepEqual(startArguments(orch, { launcher: "C:/h/bin/start-claude.ps1", folder: "D:/Repos/Backlog" }), {
+  assert.deepEqual(startArguments(orch, { launcher: "C:/h/bin/start-claude.ps1", settings: withOrchestrator, home: HOME }), {
     name: "Orchestrator",
     argv: ["pwsh", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/h/bin/start-claude.ps1", "--permission-mode", "acceptEdits"],
     focus: true,
     folder: "D:/Repos/Backlog",
     task: "/loop /backlog-herdr:orchestrator",
   });
-  const brain = agentsFrom({ "tend-brain": { folder: "D:/Brain" } })[1];
-  assert.equal(startArguments(brain, { launcher: "l", folder: "D:/x" }).folder, "D:/Brain");
   const assistant = agentsFrom()[3];
-  const args = startArguments(assistant, { launcher: "l", folder: null });
+  const args = startArguments(assistant, { launcher: "l", settings: settingsFrom({ folders: { assistant: "D:/Work" } }), home: HOME });
   assert.equal("task" in args, false);
-  assert.equal("folder" in args, false);
+  assert.equal(args.folder, "D:/Work");
+});
+
+test("the folder set in the settings wins over the layout's; the layout's still serves when none is set", () => {
+  const [orch, brain] = agentsFrom({ orchestrator: { folder: "D:/Layout" }, "tend-brain": { folder: "D:/Brain" } });
+  assert.equal(startArguments(orch, { launcher: "l", settings: withOrchestrator, home: HOME }).folder, "D:/Repos/Backlog");
+  assert.equal(startArguments(brain, { launcher: "l", settings: withOrchestrator, home: HOME }).folder, "D:/Brain");
+});
+
+test("Start never opens an agent in the home folder, nor anywhere unchosen: no folder means ask", () => {
+  const [orch, brain] = agentsFrom({ "tend-brain": { folder: "C:\\Users\\you\\" } });
+  assert.equal(startArguments(orch, { launcher: "l", settings: settingsFrom(null), home: HOME }), null);
+  assert.equal(startArguments(brain, { launcher: "l", settings: settingsFrom(null), home: HOME }), null);
+  assert.equal(startArguments(orch, { launcher: "l", settings: settingsFrom({ folders: { orchestrator: "c:/users/YOU" } }, { home: HOME }), home: HOME }), null);
+});
+
+test("Start carries the long-running agents' profile, never the entry sessions'", () => {
+  const [orch] = agentsFrom();
+  const file = "C:/Users/you/.config/herdr-app/backlog/plugin-cache-read.json";
+  const settings = settingsFrom({ folders: { orchestrator: "D:/R" }, agents: { mode: "dontAsk", pluginCache: true }, entries: { mode: "auto" } });
+  const { argv } = startArguments(orch, { launcher: "l", settings, home: HOME, pluginCacheFile: file, transcriptId: "abc" });
+  assert.deepEqual(argv.slice(-6), ["--session-id", "abc", "--permission-mode", "dontAsk", "--settings", file]);
+  const bypass = settingsFrom({ folders: { orchestrator: "D:/R" }, agents: { mode: "bypassPermissions" } });
+  assert.deepEqual(startArguments(orch, { launcher: "l", settings: bypass, home: HOME }).argv.slice(-2), ["--permission-mode", "acceptEdits"]);
 });
 
 test("state: missing, starting until it reports, stopped once a shell outlives the grace, else herdr's status", () => {
@@ -94,7 +119,7 @@ test("tick text", () => {
 
 test("Start names the conversation when given a transcript id", () => {
   const [orch] = agentsFrom();
-  const { argv } = startArguments(orch, { launcher: "l", folder: null, transcriptId: "abc" });
+  const { argv } = startArguments(orch, { launcher: "l", settings: withOrchestrator, home: HOME, transcriptId: "abc" });
   assert.deepEqual(argv.slice(-4), ["--session-id", "abc", "--permission-mode", "acceptEdits"]);
   assert.match(newTranscriptId(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 });

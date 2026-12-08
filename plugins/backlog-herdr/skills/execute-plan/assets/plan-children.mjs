@@ -8,11 +8,13 @@
 // under the plan.
 //
 // Kept free of Node imports, like the orchestrator's adapter: `run(command, args)` answers
-// { status, stdout, stderr }, `newId()` makes a transcript id and `newTab()` a herdr tab id.
+// { status, stdout, stderr }, `newId()` makes a transcript id, `newTab()` a herdr tab id and
+// `launch()` answers the entry-session profile a start launches with (agent-settings.mjs).
 // children-call.mjs gives the real ones; tests/plan-children.test.mjs gives recorded ones.
 
+import { profileArguments } from "./agent-settings.mjs";
+
 export const WORKTREE_ROOT = "D:/worktrees/herdr";
-export const PERMISSION_MODE = "acceptEdits";
 
 const GUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -61,20 +63,21 @@ export function entryOfFolder(cwd) {
     return name.match(GUID)?.[0].toLowerCase() ?? null;
 }
 
-// The argv the child runs: the launcher, on a conversation named up front, in acceptEdits — a
-// child takes the person's default mode otherwise, not its parent's — with the brief as its prompt.
-export function launchArgv({ launcher, transcriptId, brief, shell = "pwsh" }) {
-    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, "--session-id", transcriptId, "--permission-mode", PERMISSION_MODE, brief];
+// The argv the child runs: the launcher, on a conversation named up front, under the entry-session
+// profile the person set (agent-settings.mjs; acceptEdits when none is) — a child takes the
+// person's default mode otherwise, not its parent's — with the brief as its prompt.
+export function launchArgv({ launcher, transcriptId, brief, shell = "pwsh", profile = null, pluginCacheFile = null }) {
+    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, "--session-id", transcriptId, ...profileArguments(profile, { pluginCacheFile }), brief];
 }
 
 // The `hc run` arguments for one child. No --outlive-parent: stopping the plan session stops it.
 // No --no-notify: its notes reach the plan session. --keep: a lost terminal comes back on the
 // launcher's resume command.
-export function runArguments({ name, folder, space, tab, entryId, transcriptId, launcher, brief, shell }) {
+export function runArguments({ name, folder, space, tab, entryId, transcriptId, launcher, brief, shell, profile, pluginCacheFile }) {
     const labels = [];
     if (space) labels.push("--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`);
     labels.push("--label", `backlog.entry=${entryId}`, "--label", `claude.session=${transcriptId}`);
-    return ["run", "--bg", "--json", "--keep", "--name", name, "--cwd", folder, ...labels, ...launchArgv({ launcher, transcriptId, brief, shell })];
+    return ["run", "--bg", "--json", "--keep", "--name", name, "--cwd", folder, ...labels, ...launchArgv({ launcher, transcriptId, brief, shell, profile, pluginCacheFile })];
 }
 
 // The terminal `hc run --bg --json` started, from its answer.
@@ -88,7 +91,7 @@ export function startedTerminal(stdout) {
 }
 
 // The plan session's children over hc and git, run from the plan session's own terminal (`self`).
-export function planChildren({ run, newId, newTab, launcher, self, root = WORKTREE_ROOT, shell = "pwsh" }) {
+export function planChildren({ run, newId, newTab, launcher, self, root = WORKTREE_ROOT, shell = "pwsh", launch = async () => ({ profile: null, pluginCacheFile: null }) }) {
     const call = async (command, args) => {
         const answer = await run(command, args);
         return { status: answer?.status ?? 1, stdout: String(answer?.stdout ?? ""), stderr: String(answer?.stderr ?? "") };
@@ -116,7 +119,9 @@ export function planChildren({ run, newId, newTab, launcher, self, root = WORKTR
             const space = got.status === 0 ? labelsOf(got.stdout)["herdr.space"] ?? null : null;
             const transcriptId = String(newId());
             const name = childName(title, entryId);
-            const ran = await call("hc", runArguments({ name, folder, space, tab: newTab(), entryId, transcriptId, launcher, brief, shell }));
+            // The person's entry-session profile, read now and only for a start (agent-settings.mjs).
+            const { profile, pluginCacheFile } = await launch();
+            const ran = await call("hc", runArguments({ name, folder, space, tab: newTab(), entryId, transcriptId, launcher, brief, shell, profile, pluginCacheFile }));
             if (ran.status !== 0) {
                 // Nothing runs in a worktree made for it: take it and its branch back, so a retry starts clean.
                 if (added) {

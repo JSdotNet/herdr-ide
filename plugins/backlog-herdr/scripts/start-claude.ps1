@@ -12,6 +12,17 @@
 
   Outside a herdr-core terminal (no OSC7577_TOKEN) it only starts claude.
 
+  It refuses, with exit code 2, to start claude in bypassPermissions as its arguments ask:
+  --dangerously-skip-permissions, --allow-dangerously-skip-permissions, a --permission-mode value
+  of bypassPermissions (either spelling, any case), and a --settings value — inline JSON or a file —
+  whose permissions.defaultMode is bypassPermissions once parsed as JSON (so a \u-escaped spelling
+  is caught too). A --settings value it cannot check — unreadable, not JSON, or split by PowerShell
+  at a colon — is refused as well. Any other argument, the prompt included, may name
+  bypassPermissions freely. It cannot see settings Claude Code loads from anywhere else. The other
+  flags of the person's launch profile — --permission-mode, --settings, --add-dir — pass to claude
+  and into the resume command unchanged.
+  It never answers a dialog Claude Code shows, nor records workspace trust for it.
+
   The report follows crates/herdr-core/src/resume/protocol.rs of herdrdev/herdr-core (0.1.23):
     ESC ] 7577 ; pid=<pid>:time=<unix seconds>:argv=<b64>,<b64>...:cwd=<b64>:mac=<hex> BEL
   where mac is the SHA-256 of "<everything before :mac>:<OSC7577_TOKEN>" in lowercase hex. The
@@ -116,6 +127,64 @@ function Send-ResumeReport {
 }
 
 $claudeArguments = @($args | ForEach-Object { [string]$_ })
+
+# No agent herdr starts asks for bypassPermissions. Refused here, before claude starts: the two
+# flags that skip the permission checks, a --permission-mode of bypassPermissions, and a --settings
+# value whose permissions.defaultMode is. Only those options are read: a prompt may name the mode.
+# Settings Claude Code loads from elsewhere are not this script's to check.
+
+# What a --settings value asks for: 'bypass', 'ok', or 'unchecked' when it cannot be read as JSON.
+# PowerShell splits an argument that starts with '-' at its first ':', so '--settings=C:\x' arrives
+# as '--settings=C' and '\x': such a value reads as no file, and is unchecked.
+function Get-SettingsVerdict {
+  param([string]$Value)
+  try {
+    $text = $Value
+    if (-not $Value.TrimStart().StartsWith('{')) {
+      if (-not (Test-Path -LiteralPath $Value -PathType Leaf)) { return 'unchecked' }
+      $text = Get-Content -LiteralPath $Value -Raw -ErrorAction Stop
+    }
+    $json = $text | ConvertFrom-Json -ErrorAction Stop
+  } catch {
+    return 'unchecked'
+  }
+  $mode = $null
+  if ($json -is [System.Management.Automation.PSCustomObject] -and $json.permissions -is [System.Management.Automation.PSCustomObject]) {
+    $mode = $json.permissions.defaultMode
+  }
+  if ([string]$mode -eq 'bypassPermissions') { return 'bypass' }
+  return 'ok'
+}
+
+function Stop-Refused {
+  param([string]$Why)
+  [Console]::Error.WriteLine("start-claude: refused $($Why)")
+  exit 2
+}
+
+for ($i = 0; $i -lt $claudeArguments.Count; $i++) {
+  $argument = $claudeArguments[$i]
+  $next = if ($i + 1 -lt $claudeArguments.Count) { $claudeArguments[$i + 1] } else { $null }
+  if ($argument -in @('--dangerously-skip-permissions', '--allow-dangerously-skip-permissions')) {
+    Stop-Refused "$($argument): agents started through this launcher never run in bypassPermissions."
+  }
+  $mode = if ($argument -eq '--permission-mode') { $next }
+    elseif ($argument -like '--permission-mode=*') { $argument.Substring('--permission-mode='.Length) }
+    else { $null }
+  if ([string]$mode -eq 'bypassPermissions') {
+    Stop-Refused "--permission-mode $($mode): agents started through this launcher never run in bypassPermissions."
+  }
+  $settings = if ($argument -eq '--settings') { $next }
+    elseif ($argument -like '--settings=*') { $argument.Substring('--settings='.Length) }
+    else { $null }
+  if ($argument -eq '--settings' -or $argument -like '--settings=*') {
+    switch (Get-SettingsVerdict -Value ([string]$settings)) {
+      'bypass' { Stop-Refused "--settings $($settings): its permissions.defaultMode is bypassPermissions, which agents started through this launcher never run in." }
+      'unchecked' { Stop-Refused "--settings $($settings): this launcher cannot check it for bypassPermissions (not a readable JSON file or inline JSON; pass a file as --settings <file>)." }
+    }
+  }
+}
+
 $claude = Get-Command -Name 'claude' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $claude) {
   [Console]::Error.WriteLine('start-claude: claude is not on PATH.')
