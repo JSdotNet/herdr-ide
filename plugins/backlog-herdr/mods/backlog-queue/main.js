@@ -1,7 +1,8 @@
 // The Queue: Backlog's session requests with their state and the dispatcher that claimed each, a
 // plan request with its plan's progress bar (./progress.js, the Projects mod's copy), the
-// answers waiting to be delivered and the session each goes to, and the Dispatch switch, which
-// pauses and resumes the orchestrator's dispatching (set_dispatch_paused); while paused, the
+// answers waiting to be delivered and the session each goes to. The Dispatch switch sits in the
+// Queue's header (backlog-area), which hands its click over as DISPATCH; this mod pauses or resumes
+// the orchestrator's dispatching (set_dispatch_paused); while paused, the
 // repositories the pause holds back, each with Resume. A repository paused after three failed
 // sessions in a row (local ADR 0080 §5) is listed with its own Resume (resume_repository), and its
 // waiting requests read as held; the kill switch (§6) shows as a banner over the list. Data comes from Backlog's MCP listener under
@@ -13,9 +14,9 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, props, setShared, checking, window as app } from "herdr";
+import { theme, props, shared, setShared, checking, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
-import { colors, design, fonts, fontWeight, palette, state } from "./backlog-theme.js";
+import { colors, design, fonts, fontWeight, message, palette, state } from "./backlog-theme.js";
 import { progressOf, segmentsOf } from "./progress.js";
 
 const POLL_MS = 5_000;
@@ -24,6 +25,9 @@ const RETRY_MS = 30_000;
 const STUCK_MS = 60_000;
 // Read by backlog-area's rail for its count.
 export const SHARED = "backlog.queue";
+// The header's Dispatch switch click: { paused, at }. Taken once, and only while fresh.
+const DISPATCH = "backlog.queue.dispatch";
+const FRESH_MS = 10_000;
 // Shown in the list: a request still on its way to a session.
 const ACTIVE = new Set(["requested", "claimed", "started"]);
 // The design's request tags: a tint behind the state's ink, by palette name.
@@ -62,6 +66,7 @@ export default class Queue extends View {
     setShared(SHARED, null);
     this.refresh(cx);
     cx.timer.every(POLL_MS, (cx) => {
+      this.takeDispatch(cx);
       if (app()?.visible === false || Date.now() < this.nextAt) return;
       this.refresh(cx);
     });
@@ -149,10 +154,32 @@ export default class Queue extends View {
     for (const id of unknown) if (!this.sessions.has(id)) this.sessions.set(id, null);
   }
 
+  // What the header's Dispatch switch asked for, once per click.
+  takeDispatch(cx) {
+    const d = shared(DISPATCH);
+    if (!d || d.at === this.dispatchSeen) return;
+    this.dispatchSeen = d.at;
+    cx.spawn(async (cx) => {
+      await null;
+      if (shared(DISPATCH)?.at === d.at) setShared(DISPATCH, null);
+      if (Date.now() - d.at < FRESH_MS) this.setPaused(cx, Boolean(d.paused));
+    });
+  }
+
+  // What the rail's count and the header's switch read.
+  publish() {
+    setShared(SHARED, {
+      requests: this.requests.length, deliveries: this.deliveries.length, paused: this.paused,
+      killSwitch: this.killSwitch, pausedRepositories: this.pausedRepositories.length, error: Boolean(this.error),
+      switching: this.switching,
+    });
+  }
+
   // The Dispatch switch and Resume: pause or resume the whole queue, then read it again.
   setPaused(cx, paused) {
     if (this.switching) return;
     this.switching = true;
+    this.publish();
     cx.notify();
     cx.spawn(async (cx) => {
       try {
@@ -166,6 +193,7 @@ export default class Queue extends View {
         this.switching = false;
         this.signature = "";
         this.busy = 0;
+        if (this.loaded) this.publish();
         cx.notify();
         this.refresh(cx);
       }
@@ -211,10 +239,7 @@ export default class Queue extends View {
     if (signature === this.signature) return;
     this.signature = signature;
     Object.assign(this, next);
-    setShared(SHARED, {
-      requests: next.requests.length, deliveries: next.deliveries.length, paused: next.paused,
-      killSwitch: next.killSwitch, pausedRepositories: next.pausedRepositories.length, error: Boolean(next.error),
-    });
+    this.publish();
     cx.notify();
   }
 
@@ -275,7 +300,8 @@ export default class Queue extends View {
         .child(div().ml_auto().child(r.kind)))
       .when(Boolean(r.claimedBy), (el) => el.child(div().text_size(11).text_color(t.muted).truncate()
         .tooltip(r.claimedBy).child(`claimed by ${r.claimedBy}`)))
-      .when(Boolean(held), (el) => el.child(div().text_size(11).text_color(t.errorText).child(held)));
+      .when(Boolean(held), (el) => el.child(message(h_flex(), { tone: "warning", marker: div() })
+        .child(div().flex_1().min_w(0).child(held))));
   }
 
   deliveryCard(t, d) {
@@ -285,7 +311,9 @@ export default class Queue extends View {
     return this.card(t, `del-${d.id}`)
       .child(div().text_size(13).text_color(t.foreground).child(`“${first(d.answer)}” → ${to}`))
       .child(div().text_size(11).text_color(t.muted).truncate().child(first(d.question)))
-      .child(div().text_size(11).text_color(d.desktopSessionId ? t.muted : t.errorText).child(waits));
+      .child(d.desktopSessionId
+        ? div().text_size(11).text_color(t.muted).child(waits)
+        : message(h_flex(), { tone: "warning", marker: div() }).child(div().flex_1().min_w(0).child(waits)));
   }
 
   action(t, id, label, color, onClick) {
@@ -327,19 +355,8 @@ export default class Queue extends View {
       .child("Every agent is stopped: nothing is handed out until the kill switch is released (Settings, Agent limits, or the top bar).");
   }
 
-  // The design's Dispatch on switch: on while the orchestrator may claim, off while paused.
-  dispatchSwitch(t) {
-    const on = !this.paused;
-    return h_flex().id("dispatch-switch").gap(6).items_center().cursor_pointer()
-      .tooltip(on ? "Pause the orchestrator's dispatching" : "Resume the orchestrator's dispatching")
-      .when(this.switching, (el) => el.opacity(0.5))
-      .on_click((_e, cx) => this.setPaused(cx, on))
-      .child(h_flex().w(28).h(16).p(2).rounded(8).bg(on ? t.accent : t.border).when(on, (el) => el.justify_end())
-        .child(div().size(12).rounded(6).bg(t.background)))
-      .child(div().text_size(12).text_color(on ? t.muted : t.errorText).child(on ? "Dispatch on" : "Dispatch paused"));
-  }
-
   render(cx) {
+    this.takeDispatch(cx);
     const t = palette(theme());
     const body = v_flex().id("queue-body").flex_1().min_h(0).gap(16).overflow_y_scrollbar();
     const empty = (text) => div().text_size(12).text_color(t.muted).child(text);
@@ -353,9 +370,6 @@ export default class Queue extends View {
       .font_family(fonts.base)
       .text_size(13)
       .text_color(t.foreground)
-      .child(h_flex().gap(8).items_center()
-        .child(div().flex_1().font_family(fonts.heading).text_size(design.headingSize).font_semibold().child("Queue"))
-        .when(this.loaded, (el) => el.child(this.dispatchSwitch(t))))
       .child(body
         .when(this.killSwitch, (el) => el.child(this.killSwitchBanner(t)))
         .when(this.pausedRepositories.length > 0, (el) => el.child(this.failedSection(t)))
@@ -368,7 +382,8 @@ export default class Queue extends View {
           .when(this.deliveries.length === 0, (el) => el.child(empty(this.loaded ? "None waiting." : "")))
           .children(this.deliveries.map((d) => this.deliveryCard(t, d))))
         .when(this.paused, (el) => el.child(this.pausedSection(t))))
-      .child(div().text_size(11).text_color(this.switchError || this.error ? t.errorText : t.muted)
-        .child(this.switchError ?? this.error ?? "The orchestrator claims from here inside the daily budget and capacity."));
+      .child(this.switchError || this.error
+        ? message(h_flex(), { marker: div() }).child(div().flex_1().min_w(0).child(this.switchError || this.error))
+        : div().text_size(11).text_color(t.muted).child("The orchestrator claims from here inside the daily budget and capacity."));
   }
 }

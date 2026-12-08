@@ -34,7 +34,7 @@
                 { "id": "backlog-projects", "type": "block", "size": { "weight": 2 }, "min": 120, "content": { "mod": "backlog-projects" } }
               ]
             },
-            { "id": "sidebar-footer", "type": "block", "size": { "px": 69 }, "content": { "mod": "workspace-chrome", "props": { "footer": true } } }
+            { "id": "sidebar-footer", "type": "block", "size": { "px": 37 }, "content": { "mod": "backlog-area", "props": { "footer": true } } }
           ]
         },
         { "id": "sidebar-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "content": { "mod": "backlog-area", "props": { "area": "sidebar", "label": "Menu", "rail": true } } },
@@ -126,7 +126,7 @@
           "min": 220,
           "max": 420,
           "children": [
-            { "id": "queue-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "queue", "label": "Queue", "scope": "all" } } },
+            { "id": "queue-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "queue", "label": "Queue", "full": false } } },
             { "id": "queue-list", "type": "block", "content": { "mod": "backlog-queue" } }
           ]
         },

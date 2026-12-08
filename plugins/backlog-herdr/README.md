@@ -425,20 +425,19 @@ running session, its session sidebar, the tool panes and the Queue. `layout.swit
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
 | Top bar | `topbar` | the Backlog mark, Claude's weekly limit, today's token budget, the notifications button and Stop all agents | `backlog-topbar` |
-| Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository; New session and the session menu | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-sessions` (the session menu popup), `workspace-chrome` (footer) |
+| Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository; New session and the session menu, over a one-row footer: Add machine with the Settings button beside it | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session | `backlog-chat`, the tab, and `backlog-sessions` (New session) in a `views` stack |
 | Session details | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
 | Tool panes | `tools` | a `tool-tabs` stack, a tab each: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
-Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. Collapse
-toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
+Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. The header
+names no area — its content already does — so `props.label` is the rail's text and the buttons'
+tooltips. Collapse toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
 Full screen hides every other area and rail (`layout.hide`) and shows them again on the way out
-(`layout.show`); the session's full screen also zooms the focused pane of a split tab
-(`pane.zoom`); a fixed-width area (the Queue) is given a weight while full screen
-(`layout.resize`) and its width back after. The Menu and Session details have no full screen (`"full": false` on their
-headers' props); the Menu's draws New session and Collapse (`newSession`,
-`mods/backlog-area/buttons.js`), New session showing the Session area's `new` view. The Queue starts open, unlike the design, so its mod
+(`layout.show`); The Menu, Session details and the Queue have none (`props.full: false`); the Menu's header draws New session and Collapse (`newSession`, `mods/backlog-area/buttons.js`), New session showing the Session area's `new` view. The session's full screen also zooms the focused pane of a split tab
+(`pane.zoom`); a fixed-width area is given a weight while full screen
+(`layout.resize`) and its width back after. The Queue starts open, unlike the design, so its mod
 starts polling at once and keeps the rail's count current once collapsed.
 
 The tool panes' header draws the `tool-tabs` tabs itself (`backlog-area` with `props.stack`, one tab
@@ -449,8 +448,9 @@ holds every `header` in the layout to the fields that version accepts.
 `props.scope` on a header says what the area covers (`mods/backlog-area/scope.js`). The Session and
 Session details headers are `"session"`: both carry the same accent underline and name the session they
 show, the menu's pick or else the focused tab's agent, so the details read as that session's. The
-Queue's is `"all"`: an "All sessions" chip, since it lists requests and answers for every session
-in every repository, whichever session is open.
+Queue's header carries the Dispatch switch: `backlog-area` draws it from what `backlog-queue`
+publishes (`backlog.queue`) and hands a click back as `backlog.queue.dispatch`, which
+`backlog-queue` carries out, since only it talks to Backlog. The tool panes' tabs sit on the left.
 
 `backlog-queue` reads `list_session_requests` and `list_deliveries` under the Herdr mods grant
 every 5 seconds while the window is visible, and redraws only when they changed: the listener has
@@ -476,14 +476,21 @@ banner says every agent is stopped. Both come in the `list_session_requests` ans
 design tokens from the `:root` block of `src/Core/Backlog.UI.Components/wwwroot/components.css` —
 the colours, the Inter, Poppins and Fira Code families, type sizes, weights, spacing, radii and
 border widths, in px at 16px to the rem — the state colours the design draws for working, needs
-you, done and idle, herdr's theme colour names, `palette` (below), and four helpers that style an
-element a mod built and return it: `row`, `badge`, `sectionHeader` and `button`.
+you, done and idle, herdr's theme colour names, `palette` (below), and five helpers that style an
+element a mod built and return it: `row`, `badge`, `sectionHeader`, `button` and `message`.
+
+`message` is every inline error, warning or info line a mod shows: a bordered strip on the tone's
+surface, led by a round marker whose glyph says the tone (✕ error, ! warning, i info), so the tone
+never rests on colour alone. The helpers build no element, so the mod passes its own `div()` as
+`marker`, then adds the text and any action. `messageTone(tone)` returns the tone's `surface`,
+`ink` and `glyph`; any other tone is an error.
 
 ```js
-import { row, badge, sectionHeader, state } from "./backlog-theme.js";
+import { row, badge, sectionHeader, message, state } from "./backlog-theme.js";
 
 sectionHeader(h_flex(), "2 · agents");
 row(h_flex().id("agent-x"), { selected }).child(...).child(badge(div(), { tone: "needsYou" }).child("1"));
+message(h_flex().mx(8), { tone: "warning", marker: div() }).child(div().flex_1().min_w(0).child(text));
 ```
 
 | State | Colour | Stylesheet token |
@@ -540,8 +547,8 @@ at their next check-in, and running sessions finish their turn. While it is on t
 Release agents and clears it.
 
 The notifications button is the needs-you bell below: it shows the count `backlog.needsYou` holds,
-and a click opens `backlog-notify`'s answer card on the first waiting question, Next stepping to
-the others. The top bar runs that bell's poll itself, from byte copies of `backlog-notify`'s
+and a click opens `backlog-notify`'s answer card on the first waiting question, Previous and Next
+stepping through the others. The top bar runs that bell's poll itself, from byte copies of `backlog-notify`'s
 `needs-you.js` and `backlog-queue`'s `backlog.js` (`tests/shared-copies.test.mjs` holds them), so
 `backlog-notify` serves only as the card in this layout; its `{ "role": "bell" }` stays for a
 layout without the top bar.
@@ -554,8 +561,11 @@ Backlog holds open for the person — a Claude session's through the question re
 0041), a delivery run's gate, a long-running agent's `ask`. It raises a herdr notification through
 `notify()` for each new one and shows the count on the bell. herdr's toast runs one action when
 clicked: the click is Open, which opens the answer card (`mod.open backlog-notify`); Later is
-letting the toast go, the question staying on the bell. The card answers through
-`answer_question`, as this desktop, so the phone app and the Backlog app see the same question
+letting the toast go, the question staying on the bell. The card (760 by 680) is the phone's card: on top the
+phone's pager row — Previous, *n / total* with a dot per question, Next — then its meta line — the
+kind and severity as glyphs, where the question came from and its age — then the whole title, the
+summary and the question's Markdown body, the evidence the asker gave, scrolling above the answers.
+It answers through `answer_question`, as this desktop, so the phone app and the Backlog app see the same question
 answered; its Later closes it and leaves the question open.
 
 The bell publishes what waits in herdr's shared state, for the menu mods' badges:

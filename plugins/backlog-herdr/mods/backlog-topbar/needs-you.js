@@ -7,6 +7,35 @@ export const SHARED = "backlog.needsYou";
 // The mod herdr opens as the answer card (mod.json's overlay) when a toast's Open is pressed.
 export const MOD = "backlog-notify";
 
+// The answer card's size: room for the question's evidence (its Markdown body) beside the answers.
+// Every mod that opens the card opens it at this size.
+export const CARD = Object.freeze({ width: 760, height: 680 });
+
+// The origin system the card wears the sparkles glyph for: NotificationOrigins.ClaudeCode on the
+// server, as the phone's card does. Any other system keeps its name.
+export const CLAUDE_CODE = "Claude Code";
+
+// The most questions the pager draws a dot for; past it the "n / total" alone says where.
+export const MAX_DOTS = 12;
+
+// The card's meta line, as the phone's card draws it: the kind and severity as glyphs (each with
+// its word), where it came from — the system and the place — and its age. `now` in ms.
+export function metaOf(question, now = Date.now()) {
+  const severity = ["critical", "warning"].includes(question?.severity) ? question.severity : "info";
+  const origin = question?.origin?.system ? { system: question.origin.system, place: question.origin.place || null } : null;
+  return { kind: "question", severity, severityLabel: severity[0].toUpperCase() + severity.slice(1), origin, age: ageOf(question?.createdAt, now) };
+}
+
+// How long ago, in the phone's short words: "just now", "5m", "3h", "2d".
+export function ageOf(at, now = Date.now()) {
+  const ms = now - Date.parse(at);
+  if (!Number.isFinite(ms) || ms < 60_000) return "just now";
+  const m = Math.floor(ms / 60_000);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
+}
+
 // The session a question waits in: a question Backlog's relay registered for a Claude session
 // carries the subject sessions/session/<transcript id> (local ADR 0041 §1).
 export function sessionOf(question) {

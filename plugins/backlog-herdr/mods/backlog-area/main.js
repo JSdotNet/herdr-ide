@@ -1,8 +1,9 @@
 // One area of the Backlog layout (layouts/backlog.json): its header strip with full screen and
-// collapse, or, with props.rail, the 36 px rail it collapses to.
-// props: { area, label, rail?, stack?, scope?, full?, newSession? }. `full: false` leaves full
-// screen off (the Menu; Session details, a card sized to its content); `newSession` adds New session, which shows backlog-sessions' New session view in the Session area
-// (./buttons.js says which buttons a header draws).
+// collapse, or, with props.rail, the 36 px rail it collapses to. props: { area, label, rail?, stack?,
+// full? } — full: false drops the full screen button (Session details, a card sized to its content;
+// the Queue). The strip names no area: what the area shows already says it, so `label` is the
+// rail's text and the buttons' tooltips. With props.footer it is instead the Menu's footer: one row,
+// Add machine with the Settings button beside it.
 // With props.stack the strip also draws one tab per child of that stack, by its `title`: herdr-app
 // 0.1.20 takes a stack `header` only as an object naming a mod, not the "tabs" shorthand.
 //
@@ -13,14 +14,15 @@
 // (`pane.zoom`). The session header switches its Chat / Terminal stack (`layout.select`).
 //
 // props.scope says what the area covers (./scope.js). "session": the Session area and its Session
-// details share an accent underline and both name the session they show. "all": the Queue
-// carries an "All sessions" chip, since it spans every session and repository.
+// details share an accent underline and both name the session they show. The Queue's strip
+// carries the Dispatch switch, drawn from what backlog-queue publishes and handed back to it as a
+// request (DISPATCH), since only that mod talks to Backlog.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, checking, layout, nextCommand, panes, focused, props, run, shared, setShared, spaces, theme } from "herdr";
-import { badge, fonts, palette, sectionHeader } from "./backlog-theme.js";
-import { ALL_SESSIONS, ALL_SESSIONS_TIP, SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
+import { agents, checking, layout, nextCommand, panes, focused, props, run, shared, setShared, spaces, theme, updates } from "herdr";
+import { badge, fonts, palette } from "./backlog-theme.js";
+import { SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
 import { NEW_SESSION_COMMAND, NEW_SESSION_VIEW, commandCopy, headerButtons } from "./buttons.js";
 
 export const AREAS = ["sidebar", "session", "session-sidebar", "tools", "queue"];
@@ -28,6 +30,8 @@ export const AREAS = ["sidebar", "session", "session-sidebar", "tools", "queue"]
 const FULL = "backlog.full";
 // What backlog-queue publishes for the rail's count.
 const QUEUE = "backlog.queue";
+// The Dispatch switch's click, for backlog-queue to carry out: { paused, at }.
+const DISPATCH = "backlog.queue.dispatch";
 const VIEWS = { stack: "views", chat: "chat", terminal: "main" };
 
 const rail = (area) => `${area}-rail`;
@@ -68,7 +72,7 @@ function enterFull(area) {
     .flatMap((a) => [a, rail(a)])
     .filter((id) => exists(id) && !hidden(id));
   for (const id of shown) run("layout.hide", { id });
-  // A fixed-width area (Menu, Queue) would keep its px with the rest of the row empty: it takes a
+  // A fixed-width area (the Menu) would keep its px with the rest of the row empty: it takes a
   // weight while full screen and its px back on the way out.
   const px = find(tree(), area)?.size?.px ?? null;
   if (px !== null) run("layout.resize", { id: area, weight: 1 });
@@ -126,6 +130,21 @@ export default class Area extends View {
       .child(svg(`mods/backlog-area/${icon}.svg`).size(14));
   }
 
+  // The Queue's Dispatch switch: on while the orchestrator may claim, off while paused. Absent until
+  // backlog-queue has read Backlog once.
+  dispatchSwitch(t) {
+    const queue = shared(QUEUE);
+    if (!queue) return null;
+    const on = !queue.paused;
+    return h_flex().id("dispatch-switch").flex_none().gap(6).items_center().cursor_pointer()
+      .tooltip(on ? "Pause the orchestrator's dispatching" : "Resume the orchestrator's dispatching")
+      .when(queue.switching === true, (el) => el.opacity(0.5))
+      .on_click((_e, cx) => { cx.stop_propagation(); setShared(DISPATCH, { paused: on, at: Date.now() }); })
+      .child(h_flex().w(28).h(16).p(2).rounded(8).bg(on ? t.accent : t.border).when(on, (el) => el.justify_end())
+        .child(div().size(12).rounded(6).bg(t.background)))
+      .child(div().text_size(12).text_color(on ? t.muted : t.errorText).child(on ? "Dispatch on" : "Dispatch paused"));
+  }
+
   railView(t, area, label) {
     const queue = area === "queue" ? shared(QUEUE) : null;
     const count = queue ? (queue.requests ?? 0) + (queue.deliveries ?? 0) : 0;
@@ -147,9 +166,38 @@ export default class Area extends View {
           .child(queue?.paused ? "!" : String(count))));
   }
 
+  // The Menu's footer, in place of workspace-chrome's two rows: Add machine, and Settings as an icon
+  // on the same line, dotted while an app update is ready.
+  footerView(t) {
+    const ready = Boolean(updates()?.app?.ready);
+    return h_flex()
+      .id("menu-footer")
+      .size_full()
+      .px(8)
+      .gap(4)
+      .items_center()
+      .bg(t.chrome)
+      .border_t(1)
+      .border_color(t.border)
+      .font_family(fonts.base)
+      .text_size(13)
+      .child(h_flex().id("machine").flex_1().min_w(0).h(28).px(8).gap(9).items_center().rounded(8)
+        .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
+        .on_click(() => run("mod.open", { name: "machine-add" }))
+        .child(svg("mods/workspace-chrome/plus.svg").size(14))
+        .child("Add machine"))
+      .child(div().id("settings").relative().size(28).flex_none().flex().items_center().justify_center().rounded(8)
+        .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
+        .tooltip(ready ? "Settings: an update is ready" : "Settings")
+        .on_click(() => run("app.settings"))
+        .child(svg("mods/workspace-chrome/settings.svg").size(14))
+        .when(ready, (el) => el.child(div().absolute().top(5).right(5).size(6).rounded_full().bg(t.accent))));
+  }
+
   render() {
     const t = palette(theme());
-    const { area, label = area ?? "", rail: isRail, stack, scope, full: fullScreen, newSession } = props() ?? {};
+    const { area, label = area ?? "", rail: isRail, stack, scope, full: fullScreen, newSession, footer } = props() ?? {};
+    if (footer) return this.footerView(t);
     if (!area) return div();
     if (isRail) return this.railView(t, area, label);
 
@@ -188,17 +236,14 @@ export default class Area extends View {
       .font_family(fonts.base)
       .when(ofSession, (el) => el.border_b_2().border_color(t.accent))
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
-        .child(sectionHeader(div().flex_none().px(0).py(0), label))
         .when(Boolean(sessionName), (el) => el.child(div().id(`scope-${area}`).min_w(0).truncate().text_size(11)
           .text_color(t.foreground).tooltip(sessionHeaderTip(area === "session" ? views?.active : null, sessionName)).child(sessionName)))
-        .when(scope === "all", (el) => el.child(div().id(`scope-${area}`).flex_none().px(6).rounded(9)
-          .border_1().border_color(t.muted).text_size(10).text_color(t.muted)
-          .tooltip(ALL_SESSIONS_TIP).child(ALL_SESSIONS))))
+        .when(shown.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
+          .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id))))))
       .when(Boolean(views), (el) => el.child(h_flex().gap(2).text_size(11)
         .child(view(VIEWS.chat, "Chat"))
         .child(view(VIEWS.terminal, "Terminal"))))
-      .when(shown.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
-        .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id)))))
+      .when(area === "queue", (el) => { const sw = this.dispatchSwitch(t); return sw ? el.child(sw) : el; })
       .children(headerButtons({ full: fullScreen, newSession, isFull }).map((b) => this.headerButton(t, b, area, label, isFull)));
   }
 
