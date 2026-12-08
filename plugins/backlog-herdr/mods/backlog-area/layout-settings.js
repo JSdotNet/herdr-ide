@@ -1,8 +1,8 @@
 // The person's Backlog layout settings: which parts of layouts/backlog.json are on. Free of herdr
 // and Node, so tests/layout-settings.test.mjs runs it against the real layout.
 //
-// Stored in <herdr app home>/backlog/layout-settings.json, which the Backlog layout settings dialog
-// writes: { parts: { <part id>: true | false } }. A part missing or not a boolean is on.
+// Stored in <herdr app home>/backlog/layout-settings.json, which the Layout tab of the Backlog settings
+// dialog writes: { parts: { <part id>: true | false } }. A part missing or not a boolean is on.
 //
 // The rules the dialog and the start both keep:
 // - Off hides the part's node and, for an area, the rail it collapses to.

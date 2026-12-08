@@ -36,7 +36,7 @@ import { PARTS, applyTo, canTurnOff, find, isOn, layoutCommands, settingsFrom, s
 import { installedPluginFrom, stampFrom, stampPath, updateState, updateText } from "./mods-update.js";
 import { MODES, ensurePluginCacheFile, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath, settingsText as agentSettingsText, withFolder, withProfile } from "./agent-settings.js";
 import { SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
-import { AGENT_SETTINGS_COMMAND, NEW_SESSION_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, commandCopy, headerButtons, settingsTabFrom } from "./buttons.js";
+import { AGENT_SETTINGS_COMMAND, NEW_SESSION_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS, commandCopy, headerButtons, settingsTabFrom } from "./buttons.js";
 
 export const AREAS = ["sidebar", "session", "session-sidebar", "tools", "queue"];
 // The area shown full screen: { area, shown: [ids hidden on the way in], zoomed: pane | null }.
@@ -210,9 +210,10 @@ const switchView = (t, on) => div().w(34).h(18).flex_none().rounded(9).p(2).flex
 const GUARD = { sidebar: "The last menu list shown: turn the Menu off instead.", tools: "The last tool tab shown: turn Tool panes off instead." };
 
 export default class Area extends View {
-  // A dialog copy (props.overlay) is the layout settings dialog. Every other copy hears the palette's
-  // New session (mod.json), and only the first header or rail shown (./buttons.js commandCopy) runs
-  // it; the session header also applies the stored layout settings once per app start.
+  // A dialog copy (props.overlay) is the Backlog settings dialog. Every other copy hears the palette's
+  // New session and Backlog agents settings (mod.json), and only the first header or rail shown
+  // (./buttons.js commandCopy) runs them; the session header also applies the stored layout settings
+  // once per app start.
   init(_props, cx) {
     const p = props() ?? {};
     if (p.overlay) return this.initDialog(cx);
@@ -470,7 +471,7 @@ export default class Area extends View {
   tabStrip(t) {
     const ready = this.mods.state.available;
     return h_flex().id("settings-tabs").flex_none().self_start().p(2).gap(2).rounded(7).bg(t.background).border(1).border_color(t.border)
-      .children(["layout", "agents", "mods"].map((id) => h_flex().id(`settings-tab-${id}`).px(12).h(24).gap(6).items_center().rounded(5).cursor_pointer()
+      .children(SETTINGS_TABS.map((id) => h_flex().id(`settings-tab-${id}`).px(12).h(24).gap(6).items_center().rounded(5).cursor_pointer()
         .when(this.tab === id, (el) => el.bg(t.selected).text_color(t.foreground))
         .when(this.tab !== id, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
         .on_click((_e, cx) => { this.tab = id; cx.notify(); })
@@ -575,7 +576,7 @@ export default class Area extends View {
       .child(div().id("layout-settings").size(28).flex_none().flex().items_center().justify_center().rounded(8)
         .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
         .tooltip("Backlog settings")
-        .on_click(() => run("mod.open", { name: "backlog-area" }))
+        .on_click(() => openSettings("layout"))
         .child(svg("mods/backlog-area/layout.svg").size(14)))
       .child(div().id("settings").relative().size(28).flex_none().flex().items_center().justify_center().rounded(8)
         .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
