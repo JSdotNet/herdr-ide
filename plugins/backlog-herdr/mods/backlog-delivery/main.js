@@ -11,7 +11,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, checking, exec, focused, panes, run, shared, terminals, theme, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
-import { design, fonts, palette } from "./backlog-theme.js";
+import { design, fonts, message, palette } from "./backlog-theme.js";
 import { SELECTED, followedAddress, labelledSession, pickRun, runView, worktreeKey } from "./delivery.js";
 
 // How often the shown run is re-read, and the worktree's run list looked at again.
@@ -141,7 +141,8 @@ export default class DeliveryTab extends View {
     if (!this.shown) return say("Pick a session in the menu, or focus a Claude tab.");
     const view = this.shown.view;
     if (!view) {
-      if (this.problem) return say(`Backlog: ${this.problem}`, t.errorText);
+      if (this.problem) return root.child(message(h_flex().mx(16).my(14), { marker: div() })
+        .child(div().flex_1().min_w(0).child(`Backlog: ${this.problem}`)));
       return say(this.shown.worktree ? "No delivery run in this session's worktree yet." : "This terminal has no working folder.");
     }
     return root
@@ -151,6 +152,7 @@ export default class DeliveryTab extends View {
       .child(v_flex().id("stages").flex_1().px(16).py(14).overflow_y_scrollbar()
         .children(view.stages.map((s, i) => this.stage(t, s, i, i === view.stages.length - 1))))
       .when(view.waits, (el) => el.child(this.card(t)))
-      .when(Boolean(this.problem), (el) => el.child(div().px(16).pb(8).text_size(11).text_color(t.errorText).child(this.problem)));
+      .when(Boolean(this.problem), (el) => el.child(message(h_flex().mx(16).mb(8), { marker: div() })
+        .child(div().flex_1().min_w(0).child(this.problem))));
   }
 }

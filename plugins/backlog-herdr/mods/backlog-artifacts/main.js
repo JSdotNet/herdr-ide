@@ -18,7 +18,7 @@ import { agents, appHome, checking, exec, focused, hc, home, notify, panes, shar
 import {
   SELECTED, emptyFacts, folderName, followedAddress, foldText, labelledSession, listed, markOf, previewOf,
 } from "./artifacts.js";
-import { button as buttonStyle, design, fonts, palette } from "./backlog-theme.js";
+import { button as buttonStyle, design, fonts, message, palette } from "./backlog-theme.js";
 
 const MOD = "backlog-artifacts";
 const CLAUDE = `${home()}/.claude`;
@@ -326,7 +326,8 @@ export default class Artifacts extends View {
     const width = Math.max(20, Math.min(p.still.width, this.width - 42));
     // A Refresh that failed keeps the last still and says why above it.
     return frame.overflow_y_scrollbar().p(8)
-      .when(Boolean(p.error), (el) => el.child(div().pb(8).text_size(12).text_color(t.errorText).child(`Refresh failed: ${p.error}`)))
+      .when(Boolean(p.error), (el) => el.child(message(h_flex().mb(8), { marker: div() })
+        .child(div().flex_1().min_w(0).child(`Refresh failed: ${p.error}`))))
       .child(image(p.still.asset).w(width).h(width * p.still.height / p.still.width));
   }
 
@@ -358,7 +359,8 @@ export default class Artifacts extends View {
         .child(div().text_size(12).line_height(1.5).text_color(t.muted).child(still
           ? "Still picture taken with headless Chrome from the HTML the session published."
           : a.kind === "Claude Doc" ? "A Claude Doc shows here as Markdown from its export." : a.url)))
-      .when(Boolean(this.problem), (el) => el.child(div().px(14).pt(6).text_size(11).text_color(t.errorText).child(this.problem)))
+      .when(Boolean(this.problem), (el) => el.child(message(h_flex().mx(14).mt(6), { marker: div() })
+        .child(div().flex_1().min_w(0).child(this.problem))))
       .child(footer.mt(10));
   }
 }

@@ -16,7 +16,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, props, shared, setShared, checking, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
-import { colors, design, fonts, fontWeight, palette, state } from "./backlog-theme.js";
+import { colors, design, fonts, fontWeight, message, palette, state } from "./backlog-theme.js";
 import { progressOf, segmentsOf } from "./progress.js";
 
 const POLL_MS = 5_000;
@@ -300,7 +300,8 @@ export default class Queue extends View {
         .child(div().ml_auto().child(r.kind)))
       .when(Boolean(r.claimedBy), (el) => el.child(div().text_size(11).text_color(t.muted).truncate()
         .tooltip(r.claimedBy).child(`claimed by ${r.claimedBy}`)))
-      .when(Boolean(held), (el) => el.child(div().text_size(11).text_color(t.errorText).child(held)));
+      .when(Boolean(held), (el) => el.child(message(h_flex(), { tone: "warning", marker: div() })
+        .child(div().flex_1().min_w(0).child(held))));
   }
 
   deliveryCard(t, d) {
@@ -310,7 +311,9 @@ export default class Queue extends View {
     return this.card(t, `del-${d.id}`)
       .child(div().text_size(13).text_color(t.foreground).child(`“${first(d.answer)}” → ${to}`))
       .child(div().text_size(11).text_color(t.muted).truncate().child(first(d.question)))
-      .child(div().text_size(11).text_color(d.desktopSessionId ? t.muted : t.errorText).child(waits));
+      .child(d.desktopSessionId
+        ? div().text_size(11).text_color(t.muted).child(waits)
+        : message(h_flex(), { tone: "warning", marker: div() }).child(div().flex_1().min_w(0).child(waits)));
   }
 
   action(t, id, label, color, onClick) {
@@ -379,7 +382,8 @@ export default class Queue extends View {
           .when(this.deliveries.length === 0, (el) => el.child(empty(this.loaded ? "None waiting." : "")))
           .children(this.deliveries.map((d) => this.deliveryCard(t, d))))
         .when(this.paused, (el) => el.child(this.pausedSection(t))))
-      .child(div().text_size(11).text_color(this.switchError || this.error ? t.errorText : t.muted)
-        .child(this.switchError ?? this.error ?? "The orchestrator claims from here inside the daily budget and capacity."));
+      .child(this.switchError || this.error
+        ? message(h_flex(), { marker: div() }).child(div().flex_1().min_w(0).child(this.switchError || this.error))
+        : div().text_size(11).text_color(t.muted).child("The orchestrator claims from here inside the daily budget and capacity."));
   }
 }
