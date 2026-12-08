@@ -23,6 +23,7 @@ import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
 import { SELECTED, followed, titleParts, subtitle, sessionTitle, questionsFor, bellSaysNone } from "./session.js";
+import { cleanScreen, promptGone } from "./screen.js";
 
 // Backlog's open questions are read at most this often while the chat shows; after a failure (the
 // app closed, the grant revoked) it backs off. Titles change rarely.
@@ -1556,7 +1557,7 @@ export default class ClaudeChat extends View {
     while (first > start && !/^\s*(❯\s*)?1\.\s/.test(lines[first])) first--;
     if (first === start) first = lines.length - 3;
     for (let i = first; i > start; i--) if (/^\s*[─━]{20,}/.test(lines[i])) { start = i + 1; break; }
-    return lines.slice(start).filter((l) => l.trim()).join("\n");
+    return cleanScreen(lines.slice(start).join("\n")).split("\n").filter((l) => l.trim()).join("\n");
   }
 
   // A box of Claude's own on the screen of an agent Herdr calls idle or done (see BOX_FOOTER):
@@ -1569,7 +1570,7 @@ export default class ClaudeChat extends View {
     const lines = text.trimEnd().split("\n");
     let start = Math.max(0, lines.length - 40);
     for (let i = lines.length - 1; i > start; i--) if (/^\s*([^\w\s])\1{19,}\s*$/.test(lines[i])) { start = i + 1; break; }
-    return lines.slice(start).filter((l) => l.trim()).join("\n");
+    return cleanScreen(lines.slice(start).join("\n")).split("\n").filter((l) => l.trim()).join("\n");
   }
 
   watch(file, cx) {
@@ -2467,6 +2468,16 @@ export default class ClaudeChat extends View {
   status(t, agent) {
     // A box of Claude's own while Herdr says idle or done (boxText): shown like a blocked prompt.
     const box = agent.status !== "working" && agent.status !== "blocked" && Boolean(this.screen);
+    // Herdr still says blocked, but Claude left the terminal and a shell drew over its prompt
+    // (./screen.js): no keys to press, since they would only type into that shell.
+    if (agent.status === "blocked" && promptGone(this.screen)) {
+      return v_flex().gap(8).p(10).rounded(8).bg(t.surface).border(1).border_color(t.border)
+        .child(div().font_semibold().text_color(t.foreground).child("Claude is no longer running in this terminal"))
+        .child(div().text_size(px(12)).text_color(t.muted)
+          .child("Its last question is still on screen, but a shell has taken over. Close the terminal, or start Claude again in it."))
+        .child(h_flex().child(div().flex_1())
+          .child(this.button(t, "to-terminal", "Open terminal", () => this.toTerminal(agent.address))));
+    }
     if (agent.status === "blocked" || box) {
       // An AskUserQuestion: its own card. Anything else (a permission prompt): the screen.
       const asking = box ? null : ask.card(this, t, px);

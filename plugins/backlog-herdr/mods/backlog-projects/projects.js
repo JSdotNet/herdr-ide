@@ -252,6 +252,14 @@ export function withoutStart(value, transcriptId) {
   return pendingStarts(value).filter((s) => s.transcriptId !== transcriptId);
 }
 
+// The view's error line as render reads it — { tone, text } — from a line or a plain message (in
+// `tone`), else null: a string reaching render as is gave child(undefined), which froze the view.
+export function errorLineOf(value, tone = "error") {
+  if (!value) return null;
+  if (typeof value === "object") return { tone: value.tone ?? tone, text: String(value.text ?? "") };
+  return { tone, text: String(value) };
+}
+
 const folderKey = (p, windows) => (windows ? slashed(p).toLowerCase() : slashed(p));
 
 // The --session-id a terminal's launch argv names, else null.
