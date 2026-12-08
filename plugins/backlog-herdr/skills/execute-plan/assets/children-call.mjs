@@ -16,6 +16,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { launchFrom } from "./agent-settings.mjs";
 import { planChildren } from "./plan-children.mjs";
 
 const LAUNCHER = path.join(os.homedir(), ".config", "herdr-app", "bin", "start-claude.ps1").replace(/\\/g, "/");
@@ -27,11 +28,15 @@ const run = (command, args) => {
     return { status: answer.status ?? 1, stdout: answer.stdout ?? "", stderr: answer.stderr ?? "" };
 };
 
+// The entry-session profile the person set in herdr's Backlog agents settings, read at a start only
+// (agent-settings.mjs' launchFrom); a plugin-cache file it cannot write is said on stderr.
+const launch = () => launchFrom("entries", { env: process.env, homeDir: os.homedir(), fs, warn: (m) => console.error(m) });
+
 const textOf = (value) => (String(value ?? "").startsWith("@") ? fs.readFileSync(String(value).slice(1), "utf8") : String(value ?? ""));
 
 async function main([command, ...rest]) {
     const cwd = process.cwd();
-    const plan = planChildren({ run, newId: randomUUID, newTab: () => `tb${randomBytes(16).toString("hex")}`, launcher: LAUNCHER, self: process.env.HC_TERMINAL_ID, root: ROOT });
+    const plan = planChildren({ run, newId: randomUUID, newTab: () => `tb${randomBytes(16).toString("hex")}`, launcher: LAUNCHER, self: process.env.HC_TERMINAL_ID, root: ROOT, launch });
     switch (command) {
         case "start": {
             const [entryId, branch, cutFrom, title, brief] = rest;

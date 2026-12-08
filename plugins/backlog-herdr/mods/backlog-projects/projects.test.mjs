@@ -173,6 +173,15 @@ test("a project manager starts in its clone, under /loop, labelled for its repos
   assert.deepEqual(managerLabels({ repository: "JSdotNet/Backlog", transcriptId: "t-1" }), ["backlog.agent=project-manager", "backlog.repository=JSdotNet/Backlog", "claude.session=t-1"]);
 });
 
+test("a project manager launches with the long-running agents' profile the person set, never bypassPermissions", () => {
+  const file = "C:/Users/you/.config/herdr-app/backlog/plugin-cache-read.json";
+  const args = managerStartArguments({ repository: "JSdotNet/Backlog", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "auto", pluginCache: true }, pluginCacheFile: file });
+  assert.equal(args.folder, "D:/Repos/Backlog");
+  assert.deepEqual(args.argv.slice(-6), ["--session-id", "t-1", "--permission-mode", "auto", "--settings", file]);
+  const bypass = managerStartArguments({ repository: "JSdotNet/Backlog", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "bypassPermissions" } });
+  assert.deepEqual(bypass.argv.slice(-2), ["--permission-mode", "acceptEdits"]);
+});
+
 test("the clone folder and owner/name come from git's answers", () => {
   assert.equal(cloneFolderOf("D:/Repos/Backlog/.git"), "D:/Repos/Backlog");
   assert.equal(cloneFolderOf("D:\\Repos\\Backlog\\.git\\"), "D:/Repos/Backlog");

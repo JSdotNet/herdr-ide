@@ -26,7 +26,7 @@ import { h_flex } from "gpui-base";
 import { theme, props, shared, setShared, notify, checking, openOverlay, exec, appHome, run, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { badge, fonts, palette } from "./backlog-theme.js";
-import { SHARED, MOD, publish, unreachable, fresh, toast } from "./needs-you.js";
+import { SHARED, MOD, CARD, publish, unreachable, fresh, toast } from "./needs-you.js";
 import { USAGE_SHARED, USAGE_MOD, claudeWeek, level, weekTip, bellLabel, budgetDay, budgetTip, stopButton, windowButtons, brandInset } from "./topbar.js";
 
 const POLL_MS = 5_000;
@@ -169,7 +169,7 @@ export default class TopBar extends View {
   }
 
   openCards() {
-    openOverlay({ mod: MOD, kind: "dialog", width: 440, height: 460, props: { build: props()?.build } });
+    openOverlay({ mod: MOD, kind: "dialog", width: CARD.width, height: CARD.height, props: { build: props()?.build } });
   }
 
   // --- Drawing ---------------------------------------------------------------------------------
