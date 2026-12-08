@@ -48,6 +48,12 @@ for (const mod of ["backlog-notify", "backlog-chat", "backlog-session", "backlog
   });
 }
 
+// The Queue draws a plan request's progress as the Projects menu draws a plan's.
+test("mods/backlog-queue/progress.js is mods/backlog-projects/progress.js, unchanged", () => {
+  const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "progress.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("backlog-queue"), read("backlog-projects"), "edit mods/backlog-projects/progress.js and copy it to mods/backlog-queue/progress.js");
+});
+
 // The chat's question card answers as the bell's card does, and the top bar runs the bell's poll,
 // each from its own copy of the bell's logic.
 for (const mod of ["backlog-chat", "backlog-topbar"]) {

@@ -1,6 +1,9 @@
 // The Projects menu's model, free of herdr so `node --test projects.test.mjs` can hold it: which
 // repository a session works in, which sessions are plans and which are a plan's sub-sessions,
-// the order rows take by state, and a plan's progress as the plan-based task list marks it.
+// the order rows take by state, and a plan's progress as the plan-based task list marks it
+// (./progress.js, re-exported here).
+
+export { progressOf, segmentsOf } from "./progress.js";
 
 // The label the Agents mod gives a long-running agent's terminal: those rows are part 2's.
 export const AGENT_LABEL = "backlog.agent";
@@ -198,32 +201,6 @@ export function groupsOf(terminals, { reporting = new Set(), waiting = null, rep
       return g;
     })
     .sort((a, b) => a.repository.localeCompare(b.repository));
-}
-
-// A plan's progress as the plan-based task list marks it: done (green), in a session (yellow),
-// ready (teal), out of every entry the plan holds that is not archived. From Backlog's
-// get_plan_items when it answered; else from the sub-sessions herdr shows.
-export function progressOf({ entries = null, sessions = [] } = {}) {
-  if (Array.isArray(entries)) {
-    const live = entries.filter((e) => e?.status !== "archived");
-    const count = (s) => live.filter((e) => e.status === s).length;
-    return { total: live.length, done: count("done"), inSession: count("in_progress"), ready: count("ready"), from: "backlog" };
-  }
-  const total = sessions.length;
-  // Only a finished terminal is a finished entry: herdr's `done` is a turn ended unseen.
-  const done = sessions.filter((s) => s.state === "ended").length;
-  return { total, done, inSession: total - done, ready: 0, from: "sessions" };
-}
-
-// The bar's segments, as fractions of its width, in the task list's order.
-export function segmentsOf(progress) {
-  const total = progress?.total ?? 0;
-  if (!total) return [];
-  return [
-    { mark: "done", part: progress.done / total },
-    { mark: "inSession", part: progress.inSession / total },
-    { mark: "ready", part: progress.ready / total },
-  ].filter((s) => s.part > 0);
 }
 
 // The fold state, kept as the set of keys folded: `repo:<name>` and `plan:<address>`.
