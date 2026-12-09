@@ -382,14 +382,14 @@ export function sessionNameFrom(message) {
 
 // The branch a worktree gets: `claude/` and the first message's first words, lower case, joined by
 // dashes (any Shaping prefix left off); else `claude/session-<4 hex>`. Always a name git takes.
-export function branchFrom(message, random = Math.random) {
+export function branchFrom(message, random = null) {
   const line = firstLine(message);
   const m = PREFIX.exec(line);
   const slug = words(m ? line.slice(m[0].length) : line, BRANCH_WORDS)
     .normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "")
     .slice(0, BRANCH_MAX).replace(/-+$/, "");
   if (slug) return `claude/${slug}`;
-  const hex = Array.from({ length: 4 }, () => Math.floor(random() * 16).toString(16)).join("");
+  const hex = random ? Array.from({ length: 4 }, () => Math.floor(random() * 16).toString(16)).join("") : randomUUID().slice(0, 4);
   return `claude/session-${hex}`;
 }
 
