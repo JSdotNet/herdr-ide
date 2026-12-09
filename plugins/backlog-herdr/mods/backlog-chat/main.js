@@ -26,6 +26,7 @@ import { SELECTED, followed, titleParts, subtitle, sessionTitle, questionsFor, b
 import { cleanScreen, promptGone } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
+import { deliveryCommands, isDeliveryRun } from "./delivery-card.js";
 import { attachmentsFrom, clipboardResult, clipboardScript, composeMessage, containerTarget, dockerCopyArgs, withAttachments, withoutAttachment } from "./attachments.js";
 
 // Backlog's open questions are read at most this often while the chat shows; after a failure (the
@@ -2305,10 +2306,15 @@ export default class ClaudeChat extends View {
     return this.tool(t, item, i);
   }
 
-  // A sub-agent: its type, task and model, and how far it got. Click opens its conversation.
+  // A sub-agent: its type, task and model, and how far it got. Click opens its conversation; a
+  // delivery run's (delivery-card.js) opens the Delivery tab instead, while it works too, unless
+  // the tab cannot be shown, when it drills in as any other.
   subCard(t, item, i) {
     const sub = this.subs.get(item.id);
     const input = item.input ?? {};
+    const type = sub?.type ?? input.subagent_type;
+    const delivery = isDeliveryRun(type) && this.deliveryCommands() !== null;
+    const clickable = delivery || Boolean(sub);
     // A background one's call returns at once ("Async agent launched…"); only its meta says when it's done.
     const background = /^Async agent launched/.test(item.result ?? "");
     const state = item.error ? "failed" : (sub ? sub.finished : item.result !== undefined && !background) ? "done" : "working";
@@ -2325,16 +2331,39 @@ export default class ClaudeChat extends View {
     return v_flex().w_full().pl(16)
       .child(v_flex().id(`agent-${i}`).gap(4).px(10).py(8).rounded(8).bg(t.surface).border(1)
         .border_color(state === "failed" ? t.blocked : t.border)
-        .when(Boolean(sub), (el) => el.cursor_pointer().hover((s) => s.border_color(t.accent))
-          .on_click((_e, cx) => { this.trail.push(item.id); this.up = 0; this.limit = PAGE; cx.notify(); }))
+        .when(clickable, (el) => el.cursor_pointer().hover((s) => s.border_color(t.accent))
+          .on_click((_e, cx) => (delivery ? this.openDelivery(item, cx) : this.drillIn(item, cx))))
+        .when(delivery, (el) => el.tooltip("Open this run in the Delivery tab"))
         .child(h_flex().gap(8).items_center()
-          .child(div().flex_none().font_semibold().text_size(px(12)).text_color(t.foreground).child(sub?.type ?? input.subagent_type ?? "Agent"))
+          .child(div().flex_none().font_semibold().text_size(px(12)).text_color(t.foreground).child(type ?? "Agent"))
           .child(div().flex_1().min_w(0).truncate().text_size(px(12)).text_color(t.muted).child(input.description ?? ""))
           .when(Boolean(model), (el) => el.child(div().flex_none().text_size(px(10.5)).text_color(t.dim).child(model))))
         .child(h_flex().gap(8).items_center()
           .child(h_flex().w(12).flex_none().justify_center().child(mark))
           .child(div().flex_1().min_w(0).truncate().text_size(px(11.5)).text_color(t.dim).child(line))
-          .when(Boolean(sub), (el) => el.child(div().flex_none().text_size(px(11.5)).text_color(t.accent).child("Open ›")))));
+          .when(clickable, (el) => el.child(div().flex_none().text_size(px(11.5)).text_color(t.accent).child(delivery ? "Delivery ›" : "Open ›")))));
+  }
+
+  // Opens a sub-agent's conversation.
+  drillIn(item, cx) {
+    this.trail.push(item.id); this.up = 0; this.limit = PAGE; cx.notify();
+  }
+
+  // The commands that show the Delivery tab in the layout as it is now, or null when it cannot be
+  // shown (delivery-card.js). backlog.full is backlog-area's full-screen state.
+  deliveryCommands() {
+    return deliveryCommands(layout(), { full: Boolean(shared("backlog.full")) });
+  }
+
+  // A delivery run's card: the Delivery tab, which follows the session this chat shows. The layout
+  // is read again on the click; should the tab have gone since the card drew, it drills in.
+  openDelivery(item, cx) {
+    const commands = this.deliveryCommands();
+    if (commands === null) {
+      if (this.subs.get(item.id)) this.drillIn(item, cx);
+      return;
+    }
+    for (const c of commands) run(c.command, c.args);
   }
 
   // The chat cut at each of your messages. The last turn is all open; in each earlier one your

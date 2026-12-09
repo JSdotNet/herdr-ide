@@ -347,6 +347,12 @@ plugin was found on disk, a dev container always, Plugins groups the listing's n
 instead; it is off while neither has one. The composer's model is
 `composer.js` and the disk discovery `skills.js`, held by `composer.test.mjs` and
 `skills.test.mjs`; `backlog-sessions` holds a byte-for-byte copy of each.
+A sub-agent's card opens its conversation, but a delivery run's (`delivery:flow-runner`) opens
+[the Delivery tab](#the-delivery-tab), which shows the run of the session the chat shows. It reads
+**Delivery ›**, works while the run does, and expands a collapsed tools column first. Where the
+tab cannot be shown, the tools column or the tab turned off in Layout settings or another area full
+screen, it opens the conversation as any other card does; the running sub-agent chips over the box
+always do. `delivery-card.js` decides, held by `delivery-card.test.mjs`.
 `mods/backlog-chat/CHANGES.md` lists every change to the original.
 
 ## The Activity pane
@@ -446,6 +452,7 @@ tab's agent, as Backlog's delivery surface records it.
 | Its stages in order: done (done or skipped), waiting (under way or blocked) and to do, each with how it went | `get_run`, read again every 3 seconds while the window shows, so a stage that moves redraws the tab; the run list is read again every 15 seconds |
 | A highlighted card while Personal Validation waits on the person; its **Validate** focuses the session's terminal | its stage under way or blocked, or a pending decision recorded, with no approval or rejection yet and the run not done or cancelled |
 
+A delivery run's sub-agent card in the chat opens this tab ([The chat](#the-chat)).
 `mods/backlog-delivery/delivery.js` picks the run and reads its stages, held by `delivery.test.mjs`.
 
 ## Claude after a reboot
