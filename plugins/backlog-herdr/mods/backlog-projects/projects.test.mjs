@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AGENTS } from "../backlog-agents/agents.js";
-import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, PENDING_STARTS, REPOSITORY_LABEL, UNREAD, errorLineOf, inPlan, pendingStarts, startedTerminal, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerTabName, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, PENDING_STARTS, REPOSITORY_LABEL, UNREAD, errorLineOf, inPlan, pendingStarts, sessionIdOf, startedTerminal, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerTabName, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -300,6 +300,42 @@ test("two quick starts in one folder each claim their own terminal", () => {
   const second = { transcriptId: "s-2", before: [], folder: "D:/Repos/Backlog", name: null, since: 2 };
   assert.equal(startedTerminal(first, { tabs, terminals })?.address, "t-b");
   assert.equal(startedTerminal(second, { tabs, terminals })?.address, "t-a");
+});
+
+// A New session's terminal as herdr records it: tab.new wraps the argv in the default shell, so the
+// launcher's arguments arrive as one quoted -Command string (hc get, live).
+const wrappedArgv = (id) => ["C:\\Program Files\\PowerShell\\7\\pwsh.exe", "-NoExit", "-Command",
+  `& 'pwsh' '-NoLogo' '-NoProfile' '-ExecutionPolicy' 'Bypass' '-File' 'C:\\Users\\you\\.config\\herdr-app\\backlog\\bin\\start-claude.ps1' '--session-id' '${id}' '--permission-mode' 'auto'`];
+
+test("a conversation id is read from split, joined, shell-wrapped and foreground argv", () => {
+  const id = "0434c4cf-01aa-4d4d-a81f-0891b64f9f0c";
+  assert.equal(sessionIdOf({ argv: ["claude", "--session-id", id] }), id);
+  assert.equal(sessionIdOf({ argv: ["claude", `--session-id=${id}`] }), id);
+  assert.equal(sessionIdOf({ argv: wrappedArgv(id) }), id, "tab.new's pwsh -Command wrapping");
+  assert.equal(sessionIdOf({ argv: ["pwsh", "-Command", `claude --session-id ${id} --permission-mode auto`] }), id, "unquoted in one string");
+  assert.equal(sessionIdOf({ argv: ["pwsh", "-Command", `& 'claude' "--session-id=${id}"`] }), id);
+  assert.equal(sessionIdOf({ argv: ["pwsh.exe"], foreground: { argv: ["pwsh", "-File", "start-claude.ps1", "--session-id", id] } }), id, "the foreground process's argv");
+  assert.equal(sessionIdOf({ argv: ["pwsh", "-Command", "& 'claude' '--resume' 'abc'"] }), null);
+  assert.equal(sessionIdOf({ argv: ["claude", "--session-id"] }), null, "a flag without its value");
+  assert.equal(sessionIdOf({}), null);
+  assert.equal(sessionIdOf(null), null);
+});
+
+test("a New session start claims its terminal through herdr's shell-wrapped argv", () => {
+  const id = "0434c4cf-01aa-4d4d-a81f-0891b64f9f0c";
+  const start = { transcriptId: id, before: ["old"], folder: "D:/Repos/Backlog", name: null, since: 1 };
+  const tabs = [{ id: "old" }, { id: "pm" }, { id: "mine" }];
+  const run = (address, tab, argv) => ({ address, state: "live", cwd: "D:/Repos/Backlog", labels: { "herdr.tab": tab }, argv });
+  const pm = run("t-pm", "pm", wrappedArgv("9a8b7c6d-1111-4222-8333-444455556666"));
+  const mine = run("t-mine", "mine", wrappedArgv(id));
+  assert.equal(startedTerminal(start, { tabs, terminals: [pm, mine], fallback: false })?.address, "t-mine");
+  assert.equal(startedTerminal(start, { tabs, terminals: [pm] }), null, "another conversation's wrapped terminal is not this start's");
+});
+
+test("an agent's /loop in a shell-wrapped argv still marks it an agent", () => {
+  const wrapped = ["pwsh.exe", "-NoExit", "-Command", "& 'pwsh' '-File' 'start-claude.ps1' '--session-id' 'x' '/loop 15m /backlog-tools:tend-brain'"];
+  assert.equal(isAgentTerminal({ argv: wrapped }), true);
+  assert.equal(isAgentTerminal({ argv: ["pwsh.exe", "-Command", "& 'claude' 'fix /backlog-herdr:orchestrator tick'"] }), false);
 });
 
 test("without an argv a start falls back to its new tab, only when no project manager is starting", () => {
