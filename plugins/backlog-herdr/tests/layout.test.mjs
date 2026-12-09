@@ -98,6 +98,23 @@ test("the Menu's footer is backlog-area's one row, not workspace-chrome's two", 
   assert.ok(footer.size.px < 69, "one row is shorter than the two it replaces");
 });
 
+// The body row is resizable, and herdr's `resizable` covers a whole row, never one boundary, so a
+// rail's width is pinned by its own `min` and `max`: without them a collapsed area's rail drags wide.
+test("every area's collapsed rail is pinned at its width, so it cannot be dragged wider", () => {
+  const body = find(layout, "body");
+  const rails = body.children.filter((c) => c.id.endsWith("-rail"));
+  assert.deepEqual(
+    rails.map((r) => r.id),
+    ["sidebar-rail", "session-rail", "session-sidebar-rail", "tools-rail", "queue-rail"],
+    "one rail per area column",
+  );
+  for (const r of rails) {
+    assert.equal(typeof r.size?.px, "number", `${r.id} has a fixed width`);
+    assert.equal(r.min, r.size.px, `${r.id} cannot be dragged narrower`);
+    assert.equal(r.max, r.size.px, `${r.id} cannot be dragged wider`);
+  }
+});
+
 test("the tool panes header switches the tool-tabs stack", () => {
   const stack = find(layout, "tool-tabs");
   assert.equal(stack?.type, "stack");

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AGENTS } from "../backlog-agents/agents.js";
-import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, PENDING_STARTS, REPOSITORY_LABEL, UNREAD, errorLineOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerTabName, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, PENDING_STARTS, REPOSITORY_LABEL, UNREAD, errorLineOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -384,4 +384,25 @@ test("a start whose terminal already lists is that row: no Starting row, and the
   assert.equal(withStarts(groups, [start], { repoOf: () => "Backlog", terminalOf: () => ({ address: "w:9" }), pick: null }).selected, null);
   const plan = [{ repository: "Backlog", rows: [{ address: "w:1", plan: { sessions: [{ address: "w:9" }] } }], count: 2, needs: 0, manager: null }];
   assert.equal(withStarts(plan, [start], { repoOf: () => "Backlog", terminalOf: () => ({ address: "w:9" }), pick: ID }).selected, "w:9");
+});
+
+test("the project manager's Stop closes its tab, else kills its terminal; nothing without one", () => {
+  assert.deepEqual(managerStopCommand({ address: "t7", tab: "tab-4" }), { command: "tab.close", args: { id: "tab-4" } });
+  assert.deepEqual(managerStopCommand({ address: "t7", tab: null }), { command: "terminal.kill", args: { terminal: "t7" } });
+  assert.equal(managerStopCommand({ tab: "tab-4" }), null);
+  assert.equal(managerStopCommand(null), null);
+});
+
+test("the project manager's row: play and stop icon buttons shipped beside the mod, a spinner while starting, no PM pill", () => {
+  for (const glyph of ["play", "stop"]) assert.ok(fs.existsSync(path.join(HERE, `${glyph}.svg`)), `${glyph}.svg`);
+  const main = fs.readFileSync(path.join(HERE, "main.js"), "utf8");
+  assert.match(main, /svg\("mods\/backlog-projects\/play\.svg"\)/);
+  assert.match(main, /svg\("mods\/backlog-projects\/stop\.svg"\)/);
+  assert.match(main, /svg\("mods\/workspace-chrome\/spinner\.svg"\)\.size\(12\)\.spin\(900\), "Starting the project manager"/);
+  assert.match(main, /`stop-manager-\$\{group\.repository\}`[^\n]*"Stop the project manager: closes its tab"/);
+  assert.match(main, /`start-manager-\$\{group\.repository\}`[^\n]*"Start the project manager"/);
+  assert.match(main, /\.tooltip\(label\)\s*\.accessibility_label\(label\)/);
+  assert.match(main, /managerStopCommand\(group\.manager\)/);
+  assert.doesNotMatch(main, /child\("PM"\)/);
+  assert.doesNotMatch(main, /\.child\(starting \? "Starting" : "Start"\)/);
 });

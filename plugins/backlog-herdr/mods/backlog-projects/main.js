@@ -25,7 +25,7 @@ import { agents, appHome, checking, exec, hc, home, layout, openOverlay, props, 
 import { launchProfile } from "./agent-settings.js";
 import { BacklogClient } from "./backlog.js";
 import { badge, button, colors, fonts, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
-import { AGENT_LABEL, PENDING_STARTS, UNREAD, cloneFolderOf, errorLineOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerTabName, markedRead, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
+import { AGENT_LABEL, PENDING_STARTS, UNREAD, cloneFolderOf, errorLineOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, markedRead, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -267,6 +267,15 @@ export default class Projects extends View {
     });
   }
 
+  // Stops the group's running project manager: a Start still being claimed is dropped, and its tab
+  // closed (terminal killed when the tab is not known), so the row offers Start again.
+  stopManager(group) {
+    this.error = null;
+    this.pending.delete(group.repository);
+    const stop = managerStopCommand(group.manager);
+    if (stop) run(stop.command, stop.args);
+  }
+
   claimLoop(cx) {
     this.claim(cx);
     if (this.pending.size > 0) cx.timer.after(1_000, (cx) => this.claimLoop(cx));
@@ -386,7 +395,6 @@ export default class Projects extends View {
       .gap(8)
       .items_center()
       .rounded(6);
-    const pm = div().flex_none().px(4).rounded(4).border(1).border_color(t.input).text_size(10).text_color(t.muted).child("PM");
     if (m && !m.stopped) {
       return head
         .when(m.address === selected, (el) => el.bg(t.selected))
@@ -395,19 +403,32 @@ export default class Projects extends View {
         .child(div().w(8).h(8).rounded(4).flex_none().bg(t[DOT[m.state]] ?? t.unknown))
         .child(this.managerIcon(t.foreground))
         .child(div().flex_1().truncate().font_semibold().child("Project manager"))
-        .child(pm)
-        .when(m.needs, (el) => el.child(this.badge(t)));
+        .when(m.needs, (el) => el.child(this.badge(t)))
+        .child(this.iconButton(`stop-manager-${group.repository}`, svg("mods/backlog-projects/stop.svg").size(12), "Stop the project manager: closes its tab")
+          .on_click((_e, cx) => { cx.stop_propagation(); this.stopManager(group); cx.notify(); }));
     }
     const starting = this.pending.has(group.repository);
     return head
       .child(div().w(8).h(8).rounded(4).flex_none().bg(starting ? t.working : t.dim))
       .child(this.managerIcon(t.muted))
       .child(div().flex_1().truncate().text_color(t.muted).child(m && !starting ? "Project manager stopped" : "Project manager"))
-      .child(button(div().id(`start-manager-${group.repository}`))
-        .h(22)
-        .text_size(11)
-        .on_click((_e, cx) => { cx.stop_propagation(); this.startManager(group, cx); cx.notify(); })
-        .child(starting ? "Starting" : "Start"));
+      .child(starting
+        ? this.iconButton(`start-manager-${group.repository}`, svg("mods/workspace-chrome/spinner.svg").size(12).spin(900), "Starting the project manager")
+        : this.iconButton(`start-manager-${group.repository}`, svg("mods/backlog-projects/play.svg").size(12), "Start the project manager")
+          .on_click((_e, cx) => { cx.stop_propagation(); this.startManager(group, cx); cx.notify(); }));
+  }
+
+  // A square Start or Stop button holding its glyph; its label is the tooltip and what a screen
+  // reader says.
+  iconButton(id, glyph, label) {
+    return button(div().id(id))
+      .h(22)
+      .w(22)
+      .px(0)
+      .flex_none()
+      .tooltip(label)
+      .accessibility_label(label)
+      .child(glyph);
   }
 
   // The project manager's glyph, coloured as its row's title.

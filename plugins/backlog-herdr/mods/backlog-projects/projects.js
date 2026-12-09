@@ -126,6 +126,14 @@ export function managerRowOf(group, ownerName) {
   return ownerName ? "start" : null;
 }
 
+// How the head row's Stop ends a running project manager (a groupsOf manager row): its tab closed
+// when herdr names it, which herdr confirms while the agent works, else its terminal killed; null
+// without a terminal. backlog-agents' stopCommand, for the row this mod builds.
+export function managerStopCommand(manager) {
+  if (!manager?.address) return null;
+  return manager.tab ? { command: "tab.close", args: { id: manager.tab } } : { command: "terminal.kill", args: { terminal: manager.address } };
+}
+
 // Rank by state, the Shaping mod's order: needs you, working, idle, done; a finished terminal last.
 export const RANK = { needs: 0, blocked: 0, working: 1, starting: 1, idle: 2, done: 3, ended: 4 };
 
