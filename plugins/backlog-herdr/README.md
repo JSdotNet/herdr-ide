@@ -99,7 +99,7 @@ model turn.
 
 | Port operation | herdr |
 | --- | --- |
-| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `start-claude.ps1 --backlog-unattended orchestrator --session-id <new id>` with the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode acceptEdits` when none is set) and the `--config-dir` of the account chosen for the clone's `origin` repository ([Accounts](#accounts); none for Default), and the brief as `task`; the marker lets the session open its own pull request ([Pull requests](#pull-requests)) |
+| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `start-claude.ps1 --backlog-unattended orchestrator --session-id <new id>` with the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode auto` when none is set) and the `--config-dir` of the account chosen for the clone's `origin` repository ([Accounts](#accounts); none for Default), and the brief as `task`; the marker lets the session open its own pull request ([Pull requests](#pull-requests)) |
 | Report id | that new id — Claude's transcript id, the one its `link_session` carries |
 | List | `hc ls --json --all`: the sessions started here by transcript id, and the person's own Claude terminals by address |
 | Read state | the terminal's status: `working` working, `blocked` waiting, `idle` or `done` idle; a live terminal that has not reported yet working |
@@ -184,7 +184,7 @@ as a **child** of that tab's terminal, so the plan session owns its entry sessio
 
 | | herdr |
 | --- | --- |
-| Start | `assets/children-call.mjs start`: the entry branch's worktree under `D:/worktrees/herdr/<repo>/` (`BACKLOG_HERDR_WORKTREES` moves it), then `hc run --bg --keep` from the plan's terminal running `start-claude.ps1 --backlog-unattended plan --session-id <new id>`, the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode acceptEdits` when none is set), the `--config-dir` of the plan repository's account, else of the account the plan session runs under, else the entry sessions' ([Accounts](#accounts)), and `<brief>`; its answer names the `account` and `accountReason`; the marker lets the child open its own pull request ([Pull requests](#pull-requests)) |
+| Start | `assets/children-call.mjs start`: the entry branch's worktree under `D:/worktrees/herdr/<repo>/` (`BACKLOG_HERDR_WORKTREES` moves it), then `hc run --bg --keep` from the plan's terminal running `start-claude.ps1 --backlog-unattended plan --session-id <new id>`, the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode auto` when none is set), the `--config-dir` of the plan repository's account, else of the account the plan session runs under, else the entry sessions' ([Accounts](#accounts)), and `<brief>`; its answer names the `account` and `accountReason`; the marker lets the child open its own pull request ([Pull requests](#pull-requests)) |
 | Tab | labels `herdr.space` (the plan tab's own) and `herdr.tab` (a new one), so the child shows as its own tab under the plan; `backlog.entry` and `claude.session` say which entry and conversation |
 | Wait | `hc wait --children any`, which answers on a child's news — a turn ended, it blocked, failed or exited — instead of polling; herdr also types a note into the plan session when a child blocks, fails or exits |
 | Read, steer | `hc read`, `hc send` (never `--force`: a blocked child waits on the person) |
@@ -381,7 +381,7 @@ screen, it opens the conversation as any other card does; the running sub-agent 
 always do. `delivery-card.js` decides, held by `delivery-card.test.mjs`.
 
 Left of the model / effort dropdown at the right of the box, a chip names the session's permission
-mode in New session's words, `Accept edits ▾`, and switches it for this session only:
+mode in New session's words, `Auto ▾`, and switches it for this session only:
 
 | Mode shown | From, first found |
 | --- | --- |
@@ -584,12 +584,12 @@ reads it through its own copy of `mods/backlog-agents/agent-settings.js`, held b
 | Setting | For | Launches with |
 | --- | --- | --- |
 | Folder, chosen with the folder picker | each of the four long-running agents | its tab's folder. Never the home folder, where Claude Code asks for workspace trust on every start: a chosen folder asks once at most |
-| Permission mode: Accept edits, Auto or Don't ask | the long-running agents and project managers; separately, the entry sessions the orchestrator and execute-plan start in their worktrees | `--permission-mode acceptEdits`, `auto` or `dontAsk`; `acceptEdits` when nothing is set. `bypassPermissions` is never offered, a stored one reads as `acceptEdits`, and the launcher refuses it |
+| Permission mode: Accept edits, Auto or Don't ask | the long-running agents and project managers; separately, the entry sessions the orchestrator and execute-plan start in their worktrees | `--permission-mode acceptEdits`, `auto` or `dontAsk`; `auto` when nothing is set. `bypassPermissions` is never offered, a stored one reads as `auto`, and the launcher refuses it |
 | Read installed plugin files without asking, off by default | the same two profiles | `--settings <herdr app home>/backlog/plugin-cache-read.json`, a file allowing `Read(~/.claude/plugins/cache/**)` and nothing else, so a skill reads its plugin's files with the file-read tool without a prompt; under another account `plugin-cache-read-<id>.json`, allowing that account's `plugins/cache/**` |
 | Accounts, and who runs under which | see [Accounts](#accounts) | `--config-dir <the account's folder>`, before the mode; `--default-account` for Default chosen on purpose while accounts exist; nothing with no account |
 
 The switch is a settings file rather than `--add-dir`: an added folder the workspace trust does not
-cover raises a trust dialog of its own, and under `acceptEdits` it would let edits into the cache.
+cover raises a trust dialog of its own, and under `acceptEdits` or `auto` it would let edits into the cache.
 Every skill of this repository's plugins reads its own version from `plugin.json` by its absolute
 path with the file-read tool, never a shell command. The cache is outside the working folder, so
 without the switch that read may still ask, once per session; with the switch on it does not.
@@ -1004,7 +1004,7 @@ the chips, each with a small dropdown of its own:
 | Folder | the same folders, and Browse… | `tab.new.folder`; nothing starts without one |
 | Worktree | for a folder inside a clone; on until the person unticks it, kept across starts and folders | `git -C <clone> worktree add -b <branch> <root>/<repo>/<slug>` first, the branch `claude/` and the message's first words (else `claude/session-<hex>`), `<root>` being `BACKLOG_HERDR_WORKTREES` or else `D:/worktrees/herdr`; a git failure shows above the box and starts nothing |
 | Model · effort | Default, Opus, Fable, Sonnet, Haiku; Default, Low, Medium, High, Extra high, Max; the last picks, kept across windows | `--model <alias>`, `--effort`; Default adds neither |
-| Permission mode | Auto, Accept edits (default), Manual, Plan, Don't ask — most permission to least, each with Claude Code's one-line description; the last pick, kept across windows | `--permission-mode`; never `bypassPermissions`, which the launcher refuses |
+| Permission mode | Auto (default), Accept edits, Manual, Plan, Don't ask — most permission to least, each with Claude Code's one-line description; the last pick, kept across windows | `--permission-mode`; never `bypassPermissions`, which the launcher refuses |
 | Account | only once the Agents tab lists an account: Default and each account, the chosen repository's account selected until another is picked; a new folder choice goes back to it | `--config-dir <folder>` ([Accounts](#accounts)); Default picked while accounts exist adds `--default-account`, else none |
 
 Files dropped anywhere on the view, files copied in Explorer and a clipboard image pasted into the

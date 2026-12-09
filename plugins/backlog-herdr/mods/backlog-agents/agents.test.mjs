@@ -73,7 +73,7 @@ test("Start opens a named, focused tab in the agent's folder running the launche
   const [orch] = agentsFrom();
   assert.deepEqual(startArguments(orch, { launcher: "C:/h/bin/start-claude.ps1", settings: withOrchestrator, home: HOME }), {
     name: "Orchestrator",
-    argv: ["pwsh", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/h/bin/start-claude.ps1", "--permission-mode", "acceptEdits"],
+    argv: ["pwsh", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/h/bin/start-claude.ps1", "--permission-mode", "auto"],
     focus: true,
     folder: "D:/Repos/Backlog",
     task: "/loop /backlog-herdr:orchestrator",
@@ -104,17 +104,19 @@ test("Start carries the long-running agents' profile, never the entry sessions'"
   const { argv } = startArguments(orch, { launcher: "l", settings, home: HOME, pluginCacheFile: file, transcriptId: "abc" });
   assert.deepEqual(argv.slice(-6), ["--session-id", "abc", "--permission-mode", "dontAsk", "--settings", file]);
   const bypass = settingsFrom({ folders: { orchestrator: "D:/R" }, agents: { mode: "bypassPermissions" } });
-  assert.deepEqual(startArguments(orch, { launcher: "l", settings: bypass, home: HOME }).argv.slice(-2), ["--permission-mode", "acceptEdits"]);
+  assert.deepEqual(startArguments(orch, { launcher: "l", settings: bypass, home: HOME }).argv.slice(-2), ["--permission-mode", "auto"]);
+  const acceptEdits = settingsFrom({ folders: { orchestrator: "D:/R" }, agents: { mode: "acceptEdits" } });
+  assert.deepEqual(startArguments(orch, { launcher: "l", settings: acceptEdits, home: HOME }).argv.slice(-2), ["--permission-mode", "acceptEdits"]);
 });
 
 test("Start runs an agent under its account: its own, else the long-running agents', with --config-dir first", () => {
   const [orch, brain] = agentsFrom();
   const accounts = [{ id: "work", name: "Work", provider: "claude", configDir: "D:/claude-work" }, { id: "home", name: "Home", provider: "claude", configDir: "E:/claude-home" }];
   const settings = settingsFrom({ folders: { orchestrator: "D:/R", "tend-brain": "D:/B" }, accounts, agentAccounts: { orchestrator: "home" }, agents: { account: "work" } }, { home: HOME });
-  assert.deepEqual(startArguments(orch, { launcher: "l", settings, home: HOME, transcriptId: "abc" }).argv.slice(-6), ["--session-id", "abc", "--config-dir", "E:/claude-home", "--permission-mode", "acceptEdits"]);
-  assert.deepEqual(startArguments(brain, { launcher: "l", settings, home: HOME }).argv.slice(-4), ["--config-dir", "D:/claude-work", "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(startArguments(orch, { launcher: "l", settings, home: HOME, transcriptId: "abc" }).argv.slice(-6), ["--session-id", "abc", "--config-dir", "E:/claude-home", "--permission-mode", "auto"]);
+  assert.deepEqual(startArguments(brain, { launcher: "l", settings, home: HOME }).argv.slice(-4), ["--config-dir", "D:/claude-work", "--permission-mode", "auto"]);
   // No account set: the argv is today's.
-  assert.deepEqual(startArguments(orch, { launcher: "l", settings: withOrchestrator, home: HOME, transcriptId: "abc" }).argv.slice(-4), ["--session-id", "abc", "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(startArguments(orch, { launcher: "l", settings: withOrchestrator, home: HOME, transcriptId: "abc" }).argv.slice(-4), ["--session-id", "abc", "--permission-mode", "auto"]);
 });
 
 test("state: missing, starting until it reports, stopped once a shell outlives the grace, else herdr's status", () => {
@@ -152,7 +154,7 @@ test("tick text", () => {
 test("Start names the conversation when given a transcript id", () => {
   const [orch] = agentsFrom();
   const { argv } = startArguments(orch, { launcher: "l", settings: withOrchestrator, home: HOME, transcriptId: "abc" });
-  assert.deepEqual(argv.slice(-4), ["--session-id", "abc", "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(argv.slice(-4), ["--session-id", "abc", "--permission-mode", "auto"]);
   assert.match(newTranscriptId(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 });
 
@@ -185,7 +187,7 @@ test("a stopped agent's conversation is the transcript id its terminal carries, 
 test("Start resumes a named conversation with --resume in place of --session-id, and still sends its /loop task", () => {
   const [orch] = agentsFrom();
   const args = startArguments(orch, { launcher: "l", settings: withOrchestrator, home: HOME, transcriptId: ID, resume: true });
-  assert.deepEqual(args.argv.slice(-4), ["--resume", ID, "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(args.argv.slice(-4), ["--resume", ID, "--permission-mode", "auto"]);
   assert.equal(args.argv.includes("--session-id"), false);
   assert.equal(args.task, "/loop /backlog-herdr:orchestrator");
 });
@@ -207,7 +209,7 @@ test("Start under Default chosen on purpose while accounts exist tells the launc
   const [orch, brain] = agentsFrom();
   const accounts = [{ id: "work", name: "Work", provider: "claude", configDir: "D:/claude-work" }];
   const settings = settingsFrom({ folders: { orchestrator: "D:/R", "tend-brain": "D:/B" }, accounts, agentAccounts: { orchestrator: "default" } }, { home: HOME });
-  assert.deepEqual(startArguments(orch, { launcher: "l", settings, home: HOME }).argv.slice(-3), ["--default-account", "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(startArguments(orch, { launcher: "l", settings, home: HOME }).argv.slice(-3), ["--default-account", "--permission-mode", "auto"]);
   // Default for want of any choice: nothing added.
-  assert.deepEqual(startArguments(brain, { launcher: "l", settings, home: HOME }).argv.slice(-3), ["l", "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(startArguments(brain, { launcher: "l", settings, home: HOME }).argv.slice(-3), ["l", "--permission-mode", "auto"]);
 });

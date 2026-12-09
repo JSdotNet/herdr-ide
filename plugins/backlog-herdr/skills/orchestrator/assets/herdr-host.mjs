@@ -7,8 +7,8 @@
 //               `herdr-app do tab.new` with that folder, argv running Claude through the
 //               start-claude.ps1 launcher with --backlog-unattended orchestrator (when the
 //               launcher takes it), --session-id <a new id> and the
-//               entry-session profile's --permission-mode (acceptEdits unless the person chose
-//               auto or dontAsk) and --settings, the account's --config-dir when it is not
+//               entry-session profile's --permission-mode (auto unless the person chose
+//               acceptEdits or dontAsk) and --settings, the account's --config-dir when it is not
 //               Default, and the brief as `task`
 //   Report id   that new id: Claude's transcript id, the one the session's link_session carries
 //   List        `hc ls --json --all`
@@ -87,7 +87,7 @@ export function launcherMarks(text) {
 
 // The argv tab.new runs: the launcher, marked `orchestrator` when it takes the marker (`marks`), on
 // a conversation named up front, under the entry-session profile the person set (agent-settings.mjs;
-// acceptEdits when none is) and the chosen account's config folder (`configDir`, null for Default;
+// auto when none is) and the chosen account's config folder (`configDir`, null for Default;
 // `defaultAccount` when Default was chosen on purpose). herdr wraps it in the default shell and
 // appends `task` as one more argument (docs/rehearsal.md).
 export function launchArgv({ launcher, transcriptId, shell = "pwsh", profile = null, pluginCacheFile = null, configDir = null, defaultAccount = false, marks = false }) {

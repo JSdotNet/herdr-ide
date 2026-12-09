@@ -37,26 +37,27 @@ import {
 
 const HOME = "C:/Users/you";
 
-test("the person chooses among acceptEdits, auto and dontAsk; acceptEdits when nothing is set", () => {
+test("the person chooses among acceptEdits, auto and dontAsk; auto when nothing is set", () => {
   assert.deepEqual([...MODES], ["acceptEdits", "auto", "dontAsk"]);
-  assert.equal(DEFAULT_MODE, "acceptEdits");
+  assert.equal(DEFAULT_MODE, "auto");
   const none = settingsFrom(null);
   assert.deepEqual(none, {
     folders: {},
     accounts: [],
     agentAccounts: {},
     repositories: {},
-    agents: { mode: "acceptEdits", pluginCache: false, account: null },
-    entries: { mode: "acceptEdits", pluginCache: false, account: null },
+    agents: { mode: "auto", pluginCache: false, account: null },
+    entries: { mode: "auto", pluginCache: false, account: null },
   });
 });
 
-test("bypassPermissions is never a mode: a stored one reads as acceptEdits", () => {
-  assert.equal(modeOf("bypassPermissions"), "acceptEdits");
-  assert.equal(modeOf("default"), "acceptEdits");
-  assert.equal(modeOf(undefined), "acceptEdits");
+test("bypassPermissions is never a mode: a stored one reads as auto", () => {
+  assert.equal(modeOf("bypassPermissions"), "auto");
+  assert.equal(modeOf("default"), "auto");
+  assert.equal(modeOf(undefined), "auto");
+  assert.equal(modeOf("acceptEdits"), "acceptEdits");
   const read = settingsFrom('{"agents":{"mode":"bypassPermissions"},"entries":{"mode":"dontAsk","pluginCache":true}}');
-  assert.equal(read.agents.mode, "acceptEdits");
+  assert.equal(read.agents.mode, "auto");
   assert.deepEqual(read.entries, { mode: "dontAsk", pluginCache: true, account: null });
 });
 
@@ -70,10 +71,11 @@ test("bypassPermissions cannot be chosen", () => {
 
 test("a profile's flags: its mode, then the plugin-cache settings file only when it is switched on", () => {
   const file = "C:/Users/you/.config/herdr-app/backlog/plugin-cache-read.json";
-  assert.deepEqual(profileArguments(undefined, { pluginCacheFile: file }), ["--permission-mode", "acceptEdits"]);
+  assert.deepEqual(profileArguments(undefined, { pluginCacheFile: file }), ["--permission-mode", "auto"]);
   assert.deepEqual(profileArguments({ mode: "auto", pluginCache: false }, { pluginCacheFile: file }), ["--permission-mode", "auto"]);
+  assert.deepEqual(profileArguments({ mode: "acceptEdits", pluginCache: false }, { pluginCacheFile: file }), ["--permission-mode", "acceptEdits"]);
   assert.deepEqual(profileArguments({ mode: "dontAsk", pluginCache: true }, { pluginCacheFile: file }), ["--permission-mode", "dontAsk", "--settings", file]);
-  assert.deepEqual(profileArguments({ mode: "bypassPermissions", pluginCache: true }), ["--permission-mode", "acceptEdits"]);
+  assert.deepEqual(profileArguments({ mode: "bypassPermissions", pluginCache: true }), ["--permission-mode", "auto"]);
 });
 
 test("the plugin-cache settings file allows reading the plugin cache and nothing else", () => {
@@ -150,7 +152,7 @@ test("a launch profile is the chosen profile of the stored settings, with the pl
   assert.equal(fs.held["D:/herdr/backlog/plugin-cache-read.json"], pluginCacheSettingsText());
   assert.deepEqual(fs.made, ["D:/herdr/backlog"]);
   const agents = await launchProfile("agents", { appHome, home: HOME, ...fs.io });
-  assert.deepEqual(agents, { profile: { mode: "acceptEdits", pluginCache: false, account: null }, pluginCacheFile: null, warning: null, account: DEFAULT_ACCOUNT, reason: "no account set", configDir: null, accounts: 0, defaultAccount: false });
+  assert.deepEqual(agents, { profile: { mode: "auto", pluginCache: false, account: null }, pluginCacheFile: null, warning: null, account: DEFAULT_ACCOUNT, reason: "no account set", configDir: null, accounts: 0, defaultAccount: false });
 });
 
 test("a plugin-cache file that cannot be written launches without the switch and says why, never failing the start", async () => {
@@ -166,7 +168,7 @@ test("a plugin-cache file that cannot be written launches without the switch and
 
 test("unreadable settings launch with the defaults", async () => {
   const got = await launchProfile("entries", { appHome: "D:/herdr", home: HOME, ...files({}, { failRead: true }).io });
-  assert.deepEqual(got, { profile: { mode: "acceptEdits", pluginCache: false, account: null }, pluginCacheFile: null, warning: null, account: DEFAULT_ACCOUNT, reason: "no account set", configDir: null, accounts: 0, defaultAccount: false });
+  assert.deepEqual(got, { profile: { mode: "auto", pluginCache: false, account: null }, pluginCacheFile: null, warning: null, account: DEFAULT_ACCOUNT, reason: "no account set", configDir: null, accounts: 0, defaultAccount: false });
 });
 
 test("the plugin-cache file is left alone when it already says what it should", async () => {
@@ -359,7 +361,7 @@ test("with no account stored every launch is today's: no --config-dir, today's p
   const s = withProfile(settingsFrom(null), "entries", { pluginCache: true });
   const fs = files({ [settingsPath(appHome)]: settingsText(s) });
   const got = await launchProfile("entries", { appHome, home: HOME, ...fs.io, repository: "JSdotNet/Backlog", inherited: "D:/claude-work" });
-  assert.deepEqual(profileArguments(got.profile, { pluginCacheFile: got.pluginCacheFile, configDir: got.configDir }), ["--permission-mode", "acceptEdits", "--settings", "D:/herdr/backlog/plugin-cache-read.json"]);
+  assert.deepEqual(profileArguments(got.profile, { pluginCacheFile: got.pluginCacheFile, configDir: got.configDir }), ["--permission-mode", "auto", "--settings", "D:/herdr/backlog/plugin-cache-read.json"]);
 });
 
 test("the Claude folders a transcript may be under: ~/.claude, then every account's", () => {
@@ -419,7 +421,7 @@ test("an explicit Default while accounts exist adds the launcher's --default-acc
   const none = await launch(withAgentAccount(settingsFrom(null), "entries", "default"));
   assert.equal(none.defaultAccount, false);
   assert.equal(none.accounts, 0);
-  assert.deepEqual(profileArguments(none.profile, { configDir: none.configDir, defaultAccount: none.defaultAccount }), ["--permission-mode", "acceptEdits"]);
+  assert.deepEqual(profileArguments(none.profile, { configDir: none.configDir, defaultAccount: none.defaultAccount }), ["--permission-mode", "auto"]);
 });
 
 test("the Claude folders reader reads the settings at most once a window, then again", async () => {
