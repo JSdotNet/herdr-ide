@@ -4,8 +4,8 @@ The herdr half of the Backlog tooling. Install it under herdr beside
 [`backlog-tools`](../backlog-tools/README.md), the shared plugin, which it declares as a
 dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md) instead.
 
-It holds three skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager) and [`execute-plan`](#execute-plan), beside the herdr layout and mods below
-and the `start-claude.ps1` launcher. It is the home of
+It holds three skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager) and [`execute-plan`](#execute-plan), beside the herdr layout and mods below,
+the `start-claude.ps1` launcher and the [pull-request hook](#pull-requests). It is the home of
 the parts that only work in herdr — the herdr side of the session-host port local ADR 0038 names —
 so a herdr counterpart of `backlog-desktop`'s `execute-plan` or `dispatch-sessions` lands here,
 never in `backlog-tools`.
@@ -15,7 +15,8 @@ and `docs/herdr-reference/` the command list and API schema of the herdr version
 measured against.
 
 The plugin ships both manifests: `.claude-plugin/plugin.json` for Claude Code, carrying the
-dependency on `backlog-tools`, and `.github/plugin/plugin.json` for GitHub Copilot.
+dependency on `backlog-tools`, and `.github/plugin/plugin.json` for GitHub Copilot, which lists
+the skills only — the hook is Claude Code's.
 
 ## A mod's grant on Backlog's listener
 
@@ -98,7 +99,7 @@ model turn.
 
 | Port operation | herdr |
 | --- | --- |
-| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `start-claude.ps1 --session-id <new id>` with the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode acceptEdits` when none is set), and the brief as `task` |
+| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `start-claude.ps1 --backlog-unattended orchestrator --session-id <new id>` with the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode acceptEdits` when none is set), and the brief as `task`; the marker lets the session open its own pull request ([Pull requests](#pull-requests)) |
 | Report id | that new id — Claude's transcript id, the one its `link_session` carries |
 | List | `hc ls --json --all`: the sessions started here by transcript id, and the person's own Claude terminals by address |
 | Read state | the terminal's status: `working` working, `blocked` waiting, `idle` or `done` idle; a live terminal that has not reported yet working |
@@ -178,7 +179,7 @@ as a **child** of that tab's terminal, so the plan session owns its entry sessio
 
 | | herdr |
 | --- | --- |
-| Start | `assets/children-call.mjs start`: the entry branch's worktree under `D:/worktrees/herdr/<repo>/` (`BACKLOG_HERDR_WORKTREES` moves it), then `hc run --bg --keep` from the plan's terminal running `start-claude.ps1 --session-id <new id>`, the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode acceptEdits` when none is set) and `<brief>` |
+| Start | `assets/children-call.mjs start`: the entry branch's worktree under `D:/worktrees/herdr/<repo>/` (`BACKLOG_HERDR_WORKTREES` moves it), then `hc run --bg --keep` from the plan's terminal running `start-claude.ps1 --backlog-unattended plan --session-id <new id>`, the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode acceptEdits` when none is set) and `<brief>`; the marker lets the child open its own pull request ([Pull requests](#pull-requests)) |
 | Tab | labels `herdr.space` (the plan tab's own) and `herdr.tab` (a new one), so the child shows as its own tab under the plan; `backlog.entry` and `claude.session` say which entry and conversation |
 | Wait | `hc wait --children any`, which answers on a child's news — a turn ended, it blocked, failed or exited — instead of polling; herdr also types a note into the plan session when a child blocks, fails or exits |
 | Read, steer | `hc read`, `hc send` (never `--force`: a blocked child waits on the person) |
@@ -261,12 +262,29 @@ Apache-2.0 project) and says in `CHANGES.md` where it came from and what changed
 ## The Changes tab
 
 `backlog-changes` is the first tab of the tool panes: Power Tools Git Diff, following the menu's
-selected session (`backlog.selectedSession`) instead of the focused pane. It reads the session's
-folder from its pane, else its terminal row, runs git at that folder's top level, and names the
-repository from its `origin`; nothing selected leaves it empty. Commits, stage and revert are
-upstream's.
+selected session (`backlog.selectedSession`), else the focused tab's agent, instead of the focused
+pane; while neither names another, the session shown stays. It runs git at the top level of the
+folder the session works in now, so a session that moved into a flow's worktree is followed there:
 
-A click on a line of the working tree's diff opens a note editor: the line, the side when a split
+| Folder | From |
+| --- | --- |
+| 1 | the latest main-thread `cwd` in its transcript (the terminal's `claude.session` label), Git Bash's `/d/x` read as `D:/x` |
+| 2 | the `cwd` its `~/.claude/sessions/<pid>.json` records |
+| 3 | its pane's folder, else its terminal row's |
+
+It names the repository from that checkout's `origin` and looks again every 15 seconds. A switch
+in the header shows one of two parts, each with its file count:
+
+| Part | Shows |
+| --- | --- |
+| **Uncommitted · N** | what is staged, not staged and untracked, as upstream's working tree |
+| **Branch vs <base> · N** | what the branch committed since its merge base with `<base>`, as upstream's branch review: `origin/<base>` of the branch's pull request (`gh pr view`, asked at most every 5 minutes), else `origin/HEAD`, else `origin/main` |
+
+The committed part shows by default when nothing is uncommitted, and is left out on the base
+branch itself and on a detached HEAD; a part the person picked stays picked while the same session
+is followed. Nothing followed leaves the pane empty. Commits, stage and revert are upstream's.
+
+A click on a line of the uncommitted diff opens a note editor: the line, the side when a split
 row has two, and the note. **Save note** posts it to the listener's `POST /change-notes` under the
 Herdr mods grant, which keeps it as a Backlog note on that file and line — `chapterPath` the
 file's repository path, the line its index, the quoted line in its body — at the repository's
@@ -281,6 +299,9 @@ The note's words travel through Backlog, never the terminal or a clipboard.
 | `400` | no JSON, no line, a path outside the repository, an empty or over-long note, a side not `new` or `old` |
 | `404` / `409` | a repository Backlog does not know / an archived one |
 | `413` | a body over 64 KB |
+
+In the branch part a click on a changed line keeps upstream's review notes, copied to the
+clipboard, instead.
 
 The model is `changes.js`, held by `changes.test.mjs`; `CHANGES.md` lists what differs from
 upstream.
@@ -365,7 +386,7 @@ session picked in the menu (`backlog.selectedSession`), else the focused tab's a
 | Section | Shows | From |
 | --- | --- | --- |
 | Backlog entry | the entry's title, its type (the metadata line's first token: `prompt`, `task`, …) and its status | the entry the transcript names — its `link_session` call, else a pasted `entry \`<id>\`` marker — read through `read_item` under the Herdr mods grant |
-| Environment | the branch, the worktree the session started in, and its pull request | herdr's pane, else the transcript's `gitBranch` and first `cwd`; the pull request its `link_change` or `gh pr create` named, else one the entry's text links |
+| Environment | the branch, the worktree the session started in, and its pull request: `#N` as a link, a Draft, Open, Merged or Closed chip, and the repository; a pull request that appears while the pane watches reads "Pull request #N opened" on a tinted row for ten minutes | herdr's pane, else the transcript's `gitBranch` and first `cwd`; the pull request a `link_change` or `gh pr create` named, in the main thread or a sub-agent's, else one the entry's text links, else the one GitHub has for the branch; its state from GitHub |
 | Tasks | the task list, done, now and to do | the transcript's `update_plan` (the Code tab's plan), `TodoWrite` and `TaskCreate`/`TaskUpdate` calls |
 | Context | as Claude Desktop's Context view: "N% used", used / window and the auto-compact point, a stacked bar, a row per category — System tools, MCP tools, Messages, Memory files, System prompt, Skills, MCP server instructions, Custom agents — then the autocompact buffer and free space; MCP tools, Memory files, Skills and Custom agents open in place to their names; the deferred tools' counts on a "Not in context" line; the compactions so far. Clicking the heading folds the section to it, "N% used" kept; it opens expanded | see below |
 | Outputs | the artifacts the session published, each a link | the transcript's `Artifact` publishes and the url each answered |
@@ -375,6 +396,15 @@ The session is the terminal's `claude.session` label, else the Claude found in i
 transcript. Its transcript under `~/.claude/projects/` is read every 2 seconds while the window
 shows, a new part at a time; the entry is read again every 30 seconds. `mods/backlog-session/session.js`
 folds the transcript, held by `session.test.mjs`. A dev container's Claude is not followed.
+
+The pull request is also read off the session's sub-agent transcripts, `<session>/subagents/*.jsonl` beside
+its own, each a new part at a time and skipped while its size holds, until the transcripts name one;
+their lines count for the pull request only, never for the entry, Tasks, Context or Outputs. Its state comes from `gh` in the
+session's checkout (`git rev-parse --show-toplevel` of its folder): `gh pr view <n>` for the one the
+transcripts or the entry name, else `gh pr list --head <branch> --state all --limit 1`. GitHub is
+asked at most once a minute per checkout and branch, and at once after either thread runs
+`git push` or `gh pr create`; a missing or signed-out `gh`, or a failure, leaves the row as the
+transcripts have it, "No pull request yet" when they name none.
 
 The Context section reads the main thread only; a sub-agent's request and reply never count.
 
@@ -476,6 +506,7 @@ hc run --keep --bg pwsh -NoProfile -ExecutionPolicy Bypass -File $HOME\.config\h
 | Announces nothing outside a herdr-core terminal, or for `--print`, `--no-session-persistence` or `-w`/`--worktree` | it starts Claude and nothing else |
 | Refuses, with exit code 2, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, a `--permission-mode` of `bypassPermissions` (either spelling, any case), and a `--settings` value, inline JSON or a file, whose `permissions.defaultMode` is `bypassPermissions` once parsed as JSON (a `\u`-escaped spelling included); a `--settings` value it cannot check (unreadable, not JSON, or a `--settings=<path>` PowerShell splits at the drive colon) is refused too. A prompt or any other argument may name `bypassPermissions` | no launch it is handed asks Claude Code for `bypassPermissions`; settings Claude Code loads from elsewhere (the person's own settings files) are outside what it checks |
 | Keeps `--permission-mode`, `--settings` and `--add-dir` with their values in the resume command | a restored session runs under the profile it was started with |
+| Takes its own `--backlog-unattended <plan\|orchestrator>` out of Claude's arguments, sets `BACKLOG_UNATTENDED` to it in Claude's environment and keeps it in the resume command; without it clears `BACKLOG_UNATTENDED`; refuses any other value, or none, with exit code 2 | a session execute-plan or the orchestrator started, and only such a session, opens its pull request unattended ([Pull requests](#pull-requests)), after a restore too |
 
 Telling the prompt from an option's value takes a list of Claude's value-less options: an option
 that takes several values keeps only its first in the resume command, and a prompt after a
@@ -488,6 +519,30 @@ terminal's `OSC7577_TOKEN`. `docs/rehearsal.md` records the run that proved it.
 The launcher answers no dialog Claude Code shows and records no workspace trust for it.
 `tests/start-claude.test.mjs` runs it in PowerShell 7 to hold the refusal and the resume
 command's flags.
+
+## Pull requests
+
+Only a session that `execute-plan` or the orchestrator started opens a pull request on its own —
+the project manager's go through the orchestrator. Any other herdr session's `gh pr create` waits
+for the person, so its flow stops at Personal Validation until they allow it.
+
+| Part | Does |
+| --- | --- |
+| The marker | `start-claude.ps1 --backlog-unattended plan` (execute-plan's children) or `orchestrator` (every orchestrator start: a project manager's entry, a plan the app queued, a red pull request's fixer) sets `BACKLOG_UNATTENDED` on the `claude` process. A tool call sets the environment only for its own child, never for Claude or its hooks, so a session cannot mark itself. The menu's Agents, Projects and New session starts pass none |
+| The hook | `hooks/pr-policy.mjs`, a Claude Code `PreToolUse` hook on `Bash` and `PowerShell` (`hooks/hooks.json`), in sub-agents too: a command that runs `gh pr create` or its alias `gh pr new` — `gh` or `gh.exe`, bare, by path or quoted, after `cd … &&`, `;`, `\|`, `&` or an env assignment — in an unmarked session gets `permissionDecision: "ask"`, so Claude Code's own prompt, tagged with the plugin and the policy, asks the person. A marked session, and every other command, gets no answer: the normal permission flow decides |
+| The person | allows it in the prompt, or declines and the session holds at Personal Validation. A sub-agent's call, in the foreground or the background, asks the same way. In `bypassPermissions`, where no prompt shows, and `dontAsk`, where one is denied without a word, the hook reads the hook input's `permission_mode` and denies the call instead, its reason telling the session to stop at Personal Validation and ask; the person opens it with `!gh pr create …`, which is no tool call |
+
+The hook denies only in those two modes and offers no override a session could type; its own error answers nothing and
+exits 0. It needs Node. It sees `gh pr create` only: `gh api …/pulls`, a GitHub MCP server's
+`create_pull_request` and a pull request opened in the browser are not held. `execute-plan`'s own
+integration pull request waits for the person unless the orchestrator started the plan session.
+
+`execute-plan` and the orchestrator pass the marker only to a launcher that declares it (its
+`# accepts: --backlog-unattended` line): an older copy in `~/.config/herdr-app/bin/` would hand the
+option to Claude, which refuses it, so until the [mods update](#mods-update) copies the new
+launcher their sessions start unmarked and their `gh pr create` asks. `tests/pr-policy.test.mjs`
+holds the hook, `tests/start-claude.test.mjs` the launcher, `tests/plan-children.test.mjs` and
+`tests/herdr-host.test.mjs` the starts.
 
 ## Launch settings
 

@@ -23,6 +23,16 @@
   and into the resume command unchanged.
   It never answers a dialog Claude Code shows, nor records workspace trust for it.
 
+  --backlog-unattended <plan|orchestrator> is the launcher's own option, never claude's: execute-plan
+  passes plan for its entry sessions and the orchestrator passes orchestrator for each session it
+  starts. The launcher takes it out of claude's arguments, sets BACKLOG_UNATTENDED to its value in
+  claude's environment — the marker backlog-herdr's pull-request hook (hooks/pr-policy.mjs) reads to
+  let such a session open a pull request unattended — and keeps it in the resume command, so a
+  restored terminal stays marked. Without it, BACKLOG_UNATTENDED is cleared, so a marked shell
+  passes no marker on. Any other value, or none, is refused with exit code 2. The starters read the
+  line below to know this launcher takes the option:
+  # accepts: --backlog-unattended
+
   The report follows crates/herdr-core/src/resume/protocol.rs of herdrdev/herdr-core (0.1.23):
     ESC ] 7577 ; pid=<pid>:time=<unix seconds>:argv=<b64>,<b64>...:cwd=<b64>:mac=<hex> BEL
   where mac is the SHA-256 of "<everything before :mac>:<OSC7577_TOKEN>" in lowercase hex. The
@@ -162,6 +172,29 @@ function Stop-Refused {
   exit 2
 }
 
+# --backlog-unattended <plan|orchestrator>, the launcher's own option, taken out of claude's
+# arguments before anything else reads them; after '--' everything is claude's.
+$unattendedValues = @('plan', 'orchestrator')
+$unattended = $null
+$ownArguments = New-Object System.Collections.Generic.List[string]
+$positional = $false
+for ($i = 0; $i -lt $claudeArguments.Count; $i++) {
+  $argument = $claudeArguments[$i]
+  if ($positional -or -not ($argument -eq '--backlog-unattended' -or $argument -like '--backlog-unattended=*')) {
+    if ($argument -eq '--') { $positional = $true }
+    $ownArguments.Add($argument)
+    continue
+  }
+  $value = if ($argument -ne '--backlog-unattended') { $argument.Substring('--backlog-unattended='.Length) }
+    elseif ($i + 1 -lt $claudeArguments.Count) { $i++; $claudeArguments[$i] }
+    else { $null }
+  if ([string]$value -cnotin $unattendedValues) {
+    Stop-Refused "--backlog-unattended $($value): it takes plan or orchestrator."
+  }
+  $unattended = [string]$value
+}
+$claudeArguments = $ownArguments.ToArray()
+
 for ($i = 0; $i -lt $claudeArguments.Count; $i++) {
   $argument = $claudeArguments[$i]
   $next = if ($i + 1 -lt $claudeArguments.Count) { $claudeArguments[$i + 1] } else { $null }
@@ -203,7 +236,8 @@ if ($resumable) {
   # herdr-core takes an absolute program path or a bare name, at most 64 arguments, none with a
   # control character, and a report of at most 8 KB; it drops any other report without a word.
   $shell = (Get-Process -Id $PID).Path
-  $resume = @($shell, '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath) +
+  $marker = if ($unattended) { @('--backlog-unattended', $unattended) } else { @() }
+  $resume = @($shell, '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath) + $marker +
     (Get-ResumeArguments -Arguments $claudeArguments)
   $argv = ($resume | ForEach-Object { ConvertTo-Base64 -Text $_ }) -join ','
   $folder = ConvertTo-Base64 -Text (Get-Location).ProviderPath
@@ -215,6 +249,10 @@ if ($resumable) {
     Write-Warning 'These arguments do not fit an OSC 7577 resume command; this terminal will come back as a shell.'
   }
 }
+
+# The marker reaches claude, and every hook it runs, only from here.
+if ($unattended) { $env:BACKLOG_UNATTENDED = $unattended }
+else { Remove-Item -Path Env:BACKLOG_UNATTENDED -ErrorAction SilentlyContinue }
 
 & $claude.Source @claudeArguments
 $code = $LASTEXITCODE

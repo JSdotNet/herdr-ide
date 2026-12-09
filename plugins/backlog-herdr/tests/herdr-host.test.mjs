@@ -14,6 +14,7 @@ import {
     deliveryTarget,
     herdrHost,
     launchArgv,
+    launcherMarks,
     memoryRecords,
     requestOf,
     samePath,
@@ -260,4 +261,40 @@ test("shellOnly needs a live shell row with no status, past the grace", () => {
     assert.equal(shellOnly({ state: "live", agent: "claude-code" }, record, 200_000), false);
     assert.equal(shellOnly({ state: "live", agent: "pwsh.exe", status: "idle" }, record, 200_000), false);
     assert.equal(shellOnly({ state: "live", agent: "pwsh.exe" }, {}, 200_000), false);
+});
+
+test("a session the orchestrator starts is marked unattended for the launcher, before the profile", () => {
+    assert.deepEqual(launchArgv({ launcher: LAUNCHER, transcriptId: "i", marks: true }).slice(-8),
+        ["-File", LAUNCHER, "--backlog-unattended", "orchestrator", "--session-id", "i", "--permission-mode", "acceptEdits"]);
+    assert.ok(!launchArgv({ launcher: LAUNCHER, transcriptId: "i" }).includes("--backlog-unattended"), "not unless the launcher takes it");
+});
+
+test("herdrHost marks every start — a project manager's entry, an app-queued plan, a fixer — when the launcher takes the marker", async () => {
+    for (const marks of [true, false]) {
+        const calls = [];
+        const run = async (command, args) => {
+            calls.push([command, ...args]);
+            if (args[0] === "ls") return { status: 0, stdout: JSON.stringify({ terminals: [] }), stderr: "" };
+            return { status: 0, stdout: "", stderr: "" };
+        };
+        const host = herdrHost({ run, records: memoryRecords(), newId: () => "id-7", launcher: LAUNCHER, marks });
+        await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "t" });
+        const argv = JSON.parse(calls.find((c) => c[0] === "herdr-app")[3]).argv;
+        assert.equal(argv.includes("--backlog-unattended"), marks, String(marks));
+        if (marks) assert.equal(argv[argv.indexOf("--backlog-unattended") + 1], "orchestrator");
+    }
+});
+
+test("the orchestrator's launcher check reads the launcher's declaration", () => {
+    assert.equal(launcherMarks(fs.readFileSync(path.join(HERE, "..", "scripts", "start-claude.ps1"), "utf8")), true);
+    assert.equal(launcherMarks("# an older launcher\n"), false);
+});
+
+test("the menu's own starts — Agents, Projects, New session — never mark a session unattended", () => {
+    const mods = path.join(HERE, "..", "mods");
+    for (const mod of fs.readdirSync(mods)) {
+        for (const file of fs.readdirSync(path.join(mods, mod)).filter((f) => f.endsWith(".js"))) {
+            assert.ok(!fs.readFileSync(path.join(mods, mod, file), "utf8").includes("--backlog-unattended"), `mods/${mod}/${file}`);
+        }
+    }
 });

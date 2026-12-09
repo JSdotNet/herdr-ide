@@ -12,6 +12,7 @@ import {
     childName,
     entryOfFolder,
     labelsOf,
+    launcherMarks,
     planChildren,
     runArguments,
     worktreeFolder,
@@ -174,4 +175,32 @@ test("the skill waits on hc, never polls, and never answers a child's dialog", (
     assert.doesNotMatch(SKILL, /--children-of/);
     assert.match(SKILL, /`<switch>` `git switch <entry-branch>`/);
     assert.match(SKILL, /^disable-model-invocation: true$/m);
+});
+
+const REAL_LAUNCHER = fs.readFileSync(path.join(HERE, "..", "scripts", "start-claude.ps1"), "utf8");
+
+test("a child of a plan is marked unattended for the launcher, before the profile and the brief", () => {
+    const args = runArguments({ name: "n", folder: "D:/w", space: null, tab: "tb2", entryId: ENTRY, transcriptId: "id-1", launcher: LAUNCHER, brief: "brief", marks: true });
+    assert.deepEqual(args.slice(-9), ["-File", LAUNCHER, "--backlog-unattended", "plan", "--session-id", "id-1", "--permission-mode", "acceptEdits", "brief"]);
+});
+
+test("planChildren marks each child only when the installed launcher takes the marker", async () => {
+    for (const marks of [true, false]) {
+        const calls = [];
+        const run = async (command, args) => {
+            calls.push([command, ...args]);
+            return { status: 0, stdout: args[0] === "worktree" || args[2] === "worktree" ? "" : "{}", stderr: "" };
+        };
+        const plan = planChildren({ run, newId: () => "id-3", newTab: () => "tbx", launcher: LAUNCHER, self: "t1", marks });
+        await plan.start({ cwd: "D:/Repos/Backlog", repo: "Backlog", entryId: ENTRY, title: "t", branch: BRANCH, cutFrom: "origin/main", brief: "brief" });
+        const ran = calls.find((c) => c[1] === "run");
+        assert.equal(ran.includes("--backlog-unattended"), marks, String(marks));
+        if (marks) assert.equal(ran[ran.indexOf("--backlog-unattended") + 1], "plan");
+    }
+});
+
+test("a launcher takes the marker when it declares it; an older one does not, and is passed none", () => {
+    assert.equal(launcherMarks(REAL_LAUNCHER), true, "scripts/start-claude.ps1");
+    assert.equal(launcherMarks("<#\n  Starts Claude Code …\n#>\n$ErrorActionPreference = 'Stop'\n"), false);
+    assert.equal(launcherMarks(null), false);
 });

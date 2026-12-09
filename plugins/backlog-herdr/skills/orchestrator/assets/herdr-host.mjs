@@ -5,7 +5,8 @@
 //   Start       `git worktree add -b herdr/<name> <root>/<repo>/<name> origin/HEAD` in the clone
 //               folder (HEAD where it has no origin/HEAD), then
 //               `herdr-app do tab.new` with that folder, argv running Claude through the
-//               start-claude.ps1 launcher with --session-id <a new id> and the
+//               start-claude.ps1 launcher with --backlog-unattended orchestrator (when the
+//               launcher takes it), --session-id <a new id> and the
 //               entry-session profile's --permission-mode (acceptEdits unless the person chose
 //               auto or dontAsk) and --settings, and the brief as `task`
 //   Report id   that new id: Claude's transcript id, the one the session's link_session carries
@@ -26,6 +27,9 @@
 // { status, stdout, stderr }, `records` holds the record, `newId()` makes a transcript id and
 // `sleep(ms)` waits and `launch()` answers the entry-session profile a start launches with
 // (agent-settings.mjs' launchProfile). herdr-call.mjs gives the real ones; the tests give recorded ones.
+// `marks`: the installed launcher takes --backlog-unattended (launcherMarks), so every start — a
+// project manager's entry, a plan the app queued, a red pull request's fixer — is marked
+// `orchestrator`, the marker that lets it open its pull request unattended (hooks/pr-policy.mjs).
 
 import { profileArguments } from "./agent-settings.mjs";
 import { portSession, sessionHost } from "./session-host-port.mjs";
@@ -71,16 +75,26 @@ export function worktreePlace({ cwd, title, transcriptId, root = WORKTREE_ROOT }
     return { branch: `${BRANCH_PREFIX}${name}`, folder: `${String(root).replace(/\\/g, "/").replace(/\/+$/, "")}/${folderName(cwd)}/${name}` };
 }
 
-// The argv tab.new runs: the launcher, on a conversation named up front, under the entry-session
-// profile the person set (agent-settings.mjs; acceptEdits when none is). herdr wraps it in the
-// default shell and appends `task` as one more argument (docs/rehearsal.md).
-export function launchArgv({ launcher, transcriptId, shell = "pwsh", profile = null, pluginCacheFile = null }) {
-    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, "--session-id", transcriptId, ...profileArguments(profile, { pluginCacheFile })];
+// Whether a launcher's text declares it takes --backlog-unattended (start-claude.ps1's
+// "# accepts: --backlog-unattended" line). An older launcher would hand the option to claude, which
+// refuses it, so such a launcher is passed none: the session then meets the pull-request hook's
+// question, which fails safe. herdr-call.mjs reads the installed launcher.
+export function launcherMarks(text) {
+    return /^\s*# accepts: --backlog-unattended\s*$/m.test(String(text ?? ""));
+}
+
+// The argv tab.new runs: the launcher, marked `orchestrator` when it takes the marker (`marks`), on
+// a conversation named up front, under the entry-session profile the person set (agent-settings.mjs;
+// acceptEdits when none is). herdr wraps it in the default shell and appends `task` as one more
+// argument (docs/rehearsal.md).
+export function launchArgv({ launcher, transcriptId, shell = "pwsh", profile = null, pluginCacheFile = null, marks = false }) {
+    const marker = marks ? ["--backlog-unattended", "orchestrator"] : [];
+    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, ...marker, "--session-id", transcriptId, ...profileArguments(profile, { pluginCacheFile })];
 }
 
 // The tab.new arguments for one start. `focus: false` keeps the person's own tab in front.
-export function tabNewArguments({ title, folder, launcher, transcriptId, brief, shell, profile, pluginCacheFile }) {
-    return { name: String(title ?? ""), folder, argv: launchArgv({ launcher, transcriptId, shell, profile, pluginCacheFile }), task: brief, focus: false };
+export function tabNewArguments({ title, folder, launcher, transcriptId, brief, shell, profile, pluginCacheFile, marks = false }) {
+    return { name: String(title ?? ""), folder, argv: launchArgv({ launcher, transcriptId, shell, profile, pluginCacheFile, marks }), task: brief, focus: false };
 }
 
 // `hc ls --json` read: the terminals, live and finished. Throws on output that is not herdr's.
@@ -137,7 +151,7 @@ export function memoryRecords(initial = []) {
 }
 
 // The port over herdr.
-export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT, shell = "pwsh", launch = async () => ({ profile: null, pluginCacheFile: null }), sleep = async () => {}, now = () => Date.now(), findTries = 10, findDelayMs = 500 }) {
+export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT, shell = "pwsh", launch = async () => ({ profile: null, pluginCacheFile: null }), sleep = async () => {}, now = () => Date.now(), findTries = 10, findDelayMs = 500, marks = false }) {
     const call = async (command, args) => {
         const answer = await run(command, args);
         return { status: answer?.status ?? 1, stdout: String(answer?.stdout ?? ""), stderr: String(answer?.stderr ?? "") };
@@ -184,7 +198,7 @@ export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT,
             if (added.status !== 0) throw failed("git worktree add", added);
             // The person's entry-session profile, read now and only for a start (agent-settings.mjs).
             const { profile, pluginCacheFile } = await launch();
-            const tab = await call("herdr-app", ["do", "tab.new", JSON.stringify(tabNewArguments({ title, folder, launcher, transcriptId, brief, shell, profile, pluginCacheFile }))]);
+            const tab = await call("herdr-app", ["do", "tab.new", JSON.stringify(tabNewArguments({ title, folder, launcher, transcriptId, brief, shell, profile, pluginCacheFile, marks }))]);
             if (tab.status !== 0) {
                 // Nothing runs in the worktree: take it and its branch back, so a retry starts clean.
                 await call("git", ["-C", cwd, "worktree", "remove", "--force", folder]);
