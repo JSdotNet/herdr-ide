@@ -2,7 +2,7 @@
 // What the dashboard works out, on a small made-up answer of collect.mjs from two machines.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { prepare, weekView, rangeView, yearView, modelName, dayString, burning, tokens, weekSpan, SCRATCH_KEY } from './reduce.js';
+import { prepare, weekView, rangeView, yearView, modelName, dayString, burning, tokens, weekSpan, SCRATCH_KEY, forAccount } from './reduce.js';
 
 const H = 3_600_000;
 const now = new Date(2026, 10, 24, 18, 30).getTime(); // Tue 24 Nov, 18:30 local
@@ -311,4 +311,42 @@ test('tokens: a value that rounds to 1000 of a unit is said in the next one', ()
 test('weekSpan: the days of a weekly window', () => {
   assert.equal(weekSpan(new Date(2026, 10, 16, 6, 0).getTime()), '9–15 Nov');
   assert.equal(weekSpan(new Date(2026, 11, 7, 6, 0).getTime()), '30 Nov – 6 Dec');
+});
+
+test('accounts: rows, sessions and the biggest carry their account, Default when none; one account narrows them all', () => {
+  const doc = {
+    tz: 'Europe/Rome',
+    limits: { claude: here.limits.claude, codex: null, accounts: { work: { name: 'Work', at: now, fiveHour: null, week: { pct: 70, resets } } } },
+    rows: [row({ d: day(0), h: 10, project: '/fixtures/u/a', cost: 3 }), row({ d: day(0), h: 11, project: '/fixtures/u/a', cost: 4, account: 'work' })],
+    sessions: [{ d: day(0), agent: 'claude', where: 'host', box: null, project: '/fixtures/u/a', n: 1 }, { d: day(0), agent: 'claude', where: 'host', box: null, project: '/fixtures/u/a', n: 2, account: 'work' }],
+    top: [{ agent: 'claude', sessionId: 'w', project: '/fixtures/u/a', where: 'host', box: null, title: 'On work', first: now - H, last: now - H, n: 1, tok: 40, cost: 4, account: 'work' }],
+  };
+  const d = prepare([{ machine: null, doc }], now);
+  assert.deepEqual(d.accounts, [{ id: 'default', name: 'Default' }, { id: 'work', name: 'Work' }]);
+  assert.deepEqual(d.rows.map((r) => r.ac), ['default', 'work']);
+  const work = forAccount(d, 'work');
+  assert.deepEqual(work.rows.map((r) => r.cost), [4]);
+  assert.deepEqual(work.sessions.map((s) => s.n), [2]);
+  assert.equal(work.top.length, 1);
+  assert.equal(forAccount(d, 'default').top.length, 0);
+  assert.equal(forAccount(d, null), d);
+  // One account (Default alone) offers no choice.
+  assert.deepEqual(data.accounts, [{ id: 'default', name: 'Default' }]);
+});
+
+test('accounts: Codex rows, sessions and biggest sessions belong to no Claude account, so only All accounts shows them', () => {
+  const doc = {
+    tz: 'Europe/Rome',
+    limits: { claude: here.limits.claude, codex: null, accounts: { work: { name: 'Work', at: now, fiveHour: null, week: { pct: 70, resets } } } },
+    rows: [row({ d: day(0), h: 10, project: '/fixtures/u/a', cost: 3 }), row({ d: day(0), h: 11, project: '/fixtures/u/a', cost: 5, agent: 'codex' })],
+    sessions: [{ d: day(0), agent: 'claude', where: 'host', box: null, project: '/fixtures/u/a', n: 1 }, { d: day(0), agent: 'codex', where: 'host', box: null, project: '/fixtures/u/a', n: 2 }],
+    top: [{ agent: 'codex', sessionId: 'x', project: '/fixtures/u/a', where: 'host', box: null, title: 'Codex', first: now - H, last: now - H, n: 1, tok: 40, cost: 5 }],
+  };
+  const d = prepare([{ machine: null, doc }], now);
+  assert.deepEqual(d.accounts, [{ id: 'default', name: 'Default' }, { id: 'work', name: 'Work' }]);
+  const def = forAccount(d, 'default');
+  assert.deepEqual(def.rows.map((r) => r.cost), [3]);
+  assert.deepEqual(def.sessions.map((s) => s.n), [1]);
+  assert.equal(def.top.length, 0);
+  assert.equal(forAccount(d, null).rows.length, 2);
 });

@@ -30,7 +30,10 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { exec, readTextFile, writeTextFile, home, appHome, checking, machines, spaces, panes, agents, theme, settings, shared, setShared, run, props, nextCommand, closeOverlay, window as app } from "herdr";
-import { prepare, weekView, rangeView, yearView, burning, tokens, weekSpan, RANGES, WEEKDAYS, MONTHS, SCRATCH_KEY, YEAR_WEEKS, COLORS, TOP, shiftDay, slashed } from "./reduce.js";
+import { prepare, weekView, rangeView, yearView, burning, tokens, weekSpan, RANGES, WEEKDAYS, MONTHS, SCRATCH_KEY, YEAR_WEEKS, COLORS, TOP, shiftDay, slashed, forAccount } from "./reduce.js";
+
+// A range's figures in the cache: its range, project filter and Claude account (empty: all).
+const viewKey = (range, filter, account) => `${range}|${filter ?? ""}|${account ?? ""}`;
 import { HOUR_MS, localMidnight, nextLocalMidnight, usableStart, WEEK_MS, evenAt } from "./pace.js";
 import { verdict, limitBlock, paceWords, levelColor, dayWord, clock, dur, dryAt, byDanger, shortWhen as whenShort } from "./limits.js";
 import Glance, { agentIcon, publishLimits } from "./glance.js";
@@ -212,6 +215,8 @@ export default class Usage extends View {
     this.modelsScroll = ScrollHandle.new();
     this.range = "week";
     this.filter = null;
+    // The Claude account shown (an id from the collector's rows), or null for all of them.
+    this.account = null;
     this.focus = null;      // the weekly limit the chart shows: "claude", "codex", or null (the one most in danger)
     this.snap = null;       // what is shown: see collect()
     this.data = null;       // the rows of the last collection, for filters; never drawn
@@ -379,9 +384,10 @@ export default class Usage extends View {
         codex: lx ? { at: lx.at, plan: lx.plan ?? null, primary: lx.primary ?? null, secondary: lx.secondary ?? null } : null,
         ranges, year, projects, machines: status,
         blocked: data.blocked, docker: data.docker, hasTop: data.top.length > 0, recent: burn, took, folds: this.folds,
+        accounts: data.accounts,
       };
       this.data = data;
-      this.cache = new Map(RANGES.map((r) => [`${r.id}|`, ranges[r.id]]));
+      this.cache = new Map(RANGES.map((r) => [viewKey(r.id, null, null), ranges[r.id]]));
       this.pending.clear();
       this.snap = snap;
       this.version++;
@@ -404,17 +410,17 @@ export default class Usage extends View {
   // The figures of the range shown, for the filter; worked out in a task the first time.
   // A filter is only taken once the rows are here (toggle()), so it never shows unfiltered.
   ensure(cx) {
-    const k = `${this.range}|${this.filter ?? ""}`;
+    const k = viewKey(this.range, this.filter, this.account);
     const v = this.cache.get(k);
     if (v) return v;
-    if (!this.filter || !this.data) return this.snap?.ranges?.[this.range] ?? null;
+    if ((!this.filter && !this.account) || !this.data) return this.snap?.ranges?.[this.range] ?? null;
     if (!this.pending.has(k)) {
       this.pending.add(k);
-      const { range, filter, data } = this;
+      const { range, filter, account, data } = this;
       cx.spawn(async (cx) => {
         await null;
         if (data !== this.data) return;
-        this.cache.set(k, rangeView(data, range, filter, data.now, this.snap.claims ?? []));
+        this.cache.set(k, rangeView(forAccount(data, account), range, filter, data.now, this.snap.claims ?? []));
         this.pending.delete(k);
         cx.notify();
       });
@@ -1215,6 +1221,8 @@ export default class Usage extends View {
     const hb = this.hoverBar !== null && rv?.bars?.[this.hoverBar] ? rv.bars[this.hoverBar] : null;
     const hp = !hb && this.hoverProject && rv ? rv.projects.find((p) => p.key === this.hoverProject) : null;
     const line = h_flex().flex_none().h(34).px(PAD).gap(16).items_center().text_size(BODY).child(this.tabs(t));
+    const accounts = this.accountTabs(t);
+    if (accounts) line.child(accounts);
     let fig = null;
     if (hb) {
       line.child(div().text_size(SECTION).font_semibold().whitespace_nowrap().child(this.barTitle(rv, hb)));
@@ -1259,6 +1267,21 @@ export default class Usage extends View {
       if (away.length) line.child(div().text_size(LABEL).text_color(t.dim).child(`without ${away.join(", ")}`));
     }
     return line;
+  }
+
+  // The Claude accounts, All first, once the rows name more than one (Default and another).
+  accountTabs(t) {
+    const accounts = this.snap?.accounts ?? [];
+    if (accounts.length < 2 || !this.data) return null;
+    return h_flex().gap(2).items_center().children([{ id: null, name: "All accounts" }, ...accounts].map((a) => {
+      const on = a.id === this.account;
+      return h_flex().id(`usage-account-${a.id ?? "all"}`).px(9).py(3).rounded(5).text_size(BODY).cursor_pointer()
+        .text_color(on ? t.foreground : t.muted)
+        .when(on, (d) => d.bg(t.selected))
+        .when(!on, (d) => d.hover((st) => st.bg(t.hover).text_color(t.foreground)))
+        .on_click((_e, cx) => { this.account = a.id; this.hoverBar = null; cx.notify(); })
+        .child(a.name);
+    }));
   }
 
   // The range tabs, each with its key.

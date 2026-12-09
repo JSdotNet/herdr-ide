@@ -12,7 +12,7 @@ The layer above a flow, herdr's counterpart of `backlog-desktop`'s `execute-plan
 
 | They say | herdr |
 | --- | --- |
-| `start_session` with the brief, and its **Fallback** | from the checkout, `node <this skill>/assets/children-call.mjs start <id> <entry-branch> <cut-from or -> @<title file> @<brief file>` — `-` when **Names** finds the branch; the files hold the title and everything under `item-brief.md`'s `---`, filled in, with `<switch>` `git switch <entry-branch>`: the start already put the worktree on it, and started the child marked unattended (`start-claude.ps1 --backlog-unattended plan`), so its `gh pr create` runs without asking the person |
+| `start_session` with the brief, and its **Fallback** | from the checkout, `node <this skill>/assets/children-call.mjs start <id> <entry-branch> <cut-from or -> @<title file> @<brief file>` — `-` when **Names** finds the branch; the files hold the title and everything under `item-brief.md`'s `---`, filled in, with `<switch>` `git switch <entry-branch>`: the start already put the worktree on it, and started the child marked unattended (`start-claude.ps1 --backlog-unattended plan`), so its `gh pr create` runs without asking the person; the child runs under the plan repository's account, else this session's own, else the entry sessions' (its `account`, `accountReason`) |
 | An entry session's `local_…` id | its terminal (`t7`), from that answer or `children-call.mjs children` |
 | `SendMessage` to an entry session | `hc send <terminal> "<message>"`; never `--force`: a blocked child waits on the person |
 | `list_sessions`, `list_events` | `children-call.mjs children`; `hc read <terminal> --lines 80` |

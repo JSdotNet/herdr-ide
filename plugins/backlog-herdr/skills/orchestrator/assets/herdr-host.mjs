@@ -8,7 +8,8 @@
 //               start-claude.ps1 launcher with --backlog-unattended orchestrator (when the
 //               launcher takes it), --session-id <a new id> and the
 //               entry-session profile's --permission-mode (acceptEdits unless the person chose
-//               auto or dontAsk) and --settings, and the brief as `task`
+//               auto or dontAsk) and --settings, the account's --config-dir when it is not
+//               Default, and the brief as `task`
 //   Report id   that new id: Claude's transcript id, the one the session's link_session carries
 //   List        `hc ls --json --all`
 //   Read state  the terminal's `status` there: working → working, blocked → waiting, idle or
@@ -25,8 +26,9 @@
 //
 // Kept free of Node imports, like the shared logic: `run(command, args)` answers
 // { status, stdout, stderr }, `records` holds the record, `newId()` makes a transcript id and
-// `sleep(ms)` waits and `launch()` answers the entry-session profile a start launches with
-// (agent-settings.mjs' launchProfile). herdr-call.mjs gives the real ones; the tests give recorded ones.
+// `sleep(ms)` waits and `launch({ cwd })` answers the entry-session profile and the account a start
+// in that clone launches with (agent-settings.mjs' launchProfile). herdr-call.mjs gives the real
+// ones; the tests give recorded ones.
 // `marks`: the installed launcher takes --backlog-unattended (launcherMarks), so every start — a
 // project manager's entry, a plan the app queued, a red pull request's fixer — is marked
 // `orchestrator`, the marker that lets it open its pull request unattended (hooks/pr-policy.mjs).
@@ -85,16 +87,17 @@ export function launcherMarks(text) {
 
 // The argv tab.new runs: the launcher, marked `orchestrator` when it takes the marker (`marks`), on
 // a conversation named up front, under the entry-session profile the person set (agent-settings.mjs;
-// acceptEdits when none is). herdr wraps it in the default shell and appends `task` as one more
-// argument (docs/rehearsal.md).
-export function launchArgv({ launcher, transcriptId, shell = "pwsh", profile = null, pluginCacheFile = null, marks = false }) {
+// acceptEdits when none is) and the chosen account's config folder (`configDir`, null for Default;
+// `defaultAccount` when Default was chosen on purpose). herdr wraps it in the default shell and
+// appends `task` as one more argument (docs/rehearsal.md).
+export function launchArgv({ launcher, transcriptId, shell = "pwsh", profile = null, pluginCacheFile = null, configDir = null, defaultAccount = false, marks = false }) {
     const marker = marks ? ["--backlog-unattended", "orchestrator"] : [];
-    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, ...marker, "--session-id", transcriptId, ...profileArguments(profile, { pluginCacheFile })];
+    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, ...marker, "--session-id", transcriptId, ...profileArguments(profile, { pluginCacheFile, configDir, defaultAccount })];
 }
 
 // The tab.new arguments for one start. `focus: false` keeps the person's own tab in front.
-export function tabNewArguments({ title, folder, launcher, transcriptId, brief, shell, profile, pluginCacheFile, marks = false }) {
-    return { name: String(title ?? ""), folder, argv: launchArgv({ launcher, transcriptId, shell, profile, pluginCacheFile, marks }), task: brief, focus: false };
+export function tabNewArguments({ title, folder, launcher, transcriptId, brief, shell, profile, pluginCacheFile, configDir, defaultAccount, marks = false }) {
+    return { name: String(title ?? ""), folder, argv: launchArgv({ launcher, transcriptId, shell, profile, pluginCacheFile, configDir, defaultAccount, marks }), task: brief, focus: false };
 }
 
 // `hc ls --json` read: the terminals, live and finished. Throws on output that is not herdr's.
@@ -196,16 +199,19 @@ export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT,
             const base = remote.status === 0 ? "origin/HEAD" : "HEAD";
             const added = await call("git", ["-C", cwd, "worktree", "add", "--no-track", "-b", branch, folder, base]);
             if (added.status !== 0) throw failed("git worktree add", added);
-            // The person's entry-session profile, read now and only for a start (agent-settings.mjs).
-            const { profile, pluginCacheFile } = await launch();
-            const tab = await call("herdr-app", ["do", "tab.new", JSON.stringify(tabNewArguments({ title, folder, launcher, transcriptId, brief, shell, profile, pluginCacheFile, marks }))]);
+            // The person's entry-session profile and the clone's account, read now and only for a
+            // start (agent-settings.mjs).
+            const { profile, pluginCacheFile, configDir = null, defaultAccount = false, account = null, reason = null, accounts = 0 } = await launch({ cwd });
+            const tab = await call("herdr-app", ["do", "tab.new", JSON.stringify(tabNewArguments({ title, folder, launcher, transcriptId, brief, shell, profile, pluginCacheFile, configDir, defaultAccount, marks }))]);
             if (tab.status !== 0) {
                 // Nothing runs in the worktree: take it and its branch back, so a retry starts clean.
                 await call("git", ["-C", cwd, "worktree", "remove", "--force", folder]);
                 await call("git", ["-C", cwd, "branch", "-D", branch]);
                 throw failed("herdr-app do tab.new", tab);
             }
-            records.put({ transcriptId, requestId: requestOf(background), title: String(title ?? ""), cwd, folder, branch, terminal: null, startedAt: now() });
+            // With no account configured the record and the tick report say nothing of accounts.
+            const chosen = account && accounts > 0 ? { account: account.name, accountReason: reason } : {};
+            records.put({ transcriptId, requestId: requestOf(background), title: String(title ?? ""), cwd, folder, branch, terminal: null, startedAt: now(), ...chosen });
             return { transcriptId };
         },
         async sessionId(handle) {
