@@ -613,7 +613,7 @@ export default class Area extends View {
     const ofSession = scope === "session";
     const here = ofSession ? focused() : null;
     const tabName = here ? spaces().flatMap((s) => s.tabs ?? []).find((tb) => tb.id === here.tab)?.name ?? null : null;
-    const followed = ofSession ? followedSessionName(shared(SELECTED), here?.agent, agents(), tabName) : null;
+    const followed = ofSession ? followedSessionName(shared(SELECTED), here?.agent, agents(), tabName, here?.tab ?? null) : null;
     // The Session area's own header says New session while that view shows (Activity
     // keeps naming the session it shows).
     const sessionName = area === "session" ? sessionHeaderName(views?.active, followed) : followed;

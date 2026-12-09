@@ -157,3 +157,17 @@ test("the resume command keeps the profile's --permission-mode, --settings and -
   assert.equal(ran.status, 0, ran.stderr);
   assert.deepEqual(JSON.parse(ran.stdout), ["--resume", "id-1", "--permission-mode", "dontAsk", "--settings", "C:/x/plugin-cache-read.json", "--add-dir", "D:/extra"]);
 });
+
+test("an agent restarted with --resume keeps resuming that conversation and drops its /loop task", { skip }, () => {
+  const script = [
+    "param($Launcher)",
+    "$ast = [System.Management.Automation.Language.Parser]::ParseFile($Launcher, [ref]$null, [ref]$null)",
+    "$fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-ResumeArguments' }, $true) | Select-Object -First 1",
+    ". ([scriptblock]::Create($fn.Extent.Text))",
+    "$out = Get-ResumeArguments -Arguments @('--resume', 'id-1', '--permission-mode', 'acceptEdits', '/loop /backlog-herdr:orchestrator')",
+    "ConvertTo-Json -Compress -InputObject @($out)",
+  ].join("\n");
+  const ran = spawnSync("pwsh", ["-NoLogo", "-NoProfile", "-Command", `& { ${script} } -Launcher '${LAUNCHER.replace(/'/g, "''")}'`], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.deepEqual(JSON.parse(ran.stdout), ["--resume", "id-1", "--permission-mode", "acceptEdits"]);
+});

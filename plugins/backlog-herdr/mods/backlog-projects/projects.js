@@ -57,6 +57,22 @@ export function planTagOf(terminal, title = null) {
 // Whether a terminal is a repository's project manager.
 export const isManager = (t) => labelsOf(t)[AGENT_LABEL] === MANAGER_KEY;
 
+// The skills the Agents menu's long-running agents run under /loop (backlog-agents/agents.js AGENTS,
+// which this mod cannot import; projects.test.mjs holds the two equal).
+export const AGENT_SKILLS = ["/backlog-herdr:orchestrator", "/backlog-tools:tend-brain", "/backlog-tools:track-goals"];
+
+// Whether a terminal runs one of the Agents menu's agents, which Projects never lists: its
+// backlog.agent label names one, or — a label cleared, or not written yet — its launch argv holds
+// `/loop [interval] <agent skill>`. A project manager is not one: it heads its group (isManager).
+// Only the label and argv say so, never a tab's name.
+export function isAgentTerminal(terminal) {
+  if (!terminal) return false;
+  const label = labelsOf(terminal)[AGENT_LABEL];
+  if (label) return label !== MANAGER_KEY;
+  const words = (Array.isArray(terminal.argv) ? terminal.argv : []).flatMap((a) => String(a).trim().split(/\s+/));
+  return words.some((w, i) => w === "/loop" && (AGENT_SKILLS.includes(words[i + 1]) || (/^\d+[smhd]$/.test(words[i + 1] ?? "") && AGENT_SKILLS.includes(words[i + 2]))));
+}
+
 // The clone folder of a `git rev-parse --path-format=absolute --git-common-dir` answer: the folder
 // holding `.git`, so a worktree's project manager starts in its clone.
 export function cloneFolderOf(common) {
@@ -126,10 +142,11 @@ export function stateOf(terminal, waiting) {
 }
 
 // Whether a terminal is a session the menu lists: a Claude (or other agent) terminal — one that
-// reports a status, or carries a transcript id — that no long-running agent claims.
+// reports a status, or carries a transcript id — that no long-running agent claims, by label or
+// argv (isAgentTerminal).
 export function isSession(terminal, reporting = new Set()) {
   const labels = labelsOf(terminal);
-  if (labels[AGENT_LABEL]) return false;
+  if (labels[AGENT_LABEL] || isAgentTerminal(terminal)) return false;
   return reporting.has(terminal?.address) || Boolean(terminal?.status) || Boolean(labels["claude.session"]);
 }
 
@@ -182,7 +199,7 @@ export function groupsOf(terminals, { reporting = new Set(), waiting = null, rep
     groups.set(repo, group);
   }
   for (const t of all) {
-    if (t.state !== "live" || labelsOf(t)[AGENT_LABEL]) continue;
+    if (t.state !== "live" || labelsOf(t)[AGENT_LABEL] || isAgentTerminal(t)) continue;
     // A sub-session shows under its plan while the plan runs; one whose plan is gone stands alone.
     if (childAddresses.has(t.address) && all.some((p) => p.address === t.parent && p.state === "live")) continue;
     const subs = (children.get(t.address) ?? []).map(row).sort(byState);
@@ -278,7 +295,7 @@ export function sessionIdOf(terminal) {
 // project manager is starting), is it the unlabelled live terminal of a tab the snapshot did not
 // hold (named as asked, when it was named) in the start's folder. Else null.
 export function startedTerminal(start, { tabs = [], terminals = [], windows = true, fallback = true } = {}) {
-  const live = (terminals ?? []).filter((t) => t?.state === "live" && !labelsOf(t)[AGENT_LABEL] && !labelsOf(t)["claude.session"]);
+  const live = (terminals ?? []).filter((t) => t?.state === "live" && !labelsOf(t)[AGENT_LABEL] && !labelsOf(t)["claude.session"] && !isAgentTerminal(t));
   const named = live.find((t) => sessionIdOf(t) === start?.transcriptId);
   if (named || !fallback) return named ?? null;
   const before = new Set(Array.isArray(start?.before) ? start.before : []);

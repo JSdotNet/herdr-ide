@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AGENTS, GRACE_MS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, startArguments, startable, stateOf, stopCommand, terminalOf, tickText, unlabelledIn } from "./agents.js";
+import { AGENTS, GRACE_MS, LABEL, agentsFrom, folderName, lastTickOf, needsYou, newTranscriptId, resumeIdOf, startArguments, startable, stateOf, stopCommand, terminalOf, tickText, transcriptPath, unlabelledIn } from "./agents.js";
 import { settingsFrom } from "./agent-settings.js";
 
 const MIN = 60_000;
@@ -149,4 +149,35 @@ test("Stop closes the agent's tab, or ends its terminal when no tab is known", (
   assert.deepEqual(stopCommand(terminal, "tab-2"), { command: "tab.close", args: { id: "tab-2" } });
   assert.deepEqual(stopCommand(terminal, null), { command: "terminal.kill", args: { terminal: "t3" } });
   assert.equal(stopCommand(null, "tab-2"), null);
+});
+
+const ID = "0f4e2a1c-9b3d-4c7e-8a2b-1d2e3f4a5b6c";
+
+test("a stopped agent's conversation is the transcript id its terminal carries, when it is one", () => {
+  assert.equal(resumeIdOf({ labels: { [LABEL]: "orchestrator", "claude.session": ID } }), ID);
+  assert.equal(resumeIdOf({ labels: { "claude.session": ID.toUpperCase() } }), ID);
+  assert.equal(resumeIdOf({ labels: { "claude.session": "abc; rm -rf" } }), null);
+  assert.equal(resumeIdOf({ labels: {} }), null);
+  assert.equal(resumeIdOf(null), null);
+});
+
+test("Start resumes a named conversation with --resume in place of --session-id, and still sends its /loop task", () => {
+  const [orch] = agentsFrom();
+  const args = startArguments(orch, { launcher: "l", settings: withOrchestrator, home: HOME, transcriptId: ID, resume: true });
+  assert.deepEqual(args.argv.slice(-4), ["--resume", ID, "--permission-mode", "acceptEdits"]);
+  assert.equal(args.argv.includes("--session-id"), false);
+  assert.equal(args.task, "/loop /backlog-herdr:orchestrator");
+});
+
+test("an agent's transcript sits in Claude's projects folder named for the folder it started in", () => {
+  assert.equal(folderName("D:\\Repos\\Backlog"), "D--Repos-Backlog");
+  assert.equal(folderName("C:/Users/you/My Brain"), "C--Users-you-My-Brain");
+  assert.equal(transcriptPath("C:/Users/you/.claude", "D:/Repos/Backlog", ID), `C:/Users/you/.claude/projects/D--Repos-Backlog/${ID}.jsonl`);
+});
+
+test("folderName is the session mod's, byte for byte (a mod cannot import a sibling's file)", () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const line = (file) => fs.readFileSync(file, "utf8").split(/\r?\n/).find((l) => l.startsWith("export const folderName"));
+  assert.ok(line(path.join(here, "agents.js")));
+  assert.equal(line(path.join(here, "agents.js")), line(path.join(here, "..", "backlog-session", "session.js")));
 });

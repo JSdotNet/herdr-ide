@@ -80,6 +80,17 @@ test("a session-scoped header names the menu's live pick, else the focused agent
   assert.equal(followedSessionName({ terminal: "a" }, null, list, "other"), "PLAN herdr-ide", "an agent wins over the tab");
 });
 
+test("a session-scoped header follows focus once it leaves the picked session's tab, as the chat does", () => {
+  const list = [
+    { address: "a", tab: "t1", tab_name: "Orchestrator" },
+    { address: "b", tab: "t2", tab_name: "fix the header" },
+  ];
+  assert.equal(followedSessionName({ terminal: "a", tab: "t1" }, "b", list, "fix the header", "t2"), "fix the header", "a new session's tab, focused");
+  assert.equal(followedSessionName({ terminal: "a", tab: "t1" }, null, list, "Claude Code", "t3"), "Claude Code", "a focused tab with no agent yet");
+  assert.equal(followedSessionName({ terminal: "a", tab: "t1" }, "a", list, "Orchestrator", "t1"), "Orchestrator", "still on the pick's tab");
+  assert.equal(followedSessionName({ terminal: "a" }, "b", list, "fix the header"), "Orchestrator", "no focused tab known: the pick holds");
+});
+
 test("the Menu's footer is backlog-area's one row, not workspace-chrome's two", () => {
   const footer = find(layout, "sidebar-footer");
   assert.equal(footer?.content?.mod, "backlog-area");

@@ -2,16 +2,19 @@
 // load it without herdr.
 //
 // "session": the area shows one session — the one the menu picked (`backlog.selectedSession`)
-// while its terminal is live, else the focused tab's agent, as backlog-session follows it.
+// while its terminal is live and focus stays on its tab, else the focused tab's agent, as
+// backlog-session follows it.
 export const SELECTED = "backlog.selectedSession";
 
 // The tab name of the session a "session" area shows: the followed agent's, else the focused
 // tab's (a tab with no agent running still fills the Session area). Null when there is neither.
-export function followedSessionName(selected, focusedAgent, agentList, focusedTabName = null) {
+// The pick holds only while focus is on its tab (`focusedTab`, when known): once the person moves to
+// another tab — a session just started included — focus leads, as backlog-chat's followed() does.
+export function followedSessionName(selected, focusedAgent, agentList, focusedTabName = null, focusedTab = null) {
   const list = agentList ?? [];
-  const live = new Set(list.map((a) => a.address));
-  const picked = selected?.terminal ?? null;
-  const address = picked && live.has(picked) ? picked : focusedAgent ?? null;
+  const picked = selected?.terminal ? list.find((a) => a.address === selected.terminal) ?? null : null;
+  const left = picked && focusedTab != null && picked.tab != null && focusedTab !== picked.tab;
+  const address = picked && !left ? picked.address : focusedAgent ?? null;
   const agent = address ? list.find((a) => a.address === address) : null;
   const name = agent?.tab_name || agent?.pane_name || agent?.title || focusedTabName || null;
   return name ? String(name) : null;

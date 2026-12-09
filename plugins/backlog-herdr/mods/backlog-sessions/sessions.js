@@ -38,6 +38,28 @@ export const MODELS = ["opus", "fable", "sonnet", "haiku"];
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 export const DEFAULT = "default";
 
+// The model, effort and permission mode New session last started with, as kept between windows
+// (view.js keeps the text): each read back only when still one the view offers, else its default,
+// so a stale or hand-edited value never reaches the launch.
+export function launchChoiceFrom(text) {
+  let given = null;
+  try {
+    given = text ? JSON.parse(text) : null;
+  } catch {
+    given = null;
+  }
+  const o = given && typeof given === "object" && !Array.isArray(given) ? given : {};
+  const one = (value, valid, fallback) => (value === DEFAULT || valid.includes(value) ? value : fallback);
+  return {
+    model: one(o.model, MODELS, DEFAULT),
+    effort: one(o.effort, EFFORTS, DEFAULT),
+    mode: PERMISSION_MODES.includes(o.mode) ? o.mode : DEFAULT_PERMISSION_MODE,
+  };
+}
+
+// The text launchChoiceFrom reads: the three picks alone.
+export const launchChoiceText = ({ model, effort, mode }) => JSON.stringify({ model, effort, mode });
+
 // The prefixes Move to Shaping offers; backlog-shaping lists a session whose name starts with one.
 export const SHAPING_PREFIXES = ["PLAN", "ARTIFACT", "DESIGN", "RESEARCH"];
 // Every prefix backlog-shaping reads, `+PLAN` before PLAN so it wins, CHECK its final-check runs.

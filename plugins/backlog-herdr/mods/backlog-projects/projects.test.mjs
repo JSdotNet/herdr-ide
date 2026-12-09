@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AGENT_LABEL, ENTRY_LABEL, MANAGER_KEY, PENDING_STARTS, REPOSITORY_LABEL, UNREAD, errorLineOf, inPlan, pendingStarts, startedTerminal, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerTabName, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { AGENTS } from "../backlog-agents/agents.js";
+import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, PENDING_STARTS, REPOSITORY_LABEL, UNREAD, errorLineOf, inPlan, pendingStarts, startedTerminal, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerTabName, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -93,6 +94,44 @@ test("a long-running agent stays in the Agents menu, even running a plan", () =>
     T("c1", { parent: "a1", labels: { [ENTRY_LABEL]: "e1" } }),
   ]);
   assert.deepEqual(groups.flatMap((g) => g.rows.map((r) => r.address)), []);
+});
+
+// An agent's tab as herdr shows it: the start-claude.ps1 launcher, with the /loop task appended.
+const agentArgv = (task, id = "0f4e2a1c-9b3d-4c7e-8a2b-1d2e3f4a5b6c") => ["pwsh", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/h/bin/start-claude.ps1", "--session-id", id, "--permission-mode", "acceptEdits", task];
+
+test("an agent's terminal: its backlog.agent label, or a /loop of an agent skill in its argv; never a project manager", () => {
+  assert.equal(isAgentTerminal(T("o", { labels: { [AGENT_LABEL]: "orchestrator" } })), true);
+  assert.equal(isAgentTerminal(T("o", { labels: { [AGENT_LABEL]: "" }, argv: agentArgv("/loop /backlog-herdr:orchestrator") })), true, "a cleared label, its argv still says");
+  assert.equal(isAgentTerminal(T("b", { argv: agentArgv("/loop 15m /backlog-tools:tend-brain") })), true, "with an interval");
+  assert.equal(isAgentTerminal(T("g", { argv: ["claude", "/loop", "/backlog-tools:track-goals"] })), true, "split arguments");
+  assert.equal(isAgentTerminal(T("pm", { labels: { [AGENT_LABEL]: MANAGER_KEY }, argv: agentArgv("/loop /backlog-herdr:project-manager JSdotNet/Backlog") })), false);
+  assert.equal(isAgentTerminal(T("s", { argv: agentArgv("fix /backlog-herdr:orchestrator's tick") })), false, "a skill named in a task, not under /loop");
+  assert.equal(isAgentTerminal(T("s", { argv: agentArgv("/loop /backlog-herdr:orchestrator-ish") })), false);
+  assert.equal(isAgentTerminal(T("s", { name: "Orchestrator" })), false, "a tab's name alone says nothing");
+  assert.equal(isAgentTerminal(null), false);
+});
+
+test("the agent skills are the Agents menu's own, the ones a /loop starts", () => {
+  assert.deepEqual([...AGENT_SKILLS].sort(), AGENTS.map((a) => a.skill).filter(Boolean).sort());
+});
+
+test("an agent is never listed in Projects: not by a cleared label, nor by argv alone; the project manager still heads its group", () => {
+  const manager = { address: "pm", state: "live", status: "idle", cwd: "D:/Repos/Backlog", labels: { [AGENT_LABEL]: MANAGER_KEY, [REPOSITORY_LABEL]: "JSdotNet/Backlog" }, argv: agentArgv("/loop /backlog-herdr:project-manager JSdotNet/Backlog") };
+  const [group] = groupsOf([
+    T("s1", { name: "fix", argv: agentArgv("fix it") }),
+    T("old", { status: null, labels: { [AGENT_LABEL]: "", "claude.session": "0f4e2a1c-9b3d-4c7e-8a2b-1d2e3f4a5b6c" }, argv: agentArgv("/loop /backlog-herdr:orchestrator") }),
+    T("bare", { argv: agentArgv("/loop /backlog-tools:track-goals") }),
+    manager,
+  ]);
+  assert.deepEqual(group.rows.map((r) => r.address), ["s1"]);
+  assert.equal(group.manager.address, "pm");
+});
+
+test("a pending start never claims an agent's terminal, even one no label claims yet", () => {
+  const start = { transcriptId: "s-1", before: [], folder: "D:/Repos/Backlog", name: "Orchestrator", since: 1 };
+  const tabs = [{ id: "new", name: "Orchestrator" }];
+  const agent = { address: "t2", state: "live", cwd: "D:/Repos/Backlog", labels: { "herdr.tab": "new" }, argv: agentArgv("/loop /backlog-herdr:orchestrator", "s-1") };
+  assert.equal(startedTerminal(start, { tabs, terminals: [agent] }), null);
 });
 
 test("a sub-session whose plan is gone stands on its own", () => {

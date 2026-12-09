@@ -14,7 +14,8 @@
 // - Bottom, where the chat's composer sits: one box, "Describe a task or ask a question" (Enter
 //   starts, Shift+Enter a new line), and under it the chips: the folder, Worktree (a folder inside
 //   a clone; on until the person unticks it, kept across starts and folders), the model and effort,
-//   the permission mode. Each opens a small dropdown on its chip.
+//   the permission mode, these three as last picked (kept across windows). Each opens a small
+//   dropdown on its chip.
 //
 // The first message names the tab (./sessions.js sessionNameFrom, a Shaping prefix kept) and, with
 // Worktree on, the branch: `git -C <clone> worktree add -b <branch> <root>/<repository>/<slug>`
@@ -56,13 +57,17 @@ import COMMANDS from "./commands.js";
 import { fileRef, insertAt, matchSlash, pluginRows, pluginSkills, plusMenu, sameSlash, slashAt } from "./composer.js";
 import { discoverSkills } from "./skills.js";
 import {
-  AGENT_LABEL, attachmentFolders, DEFAULT, DEFAULT_PERMISSION_MODE, EFFORTS, MODELS, PENDING_STARTS, PERMISSION_MODES, SESSION_LABEL,
-  addPendingStart, branchFrom, cloneFolderOf, defaultFolder, effortLabel, folderChoices, modeDescription, modeLabel, modelLabel, newTranscriptId,
+  AGENT_LABEL, attachmentFolders, DEFAULT, EFFORTS, MODELS, PENDING_STARTS, PERMISSION_MODES, SESSION_LABEL,
+  addPendingStart, branchFrom, cloneFolderOf, launchChoiceFrom, launchChoiceText, defaultFolder, effortLabel, folderChoices, modeDescription, modeLabel, modelLabel, newTranscriptId,
   projectChoices, rememberFolder, repositoryOf, sessionNameFrom, slashed, spaceAfter, startArguments, worktreePlan, worktreeRoot,
 } from "./sessions.js";
 
 // This mod's recent starts.
 const RECENT = "recent";
+// The session picked in the menu, shared by Shaping, Agents and Projects (backlog-area/scope.js).
+const SELECTED = "backlog.selectedSession";
+// The model, effort and permission mode the last start was set to, offered again on the next.
+const LAUNCH = "backlog-sessions.launch";
 const ROOT_VARIABLE = "BACKLOG_HERDR_WORKTREES";
 // The Session area's stack and the view a start lands on.
 const STACK = "views";
@@ -85,6 +90,14 @@ const DISK = {
   readText: (path) => readTextFile(path),
   readdir: (path) => readdir(path).catch(() => []),
 };
+
+function readLaunch() {
+  try {
+    return launchChoiceFrom(localStorage.getItem(LAUNCH));
+  } catch {
+    return launchChoiceFrom(null);
+  }
+}
 
 function readRecent() {
   try {
@@ -123,9 +136,8 @@ export default class NewSessionView {
     this.repositoriesAt = 0;
     this.repositoriesBusy = false;
     this.client = new BacklogClient(props()?.build);
-    this.mode = DEFAULT_PERMISSION_MODE;
-    this.model = DEFAULT;
-    this.effort = DEFAULT;
+    // The person's last picks, kept across windows (keepLaunch).
+    ({ mode: this.mode, model: this.model, effort: this.effort } = readLaunch());
     // The person's preference: on until they untick it, kept across starts and folders. A folder
     // outside git hides the chip and starts without a worktree (start checks cloneOf).
     this.worktree = true;
@@ -505,6 +517,15 @@ export default class NewSessionView {
     return text.trim() ? branchFrom(text) : this.spareBranch;
   }
 
+  // Keeps the model, effort and mode just picked, so the next New session offers them again.
+  keepLaunch() {
+    try {
+      localStorage.setItem(LAUNCH, launchChoiceText({ model: this.model, effort: this.effort, mode: this.mode }));
+    } catch {
+      // Kept while the window is open.
+    }
+  }
+
   start(cx) {
     if (this.starting) return;
     const text = this.task.value().trim();
@@ -533,6 +554,8 @@ export default class NewSessionView {
         });
         const before = new Set(spaces().flatMap((s) => (s.tabs ?? []).map((t) => t.id)));
         run("tab.new", args);
+        // The menu's pick no longer leads: the header and chat follow the new, focused tab.
+        setShared(SELECTED, null);
         setShared(PENDING_STARTS, addPendingStart(shared(PENDING_STARTS), { since: Date.now(), before: [...before], folder: args.folder, name: args.name ?? null, transcriptId }));
         this.recent = rememberFolder(this.recent, this.folder);
         try {
@@ -638,7 +661,7 @@ export default class NewSessionView {
       .text_color(on ? t.foreground : t.muted)
       .when(on, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .on_click((_e, cx) => { this.mode = mode; this.drop = null; this.task.focus(); cx.notify(); })
+      .on_click((_e, cx) => { this.mode = mode; this.keepLaunch(); this.drop = null; this.task.focus(); cx.notify(); })
       .child(div().w(12).flex_none().text_size(12.5).text_color(t.accent).child(on ? "✓" : ""))
       .child(v_flex().min_w(0).gap(1)
         .child(div().text_size(12.5).child(modeLabel(mode)))
@@ -754,10 +777,10 @@ export default class NewSessionView {
     const modelDrop = this.dropdown(t, "model", "bottom_right", modelLabel(this.model, this.effort), "Model and effort",
       v_flex().w(220).gap(1)
         .child(this.head(t, "Model"))
-        .children([DEFAULT, ...MODELS].map((m) => this.pickRow(t, `model-${m}`, m === DEFAULT ? "Default" : modelLabel(m, DEFAULT), m === this.model, () => { this.model = m; })))
+        .children([DEFAULT, ...MODELS].map((m) => this.pickRow(t, `model-${m}`, m === DEFAULT ? "Default" : modelLabel(m, DEFAULT), m === this.model, () => { this.model = m; this.keepLaunch(); })))
         .child(div().my(4).h(1).bg(t.border))
         .child(this.head(t, "Effort"))
-        .children([DEFAULT, ...EFFORTS].map((e) => this.pickRow(t, `effort-${e}`, e === DEFAULT ? "Default" : effortLabel(e), e === this.effort, () => { this.effort = e; }))));
+        .children([DEFAULT, ...EFFORTS].map((e) => this.pickRow(t, `effort-${e}`, e === DEFAULT ? "Default" : effortLabel(e), e === this.effort, () => { this.effort = e; this.keepLaunch(); }))));
     const modeDrop = this.dropdown(t, "mode", "bottom_right", modeLabel(this.mode), "Permission mode",
       v_flex().w(320).gap(1).child(this.head(t, "Permission mode")).children(PERMISSION_MODES.map((m) => this.modeRow(t, m))));
     const worktree = h_flex().id("chip-worktree").flex_none().gap(6).px(8).h(26).items_center().rounded(7).cursor_pointer()

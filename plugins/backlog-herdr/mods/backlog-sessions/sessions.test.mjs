@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_PERMISSION_MODE, DEFAULT_ROOT, PENDING_STARTS, PERMISSION_MODES, RECENT_LIMIT, SHAPING_PREFIXES, UNREAD, addPendingStart,
-  attachmentFolders, branchFrom, branchProblem, defaultFolder, effortLabel, folderChoices, modeDescription, modeLabel, projectChoices, usableRepositories, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
+  DEFAULT, attachmentFolders, branchFrom, launchChoiceFrom, launchChoiceText, branchProblem, defaultFolder, effortLabel, folderChoices, modeDescription, modeLabel, projectChoices, usableRepositories, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
   shapingName, slugOf, spaceAfter, startArguments, unreadList, withUnread, worktreePlan, worktreeRoot,
 } from "./sessions.js";
 import { attachmentsFrom, composeMessage } from "./attachments.js";
@@ -367,4 +367,19 @@ test("an insert leaves a space after it on its own line: steps over a space, els
   assert.deepEqual(spaceAfter(insertAt("fix this", 8, "@a.png")), { text: "fix this @a.png ", caret: 16 });
   assert.deepEqual(spaceAfter(insertAt("fix  this", 4, "@a.png")), { text: "fix @a.png this", caret: 11 });
   assert.deepEqual(spaceAfter(insertAt("", 0, "/plugin:skill")), { text: "/plugin:skill ", caret: 14 });
+});
+
+test("the launch choice read back: each of model, effort and mode kept only when valid, else its default", () => {
+  const fallback = { model: DEFAULT, effort: DEFAULT, mode: DEFAULT_PERMISSION_MODE };
+  assert.deepEqual(launchChoiceFrom('{"model":"sonnet","effort":"high","mode":"plan"}'), { model: "sonnet", effort: "high", mode: "plan" });
+  assert.deepEqual(launchChoiceFrom('{"model":"default","effort":"default","mode":"dontAsk"}'), { model: DEFAULT, effort: DEFAULT, mode: "dontAsk" });
+  assert.deepEqual(launchChoiceFrom('{"model":"gpt","effort":9,"mode":"bypassPermissions"}'), fallback);
+  assert.deepEqual(launchChoiceFrom('{"model":"opus"}'), { ...fallback, model: "opus" });
+  for (const text of [null, undefined, "", "not json", "[]", "null", "7"]) assert.deepEqual(launchChoiceFrom(text), fallback, String(text));
+});
+
+test("the launch choice written is read back as itself", () => {
+  const choice = { model: "haiku", effort: "max", mode: "auto" };
+  assert.deepEqual(launchChoiceFrom(launchChoiceText(choice)), choice);
+  assert.deepEqual(JSON.parse(launchChoiceText({ ...choice, extra: 1 })), choice);
 });

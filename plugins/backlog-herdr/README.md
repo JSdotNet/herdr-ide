@@ -786,7 +786,12 @@ mod then labels that tab's terminal `backlog.agent=<key>` and `claude.session=<i
 the palette's **Stop the orchestrator** and its siblings (`backlog-agents.stop-<key>`): it cancels a
 Start still in progress and closes the agent's tab (`tab.close`, which herdr confirms while the
 agent works; `terminal.kill` when the tab is not known), so the row reads missing and offers Start
-again. An agent with no folder, or only the home
+again. A **stopped** row — its labelled terminal a shell Claude left — opens that tab on a click, as a
+running row does, and its **Start** resumes the conversation the terminal names (`claude.session`)
+with `--resume <id>` and the same `/loop <skill>` message when its transcript
+(`~/.claude/projects/<folder>/<id>.jsonl`) is in the agent's folder; else it starts a new one. Either
+way the old tab is closed (`tab.close`, else `terminal.kill`), so no unlabelled agent shell lingers.
+An agent with no folder, or only the home
 folder, starts nowhere else: Start opens the folder picker first and keeps the folder chosen;
 cancelling starts nothing. The gear on the header, and the palette's **Backlog agents settings**,
 open the Agents tab of the [Backlog settings dialog](#layout-settings).
@@ -816,7 +821,7 @@ Agents, and a group with only a project manager still shows.
 | Row | Is | Shows |
 | --- | --- | --- |
 | Repository | every session whose folder is in a clone or one of its worktrees, named by the clone's folder (two clones with one folder name share a group) | its name and how many live sessions; folded, a needs-you badge |
-| Session | a live terminal that reports an agent status or carries `claude.session`, not a long-running agent (`backlog.agent`) | its herdr state, its tab's name, the provider, the needs-you badge |
+| Session | a live terminal that reports an agent status or carries `claude.session`, not a long-running agent: one labelled `backlog.agent`, or whose launch argv runs `/loop` of an Agents skill (a label cleared or not yet written) | its herdr state, its tab's name, the provider, the needs-you badge |
 | Plan | the terminal execute-plan starts its entry sessions under (their `parent`, labelled `backlog.entry`), or one whose tab execute-plan titled `<tag>:execute-plan` or whose launch argv runs `execute-plan +<tag>` | its most urgent session's state, `done / total`, and a bar marked as the plan-based task list marks it: done green, in a session yellow, ready teal |
 | Sub-session | one of the plan's entry sessions, live or finished | its state; a finished one dimmed |
 
@@ -856,8 +861,8 @@ the chips, each with a small dropdown of its own:
 | --- | --- | --- |
 | Folder | the same folders, and Browse… | `tab.new.folder`; nothing starts without one |
 | Worktree | for a folder inside a clone; on until the person unticks it, kept across starts and folders | `git -C <clone> worktree add -b <branch> <root>/<repo>/<slug>` first, the branch `claude/` and the message's first words (else `claude/session-<hex>`), `<root>` being `BACKLOG_HERDR_WORKTREES` or else `D:/worktrees/herdr`; a git failure shows above the box and starts nothing |
-| Model · effort | Default, Opus, Fable, Sonnet, Haiku; Default, Low, Medium, High, Extra high, Max | `--model <alias>`, `--effort`; Default adds neither |
-| Permission mode | Auto, Accept edits (default), Manual, Plan, Don't ask — most permission to least, each with Claude Code's one-line description | `--permission-mode`; never `bypassPermissions`, which the launcher refuses |
+| Model · effort | Default, Opus, Fable, Sonnet, Haiku; Default, Low, Medium, High, Extra high, Max; the last picks, kept across windows | `--model <alias>`, `--effort`; Default adds neither |
+| Permission mode | Auto, Accept edits (default), Manual, Plan, Don't ask — most permission to least, each with Claude Code's one-line description; the last pick, kept across windows | `--permission-mode`; never `bypassPermissions`, which the launcher refuses |
 
 Files dropped anywhere on the view, files copied in Explorer and a clipboard image pasted into the
 box attach to the first message as in the chat: chips over the box, each a line after the text. A
@@ -871,8 +876,9 @@ tab's images go with it.
 The box's text is the first message (`tab.new.task`), and its first words name the tab — a Shaping
 prefix it starts with (`PLAN: …`) kept, so the session lists in Shaping. Start runs `tab.new` in the
 focused space, focused, running `bin/start-claude.ps1 --session-id <new id>` with those flags, so a
-reboot resumes it on the same conversation, hands the start on as `backlog.pendingStarts` and turns
-the Session area to Chat, where the new session is. `backlog-projects` labels the new tab's
+reboot resumes it on the same conversation, hands the start on as `backlog.pendingStarts`, clears
+the menu's pick (`backlog.selectedSession`) and turns the Session area to Chat, where the new session
+is; the Session header, like the chat, follows the focused tab once focus leaves the picked one's. `backlog-projects` labels the new tab's
 terminal — the one whose launch argv names that id — `claude.session=<id>`, never `backlog.agent`,
 and selects it in the menu, so it appears in Projects (or Shaping) and the Session area follows it;
 one not found within 30 seconds is dropped with an error line under Projects. A value Claude would

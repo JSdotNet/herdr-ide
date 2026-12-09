@@ -53,13 +53,15 @@ export function unlabelledIn(tabId, terminals) {
 // `/loop <skill>` as its first message. herdr appends `task` to argv as one more argument.
 // The conversation is named up front (`--session-id`), so the terminal can carry it as
 // `claude.session=<id>` and a Backlog question its session asks reaches the row's badge.
+// `resume` restarts a stopped agent on the conversation it had (`--resume <transcriptId>`), so a
+// Start does not lose what the agent knew; its /loop task is sent again all the same.
 // null when the agent has no folder to start in, the home folder included: Start asks for one then,
 // rather than open it where Claude Code would ask for workspace trust on every start.
-export function startArguments(agent, { launcher, settings, home = null, pluginCacheFile = null, transcriptId, shell = "pwsh" }) {
+export function startArguments(agent, { launcher, settings, home = null, pluginCacheFile = null, transcriptId, resume = false, shell = "pwsh" }) {
   const folder = folderFor(agent.key, settings, agent.folder, { home });
   if (!folder) return null;
   const argv = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher];
-  if (transcriptId) argv.push("--session-id", transcriptId);
+  if (transcriptId) argv.push(resume ? "--resume" : "--session-id", transcriptId);
   argv.push(...profileArguments(settings?.agents, { pluginCacheFile }));
   const args = { name: agent.title, argv, focus: true, folder };
   if (agent.skill) args.task = `/loop ${agent.skill}`;
@@ -89,6 +91,24 @@ export function newTranscriptId(random = Math.random) {
   const s = hex.join("");
   return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20)}`;
 }
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// The conversation a stopped agent's terminal still names (`claude.session`, labelled at its Start),
+// so Start can resume it; null when the label is missing or not a transcript id, since it goes on
+// the command line.
+export function resumeIdOf(terminal) {
+  const id = labelsOf(terminal)["claude.session"];
+  return typeof id === "string" && GUID.test(id) ? id.toLowerCase() : null;
+}
+
+// A Claude projects/ folder name for a working folder, as Claude Code makes it (the same line as
+// backlog-session/session.js: a mod cannot import a sibling's file).
+export const folderName = (cwd) => String(cwd ?? "").replace(/[^A-Za-z0-9]/g, "-");
+
+// Where Claude keeps the transcript of conversation `id` started in `folder`: Start resumes only a
+// conversation whose transcript is there, since `--resume` of a missing one fails.
+export const transcriptPath = (claudeHome, folder, id) => `${claudeHome}/projects/${folderName(folder)}/${id}.jsonl`;
 
 // Whether the agent waits on the person: herdr reports it blocked, or Backlog holds a question its
 // session asked — `backlog.needsYou`, which backlog-notify publishes, lists those sessions by the
