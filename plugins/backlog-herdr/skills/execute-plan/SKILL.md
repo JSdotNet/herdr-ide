@@ -12,13 +12,15 @@ The layer above a flow, herdr's counterpart of `backlog-desktop`'s `execute-plan
 
 | They say | herdr |
 | --- | --- |
-| `start_session` with the brief, and its **Fallback** | from the checkout, `node <this skill>/assets/children-call.mjs start <id> <entry-branch> <cut-from or -> @<title file> @<brief file>` — `-` when **Names** finds the branch; the files hold the title and everything under `item-brief.md`'s `---`, filled in, with `<switch>` `git switch <entry-branch>`: the start already put the worktree on it |
+| `start_session` with the brief, and its **Fallback** | from the checkout, `node <this skill>/assets/children-call.mjs start <id> <entry-branch> <cut-from or -> @<title file> @<brief file>` — `-` when **Names** finds the branch; the files hold the title and everything under `item-brief.md`'s `---`, filled in, with `<switch>` `git switch <entry-branch>`: the start already put the worktree on it, and started the child marked unattended (`start-claude.ps1 --backlog-unattended plan`), so its `gh pr create` runs without asking the person; the child runs under the plan repository's account, else this session's own, else the entry sessions' (its `account`, `accountReason`) |
 | An entry session's `local_…` id | its terminal (`t7`), from that answer or `children-call.mjs children` |
 | `SendMessage` to an entry session | `hc send <terminal> "<message>"`; never `--force`: a blocked child waits on the person |
 | `list_sessions`, `list_events` | `children-call.mjs children`; `hc read <terminal> --lines 80` |
 | `wake_when_done`, the 2-hour wake-up | `hc wait --children any --json --timeout 3600`, run in the background so its exit wakes this session, re-run on a check-in (`ended: false`) and after each wake |
 | `/backlog-desktop:execute-plan` in a handoff | `/backlog-herdr:execute-plan`, for a checkout run in herdr |
 | Titling a session | `herdr-app do tab.rename` with `id` this terminal's `herdr.tab` label (`hc get $HC_TERMINAL_ID --json`) per **Names** |
+
+This session is marked only when the orchestrator started it: otherwise its own `gh pr create`, the integration branch's, waits for the person to allow it (`hooks/pr-policy.mjs`), so say so when you reach it.
 
 The body runs past the 40-line budget: herdr installs no `backlog-desktop`, so its workflow is stated here again.
 

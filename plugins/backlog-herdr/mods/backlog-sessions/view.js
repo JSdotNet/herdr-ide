@@ -14,8 +14,10 @@
 // - Bottom, where the chat's composer sits: one box, "Describe a task or ask a question" (Enter
 //   starts, Shift+Enter a new line), and under it the chips: the folder, Worktree (a folder inside
 //   a clone; on until the person unticks it, kept across starts and folders), the model and effort,
-//   the permission mode, these three as last picked (kept across windows). Each opens a small
-//   dropdown on its chip.
+//   the permission mode, these three as last picked (kept across windows), and, once the Backlog
+//   settings' Agents tab lists an account (./agent-settings.js, backlog-agents' copy), the account:
+//   the chosen repository's, else the entry sessions', until the person picks another; the pick
+//   holds until the folder changes. Each opens a small dropdown on its chip.
 //
 // The first message names the tab (./sessions.js sessionNameFrom, a Shaping prefix kept) and, with
 // Worktree on, the branch: `git -C <clone> worktree add -b <branch> <root>/<repository>/<slug>`
@@ -62,6 +64,7 @@ import {
   addPendingStart, branchFrom, cloneFolderOf, launchChoiceFrom, launchChoiceText, defaultFolder, effortLabel, folderChoices, modeDescription, modeLabel, modelLabel, newTranscriptId,
   projectChoices, rememberFolder, repositoryOf, sessionNameFrom, slashed, spaceAfter, startArguments, worktreePlan, worktreeRoot,
 } from "./sessions.js";
+import { DEFAULT_ACCOUNT, accountFor, defaultChosen, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath } from "./agent-settings.js";
 
 // This mod's recent starts.
 const RECENT = "recent";
@@ -152,7 +155,10 @@ export default class NewSessionView {
     // The sweep's state: %TEMP% once read (null when it cannot be), the folders stale last pass.
     this.temp = undefined;
     this.suspects = [];
-    // The dropdown open on a chip: "folder", "model", "mode" or null.
+    // The person's agent settings, for the account chip, and the account picked (null: the default).
+    this.agentSettings = agentSettingsFrom(null);
+    this.accountPick = null;
+    // The dropdown open on a chip: "folder", "model", "mode", "account" or null.
     this.drop = null;
     // The branch an empty first message gets, drawn once so the hint does not change per frame.
     this.spareBranch = branchFrom("");
@@ -165,7 +171,7 @@ export default class NewSessionView {
     this.menuAt = 0;
     this.menuOff = false;
     this.menuScroll = ScrollHandle.new();
-    // Skills found on disk, by folder key: { plugins, skills } (skills.js discoverSkills).
+    // Skills found on disk, by folder and Claude folder (skillsKey): { plugins, skills } (skills.js discoverSkills).
     this.found = new Map();
     this.finding = new Set();
     // The folders added with "+" › Add folder, each one `--add-dir` at the start.
@@ -216,14 +222,53 @@ export default class NewSessionView {
     if (checking()) return;
     if (this.folder) this.discover(this.folder, cx);
     this.readRepositories(cx);
+    this.readAgentSettings(cx);
     for (const folder of [...this.liveFolders(), ...this.recent]) this.resolve(folder, cx);
     cx.timer.every(RESOLVE_MS, (cx) => {
       if (!this.showing()) return;
-      if (Date.now() - this.repositoriesAt > REPOSITORIES_MS) this.readRepositories(cx);
+      if (Date.now() - this.repositoriesAt > REPOSITORIES_MS) {
+        this.readRepositories(cx);
+        this.readAgentSettings(cx);
+      }
       // The live folders are listed only while Backlog's repositories are not.
       if (!projectChoices({ repositories: this.repositories })) for (const f of this.liveFolders()) this.resolve(f, cx);
     });
     cx.timer.every(SWEEP_MS, (cx) => cx.spawn(async () => { await this.sweepAttachments().catch(() => {}); }));
+  }
+
+  // The accounts the Agents tab keeps, for the account chip; unreadable is none.
+  readAgentSettings(cx) {
+    cx.spawn(async (cx) => {
+      const text = await readTextFile(agentSettingsPath(appHome())).catch(() => null);
+      this.agentSettings = agentSettingsFrom(text, { home: home() });
+      // The account a start runs under may have changed, and with it the skills on offer.
+      if (this.folder) this.discover(this.folder, cx);
+      cx.notify();
+    });
+  }
+
+  // The account the start runs under: the one picked while it is still listed, else the chosen
+  // repository's (its owner/name, as Backlog lists it), else the entry sessions', else Default —
+  // with `defaultAccount` when Default was chosen on purpose while accounts exist.
+  accountChoice(chosen) {
+    const settings = this.agentSettings;
+    const picked = this.accountPick === DEFAULT_ACCOUNT.id ? DEFAULT_ACCOUNT : settings.accounts.find((a) => a.id === this.accountPick);
+    const got = picked ? { account: picked, reason: "picked" } : accountFor("entries", settings, { repository: chosen?.kind === "repository" ? chosen.detail : null });
+    return { account: got.account, defaultAccount: defaultChosen(settings, got) };
+  }
+
+  account(chosen) {
+    return this.accountChoice(chosen).account;
+  }
+
+  // The skills found for a folder are the Claude folder's of the account a start there runs under:
+  // keyed by both, so a change of account reads them again.
+  skillsKey(folder) {
+    const key = keyOf(folder);
+    if (!key) return null;
+    const chosen = this.choices().find((c) => keyOf(c.folder) === key);
+    const claude = this.account(chosen).configDir ?? `${slashed(home())}/.claude`;
+    return { key: `${key}|${keyOf(claude)}`, claude };
   }
 
   // Backlog's repositories, for the project select. A failure keeps the folders herdr knows.
@@ -289,6 +334,7 @@ export default class NewSessionView {
   choose(folder, cx) {
     this.folder = slashed(folder);
     this.chosen = true;
+    this.accountPick = null;
     this.error = null;
     this.drop = null;
     this.resolve(this.folder, cx);
@@ -299,12 +345,13 @@ export default class NewSessionView {
   // The skills Claude Code would offer in folder, read from disk off the UI thread, once per folder
   // unless `fresh` (the "+" menu opening). Never while herdr-app check loads the mod.
   discover(folder, cx, fresh = false) {
-    const key = keyOf(folder);
-    if (!key || checking() || this.finding.has(key) || (!fresh && this.found.has(key))) return;
+    const at = this.skillsKey(folder);
+    if (!at || checking() || this.finding.has(at.key) || (!fresh && this.found.has(at.key))) return;
+    const { key, claude } = at;
     this.finding.add(key);
     cx.spawn(async (cx) => {
       try {
-        this.found.set(key, await discoverSkills({ home: home(), folder, fs: DISK }));
+        this.found.set(key, await discoverSkills({ home: home(), folder, fs: DISK, claude }));
       } catch {
         if (!this.found.has(key)) this.found.set(key, { plugins: [], skills: [] });
       } finally {
@@ -315,7 +362,7 @@ export default class NewSessionView {
   }
 
   foundHere() {
-    return (this.folder && this.found.get(keyOf(this.folder))) || { plugins: [], skills: [] };
+    return (this.folder && this.found.get(this.skillsKey(this.folder)?.key)) || { plugins: [], skills: [] };
   }
 
   // The / menu's rows for what's typed after "/": Claude's commands first, then the folder's
@@ -549,9 +596,11 @@ export default class NewSessionView {
           folder = plan.folder;
         }
         const launcher = props()?.launcher ?? `${appHome()}/bin/start-claude.ps1`;
+        const chosen = this.choices().find((c) => keyOf(c.folder) === keyOf(this.folder));
+        const { account, defaultAccount } = this.accountChoice(chosen);
         const args = startArguments({
           folder, name: sessionNameFrom(text), permissionMode: this.mode, model: this.model, effort: this.effort,
-          task: composeMessage(text, attached), launcher, transcriptId, addDirs: this.addDirs,
+          task: composeMessage(text, attached), launcher, transcriptId, addDirs: this.addDirs, configDir: account.configDir, defaultAccount,
         });
         const before = new Set(spaces().flatMap((s) => (s.tabs ?? []).map((t) => t.id)));
         run("tab.new", args);
@@ -638,7 +687,7 @@ export default class NewSessionView {
       .text_color(on ? t.foreground : t.muted)
       .when(on, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .on_click((_e, cx) => { onPick(); this.drop = null; this.task.focus(); cx.notify(); })
+      .on_click((_e, cx) => { onPick(cx); this.drop = null; this.task.focus(); cx.notify(); })
       .child(div().w(12).flex_none().text_color(t.accent).child(on ? "✓" : ""))
       .child(label);
   }
@@ -703,7 +752,7 @@ export default class NewSessionView {
   // The "+" menu's page: its four items, the plugins, or one plugin's skills.
   plusContent(t) {
     const { plugins } = this.foundHere();
-    const reading = Boolean(this.folder) && this.finding.has(keyOf(this.folder)) && !plugins.length;
+    const reading = Boolean(this.folder) && this.finding.has(this.skillsKey(this.folder)?.key) && !plugins.length;
     if (this.plusPage === "plugins") {
       return v_flex().w(320).gap(1)
         .child(this.plusRow(t, "plus-back", "‹ Back", { muted: true, onPick: (cx) => { this.plusPage = null; cx.notify(); } }))
@@ -786,6 +835,12 @@ export default class NewSessionView {
         .children([DEFAULT, ...EFFORTS].map((e) => this.pickRow(t, `effort-${e}`, e === DEFAULT ? "Default" : effortLabel(e), e === this.effort, () => { this.effort = e; this.keepLaunch(); }))));
     const modeDrop = this.dropdown(t, "mode", "bottom_right", modeLabel(this.mode), "Permission mode",
       v_flex().w(320).gap(1).child(this.head(t, "Permission mode")).children(PERMISSION_MODES.map((m) => this.modeRow(t, m))));
+    // Only once an account is set up: with none, every start is Default's, as before.
+    const accounts = this.agentSettings.accounts;
+    const account = this.account(chosen);
+    const accountDrop = accounts.length === 0 ? null : this.dropdown(t, "account", "bottom_right", account.name, "The Claude account it runs under",
+      v_flex().w(220).gap(1).child(this.head(t, "Account"))
+        .children([DEFAULT_ACCOUNT, ...accounts].map((a) => this.pickRow(t, `account-${a.id}`, a.name, a.id === account.id, (cx) => { this.accountPick = a.id; if (this.folder) this.discover(this.folder, cx); }))));
     const worktree = h_flex().id("chip-worktree").flex_none().gap(6).px(8).h(26).items_center().rounded(7).cursor_pointer()
       .text_size(12).text_color(this.worktree ? t.foreground : t.muted)
       .hover((s) => s.bg(t.hover))
@@ -836,6 +891,7 @@ export default class NewSessionView {
           .child(folderDrop)
           .when(Boolean(git), (el) => el.child(worktree))
           .child(div().flex_1())
+          .when(Boolean(accountDrop), (el) => el.child(accountDrop))
           .child(modelDrop)
           .child(modeDrop)));
   }

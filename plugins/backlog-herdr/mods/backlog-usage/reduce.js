@@ -7,8 +7,10 @@
 // price table) and how much of them is an estimate (`est`, in dollars).
 //
 //   prepare()    the documents of every machine as one set of rows, each tagged with its
-//                machine, project keys and names, the freshest limit readings, the biggest
-//                sessions and what each project spent in the last hour ("Burning now")
+//                machine, project keys and names and Claude account (`ac`, "default" for
+//                ~/.claude's), the freshest limit readings, the biggest sessions and what each
+//                project spent in the last hour ("Burning now")
+//   forAccount() the prepared rows, sessions and biggest sessions of one account
 //   weekView()   one agent's weekly limit: bands, even pace, projection, what each project ate,
 //                the earlier weeks
 //   rangeView()  the range's figures, its bars and the three columns, for one range and filter
@@ -134,6 +136,11 @@ export function prepare(docs, now) {
   const recent = new Map();
   const docker = {};
   let claude = null, codex = null, older = null, firstClaude = null, firstDay = null, tz = null, blocked = false;
+  // The Claude accounts the documents name, Default first: { id → name }.
+  const accounts = new Map([["default", "Default"]]);
+  // A Claude row's account, Default when none; Codex's belong to no Claude account (null), so only
+  // "All accounts" shows them.
+  const ac = (x) => (x?.agent === "codex" ? null : typeof x?.account === "string" && x.account ? x.account : "default");
   for (const { machine, doc } of docs) {
     if (!doc || !Array.isArray(doc.rows)) continue;
     if (machine === null) { older = doc.older ?? null; tz = doc.tz ?? null; }
@@ -142,6 +149,7 @@ export function prepare(docs, now) {
     const lc = doc.limits?.claude, lx = doc.limits?.codex;
     if (lc && (!claude || lc.at > claude.at)) claude = lc;
     if (lx && (!codex || lx.at > codex.at)) codex = lx;
+    for (const [id, a] of Object.entries(doc.limits?.accounts ?? {})) if (!accounts.has(id)) accounts.set(id, typeof a?.name === "string" ? a.name : id);
     for (const r of doc.rows) {
       const p = project(machine, r.project ?? "");
       const dm = day(r.d);
@@ -151,7 +159,7 @@ export function prepare(docs, now) {
       const priced = typeof r.cost === "number";
       rows.push({
         t: r.h === null || r.h === undefined ? null : hour(r.d, r.h), day: dm, a: r.agent, m: machine,
-        box: r.where === "container" ? (r.box ?? "container") : null, p, model: r.model ?? "unknown", sub: !!r.sub,
+        box: r.where === "container" ? (r.box ?? "container") : null, p, model: r.model ?? "unknown", sub: !!r.sub, ac: ac(r),
         n: r.n ?? 0, cost: priced ? r.cost : 0, priced, est: priced && r.cost > 0 && r.est === true ? r.cost : 0,
         // Tokens: input (uncached, for both agents: the collector takes Codex's cached input out of
         // its input), output, cache write, cache read; T is their total.
@@ -159,7 +167,7 @@ export function prepare(docs, now) {
       });
     }
     for (const s of doc.sessions ?? []) {
-      sessions.push({ day: day(s.d), p: project(machine, s.project ?? ""), n: s.n ?? 0 });
+      sessions.push({ day: day(s.d), p: project(machine, s.project ?? ""), n: s.n ?? 0, ac: ac(s) });
     }
     for (const s of Array.isArray(doc.top) ? doc.top : []) {
       if (!s || !Number.isFinite(s.last)) continue;
@@ -168,6 +176,7 @@ export function prepare(docs, now) {
         p: project(machine, s.project ?? ""), agent: s.agent === "codex" ? "codex" : "claude",
         title: typeof s.title === "string" && s.title.trim() ? s.title.trim() : null, last: s.last,
         tok: typeof s.tok === "number" ? s.tok : 0, cost, est: s.est === true && cost !== null ? cost : 0, sub: typeof s.sub === "number" ? s.sub : 0,
+        ac: ac(s),
       });
     }
     // What each project spent in the last hour, one entry a project and agent (its machines
@@ -209,13 +218,23 @@ export function prepare(docs, now) {
     for (const x of l) x.dim = parents.size === l.length ? x.parent : (x.machine ?? "this Mac");
   }
   top.sort((a, b) => b.tok - a.tok);
+  // An account only rows name still gets a choice, by its id.
+  for (const r of rows) if (r.ac !== null && !accounts.has(r.ac)) accounts.set(r.ac, r.ac);
   // blocked: OrbStack's volumes did not answer on some machine (collector v1).
   return {
     now, rows, sessions, projects: Object.fromEntries(projects), claude, codex, older, firstClaude, firstDay, tz, blocked,
     top, docker, hasRecent: docs.some(({ doc }) => Array.isArray(doc?.recent)),
+    accounts: [...accounts].map(([id, name]) => ({ id, name })),
     recent: [...recent.values()].sort((a, b) => b.tok60 - a.tok60 || b.n60 - a.n60 || (a.p < b.p ? -1 : a.p > b.p ? 1 : 0))
       .map((x) => ({ ...x, cost60: round2(x.cost60) })),
   };
+}
+
+// The prepared data narrowed to one account's rows, sessions and biggest sessions; all of it for null.
+export function forAccount(data, account) {
+  if (!account) return data;
+  const mine = (x) => x.ac === account;
+  return { ...data, rows: data.rows.filter(mine), sessions: data.sessions.filter(mine), top: data.top.filter(mine) };
 }
 
 // One entry a project and agent: { p, agent, tok60, cost60, est, n15, n60, last }.

@@ -7,24 +7,33 @@
 // The task list, context, artifacts, branch and worktree come from the session's Claude Code
 // transcript (~/.claude/projects/<folder>/<session>.jsonl), read a new part at a time
 // (./session.js folds it). The context's window also reads the Claude Code settings files —
-// ~/.claude/settings.json and the session folder's .claude/settings.json and settings.local.json —
+// the settings.json of the Claude folder the session runs under (~/.claude, or its account's) and
+// the session folder's .claude/settings.json and settings.local.json —
 // once a minute. The entry, and a pull request the entry names, come from Backlog under the Herdr
-// mods grant (read_item, ./backlog.js). props: { contextWindow? } — the window to measure the
-// context against, over anything the settings or the transcript say.
+// mods grant (read_item, ./backlog.js). The pull request is also read off the session's sub-agent
+// transcripts (<session>/subagents/*.jsonl, for that alone), and its state comes from GitHub: `gh pr
+// view` for the one the transcripts name, else `gh pr list --head <branch>` in the session's
+// checkout — at most once a minute per checkout and branch, at once after a push or gh pr create,
+// and quietly nothing when gh is missing or fails. props: { contextWindow? } — the window to
+// measure the context against, over anything the settings or the transcript say.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { readFile, readdir, exists } from "fs/promises";
 import os from "os";
-import { agents, checking, exec, focused, hc, home, panes, props, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, hc, home, panes, props, shared, terminals, theme, window as app } from "herdr";
+import { claudeFoldersReader } from "./agent-settings.js";
 import { BacklogClient } from "./backlog.js";
 import { design, fonts, message, palette } from "./backlog-theme.js";
 import {
-  SELECTED, contextBreakdown, emptyFacts, entryView, folderName, followedAddress, foldText, formatShare, formatTokens, labelledSession,
-  resolveWindow, taskLook, windowLabel, worktreeText,
+  SELECTED, contextBreakdown, emptyFacts, entryView, folderName, followedAddress, foldSubagentText, foldText, formatShare, formatTokens,
+  ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow, shouldAskGitHub, taskLook, windowLabel, worktreeText,
 } from "./session.js";
 
 const CLAUDE = `${home()}/.claude`;
+// Every Claude folder a session may run under: ~/.claude, then each account's in the Backlog agent
+// settings (./agent-settings.js claudeFoldersReader, backlog-agents' copy), read again at most every 30 s.
+const claudeFoldersNow = claudeFoldersReader({ read: (path) => readFile(path, "utf8"), appHome, home: home() });
 // How often the shown session's transcript is looked at, and Backlog's entry re-read.
 const TICK_MS = 2_000;
 const ENTRY_MS = 30_000;
@@ -34,6 +43,10 @@ const LOCATE_MS = 60_000;
 // At most this much of a transcript is decoded per tick; a long one catches up over a few ticks.
 const CHUNK = 4 * 1024 * 1024;
 const PR_URL = /https:\/\/github\.com\/([^/\s)]+\/[^/\s)]+)\/pull\/(\d+)/;
+// The sub-agent transcripts are looked at again at least this often while the main one is quiet.
+const SUBAGENTS_MS = 10_000;
+// How long a pull request that appeared while the pane watched stays marked as just opened.
+const OPENED_MS = 10 * 60_000;
 
 // UTF-8 bytes as a string (this runtime's Buffer can't decode, and there's no TextDecoder).
 function utf8(bytes) {
@@ -63,13 +76,17 @@ async function sessionUnder(address) {
   if (got.code !== 0) return null;
   const shell = JSON.parse(got.stdout)?.pid;
   if (!Number.isFinite(shell)) return null;
-  const known = new Set((await readdir(`${CLAUDE}/sessions`).catch(() => [])).filter((f) => f.endsWith(".json")).map((f) => Number(f.slice(0, -5))));
+  // pid → the Claude folder whose sessions/ holds it.
+  const known = new Map();
+  for (const folder of await claudeFoldersNow()) {
+    for (const f of await readdir(`${folder}/sessions`).catch(() => [])) if (f.endsWith(".json")) known.set(Number(f.slice(0, -5)), folder);
+  }
   const tree = known.has(shell) ? null : await children();
   const queue = [shell];
   while (queue.length) {
     const pid = queue.shift();
     if (known.has(pid)) {
-      const file = JSON.parse(await readFile(`${CLAUDE}/sessions/${pid}.json`, "utf8"));
+      const file = JSON.parse(await readFile(`${known.get(pid)}/sessions/${pid}.json`, "utf8"));
       return typeof file?.sessionId === "string" ? file.sessionId : null;
     }
     queue.push(...(tree?.get(pid) ?? []));
@@ -77,14 +94,26 @@ async function sessionUnder(address) {
   return null;
 }
 
+// A shown session's state that is read from its files and from GitHub, before any is read.
+const unread = () => ({ side: new Map(), sideAt: 0, nudgesSeen: 0, github: null, prNumber: null, primed: false, opened: null });
+
+// Where a transcript's whole lines end: just after its last newline.
+const end0 = (bytes) => bytes.lastIndexOf(10) + 1;
+
+// A session's transcript, under whichever Claude folder it ran in.
 async function transcriptOf(sessionId, cwd) {
+  const folders = await claudeFoldersNow();
   if (cwd) {
-    const guess = `${CLAUDE}/projects/${folderName(cwd)}/${sessionId}.jsonl`;
-    if (await exists(guess)) return guess;
+    for (const folder of folders) {
+      const guess = `${folder}/projects/${folderName(cwd)}/${sessionId}.jsonl`;
+      if (await exists(guess)) return guess;
+    }
   }
-  for (const dir of await readdir(`${CLAUDE}/projects`).catch(() => [])) {
-    const file = `${CLAUDE}/projects/${dir}/${sessionId}.jsonl`;
-    if (await exists(file)) return file;
+  for (const folder of folders) {
+    for (const dir of await readdir(`${folder}/projects`).catch(() => [])) {
+      const file = `${folder}/projects/${dir}/${sessionId}.jsonl`;
+      if (await exists(file)) return file;
+    }
   }
   return null;
 }
@@ -100,10 +129,14 @@ async function settingsAt(file) {
   }
 }
 
-// The settings files that can set the auto-compact window, the most specific first.
-async function settingsFor(cwd) {
+// The Claude folder a transcript is under: <folder>/projects/<project>/<session>.jsonl.
+const claudeOf = (file) => (file ? file.split("/").slice(0, -3).join("/") || CLAUDE : CLAUDE);
+
+// The settings files that can set the auto-compact window, the most specific first: the session
+// folder's, then the settings.json of the Claude folder the session runs under (`claude`).
+async function settingsFor(cwd, claude = CLAUDE) {
   const files = cwd ? [`${cwd}/.claude/settings.local.json`, `${cwd}/.claude/settings.json`] : [];
-  files.push(`${CLAUDE}/settings.json`);
+  files.push(`${claude}/settings.json`);
   return (await Promise.all(files.map(settingsAt))).filter(Boolean);
 }
 
@@ -136,6 +169,10 @@ export default class SessionSidebar extends View {
     this.open = new Set();
     // The Context section folded to its heading; it opens expanded.
     this.contextCollapsed = false;
+    // What GitHub last said, per checkout and branch ("<root>\0<branch>"): { at, pr }.
+    this.github = new Map();
+    // A session folder's git top level, once asked: folder → root or null.
+    this.roots = new Map();
     if (checking()) return;
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     cx.timer.after(50, (cx) => this.tick(cx));
@@ -174,7 +211,7 @@ export default class SessionSidebar extends View {
     }
     let changed = false;
     if (this.shown?.address !== address) {
-      this.shown = { address, sessionId: null, locatedAt: 0, file: null, pos: 0, facts: emptyFacts() };
+      this.shown = { address, sessionId: null, locatedAt: 0, file: null, pos: 0, facts: emptyFacts(), ...unread() };
       this.problem = null;
       changed = true;
     }
@@ -184,7 +221,7 @@ export default class SessionSidebar extends View {
       const id = labelledSession(terminal) ?? (await sessionUnder(address).catch(() => null));
       s.locatedAt = Date.now();
       if (id !== s.sessionId) {
-        Object.assign(s, { sessionId: id, file: null, pos: 0, facts: emptyFacts() });
+        Object.assign(s, { sessionId: id, file: null, pos: 0, facts: emptyFacts(), ...unread() });
         changed = true;
       }
       if (!id) {
@@ -203,37 +240,114 @@ export default class SessionSidebar extends View {
         return true;
       }
     }
-    if (await this.readSettings(s.facts.cwd || panes().find((p) => p.terminal === address)?.cwd || null)) changed = true;
+    if (await this.readSettings(s.facts.cwd || panes().find((p) => p.terminal === address)?.cwd || null, claudeOf(s.file))) changed = true;
     // A whole transcript is read as bytes to find its new part, so an idle session whose herdr
     // state has not changed is read only every IDLE_MS.
     const agent = agents().find((a) => a.address === address);
     const stamp = `${agent?.status ?? "?"}:${agent?.since ?? ""}`;
-    if (s.pos > 0 && agent?.status !== "working" && stamp === s.stamp && Date.now() - s.readAt < IDLE_MS) return (await this.readEntry(s.facts.entryId)) || changed;
+    if (s.pos > 0 && agent?.status !== "working" && stamp === s.stamp && Date.now() - s.readAt < IDLE_MS) return (await this.settle(s, address, false)) || changed;
     s.stamp = stamp;
     s.readAt = Date.now();
     const shownFacts = (f) => JSON.stringify([f.tasks, f.context, f.artifacts, f.entryId, f.pullRequest, f.cwd, f.branch, f.contextRevision]);
     const before = shownFacts(s.facts);
     const bytes = await readFile(s.file);
-    if (bytes.length < s.pos) Object.assign(s, { pos: 0, facts: emptyFacts() });
-    const last = bytes.lastIndexOf(10) + 1;
+    if (bytes.length < s.pos) Object.assign(s, { pos: 0, facts: emptyFacts(), ...unread() });
+    const last = end0(bytes);
+    const grew = last > s.pos;
     let end = s.pos + CHUNK < last ? bytes.lastIndexOf(10, s.pos + CHUNK - 1) + 1 : last;
     if (end <= s.pos) end = last;
     if (end > s.pos) {
       foldText(s.facts, utf8(bytes.subarray(s.pos, end)));
       s.pos = end;
     }
+    // Once the transcripts name the pull request, its sub-agents have nothing more to say: GitHub
+    // keeps its state current.
+    if (!s.facts.pullRequest && (grew || Date.now() - s.sideAt > SUBAGENTS_MS)) await this.readSubagents(s);
     this.problem = null;
     changed = changed || before !== shownFacts(s.facts);
-    return (await this.readEntry(s.facts.entryId)) || changed;
+    return (await this.settle(s, address, s.pos === last)) || changed;
   }
 
-  // The settings files for the session's folder, read again when the folder changes and every
-  // LOCATE_MS — not every tick. Answers whether what they say changed.
-  async readSettings(cwd) {
-    if (cwd === this.settings.cwd && Date.now() - this.settings.at < LOCATE_MS) return false;
-    const list = await settingsFor(cwd).catch(() => []);
+  // After the transcripts: the entry, what GitHub says of the pull request, and whether it just
+  // appeared. `caughtUp`: the main transcript was read to its end, so the pane is primed once
+  // this ends. Answers whether anything shown changed.
+  async settle(s, address, caughtUp) {
+    const entry = await this.readEntry(s.facts.entryId);
+    const github = await this.readGitHub(s, address);
+    const pr = this.pullRequest(s.facts);
+    const number = pr?.number ?? null;
+    let changed = entry || github;
+    if (number !== s.prNumber) {
+      if (prOpened({ primed: s.primed, before: s.prNumber, after: number })) s.opened = { number, at: Date.now() };
+      s.prNumber = number;
+      changed = true;
+    }
+    if (caughtUp) s.primed = true;
+    return changed;
+  }
+
+  // The sub-agents' transcripts, beside the session's (<session>/subagents/*.jsonl), folded for the
+  // pull request alone, each from where it was last read; one whose size has not changed is skipped.
+  async readSubagents(s) {
+    s.sideAt = Date.now();
+    const folder = `${s.file.replace(/\.jsonl$/, "")}/subagents`;
+    const names = (await readdir(folder).catch(() => [])).filter((f) => f.endsWith(".jsonl"));
+    for (const name of names) {
+      const file = `${folder}/${name}`;
+      const pos = s.side.get(file) ?? 0;
+      const bytes = await readFile(file).catch(() => null);
+      if (!bytes || bytes.length === pos) continue;
+      const from = bytes.length < pos ? 0 : pos;
+      const last = end0(bytes);
+      if (last > from) foldSubagentText(s.facts, utf8(bytes.subarray(from, last)));
+      s.side.set(file, last);
+    }
+  }
+
+  // The pull request shown: the one the transcripts or the entry name, with GitHub's state when
+  // GitHub answered about the same one; else the one GitHub found for the branch.
+  pullRequest(facts) {
+    const named = facts.pullRequest ?? (this.entry?.id === facts.entryId ? this.entry?.pr : null);
+    const asked = this.shown?.github?.pr ?? null;
+    if (!named) return asked;
+    return asked?.number === named.number ? { ...named, state: asked.state, draft: asked.draft, base: asked.base } : named;
+  }
+
+  // Asks GitHub about the session's pull request through gh, in its checkout: at most once a minute
+  // per checkout and branch, at once after a push or gh pr create, or when the transcripts name
+  // another one. A missing gh, a failure or no answer changes nothing shown. Answers whether what
+  // is shown changed.
+  async readGitHub(s, address) {
+    const { folder, branch } = githubTarget(s.facts, panes().find((p) => p.terminal === address));
+    if (!folder || !branch) return false;
+    if (!this.roots.has(folder)) {
+      const top = await exec("git", ["-C", folder, "rev-parse", "--show-toplevel"], { timeout: 10_000 }).catch(() => null);
+      this.roots.set(folder, top?.code === 0 ? top.stdout.trim().replace(/\\/g, "/") : null);
+    }
+    const root = this.roots.get(folder);
+    const key = `${root}\0${branch}`;
+    const held = this.github.get(key) ?? null;
+    const named = s.facts.pullRequest ?? (this.entry?.id === s.facts.entryId ? this.entry?.pr : null);
+    const nudged = s.facts.nudges !== s.nudgesSeen || (named !== null && held?.pr?.number !== named.number && held?.askedFor !== named.number);
+    s.nudgesSeen = s.facts.nudges;
+    const was = JSON.stringify(s.github?.pr ?? null);
+    if (shouldAskGitHub({ now: Date.now(), last: held?.at ?? null, root, branch, nudged })) {
+      const args = ghArguments({ pullRequest: named, branch });
+      const answer = args ? await exec("gh", args, { cwd: root, timeout: 15_000 }).catch(() => null) : null;
+      const pr = answer?.code === 0 ? pullRequestFromGh(answer.stdout) : null;
+      this.github.set(key, { at: Date.now(), askedFor: named?.number ?? null, pr: pr ?? (answer?.code === 0 ? null : held?.pr ?? null) });
+    }
+    s.github = this.github.get(key) ?? null;
+    return was !== JSON.stringify(s.github?.pr ?? null);
+  }
+
+  // The settings files for the session's folder and Claude folder, read again when either changes
+  // and every LOCATE_MS — not every tick. Answers whether what they say changed.
+  async readSettings(cwd, claude) {
+    if (cwd === this.settings.cwd && claude === this.settings.claude && Date.now() - this.settings.at < LOCATE_MS) return false;
+    const list = await settingsFor(cwd, claude).catch(() => []);
     const was = JSON.stringify(this.settings.list);
-    this.settings = { cwd, at: Date.now(), list };
+    this.settings = { cwd, claude, at: Date.now(), list };
     return was !== JSON.stringify(list);
   }
 
@@ -317,7 +431,7 @@ export default class SessionSidebar extends View {
     const pane = panes().find((p) => p.terminal === this.shown?.address);
     const branch = pane?.branch || facts.branch;
     const folder = facts.cwd || pane?.cwd;
-    const pr = facts.pullRequest ?? (this.entry?.id === facts.entryId ? this.entry?.pr : null);
+    const pr = this.pullRequest(facts);
     return v_flex()
       .child(this.heading(t, "Environment"))
       .when(Boolean(folder), (el) => el.child(this.line(t, "session-folder", "folder", div().truncate().tooltip(folder).child(worktreeText(folder)))))
@@ -325,8 +439,23 @@ export default class SessionSidebar extends View {
         div().truncate().font_family(fonts.mono).text_size(12).when(!branch, (d) => d.text_color(t.muted)).child(branch || "No branch"),
         folder && branch ? "Worktree" : null))
       .child(pr
-        ? this.line(t, "session-pr", "pull-request", this.link(t, "session-pr-link", `Pull request #${pr.number}`, pr.url), pr.repository)
+        ? this.prLine(t, pr)
         : this.line(t, "session-pr", "pull-request", div().truncate().text_color(t.muted).child("No pull request yet")));
+  }
+
+  // The pull request: its number as a link, its state chip once GitHub said it, its repository; a
+  // pull request that appeared while the pane watched reads "opened" on a tinted row for a while.
+  prLine(t, pr) {
+    const opened = this.shown?.opened;
+    const fresh = opened?.number === pr.number && Date.now() - opened.at < OPENED_MS;
+    const look = prLook(pr);
+    const body = h_flex().gap(6).items_center()
+      .child(this.link(t, "session-pr-link", fresh ? `Pull request #${pr.number} opened` : `Pull request #${pr.number}`, pr.url).min_w(0))
+      .when(look !== null, (el) => el.child(div().id("session-pr-state").flex_none().px(6).rounded(4).text_size(11)
+        .border(1).border_color(t[look.tone] ?? t.muted).text_color(t[look.tone] ?? t.muted)
+        .tooltip(pr.base ? `${look.text} · into ${pr.base}` : look.text).child(look.text)));
+    const row = this.line(t, "session-pr", "pull-request", body, pr.repository);
+    return fresh ? row.bg(t.selected).tooltip("Opened while this pane was watching") : row;
   }
 
   // Context, as Claude Desktop's Context view: how full against the auto-compact window, a stacked

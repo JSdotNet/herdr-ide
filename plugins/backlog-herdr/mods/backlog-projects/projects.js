@@ -5,6 +5,7 @@
 
 export { progressOf, segmentsOf } from "./progress.js";
 
+import { randomUUID } from "crypto";
 import { profileArguments } from "./agent-settings.js";
 
 // The label the Agents mod gives a long-running agent's terminal: those rows are part 2's.
@@ -69,7 +70,7 @@ export function isAgentTerminal(terminal) {
   if (!terminal) return false;
   const label = labelsOf(terminal)[AGENT_LABEL];
   if (label) return label !== MANAGER_KEY;
-  const words = (Array.isArray(terminal.argv) ? terminal.argv : []).flatMap((a) => String(a).trim().split(/\s+/));
+  const words = argvWords(terminal.argv);
   return words.some((w, i) => w === "/loop" && (AGENT_SKILLS.includes(words[i + 1]) || (/^\d+[smhd]$/.test(words[i + 1] ?? "") && AGENT_SKILLS.includes(words[i + 2]))));
 }
 
@@ -88,21 +89,24 @@ export function ownerNameOf(url) {
 
 // The tab.new arguments that start a repository's project manager: a tab named for it, in the
 // clone folder, running Claude through the start-claude.ps1 launcher on a conversation named up
-// front under the long-running agents' profile (./agent-settings.js; acceptEdits when none is set),
-// with `/loop /backlog-herdr:project-manager <owner/name>` as its first message.
-export function managerStartArguments({ repository, folder, launcher, transcriptId, profile = null, pluginCacheFile = null, shell = "pwsh" }) {
+// front under the long-running agents' profile (./agent-settings.js; acceptEdits when none is set)
+// and its repository's account (`configDir`, null for Default; `defaultAccount` when Default was
+// chosen on purpose), with
+// `/loop /backlog-herdr:project-manager <owner/name>` as its first message.
+export function managerStartArguments({ repository, folder, launcher, transcriptId, profile = null, pluginCacheFile = null, configDir = null, defaultAccount = false, shell = "pwsh" }) {
   const argv = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher];
   if (transcriptId) argv.push("--session-id", transcriptId);
-  argv.push(...profileArguments(profile, { pluginCacheFile }));
+  argv.push(...profileArguments(profile, { pluginCacheFile, configDir, defaultAccount }));
   return { name: managerTabName(repository), folder, argv, task: `/loop ${MANAGER_SKILL} ${repository}`, focus: true };
 }
 
 // The project manager's tab name: `PM <name>`, the repository's name without its owner.
 export const managerTabName = (repository) => `PM ${String(repository ?? "").split("/").pop()}`;
 
-// A random version-4 UUID, the shape Claude's --session-id takes (agents.js has the same; a mod
+// A random version-4 UUID (crypto.randomUUID; `random` only for a test), the shape Claude's --session-id takes (agents.js has the same; a mod
 // reaches no sibling's files once installed).
-export function newTranscriptId(random = Math.random) {
+export function newTranscriptId(random = null) {
+  if (!random) return randomUUID();
   const hex = Array.from({ length: 32 }, () => Math.floor(random() * 16).toString(16));
   hex[12] = "4";
   hex[16] = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
@@ -336,21 +340,33 @@ export function errorLineOf(value, tone = "error") {
 
 const folderKey = (p, windows) => (windows ? slashed(p).toLowerCase() : slashed(p));
 
-// The --session-id a terminal's launch argv names, else null.
+// The words of an argv, quotes dropped: herdr's tab.new wraps the argv it was given in the default
+// shell (`pwsh.exe -NoExit -Command "& 'pwsh' '-File' '…' '--session-id' '<id>' …"`), so an
+// argument can arrive inside one quoted -Command string rather than as an element of its own.
+function argvWords(argv) {
+  return (Array.isArray(argv) ? argv : []).flatMap((a) => String(a).trim().split(/\s+/))
+    .map((w) => w.replace(/^['"`]+|['"`]+$/g, "")).filter(Boolean);
+}
+
+// The --session-id a terminal's launch argv names — split, joined or shell-wrapped — else the one
+// its foreground process's argv names, else null.
 export function sessionIdOf(terminal) {
-  const argv = Array.isArray(terminal?.argv) ? terminal.argv.map(String) : [];
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--session-id" && i + 1 < argv.length) return argv[i + 1];
-    if (argv[i].startsWith("--session-id=")) return argv[i].slice("--session-id=".length);
+  for (const argv of [terminal?.argv, terminal?.foreground?.argv]) {
+    const words = argvWords(argv);
+    for (let i = 0; i < words.length; i++) {
+      if (words[i] === "--session-id" && i + 1 < words.length) return words[i + 1];
+      if (words[i].startsWith("--session-id=")) return words[i].slice("--session-id=".length);
+    }
   }
   return null;
 }
 
-// A start's terminal: the live one whose launch argv names the start's conversation
-// (`--session-id <id>`), so a project manager starting in the same clone, or a second start in the
-// same folder, is never taken for it. Only when herdr gives no argv, and `fallback` allows it (no
-// project manager is starting), is it the unlabelled live terminal of a tab the snapshot did not
-// hold (named as asked, when it was named) in the start's folder. Else null.
+// A start's terminal: the live one whose launch argv names the start's conversation (`--session-id
+// <id>`, read through herdr's shell wrapping by sessionIdOf), so a project manager starting in the
+// same clone, or a second start in the same folder, is never taken for it. Only when herdr gives no
+// argv, and `fallback` allows it (no project manager is starting), is it the unlabelled live
+// terminal of a tab the snapshot did not hold (named as asked, when it was named) in the start's
+// folder. Else null.
 export function startedTerminal(start, { tabs = [], terminals = [], windows = true, fallback = true } = {}) {
   const live = (terminals ?? []).filter((t) => t?.state === "live" && !labelsOf(t)[AGENT_LABEL] && !labelsOf(t)["claude.session"] && !isAgentTerminal(t));
   const named = live.find((t) => sessionIdOf(t) === start?.transcriptId);

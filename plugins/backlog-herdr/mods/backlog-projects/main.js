@@ -52,10 +52,13 @@ const DOT = { needs: "blocked", working: "working", starting: "working", idle: "
 const MARK = { done: state.done, inSession: colors.primary, ready: state.working };
 
 // The long-running agents' profile the person set in the Backlog agents settings (acceptEdits when
-// none is), with the plugin-cache settings file its switch names (./agent-settings.js).
-const managerProfile = () => launchProfile("agents", {
+// none is), under the repository's account (else the long-running agents'), with that account's
+// plugin-cache settings file when its switch is on (./agent-settings.js).
+const managerProfile = (repository) => launchProfile("agents", {
   appHome: appHome(),
   home: home(),
+  who: "project-manager",
+  repository,
   read: (path) => readTextFile(path),
   write: (path, text, previous) => writeTextFile(path, text, previous),
   mkdir: (folder) => mkdir(folder, { recursive: true }),
@@ -253,12 +256,12 @@ export default class Projects extends View {
     this.pending.set(name, start);
     cx.spawn(async (cx) => {
       const launcher = props()?.launcher ?? `${appHome()}/bin/start-claude.ps1`;
-      const { profile, pluginCacheFile, warning } = await managerProfile();
+      const { profile, pluginCacheFile, configDir, defaultAccount, warning } = await managerProfile(repository);
       if (warning) this.error = errorLineOf(warning, "warning");
       // Looked for only from here: the tab is requested right after.
       start.tabs = new Set(this.tabsById().keys());
       start.since = Date.now();
-      run("tab.new", managerStartArguments({ repository, folder, launcher, transcriptId: start.transcriptId, profile, pluginCacheFile }));
+      run("tab.new", managerStartArguments({ repository, folder, launcher, transcriptId: start.transcriptId, profile, pluginCacheFile, configDir, defaultAccount }));
       if (!this.claiming) {
         this.claiming = true;
         cx.timer.after(1_000, (cx) => this.claimLoop(cx));

@@ -26,7 +26,8 @@
 // carries it as the labels claude.session and backlog.request, so it survives the file. Beside it,
 // orchestrator-inbox/ holds one <id>.json per question a project manager passed up, answered in
 // place, and orchestrator-tick.jsonl what this tick's commands answered, until `report` reads it.
-// agent-settings.json under herdr's app home is the person's: a start reads its entry-session profile.
+// agent-settings.json under herdr's app home is the person's: a start reads its entry-session profile
+// and the account the clone's repository runs under; dispatch and mend answer that account and why.
 
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -35,10 +36,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { launchFrom } from "./agent-settings.mjs";
+import { launchFrom, repositoryOfOrigin } from "./agent-settings.mjs";
 import { countSessions, deliverAnswers, releaseHeld } from "./dispatcher-logic.mjs";
-import { deliveryTarget, herdrHost } from "./herdr-host.mjs";
-import { dispatchedSessions, dispatchWithinLimits, limitsFrom, mayDeliver, routeInbox, startFixerWithinLimits, tickReport } from "./orchestrator-logic.mjs";
+import { deliveryTarget, herdrHost, launcherMarks } from "./herdr-host.mjs";
+import { dispatchedSessions, dispatchWithinLimits, limitsFrom, mayDeliver, routeInbox, startFixerWithinLimits, tickReport, withStartAccount } from "./orchestrator-logic.mjs";
 import { dispatcherName } from "./wait-logic.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -119,12 +120,28 @@ const backlog = {
     },
 };
 
-// The entry-session profile the person set in herdr's Backlog agents settings, read at a start only
-// (agent-settings.mjs' launchFrom); a plugin-cache file it cannot write is said on stderr.
-const launch = () => launchFrom("entries", { env: process.env, homeDir: os.homedir(), fs, warn: (m) => console.error(m) });
+// The repository a clone is, from its origin: the one whose account its sessions run under.
+const repositoryOf = (cwd) => {
+    const origin = run("git", ["-C", cwd, "remote", "get-url", "origin"]);
+    return origin.status === 0 ? repositoryOfOrigin(origin.stdout) : null;
+};
+
+// The entry-session profile the person set in herdr's Backlog agents settings and the account the
+// clone's repository runs under, read at a start only (agent-settings.mjs' launchFrom); a
+// plugin-cache file it cannot write is said on stderr.
+const launch = ({ cwd } = {}) => launchFrom("entries", { env: process.env, homeDir: os.homedir(), fs, warn: (m) => console.error(m), repository: cwd ? repositoryOf(cwd) : null });
 
 const records = fileRecords(RECORD);
-const host = herdrHost({ run, records, newId: randomUUID, launcher: LAUNCHER, root: ROOT, launch, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) });
+// Whether the installed launcher takes --backlog-unattended: an older copy, until the mods update
+// replaces it, is passed none.
+const marks = (() => {
+    try {
+        return launcherMarks(fs.readFileSync(LAUNCHER, "utf8"));
+    } catch {
+        return false;
+    }
+})();
+const host = herdrHost({ run, records, newId: randomUUID, launcher: LAUNCHER, root: ROOT, launch, marks, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) });
 const dispatcher = dispatcherName(os.hostname());
 // The sessions this orchestrator counts against its limit: the ones it started.
 const own = (row) => row.requestId !== null || records.all().some((r) => r.transcriptId === row.id);
@@ -187,7 +204,7 @@ async function step(command, rest, given) {
             const request = (listed?.requests ?? []).find((r) => r.id === id);
             if (!request) return { id, outcome: "gone" };
             const limits = await currentLimits(given, listed);
-            return dispatchWithinLimits(request, { backlog, host, dispatcher, title: title ?? "", limits, record });
+            return withStartAccount(await dispatchWithinLimits(request, { backlog, host, dispatcher, title: title ?? "", limits, record }), records);
         }
         case "mend": {
             const [folder, max = "2"] = rest;
@@ -205,7 +222,7 @@ async function step(command, rest, given) {
                     continue;
                 }
                 try {
-                    const outcome = await startFixerWithinLimits(line, { host, folder, limits });
+                    const outcome = withStartAccount(await startFixerWithinLimits(line, { host, folder, limits }), records);
                     if (outcome.outcome === "started") started += 1;
                     outcomes.push(outcome);
                 } catch (failure) {

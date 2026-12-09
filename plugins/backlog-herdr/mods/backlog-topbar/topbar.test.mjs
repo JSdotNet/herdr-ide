@@ -1,7 +1,7 @@
 // node --test plugins/backlog-herdr/mods/backlog-topbar/topbar.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { claudeWeek, level, until, weekTip, bellLabel, tokens, budgetDay, budgetTip, stopButton, windowButtons, brandInset } from "./topbar.js";
+import { accountsLine, claudeWeek, level, until, weekTip, bellLabel, tokens, budgetDay, budgetTip, stopButton, windowButtons, brandInset } from "./topbar.js";
 
 const NOW = Date.UTC(2026, 11, 4, 12);
 const HOUR = 3_600_000;
@@ -126,4 +126,13 @@ test("the brand leaves the traffic lights room on macOS only", () => {
   assert.equal(brandInset({ platform: "windows", buttons: true }), 0);
   assert.equal(brandInset({ platform: "linux", buttons: true }), 0);
   assert.equal(brandInset(null), 0);
+});
+
+test("each other account's week reads as one short line beside the Default account's meter", () => {
+  const stdout = JSON.stringify({ limits: { claude: { at: 1, week: { pct: 40, resets: null } }, accounts: { work: { name: "Work", at: 1, week: { pct: 70.4, resets: null } }, spare: { name: "Spare", at: 1, week: null } } } });
+  assert.equal(claudeWeek(stdout, null).pct, 40);
+  assert.equal(accountsLine(stdout), "Work 70%");
+  assert.equal(accountsLine(JSON.stringify({ limits: { claude: { week: { pct: 1 } } } })), null);
+  assert.equal(accountsLine("not json"), null);
+  assert.match(weekTip({ pct: 40, resets: null }, 0, "Work 70%"), /Default's weekly limit: 40% used.*\nOther accounts: Work 70%/s);
 });
