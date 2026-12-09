@@ -39,7 +39,7 @@
             { "id": "sidebar-footer", "type": "block", "size": { "px": 37 }, "content": { "mod": "backlog-area", "props": { "footer": true } } }
           ]
         },
-        { "id": "sidebar-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "content": { "mod": "backlog-area", "props": { "area": "sidebar", "label": "Menu", "rail": true } } },
+        { "id": "sidebar-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "min": 36, "max": 36, "content": { "mod": "backlog-area", "props": { "area": "sidebar", "label": "Menu", "rail": true } } },
         {
           "id": "session",
           "type": "column",
@@ -86,7 +86,7 @@
             }
           ]
         },
-        { "id": "session-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "content": { "mod": "backlog-area", "props": { "area": "session", "label": "Session", "rail": true } } },
+        { "id": "session-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "min": 36, "max": 36, "content": { "mod": "backlog-area", "props": { "area": "session", "label": "Session", "rail": true } } },
         {
           "id": "session-sidebar",
           "type": "column",
@@ -99,7 +99,7 @@
             { "id": "session-details", "type": "block", "content": { "mod": "backlog-session" } }
           ]
         },
-        { "id": "session-sidebar-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "content": { "mod": "backlog-area", "props": { "area": "session-sidebar", "label": "Activity", "rail": true } } },
+        { "id": "session-sidebar-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "min": 36, "max": 36, "content": { "mod": "backlog-area", "props": { "area": "session-sidebar", "label": "Activity", "rail": true } } },
         {
           "id": "tools",
           "type": "column",
@@ -120,7 +120,7 @@
             }
           ]
         },
-        { "id": "tools-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "content": { "mod": "backlog-area", "props": { "area": "tools", "label": "Tool panes", "rail": true } } },
+        { "id": "tools-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "min": 36, "max": 36, "content": { "mod": "backlog-area", "props": { "area": "tools", "label": "Tool panes", "rail": true } } },
         {
           "id": "queue",
           "type": "column",
@@ -132,7 +132,7 @@
             { "id": "queue-list", "type": "block", "content": { "mod": "backlog-queue" } }
           ]
         },
-        { "id": "queue-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "content": { "mod": "backlog-area", "props": { "area": "queue", "label": "Queue", "rail": true } } }
+        { "id": "queue-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "min": 36, "max": 36, "content": { "mod": "backlog-area", "props": { "area": "queue", "label": "Queue", "rail": true } } }
       ]
     }
   ]

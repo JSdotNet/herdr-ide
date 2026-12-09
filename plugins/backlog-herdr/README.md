@@ -521,8 +521,9 @@ running session, its Activity pane, the tool panes and the Queue. `layout.switch
 | Tool panes | `tools` | a `tool-tabs` stack, a tab each: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
-Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. The header
-names no area — its content already does — so `props.label` is the rail's text and the buttons'
+Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`, pinned at that
+width by `min` and `max` since herdr's `resizable` covers the whole body row, not one boundary.
+The header names no area — its content already does — so `props.label` is the rail's text and the buttons'
 tooltips. Collapse toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
 Full screen hides every other area and rail (`layout.hide`) and shows them again on the way out
 (`layout.show`); The Menu, Activity and the Queue have none (`props.full: false`); the Menu's header draws New session and Collapse (`newSession`, `mods/backlog-area/buttons.js`), New session showing the Session area's `new` view. The session's full screen also zooms the focused pane of a split tab
