@@ -2,6 +2,7 @@
 // long-running agents there are, how one is found among herdr's terminals, how one is started, and
 // what its row says about its ticks.
 
+import { randomUUID } from "crypto";
 import { accountFor, defaultChosen, folderFor, profileArguments } from "./agent-settings.js";
 
 // The label a started agent's terminal carries, so its row finds it again after a restart of the
@@ -86,8 +87,9 @@ export function stateOf(terminal, agent, now = Date.now()) {
   return Number.isFinite(made) && now - made > GRACE_MS ? "stopped" : "starting";
 }
 
-// A random version-4 UUID, the shape Claude's --session-id takes.
-export function newTranscriptId(random = Math.random) {
+// A random version-4 UUID (crypto.randomUUID; `random` only for a test), the shape Claude's --session-id takes.
+export function newTranscriptId(random = null) {
+  if (!random) return randomUUID();
   const hex = Array.from({ length: 32 }, () => Math.floor(random() * 16).toString(16));
   hex[12] = "4";
   hex[16] = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
