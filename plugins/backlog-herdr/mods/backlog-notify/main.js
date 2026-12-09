@@ -11,11 +11,15 @@
 //   notification through notify() for each new one. Clicking the bell opens the answer card.
 // - As an overlay (mod.json's dialog, opened by the bell or a toast's click): the answer card. Its
 //   answer goes to Backlog through answer_question, so the phone app and the Backlog app see the
-//   same question answered; Later closes it and leaves the question open.
+//   same question answered; Later closes it and leaves the question open. A delivery run's question
+//   (subject sessions/run/<runId>) also offers Changes, Delivery, Artifacts (and Devbook when its
+//   evidence names the devbook): each selects the run's session, shows the Tool panes on that tab
+//   and closes the card, leaving the question open as Later does (./review.js).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
-import { theme, props, shared, setShared, notify, checking, closeOverlay, openOverlay, window as app } from "herdr";
+import { theme, props, shared, setShared, notify, checking, closeOverlay, openOverlay, layout, panes, run, terminals, window as app } from "herdr";
+import { SELECTED, candidates, findNode, reviewSteps, runOf, selection, tabsFor, terminalOf } from "./review.js";
 import { BacklogClient } from "./backlog.js";
 import { badge, design, fonts, message, palette } from "./backlog-theme.js";
 import { SHARED, MOD, CARD, publish, unreachable, without, fresh, toast, answerArgs, sessionOf, metaOf, CLAUDE_CODE, MAX_DOTS } from "./needs-you.js";
@@ -142,6 +146,41 @@ export default class NeedsYou extends View {
       }
       this.loaded = true;
       cx.notify();
+    });
+  }
+
+  // The terminal running the delivery run `runId`: get_run asked in each live terminal's worktree.
+  // Cached per run; null when no live terminal holds it.
+  async runTerminal(runId) {
+    this.terminalsOf ??= new Map();
+    if (this.terminalsOf.get(runId)) return this.terminalsOf.get(runId);
+    let found = null;
+    for (const group of candidates(panes(), terminals())) {
+      const fetched = await this.client.call("get_run", { worktree: group.worktree, runId }).catch(() => null);
+      found = terminalOf(fetched, group.terminals);
+      if (found) break;
+    }
+    this.terminalsOf.set(runId, found);
+    return found;
+  }
+
+  // Shows the run's evidence on `child`'s tool tab and closes the card; the question stays open.
+  review(q, child, cx) {
+    const runId = runOf(q);
+    if (!runId || this.sending) return;
+    this.problem = null;
+    cx.spawn(async (cx) => {
+      const terminal = await this.runTerminal(runId).catch(() => null);
+      if (!terminal) {
+        this.problem = "No live session in herdr runs this delivery run: open its session first.";
+        cx.notify();
+        return;
+      }
+      setShared(SELECTED, selection(terminal));
+      const tree = layout();
+      const steps = reviewSteps(child, (id) => findNode(tree, id)?.hidden === true, (id) => findNode(tree, id) !== null);
+      for (const step of steps) run(step.command, step.args);
+      this.later();
     });
   }
 
@@ -297,6 +336,8 @@ export default class NeedsYou extends View {
         .child(div().flex_1().min_w(0).child(this.problem))))
       .child(h_flex().gap(8).items_center()
         .child(div().flex_1().text_size(11).text_color(t.muted).child("Answers go through Backlog, so the phone app can answer too."))
+        .when(Boolean(runOf(q)), (el) => el.children(tabsFor(q).map((tab) =>
+          this.button(t, `card-review-${tab.child}`, tab.label, {}, (cx) => this.review(q, tab.child, cx)))))
         .child(this.button(t, "card-later", "Later", {}, () => this.later()))
         .when(Boolean(spec), (el) => el.child(this.button(t, "card-send", this.sending ? "Sending…" : "Answer", { primary: true }, (cx) => this.send(cx)))));
   }

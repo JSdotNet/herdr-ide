@@ -712,6 +712,16 @@ summary and the question's Markdown body, the evidence the asker gave, scrolling
 It answers through `answer_question`, as this desktop, so the phone app and the Backlog app see the same question
 answered; its Later closes it and leaves the question open.
 
+A delivery run's Personal Validation question (subject `sessions/run/<runId>`) names its run, not
+its session, so beside Later the card offers **Changes**, **Delivery**, **Artifacts** — and
+**Devbook** when the evidence names the devbook — to review the run in the layout's tool panes.
+Each finds the run's terminal by asking `get_run` in every live terminal's worktree and matching
+the run's `sessionIds` to the terminal's `claude.session` label (the only terminal there when none
+matches), sets `backlog.selectedSession` to it, shows the session's chat view, expands the Tool
+panes area if it is collapsed, selects that tab and closes the card. The question stays open, as
+Later leaves it. With no live terminal for the run the card says so and stays.
+`mods/backlog-notify/review.js` holds the logic, `review.test.mjs` its tests.
+
 The bell publishes what waits in herdr's shared state, for the menu mods' badges:
 
 ```js
