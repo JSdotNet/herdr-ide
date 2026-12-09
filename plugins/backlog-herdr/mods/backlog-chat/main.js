@@ -23,7 +23,7 @@ import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
 import { SELECTED, followed, titleParts, subtitle, sessionTitle, questionsFor, bellSaysNone } from "./session.js";
-import { cleanScreen, promptGone } from "./screen.js";
+import { cleanScreen, promptGone, pickMono, widestLine } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
 import { deliveryCommands, isDeliveryRun } from "./delivery-card.js";
@@ -94,6 +94,17 @@ let FAMILIES = null, missed = null;
 const hasFont = (name) => {
   if (!FAMILIES || (!FAMILIES.includes(name) && missed !== name)) { FAMILIES = fonts(); missed = name; }
   return FAMILIES.includes(name);
+};
+// The code face (./screen.js pickMono), picked again only when hasFont reads the families again
+// (a face installed while Herdr runs counts from then, or from the next start), and a character's
+// width in any of them as a share of the text size: Fira Code and Courier New advance 0.6,
+// Cascadia Mono 0.586 and Consolas 0.55, so 0.62 leaves room and a line is never cut short.
+const MONO_CHAR = 0.62;
+let MONO = null, monoFrom = null;
+const monoFace = () => {
+  if (!FAMILIES) FAMILIES = fonts();
+  if (monoFrom !== FAMILIES) { MONO = pickMono(FAMILIES, backlogFonts.mono); monoFrom = FAMILIES; }
+  return MONO;
 };
 const ownFont = (look) => !["ui", "mono"].includes(look.font) && hasFont(look.font);
 const GLOBAL = ["fg", "bg", "accent"];
@@ -2699,8 +2710,9 @@ export default class ClaudeChat extends View {
       .when(item.error, (el) => el.child(div().p(8).border_t(1).border_color(t.border).text_color(t.blocked).child(item.result || "(failed)")));
   }
 
-  // Backlog's code face, whatever font the terminal uses.
-  mono() { return backlogFonts.mono; }
+  // Backlog's code face, whatever font the terminal uses, or the first monospace face this
+  // computer has when it lacks Backlog's: a missing face fell back to a proportional one.
+  mono() { return monoFace(); }
 
   button(t, id, label, onClick, strong) {
     return div().id(id).px(10).py(4).rounded(6).text_size(px(12)).cursor_pointer()
@@ -2745,9 +2757,14 @@ export default class ClaudeChat extends View {
           .child(div().font_semibold().text_color(t.foreground).child(box ? "Claude's terminal is showing this" : "Claude is asking"))
           .when(box, (el) => el.child(div().flex_1().min_w(0).truncate().text_size(px(11)).text_color(t.dim)
             .child("Sending a message closes it first (Esc)"))))
-        .when(Boolean(this.screen), (el) => el.child(div().id("screen-card").max_h(this.cardMax()).overflow_y_scrollbar()
-          .p(8).rounded(6).bg(t.background).text_size(px(11))
-          .font_family(this.mono()).text_color(t.foreground).child(this.screen)))
+        // Drawn as the terminal draws it: monospace, each line unwrapped and as wide as the widest
+        // line, in one card that scrolls both ways (a sideways scroller nested in this one took
+        // the wheel's downward turns), so its columns and box borders line up (the user's
+        // screenshot 2026-12-09).
+        .when(Boolean(this.screen), (el) => el.child(div().id("screen-card").max_h(this.cardMax()).overflow_scrollbar()
+          .rounded(6).bg(t.background).text_size(px(11))
+          .font_family(this.mono()).text_color(t.foreground)
+          .child(div().p(8).min_w((widestLine(this.screen) + 1) * px(11) * MONO_CHAR + 16).whitespace_nowrap().child(this.screen))))
         .child(h_flex().gap(6).flex_wrap()
           .children(keys.map((k) => this.button(t, `key-${k}`, label[k] ?? k, this.keys(k), k === "1")))
           .child(this.button(t, "key-enter", "Enter", this.keys("enter")))

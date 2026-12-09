@@ -25,3 +25,21 @@ export function promptGone(screen) {
   if (FOOTER.test(lines.slice(-4).join("\n"))) return false;
   return !OPTION.test(lines[lines.length - 1]);
 }
+
+// The faces the screen card, tool lines and diffs are drawn in, best first: Backlog's own, then
+// what Windows ships with Windows Terminal and Office, then the one every system has. A face not
+// installed makes gpui fall back to a proportional one, and the screen's columns stop lining up
+// (the user's screenshot 2026-12-09, Fira Code missing).
+export const MONO_FACES = ["Fira Code", "Cascadia Mono", "Consolas", "Courier New"];
+
+// The first of MONO_FACES among the installed families, else the fallback.
+export function pickMono(installed, fallback) {
+  const have = new Set(installed ?? []);
+  return MONO_FACES.find((face) => have.has(face)) ?? fallback;
+}
+
+// The longest line of a screen, in characters (a box-drawing or ❯ counts once), so the card can
+// be as wide as its widest line and scroll sideways instead of wrapping it.
+export function widestLine(screen) {
+  return String(screen ?? "").split("\n").reduce((most, line) => Math.max(most, [...line.replace(/\r$/, "")].length), 0);
+}
