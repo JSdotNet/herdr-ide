@@ -88,12 +88,14 @@ export function ownerNameOf(url) {
 
 // The tab.new arguments that start a repository's project manager: a tab named for it, in the
 // clone folder, running Claude through the start-claude.ps1 launcher on a conversation named up
-// front under the long-running agents' profile (./agent-settings.js; acceptEdits when none is set),
-// with `/loop /backlog-herdr:project-manager <owner/name>` as its first message.
-export function managerStartArguments({ repository, folder, launcher, transcriptId, profile = null, pluginCacheFile = null, shell = "pwsh" }) {
+// front under the long-running agents' profile (./agent-settings.js; acceptEdits when none is set)
+// and its repository's account (`configDir`, null for Default; `defaultAccount` when Default was
+// chosen on purpose), with
+// `/loop /backlog-herdr:project-manager <owner/name>` as its first message.
+export function managerStartArguments({ repository, folder, launcher, transcriptId, profile = null, pluginCacheFile = null, configDir = null, defaultAccount = false, shell = "pwsh" }) {
   const argv = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher];
   if (transcriptId) argv.push("--session-id", transcriptId);
-  argv.push(...profileArguments(profile, { pluginCacheFile }));
+  argv.push(...profileArguments(profile, { pluginCacheFile, configDir, defaultAccount }));
   return { name: managerTabName(repository), folder, argv, task: `/loop ${MANAGER_SKILL} ${repository}`, focus: true };
 }
 

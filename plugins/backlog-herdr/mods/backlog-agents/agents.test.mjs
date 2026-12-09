@@ -96,6 +96,16 @@ test("Start carries the long-running agents' profile, never the entry sessions'"
   assert.deepEqual(startArguments(orch, { launcher: "l", settings: bypass, home: HOME }).argv.slice(-2), ["--permission-mode", "acceptEdits"]);
 });
 
+test("Start runs an agent under its account: its own, else the long-running agents', with --config-dir first", () => {
+  const [orch, brain] = agentsFrom();
+  const accounts = [{ id: "work", name: "Work", provider: "claude", configDir: "D:/claude-work" }, { id: "home", name: "Home", provider: "claude", configDir: "E:/claude-home" }];
+  const settings = settingsFrom({ folders: { orchestrator: "D:/R", "tend-brain": "D:/B" }, accounts, agentAccounts: { orchestrator: "home" }, agents: { account: "work" } }, { home: HOME });
+  assert.deepEqual(startArguments(orch, { launcher: "l", settings, home: HOME, transcriptId: "abc" }).argv.slice(-6), ["--session-id", "abc", "--config-dir", "E:/claude-home", "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(startArguments(brain, { launcher: "l", settings, home: HOME }).argv.slice(-4), ["--config-dir", "D:/claude-work", "--permission-mode", "acceptEdits"]);
+  // No account set: the argv is today's.
+  assert.deepEqual(startArguments(orch, { launcher: "l", settings: withOrchestrator, home: HOME, transcriptId: "abc" }).argv.slice(-4), ["--session-id", "abc", "--permission-mode", "acceptEdits"]);
+});
+
 test("state: missing, starting until it reports, stopped once a shell outlives the grace, else herdr's status", () => {
   const now = 100 * MIN;
   assert.equal(stateOf(null, null, now), "missing");
@@ -180,4 +190,13 @@ test("folderName is the session mod's, byte for byte (a mod cannot import a sibl
   const line = (file) => fs.readFileSync(file, "utf8").split(/\r?\n/).find((l) => l.startsWith("export const folderName"));
   assert.ok(line(path.join(here, "agents.js")));
   assert.equal(line(path.join(here, "agents.js")), line(path.join(here, "..", "backlog-session", "session.js")));
+});
+
+test("Start under Default chosen on purpose while accounts exist tells the launcher to clear an inherited account", () => {
+  const [orch, brain] = agentsFrom();
+  const accounts = [{ id: "work", name: "Work", provider: "claude", configDir: "D:/claude-work" }];
+  const settings = settingsFrom({ folders: { orchestrator: "D:/R", "tend-brain": "D:/B" }, accounts, agentAccounts: { orchestrator: "default" } }, { home: HOME });
+  assert.deepEqual(startArguments(orch, { launcher: "l", settings, home: HOME }).argv.slice(-3), ["--default-account", "--permission-mode", "acceptEdits"]);
+  // Default for want of any choice: nothing added.
+  assert.deepEqual(startArguments(brain, { launcher: "l", settings, home: HOME }).argv.slice(-3), ["l", "--permission-mode", "acceptEdits"]);
 });

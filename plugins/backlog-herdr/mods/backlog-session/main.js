@@ -7,7 +7,8 @@
 // The task list, context, artifacts, branch and worktree come from the session's Claude Code
 // transcript (~/.claude/projects/<folder>/<session>.jsonl), read a new part at a time
 // (./session.js folds it). The context's window also reads the Claude Code settings files —
-// ~/.claude/settings.json and the session folder's .claude/settings.json and settings.local.json —
+// the settings.json of the Claude folder the session runs under (~/.claude, or its account's) and
+// the session folder's .claude/settings.json and settings.local.json —
 // once a minute. The entry, and a pull request the entry names, come from Backlog under the Herdr
 // mods grant (read_item, ./backlog.js). props: { contextWindow? } — the window to measure the
 // context against, over anything the settings or the transcript say.
@@ -16,7 +17,8 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { readFile, readdir, exists } from "fs/promises";
 import os from "os";
-import { agents, checking, exec, focused, hc, home, panes, props, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, hc, home, panes, props, shared, terminals, theme, window as app } from "herdr";
+import { claudeFoldersReader } from "./agent-settings.js";
 import { BacklogClient } from "./backlog.js";
 import { design, fonts, message, palette } from "./backlog-theme.js";
 import {
@@ -25,6 +27,9 @@ import {
 } from "./session.js";
 
 const CLAUDE = `${home()}/.claude`;
+// Every Claude folder a session may run under: ~/.claude, then each account's in the Backlog agent
+// settings (./agent-settings.js claudeFoldersReader, backlog-agents' copy), read again at most every 30 s.
+const claudeFoldersNow = claudeFoldersReader({ read: (path) => readFile(path, "utf8"), appHome, home: home() });
 // How often the shown session's transcript is looked at, and Backlog's entry re-read.
 const TICK_MS = 2_000;
 const ENTRY_MS = 30_000;
@@ -63,13 +68,17 @@ async function sessionUnder(address) {
   if (got.code !== 0) return null;
   const shell = JSON.parse(got.stdout)?.pid;
   if (!Number.isFinite(shell)) return null;
-  const known = new Set((await readdir(`${CLAUDE}/sessions`).catch(() => [])).filter((f) => f.endsWith(".json")).map((f) => Number(f.slice(0, -5))));
+  // pid → the Claude folder whose sessions/ holds it.
+  const known = new Map();
+  for (const folder of await claudeFoldersNow()) {
+    for (const f of await readdir(`${folder}/sessions`).catch(() => [])) if (f.endsWith(".json")) known.set(Number(f.slice(0, -5)), folder);
+  }
   const tree = known.has(shell) ? null : await children();
   const queue = [shell];
   while (queue.length) {
     const pid = queue.shift();
     if (known.has(pid)) {
-      const file = JSON.parse(await readFile(`${CLAUDE}/sessions/${pid}.json`, "utf8"));
+      const file = JSON.parse(await readFile(`${known.get(pid)}/sessions/${pid}.json`, "utf8"));
       return typeof file?.sessionId === "string" ? file.sessionId : null;
     }
     queue.push(...(tree?.get(pid) ?? []));
@@ -77,14 +86,20 @@ async function sessionUnder(address) {
   return null;
 }
 
+// A session's transcript, under whichever Claude folder it ran in.
 async function transcriptOf(sessionId, cwd) {
+  const folders = await claudeFoldersNow();
   if (cwd) {
-    const guess = `${CLAUDE}/projects/${folderName(cwd)}/${sessionId}.jsonl`;
-    if (await exists(guess)) return guess;
+    for (const folder of folders) {
+      const guess = `${folder}/projects/${folderName(cwd)}/${sessionId}.jsonl`;
+      if (await exists(guess)) return guess;
+    }
   }
-  for (const dir of await readdir(`${CLAUDE}/projects`).catch(() => [])) {
-    const file = `${CLAUDE}/projects/${dir}/${sessionId}.jsonl`;
-    if (await exists(file)) return file;
+  for (const folder of folders) {
+    for (const dir of await readdir(`${folder}/projects`).catch(() => [])) {
+      const file = `${folder}/projects/${dir}/${sessionId}.jsonl`;
+      if (await exists(file)) return file;
+    }
   }
   return null;
 }
@@ -100,10 +115,14 @@ async function settingsAt(file) {
   }
 }
 
-// The settings files that can set the auto-compact window, the most specific first.
-async function settingsFor(cwd) {
+// The Claude folder a transcript is under: <folder>/projects/<project>/<session>.jsonl.
+const claudeOf = (file) => (file ? file.split("/").slice(0, -3).join("/") || CLAUDE : CLAUDE);
+
+// The settings files that can set the auto-compact window, the most specific first: the session
+// folder's, then the settings.json of the Claude folder the session runs under (`claude`).
+async function settingsFor(cwd, claude = CLAUDE) {
   const files = cwd ? [`${cwd}/.claude/settings.local.json`, `${cwd}/.claude/settings.json`] : [];
-  files.push(`${CLAUDE}/settings.json`);
+  files.push(`${claude}/settings.json`);
   return (await Promise.all(files.map(settingsAt))).filter(Boolean);
 }
 
@@ -203,7 +222,7 @@ export default class SessionSidebar extends View {
         return true;
       }
     }
-    if (await this.readSettings(s.facts.cwd || panes().find((p) => p.terminal === address)?.cwd || null)) changed = true;
+    if (await this.readSettings(s.facts.cwd || panes().find((p) => p.terminal === address)?.cwd || null, claudeOf(s.file))) changed = true;
     // A whole transcript is read as bytes to find its new part, so an idle session whose herdr
     // state has not changed is read only every IDLE_MS.
     const agent = agents().find((a) => a.address === address);
@@ -227,13 +246,13 @@ export default class SessionSidebar extends View {
     return (await this.readEntry(s.facts.entryId)) || changed;
   }
 
-  // The settings files for the session's folder, read again when the folder changes and every
-  // LOCATE_MS — not every tick. Answers whether what they say changed.
-  async readSettings(cwd) {
-    if (cwd === this.settings.cwd && Date.now() - this.settings.at < LOCATE_MS) return false;
-    const list = await settingsFor(cwd).catch(() => []);
+  // The settings files for the session's folder and Claude folder, read again when either changes
+  // and every LOCATE_MS — not every tick. Answers whether what they say changed.
+  async readSettings(cwd, claude) {
+    if (cwd === this.settings.cwd && claude === this.settings.claude && Date.now() - this.settings.at < LOCATE_MS) return false;
+    const list = await settingsFor(cwd, claude).catch(() => []);
     const was = JSON.stringify(this.settings.list);
-    this.settings = { cwd, at: Date.now(), list };
+    this.settings = { cwd, claude, at: Date.now(), list };
     return was !== JSON.stringify(list);
   }
 

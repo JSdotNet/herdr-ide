@@ -18,6 +18,7 @@ original.
 | `glance.js` | The statusline cache's age is read with BSD `stat` only on macOS: Linux and Git for Windows have GNU `stat`. |
 | `windows.test.mjs` | New: proves the four changes above (`node --test windows.test.mjs`). |
 | `main.js`, `glance.js`, `limits.js` | Restyled in Backlog's look from `backlog-theme.js` (`../../theme/`), a copy of which is new here: colours come from its `palette()` whatever herdr theme is picked; every figure is in Fira Code instead of Geist Mono or the terminal's font; the dialog's words are in Inter; a project's colour is one of Backlog's chart bands; the spare, tight and dry levels are Backlog's done green, needs-you amber and error ink instead of the terminal's ANSI green, yellow and red. |
+| `collect.mjs`, `reduce.js`, `main.js` | The Claude accounts the Backlog agent settings name (`<herdr app home>/backlog/agent-settings.json`, `--app-home`) are collected too: each account's `projects/` beside `~/.claude`'s, its rows, sessions and biggest sessions carrying `account` (none for `~/.claude`'s), and its statusline reading under `limits.accounts`; `limits.claude` stays `~/.claude`'s. The dialog offers All accounts, Default and each account over its ranges once there is more than one; Codex's rows belong to no Claude account, so only All accounts shows them. |
 
 ## Not changed
 

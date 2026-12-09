@@ -12,13 +12,26 @@
 
   Outside a herdr-core terminal (no OSC7577_TOKEN) it only starts claude.
 
+  --config-dir <folder> is the launcher's own option, never claude's: the Claude config folder of
+  the account the start runs under. herdr passes no environment to a tab, so the launcher takes it
+  out of claude's arguments, sets CLAUDE_CONFIG_DIR to it for claude, and puts it first in the
+  resume command, so a restored terminal comes back under the same account. A folder that does not
+  exist, or the option without one, is refused with exit code 2: never a silent start under
+  ~/.claude. Without it CLAUDE_CONFIG_DIR is left as it is.
+
+  --default-account is the launcher's own flag as well: Default (~/.claude) was chosen on purpose
+  while other accounts exist. It is taken out of claude's arguments, removes any CLAUDE_CONFIG_DIR
+  the herdr core passed on, and is kept first in the resume command. With no accounts configured no
+  start passes it, and the environment is left as it is.
+
   It refuses, with exit code 2, to start claude in bypassPermissions as its arguments ask:
   --dangerously-skip-permissions, --allow-dangerously-skip-permissions, a --permission-mode value
   of bypassPermissions (either spelling, any case), and a --settings value — inline JSON or a file —
   whose permissions.defaultMode is bypassPermissions once parsed as JSON (so a \u-escaped spelling
   is caught too). A --settings value it cannot check — unreadable, not JSON, or split by PowerShell
   at a colon — is refused as well. Any other argument, the prompt included, may name
-  bypassPermissions freely. It cannot see settings Claude Code loads from anywhere else. The other
+  bypassPermissions freely. It cannot see settings Claude Code loads from anywhere else, a
+  --config-dir folder's own settings.json among them. The other
   flags of the person's launch profile — --permission-mode, --settings, --add-dir — pass to claude
   and into the resume command unchanged.
   It never answers a dialog Claude Code shows, nor records workspace trust for it.
@@ -128,6 +141,31 @@ function Send-ResumeReport {
 
 $claudeArguments = @($args | ForEach-Object { [string]$_ })
 
+function Stop-Refused {
+  param([string]$Why)
+  [Console]::Error.WriteLine("start-claude: refused $($Why)")
+  exit 2
+}
+
+# The account's config folder, taken out of claude's arguments (see --config-dir above).
+$configDir = $null
+$at = [array]::IndexOf($claudeArguments, '--config-dir')
+if ($at -ge 0) {
+  if ($at + 1 -ge $claudeArguments.Count) { Stop-Refused '--config-dir: it names no folder.' }
+  $configDir = $claudeArguments[$at + 1]
+  if (-not (Test-Path -LiteralPath $configDir -PathType Container)) {
+    Stop-Refused "--config-dir $($configDir): no such folder. Create it and log in to that account there first."
+  }
+  # @(...) outside the if: an if's output is unrolled on assignment, so one argument before the
+  # flag would be a string, and string + array concatenates.
+  $before = @(if ($at -gt 0) { $claudeArguments[0..($at - 1)] })
+  $claudeArguments = $before + @($claudeArguments | Select-Object -Skip ($at + 2))
+}
+
+# Default chosen on purpose (see --default-account above), taken out of claude's arguments.
+$defaultAccount = $claudeArguments -contains '--default-account'
+if ($defaultAccount) { $claudeArguments = @($claudeArguments | Where-Object { $_ -ne '--default-account' }) }
+
 # No agent herdr starts asks for bypassPermissions. Refused here, before claude starts: the two
 # flags that skip the permission checks, a --permission-mode of bypassPermissions, and a --settings
 # value whose permissions.defaultMode is. Only those options are read: a prompt may name the mode.
@@ -154,12 +192,6 @@ function Get-SettingsVerdict {
   }
   if ([string]$mode -eq 'bypassPermissions') { return 'bypass' }
   return 'ok'
-}
-
-function Stop-Refused {
-  param([string]$Why)
-  [Console]::Error.WriteLine("start-claude: refused $($Why)")
-  exit 2
 }
 
 for ($i = 0; $i -lt $claudeArguments.Count; $i++) {
@@ -203,7 +235,8 @@ if ($resumable) {
   # herdr-core takes an absolute program path or a bare name, at most 64 arguments, none with a
   # control character, and a report of at most 8 KB; it drops any other report without a word.
   $shell = (Get-Process -Id $PID).Path
-  $resume = @($shell, '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath) +
+  $own = if ($configDir) { @('--config-dir', $configDir) } elseif ($defaultAccount) { @('--default-account') } else { @() }
+  $resume = @($shell, '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath) + $own +
     (Get-ResumeArguments -Arguments $claudeArguments)
   $argv = ($resume | ForEach-Object { ConvertTo-Base64 -Text $_ }) -join ','
   $folder = ConvertTo-Base64 -Text (Get-Location).ProviderPath
@@ -216,6 +249,8 @@ if ($resumable) {
   }
 }
 
+if ($configDir) { $env:CLAUDE_CONFIG_DIR = $configDir }
+elseif ($defaultAccount) { Remove-Item -Path Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue }
 & $claude.Source @claudeArguments
 $code = $LASTEXITCODE
 

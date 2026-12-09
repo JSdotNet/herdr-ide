@@ -9,7 +9,8 @@
 //
 // Kept free of Node imports, like the orchestrator's adapter: `run(command, args)` answers
 // { status, stdout, stderr }, `newId()` makes a transcript id, `newTab()` a herdr tab id and
-// `launch()` answers the entry-session profile a start launches with (agent-settings.mjs).
+// `launch({ cwd })` answers the entry-session profile and the account a start in that clone
+// launches with (agent-settings.mjs).
 // children-call.mjs gives the real ones; tests/plan-children.test.mjs gives recorded ones.
 
 import { profileArguments } from "./agent-settings.mjs";
@@ -65,19 +66,21 @@ export function entryOfFolder(cwd) {
 
 // The argv the child runs: the launcher, on a conversation named up front, under the entry-session
 // profile the person set (agent-settings.mjs; acceptEdits when none is) — a child takes the
-// person's default mode otherwise, not its parent's — with the brief as its prompt.
-export function launchArgv({ launcher, transcriptId, brief, shell = "pwsh", profile = null, pluginCacheFile = null }) {
-    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, "--session-id", transcriptId, ...profileArguments(profile, { pluginCacheFile }), brief];
+// person's default mode otherwise, not its parent's — and the chosen account's config folder
+// (`configDir`, null for Default; `defaultAccount` when Default was chosen on purpose), with the
+// brief as its prompt.
+export function launchArgv({ launcher, transcriptId, brief, shell = "pwsh", profile = null, pluginCacheFile = null, configDir = null, defaultAccount = false }) {
+    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, "--session-id", transcriptId, ...profileArguments(profile, { pluginCacheFile, configDir, defaultAccount }), brief];
 }
 
 // The `hc run` arguments for one child. No --outlive-parent: stopping the plan session stops it.
 // No --no-notify: its notes reach the plan session. --keep: a lost terminal comes back on the
 // launcher's resume command.
-export function runArguments({ name, folder, space, tab, entryId, transcriptId, launcher, brief, shell, profile, pluginCacheFile }) {
+export function runArguments({ name, folder, space, tab, entryId, transcriptId, launcher, brief, shell, profile, pluginCacheFile, configDir, defaultAccount }) {
     const labels = [];
     if (space) labels.push("--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`);
     labels.push("--label", `backlog.entry=${entryId}`, "--label", `claude.session=${transcriptId}`);
-    return ["run", "--bg", "--json", "--keep", "--name", name, "--cwd", folder, ...labels, ...launchArgv({ launcher, transcriptId, brief, shell, profile, pluginCacheFile })];
+    return ["run", "--bg", "--json", "--keep", "--name", name, "--cwd", folder, ...labels, ...launchArgv({ launcher, transcriptId, brief, shell, profile, pluginCacheFile, configDir, defaultAccount })];
 }
 
 // The terminal `hc run --bg --json` started, from its answer.
@@ -119,9 +122,10 @@ export function planChildren({ run, newId, newTab, launcher, self, root = WORKTR
             const space = got.status === 0 ? labelsOf(got.stdout)["herdr.space"] ?? null : null;
             const transcriptId = String(newId());
             const name = childName(title, entryId);
-            // The person's entry-session profile, read now and only for a start (agent-settings.mjs).
-            const { profile, pluginCacheFile } = await launch();
-            const ran = await call("hc", runArguments({ name, folder, space, tab: newTab(), entryId, transcriptId, launcher, brief, shell, profile, pluginCacheFile }));
+            // The person's entry-session profile and the clone's account, read now and only for a
+            // start (agent-settings.mjs).
+            const { profile, pluginCacheFile, configDir = null, defaultAccount = false, account = null, reason = null, accounts = 0 } = await launch({ cwd });
+            const ran = await call("hc", runArguments({ name, folder, space, tab: newTab(), entryId, transcriptId, launcher, brief, shell, profile, pluginCacheFile, configDir, defaultAccount }));
             if (ran.status !== 0) {
                 // Nothing runs in a worktree made for it: take it and its branch back, so a retry starts clean.
                 if (added) {
@@ -130,7 +134,9 @@ export function planChildren({ run, newId, newTab, launcher, self, root = WORKTR
                 }
                 throw failed("hc run", ran);
             }
-            return { entryId, terminal: startedTerminal(ran.stdout), name, transcriptId, folder, branch, tab: space !== null };
+            // With no account configured the answer says nothing of accounts.
+            const chosen = account && accounts > 0 ? { account: account.name, accountReason: reason } : {};
+            return { entryId, terminal: startedTerminal(ran.stdout), name, transcriptId, folder, branch, tab: space !== null, ...chosen };
         },
         // This plan session's children, live and finished: the `hc ls` rows whose parent is this
         // terminal (hc ls takes no parent filter), each with the entry its `backlog.entry` label

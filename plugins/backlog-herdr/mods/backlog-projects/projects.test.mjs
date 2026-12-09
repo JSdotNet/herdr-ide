@@ -221,6 +221,13 @@ test("a project manager launches with the long-running agents' profile the perso
   assert.deepEqual(bypass.argv.slice(-2), ["--permission-mode", "acceptEdits"]);
 });
 
+test("a project manager runs under its account's config folder, given first; none for Default", () => {
+  const args = managerStartArguments({ repository: "JSdotNet/Backlog", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "auto" }, configDir: "D:/claude-work" });
+  assert.deepEqual(args.argv.slice(-6), ["--session-id", "t-1", "--config-dir", "D:/claude-work", "--permission-mode", "auto"]);
+  const none = managerStartArguments({ repository: "JSdotNet/Backlog", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", configDir: null });
+  assert.deepEqual(none.argv.slice(-4), ["--session-id", "t-1", "--permission-mode", "acceptEdits"]);
+});
+
 test("the clone folder and owner/name come from git's answers", () => {
   assert.equal(cloneFolderOf("D:/Repos/Backlog/.git"), "D:/Repos/Backlog");
   assert.equal(cloneFolderOf("D:\\Repos\\Backlog\\.git\\"), "D:/Repos/Backlog");
@@ -340,4 +347,9 @@ test("the project manager's row carries its clipboard glyph, shipped beside the 
   const main = fs.readFileSync(path.join(HERE, "main.js"), "utf8");
   assert.match(main, /svg\("mods\/backlog-projects\/clipboard\.svg"\)/);
   assert.equal(main.match(/this\.managerIcon\(/g)?.length, 2);
+});
+
+test("a project manager under Default chosen on purpose passes the launcher's --default-account", () => {
+  const args = managerStartArguments({ repository: "JSdotNet/Backlog", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "auto" }, configDir: null, defaultAccount: true });
+  assert.deepEqual(args.argv.slice(-5), ["--session-id", "t-1", "--default-account", "--permission-mode", "auto"]);
 });

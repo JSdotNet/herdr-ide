@@ -112,6 +112,13 @@ export async function startFixerWithinLimits(fixer, { host, folder, limits }) {
     return { repository: fixer.repository, number: fixer.number, outcome: "started", sessionId: await host.sessionId(handle) };
 }
 
+// A start's answer with the account its session runs under and why (herdr-host.mjs records both at
+// the start); any other answer as it is.
+export function withStartAccount(outcome, records) {
+    const record = outcome?.sessionId ? records.all().find((r) => r.transcriptId === outcome.sessionId) : null;
+    return record?.account ? { ...outcome, account: record.account, accountReason: record.accountReason ?? null } : outcome;
+}
+
 // The sessions this orchestrator dispatched, as its record holds them, read against the host:
 // `running` while their tab is open, `ended` once it is gone, finished, or back to a bare shell.
 // Backlog decides whether an ended one failed (its run blocked or never finished) and pauses the
@@ -283,5 +290,12 @@ export function tickReport({ at = null, limits = null, dispatched = [], delivere
     }
     const ended = endedByRepository(sessions).filter((r) => r.endedInRow > 0);
     if (ended.length) lines.push(`Ended: ${ended.map((r) => `${r.repository} ${r.endedInRow}`).join(", ")}`);
+    // Each account the started sessions run under, with why it was chosen and how many.
+    const accounts = new Map();
+    for (const o of [...(dispatched ?? []), ...(mended ?? [])].filter((o) => o.outcome === "started" && o.account)) {
+        const key = `${o.account} (${o.accountReason ?? "no reason recorded"})`;
+        accounts.set(key, { account: o.account, why: o.accountReason ?? "no reason recorded", n: (accounts.get(key)?.n ?? 0) + 1 });
+    }
+    if (accounts.size) lines.push(`Accounts: ${[...accounts.values()].map((a) => `${a.account} ${a.n} (${a.why})`).join(", ")}`);
     return lines.join("\n");
 }

@@ -121,6 +121,29 @@ test("the host reads the launch profile at each start, and only there", async ()
     assert.deepEqual(tab.argv.slice(-2), ["--permission-mode", "auto"]);
 });
 
+test("a dispatched session runs under the account chosen for its clone's repository, recorded with why", async () => {
+    assert.deepEqual(launchArgv({ launcher: LAUNCHER, transcriptId: "i", profile: { mode: "auto" }, configDir: "D:/claude-work" }).slice(-6), ["--session-id", "i", "--config-dir", "D:/claude-work", "--permission-mode", "auto"]);
+    const calls = [];
+    const run = async (command, args) => {
+        calls.push([command, ...args]);
+        if (args[0] === "ls") return { status: 0, stdout: JSON.stringify({ terminals: [] }), stderr: "" };
+        return { status: 0, stdout: "", stderr: "" };
+    };
+    const asked = [];
+    const launch = async (given) => {
+        asked.push(given);
+        return { profile: { mode: "acceptEdits" }, pluginCacheFile: null, configDir: "D:/claude-work", account: { id: "work", name: "Work" }, reason: "repository JSdotNet/Backlog", accounts: 1 };
+    };
+    const records = memoryRecords();
+    const host = herdrHost({ run, records, newId: () => "id-7", launcher: LAUNCHER, launch });
+    await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "t" });
+    assert.deepEqual(asked, [{ cwd: "D:/Repos/Backlog" }]);
+    const tab = JSON.parse(calls.find((c) => c[0] === "herdr-app")[3]);
+    assert.deepEqual(tab.argv.slice(-4), ["--config-dir", "D:/claude-work", "--permission-mode", "acceptEdits"]);
+    assert.equal(records.all()[0].account, "Work");
+    assert.equal(records.all()[0].accountReason, "repository JSdotNet/Backlog");
+});
+
 test("a request dispatched through herdr adds the worktree, opens the tab, labels the terminal and reports the transcript id", async () => {
     const { calls, records, host } = herdr();
     const reported = [];
@@ -260,4 +283,27 @@ test("shellOnly needs a live shell row with no status, past the grace", () => {
     assert.equal(shellOnly({ state: "live", agent: "claude-code" }, record, 200_000), false);
     assert.equal(shellOnly({ state: "live", agent: "pwsh.exe", status: "idle" }, record, 200_000), false);
     assert.equal(shellOnly({ state: "live", agent: "pwsh.exe" }, {}, 200_000), false);
+});
+
+test("with no account configured a start records no account, and Default chosen on purpose clears the inherited one", async () => {
+    assert.deepEqual(launchArgv({ launcher: LAUNCHER, transcriptId: "i", profile: { mode: "auto" }, defaultAccount: true }).slice(-4), ["i", "--default-account", "--permission-mode", "auto"]);
+    const start = async (launched) => {
+        const calls = [];
+        const run = async (command, args) => {
+            calls.push([command, ...args]);
+            if (args[0] === "ls") return { status: 0, stdout: JSON.stringify({ terminals: [] }), stderr: "" };
+            return { status: 0, stdout: "", stderr: "" };
+        };
+        const records = memoryRecords();
+        const host = herdrHost({ run, records, newId: () => "id-8", launcher: LAUNCHER, launch: async () => launched });
+        await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "t" });
+        return { record: records.all()[0], argv: JSON.parse(calls.find((c) => c[0] === "herdr-app")[3]).argv };
+    };
+    const none = await start({ profile: { mode: "acceptEdits" }, pluginCacheFile: null, configDir: null, account: { id: "default", name: "Default" }, reason: "no account set", accounts: 0, defaultAccount: false });
+    assert.equal("account" in none.record, false);
+    assert.equal("accountReason" in none.record, false);
+    assert.deepEqual(none.argv.slice(-2), ["--permission-mode", "acceptEdits"]);
+    const chosen = await start({ profile: { mode: "acceptEdits" }, pluginCacheFile: null, configDir: null, account: { id: "default", name: "Default" }, reason: "repository JSdotNet/Backlog", accounts: 1, defaultAccount: true });
+    assert.equal(chosen.record.account, "Default");
+    assert.deepEqual(chosen.argv.slice(-3), ["--default-account", "--permission-mode", "acceptEdits"]);
 });

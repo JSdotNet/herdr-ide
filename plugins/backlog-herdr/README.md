@@ -98,7 +98,7 @@ model turn.
 
 | Port operation | herdr |
 | --- | --- |
-| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `start-claude.ps1 --session-id <new id>` with the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode acceptEdits` when none is set), and the brief as `task` |
+| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `start-claude.ps1 --session-id <new id>` with the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode acceptEdits` when none is set) and the `--config-dir` of the account chosen for the clone's `origin` repository ([Accounts](#accounts); none for Default), and the brief as `task` |
 | Report id | that new id — Claude's transcript id, the one its `link_session` carries |
 | List | `hc ls --json --all`: the sessions started here by transcript id, and the person's own Claude terminals by address |
 | Read state | the terminal's status: `working` working, `blocked` waiting, `idle` or `done` idle; a live terminal that has not reported yet working |
@@ -108,7 +108,9 @@ A `tab.new` terminal has no parent, so stopping the orchestrator never stops a s
 started — the `--outlive-parent` semantics, without the flag only `hc run` takes. Each start is
 recorded against its request and transcript id in `~/.config/herdr-app/backlog/orchestrator-sessions.json`,
 and its terminal is labelled `claude.session=<id>` and `backlog.request=<id>`, so an answer for
-the transcript id the session linked reaches its tab. `BACKLOG_HERDR_WORKTREES` moves the
+the transcript id the session linked reaches its tab. Once the Agents tab lists an account, a start
+also records the account it runs under and why; `dispatch` and `mend` answer both as `account` and
+`accountReason`, and the tick report adds an `Accounts:` line. With none, all three read as before. `BACKLOG_HERDR_WORKTREES` moves the
 worktree root. Run it or `dispatch-sessions` on a machine, never both: they claim under one
 dispatcher name.
 
@@ -162,6 +164,9 @@ per repository, the questions it has routed on in
 `~/.config/herdr-app/backlog/project-manager/`, so none is weighed twice. It changes no file in a
 repository and never merges.
 
+It runs under its repository's account, else the long-running agents' ([Accounts](#accounts)), so a
+repository's project manager and its sessions use the same Claude account.
+
 It calls Backlog through the orchestrator's `manager-call.mjs` under the **Manager** grant. That
 grant's scopes do not reach `list_needs_you`, `answer_question`, `start_session` (`herdr:mods`) or
 `list_sessions` (`runs:write`); the app admits those four to a token of the Manager grant it made
@@ -178,7 +183,7 @@ as a **child** of that tab's terminal, so the plan session owns its entry sessio
 
 | | herdr |
 | --- | --- |
-| Start | `assets/children-call.mjs start`: the entry branch's worktree under `D:/worktrees/herdr/<repo>/` (`BACKLOG_HERDR_WORKTREES` moves it), then `hc run --bg --keep` from the plan's terminal running `start-claude.ps1 --session-id <new id>`, the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode acceptEdits` when none is set) and `<brief>` |
+| Start | `assets/children-call.mjs start`: the entry branch's worktree under `D:/worktrees/herdr/<repo>/` (`BACKLOG_HERDR_WORKTREES` moves it), then `hc run --bg --keep` from the plan's terminal running `start-claude.ps1 --session-id <new id>`, the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode acceptEdits` when none is set), the `--config-dir` of the plan repository's account, else of the account the plan session runs under, else the entry sessions' ([Accounts](#accounts)), and `<brief>`; its answer names the `account` and `accountReason` |
 | Tab | labels `herdr.space` (the plan tab's own) and `herdr.tab` (a new one), so the child shows as its own tab under the plan; `backlog.entry` and `claude.session` say which entry and conversation |
 | Wait | `hc wait --children any`, which answers on a child's news — a turn ended, it blocked, failed or exited — instead of polling; herdr also types a note into the plan session when a child blocks, fails or exits |
 | Read, steer | `hc read`, `hc send` (never `--force`: a blocked child waits on the person) |
@@ -469,6 +474,7 @@ hc run --keep --bg pwsh -NoProfile -ExecutionPolicy Bypass -File $HOME\.config\h
 | Announces nothing outside a herdr-core terminal, or for `--print`, `--no-session-persistence` or `-w`/`--worktree` | it starts Claude and nothing else |
 | Refuses, with exit code 2, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, a `--permission-mode` of `bypassPermissions` (either spelling, any case), and a `--settings` value, inline JSON or a file, whose `permissions.defaultMode` is `bypassPermissions` once parsed as JSON (a `\u`-escaped spelling included); a `--settings` value it cannot check (unreadable, not JSON, or a `--settings=<path>` PowerShell splits at the drive colon) is refused too. A prompt or any other argument may name `bypassPermissions` | no launch it is handed asks Claude Code for `bypassPermissions`; settings Claude Code loads from elsewhere (the person's own settings files) are outside what it checks |
 | Keeps `--permission-mode`, `--settings` and `--add-dir` with their values in the resume command | a restored session runs under the profile it was started with |
+| Takes its own `--config-dir <folder>` out of Claude's arguments, sets `CLAUDE_CONFIG_DIR` to it for Claude, and puts it first in the resume command; refuses, with exit code 2, a folder that does not exist or the option without one. Its own `--default-account` (Default chosen on purpose while accounts exist) is taken out the same way, removes an inherited `CLAUDE_CONFIG_DIR`, and is kept in the resume command | herdr passes a tab no environment, so the account travels as an argument, and a restored terminal comes back under the same account, never silently under `~/.claude`. That folder's own `settings.json` is outside what the launcher checks for `bypassPermissions` |
 
 Telling the prompt from an option's value takes a list of Claude's value-less options: an option
 that takes several values keeps only its first in the resume command, and a prompt after a
@@ -493,7 +499,8 @@ reads it through its own copy of `mods/backlog-agents/agent-settings.js`, held b
 | --- | --- | --- |
 | Folder, chosen with the folder picker | each of the four long-running agents | its tab's folder. Never the home folder, where Claude Code asks for workspace trust on every start: a chosen folder asks once at most |
 | Permission mode: Accept edits, Auto or Don't ask | the long-running agents and project managers; separately, the entry sessions the orchestrator and execute-plan start in their worktrees | `--permission-mode acceptEdits`, `auto` or `dontAsk`; `acceptEdits` when nothing is set. `bypassPermissions` is never offered, a stored one reads as `acceptEdits`, and the launcher refuses it |
-| Read installed plugin files without asking, off by default | the same two profiles | `--settings <herdr app home>/backlog/plugin-cache-read.json`, a file allowing `Read(~/.claude/plugins/cache/**)` and nothing else, so a skill reads its plugin's files with the file-read tool without a prompt |
+| Read installed plugin files without asking, off by default | the same two profiles | `--settings <herdr app home>/backlog/plugin-cache-read.json`, a file allowing `Read(~/.claude/plugins/cache/**)` and nothing else, so a skill reads its plugin's files with the file-read tool without a prompt; under another account `plugin-cache-read-<id>.json`, allowing that account's `plugins/cache/**` |
+| Accounts, and who runs under which | see [Accounts](#accounts) | `--config-dir <the account's folder>`, before the mode; `--default-account` for Default chosen on purpose while accounts exist; nothing with no account |
 
 The switch is a settings file rather than `--add-dir`: an added folder the workspace trust does not
 cover raises a trust dialog of its own, and under `acceptEdits` it would let edits into the cache.
@@ -505,6 +512,41 @@ The herdr app home is `$HERDR_APP_HOME` when set, else `~/.config/herdr-app`, fo
 the orchestrator's and execute-plan's starts alike. A start whose plugin-cache file cannot be
 written launches without the switch and says so, in the Agents or Projects part or on the step's
 stderr; it never fails the step.
+
+### Accounts
+
+An account is a Claude config folder, the `CLAUDE_CONFIG_DIR` Claude Code reads its login,
+settings, transcripts, plugins and `.claude.json` from. **Default** is `~/.claude` and is no
+account to set up: with none added, every start launches as before. The Agents tab adds one with a
+name and the folder picker, renames it (Enter in its name box) and removes it; whatever chose a
+removed account falls back to its default, and the tab says which. An account is kept only with
+a kebab id, a name, the `claude` provider (the only one a launcher exists for) and an absolute
+folder other than `~/.claude`.
+
+| Start | Runs under, the first that is set |
+| --- | --- |
+| A long-running agent | its own account (Who runs under which account); the long-running agents' account (that profile's Account row); Default |
+| A project manager | its repository's account; the long-running agents' account; Default |
+| A dispatched session or fixer | the account of its clone's `origin` repository; the entry sessions' account; Default |
+| A plan entry (execute-plan) | the plan repository's account; the account whose folder the plan session runs under (its `CLAUDE_CONFIG_DIR`); the entry sessions' account; Default |
+| New session | the account picked on its Account chip, shown once an account exists; else as a dispatched session, for the chosen repository |
+
+The choice is configuration: no start picks an account by its remaining limit. A second account's
+folder needs, before a start uses it:
+
+- a login there: `claude` once with `CLAUDE_CONFIG_DIR` set to the folder, then `/login`;
+- the plugins every start loads — `backlog-tools`, `backlog-herdr`, `delivery` and the rest — installed
+  in it;
+- the `backlog` MCP server in its `.claude.json`;
+- the telemetry `env` block of local ADR 0024 in its `settings.json`, or its sessions report no
+  usage to Backlog's daily budget.
+
+The Agents tab warns about a folder with no login — neither a `.credentials.json` nor an
+`oauthAccount` in its `.claude.json`; on macOS, whose keychain it does not read, it says the login
+is not checked instead — or no `backlog-herdr` in its `plugins/installed_plugins.json`; it copies
+nothing into it. The chat, the Activity pane, the
+artifacts and the Agents row's resume look for a session's transcript under every account's
+folder as well as `~/.claude`, and Agent Usage counts each account's sessions.
 
 ## The Backlog layout
 
@@ -680,7 +722,9 @@ The weekly meter runs Agent Usage's limits step — `collect.mjs --limits` in th
 `backlog-usage`, the same light poll its glance makes — every minute while the window is visible,
 and takes the reading the Agent Usage dialog publishes in `backlog-usage.limits` when that one is
 newer. It reads *—* until Claude Code's statusline has written a reading. A click opens the Agent
-Usage dialog.
+Usage dialog. The meter is the Default account's (`~/.claude`); once another
+[account](#accounts)'s folder holds a statusline reading, a short line beside it names each, as
+`Work 70%`, and the Agent Usage dialog offers a choice of account over its ranges.
 
 The budget meter and Stop all agents read `get_agent_limits` every 30 seconds while the window is
 visible (local ADR 0080 §4, §6). The meter is today's uncached spend — the figure
@@ -789,7 +833,8 @@ agent works; `terminal.kill` when the tab is not known), so the row reads missin
 again. A **stopped** row — its labelled terminal a shell Claude left — opens that tab on a click, as a
 running row does, and its **Start** resumes the conversation the terminal names (`claude.session`)
 with `--resume <id>` and the same `/loop <skill>` message when its transcript
-(`~/.claude/projects/<folder>/<id>.jsonl`) is in the agent's folder; else it starts a new one. Either
+(`<account folder>/projects/<folder>/<id>.jsonl`, `~/.claude` for Default) is under the account it
+starts under; else it starts a new one. Each agent runs under its account ([Accounts](#accounts)). Either
 way the old tab is closed (`tab.close`, else `terminal.kill`), so no unlabelled agent shell lingers.
 An agent with no folder, or only the home
 folder, starts nowhere else: Start opens the folder picker first and keeps the folder chosen;
@@ -812,7 +857,7 @@ glyph (`clipboard.svg`), coloured as its title, the agent's herdr state and the 
 and a click opens its tab. With none running — or only one whose agent stopped, a tab left at its shell that reports no status — the row offers
 **Start**: `tab.new` named `PM <name>` in the clone folder (git's common dir), running Claude
 through `bin/start-claude.ps1` under the long-running agents' profile ([Launch
-settings](#launch-settings)) on a conversation named up front, with
+settings](#launch-settings)) and its repository's account ([Accounts](#accounts)) on a conversation named up front, with
 `/loop /backlog-herdr:project-manager <owner/name>` (its `origin`) as its first message; the mod
 labels the terminal `backlog.agent=project-manager`, `backlog.repository=<owner/name>` and
 `claude.session=<id>`, and pins it once its agent reports. A project manager is not listed in
@@ -863,6 +908,7 @@ the chips, each with a small dropdown of its own:
 | Worktree | for a folder inside a clone; on until the person unticks it, kept across starts and folders | `git -C <clone> worktree add -b <branch> <root>/<repo>/<slug>` first, the branch `claude/` and the message's first words (else `claude/session-<hex>`), `<root>` being `BACKLOG_HERDR_WORKTREES` or else `D:/worktrees/herdr`; a git failure shows above the box and starts nothing |
 | Model · effort | Default, Opus, Fable, Sonnet, Haiku; Default, Low, Medium, High, Extra high, Max; the last picks, kept across windows | `--model <alias>`, `--effort`; Default adds neither |
 | Permission mode | Auto, Accept edits (default), Manual, Plan, Don't ask — most permission to least, each with Claude Code's one-line description; the last pick, kept across windows | `--permission-mode`; never `bypassPermissions`, which the launcher refuses |
+| Account | only once the Agents tab lists an account: Default and each account, the chosen repository's account selected until another is picked; a new folder choice goes back to it | `--config-dir <folder>` ([Accounts](#accounts)); Default picked while accounts exist adds `--default-account`, else none |
 
 Files dropped anywhere on the view, files copied in Explorer and a clipboard image pasted into the
 box attach to the first message as in the chat: chips over the box, each a line after the text. A

@@ -240,11 +240,12 @@ function addedFolder(p) {
 }
 
 // The tab.new arguments a New session runs: a tab in the folder, focused, running Claude through
-// the start-claude.ps1 launcher on a conversation named up front, so a reboot resumes it, with
+// the start-claude.ps1 launcher on a conversation named up front, so a reboot resumes it, with the
+// picked account's `--config-dir` (`--default-account` for Default picked while accounts exist),
 // `--permission-mode` and, when set, `--model`, `--effort` and one `--add-dir` per added folder. A
 // name or a first message only when given. Throws on a value Claude would not take, rather than
 // passing it on.
-export function startArguments({ folder, name, permissionMode, model, effort, task, launcher, transcriptId, addDirs, shell = "pwsh" }) {
+export function startArguments({ folder, name, permissionMode, model, effort, task, launcher, transcriptId, addDirs, configDir = null, defaultAccount = false, shell = "pwsh" }) {
   const at = slashed(folder);
   if (!at) throw new Error("Choose a folder to start in.");
   if (!launcher) throw new Error("No launcher is known to start Claude with.");
@@ -253,7 +254,10 @@ export function startArguments({ folder, name, permissionMode, model, effort, ta
   if (!PERMISSION_MODES.includes(mode)) throw new Error(`Unknown permission mode: ${mode}`);
   const m = pick(model, MODELS, "model");
   const e = pick(effort, EFFORTS, "effort");
-  const argv = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, "--session-id", transcriptId, "--permission-mode", mode];
+  const argv = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, "--session-id", transcriptId];
+  if (configDir) argv.push("--config-dir", configDir);
+  else if (defaultAccount) argv.push("--default-account");
+  argv.push("--permission-mode", mode);
   if (m) argv.push("--model", m);
   if (e) argv.push("--effort", e);
   for (const dir of addDirs ?? []) argv.push("--add-dir", addedFolder(dir));

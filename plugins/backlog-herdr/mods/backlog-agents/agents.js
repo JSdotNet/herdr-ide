@@ -2,7 +2,7 @@
 // long-running agents there are, how one is found among herdr's terminals, how one is started, and
 // what its row says about its ticks.
 
-import { folderFor, profileArguments } from "./agent-settings.js";
+import { accountFor, defaultChosen, folderFor, profileArguments } from "./agent-settings.js";
 
 // The label a started agent's terminal carries, so its row finds it again after a restart of the
 // window or a reboot (a kept terminal keeps its address and labels).
@@ -49,8 +49,10 @@ export function unlabelledIn(tabId, terminals) {
 
 // The tab.new arguments that start an agent: its pinned tab, named for the agent, in the folder the
 // person set for it (./agent-settings.js), running Claude through the start-claude.ps1 launcher (so
-// a reboot brings it back on the same conversation) under the long-running agents' profile, with
-// `/loop <skill>` as its first message. herdr appends `task` to argv as one more argument.
+// a reboot brings it back on the same conversation) under the long-running agents' profile and the
+// account the person chose for it (`--config-dir` first; `--default-account` for Default chosen on
+// purpose while accounts exist; none for Default otherwise), with `/loop <skill>` as
+// its first message. `pluginCacheFile` is that account's (agent-settings.js pluginCachePath). herdr appends `task` to argv as one more argument.
 // The conversation is named up front (`--session-id`), so the terminal can carry it as
 // `claude.session=<id>` and a Backlog question its session asks reaches the row's badge.
 // `resume` restarts a stopped agent on the conversation it had (`--resume <transcriptId>`), so a
@@ -62,7 +64,8 @@ export function startArguments(agent, { launcher, settings, home = null, pluginC
   if (!folder) return null;
   const argv = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher];
   if (transcriptId) argv.push(resume ? "--resume" : "--session-id", transcriptId);
-  argv.push(...profileArguments(settings?.agents, { pluginCacheFile }));
+  const chosen = accountFor(agent.key, settings);
+  argv.push(...profileArguments(settings?.agents, { pluginCacheFile, configDir: chosen.account.configDir, defaultAccount: defaultChosen(settings, chosen) }));
   const args = { name: agent.title, argv, focus: true, folder };
   if (agent.skill) args.task = `/loop ${agent.skill}`;
   return args;

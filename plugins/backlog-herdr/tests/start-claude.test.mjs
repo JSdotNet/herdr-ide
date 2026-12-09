@@ -171,3 +171,89 @@ test("an agent restarted with --resume keeps resuming that conversation and drop
   assert.equal(ran.status, 0, ran.stderr);
   assert.deepEqual(JSON.parse(ran.stdout), ["--resume", "id-1", "--permission-mode", "acceptEdits"]);
 });
+
+// An account's Claude config folder travels as the launcher's own --config-dir: herdr's tab.new and
+// hc run take no environment, so the launcher sets CLAUDE_CONFIG_DIR for claude itself.
+const STAND_IN = "@echo CONFIG=[%CLAUDE_CONFIG_DIR%] ARGS=[%*]\r\n@exit /b 0\r\n";
+const windowsOnly = skip || (process.platform !== "win32" && "the stand-in claude is a .cmd");
+
+function launchWithStandIn(args, token = "", inherited = "") {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-"));
+  fs.writeFileSync(path.join(folder, "claude.cmd"), STAND_IN);
+  const env = { ...process.env, PATH: `${folder}${path.delimiter}${path.dirname(PWSH)}`, OSC7577_TOKEN: token, CLAUDE_CONFIG_DIR: inherited };
+  const ran = spawnSync(PWSH, ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LAUNCHER, ...args], { encoding: "utf8", env, timeout: 60_000 });
+  fs.rmSync(folder, { recursive: true, force: true });
+  return ran;
+}
+
+test("--config-dir starts claude under that account's folder and is not one of claude's arguments", { skip: windowsOnly }, () => {
+  const account = fs.mkdtempSync(path.join(os.tmpdir(), "claude-account-"));
+  try {
+    const ran = launchWithStandIn(["--config-dir", account, "--permission-mode", "acceptEdits", "task"]);
+    assert.equal(ran.status, 0, ran.stderr);
+    assert.ok(ran.stdout.includes(`CONFIG=[${account}]`), ran.stdout);
+    assert.match(ran.stdout, /ARGS=\[--permission-mode acceptEdits task\]/);
+  } finally {
+    fs.rmSync(account, { recursive: true, force: true });
+  }
+});
+
+test("one argument before --config-dir stays an argument of its own", { skip: windowsOnly }, () => {
+  const account = fs.mkdtempSync(path.join(os.tmpdir(), "claude-account-"));
+  try {
+    const ran = launchWithStandIn(["--verbose", "--config-dir", account, "--permission-mode", "acceptEdits", "task"]);
+    assert.equal(ran.status, 0, ran.stderr);
+    assert.ok(ran.stdout.includes(`CONFIG=[${account}]`), ran.stdout);
+    assert.match(ran.stdout, /ARGS=\[--verbose --permission-mode acceptEdits task\]/);
+  } finally {
+    fs.rmSync(account, { recursive: true, force: true });
+  }
+});
+
+test("without --config-dir claude starts under the Default account, as before", { skip: windowsOnly }, () => {
+  const ran = launchWithStandIn(["--permission-mode", "acceptEdits", "task"]);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.ok(ran.stdout.includes("CONFIG=[]"), ran.stdout);
+});
+
+test("the resume command keeps --config-dir, so a restored terminal comes back under the same account", { skip: windowsOnly }, () => {
+  const account = fs.mkdtempSync(path.join(os.tmpdir(), "claude-account-"));
+  try {
+    const ran = launchWithStandIn(["--config-dir", account, "--permission-mode", "auto", "task"], "tok");
+    assert.equal(ran.status, 0, ran.stderr);
+    const report = /\x1b\]7577;[^\x07]*argv=([^:]+):cwd=/.exec(ran.stdout);
+    assert.ok(report, ran.stdout);
+    const argv = report[1].split(",").map((b) => Buffer.from(b, "base64").toString("utf8"));
+    const own = argv.slice(argv.indexOf("-File") + 2);
+    assert.deepEqual(own.slice(0, 2), ["--config-dir", account]);
+    assert.ok(own.includes("--resume"));
+    assert.deepEqual(own.slice(-2), ["--permission-mode", "auto"]);
+  } finally {
+    fs.rmSync(account, { recursive: true, force: true });
+  }
+});
+
+test("a --config-dir folder that does not exist is refused, never started under Default instead", { skip }, () => {
+  for (const args of [["--config-dir", path.join(os.tmpdir(), "no-such-claude-account-x1"), "task"], ["--config-dir"]]) {
+    const ran = launch(args);
+    assert.equal(ran.status, 2, `${args.join(" ")}: ${ran.stderr}`);
+    assert.match(ran.stderr, /--config-dir/);
+  }
+});
+
+test("--default-account clears an inherited CLAUDE_CONFIG_DIR, is not one of claude's arguments, and is kept on resume", { skip: windowsOnly }, () => {
+  const ran = launchWithStandIn(["--default-account", "--permission-mode", "auto", "task"], "tok", "D:/claude-work");
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.ok(ran.stdout.includes("CONFIG=[]"), ran.stdout);
+  assert.match(ran.stdout, /ARGS=\[--session-id [0-9a-f-]+ --permission-mode auto task\]/);
+  const report = /\x1b\]7577;[^\x07]*argv=([^:]+):cwd=/.exec(ran.stdout);
+  assert.ok(report, ran.stdout);
+  const argv = report[1].split(",").map((b) => Buffer.from(b, "base64").toString("utf8"));
+  assert.equal(argv[argv.indexOf("-File") + 2], "--default-account");
+});
+
+test("without --default-account an inherited CLAUDE_CONFIG_DIR is left as it is, as before", { skip: windowsOnly }, () => {
+  const ran = launchWithStandIn(["--permission-mode", "auto", "task"], "", "D:/claude-work");
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.ok(ran.stdout.includes("CONFIG=[D:/claude-work]"), ran.stdout);
+});
