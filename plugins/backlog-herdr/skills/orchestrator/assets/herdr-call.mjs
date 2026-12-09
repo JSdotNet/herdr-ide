@@ -187,8 +187,9 @@ async function step(command, rest, given) {
         case "dispatch": {
             // The title as given, or read from a file when given as @<file>: an apostrophe survives no shell quoting.
             const [id, ...words] = rest;
-            const given = words.join(" ");
-            const title = given.startsWith("@") ? fs.readFileSync(given.slice(1), "utf8").trim() : given;
+            // `titleArg`, never `given`: that name is the --limits check-in currentLimits reads below.
+            const titleArg = words.join(" ");
+            const title = titleArg.startsWith("@") ? fs.readFileSync(titleArg.slice(1), "utf8").trim() : titleArg;
             const listed = await backlog.call("list_session_requests", { state: "requested" });
             if (listed?.paused) return { id, outcome: "paused" };
             const request = (listed?.requests ?? []).find((r) => r.id === id);

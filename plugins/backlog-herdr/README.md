@@ -352,6 +352,12 @@ plugin was found on disk, a dev container always, Plugins groups the listing's n
 instead; it is off while neither has one. The composer's model is
 `composer.js` and the disk discovery `skills.js`, held by `composer.test.mjs` and
 `skills.test.mjs`; `backlog-sessions` holds a byte-for-byte copy of each.
+A sub-agent's card opens its conversation, but a delivery run's (`delivery:flow-runner`) opens
+[the Delivery tab](#the-delivery-tab), which shows the run of the session the chat shows. It reads
+**Delivery ›**, works while the run does, and expands a collapsed tools column first. Where the
+tab cannot be shown, the tools column or the tab turned off in Layout settings or another area full
+screen, it opens the conversation as any other card does; the running sub-agent chips over the box
+always do. `delivery-card.js` decides, held by `delivery-card.test.mjs`.
 `mods/backlog-chat/CHANGES.md` lists every change to the original.
 
 ## The Activity pane
@@ -451,6 +457,7 @@ tab's agent, as Backlog's delivery surface records it.
 | Its stages in order: done (done or skipped), waiting (under way or blocked) and to do, each with how it went | `get_run`, read again every 3 seconds while the window shows, so a stage that moves redraws the tab; the run list is read again every 15 seconds |
 | A highlighted card while Personal Validation waits on the person; its **Validate** focuses the session's terminal | its stage under way or blocked, or a pending decision recorded, with no approval or rejection yet and the run not done or cancelled |
 
+A delivery run's sub-agent card in the chat opens this tab ([The chat](#the-chat)).
 `mods/backlog-delivery/delivery.js` picks the run and reads its stages, held by `delivery.test.mjs`.
 
 ## Claude after a reboot
@@ -563,8 +570,9 @@ running session, its Activity pane, the tool panes and the Queue. `layout.switch
 | Tool panes | `tools` | a `tool-tabs` stack, a tab each: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
-Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`. The header
-names no area — its content already does — so `props.label` is the rail's text and the buttons'
+Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`, pinned at that
+width by `min` and `max` since herdr's `resizable` covers the whole body row, not one boundary.
+The header names no area — its content already does — so `props.label` is the rail's text and the buttons'
 tooltips. Collapse toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
 Full screen hides every other area and rail (`layout.hide`) and shows them again on the way out
 (`layout.show`); The Menu, Activity and the Queue have none (`props.full: false`); the Menu's header draws New session and Collapse (`newSession`, `mods/backlog-area/buttons.js`), New session showing the Session area's `new` view. The session's full screen also zooms the focused pane of a split tab
@@ -809,7 +817,9 @@ The model is `shaping.js`, held by `shaping.test.mjs`.
 | Assistant | chat bubble | Claude, no loop | — |
 
 Each row carries its agent's own glyph (`icon` in `agents.js`, an SVG beside the mod) after the dot,
-coloured as its title: muted while the row offers Start.
+coloured as its title: muted while the row offers Start. Start and Stop are square icon buttons — a
+play and a stop glyph (`play.svg`, `stop.svg` beside the mod) — whose label, such as `Start
+tend-brain` or `Stop tend-brain: closes its tab`, is their tooltip and accessibility label.
 
 A row reads herdr's live data, never Backlog itself: its dot is the agent's herdr state, a
 needs-you badge shows while it is `blocked` on the person or `backlog.needsYou` lists its session
@@ -860,7 +870,12 @@ through `bin/start-claude.ps1` under the long-running agents' profile ([Launch
 settings](#launch-settings)) and its repository's account ([Accounts](#accounts)) on a conversation named up front, with
 `/loop /backlog-herdr:project-manager <owner/name>` (its `origin`) as its first message; the mod
 labels the terminal `backlog.agent=project-manager`, `backlog.repository=<owner/name>` and
-`claude.session=<id>`, and pins it once its agent reports. A project manager is not listed in
+`claude.session=<id>`, and pins it once its agent reports; while it starts, the button shows a
+spinner. A running project manager's row offers **Stop**: it drops a Start still in progress and
+closes the manager's tab (`tab.close`, which herdr confirms while the agent works; `terminal.kill`
+when the tab is not known), so the row offers Start again. Start and Stop are the Agents rows' play
+and stop icon buttons (`play.svg`, `stop.svg` beside the mod), their label the tooltip and
+accessibility label; the row carries no `PM` tag. A project manager is not listed in
 Agents, and a group with only a project manager still shows.
 
 | Row | Is | Shows |
