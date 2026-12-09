@@ -15,6 +15,7 @@ import { v_flex, h_flex, TextView } from "gpui-base";
 import { readFile, readdir, exists, mkdir, unlink, rmdir } from "fs/promises";
 import os from "os";
 import { agents, appHome, checking, exec, focused, hc, home, notify, panes, shared, terminals, theme, window as app } from "herdr";
+import { claudeFoldersReader } from "./agent-settings.js";
 import {
   SELECTED, emptyFacts, folderName, followedAddress, foldText, labelledSession, listed, markOf, previewOf,
 } from "./artifacts.js";
@@ -22,6 +23,9 @@ import { button as buttonStyle, design, fonts, message, palette } from "./backlo
 
 const MOD = "backlog-artifacts";
 const CLAUDE = `${home()}/.claude`;
+// Every Claude folder a session may run under: ~/.claude, then each account's in the Backlog agent
+// settings (./agent-settings.js claudeFoldersReader, backlog-agents' copy), read again at most every 30 s.
+const claudeFoldersNow = claudeFoldersReader({ read: (path) => readFile(path, "utf8"), appHome, home: home() });
 // How often the followed session's transcript is looked at; an idle one every IDLE_MS.
 const TICK_MS = 2_000;
 const IDLE_MS = 15_000;
@@ -62,13 +66,17 @@ async function sessionUnder(address) {
   if (got.code !== 0) return null;
   const shell = JSON.parse(got.stdout)?.pid;
   if (!Number.isFinite(shell)) return null;
-  const known = new Set((await readdir(`${CLAUDE}/sessions`).catch(() => [])).filter((f) => f.endsWith(".json")).map((f) => Number(f.slice(0, -5))));
+  // pid → the Claude folder whose sessions/ holds it.
+  const known = new Map();
+  for (const folder of await claudeFoldersNow()) {
+    for (const f of await readdir(`${folder}/sessions`).catch(() => [])) if (f.endsWith(".json")) known.set(Number(f.slice(0, -5)), folder);
+  }
   const tree = known.has(shell) ? null : await children();
   const queue = [shell];
   while (queue.length) {
     const pid = queue.shift();
     if (known.has(pid)) {
-      const file = JSON.parse(await readFile(`${CLAUDE}/sessions/${pid}.json`, "utf8"));
+      const file = JSON.parse(await readFile(`${known.get(pid)}/sessions/${pid}.json`, "utf8"));
       return typeof file?.sessionId === "string" ? file.sessionId : null;
     }
     queue.push(...(tree?.get(pid) ?? []));
@@ -76,14 +84,20 @@ async function sessionUnder(address) {
   return null;
 }
 
+// A session's transcript, under whichever Claude folder it ran in.
 async function transcriptOf(sessionId, cwd) {
+  const folders = await claudeFoldersNow();
   if (cwd) {
-    const guess = `${CLAUDE}/projects/${folderName(cwd)}/${sessionId}.jsonl`;
-    if (await exists(guess)) return guess;
+    for (const folder of folders) {
+      const guess = `${folder}/projects/${folderName(cwd)}/${sessionId}.jsonl`;
+      if (await exists(guess)) return guess;
+    }
   }
-  for (const dir of await readdir(`${CLAUDE}/projects`).catch(() => [])) {
-    const file = `${CLAUDE}/projects/${dir}/${sessionId}.jsonl`;
-    if (await exists(file)) return file;
+  for (const folder of folders) {
+    for (const dir of await readdir(`${folder}/projects`).catch(() => [])) {
+      const file = `${folder}/projects/${dir}/${sessionId}.jsonl`;
+      if (await exists(file)) return file;
+    }
   }
   return null;
 }

@@ -107,6 +107,11 @@ test("start: each setting maps onto its flag in a fixed order; Default adds none
   for (const effort of ["low", "medium", "high", "xhigh", "max"]) assert.equal(startArguments({ ...BASE, effort }).argv.at(-1), effort);
 });
 
+test("start: the account picked runs Claude under its config folder, --config-dir before the mode; Default adds none", () => {
+  assert.deepEqual(startArguments({ ...BASE, configDir: "D:/claude-work" }).argv, [...LAUNCH, "--config-dir", "D:/claude-work", "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(startArguments({ ...BASE, configDir: null }).argv, [...LAUNCH, "--permission-mode", "acceptEdits"]);
+});
+
 test("start: an unknown value is refused, never passed on", () => {
   assert.throws(() => startArguments({ ...BASE, permissionMode: "yolo" }), /permission mode/i);
   assert.throws(() => startArguments({ ...BASE, permissionMode: "default" }), /permission mode/i);
@@ -382,4 +387,9 @@ test("the launch choice written is read back as itself", () => {
   const choice = { model: "haiku", effort: "max", mode: "auto" };
   assert.deepEqual(launchChoiceFrom(launchChoiceText(choice)), choice);
   assert.deepEqual(JSON.parse(launchChoiceText({ ...choice, extra: 1 })), choice);
+});
+
+test("start: Default picked while accounts exist passes the launcher's --default-account before the mode", () => {
+  assert.deepEqual(startArguments({ ...BASE, configDir: null, defaultAccount: true }).argv, [...LAUNCH, "--default-account", "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(startArguments({ ...BASE, configDir: "D:/claude-work", defaultAccount: true }).argv, [...LAUNCH, "--config-dir", "D:/claude-work", "--permission-mode", "acceptEdits"]);
 });

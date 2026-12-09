@@ -18,14 +18,16 @@ import { Buffer } from "buffer";
 import { agents, terminals, panes, focused, props, layout, hc, exec, home, run, theme, settings, watchFolder, shared, setShared, openOverlay, appHome, readTextFile, writeTextFile, fonts, checking, pickFiles, pickFolder, window as app } from "herdr";
 // Backlog's look (../../theme): herdr's own `fonts()` keeps its name, so the theme's families come in as backlogFonts.
 import { design, fonts as backlogFonts, message as messageStyle, palette } from "./backlog-theme.js";
+import { claudeFoldersReader } from "./agent-settings.js";
 import COMMANDS from "./commands.js";
 import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
 import { SELECTED, followed, titleParts, subtitle, sessionTitle, questionsFor, bellSaysNone } from "./session.js";
-import { cleanScreen, promptGone } from "./screen.js";
+import { cleanScreen, promptGone, pickMono, widestLine } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
+import { deliveryCommands, isDeliveryRun } from "./delivery-card.js";
 import { attachmentsFrom, clipboardResult, clipboardScript, composeMessage, containerTarget, dockerCopyArgs, withAttachments, withoutAttachment } from "./attachments.js";
 
 // Backlog's open questions are read at most this often while the chat shows; after a failure (the
@@ -35,6 +37,11 @@ const BACKLOG_RETRY_MS = 30_000;
 const TITLES_MS = 60_000;
 
 const CLAUDE = `${home()}/.claude`;
+// The skills cache's key: the Claude folder (null for ~/.claude) and the session folder together.
+const diskKey = (claude, folder) => `${claude ?? CLAUDE}|${folder}`;
+// Every Claude folder a session may run under: ~/.claude, then each account's in the Backlog agent
+// settings (./agent-settings.js claudeFoldersReader, backlog-agents' copy), read again at most every 30 s.
+const claudeFoldersNow = claudeFoldersReader({ read: (path) => readTextFile(path), appHome, home: home() });
 // The chat's look, shared by every copy and kept across restarts; the ⚙ popup changes it.
 // size: the message text in px (the rest scales with it); font: "ui", "mono" (the terminals') or a family on this computer;
 // width: "full" or "narrow" (a readable column); tools: "show" or "hide" the tool-call rows;
@@ -93,6 +100,17 @@ let FAMILIES = null, missed = null;
 const hasFont = (name) => {
   if (!FAMILIES || (!FAMILIES.includes(name) && missed !== name)) { FAMILIES = fonts(); missed = name; }
   return FAMILIES.includes(name);
+};
+// The code face (./screen.js pickMono), picked again only when hasFont reads the families again
+// (a face installed while Herdr runs counts from then, or from the next start), and a character's
+// width in any of them as a share of the text size: Fira Code and Courier New advance 0.6,
+// Cascadia Mono 0.586 and Consolas 0.55, so 0.62 leaves room and a line is never cut short.
+const MONO_CHAR = 0.62;
+let MONO = null, monoFrom = null;
+const monoFace = () => {
+  if (!FAMILIES) FAMILIES = fonts();
+  if (monoFrom !== FAMILIES) { MONO = pickMono(FAMILIES, backlogFonts.mono); monoFrom = FAMILIES; }
+  return MONO;
 };
 const ownFont = (look) => !["ui", "mono"].includes(look.font) && hasFont(look.font);
 const GLOBAL = ["fg", "bg", "accent"];
@@ -427,18 +445,22 @@ async function inContainer(where, p) {
   return best ? { ...where, pid: best.pid } : null;
 }
 
-// Where the Claude running in `address` keeps its session: here (~/.claude/sessions/<pid>.json),
-// or { container, user, dir, pid } in a dev container.
+// Where the Claude running in `address` keeps its session: here ({ pid, claude }: <claude>/sessions/<pid>.json,
+// `claude` being ~/.claude or an account's folder), or { container, user, dir, pid } in a dev container.
 // `tree` (from children()) can be shared by several lookups: it takes ~2 s on Windows.
 async function locate(address, tree = null) {
   const shell = JSON.parse((await hc(["get", address, "--json"])).stdout).pid;
-  const known = new Set((await readdir(`${CLAUDE}/sessions`)).filter((f) => f.endsWith(".json")).map((f) => Number(f.slice(0, -5))));
-  if (known.has(shell)) return { pid: shell };
+  // pid → the Claude folder whose sessions/ holds it.
+  const known = new Map();
+  for (const folder of await claudeFoldersNow()) {
+    for (const f of await readdir(`${folder}/sessions`).catch(() => [])) if (f.endsWith(".json")) known.set(Number(f.slice(0, -5)), folder);
+  }
+  if (known.has(shell)) return { pid: shell, claude: known.get(shell) };
   tree ??= await children();
   const queue = [shell];
   while (queue.length) {
     for (const p of tree.get(queue.shift()) ?? []) {
-      if (known.has(p.pid)) return { pid: p.pid };
+      if (known.has(p.pid)) return { pid: p.pid, claude: known.get(p.pid) };
       const docker = dockerExec(p.cmd);
       if (docker) return inContainer(docker, p);
       queue.push(p.pid);
@@ -470,11 +492,12 @@ async function readAfter(file, pos, max = Infinity) {
   return end > pos ? { text: utf8(bytes.subarray(pos, end)), end, more: end < last } : { text: "", end: pos };
 }
 
-async function transcriptOf(session) {
-  const guess = `${CLAUDE}/projects/${folderName(session.cwd)}/${session.sessionId}.jsonl`;
+// A session's transcript, under the Claude folder it runs in.
+async function transcriptOf(session, claude = CLAUDE) {
+  const guess = `${claude}/projects/${folderName(session.cwd)}/${session.sessionId}.jsonl`;
   if (await exists(guess)) return guess;
-  for (const dir of await readdir(`${CLAUDE}/projects`)) {
-    const file = `${CLAUDE}/projects/${dir}/${session.sessionId}.jsonl`;
+  for (const dir of await readdir(`${claude}/projects`)) {
+    const file = `${claude}/projects/${dir}/${session.sessionId}.jsonl`;
     if (await exists(file)) return file;
   }
   return null;
@@ -542,11 +565,12 @@ async function scanTranscripts(where, folder, at) {
 // Neither follows a /resume typed into Claude's own prompt (`followResume`).
 async function sessionOf(where, taken = null) {
   if (!where.container) {
-    const text = await readFile(`${CLAUDE}/sessions/${where.pid}.json`, "utf8").catch(() => null);
+    const claude = where.claude ?? CLAUDE;
+    const text = await readFile(`${claude}/sessions/${where.pid}.json`, "utf8").catch(() => null);
     let file = null;
     try { file = text ? JSON.parse(text) : null; } catch { return null; }
     return file && followResume(where, file, async () => {
-      const bytes = await readFile(`${CLAUDE}/history.jsonl`).catch(() => null);
+      const bytes = await readFile(`${claude}/history.jsonl`).catch(() => null);
       return bytes ? utf8(bytes.subarray(Math.max(0, bytes.length - HISTORY_TAIL))) : "";
     }, null, taken);
   }
@@ -562,7 +586,7 @@ async function sessionOf(where, taken = null) {
 }
 
 // Its transcript; in a container, relative to its Claude folder (read through docker).
-const fileOf = (where, session) => (where.container ? `projects/${folderName(session.cwd)}/${session.sessionId}.jsonl` : transcriptOf(session));
+const fileOf = (where, session) => (where.container ? `projects/${folderName(session.cwd)}/${session.sessionId}.jsonl` : transcriptOf(session, where.claude));
 
 // Plain text as markdown that shows it as typed: punctuation escaped, every line break kept.
 const plainEscape = (s) => s.replace(/[\\`*_{}[\]()<>#+\-.!|~&]/g, "\\$&");
@@ -1040,7 +1064,7 @@ export default class ClaudeChat extends View {
     }
   }
 
-  // Claude's settings for the shown agent: this computer's ~/.claude/settings.json, or the
+  // Claude's settings for the shown agent: this computer's settings.json in the Claude folder it runs in, or the
   // container's own (read in tick). Unknown (null) until the agent is found.
   settingsNow() {
     if (!this.where) return null;
@@ -1463,11 +1487,15 @@ export default class ClaudeChat extends View {
     this.shareFill();
     // The skills on disk for the shown session's folder, for the / and "+" menus.
     this.readDisk(cx);
-    // Claude's own settings, for the effort a session starts on (see effortNow), every 30 s.
+    // Claude's own settings, for the effort a session starts on (see effortNow), every 30 s, and
+    // at once when the shown session runs under another Claude folder (another account).
+    const claudeNow = this.where?.claude ?? CLAUDE;
+    if (claudeNow !== this.claudeSettingsOf) this.claudeSettingsAt = 0;
     if (Date.now() - (this.claudeSettingsAt ?? 0) > 30000) {
       this.claudeSettingsAt = Date.now();
+      this.claudeSettingsOf = claudeNow;
       cx.spawn(async (cx) => {
-        const text = await readFile(`${CLAUDE}/settings.json`, "utf8").catch(() => null);
+        const text = await readFile(`${claudeNow}/settings.json`, "utf8").catch(() => null);
         let s = null;
         try { s = text ? JSON.parse(text) : null; } catch {}
         if (JSON.stringify(s) !== JSON.stringify(this.claudeSettings)) { this.claudeSettings = s; cx.notify(); }
@@ -1517,7 +1545,7 @@ export default class ClaudeChat extends View {
           if (!session) { this.where = null; this.looked = 0; }
           else if (session.sessionId !== this.session?.sessionId || !this.file) {
             // In a container the file is read through docker, relative to its Claude folder.
-            const file = where.container ? `projects/${folderName(session.cwd)}/${session.sessionId}.jsonl` : await transcriptOf(session);
+            const file = where.container ? `projects/${folderName(session.cwd)}/${session.sessionId}.jsonl` : await transcriptOf(session, where.claude);
             if (this.address !== address) return;
             this.items = []; this.tools = new Map(); this.skills = new Map(); this.subs = new Map(); this.trail = []; this.pos = 0; this.limit = PAGE;
             this.fill = null;
@@ -1791,26 +1819,29 @@ export default class ClaudeChat extends View {
   }
 
   // The skills on disk for the shown session's folder, read off the UI thread and kept per
-  // folder for DISK_MS; `fresh` reads again now (the "+" menu opening). Not in a dev container,
-  // whose Claude sees its own folders, and not while herdr-app check loads the mod.
+  // Claude folder (the session's account) and folder for DISK_MS; `fresh` reads again now (the "+"
+  // menu opening). Not in a dev container, whose Claude sees its own folders, and not while
+  // herdr-app check loads the mod.
   readDisk(cx, fresh = false) {
     const folder = this.session?.cwd;
     if (checking() || this.where?.container || !folder) return;
-    const kept = this.disk.get(folder);
+    const claude = this.where?.claude ?? null;
+    const key = diskKey(claude, folder);
+    const kept = this.disk.get(key);
     if (kept?.busy || (!fresh && kept && Date.now() - kept.at < DISK_MS)) return;
-    this.disk.set(folder, { ...(kept ?? { plugins: [], skills: [] }), at: Date.now(), busy: true });
+    this.disk.set(key, { ...(kept ?? { plugins: [], skills: [] }), at: Date.now(), busy: true });
     cx.spawn(async (cx) => {
       let found = null;
-      try { found = await discoverSkills({ home: home(), folder, fs: DISK }); } catch {}
-      const now = this.disk.get(folder);
-      this.disk.set(folder, { ...(found ?? { plugins: now?.plugins ?? [], skills: now?.skills ?? [] }), at: Date.now(), busy: false });
+      try { found = await discoverSkills({ home: home(), folder, fs: DISK, claude }); } catch {}
+      const now = this.disk.get(key);
+      this.disk.set(key, { ...(found ?? { plugins: now?.plugins ?? [], skills: now?.skills ?? [] }), at: Date.now(), busy: false });
       cx.notify();
     });
   }
 
   // The shown session's skills on disk, { plugins, skills }; empty in a dev container.
   diskNow() {
-    const kept = !this.where?.container && this.session?.cwd ? this.disk.get(this.session.cwd) : null;
+    const kept = !this.where?.container && this.session?.cwd ? this.disk.get(diskKey(this.where?.claude ?? null, this.session.cwd)) : null;
     return { plugins: kept?.plugins ?? [], skills: kept?.skills ?? [] };
   }
 
@@ -2305,10 +2336,15 @@ export default class ClaudeChat extends View {
     return this.tool(t, item, i);
   }
 
-  // A sub-agent: its type, task and model, and how far it got. Click opens its conversation.
+  // A sub-agent: its type, task and model, and how far it got. Click opens its conversation; a
+  // delivery run's (delivery-card.js) opens the Delivery tab instead, while it works too, unless
+  // the tab cannot be shown, when it drills in as any other.
   subCard(t, item, i) {
     const sub = this.subs.get(item.id);
     const input = item.input ?? {};
+    const type = sub?.type ?? input.subagent_type;
+    const delivery = isDeliveryRun(type) && this.deliveryCommands() !== null;
+    const clickable = delivery || Boolean(sub);
     // A background one's call returns at once ("Async agent launched…"); only its meta says when it's done.
     const background = /^Async agent launched/.test(item.result ?? "");
     const state = item.error ? "failed" : (sub ? sub.finished : item.result !== undefined && !background) ? "done" : "working";
@@ -2325,16 +2361,39 @@ export default class ClaudeChat extends View {
     return v_flex().w_full().pl(16)
       .child(v_flex().id(`agent-${i}`).gap(4).px(10).py(8).rounded(8).bg(t.surface).border(1)
         .border_color(state === "failed" ? t.blocked : t.border)
-        .when(Boolean(sub), (el) => el.cursor_pointer().hover((s) => s.border_color(t.accent))
-          .on_click((_e, cx) => { this.trail.push(item.id); this.up = 0; this.limit = PAGE; cx.notify(); }))
+        .when(clickable, (el) => el.cursor_pointer().hover((s) => s.border_color(t.accent))
+          .on_click((_e, cx) => (delivery ? this.openDelivery(item, cx) : this.drillIn(item, cx))))
+        .when(delivery, (el) => el.tooltip("Open this run in the Delivery tab"))
         .child(h_flex().gap(8).items_center()
-          .child(div().flex_none().font_semibold().text_size(px(12)).text_color(t.foreground).child(sub?.type ?? input.subagent_type ?? "Agent"))
+          .child(div().flex_none().font_semibold().text_size(px(12)).text_color(t.foreground).child(type ?? "Agent"))
           .child(div().flex_1().min_w(0).truncate().text_size(px(12)).text_color(t.muted).child(input.description ?? ""))
           .when(Boolean(model), (el) => el.child(div().flex_none().text_size(px(10.5)).text_color(t.dim).child(model))))
         .child(h_flex().gap(8).items_center()
           .child(h_flex().w(12).flex_none().justify_center().child(mark))
           .child(div().flex_1().min_w(0).truncate().text_size(px(11.5)).text_color(t.dim).child(line))
-          .when(Boolean(sub), (el) => el.child(div().flex_none().text_size(px(11.5)).text_color(t.accent).child("Open ›")))));
+          .when(clickable, (el) => el.child(div().flex_none().text_size(px(11.5)).text_color(t.accent).child(delivery ? "Delivery ›" : "Open ›")))));
+  }
+
+  // Opens a sub-agent's conversation.
+  drillIn(item, cx) {
+    this.trail.push(item.id); this.up = 0; this.limit = PAGE; cx.notify();
+  }
+
+  // The commands that show the Delivery tab in the layout as it is now, or null when it cannot be
+  // shown (delivery-card.js). backlog.full is backlog-area's full-screen state.
+  deliveryCommands() {
+    return deliveryCommands(layout(), { full: Boolean(shared("backlog.full")) });
+  }
+
+  // A delivery run's card: the Delivery tab, which follows the session this chat shows. The layout
+  // is read again on the click; should the tab have gone since the card drew, it drills in.
+  openDelivery(item, cx) {
+    const commands = this.deliveryCommands();
+    if (commands === null) {
+      if (this.subs.get(item.id)) this.drillIn(item, cx);
+      return;
+    }
+    for (const c of commands) run(c.command, c.args);
   }
 
   // The chat cut at each of your messages. The last turn is all open; in each earlier one your
@@ -2670,8 +2729,9 @@ export default class ClaudeChat extends View {
       .when(item.error, (el) => el.child(div().p(8).border_t(1).border_color(t.border).text_color(t.blocked).child(item.result || "(failed)")));
   }
 
-  // Backlog's code face, whatever font the terminal uses.
-  mono() { return backlogFonts.mono; }
+  // Backlog's code face, whatever font the terminal uses, or the first monospace face this
+  // computer has when it lacks Backlog's: a missing face fell back to a proportional one.
+  mono() { return monoFace(); }
 
   button(t, id, label, onClick, strong) {
     return div().id(id).px(10).py(4).rounded(6).text_size(px(12)).cursor_pointer()
@@ -2716,9 +2776,14 @@ export default class ClaudeChat extends View {
           .child(div().font_semibold().text_color(t.foreground).child(box ? "Claude's terminal is showing this" : "Claude is asking"))
           .when(box, (el) => el.child(div().flex_1().min_w(0).truncate().text_size(px(11)).text_color(t.dim)
             .child("Sending a message closes it first (Esc)"))))
-        .when(Boolean(this.screen), (el) => el.child(div().id("screen-card").max_h(this.cardMax()).overflow_y_scrollbar()
-          .p(8).rounded(6).bg(t.background).text_size(px(11))
-          .font_family(this.mono()).text_color(t.foreground).child(this.screen)))
+        // Drawn as the terminal draws it: monospace, each line unwrapped and as wide as the widest
+        // line, in one card that scrolls both ways (a sideways scroller nested in this one took
+        // the wheel's downward turns), so its columns and box borders line up (the user's
+        // screenshot 2026-12-09).
+        .when(Boolean(this.screen), (el) => el.child(div().id("screen-card").max_h(this.cardMax()).overflow_scrollbar()
+          .rounded(6).bg(t.background).text_size(px(11))
+          .font_family(this.mono()).text_color(t.foreground)
+          .child(div().p(8).min_w((widestLine(this.screen) + 1) * px(11) * MONO_CHAR + 16).whitespace_nowrap().child(this.screen))))
         .child(h_flex().gap(6).flex_wrap()
           .children(keys.map((k) => this.button(t, `key-${k}`, label[k] ?? k, this.keys(k), k === "1")))
           .child(this.button(t, "key-enter", "Enter", this.keys("enter")))

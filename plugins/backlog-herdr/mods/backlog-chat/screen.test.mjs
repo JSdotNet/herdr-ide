@@ -1,7 +1,7 @@
 // node --test plugins/backlog-herdr/mods/backlog-chat/screen.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanScreen, promptGone } from "./screen.js";
+import { cleanScreen, promptGone, pickMono, MONO_FACES, widestLine } from "./screen.js";
 
 // Terminal t1d, 2026-12-08: Claude died on a permission prompt, pwsh drew its prompt over the
 // box, and the mouse and focus reports Claude had turned on were typed into it.
@@ -48,4 +48,25 @@ test("a prompt still drawing (its options, no footer yet) is not gone", () => {
 test("no screen is not a gone prompt", () => {
   assert.equal(promptGone(""), false);
   assert.equal(promptGone(null), false);
+});
+
+// The user's screenshot 2026-12-09: Fira Code not installed, so the screen card fell back to a
+// proportional face and its columns no longer lined up.
+test("the first installed monospace face is picked, in the order given", () => {
+  assert.equal(pickMono(["Arial", "Consolas", "Cascadia Mono"], "Fira Code"), "Cascadia Mono");
+  assert.equal(pickMono(["Consolas", "Courier New"], "Fira Code"), "Consolas");
+  assert.equal(pickMono(["Fira Code", "Consolas"], "Fira Code"), "Fira Code");
+});
+
+test("Backlog's own face leads, and is the answer when none is installed", () => {
+  assert.equal(MONO_FACES[0], "Fira Code");
+  assert.equal(pickMono(["Arial", "Segoe UI"], "Fira Code"), "Fira Code");
+  assert.equal(pickMono(null, "Fira Code"), "Fira Code");
+});
+
+test("the widest line counts characters, not UTF-16 units, and ignores a trailing CR", () => {
+  assert.equal(widestLine(" a\n  bcd\r\n e"), 5);
+  assert.equal(widestLine("❯ 1. Yes\n│ x │ \u{1F600}"), 8);
+  assert.equal(widestLine(""), 0);
+  assert.equal(widestLine(null), 0);
 });

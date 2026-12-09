@@ -308,7 +308,8 @@ function argsFor(mode, home, extra) {
   if (mode === 'eval') return ['--input-type=module', '-e', fs.readFileSync(SCRIPT, 'utf8'), '--', ...flags];
   return [SCRIPT, ...flags, ...(mode === 'norg' ? ['--no-rg'] : [])];
 }
-const envFor = (home, env) => ({ ...process.env, TZ, PATH: `${FAKE_BIN}${path.delimiter}${process.env.PATH}`, FAKE_DOCKER_ROOT: path.join(home, '.fake-docker'), ...env });
+// HERDR_APP_HOME emptied: the agent settings (accounts) are read under the fixture's home only.
+const envFor = (home, env) => ({ ...process.env, TZ, PATH: `${FAKE_BIN}${path.delimiter}${process.env.PATH}`, FAKE_DOCKER_ROOT: path.join(home, '.fake-docker'), HERDR_APP_HOME: '', ...env });
 function run(home, extra = [], mode = 'file', env = {}) {
   const r = spawnSync(process.execPath, argsFor(mode, home, extra), { env: envFor(home, env), encoding: 'utf8', maxBuffer: 1 << 28 });
   if (r.status !== 0) throw new Error(`exit ${r.status}: ${r.stderr}`);
@@ -914,4 +915,60 @@ test('Codex weeks: a temporary later reset does not hide the week that actually 
   }
   fs.unlinkSync(oldFile);
   assert.deepEqual(read().limits.codex.weeks, expected);
+});
+
+// ------------------------------------------------------------------ accounts
+
+// A home whose Backlog agent settings name a second Claude account (its own CLAUDE_CONFIG_DIR):
+// one session under ~/.claude, one under the account's folder, each with its statusline reading.
+function accountsHome() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-accounts-'));
+  const work = path.join(home, 'claude-work');
+  const A = 'bbbbbbbb-0000-0000-0000-000000000001';
+  const B = 'bbbbbbbb-0000-0000-0000-000000000002';
+  put(path.join(home, '.claude', 'projects', '-fixtures-u-proj', `${A}.jsonl`), jl(
+    { type: 'user', cwd: '/fixtures/u/proj', sessionId: A, timestamp: '2026-11-24T08:59:00Z' },
+    asst(A, 'd1', '2026-11-24T09:00:00Z', 'claude-opus-5-5', { in: 10, out: 1 }, { cwd: '/fixtures/u/proj' }),
+  ));
+  put(path.join(work, 'projects', '-fixtures-u-proj', `${B}.jsonl`), jl(
+    { type: 'user', cwd: '/fixtures/u/proj', sessionId: B, timestamp: '2026-11-24T09:59:00Z' },
+    asst(B, 'w1', '2026-11-24T10:00:00Z', 'claude-opus-5-5', { in: 20, out: 2 }, { cwd: '/fixtures/u/proj' }),
+  ));
+  put(path.join(home, '.claude', 'statusline', '.usage-cache.json'), STATUS(60));
+  put(path.join(work, 'statusline', '.usage-cache.json'), STATUS(70));
+  const appHome = path.join(home, 'herdr-app');
+  put(path.join(appHome, 'backlog', 'agent-settings.json'), JSON.stringify({
+    accounts: [
+      { id: 'work', name: 'Work', provider: 'claude', configDir: work.replace(/\\/g, '/') },
+      { id: 'home-claude', name: 'Not an account', provider: 'claude', configDir: path.join(home, '.claude') },
+    ],
+  }));
+  return { home, appHome };
+}
+
+test('accounts: each configured account\'s sessions are counted and labelled; ~/.claude\'s stay unlabelled, Default', () => {
+  const a = accountsHome();
+  const doc = run(a.home, ['--no-state', '--app-home', a.appHome]);
+  const claude = pick(doc.rows, { agent: 'claude' });
+  assert.equal(total(claude, 'n'), 2);
+  assert.deepEqual(claude.map((r) => r.account ?? null).sort(), [null, 'work']);
+  assert.equal(pick(claude, { account: 'work' })[0].in, 20);
+  assert.deepEqual(doc.sessions.map((s) => s.account ?? null).sort(), [null, 'work']);
+  assert.deepEqual(doc.top.map((s) => s.account ?? null).sort(), [null, 'work']);
+});
+
+test('accounts: limits.claude stays the Default account\'s reading; each account\'s is under limits.accounts', () => {
+  const a = accountsHome();
+  for (const doc of [run(a.home, ['--no-state', '--app-home', a.appHome]), run(a.home, ['--no-state', '--limits', '--app-home', a.appHome])]) {
+    assert.equal(doc.limits.claude.week.pct, 60);
+    assert.deepEqual(Object.keys(doc.limits.accounts), ['work']);
+    assert.equal(doc.limits.accounts.work.name, 'Work');
+    assert.equal(doc.limits.accounts.work.week.pct, 70);
+    assert.equal('obs' in doc.limits.accounts.work, false);
+  }
+});
+
+test('accounts: without agent settings the document is as before', () => {
+  assert.equal(base.rows.some((r) => 'account' in r), false);
+  assert.equal('accounts' in base.limits, false);
 });

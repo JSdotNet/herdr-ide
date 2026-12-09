@@ -10,7 +10,7 @@
 // tab it left. props: { agents?: { <key>: { folder?, pace?, skill? } }, launcher? } (./agents.js).
 //
 // The gear on the header opens the Agents tab of the Backlog settings dialog (backlog-area): a folder
-// per agent, and the permission profile of the long-running agents and of the entry sessions, kept
+// and an account per agent, and the permission profile of the long-running agents and of the entry sessions, kept
 // in <app home>/backlog/agent-settings.json (./agent-settings.js), where this mod, the Projects mod
 // and the orchestrator's and execute-plan's starts read them.
 //
@@ -23,7 +23,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { exists, mkdir } from "fs/promises";
 import { agents, appHome, checking, hc, home, layout, nextCommand, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile } from "herdr";
 import { AGENTS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, resumeIdOf, startArguments, startable, stateOf, stopCommand, terminalOf, tickText, transcriptPath, unlabelledIn } from "./agents.js";
-import { ensurePluginCacheFile, settingsFrom, settingsPath, settingsText, withFolder } from "./agent-settings.js";
+import { accountFor, ensurePluginCacheFile, settingsFrom, settingsPath, settingsText, withFolder } from "./agent-settings.js";
 import { badge, button, fonts, message as messageStyle, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
@@ -77,9 +77,9 @@ async function saveSettings(text, settings) {
   return next;
 }
 
-// The settings file `--settings` names when a profile's plugin-cache switch is on, written when
-// missing or changed. Its path, or null when it could not be written (Claude would not start).
-const pluginCacheFile = () => ensurePluginCacheFile({ appHome: appHome(), ...files }).catch(() => null);
+// The settings file `--settings` names when a profile's plugin-cache switch is on, the account's own,
+// written when missing or changed. Its path, or null when it could not be written (Claude would not start).
+const pluginCacheFile = (account) => ensurePluginCacheFile({ appHome: appHome(), ...files, account, home: home() }).catch(() => null);
 // The Backlog settings dialog opens on the tab written here just before `mod.open`
 // (backlog-area/buttons.js SETTINGS_TAB).
 const SETTINGS_TAB = "backlog.settingsTab";
@@ -273,13 +273,15 @@ export default class Agents extends View {
         await saveSettings(text, settings).catch((e) => { this.error = `${agent.title}'s folder was not kept: ${message(e)}`; });
         args = startArguments(agent, { ...given(), settings });
       }
-      if (resumeId && (await exists(transcriptPath(`${home()}/.claude`, args.folder, resumeId)).catch(() => false))) {
+      // The account it starts under keeps the transcript: --resume finds none in another's folder.
+      const { account } = accountFor(agent.key, settings);
+      if (resumeId && (await exists(transcriptPath(account.configDir ?? `${home()}/.claude`, args.folder, resumeId)).catch(() => false))) {
         start.transcriptId = resumeId;
         start.resume = true;
         args = startArguments(agent, { ...given(), settings });
       }
       if (settings.agents.pluginCache) {
-        const file = await pluginCacheFile();
+        const file = await pluginCacheFile(account);
         if (file) args = startArguments(agent, { ...given(), settings, pluginCacheFile: file });
         else this.error = "The plugin-cache settings file could not be written; started without it.";
       }
@@ -347,21 +349,27 @@ export default class Agents extends View {
       return el
         .when(opens, (el) => el.on_click(() => this.open(row)))
         .when(state === "stopped", (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("stopped")))
-        .child(button(div().id(`start-${agent.key}`))
-          .h(22)
-          .text_size(11)
-          .on_click((_e, cx) => { cx.stop_propagation(); this.start(row, cx); })
-          .child("Start"));
+        .child(this.iconButton(`start-${agent.key}`, "play", `Start ${agent.title}`)
+          .on_click((_e, cx) => { cx.stop_propagation(); this.start(row, cx); }));
     }
     return el
       .on_click(() => row.terminal && this.open(row))
       .child(div().flex_none().text_size(11).text_color(t.muted).child(tickText({ state, lastTick: row.lastTick, pace: agent.pace, now: this.now })))
-      .child(button(div().id(`stop-${agent.key}`))
-        .h(22)
-        .text_size(11)
-        .tooltip(`Stop ${agent.title}: closes its tab`)
-        .on_click((_e, cx) => { cx.stop_propagation(); this.stop(row); cx.notify(); })
-        .child("Stop"));
+      .child(this.iconButton(`stop-${agent.key}`, "stop", `Stop ${agent.title}: closes its tab`)
+        .on_click((_e, cx) => { cx.stop_propagation(); this.stop(row); cx.notify(); }));
+  }
+
+  // A square Start or Stop button holding its glyph (play.svg, stop.svg beside the mod); its label
+  // is the tooltip and what a screen reader says.
+  iconButton(id, glyph, label) {
+    return button(div().id(id))
+      .h(22)
+      .w(22)
+      .px(0)
+      .flex_none()
+      .tooltip(label)
+      .accessibility_label(label)
+      .child(svg(`mods/backlog-agents/${glyph}.svg`).size(12));
   }
 
   render(_cx) {

@@ -5,6 +5,7 @@
 
 export { progressOf, segmentsOf } from "./progress.js";
 
+import { randomUUID } from "crypto";
 import { profileArguments } from "./agent-settings.js";
 
 // The label the Agents mod gives a long-running agent's terminal: those rows are part 2's.
@@ -69,7 +70,7 @@ export function isAgentTerminal(terminal) {
   if (!terminal) return false;
   const label = labelsOf(terminal)[AGENT_LABEL];
   if (label) return label !== MANAGER_KEY;
-  const words = (Array.isArray(terminal.argv) ? terminal.argv : []).flatMap((a) => String(a).trim().split(/\s+/));
+  const words = argvWords(terminal.argv);
   return words.some((w, i) => w === "/loop" && (AGENT_SKILLS.includes(words[i + 1]) || (/^\d+[smhd]$/.test(words[i + 1] ?? "") && AGENT_SKILLS.includes(words[i + 2]))));
 }
 
@@ -88,21 +89,24 @@ export function ownerNameOf(url) {
 
 // The tab.new arguments that start a repository's project manager: a tab named for it, in the
 // clone folder, running Claude through the start-claude.ps1 launcher on a conversation named up
-// front under the long-running agents' profile (./agent-settings.js; acceptEdits when none is set),
-// with `/loop /backlog-herdr:project-manager <owner/name>` as its first message.
-export function managerStartArguments({ repository, folder, launcher, transcriptId, profile = null, pluginCacheFile = null, shell = "pwsh" }) {
+// front under the long-running agents' profile (./agent-settings.js; acceptEdits when none is set)
+// and its repository's account (`configDir`, null for Default; `defaultAccount` when Default was
+// chosen on purpose), with
+// `/loop /backlog-herdr:project-manager <owner/name>` as its first message.
+export function managerStartArguments({ repository, folder, launcher, transcriptId, profile = null, pluginCacheFile = null, configDir = null, defaultAccount = false, shell = "pwsh" }) {
   const argv = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher];
   if (transcriptId) argv.push("--session-id", transcriptId);
-  argv.push(...profileArguments(profile, { pluginCacheFile }));
+  argv.push(...profileArguments(profile, { pluginCacheFile, configDir, defaultAccount }));
   return { name: managerTabName(repository), folder, argv, task: `/loop ${MANAGER_SKILL} ${repository}`, focus: true };
 }
 
 // The project manager's tab name: `PM <name>`, the repository's name without its owner.
 export const managerTabName = (repository) => `PM ${String(repository ?? "").split("/").pop()}`;
 
-// A random version-4 UUID, the shape Claude's --session-id takes (agents.js has the same; a mod
+// A random version-4 UUID (crypto.randomUUID; `random` only for a test), the shape Claude's --session-id takes (agents.js has the same; a mod
 // reaches no sibling's files once installed).
-export function newTranscriptId(random = Math.random) {
+export function newTranscriptId(random = null) {
+  if (!random) return randomUUID();
   const hex = Array.from({ length: 32 }, () => Math.floor(random() * 16).toString(16));
   hex[12] = "4";
   hex[16] = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
@@ -124,6 +128,14 @@ export const managerLabels = ({ repository, transcriptId }) => [
 export function managerRowOf(group, ownerName) {
   if (group?.manager) return "manager";
   return ownerName ? "start" : null;
+}
+
+// How the head row's Stop ends a running project manager (a groupsOf manager row): its tab closed
+// when herdr names it, which herdr confirms while the agent works, else its terminal killed; null
+// without a terminal. backlog-agents' stopCommand, for the row this mod builds.
+export function managerStopCommand(manager) {
+  if (!manager?.address) return null;
+  return manager.tab ? { command: "tab.close", args: { id: manager.tab } } : { command: "terminal.kill", args: { terminal: manager.address } };
 }
 
 // Rank by state, the Shaping mod's order: needs you, working, idle, done; a finished terminal last.
@@ -269,6 +281,55 @@ export function withoutStart(value, transcriptId) {
   return pendingStarts(value).filter((s) => s.transcriptId !== transcriptId);
 }
 
+// The menu's pick while a New session start runs: backlog-sessions sets `{ terminal: null,
+// pending: <transcript id> }`, which every reader of `.terminal` takes for no pick. The start's
+// transcript id, else null.
+export function pendingPickOf(selected) {
+  return !selected?.terminal && typeof selected?.pending === "string" && selected.pending ? selected.pending : null;
+}
+
+// The pick once the start `transcriptId` is claimed by `terminal` — or dropped, `terminal` null —
+// when the pick still waits on it or nothing is picked; undefined leaves the pick alone, so a
+// session the person picked meanwhile stays picked.
+export function pickAfterClaim(selected, transcriptId, terminal) {
+  const waiting = pendingPickOf(selected);
+  if (terminal) {
+    if (selected?.terminal || (waiting && waiting !== transcriptId)) return undefined;
+    return { terminal: terminal.address, tab: labelsOf(terminal)["herdr.tab"] ?? null, from: "projects" };
+  }
+  return waiting === transcriptId ? null : undefined;
+}
+
+// The groups with the starts not yet claimed: each a Starting row (`starting`: { key, title,
+// selected }) in the group `repoOf(folder)` names — made when none lists yet — unless
+// `terminalOf(start)` is a terminal the groups already list, which then stands for it. `selected`
+// is that row's address when the pick (`pick`, a transcript id) waits on its start, else null.
+export function withStarts(groups, starts, { repoOf = () => null, terminalOf = () => null, pick = null } = {}) {
+  const listed = new Set();
+  for (const g of groups) {
+    if (g.manager?.address) listed.add(g.manager.address);
+    for (const r of g.rows) {
+      listed.add(r.address);
+      for (const s of r.plan?.sessions ?? []) listed.add(s.address);
+    }
+  }
+  const byRepo = new Map(groups.map((g) => [g.repository, g]));
+  let selected = null;
+  for (const start of pendingStarts(starts)) {
+    const terminal = terminalOf(start);
+    if (terminal && listed.has(terminal.address)) {
+      if (start.transcriptId === pick) selected = terminal.address;
+      continue;
+    }
+    const repo = repoOf(start.folder) ?? "Other folders";
+    const group = byRepo.get(repo) ?? { repository: repo, rows: [], count: 0, needs: 0, manager: null };
+    byRepo.set(repo, group);
+    group.starting = [...(group.starting ?? []), { key: start.transcriptId, title: start.name || "New session", selected: start.transcriptId === pick }];
+    group.count += 1;
+  }
+  return { groups: [...byRepo.values()].sort((a, b) => a.repository.localeCompare(b.repository)), selected };
+}
+
 // The view's error line as render reads it — { tone, text } — from a line or a plain message (in
 // `tone`), else null: a string reaching render as is gave child(undefined), which froze the view.
 export function errorLineOf(value, tone = "error") {
@@ -279,21 +340,33 @@ export function errorLineOf(value, tone = "error") {
 
 const folderKey = (p, windows) => (windows ? slashed(p).toLowerCase() : slashed(p));
 
-// The --session-id a terminal's launch argv names, else null.
+// The words of an argv, quotes dropped: herdr's tab.new wraps the argv it was given in the default
+// shell (`pwsh.exe -NoExit -Command "& 'pwsh' '-File' '…' '--session-id' '<id>' …"`), so an
+// argument can arrive inside one quoted -Command string rather than as an element of its own.
+function argvWords(argv) {
+  return (Array.isArray(argv) ? argv : []).flatMap((a) => String(a).trim().split(/\s+/))
+    .map((w) => w.replace(/^['"`]+|['"`]+$/g, "")).filter(Boolean);
+}
+
+// The --session-id a terminal's launch argv names — split, joined or shell-wrapped — else the one
+// its foreground process's argv names, else null.
 export function sessionIdOf(terminal) {
-  const argv = Array.isArray(terminal?.argv) ? terminal.argv.map(String) : [];
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--session-id" && i + 1 < argv.length) return argv[i + 1];
-    if (argv[i].startsWith("--session-id=")) return argv[i].slice("--session-id=".length);
+  for (const argv of [terminal?.argv, terminal?.foreground?.argv]) {
+    const words = argvWords(argv);
+    for (let i = 0; i < words.length; i++) {
+      if (words[i] === "--session-id" && i + 1 < words.length) return words[i + 1];
+      if (words[i].startsWith("--session-id=")) return words[i].slice("--session-id=".length);
+    }
   }
   return null;
 }
 
-// A start's terminal: the live one whose launch argv names the start's conversation
-// (`--session-id <id>`), so a project manager starting in the same clone, or a second start in the
-// same folder, is never taken for it. Only when herdr gives no argv, and `fallback` allows it (no
-// project manager is starting), is it the unlabelled live terminal of a tab the snapshot did not
-// hold (named as asked, when it was named) in the start's folder. Else null.
+// A start's terminal: the live one whose launch argv names the start's conversation (`--session-id
+// <id>`, read through herdr's shell wrapping by sessionIdOf), so a project manager starting in the
+// same clone, or a second start in the same folder, is never taken for it. Only when herdr gives no
+// argv, and `fallback` allows it (no project manager is starting), is it the unlabelled live
+// terminal of a tab the snapshot did not hold (named as asked, when it was named) in the start's
+// folder. Else null.
 export function startedTerminal(start, { tabs = [], terminals = [], windows = true, fallback = true } = {}) {
   const live = (terminals ?? []).filter((t) => t?.state === "live" && !labelsOf(t)[AGENT_LABEL] && !labelsOf(t)["claude.session"] && !isAgentTerminal(t));
   const named = live.find((t) => sessionIdOf(t) === start?.transcriptId);

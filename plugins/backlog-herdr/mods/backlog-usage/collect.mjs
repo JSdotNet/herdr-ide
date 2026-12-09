@@ -13,22 +13,26 @@
 //   --pretty        indent the JSON
 //   --limits        only Claude's limits (the statusline's file and limits.json): the sidebar
 //                   widget's poll, which must cost no more than that
+//   --app-home <dir>  herdr's app home, whose backlog/agent-settings.json names the Claude accounts
+//                   (default: $HERDR_APP_HOME, else <home>/.config/herdr-app)
 //
 // Node >= 18, no dependencies. Prints one JSON document on stdout; errors go to
 // stderr with exit code 1. Missing sources are empty parts, never errors.
 //
 // The document (v3):
-//   rows      one per local day (and hour, for the last HOURLY_DAYS), agent, place, project, model
-//             and subagent flag: replies (n), tokens (in: uncached input, out, cr: cache read, cw:
+//   rows      one per local day (and hour, for the last HOURLY_DAYS), agent, place, project, model,
+//             subagent flag and account (`account`: the id of a Claude account the Backlog agent
+//             settings name, absent for ~/.claude's, the Default): replies (n), tokens (in: uncached input, out, cr: cache read, cw:
 //             cache write) and cost in USD. Claude's cost is Claude Code's own; Codex's is an
 //             estimate from CODEX_PRICES (est: true), worked out when the document is printed, so
 //             a new price table re-prices the past. A model with no price has cost null.
-//   sessions  sessions a day, per project
-//   limits    claude: the statusline's reading as believed (claudeStep), its trail, its restarts
+//   sessions  sessions a day, per project (and account, as rows)
+//   limits    claude: ~/.claude's statusline's reading as believed (claudeStep), its trail, its restarts
 //             (resets of the limit inside the window) and earlier weeks; codex: the newest
 //             rate_limits (primary, secondary, plan) and, for its weekly window, the reading, the
 //             hourly trail, recent samples and its restarts (week: { pct, resets, trail, samples, restarts },
-//             codexTrail) and the earlier weeks' peaks (weeks)
+//             codexTrail) and the earlier weeks' peaks (weeks); accounts, only when an account has
+//             a statusline file: { <id>: { name, at, fiveHour, week } }, its reading as it is
 //   top       the TOP_MOST biggest sessions by tokens of the last TOP_DAYS, both agents
 //   recent    what each project spent in the last 60 and 15 minutes (replies, tokens, cost)
 //   older     Claude Code's own daily counts from before the first transcript
@@ -108,7 +112,7 @@ const CODEX_NEEDLES = ['"type":"session_meta"', '"type":"turn_context"', '"type"
 // ---------------------------------------------------------------- arguments
 
 function parseArgs(argv) {
-  const o = { home: null, state: undefined, rg: true, now: null, pretty: false, help: false, limits: false, dockerTimeout: 3000 };
+  const o = { home: null, state: undefined, rg: true, now: null, pretty: false, help: false, limits: false, dockerTimeout: 3000, appHome: null };
   for (let i = 0; i < argv.length; i++) {
     let a = argv[i];
     let inline = null;
@@ -127,6 +131,7 @@ function parseArgs(argv) {
     else if (a === '--docker-timeout') { o.dockerTimeout = Number(val()); if (!Number.isFinite(o.dockerTimeout) || o.dockerTimeout <= 0) throw new Error('--docker-timeout needs a number of ms'); }
     else if (a === '--pretty') o.pretty = true;
     else if (a === '--limits') o.limits = true;
+    else if (a === '--app-home') o.appHome = val();
     else if (a === '--help' || a === '-h') o.help = true;
     else throw new Error(`unknown flag ${argv[i]}`);
   }
@@ -315,13 +320,31 @@ function expandHome(p, home) {
   return path.resolve(p);
 }
 
-function findSources(home) {
+// The Claude accounts the Backlog agent settings name (herdr's backlog-agents agent-settings.js):
+// [{ id, name, configDir }], each a Claude config folder other than ~/.claude. Unreadable is none.
+function readAccounts(appHome, home) {
+  const s = readJson(path.join(appHome, 'backlog', 'agent-settings.json'));
+  const own = path.resolve(home, '.claude').toLowerCase();
+  const out = [];
+  for (const a of Array.isArray(s?.accounts) ? s.accounts : []) {
+    if (!a || typeof a.id !== 'string' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(a.id) || a.id === 'default') continue;
+    if (typeof a.name !== 'string' || !a.name.trim() || (a.provider ?? 'claude') !== 'claude') continue;
+    if (typeof a.configDir !== 'string' || !path.isAbsolute(a.configDir)) continue;
+    const dir = path.resolve(a.configDir);
+    if (dir.toLowerCase() === own || out.some((b) => b.id === a.id)) continue;
+    out.push({ id: a.id, name: a.name.trim(), configDir: dir });
+  }
+  return out;
+}
+
+function findSources(home, accounts = []) {
   const src = [];
-  const add = (agent, roots) => {
+  const add = (agent, roots, account = null) => {
     const r = roots.filter(isDir);
-    if (r.length) src.push({ id: src.length, agent, where: 'host', box: null, project: null, roots: r, files: [], bytes: 0 });
+    if (r.length) src.push({ id: src.length, agent, where: 'host', box: null, project: null, roots: r, files: [], bytes: 0, ...(account ? { account } : {}) });
   };
   add('claude', [path.join(home, '.claude', 'projects')]);
+  for (const a of accounts) add('claude', [path.join(a.configDir, 'projects')], a.id);
   add('codex', [path.join(home, '.codex', 'sessions'), path.join(home, '.codex', 'archived_sessions')]);
   for (const s of src) {
     for (const r of s.roots) walk(r, s.files);
@@ -810,8 +833,8 @@ function projectMapper(raws, wt) {
 // ---------------------------------------------------------------- aggregation
 
 const SEP = '\u0001';
-const rowKey = (r, withHour) => [r.d, withHour ? r.h : null, r.agent, r.where, r.box, r.project, r.model, r.sub].join(SEP);
-const sessKey = (r) => [r.d, r.agent, r.where, r.box, r.project].join(SEP);
+const rowKey = (r, withHour) => [r.d, withHour ? r.h : null, r.agent, r.where, r.box, r.project, r.model, r.sub, r.account].join(SEP);
+const sessKey = (r) => [r.d, r.agent, r.where, r.box, r.project, r.account].join(SEP);
 const weight = (m) => m.in + 5 * m.out + 0.1 * m.cr + 1.25 * m.cw5 + 2 * m.cw1h;
 const round6 = (x) => Math.round(x * 1e6) / 1e6;
 
@@ -1035,7 +1058,7 @@ function finish(col, sources, home, now) {
     if (sessionId !== null) {
       const sk = sessKey(r);
       let sr = sessRows.get(sk);
-      if (!sr) { sr = { d, agent: r.agent, where: r.where, box: r.box, project: r.project, ids: new Set() }; sessRows.set(sk, sr); }
+      if (!sr) { sr = { d, agent: r.agent, where: r.where, box: r.box, project: r.project, ...(r.account ? { account: r.account } : {}), ids: new Set() }; sessRows.set(sk, sr); }
       sr.ids.add(sessionId);
     }
   };
@@ -1043,7 +1066,7 @@ function finish(col, sources, home, now) {
   const tops = [];
   const sortedSessions = [...sessions.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   for (const s of sortedSessions) {
-    const base = { agent: 'claude', where: s.src.where, box: s.src.box, project: s.project };
+    const base = { agent: 'claude', where: s.src.where, box: s.src.box, project: s.project, ...(s.src.account ? { account: s.src.account } : {}) };
     const cs = s.own || null;
     const t = { cost: 0, tok: 0, subTok: 0, models: new Map() };
     const spent = (model, cost, sub, tok) => {
@@ -1086,7 +1109,7 @@ function finish(col, sources, home, now) {
       for (const [k, v] of [...t.models].sort((a, b) => (a[0] < b[0] ? -1 : 1))) if (v > most) { most = v; model = k; }
       if (model === null) model = s.msgs[0].model;
       tops.push({
-        agent: 'claude', sessionId: s.session, project: s.project, where: s.src.where, box: s.src.box, title: s.title,
+        agent: 'claude', sessionId: s.session, project: s.project, where: s.src.where, box: s.src.box, ...(s.src.account ? { account: s.src.account } : {}), title: s.title,
         first, last, n: s.msgs.length, tok: t.tok, cost: round6(t.cost), model, sub: t.tok > 0 ? Math.round((t.subTok / t.tok) * 1e4) / 1e4 : 0,
       });
     }
@@ -1201,7 +1224,22 @@ function finish(col, sources, home, now) {
 // ---------------------------------------------------------------- limits and history
 
 function claudeLimits(home) {
-  const p = path.join(home, '.claude', 'statusline', '.usage-cache.json');
+  return claudeLimitsAt(path.join(home, '.claude', 'statusline', '.usage-cache.json'));
+}
+
+// Each account's statusline reading, as it is (no history is kept for it), by id; null when none has one.
+function accountLimits(accounts) {
+  const out = {};
+  for (const a of accounts) {
+    const l = claudeLimitsAt(path.join(a.configDir, 'statusline', '.usage-cache.json'));
+    if (!l) continue;
+    delete l.obs;
+    out[a.id] = { name: a.name, at: l.at, fiveHour: l.fiveHour, week: l.week };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+function claudeLimitsAt(p) {
   let st;
   try { st = fs.statSync(p); } catch { return null; }
   const c = readJson(p);
@@ -1475,13 +1513,13 @@ function history(stateDir, res, limits, codex, now) {
 // ---------------------------------------------------------------- main
 
 function cmp(a, b) {
-  const ka = [a.d, a.h ?? -1, a.agent, a.where, a.box ?? '', a.project, a.model ?? '', a.sub ? 1 : 0];
-  const kb = [b.d, b.h ?? -1, b.agent, b.where, b.box ?? '', b.project, b.model ?? '', b.sub ? 1 : 0];
+  const ka = [a.d, a.h ?? -1, a.agent, a.where, a.box ?? '', a.project, a.model ?? '', a.sub ? 1 : 0, a.account ?? ''];
+  const kb = [b.d, b.h ?? -1, b.agent, b.where, b.box ?? '', b.project, b.model ?? '', b.sub ? 1 : 0, b.account ?? ''];
   for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] < kb[i] ? -1 : 1;
   return 0;
 }
 
-const HELP = `usage: node collect.mjs [--home <dir>] [--state <dir> | --no-state] [--no-rg] [--now <ms>] [--docker-timeout <ms>] [--pretty] [--limits]\n`;
+const HELP = `usage: node collect.mjs [--home <dir>] [--state <dir> | --no-state] [--no-rg] [--now <ms>] [--docker-timeout <ms>] [--pretty] [--limits] [--app-home <dir>]\n`;
 
 async function main(argv) {
   const t0 = Date.now();
@@ -1490,6 +1528,9 @@ async function main(argv) {
   const home = opt.home ? path.resolve(opt.home) : os.homedir();
   const now = opt.now ?? Date.now();
   const stateDir = opt.state === null ? null : opt.state ? path.resolve(opt.state) : path.join(home, '.local', 'state', 'herdr-usage');
+  const appHome = opt.appHome ? path.resolve(opt.appHome) : process.env.HERDR_APP_HOME ? path.resolve(process.env.HERDR_APP_HOME) : path.join(home, '.config', 'herdr-app');
+  const accounts = readAccounts(appHome, home);
+  const perAccount = accountLimits(accounts);
 
   // The sidebar widget's poll: Claude's reading by the same rule as a collection's, from the
   // statusline's file and limits.json alone.
@@ -1509,11 +1550,11 @@ async function main(argv) {
       }
     }
     if (limits) delete limits.obs;
-    process.stdout.write(JSON.stringify({ v: V, at: now, limits: { claude: limits } }, null, opt.pretty ? 1 : 0) + '\n');
+    process.stdout.write(JSON.stringify({ v: V, at: now, limits: { claude: limits, ...(perAccount ? { accounts: perAccount } : {}) } }, null, opt.pretty ? 1 : 0) + '\n');
     return;
   }
 
-  const sources = findSources(home);
+  const sources = findSources(home, accounts);
   const col = new Collector();
   const useRg = opt.rg && hasRg();
   const containers = readContainers(stateDir, opt.dockerTimeout); // runs while the host is scanned
@@ -1596,7 +1637,7 @@ async function main(argv) {
       docker: dk.status,
       dockerMs: dk.ms,
     },
-    limits: { claude: limits, codex },
+    limits: { claude: limits, codex, ...(perAccount ? { accounts: perAccount } : {}) },
     rows,
     sessions,
     older,

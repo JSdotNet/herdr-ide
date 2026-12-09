@@ -27,7 +27,7 @@ import { theme, props, shared, setShared, notify, checking, openOverlay, exec, a
 import { BacklogClient } from "./backlog.js";
 import { badge, fonts, palette } from "./backlog-theme.js";
 import { SHARED, MOD, CARD, publish, unreachable, fresh, toast } from "./needs-you.js";
-import { USAGE_SHARED, USAGE_MOD, claudeWeek, level, weekTip, bellLabel, budgetDay, budgetTip, stopButton, windowButtons, brandInset } from "./topbar.js";
+import { USAGE_SHARED, USAGE_MOD, accountsLine, claudeWeek, level, weekTip, bellLabel, budgetDay, budgetTip, stopButton, windowButtons, brandInset } from "./topbar.js";
 
 const POLL_MS = 5_000;
 // The limits change slowly (a run's tokens, a setting): read every 30 s, and at once after a click.
@@ -226,6 +226,8 @@ export default class TopBar extends View {
   // The meters, left aligned after the brand: Claude's week, then today's token budget.
   meters(t) {
     const week = claudeWeek(this.step, shared(USAGE_SHARED));
+    // The other Claude accounts' weeks, one short line, only once an account has a reading.
+    const others = accountsLine(this.step);
     const lv = week ? level(week.pct) : "ok";
     const fill = lv === "over" ? t.blocked : lv === "tight" ? t.working : t.accent;
     const day = budgetDay(this.limits);
@@ -237,7 +239,8 @@ export default class TopBar extends View {
       .min_w(0)
       .gap(20)
       .items_center()
-      .child(this.meter(t, "topbar-claude-week", "Claude, week", week?.pct ?? null, fill, weekTip(week), () => run("mod.open", { name: USAGE_MOD })))
+      .child(this.meter(t, "topbar-claude-week", "Claude, week", week?.pct ?? null, fill, weekTip(week, Date.now(), others), () => run("mod.open", { name: USAGE_MOD })))
+      .when(others !== null, (el) => el.child(own(div()).id("topbar-accounts").text_size(11).text_color(t.muted).child(others)))
       .child(this.meter(t, "topbar-budget-today", "Budget, today", day.pct, dayFill, budgetTip(this.limits, this.limitsError), () => run("mod.open", { name: USAGE_MOD })));
   }
 

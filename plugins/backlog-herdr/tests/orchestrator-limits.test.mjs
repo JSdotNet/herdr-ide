@@ -24,6 +24,7 @@ import {
     routeQuestion,
     startFixerWithinLimits,
     tickReport,
+    withStartAccount,
 } from "../skills/orchestrator/assets/orchestrator-logic.mjs";
 import { fakeSessionHost } from "../../backlog-tools/resources/dispatch/assets/fake-session-host.mjs";
 
@@ -324,6 +325,21 @@ test("the tick report says the limits and what each step did, in a few lines", (
             "Ended: JSdotNet/Other 1",
         ].join("\n"),
     );
+});
+
+test("a started session's account and why it was chosen show in the dispatch answer and the tick report", () => {
+    const records = memoryRecords([{ transcriptId: "s1", account: "Work", accountReason: "repository JSdotNet/Backlog" }]);
+    assert.deepEqual(withStartAccount({ id: "r1", outcome: "started", sessionId: "s1" }, records), { id: "r1", outcome: "started", sessionId: "s1", account: "Work", accountReason: "repository JSdotNet/Backlog" });
+    assert.deepEqual(withStartAccount({ id: "r2", outcome: "held" }, records), { id: "r2", outcome: "held" });
+    const report = tickReport({
+        limits: limitsFrom({ checkIn: checkIn() }),
+        dispatched: [
+            { id: "r1", outcome: "started", account: "Work", accountReason: "repository JSdotNet/Backlog" },
+            { id: "r3", outcome: "started", account: "Work", accountReason: "repository JSdotNet/Backlog" },
+        ],
+        mended: [{ outcome: "started", account: "Default", accountReason: "no account set" }],
+    });
+    assert.match(report, /\nAccounts: Work 2 \(repository JSdotNet\/Backlog\), Default 1 \(no account set\)$/);
 });
 
 test("a quiet tick reports one line, and the kill switch says so", () => {

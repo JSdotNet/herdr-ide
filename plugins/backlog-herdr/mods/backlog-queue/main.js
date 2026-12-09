@@ -12,7 +12,7 @@
 // Refresh: Backlog's listener has no change feed a mod may reach, so the queue is read every
 // POLL_MS while the window is visible and redrawn only when what it shows changed.
 
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, props, shared, setShared, checking, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
@@ -34,6 +34,13 @@ const ACTIVE = new Set(["requested", "claimed", "started"]);
 const TAG = { requested: ["raised", "muted"], claimed: ["info", "working"], started: ["success", "successText"] };
 // A plan request's progress bar, marked as the Projects mod and the plan-based task list mark it.
 const MARK = { done: state.done, inSession: colors.primary, ready: state.working };
+// A request's kind as the loop card in the app draws it: the Lucide glyph beside this mod, and
+// the words for its tooltip.
+const KIND_GLYPHS = {
+  plan: { icon: "list-todo", title: "Plan request" },
+  entry: { icon: "circle-dot", title: "Entry request" },
+  ship: { icon: "git-pull-request", title: "Ship request" },
+};
 
 export default class Queue extends View {
   init(_props, cx) {
@@ -297,11 +304,20 @@ export default class Queue extends View {
       .child(h_flex().gap(6).items_center().text_size(11).text_color(t.muted)
         .child(this.tag(t, r.state))
         .child(div().truncate().child(repo))
-        .child(div().ml_auto().child(r.kind)))
+        .child(this.kind(r.kind)))
       .when(Boolean(r.claimedBy), (el) => el.child(div().text_size(11).text_color(t.muted).truncate()
         .tooltip(r.claimedBy).child(`claimed by ${r.claimedBy}`)))
       .when(Boolean(held), (el) => el.child(message(h_flex(), { tone: "warning", marker: div() })
         .child(div().flex_1().min_w(0).child(held))));
+  }
+
+  // A request's kind as the glyph the app's loop card draws for it (LoopSessionCard.razor),
+  // its word as the tooltip; a kind with no glyph keeps its word in view.
+  kind(kind) {
+    const glyph = Object.hasOwn(KIND_GLYPHS, kind) ? KIND_GLYPHS[kind] : undefined;
+    return glyph
+      ? div().ml_auto().flex_none().tooltip(glyph.title).child(svg(`mods/backlog-queue/${glyph.icon}.svg`).size(12))
+      : div().ml_auto().child(kind);
   }
 
   deliveryCard(t, d) {

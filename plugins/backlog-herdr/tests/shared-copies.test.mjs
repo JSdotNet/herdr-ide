@@ -50,9 +50,19 @@ for (const mod of ["backlog-notify", "backlog-chat", "backlog-session", "backlog
 
 // Every launch site reads the person's agent settings by the same rules: the Agents mod's
 // agent-settings.js, copied into the Projects mod, into backlog-area for the settings dialog's Agents
-// tab, and beside the orchestrator's and execute-plan's node steps (as .mjs, so node loads it as a
-// module there).
-for (const copy of ["mods/backlog-projects/agent-settings.js", "mods/backlog-area/agent-settings.js", `${ADAPTER}/agent-settings.mjs`, "skills/execute-plan/assets/agent-settings.mjs"]) {
+// tab, into New session for its account chip, into the chat, Activity and artifacts mods for the
+// accounts' Claude folders a transcript may be under, and beside the orchestrator's and
+// execute-plan's node steps (as .mjs, so node loads it as a module there).
+for (const copy of [
+  "mods/backlog-projects/agent-settings.js",
+  "mods/backlog-area/agent-settings.js",
+  "mods/backlog-sessions/agent-settings.js",
+  "mods/backlog-chat/agent-settings.js",
+  "mods/backlog-session/agent-settings.js",
+  "mods/backlog-artifacts/agent-settings.js",
+  `${ADAPTER}/agent-settings.mjs`,
+  "skills/execute-plan/assets/agent-settings.mjs",
+]) {
   test(`${copy} is mods/backlog-agents/agent-settings.js, unchanged`, () => {
     const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8").replace(/\r\n/g, "\n");
     assert.equal(read(copy), read("mods/backlog-agents/agent-settings.js"), `edit mods/backlog-agents/agent-settings.js and copy it to ${copy}`);
