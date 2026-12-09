@@ -379,6 +379,30 @@ A sub-agent's card opens its conversation, but a delivery run's (`delivery:flow-
 tab cannot be shown, the tools column or the tab turned off in Layout settings or another area full
 screen, it opens the conversation as any other card does; the running sub-agent chips over the box
 always do. `delivery-card.js` decides, held by `delivery-card.test.mjs`.
+
+Left of the model / effort dropdown at the right of the box, a chip names the session's permission
+mode in New session's words, `Accept edits ▾`, and switches it for this session only:
+
+| Mode shown | From, first found |
+| --- | --- |
+| the live mode | Claude's footer under its prompt box (`⏵⏵ accept edits on`, `⏸ plan mode on`, `⏵⏵ auto mode on`; no mode line is Manual), read every tick while Claude waits; a quoted mode line in the history above the box never counts |
+| the last mode sent in | the transcript's last user line's `permissionMode` |
+| the launch mode | `--permission-mode` on Claude's command line |
+
+A pick presses Claude's own **shift+tab** through `hc keys`, one press at a time, reading the footer
+after each, until it shows the mode picked; after a full round without it the chip stops and says
+"Couldn't switch to …: look at the Terminal". While it switches the chip reads `Plan…`. It offers
+the modes the cycle reaches: Manual, Accept edits, Plan and Auto, always — on an account without
+Auto the pick stops with that note. Don't
+ask is set at launch only: it shows while it is the mode, switching away is allowed, and the cycle
+cannot come back to it. Bypass permissions is never offered. The chip is off, with the dropdown's
+"Can change once Claude stops", while Claude works or asks, while a box of Claude's is open, and
+while a model / effort pick or a read of the model list runs: one run of keys per terminal. A dev
+container's Claude switches the same way. Leaving Don't ask changes what
+[`hooks/pr-policy.mjs`](hooks/pr-policy.mjs) does for a session no plan or orchestrator started: a
+`gh pr create` it denied there now asks the person. `screen.js` reads the footer and the command
+line and lists the choices, held by `screen.test.mjs`.
+
 `mods/backlog-chat/CHANGES.md` lists every change to the original.
 
 ## The Activity pane

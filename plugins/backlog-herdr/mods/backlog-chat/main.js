@@ -24,7 +24,7 @@ import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
 import { SELECTED, followed, titleParts, subtitle, sessionTitle, questionsFor, bellSaysNone } from "./session.js";
-import { cleanScreen, promptGone, pickMono, widestLine } from "./screen.js";
+import { cleanScreen, promptGone, pickMono, widestLine, modeFrom, modeName, launchMode, modeChoices, modeLabel } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
 import { deliveryCommands, isDeliveryRun } from "./delivery-card.js";
@@ -458,11 +458,15 @@ async function locate(address, tree = null) {
   if (known.has(shell)) return { pid: shell, claude: known.get(shell) };
   tree ??= await children();
   const queue = [shell];
+  // `launch`: the permission mode Claude's command line started it in, for the mode chip.
   while (queue.length) {
     for (const p of tree.get(queue.shift()) ?? []) {
-      if (known.has(p.pid)) return { pid: p.pid, claude: known.get(p.pid) };
+      if (known.has(p.pid)) return { pid: p.pid, claude: known.get(p.pid), launch: launchMode(p.cmd) };
       const docker = dockerExec(p.cmd);
-      if (docker) return inContainer(docker, p);
+      if (docker) {
+        const found = await inContainer(docker, p);
+        return found && { ...found, launch: launchMode(claudeArgs(p.cmd)) };
+      }
       queue.push(p.pid);
     }
   }
@@ -928,7 +932,7 @@ export default class ClaudeChat extends View {
   reset(address) {
     if (this.address) this.cache.set(this.address, { where: this.where, session: this.session, file: this.file,
       pos: this.pos, items: this.items, tools: this.tools, skills: this.skills, subs: this.subs, looked: this.looked, lastReply: this.lastReply,
-      model: this.model, effort: this.effort, fill: this.fill });
+      model: this.model, effort: this.effort, fill: this.fill, modeSaid: this.modeSaid, modeSeen: this.modeSeen });
     this.address = address;
     const kept = this.cache.get(address) ?? {};
     this.where = kept.where ?? null; this.session = kept.session ?? null; this.file = kept.file ?? null; this.pos = kept.pos ?? 0;
@@ -941,6 +945,9 @@ export default class ClaudeChat extends View {
     // The model as the transcript last named it (a reply's, or /model's output), and the effort
     // /effort last set: { level, model } (the model it was set on).
     this.model = kept.model ?? null; this.effort = kept.effort ?? null;
+    // The permission mode as the transcript's last user line carried it, and as Claude's footer
+    // last showed it (see modeNow).
+    this.modeSaid = kept.modeSaid ?? null; this.modeSeen = kept.modeSeen ?? null; this.modeDrop = false;
     this.fill = kept.fill ?? null;
     this.drop = null; this.pickNote = null;
     this.limit = PAGE; this.problem = null; this.screen = null; this.up = 0;
@@ -1230,10 +1237,61 @@ export default class ClaudeChat extends View {
     });
   }
 
-  // Whether the pick in flight has landed (the transcript names it) or timed out.
+  // The permission mode the shown session runs in: as Claude's footer last showed it (read on
+  // every tick while Claude waits), else as the transcript's last user line carried it, else the
+  // mode its command line started it in. Null while none of them is known.
+  modeNow() {
+    return this.modeSeen ?? this.modeSaid ?? this.where?.launch ?? null;
+  }
+
+  // A pick from the mode chip: Claude's shift+tab cycles its modes, so it is pressed once at a
+  // time, the footer read after each press, until the footer shows `value`; a full round without
+  // it (auto not on this account, a mode the cycle skips) stops with a note. One run of keys per
+  // terminal: it shares `pending` and `listing` with the model / effort pick.
+  pickMode(value, address, cx) {
+    this.modeDrop = false;
+    if (this.listing || this.pending) return;
+    if (this.screen) { this.pickNote = "Close the box in Claude's terminal first"; return cx.notify(); }
+    this.pending = { kind: "mode", value, address, until: Date.now() + 60000 };
+    this.pickNote = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const footer = async () => modeFrom((await hc(["read", address])).stdout);
+      // The footer after a press: polled until it differs from `was` (a redraw takes a moment).
+      const next = async (was) => {
+        for (let i = 0; i < 20; i++) {
+          await cx.sleep(150);
+          const now = await footer();
+          if (now && now !== was) return now;
+        }
+        return null;
+      };
+      const failed = `Couldn't switch to ${modeLabel(value)}: look at the Terminal`;
+      try {
+        let now = await footer();
+        if (!now) throw new Error("Can't read Claude's mode line: look at the Terminal");
+        const seen = [now];
+        while (now !== value) {
+          await hc(["keys", address, "shift+tab"]);
+          now = await next(now);
+          if (!now) throw new Error(failed);
+          if (this.address === address) this.modeSeen = now;
+          if (now !== value && seen.includes(now)) throw new Error(failed);
+          seen.push(now);
+        }
+      } catch (e) {
+        this.pickNote = String(e?.message ?? e);
+      }
+      if (this.pending?.address === address && this.pending.kind === "mode") this.pending = null;
+      cx.notify();
+    });
+  }
+
+  // Whether the pick in flight has landed (the transcript names it) or timed out. A mode pick
+  // settles itself (pickMode), off the footer, not the transcript.
   settlePick() {
     const p = this.pending;
-    if (!p || p.address !== this.address) return;
+    if (!p || p.address !== this.address || p.kind === "mode") return;
     const now = p.kind === "model" ? this.model : this.effortNow();
     if (now === p.value) this.pending = null;
     else if (Date.now() > p.until) { this.pending = null; this.pickNote = "No change seen: look at the Terminal"; }
@@ -1261,7 +1319,8 @@ export default class ClaudeChat extends View {
 
   dropdown(t, agent) {
     const now = { model: this.modelNow(), effort: this.effortNow() };
-    const p = this.pending?.address === this.address ? this.pending : null;
+    // A mode pick is the mode chip's to show; only a model or effort pick colours this one.
+    const p = this.pending?.address === this.address && this.pending.kind !== "mode" ? this.pending : null;
     // Not while a pick or a read of the list has Claude's picker open either.
     const ready = agent.status !== "working" && agent.status !== "blocked" && !this.listing && !this.pending;
     const open = Boolean(this.drop);
@@ -1311,6 +1370,49 @@ export default class ClaudeChat extends View {
         .children(EFFORTS.map(row("effort")))
         .child(div().px(8).pt(6).pb(2).text_size(px(10.5)).text_color(t.dim)
           .child(!ready ? "Can change once Claude stops" : "This session only. Mid-chat, a new effort makes the next reply re-read the history.")));
+  }
+
+  // The permission mode chip, left of the model / effort dropdown and drawn like it: the live mode
+  // in New session's words ("Accept edits"), "Plan…" while a pick is landing, and a list opening
+  // upward of the modes shift+tab reaches, the current ticked. dontAsk (launch only) shows while it
+  // is the mode, not as a pick; bypassPermissions is never offered. Picks only while Claude waits
+  // for you with no box of its own open: the presses would land in that box, or behind the turn.
+  modeDropdown(t, agent) {
+    const now = this.modeNow();
+    const p = this.pending?.address === this.address && this.pending.kind === "mode" ? this.pending : null;
+    const ready = agent.status !== "working" && agent.status !== "blocked" && !this.listing && !this.pending && !this.screen;
+    const open = this.modeDrop;
+    const trigger = h_flex().id("mode-trigger").flex_none().gap(4).px(8).h(28).items_center().rounded(7)
+      .border(1).border_color(open ? t.accent : t.border).bg(t.background).cursor_pointer()
+      .text_size(px(12)).text_color(p ? t.accent : t.muted)
+      .hover((s) => s.text_color(t.foreground).border_color(t.input))
+      .tooltip("Permission mode (Claude's shift+tab)")
+      .child(p ? `${modeLabel(p.value)}…` : modeLabel(now))
+      .child(svg("mods/workspace-chrome/chevron-down.svg").size(12).text_color(t.dim));
+    const row = ({ mode, pickable, reason }) => {
+      const current = mode === now;
+      const can = pickable && ready;
+      return h_flex().id(`mode-${mode}`).gap(8).px(8).h(26).items_center().rounded(5).text_size(px(12.5))
+        .when(current, (el) => el.text_color(t.foreground).bg(t.selected))
+        .when(!current && can, (el) => el.cursor_pointer().text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_click((_e, cx) => { this.pickMode(mode, agent.address, cx); this.box.focus(); }))
+        .when(!current && !can, (el) => el.text_color(t.dim))
+        .when(Boolean(reason), (el) => el.tooltip(reason))
+        .child(div().w(12).flex_none().text_color(t.accent).child(current ? "✓" : ""))
+        .child(modeLabel(mode));
+    };
+    const why = !ready
+      ? (this.screen && agent.status !== "working" && agent.status !== "blocked" ? "Close the box in Claude's terminal first" : "Can change once Claude stops")
+      : now === "dontAsk" ? "Started in Don't ask: once left, it can't be picked again."
+        : "This session only, as shift+tab in the Terminal.";
+    return Popover.new("mode-drop").anchor("bottom_right")
+      .open(open)
+      .on_open_change((o, cx) => { this.modeDrop = o; this.pickNote = null; cx.notify(); })
+      .trigger(trigger)
+      .content(v_flex().w(200).p(4).gap(1).mb(6).rounded(8).bg(t.popover).border(1).border_color(t.border)
+        .child(div().px(8).pt(4).pb(2).text_size(px(10.5)).text_color(t.dim).child("Permission mode"))
+        .children(modeChoices(now).map(row))
+        .child(div().px(8).pt(6).pb(2).text_size(px(10.5)).text_color(t.dim).child(why)));
   }
 
   toTerminal(address) {
@@ -1577,7 +1679,7 @@ export default class ClaudeChat extends View {
     // A model / effort pick in flight: its timeout redraws too (see settlePick).
     const agent = this.target();
     const queued = agent ? this.queuedNow(agent).map((q) => `${q.at}:${Boolean(q.acting)}`).join(",") : "";
-    return `${this.address}|${this.version}|${this.problem}|${this.screen}|${this.pending ? Date.now() > this.pending.until : ""}|${queued}`;
+    return `${this.address}|${this.version}|${this.problem}|${this.screen}|${this.pending ? Date.now() > this.pending.until : ""}|${queued}|${this.modeSeen}`;
   }
 
   async tail(address) {
@@ -1600,6 +1702,9 @@ export default class ClaudeChat extends View {
   async boxText(address) {
     const r = await hc(["read", address]).catch(() => null);
     const text = (r?.stdout ?? "").replace(/\r/g, "");
+    // The screen is read anyway: its footer says the permission mode (the mode chip).
+    const mode = modeFrom(text);
+    if (mode && this.address === address) this.modeSeen = mode;
     if (!boxUp(text)) return null;
     const lines = text.trimEnd().split("\n");
     let start = Math.max(0, lines.length - 40);
@@ -1748,6 +1853,8 @@ export default class ClaudeChat extends View {
       if (d.isMeta || d.isCompactSummary) continue;
       const content = d.message?.content;
       if (d.type === "user") {
+        // Each user line carries the mode it was sent in (the mode chip's fallback, see modeNow).
+        if (into === this && typeof d.permissionMode === "string") this.modeSaid = modeName(d.permissionMode) ?? this.modeSaid;
         // The reply before this message: a fork "before this message" resumes up to it.
         const before = into === this && this.lastReply?.session === d.sessionId ? this.lastReply.uuid : undefined;
         if (typeof content === "string") this.said(content, into, before);
@@ -3370,6 +3477,6 @@ export default class ClaudeChat extends View {
           .child(h_flex().flex_none().pb(4).child(this.plusButton(t)))
           .child(div().flex_1().min_w(0).p(6).rounded(8).bg(t.background).border(1).border_color(t.input)
             .child(Textarea.new(this.box)))
-          .child(h_flex().flex_none().gap(6).pb(4).child(this.dropdown(t, agent)))));
+          .child(h_flex().flex_none().gap(6).pb(4).child(this.modeDropdown(t, agent)).child(this.dropdown(t, agent)))));
   }
 }

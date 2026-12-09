@@ -43,3 +43,73 @@ export function pickMono(installed, fallback) {
 export function widestLine(screen) {
   return String(screen ?? "").split("\n").reduce((most, line) => Math.max(most, [...line.replace(/\r$/, "")].length), 0);
 }
+
+// Claude's permission mode, as its prompt's footer shows it. The prompt box sits between the
+// screen's last two rules and the footer under the second; a mode other than the default says so
+// there ("⏵⏵ accept edits on (shift+tab to cycle)"), the default says nothing ("? for shortcuts").
+// `hc read` gives the history too, and a chat can quote these very lines, so only the footer
+// under the last rule counts. The first four strings were read off Claude Code's screen; dontAsk's
+// is unconfirmed (the cycle never reaches it, it is set at launch), so it is matched loosely.
+const RULE = /^\s*[─━]{20,}\s*$/;
+const FOOTER_MODES = [
+  [/accept edits on/i, "acceptEdits"],
+  [/plan mode on/i, "plan"],
+  [/auto mode on/i, "auto"],
+  [/bypass permissions on/i, "bypassPermissions"],
+  [/don'?t ask/i, "dontAsk"],
+];
+
+// The mode the screen's footer shows, "manual" for none; null when the screen holds no prompt
+// box of Claude's or a box of Claude's is open on it (its footer is in the screen's last lines).
+export function modeFrom(screen) {
+  const lines = cleanScreen(screen).replace(/\r/g, "").split("\n");
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  let bottom = lines.length - 1;
+  while (bottom >= 0 && !RULE.test(lines[bottom])) bottom--;
+  let top = bottom - 1;
+  while (top >= 0 && !RULE.test(lines[top])) top--;
+  if (top < 0) return null;
+  const footer = lines.slice(bottom + 1).join("\n");
+  if (FOOTER.test(footer)) return null;
+  return FOOTER_MODES.find(([re]) => re.test(footer))?.[1] ?? "manual";
+}
+
+// Claude's own name for a mode (a transcript's `permissionMode`, `--permission-mode`) as the
+// chat's: its "default" is New session's "manual"; an unknown one is null.
+const KNOWN_MODES = ["manual", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"];
+export const modeName = (mode) => (mode === "default" ? "manual" : KNOWN_MODES.includes(mode) ? mode : null);
+
+// The mode Claude was started in, off its command line; null when it names none.
+export function launchMode(cmd) {
+  const text = String(cmd ?? "");
+  if (/(^|\s)--dangerously-skip-permissions(\s|$)/.test(text)) return "bypassPermissions";
+  const m = /(?:^|\s)--permission-mode(?:\s+|=)["']?([A-Za-z]+)/.exec(text);
+  return m ? modeName(m[1]) : null;
+}
+
+// New session's words for each mode (backlog-sessions/sessions.js; screen.test.mjs holds them
+// equal), and bypassPermissions, which New session never starts in.
+const MODE_LABELS = { acceptEdits: "Accept edits", plan: "Plan", auto: "Auto", manual: "Manual", dontAsk: "Don't ask", bypassPermissions: "Bypass permissions" };
+export const modeLabel = (mode) => (mode ? MODE_LABELS[mode] ?? String(mode) : "Mode");
+
+// The modes Claude's shift+tab cycles through, the chip's picks. Auto is always offered: on an
+// account without it the pick stops after a full round with the "Couldn't switch" note. dontAsk
+// and bypassPermissions are set at launch only, so they show while they are the mode, as a row
+// that can't be picked. Leaving dontAsk is for good: the cycle never returns to it. A
+// --dangerously-skip-permissions Claude keeps bypassPermissions in its cycle, but the chip never
+// offers it (start-claude.ps1 and agent-settings.js refuse it too).
+export const CYCLE_MODES = Object.freeze(["manual", "acceptEdits", "plan", "auto"]);
+
+const LAUNCH_REASONS = {
+  dontAsk: "Set at launch: switching away can't come back to it",
+  bypassPermissions: "Set at launch: the chip never offers it",
+};
+
+// The chip's rows for the current mode: { mode, pickable, reason }, the current one not pickable.
+export function modeChoices(current) {
+  const rows = CYCLE_MODES.map((mode) => ({ mode, pickable: mode !== current, reason: null }));
+  if (current && !CYCLE_MODES.includes(current)) {
+    rows.push({ mode: current, pickable: false, reason: LAUNCH_REASONS[current] ?? "Set at launch" });
+  }
+  return rows;
+}

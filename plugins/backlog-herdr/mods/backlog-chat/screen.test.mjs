@@ -1,7 +1,7 @@
 // node --test plugins/backlog-herdr/mods/backlog-chat/screen.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanScreen, promptGone, pickMono, MONO_FACES, widestLine } from "./screen.js";
+import { cleanScreen, promptGone, pickMono, MONO_FACES, widestLine, modeFrom, modeName, launchMode, modeChoices, modeLabel } from "./screen.js";
 
 // Terminal t1d, 2026-12-08: Claude died on a permission prompt, pwsh drew its prompt over the
 // box, and the mouse and focus reports Claude had turned on were typed into it.
@@ -69,4 +69,98 @@ test("the widest line counts characters, not UTF-16 units, and ignores a trailin
   assert.equal(widestLine("❯ 1. Yes\n│ x │ \u{1F600}"), 8);
   assert.equal(widestLine(""), 0);
   assert.equal(widestLine(null), 0);
+});
+
+// Claude's prompt box, between two rules, and its footer under the second: the mode line, when
+// the mode is not the default.
+const RULE = "─".repeat(60);
+const prompt = (footer, history = []) => [...history, RULE, "❯ ", RULE, ...footer].join("\n");
+
+test("each footer's mode line names its mode", () => {
+  assert.equal(modeFrom(prompt(["  ⏵⏵ accept edits on (shift+tab to cycle)"])), "acceptEdits");
+  assert.equal(modeFrom(prompt(["  ⏸ plan mode on (shift+tab to cycle)"])), "plan");
+  assert.equal(modeFrom(prompt(["  ⏵⏵ auto mode on (shift+tab to cycle)"])), "auto");
+  assert.equal(modeFrom(prompt(["  ⏵⏵ bypass permissions on (shift+tab to cycle)"])), "bypassPermissions");
+});
+
+test("dontAsk's footer, unconfirmed, is matched loosely", () => {
+  assert.equal(modeFrom(prompt(["  ⏵⏵ don't ask on (shift+tab to cycle)"])), "dontAsk");
+  assert.equal(modeFrom(prompt(["  ⏵⏵ dont ask mode on"])), "dontAsk");
+});
+
+test("a footer with no mode line is the default mode, manual", () => {
+  assert.equal(modeFrom(prompt(["  ? for shortcuts"])), "manual");
+  assert.equal(modeFrom(prompt([])), "manual");
+  assert.equal(modeFrom(`${prompt(["  ? for shortcuts", "", ""])}\r\n\r\n`), "manual");
+});
+
+test("a mode line in the history above the prompt box is not the current mode", () => {
+  const history = ["● Done. The footer read", "  ⏵⏵ accept edits on (shift+tab to cycle)", "  ⏸ plan mode on", ""];
+  assert.equal(modeFrom(prompt(["  ? for shortcuts"], history)), "manual");
+  assert.equal(modeFrom(prompt(["  ⏵⏵ auto mode on (shift+tab to cycle)"], history)), "auto");
+});
+
+test("a prompt box that holds several lines still has its footer read", () => {
+  assert.equal(modeFrom([RULE, "❯ first line", "  second line", RULE, "  ⏸ plan mode on (shift+tab to cycle)"].join("\n")), "plan");
+});
+
+test("a screen without Claude's prompt box, or with a box of Claude's open, says nothing", () => {
+  assert.equal(modeFrom(""), null);
+  assert.equal(modeFrom(null), null);
+  assert.equal(modeFrom("PS C:\\Users\\me> "), null);
+  assert.equal(modeFrom(`${RULE}\n Bash command\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel · Tab to amend`), null);
+  assert.equal(modeFrom(prompt([" Esc to cancel"])), null);
+});
+
+test("leaked escape sequences don't hide the mode line", () => {
+  assert.equal(modeFrom(prompt(["  \x1b[35m⏸ plan mode on\x1b[0m (shift+tab to cycle)"])), "plan");
+});
+
+test("a transcript's or a command line's mode name is the chat's", () => {
+  assert.equal(modeName("default"), "manual");
+  assert.equal(modeName("manual"), "manual");
+  assert.equal(modeName("acceptEdits"), "acceptEdits");
+  assert.equal(modeName("bypassPermissions"), "bypassPermissions");
+  assert.equal(modeName("whatever"), null);
+  assert.equal(modeName(undefined), null);
+});
+
+test("the launch mode is read off Claude's command line", () => {
+  assert.equal(launchMode('"C:\\bin\\claude.exe" --permission-mode acceptEdits --model opus'), "acceptEdits");
+  assert.equal(launchMode("claude --permission-mode=plan"), "plan");
+  assert.equal(launchMode('claude --permission-mode "dontAsk"'), "dontAsk");
+  assert.equal(launchMode("claude --permission-mode default"), "manual");
+  assert.equal(launchMode("claude --dangerously-skip-permissions"), "bypassPermissions");
+  assert.equal(launchMode("claude --model opus"), null);
+  assert.equal(launchMode(null), null);
+});
+
+test("the mode chip offers the shift+tab cycle's modes, never bypassPermissions", () => {
+  assert.deepEqual(modeChoices("acceptEdits").map((c) => [c.mode, c.pickable]),
+    [["manual", true], ["acceptEdits", false], ["plan", true], ["auto", true]]);
+  assert.ok(!modeChoices("bypassPermissions").some((c) => c.mode === "bypassPermissions" && c.pickable));
+  assert.ok(!modeChoices("manual").some((c) => c.mode === "bypassPermissions" || c.mode === "dontAsk"));
+  assert.deepEqual(modeChoices(null).map((c) => c.mode), ["manual", "acceptEdits", "plan", "auto"]);
+});
+
+test("dontAsk shows while it is the mode, with why it can't be picked again", () => {
+  const rows = modeChoices("dontAsk");
+  const dontAsk = rows.find((c) => c.mode === "dontAsk");
+  assert.equal(dontAsk.pickable, false);
+  assert.match(dontAsk.reason, /launch/i);
+  assert.deepEqual(rows.filter((c) => c.pickable).map((c) => c.mode), ["manual", "acceptEdits", "plan", "auto"]);
+});
+
+test("only dontAsk's row says the cycle can't come back to it", () => {
+  const dontAsk = modeChoices("dontAsk").find((c) => c.mode === "dontAsk");
+  const bypass = modeChoices("bypassPermissions").find((c) => c.mode === "bypassPermissions");
+  assert.match(dontAsk.reason, /can't come back/);
+  assert.match(bypass.reason, /never offers/);
+  assert.doesNotMatch(bypass.reason, /can't come back/);
+});
+
+test("the chip's mode names are New session's", async () => {
+  const sessions = await import("../backlog-sessions/sessions.js");
+  for (const mode of sessions.PERMISSION_MODES) assert.equal(modeLabel(mode), sessions.modeLabel(mode));
+  assert.equal(modeLabel(null), "Mode");
 });
