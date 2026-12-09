@@ -766,7 +766,9 @@ The model is `shaping.js`, held by `shaping.test.mjs`.
 | Assistant | chat bubble | Claude, no loop | — |
 
 Each row carries its agent's own glyph (`icon` in `agents.js`, an SVG beside the mod) after the dot,
-coloured as its title: muted while the row offers Start.
+coloured as its title: muted while the row offers Start. Start and Stop are square icon buttons — a
+play and a stop glyph (`play.svg`, `stop.svg` beside the mod) — whose label, such as `Start
+tend-brain` or `Stop tend-brain: closes its tab`, is their tooltip and accessibility label.
 
 A row reads herdr's live data, never Backlog itself: its dot is the agent's herdr state, a
 needs-you badge shows while it is `blocked` on the person or `backlog.needsYou` lists its session
@@ -816,7 +818,12 @@ through `bin/start-claude.ps1` under the long-running agents' profile ([Launch
 settings](#launch-settings)) on a conversation named up front, with
 `/loop /backlog-herdr:project-manager <owner/name>` (its `origin`) as its first message; the mod
 labels the terminal `backlog.agent=project-manager`, `backlog.repository=<owner/name>` and
-`claude.session=<id>`, and pins it once its agent reports. A project manager is not listed in
+`claude.session=<id>`, and pins it once its agent reports; while it starts, the button shows a
+spinner. A running project manager's row offers **Stop**: it drops a Start still in progress and
+closes the manager's tab (`tab.close`, which herdr confirms while the agent works; `terminal.kill`
+when the tab is not known), so the row offers Start again. Start and Stop are the Agents rows' play
+and stop icon buttons (`play.svg`, `stop.svg` beside the mod), their label the tooltip and
+accessibility label; the row carries no `PM` tag. A project manager is not listed in
 Agents, and a group with only a project manager still shows.
 
 | Row | Is | Shows |

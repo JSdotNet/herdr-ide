@@ -347,21 +347,27 @@ export default class Agents extends View {
       return el
         .when(opens, (el) => el.on_click(() => this.open(row)))
         .when(state === "stopped", (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("stopped")))
-        .child(button(div().id(`start-${agent.key}`))
-          .h(22)
-          .text_size(11)
-          .on_click((_e, cx) => { cx.stop_propagation(); this.start(row, cx); })
-          .child("Start"));
+        .child(this.iconButton(`start-${agent.key}`, "play", `Start ${agent.title}`)
+          .on_click((_e, cx) => { cx.stop_propagation(); this.start(row, cx); }));
     }
     return el
       .on_click(() => row.terminal && this.open(row))
       .child(div().flex_none().text_size(11).text_color(t.muted).child(tickText({ state, lastTick: row.lastTick, pace: agent.pace, now: this.now })))
-      .child(button(div().id(`stop-${agent.key}`))
-        .h(22)
-        .text_size(11)
-        .tooltip(`Stop ${agent.title}: closes its tab`)
-        .on_click((_e, cx) => { cx.stop_propagation(); this.stop(row); cx.notify(); })
-        .child("Stop"));
+      .child(this.iconButton(`stop-${agent.key}`, "stop", `Stop ${agent.title}: closes its tab`)
+        .on_click((_e, cx) => { cx.stop_propagation(); this.stop(row); cx.notify(); }));
+  }
+
+  // A square Start or Stop button holding its glyph (play.svg, stop.svg beside the mod); its label
+  // is the tooltip and what a screen reader says.
+  iconButton(id, glyph, label) {
+    return button(div().id(id))
+      .h(22)
+      .w(22)
+      .px(0)
+      .flex_none()
+      .tooltip(label)
+      .accessibility_label(label)
+      .child(svg(`mods/backlog-agents/${glyph}.svg`).size(12));
   }
 
   render(_cx) {
