@@ -22,6 +22,17 @@ test("each agent has its own glyph, shipped beside the mod and kept through the 
   assert.match(fs.readFileSync(path.join(here, "main.js"), "utf8"), /svg\(`mods\/backlog-agents\/\$\{agent\.icon\}\.svg`\)/);
 });
 
+test("Start and Stop are play and stop icon buttons, shipped beside the mod, their label the tooltip", () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  for (const glyph of ["play", "stop"]) assert.ok(fs.existsSync(path.join(here, `${glyph}.svg`)), `${glyph}.svg`);
+  const main = fs.readFileSync(path.join(here, "main.js"), "utf8");
+  assert.match(main, /svg\(`mods\/backlog-agents\/\$\{glyph\}\.svg`\)/);
+  assert.match(main, /this\.iconButton\(`start-\$\{agent\.key\}`, "play", `Start \$\{agent\.title\}`\)/);
+  assert.match(main, /this\.iconButton\(`stop-\$\{agent\.key\}`, "stop", `Stop \$\{agent\.title\}: closes its tab`\)/);
+  assert.match(main, /\.tooltip\(label\)\s*\.accessibility_label\(label\)/);
+  assert.doesNotMatch(main, /\.child\("(Start|Stop)"\)/);
+});
+
 test("layout overrides set a folder, a pace and a skill; nonsense is ignored", () => {
   const [orch, brain, goals] = agentsFrom({ "tend-brain": { folder: "D:/Brain", pace: 15 }, "goal-tracker": { pace: "soon", skill: "" }, orchestrator: 7 });
   assert.equal(orch.folder, null);
