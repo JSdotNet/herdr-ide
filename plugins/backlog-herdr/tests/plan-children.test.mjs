@@ -12,6 +12,7 @@ import {
     childName,
     entryOfFolder,
     labelsOf,
+    launcherMarks,
     planChildren,
     runArguments,
     worktreeFolder,
@@ -112,6 +113,27 @@ test("planChildren starts each child with the profile it was given", async () =>
     assert.deepEqual(ran.slice(-3), ["--permission-mode", "auto", "brief"]);
 });
 
+test("a child runs under the account chosen for the plan's clone, its --config-dir before the mode, and says which", async () => {
+    const calls = [];
+    const run = async (command, args) => {
+        calls.push([command, ...args]);
+        if (args[0] === "worktree" || args[2] === "worktree") return { status: 0, stdout: "", stderr: "" };
+        return { status: 0, stdout: "{}", stderr: "" };
+    };
+    const asked = [];
+    const launch = async (given) => {
+        asked.push(given);
+        return { profile: { mode: "auto" }, pluginCacheFile: null, configDir: "D:/claude-work", account: { id: "work", name: "Work" }, reason: "plan session's account", accounts: 1 };
+    };
+    const plan = planChildren({ run, newId: () => "id-3", newTab: () => "tbx", launcher: LAUNCHER, self: "t1", launch });
+    const started = await plan.start({ cwd: "D:/Repos/Backlog", repo: "Backlog", entryId: ENTRY, title: "t", branch: BRANCH, cutFrom: "origin/main", brief: "brief" });
+    assert.deepEqual(asked, [{ cwd: "D:/Repos/Backlog" }]);
+    const ran = calls.find((c) => c[1] === "run");
+    assert.deepEqual(ran.slice(-7), ["--session-id", "id-3", "--config-dir", "D:/claude-work", "--permission-mode", "auto", "brief"]);
+    assert.equal(started.account, "Work");
+    assert.equal(started.accountReason, "plan session's account");
+});
+
 test("start cuts a new worktree, copies the plan's space and gives the child a tab of its own", async () => {
     const { calls, plan } = stand();
     const started = await start(plan);
@@ -174,4 +196,51 @@ test("the skill waits on hc, never polls, and never answers a child's dialog", (
     assert.doesNotMatch(SKILL, /--children-of/);
     assert.match(SKILL, /`<switch>` `git switch <entry-branch>`/);
     assert.match(SKILL, /^disable-model-invocation: true$/m);
+});
+
+const REAL_LAUNCHER = fs.readFileSync(path.join(HERE, "..", "scripts", "start-claude.ps1"), "utf8");
+
+test("a child of a plan is marked unattended for the launcher, before the profile and the brief", () => {
+    const args = runArguments({ name: "n", folder: "D:/w", space: null, tab: "tb2", entryId: ENTRY, transcriptId: "id-1", launcher: LAUNCHER, brief: "brief", marks: true });
+    assert.deepEqual(args.slice(-9), ["-File", LAUNCHER, "--backlog-unattended", "plan", "--session-id", "id-1", "--permission-mode", "acceptEdits", "brief"]);
+});
+
+test("planChildren marks each child only when the installed launcher takes the marker", async () => {
+    for (const marks of [true, false]) {
+        const calls = [];
+        const run = async (command, args) => {
+            calls.push([command, ...args]);
+            return { status: 0, stdout: args[0] === "worktree" || args[2] === "worktree" ? "" : "{}", stderr: "" };
+        };
+        const plan = planChildren({ run, newId: () => "id-3", newTab: () => "tbx", launcher: LAUNCHER, self: "t1", marks });
+        await plan.start({ cwd: "D:/Repos/Backlog", repo: "Backlog", entryId: ENTRY, title: "t", branch: BRANCH, cutFrom: "origin/main", brief: "brief" });
+        const ran = calls.find((c) => c[1] === "run");
+        assert.equal(ran.includes("--backlog-unattended"), marks, String(marks));
+        if (marks) assert.equal(ran[ran.indexOf("--backlog-unattended") + 1], "plan");
+    }
+});
+
+test("a launcher takes the marker when it declares it; an older one does not, and is passed none", () => {
+    assert.equal(launcherMarks(REAL_LAUNCHER), true, "scripts/start-claude.ps1");
+    assert.equal(launcherMarks("<#\n  Starts Claude Code …\n#>\n$ErrorActionPreference = 'Stop'\n"), false);
+    assert.equal(launcherMarks(null), false);
+});
+
+test("with no account configured a child's start says nothing of accounts; Default chosen on purpose clears the inherited one", async () => {
+    const start = async (launched) => {
+        const calls = [];
+        const run = async (command, args) => {
+            calls.push([command, ...args]);
+            return { status: 0, stdout: "{}", stderr: "" };
+        };
+        const plan = planChildren({ run, newId: () => "id-4", newTab: () => "tbx", launcher: LAUNCHER, self: "t1", launch: async () => launched });
+        const started = await plan.start({ cwd: "D:/Repos/Backlog", repo: "Backlog", entryId: ENTRY, title: "t", branch: BRANCH, cutFrom: "origin/main", brief: "brief" });
+        return { started, ran: calls.find((c) => c[1] === "run") };
+    };
+    const none = await start({ profile: { mode: "auto" }, pluginCacheFile: null, configDir: null, account: { id: "default", name: "Default" }, reason: "no account set", accounts: 0, defaultAccount: false });
+    assert.equal("account" in none.started, false);
+    assert.deepEqual(none.ran.slice(-4), ["id-4", "--permission-mode", "auto", "brief"]);
+    const chosen = await start({ profile: { mode: "auto" }, pluginCacheFile: null, configDir: null, account: { id: "default", name: "Default" }, reason: "entry sessions' account", accounts: 1, defaultAccount: true });
+    assert.equal(chosen.started.account, "Default");
+    assert.deepEqual(chosen.ran.slice(-5), ["id-4", "--default-account", "--permission-mode", "auto", "brief"]);
 });

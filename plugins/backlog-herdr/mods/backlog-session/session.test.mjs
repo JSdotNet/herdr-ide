@@ -2,14 +2,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  contextBreakdown, contextPercent, emptyFacts, entryView, fold, foldText, followedAddress, folderName, formatShare, formatTokens, labelledSession,
-  resolveWindow, taskLook, windowLabel, worktreeText,
+  contextBreakdown, contextPercent, emptyFacts, entryView, fold, foldSubagentText, foldText, followedAddress, folderName, formatShare, formatTokens,
+  ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow, shouldAskGitHub, taskLook, windowLabel, worktreeText,
 } from "./session.js";
 import { readFileSync } from "node:fs";
 
 // A trimmed, synthetic terminal transcript: the attachments, two main-thread request shapes, a
 // sub-agent's request in between, and two replies.
 const FIXTURE = readFileSync(new URL("../../tests/fixtures/session-context.jsonl", import.meta.url), "utf8");
+// A trimmed sub-agent transcript (<session>/subagents/agent-*.jsonl) whose thread pushed the branch
+// and opened the pull request, as the observed herdr session's did.
+const SUBAGENT = readFileSync(new URL("../../tests/fixtures/session-subagent.jsonl", import.meta.url), "utf8");
 
 const use = (id, name, input) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
 const result = (id, text, toolUseResult = null, isError = false) => ({
@@ -291,4 +294,99 @@ test("small helpers: task looks, labelled session, followed terminal, folder nam
   assert.equal(folderName("D:\\worktrees\\claude\\Backlog"), "D--worktrees-claude-Backlog");
   assert.equal(worktreeText("D:\\short"), "D:\\short");
   assert.equal(worktreeText("D:\\worktrees\\claude\\Backlog\\dreamy-elion-a105bb", 20).length, 20);
+});
+
+test("a pull request a sub-agent opened with gh pr create is found in its own transcript", () => {
+  const f = foldSubagentText(emptyFacts(), SUBAGENT);
+  assert.deepEqual(f.pullRequest, { repository: "JSdotNet/Backlog", number: 2411, url: "https://github.com/JSdotNet/Backlog/pull/2411" });
+});
+
+test("a sub-agent's lines count toward nothing else: not the context, the tasks, the folder or the entry", () => {
+  const f = foldText(emptyFacts(), lines({ type: "user", cwd: "D:\\w\\demo", message: { content: "Build it." } }));
+  foldSubagentText(f, SUBAGENT);
+  foldSubagentText(f, lines(use("s1", "mcp__backlog__link_session", { id: "56c507a2-1800-4a55-80c8-1671f6bcaba0" })));
+  assert.equal(f.context, null);
+  assert.deepEqual(f.tasks, []);
+  assert.equal(f.cwd, "D:\\w\\demo");
+  assert.equal(f.entryId, null);
+  assert.equal(f.contextRevision, 0);
+});
+
+test("a sub-agent's link_change names the pull request too", () => {
+  const f = foldSubagentText(emptyFacts(), lines({ isSidechain: true, ...use("s", "mcp__backlog__link_change", { id: "e", repository: "o/r", externalId: "33" }) }));
+  assert.deepEqual(f.pullRequest, { repository: "o/r", number: 33, url: "https://github.com/o/r/pull/33" });
+});
+
+test("a git push or gh pr create in either thread nudges the pane to ask GitHub; other commands do not", () => {
+  const f = emptyFacts();
+  foldText(f, lines(use("a", "Bash", { command: "git status" })));
+  assert.equal(f.nudges, 0);
+  foldText(f, lines(use("b", "PowerShell", { command: "git push origin HEAD" })));
+  assert.equal(f.nudges, 1);
+  foldSubagentText(f, SUBAGENT);
+  assert.equal(f.nudges, 3, "the sub-agent's push and its gh pr create");
+});
+
+test("gh's answer, a list or one pull request, reads as the pull request and its state", () => {
+  const listed = JSON.stringify([{ number: 2411, url: "https://github.com/JSdotNet/Backlog/pull/2411", state: "OPEN", isDraft: true, baseRefName: "main" }]);
+  assert.deepEqual(pullRequestFromGh(listed), { repository: "JSdotNet/Backlog", number: 2411, url: "https://github.com/JSdotNet/Backlog/pull/2411", state: "open", draft: true, base: "main" });
+  const viewed = JSON.stringify({ number: 7, url: "https://github.com/o/r/pull/7", state: "MERGED", isDraft: false, baseRefName: "plan/x" });
+  assert.deepEqual(pullRequestFromGh(viewed), { repository: "o/r", number: 7, url: "https://github.com/o/r/pull/7", state: "merged", draft: false, base: "plan/x" });
+  for (const nothing of ["", "[]", "not json", "null", JSON.stringify([{ number: "x" }]), undefined]) assert.equal(pullRequestFromGh(nothing), null, String(nothing));
+});
+
+test("GitHub is asked about the known pull request by number, else about the branch", () => {
+  assert.deepEqual(ghArguments({ pullRequest: { number: 12 }, branch: "b" }), ["pr", "view", "12", "--json", "number,url,state,isDraft,baseRefName"]);
+  assert.deepEqual(ghArguments({ pullRequest: null, branch: "claude/demo" }),
+    ["pr", "list", "--head", "claude/demo", "--state", "all", "--json", "number,url,state,isDraft,baseRefName", "--limit", "1"]);
+  assert.equal(ghArguments({ pullRequest: null, branch: null }), null);
+});
+
+test("GitHub is asked at most once a minute per checkout and branch, at once after a nudge, never without both", () => {
+  const at = 1_000_000;
+  assert.equal(shouldAskGitHub({ now: at, last: null, root: "D:/w", branch: "b" }), true, "never asked");
+  assert.equal(shouldAskGitHub({ now: at + 59_999, last: at, root: "D:/w", branch: "b" }), false);
+  assert.equal(shouldAskGitHub({ now: at + 60_000, last: at, root: "D:/w", branch: "b" }), true);
+  assert.equal(shouldAskGitHub({ now: at + 1, last: at, root: "D:/w", branch: "b", nudged: true }), true);
+  assert.equal(shouldAskGitHub({ now: at, last: null, root: null, branch: "b" }), false);
+  assert.equal(shouldAskGitHub({ now: at, last: null, root: "D:/w", branch: null, nudged: true }), false);
+});
+
+test("the pull request's chip says Draft, Open, Merged or Closed; a state not known yet shows none", () => {
+  assert.deepEqual(["open", "open", "merged", "closed"].map((state, i) => prLook({ state, draft: i === 0 })?.text), ["Draft", "Open", "Merged", "Closed"]);
+  assert.deepEqual(new Set(["open", "merged", "closed"].map((state) => prLook({ state }).tone)).size, 3);
+  assert.equal(prLook({ number: 1 }), null);
+  assert.equal(prLook(null), null);
+});
+
+test("a pull request is newly opened only when it appears after the pane caught up with the session", () => {
+  const pr = { number: 2411 };
+  assert.equal(prOpened({ primed: true, before: null, after: pr }), true);
+  assert.equal(prOpened({ primed: false, before: null, after: pr }), false, "already there when the pane opened");
+  assert.equal(prOpened({ primed: true, before: pr, after: pr }), false);
+  assert.equal(prOpened({ primed: true, before: null, after: null }), false);
+});
+
+test("gh pr create's result names the pull request through its git operation even when the text does not", () => {
+  const f = foldText(emptyFacts(), lines(use("a", "Bash", { command: "gh.exe pr create --fill" }),
+    result("a", "Creating pull request…", { stdout: "", gitOperation: { pr: { number: 9, url: "https://github.com/o/r/pull/9", action: "created" } } })));
+  assert.deepEqual(f.pullRequest, { repository: "o/r", number: 9, url: "https://github.com/o/r/pull/9" });
+});
+
+test("GitHub is asked in the checkout and on the branch the session works in now, not the pane's first ones", () => {
+  const f = foldText(emptyFacts(), lines(
+    { type: "user", cwd: "D:/w/x", gitBranch: "main" },
+    { type: "user", cwd: "D:/w/x/.claude/worktrees/flow", gitBranch: "claude/flow" },
+    { type: "assistant", isSidechain: true, cwd: "D:/elsewhere", gitBranch: "other" },
+  ));
+  const pane = { cwd: "D:/w/x", branch: "main" };
+  assert.deepEqual(githubTarget(f, pane), { folder: "D:/w/x/.claude/worktrees/flow", branch: "claude/flow" });
+  assert.deepEqual(githubTarget(emptyFacts(), pane), { folder: "D:/w/x", branch: "main" }, "nothing in the transcript yet: the pane's");
+  assert.deepEqual(githubTarget(emptyFacts(), null), { folder: null, branch: null });
+});
+
+test("gh pr new, the alias, names the pull request as gh pr create does", () => {
+  const f = foldText(emptyFacts(), lines(use("a", "Bash", { command: "gh pr new --fill" }), result("a", "https://github.com/o/r/pull/5\n")));
+  assert.equal(f.pullRequest?.number, 5);
+  assert.equal(f.nudges, 1);
 });

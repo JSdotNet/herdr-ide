@@ -1,7 +1,8 @@
 // What the Activity pane shows, without herdr: the facts folded out of a Claude Code transcript
 // (~/.claude/projects/<folder>/<session>.jsonl) — its task list, what its context holds, the
-// artifacts it published, the Backlog entry and pull request it named — and how the Backlog entry
-// reads. main.js reads the files and draws; session.test.mjs holds this.
+// artifacts it published, the Backlog entry and pull request it named — the pull request its
+// sub-agents opened (<session>/subagents/*.jsonl), what GitHub says of it, and how the Backlog
+// entry reads. main.js reads the files, asks gh and draws; session.test.mjs holds this.
 
 // The session selected in the menu, shared by Shaping, Agents and Projects:
 // { terminal, tab, from }.
@@ -10,6 +11,11 @@ export const SELECTED = "backlog.selectedSession";
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ARTIFACT_URL = /https:\/\/claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9-]+/;
 const PR_URL = /https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)/;
+// A shell command that opens a pull request (gh pr create, or its alias gh pr new), or pushes a
+// branch: either is when GitHub may know of a new one. `gh` or `gh.exe`, quoted or not, anywhere
+// in a chain.
+const PR_CREATE = /(?:^|[^\w.-])gh(?:\.exe)?["']?\s+pr\s+(?:create|new)(?![\w-])/;
+const GIT_PUSH = /(?:^|[^\w.-])git(?:\.exe)?["']?(?:\s+-C\s+(?:"[^"]*"|'[^']*'|\S+))?\s+push\b/;
 
 // A transcript's facts before any line is read.
 export function emptyFacts() {
@@ -19,7 +25,12 @@ export function emptyFacts() {
     artifacts: [], // { url, title, kind }
     entryId: null,
     pullRequest: null, // { repository, number, url }
+    // Bumped by each `git push` or `gh pr create` either thread runs: GitHub is asked again at once.
+    nudges: 0,
+    // A sub-agent's tool_use id → { name, input }, kept apart from the main thread's.
+    sidePending: {},
     cwd: null,
+    latestCwd: null, // the last main-thread cwd: where the session works now
     branch: null,
     // tool_use id → { name, input }, until its result line arrives.
     pending: {},
@@ -86,10 +97,29 @@ function onUse(facts, name, input) {
   else if (tool === "wrap_up") facts.tasks = facts.tasks.map(done);
   else if (tool === "TodoWrite" || tool === "TaskUpdate") facts.tasks = applyTaskTool(facts.tasks, tool, input, null);
   else if (tool === "link_session" && GUID.test(input?.id ?? "")) facts.entryId = input.id;
-  else if (tool === "link_change" && input?.externalId && input?.repository) {
+  else onPullRequestUse(facts, tool, input);
+}
+
+// What a tool call says of the pull request, in either thread: link_change names it, and a push or
+// gh pr create is a nudge to ask GitHub.
+function onPullRequestUse(facts, tool, input) {
+  if (tool === "link_change" && input?.externalId && input?.repository) {
     const number = Number(input.externalId);
     if (Number.isInteger(number)) facts.pullRequest = { repository: input.repository, number, url: `https://github.com/${input.repository}/pull/${number}` };
+  } else if (tool === "Bash" || tool === "PowerShell") {
+    const command = String(input?.command ?? "");
+    if (PR_CREATE.test(command) || GIT_PUSH.test(command)) facts.nudges++;
   }
+}
+
+// The pull request a gh pr create result names: Claude Code's own record of it, else the url printed.
+function onPullRequestResult(facts, use, text, result) {
+  const tool = shortName(use.name);
+  if (tool !== "Bash" && tool !== "PowerShell") return;
+  if (!PR_CREATE.test(String(use.input?.command ?? ""))) return;
+  const recorded = result?.gitOperation?.pr;
+  const m = PR_URL.exec(typeof recorded?.url === "string" ? recorded.url : text);
+  if (m) facts.pullRequest = { repository: m[1], number: Number(m[2]), url: m[0] };
 }
 
 function resultText(content) {
@@ -113,11 +143,7 @@ function onResult(facts, use, text, result) {
       if (at >= 0) facts.artifacts[at] = { ...facts.artifacts[at], title: artifact.title };
       else facts.artifacts.push(artifact);
     }
-  } else if (tool === "Bash" || tool === "PowerShell") {
-    const command = String(use.input?.command ?? "");
-    const m = /gh\s+pr\s+create/.test(command) ? PR_URL.exec(text) : null;
-    if (m) facts.pullRequest = { repository: m[1], number: Number(m[2]), url: m[0] };
-  }
+  } else onPullRequestResult(facts, use, text, result);
 }
 
 const MAX_COMPACTIONS = 20;
@@ -224,7 +250,11 @@ export function fold(facts, line) {
   if (!line || typeof line !== "object") return facts;
   // The folder the session started in: a later line's cwd follows the shell's cd.
   if (facts.cwd === null && typeof line.cwd === "string" && line.cwd) facts.cwd = line.cwd;
-  if (typeof line.gitBranch === "string" && line.gitBranch && line.gitBranch !== "HEAD") facts.branch = line.gitBranch;
+  // Where the main thread works now, and on which branch: a sub-agent's own folder says neither.
+  if (!line.isSidechain) {
+    if (typeof line.cwd === "string" && line.cwd) facts.latestCwd = line.cwd;
+    if (typeof line.gitBranch === "string" && line.gitBranch && line.gitBranch !== "HEAD") facts.branch = line.gitBranch;
+  }
   // A compaction keeps fewer tokens than the last reply held.
   const meta = line.compactMetadata;
   const post = meta?.postTokens;
@@ -273,16 +303,102 @@ export function fold(facts, line) {
   return facts;
 }
 
-// Folds a chunk of whole transcript lines.
-export function foldText(facts, text) {
+// Folds one line of a sub-agent's transcript: only what it says of the pull request. Its tasks,
+// context, folder and entry are its own, never the session's.
+export function foldSubagent(facts, line) {
+  if (!line || typeof line !== "object" || (line.type !== "assistant" && line.type !== "user")) return facts;
+  const content = line.message?.content;
+  if (!Array.isArray(content)) return facts;
+  for (const block of content) {
+    if (block?.type === "tool_use") {
+      facts.sidePending[block.id] = { name: block.name, input: block.input ?? {} };
+      onPullRequestUse(facts, shortName(block.name), block.input ?? {});
+    } else if (block?.type === "tool_result") {
+      const use = facts.sidePending[block.tool_use_id];
+      if (!use) continue;
+      delete facts.sidePending[block.tool_use_id];
+      if (!block.is_error) onPullRequestResult(facts, use, resultText(block.content), line.toolUseResult ?? null);
+    }
+  }
+  return facts;
+}
+
+function foldLines(facts, text, each) {
   for (const raw of String(text ?? "").split("\n")) {
     const trimmed = raw.trim();
     if (!trimmed) continue;
     let line;
     try { line = JSON.parse(trimmed); } catch { continue; }
-    fold(facts, line);
+    each(facts, line);
   }
   return facts;
+}
+
+// Folds a chunk of whole transcript lines.
+export const foldText = (facts, text) => foldLines(facts, text, fold);
+
+// Folds a chunk of whole sub-agent transcript lines.
+export const foldSubagentText = (facts, text) => foldLines(facts, text, foldSubagent);
+
+// What gh is asked, in the session's checkout: the pull request the transcripts named, by number,
+// else the newest one whose head is the branch. Null with neither.
+const GH_FIELDS = "number,url,state,isDraft,baseRefName";
+export function ghArguments({ pullRequest, branch }) {
+  if (Number.isInteger(pullRequest?.number)) return ["pr", "view", String(pullRequest.number), "--json", GH_FIELDS];
+  if (!branch) return null;
+  return ["pr", "list", "--head", String(branch), "--state", "all", "--json", GH_FIELDS, "--limit", "1"];
+}
+
+// gh pr list's or gh pr view's JSON answer as the pull request: { repository, number, url, state
+// (open, merged or closed), draft, base }. Null for anything else, an empty list included.
+export function pullRequestFromGh(stdout) {
+  let parsed;
+  try { parsed = JSON.parse(String(stdout ?? "")); } catch { return null; }
+  const pr = Array.isArray(parsed) ? parsed[0] : parsed;
+  if (!pr || typeof pr !== "object" || !Number.isInteger(pr.number)) return null;
+  const m = PR_URL.exec(String(pr.url ?? ""));
+  if (!m) return null;
+  return {
+    repository: m[1],
+    number: pr.number,
+    url: m[0],
+    state: String(pr.state ?? "").toLowerCase() || null,
+    draft: pr.isDraft === true,
+    base: typeof pr.baseRefName === "string" && pr.baseRefName ? pr.baseRefName : null,
+  };
+}
+
+// Where GitHub is asked from: the checkout and branch the transcript's main thread works in now —
+// a session that moved into a flow's worktree is on that worktree's branch — else the pane's, which
+// herdr keeps from the shell the session started in.
+export function githubTarget(facts, pane) {
+  return {
+    folder: facts?.latestCwd || pane?.cwd || facts?.cwd || null,
+    branch: facts?.branch || pane?.branch || null,
+  };
+}
+
+// How often GitHub is asked about one checkout's branch, unless a push or gh pr create nudged.
+export const ASK_GITHUB_MS = 60_000;
+export function shouldAskGitHub({ now, last, root, branch, nudged = false }) {
+  if (!root || !branch) return false;
+  if (nudged || last == null) return true;
+  return now - last >= ASK_GITHUB_MS;
+}
+
+// The pull request's state chip: its words and the palette tone it is drawn in. None until GitHub
+// has said its state.
+const PR_LOOKS = { draft: { text: "Draft", tone: "muted" }, open: { text: "Open", tone: "successText" }, merged: { text: "Merged", tone: "accent" }, closed: { text: "Closed", tone: "errorText" } };
+export function prLook(pr) {
+  if (!pr?.state) return null;
+  if (pr.state === "open" && pr.draft) return PR_LOOKS.draft;
+  return PR_LOOKS[pr.state] ?? null;
+}
+
+// Whether a pull request just appeared: the pane had caught up with the session (`primed`) and
+// knew none before. One already there when the pane opened is not news.
+export function prOpened({ primed, before, after }) {
+  return Boolean(primed && !before && after);
 }
 
 // The window a session's context is measured against: Claude Code's auto-compact window, as

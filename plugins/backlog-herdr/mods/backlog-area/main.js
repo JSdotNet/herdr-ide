@@ -9,8 +9,10 @@
 // off): a switch per part of the layout (./layout-settings.js), kept in
 // <app home>/backlog/layout-settings.json and applied at once; the session header applies the stored
 // settings once per app start. Agents (the Agents header's gear, or the palette's "Backlog agents
-// settings"): each long-running agent's folder and the permission profiles, kept in
-// <app home>/backlog/agent-settings.json (./agent-settings.js, backlog-agents' copy). Mods: the mods'
+// settings"): each long-running agent's folder, the accounts — Claude config folders a start runs
+// under, with the account each agent, each repository and each profile uses — and the permission
+// profiles, kept in <app home>/backlog/agent-settings.json (./agent-settings.js, backlog-agents'
+// copy). Mods: the mods'
 // self-update (./mods-update.js), offered when the installed backlog-herdr plugin is newer than the
 // stamp the last copy left: one click runs the plugin's scripts/install-mods.mjs. Never on its own.
 // With props.stack the strip also draws one tab per child of that stack, by its `title`: herdr-app
@@ -28,13 +30,17 @@
 // request (DISPATCH), since only that mod talks to Backlog.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
-import { mkdir, readFile } from "fs/promises";
+import { v_flex, h_flex, Input, InputState } from "gpui-base";
+import { exists as fileExists, mkdir, readFile } from "fs/promises";
+import os from "os";
 import { agents, appHome, checking, closeOverlay, exec, home, layout, nextCommand, panes, pickFolder, focused, props, readTextFile, run, shared, setShared, spaces, theme, updates, writeTextFile } from "herdr";
 import { badge, button as buttonStyle, fonts, message as messageStyle, palette, sectionHeader } from "./backlog-theme.js";
 import { PARTS, applyTo, canTurnOff, find, isOn, layoutCommands, settingsFrom, settingsPath, settingsText, withPart } from "./layout-settings.js";
 import { installedPluginFrom, stampFrom, stampPath, updateState, updateText } from "./mods-update.js";
-import { MODES, ensurePluginCacheFile, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath, settingsText as agentSettingsText, withFolder, withProfile } from "./agent-settings.js";
+import {
+  DEFAULT_ACCOUNT, MODES, accountUses, accountWarnings, ensurePluginCacheFile, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath,
+  settingsText as agentSettingsText, withAccount, withAgentAccount, withFolder, withProfile, withRepositoryAccount, withoutAccount,
+} from "./agent-settings.js";
 import { SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
 import { AGENT_SETTINGS_COMMAND, NEW_SESSION_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS, commandCopy, headerButtons, settingsTabFrom } from "./buttons.js";
 
@@ -173,14 +179,30 @@ async function saveAgentSettings(text, settings) {
   return next;
 }
 
-// The settings file `--settings` names when a profile's plugin-cache switch is on, written when
-// missing or changed. Its path, or null when it could not be written.
-const pluginCacheFile = () => ensurePluginCacheFile({
+// The settings file `--settings` names when a profile's plugin-cache switch is on, an account's own
+// (Default's when none), written when missing or changed. Its path, or null when it could not be written.
+const pluginCacheFile = (account = null) => ensurePluginCacheFile({
   appHome: appHome(),
   read: (path) => readTextFile(path),
   write: (path, text, previous) => writeTextFile(path, text, previous),
   mkdir: (folder) => mkdir(folder, { recursive: true }),
+  account,
+  home: home(),
 }).catch(() => null);
+
+// What each account's folder lacks to run the agents: a login (.credentials.json, or an
+// oauthAccount in its .claude.json; unchecked on macOS, whose keychain is not read), the
+// backlog-herdr plugin. By id.
+async function accountWarningsOf(settings) {
+  const out = {};
+  for (const a of settings.accounts) {
+    const credentials = await fileExists(`${a.configDir}/.credentials.json`).catch(() => false);
+    const claudeJson = await readFile(`${a.configDir}/.claude.json`, "utf8").catch(() => null);
+    const installedText = await readFile(`${a.configDir}/plugins/installed_plugins.json`, "utf8").catch(() => null);
+    out[a.id] = accountWarnings({ credentials, claudeJson, installedText, platform: os.platform() });
+  }
+  return out;
+}
 
 // The long-running agents whose folder the Agents tab sets: backlog-agents' agents.js AGENTS, by
 // key and title (tests/layout-settings.test.mjs holds the two lists together).
@@ -191,8 +213,8 @@ export const AGENT_FOLDERS = Object.freeze([
   { key: "assistant", title: "Assistant" },
 ]);
 const PROFILE_TEXT = {
-  agents: ["Long-running agents", "The four agents above and each repository's project manager."],
-  entries: ["Entry sessions", "Sessions the orchestrator dispatches and execute-plan starts, each in its own worktree."],
+  agents: ["Long-running agents", "The four agents above and each repository's project manager. Its account serves an agent or a project manager with none of its own."],
+  entries: ["Entry sessions", "Sessions the orchestrator dispatches and execute-plan starts, each in its own worktree. Its account serves a repository with none of its own, and is New session's default."],
 };
 const MODE_TEXT = { acceptEdits: "Accept edits", auto: "Auto", dontAsk: "Don't ask" };
 const TAB_TEXT = { layout: "Layout", agents: "Agents", mods: "Mods" };
@@ -247,7 +269,12 @@ export default class Area extends View {
     this.overlay = props().overlay;
     this.tab = "layout";
     this.dialog = { text: null, settings: settingsFrom(null), loaded: false, busy: false, error: null };
-    this.agentSettings = { text: null, settings: agentSettingsFrom(null), loaded: false, busy: false, error: null };
+    this.agentSettings = { text: null, settings: agentSettingsFrom(null), loaded: false, busy: false, error: null, note: null, warnings: {} };
+    // The Agents tab's boxes: a new account's name, a repository to choose an account for, and one
+    // per account to rename it (by id, made as drawn).
+    this.newAccount = InputState.new({ placeholder: "Account name, e.g. Work" });
+    this.newRepository = InputState.new({ placeholder: "owner/name" });
+    this.accountNames = new Map();
     this.mods = { loaded: false, plugin: null, state: updateState(null, null), busy: false, error: null, info: null };
     if (checking()) return;
     this.tab = settingsTabFrom(shared(SETTINGS_TAB));
@@ -256,8 +283,11 @@ export default class Area extends View {
       Object.assign(this.dialog, await loadLayoutSettings(), { loaded: true });
       cx.notify();
     });
+    this.newAccount.on("submit", (_e, cx) => { if (cx) this.addAccount(cx); });
+    this.newRepository.on("submit", (_e, cx) => { if (cx) this.addRepository(cx); });
     cx.spawn(async (cx) => {
       Object.assign(this.agentSettings, await loadAgentSettings(), { loaded: true });
+      this.agentSettings.warnings = await accountWarningsOf(this.agentSettings.settings).catch(() => ({}));
       cx.notify();
     });
     cx.spawn(async (cx) => {
@@ -383,26 +413,35 @@ export default class Area extends View {
   // Applies one agent-settings change and keeps it. A change refused (the home folder, a mode not
   // offered) or a file changed elsewhere since it was read leaves the stored settings as they were,
   // and says why.
-  changeAgents(cx, apply) {
+  // `note` is said once it is kept (what a removal released), and `onKept` runs only then, so a
+  // box is cleared only by a save that succeeded. Answers whether the save started.
+  changeAgents(cx, apply, note = null, onKept = null) {
     const d = this.agentSettings;
-    if (d.busy || !d.loaded) return;
+    if (d.busy || !d.loaded) return false;
     let next;
     try {
       next = apply(d.settings);
     } catch (e) {
       d.error = message(e);
       cx.notify();
-      return;
+      return false;
     }
     d.busy = true;
     d.error = null;
+    d.note = null;
     cx.spawn(async (cx) => {
       try {
+        const accountsBefore = JSON.stringify(d.settings.accounts);
         d.text = await saveAgentSettings(d.text, next);
         d.settings = next;
+        d.note = note;
+        onKept?.();
         if (next.agents.pluginCache || next.entries.pluginCache) {
-          if (!(await pluginCacheFile())) d.error = "The plugin-cache settings file could not be written.";
+          for (const account of [null, ...next.accounts]) {
+            if (!(await pluginCacheFile(account))) d.error = "A plugin-cache settings file could not be written.";
+          }
         }
+        if (JSON.stringify(next.accounts) !== accountsBefore) d.warnings = await accountWarningsOf(next).catch(() => ({}));
       } catch (e) {
         Object.assign(d, await loadAgentSettings());
         d.error = `Not kept: ${message(e)}. The settings were read again; try once more.`;
@@ -411,6 +450,7 @@ export default class Area extends View {
       cx.notify();
     });
     cx.notify();
+    return true;
   }
 
   chooseFolder(cx, agent) {
@@ -432,8 +472,121 @@ export default class Area extends View {
         .child("Clear")));
   }
 
-  // A profile: its mode, one of the three offered (bypassPermissions is not among them), and the
-  // switch that lets its sessions read the installed plugins' files without asking.
+  // Adds an account named in its box, in the Claude folder the person picks for it.
+  addAccount(cx) {
+    const name = this.newAccount.value().trim();
+    if (!name) {
+      this.agentSettings.error = "Name the account first, then choose its Claude folder.";
+      cx.notify();
+      return;
+    }
+    cx.spawn(async (cx) => {
+      const picked = await pickFolder({ prompt: `Claude folder for ${name}` }).catch(() => null);
+      if (!picked) return;
+      this.changeAgents(cx, (s) => withAccount(s, { name, configDir: picked }, { home: home() }), null, () => this.newAccount.set_value(""));
+    });
+  }
+
+  // Removes an account; whatever chose it falls back to its default account, and the tab says which.
+  removeAccount(cx, account) {
+    const uses = accountUses(this.agentSettings.settings, account.id);
+    const note = uses.length > 0 ? `${account.name} removed: ${uses.join(", ")} now use their default account (Default unless another is set).` : null;
+    this.accountNames.delete(account.id);
+    this.changeAgents(cx, (s) => withoutAccount(s, account.id), note);
+  }
+
+  // A repository typed in its box gets the first account, to change from there.
+  addRepository(cx) {
+    const name = this.newRepository.value().trim();
+    const first = this.agentSettings.settings.accounts[0];
+    if (!first) return;
+    this.changeAgents(cx, (s) => withRepositoryAccount(s, name, first.id), null, () => this.newRepository.set_value(""));
+  }
+
+  // The box an account is renamed in; Enter keeps the name.
+  nameInput(account) {
+    let state = this.accountNames.get(account.id);
+    if (!state) {
+      state = InputState.new({ placeholder: "Name", value: account.name });
+      state.on("submit", (_e, cx) => { if (cx) this.changeAgents(cx, (s) => withAccount(s, { id: account.id, name: state.value() }, { home: home() })); });
+      this.accountNames.set(account.id, state);
+    }
+    return state;
+  }
+
+  // A segmented choice: `options` as [value, label], the current one selected.
+  segmented(t, id, options, current, pick) {
+    return h_flex().flex_none().p(2).gap(2).rounded(7).bg(t.background).border(1).border_color(t.border)
+      .children(options.map(([value, label]) => div().id(`${id}-${value ?? "inherit"}`).px(8).h(22).flex().items_center().rounded(5).text_size(12).cursor_pointer()
+        .when(current === value, (el) => el.bg(t.selected).text_color(t.foreground))
+        .when(current !== value, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
+        .on_click((_e, cx) => pick(cx, value))
+        .child(label)));
+  }
+
+  accountOptions() {
+    return [[DEFAULT_ACCOUNT.id, DEFAULT_ACCOUNT.name], ...this.agentSettings.settings.accounts.map((a) => [a.id, a.name])];
+  }
+
+  inputBox(t, state) {
+    return Input.new(state).w_full().h(24).px(6).rounded(5).border_1().border_color(t.input).bg(t.background);
+  }
+
+  accountRow(t, account) {
+    const warnings = this.agentSettings.warnings?.[account.id] ?? [];
+    return v_flex().flex_none()
+      .child(h_flex().id(`account-${account.id}`).flex_none().h(32).px(8).gap(8).items_center()
+        .child(div().w(140).flex_none().child(this.inputBox(t, this.nameInput(account))))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).child(account.configDir))
+        .child(buttonStyle(div().id(`remove-account-${account.id}`)).flex_none().h(24).text_size(11)
+          .on_click((_e, cx) => this.removeAccount(cx, account))
+          .child("Remove")))
+      .when(warnings.length > 0, (el) => el.child(div().flex_none().px(8).pb(4).text_size(11).text_color(t.errorText)
+        .child(`Its folder: ${warnings.join("; ")}. Log in and install the plugins there before a start uses it.`)));
+  }
+
+  // The accounts: Default is ~/.claude; each other is a Claude config folder with its own login.
+  accountsBlock(t) {
+    const accounts = this.agentSettings.settings.accounts;
+    return v_flex().flex_none()
+      .child(sectionHeader(h_flex().flex_none(), "Accounts"))
+      .child(hint(t, "Each account is a Claude config folder (CLAUDE_CONFIG_DIR) with its own login, plugins, backlog MCP server and telemetry settings. Default is ~/.claude."))
+      .children(accounts.map((a) => this.accountRow(t, a)))
+      .child(h_flex().id("account-add").flex_none().h(32).px(8).gap(8).items_center()
+        .child(div().flex_1().min_w(0).child(this.inputBox(t, this.newAccount)))
+        .child(buttonStyle(div().id("account-add-folder")).flex_none().h(24).text_size(11).on_click((_e, cx) => this.addAccount(cx)).child("Add…")));
+  }
+
+  // Who runs under which account: each long-running agent (or the long-running agents' account),
+  // and each repository's project manager and entry sessions. Only once an account exists.
+  accountChoicesBlock(t) {
+    const settings = this.agentSettings.settings;
+    if (settings.accounts.length === 0) return null;
+    const options = this.accountOptions();
+    const agentRow = (a) => h_flex().id(`agent-account-${a.key}`).flex_none().h(32).px(8).gap(8).items_center()
+      .child(div().flex_1().min_w(0).truncate().child(a.title))
+      .child(this.segmented(t, `agent-account-${a.key}`, [[null, "Agents'"], ...options], settings.agentAccounts[a.key] ?? null,
+        (cx, id) => this.changeAgents(cx, (s) => withAgentAccount(s, a.key, id))));
+    const repositoryRow = ([repository, id]) => h_flex().id(`repository-${repository}`).flex_none().h(32).px(8).gap(8).items_center()
+      .child(div().flex_1().min_w(0).truncate().child(repository))
+      .child(this.segmented(t, `repository-account-${repository}`, options, id, (cx, picked) => this.changeAgents(cx, (s) => withRepositoryAccount(s, repository, picked))))
+      .child(buttonStyle(div().id(`repository-clear-${repository}`)).flex_none().h(24).text_size(11)
+        .on_click((_e, cx) => this.changeAgents(cx, (s) => withRepositoryAccount(s, repository, null)))
+        .child("Clear"));
+    return v_flex().flex_none()
+      .child(sectionHeader(h_flex().flex_none(), "Who runs under which account"))
+      .child(hint(t, "Agents' is the long-running agents' account below."))
+      .children(AGENT_FOLDERS.map(agentRow))
+      .child(hint(t, "A repository's account runs its project manager, the sessions the orchestrator dispatches for it and its plans' entries, and is New session's default there."))
+      .children(Object.entries(settings.repositories).map(repositoryRow))
+      .child(h_flex().id("repository-add").flex_none().h(32).px(8).gap(8).items_center()
+        .child(div().flex_1().min_w(0).child(this.inputBox(t, this.newRepository)))
+        .child(buttonStyle(div().id("repository-add-button")).flex_none().h(24).text_size(11).on_click((_e, cx) => this.addRepository(cx)).child("Add")));
+  }
+
+  // A profile: its mode, one of the three offered (bypassPermissions is not among them), the
+  // account it falls back to once one exists, and the switch that lets its sessions read the
+  // installed plugins' files without asking.
   profileBlock(t, which) {
     const profile = this.agentSettings.settings[which];
     const [title, note] = PROFILE_TEXT[which];
@@ -449,6 +602,12 @@ export default class Area extends View {
       .child(h_flex().flex_none().h(32).px(8).gap(8).items_center()
         .child(div().flex_1().min_w(0).truncate().child("Permission mode"))
         .child(h_flex().flex_none().p(2).gap(2).rounded(7).bg(t.background).border(1).border_color(t.border).children(MODES.map(mode))))
+      .when(this.agentSettings.settings.accounts.length > 0, (el) => el.child(h_flex().flex_none().h(32).px(8).gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().child("Account"))
+        .child(this.segmented(t, `${which}-account`, this.accountOptions(), profile.account ?? DEFAULT_ACCOUNT.id,
+          // Default is stored as "default", not cleared: a pick is on purpose, so the start drops an
+          // inherited CLAUDE_CONFIG_DIR (`--default-account`).
+          (cx, id) => this.changeAgents(cx, (s) => withAgentAccount(s, which, id))))))
       .child(h_flex().id(`${which}-plugin-cache`).flex_none().h(32).px(8).gap(8).items_center().cursor_pointer()
         .on_click((_e, cx) => this.changeAgents(cx, (s) => withProfile(s, which, { pluginCache: !on })))
         .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child("Read installed plugin files without asking"))
@@ -457,14 +616,20 @@ export default class Area extends View {
 
   // The Agents tab: what each start launches with. A change applies to the next start.
   agentsTab(t) {
+    const note = this.agentSettings.note;
+    const choices = this.accountChoicesBlock(t);
     return v_flex().id("agent-settings").flex_none().gap(8)
+      .when(note !== null, (el) => el.child(messageStyle(h_flex().flex_none().mx(8), { tone: "info", marker: div() })
+        .child(div().flex_1().min_w(0).child(note))))
       .child(v_flex().flex_none()
         .child(sectionHeader(h_flex().flex_none(), "Folders"))
         .child(hint(t, "Where each agent starts. Never the home folder: Claude Code would ask for workspace trust on every start."))
         .children(AGENT_FOLDERS.map((a) => this.folderRow(t, a))))
+      .child(this.accountsBlock(t))
+      .when(choices !== null, (el) => el.child(choices))
       .child(this.profileBlock(t, "agents"))
       .child(this.profileBlock(t, "entries"))
-      .child(hint(t, "A change applies to the next start. Read installed plugin files hands Claude a settings file allowing Read(~/.claude/plugins/cache/**) and nothing more."));
+      .child(hint(t, "A change applies to the next start. Read installed plugin files hands Claude a settings file allowing Read(<the account's folder>/plugins/cache/**), ~/.claude's for Default, and nothing more."));
   }
 
   // The tab strip, a segmented control; Mods carries a dot while an update is ready.

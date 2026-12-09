@@ -1,6 +1,9 @@
-// backlog-changes: Power Tools Git Diff as the Backlog layout's Changes tab (CHANGES.md). It shows
-// what the session selected in the menu (shared `backlog.selectedSession`) has not committed, in
-// that session's checkout, and a click on a line leaves a note there that Backlog keeps as an
+// backlog-changes: Power Tools Git Diff as the Backlog layout's Changes tab (CHANGES.md). It follows
+// the session selected in the menu (shared `backlog.selectedSession`), else the focused tab's agent,
+// in the checkout that session works in now — its transcript's latest cwd, else its
+// ~/.claude/sessions file's, else its pane's — and switches between what it has not committed and
+// its branch against its base (the pull request's, else origin's HEAD, else origin/main), each with
+// its file count. A click on an uncommitted line leaves a note there that Backlog keeps as an
 // annotation (change-note.js, POST /change-notes); Send to session tells the session to read it
 // with list_annotations. Everything below is the original's.
 //
@@ -24,7 +27,8 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { spaces, panes, terminals, focused, exec, hc, readTextFile, watchFolder, theme, settings, props, openOverlay, run, shared, setShared, nextCommand, checking, window as app } from "herdr";
+import { readFile, readdir, exists } from "fs/promises";
+import { spaces, panes, terminals, focused, agents, exec, hc, home, readTextFile, watchFolder, theme, settings, props, openOverlay, run, shared, setShared, nextCommand, checking, window as app } from "herdr";
 import * as diff from "./diff.js";
 import * as review from "./review.js";
 import * as syntax from "./syntax.js";
@@ -34,7 +38,10 @@ import FilePicker, { FILE_PICK } from "./file-picker.js";
 import ReviewNotes from "./notes.js";
 import ChangeNote from "./change-note.js";
 import { fonts, message, palette } from "./backlog-theme.js";
-import { SELECTED, NOTES, sessionOf, repositoryOf, choicesOf, notesFor, markedSent, deliveryText, countText } from "./changes.js";
+import {
+  SELECTED, NOTES, repositoryOf, choicesOf, notesFor, markedSent, deliveryText, countText,
+  followedSession, worktreeOf, latestCwd, sessionCwd, baseRefOf, branchSource, countStatus, partsOf,
+} from "./changes.js";
 
 const MOD = "backlog-changes";
 // The pane's name: a mod pane's own title is its folder's name.
@@ -82,6 +89,19 @@ const COLOR_CHARS = 18000;
 // timer on another machine, whose folder can't be watched.
 const TICK = 2000, THERE_EVERY = 8000;
 const VIEWED_MOST = 800;
+// The followed session's checkout and its parts' counts are looked at again this often; the pull
+// request's base, through gh, at most this often per checkout and branch.
+const LOCATE = 15000, PR_BASE_EVERY = 300000;
+// How much of a transcript's end is read for its latest cwd.
+const TAIL = 256 * 1024;
+const CLAUDE = () => `${home()}/.claude`;
+
+// UTF-8 bytes as a string (this runtime's Buffer can't decode, and there's no TextDecoder).
+function utf8(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  try { return decodeURIComponent(escape(bin)); } catch { return ""; }
+}
 
 const base = (path) => path.slice(path.lastIndexOf("/") + 1);
 const parent = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
@@ -158,36 +178,147 @@ export default class GitDiff extends View {
     return exec("git", [...READ, ...args], { cwd: req.root, on: req.on });
   }
 
-  // ---- the selected session
+  // ---- the followed session
 
-  // The menu's selection, followed: when it names another terminal, that session's checkout is
-  // read — its root, and the repository its origin names — and its uncommitted changes shown.
+  // The menu's selection, else the focused tab's agent, followed: its checkout is found (locate())
+  // when it changes and every LOCATE after, and what it has not committed, or its branch, shown.
+  // With nothing picked and no agent focused — this pane has the focus — the session shown stays.
   follow(cx) {
     if (checking()) return;
-    const selected = shared(SELECTED);
-    const key = selected?.terminal ? JSON.stringify([selected.terminal, selected.tab ?? null]) : null;
-    if (key === this.followed) return;
-    const session = sessionOf(selected, panes(), terminals());
-    // A session whose folder herdr does not report yet is asked again on the next draw.
-    if (key && !session?.cwd) { this.session = session; this.sessionError = "This session's folder is not known yet"; return; }
-    this.followed = key;
-    if (!session) { this.session = null; this.sessionError = null; return; }
+    const rows = terminals();
+    const agent = focused()?.agent ?? agents().find((a) => a.focused)?.address ?? null;
+    const kept = this.session?.terminal && rows.some((t) => t.address === this.session.terminal) ? this.session.terminal : null;
+    const session = followedSession(shared(SELECTED), agent ?? kept, panes(), rows);
+    const key = session ? JSON.stringify([session.terminal, session.tab ?? null]) : null;
+    if (key !== this.followed) {
+      // Another session: the last one's diff goes, unless this is the first look after a restart.
+      if (this.followed !== undefined) { this.req = null; this.groups = []; this.cur = null; this.doc = null; this.reviewKey = null; this.range = null; }
+      this.followed = key; this.located = 0; this.part = null; this.parts = null; this.shownPart = null;
+      this.session = session; this.sessionError = null;
+    }
+    if (!session || this.locating || Date.now() - (this.located ?? 0) < LOCATE) return;
+    this.locating = true; this.located = Date.now();
     cx.spawn(async (cx) => {
       await null;
-      try {
-        const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: session.cwd });
-        if (top.code !== 0) throw new Error("This session's folder is not a git checkout");
-        const root = top.stdout.trim().replace(/\\/g, "/");
-        const remote = await exec("git", ["remote", "get-url", "origin"], { cwd: root });
-        if (this.followed !== key) return;
-        this.session = { ...session, root, repository: remote.code === 0 ? repositoryOf(remote.stdout) : null };
-        this.sessionError = null;
-        this.take({ root, on: null, source: { kind: "work" } }, cx);
-      } catch (e) {
-        if (this.followed === key) { this.session = session; this.sessionError = String(e?.message ?? e); }
-      }
+      try { await this.locate(session, key, cx); }
+      catch (e) { if (this.followed === key) { this.session = { ...this.session, ...session }; this.sessionError = String(e?.message ?? e); } }
+      this.locating = false;
       cx.notify();
     });
+  }
+
+  // The followed session's checkout now — the git top level of its current folder — its
+  // repository, and its parts; the part shown follows the person's pick, else the parts' own.
+  async locate(session, key, cx) {
+    const id = session.claudeSession;
+    const folder = worktreeOf({ transcriptCwd: await this.transcriptCwd(id), sessionCwd: await this.sessionFileCwd(id), paneCwd: session.cwd });
+    if (!folder) throw new Error("This session's folder is not known yet");
+    const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder });
+    if (top.code !== 0) throw new Error("This session's folder is not a git checkout");
+    const root = top.stdout.trim().replace(/\\/g, "/");
+    const moved = root !== this.session?.root;
+    let repository = moved ? null : this.session?.repository ?? null;
+    if (moved) {
+      const remote = await exec("git", ["remote", "get-url", "origin"], { cwd: root });
+      repository = remote.code === 0 ? repositoryOf(remote.stdout) : null;
+    }
+    const parts = await this.partsFor(root);
+    if (this.followed !== key) return;
+    this.session = { ...session, root, repository };
+    this.sessionError = null;
+    this.parts = parts;
+    this.showPart(this.part && parts.parts.some((p) => p.kind === this.part) ? this.part : parts.preferred, moved, cx);
+  }
+
+  // Shows one part of the followed session: "work" or "branch". `again`: take it even when it is
+  // the part shown, the checkout having moved.
+  showPart(kind, again, cx) {
+    const root = this.session?.root, parts = this.parts;
+    if (!root || !parts) return;
+    const source = kind === "branch" && parts.source ? parts.source : { kind: "work" };
+    const same = !again && this.req?.root === root && this.shownPart === source.kind
+      && (source.kind === "work" || (this.req.source.branch === source.branch && this.req.source.base === source.base));
+    this.shownPart = source.kind;
+    if (!same) this.take({ root, on: null, source }, cx);
+  }
+
+  // The person's pick of a part, kept while the same session is followed.
+  pickPart(kind, cx) {
+    this.part = kind;
+    this.showPart(kind, false, cx);
+  }
+
+  // The parts of a checkout: its uncommitted files, counted, and its branch against its base from
+  // their merge base, counted, unless it is on the base or detached.
+  async partsFor(root) {
+    const git = (args) => exec("git", [...READ, ...args], { cwd: root });
+    const [status, head, originHead] = await Promise.all([
+      git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]),
+      git(["symbolic-ref", "-q", "--short", "HEAD"]),
+      git(["symbolic-ref", "-q", "refs/remotes/origin/HEAD"]),
+    ]);
+    const work = status.code === 0 ? countStatus(status.stdout) : 0;
+    const branchName = head.code === 0 ? head.stdout.trim() || null : null;
+    const prBase = branchName ? await this.prBase(root, branchName) : null;
+    const origin = originHead.code === 0 ? originHead.stdout.trim() || null : null;
+    const candidates = [prBase ? `refs/remotes/origin/${prBase}` : null, origin, "refs/remotes/origin/main"].filter(Boolean);
+    const resolved = await Promise.all(candidates.map((ref) => git(["rev-parse", "-q", "--verify", "--end-of-options", `${ref}^{commit}`])));
+    const ok = new Set(candidates.filter((_ref, i) => resolved[i].code === 0));
+    const base = baseRefOf({ prBase, originHead: origin, exists: (ref) => ok.has(ref) });
+    const source = branchSource({ head: branchName, base });
+    let branch = null;
+    if (source) {
+      const fork = await git(["merge-base", base, "HEAD"]);
+      const names = fork.code === 0 ? await git([...DIFF, "--name-only", "-z", fork.stdout.trim(), "HEAD", "--"]) : null;
+      if (names?.code === 0) branch = names.stdout.split("\0").filter(Boolean).length;
+    }
+    return { ...partsOf({ work, branch, base: branch === null ? null : base }), source: branch === null ? null : source };
+  }
+
+  // The base branch of the pull request whose head is `branch`, through gh in the checkout, asked
+  // at most every PR_BASE_EVERY; null with no pull request, no gh, or a failure.
+  async prBase(root, branch) {
+    if (!this.prBases) this.prBases = new Map();
+    const key = `${root}\0${branch}`, held = this.prBases.get(key);
+    if (held && Date.now() - held.at < PR_BASE_EVERY) return held.base;
+    const answer = await exec("gh", ["pr", "view", branch, "--json", "baseRefName"], { cwd: root, timeout: 15000 }).catch(() => null);
+    let base = null;
+    try { base = answer?.code === 0 ? JSON.parse(answer.stdout)?.baseRefName || null : null; } catch { base = null; }
+    this.prBases.set(key, { at: Date.now(), base });
+    return base;
+  }
+
+  // The latest main-thread cwd of the session's transcript (~/.claude/projects/*/<id>.jsonl), read
+  // from its last TAIL bytes; null without one.
+  async transcriptCwd(id) {
+    if (!id) return null;
+    if (!this.transcripts) this.transcripts = new Map();
+    let file = this.transcripts.get(id);
+    if (!file) {
+      for (const dir of await readdir(`${CLAUDE()}/projects`).catch(() => [])) {
+        const guess = `${CLAUDE()}/projects/${dir}/${id}.jsonl`;
+        if (await exists(guess)) { file = guess; break; }
+      }
+      if (!file) return null;
+      this.transcripts.set(id, file);
+    }
+    const bytes = await readFile(file).catch(() => null);
+    if (!bytes) return null;
+    const from = Math.max(0, bytes.length - TAIL);
+    // Whole lines only: from the first line that starts inside the tail.
+    const start = from === 0 ? 0 : bytes.indexOf(10, from) + 1;
+    return start > 0 || from === 0 ? latestCwd(utf8(bytes.subarray(start))) : null;
+  }
+
+  // The cwd Claude Code records for the session in ~/.claude/sessions/<pid>.json; null without one.
+  async sessionFileCwd(id) {
+    if (!id) return null;
+    const folder = `${CLAUDE()}/sessions`;
+    const names = (await readdir(folder).catch(() => [])).filter((f) => f.endsWith(".json"));
+    const files = await Promise.all(names.map(async (name) => {
+      try { return JSON.parse(await readFile(`${folder}/${name}`, "utf8")); } catch { return null; }
+    }));
+    return sessionCwd(files, id);
   }
 
   // A click on a line of the selected session's diff: the editor for a note on it.
@@ -272,6 +403,8 @@ export default class GitDiff extends View {
   }
 
   tick(cx) {
+    // The followed session is looked at on the timer too: a branch view is not redrawn by itself.
+    if (this.shown() && app()?.active !== false) this.follow(cx);
     if (this.req?.source.kind !== "work" || !this.shown()) return;
     // While Herdr is not the active app the lists aren't read: a watch only marks them stale,
     // and the first tick with Herdr active again reads at once. A request (`take()`) still
@@ -689,6 +822,7 @@ export default class GitDiff extends View {
       this.whole = !this.whole;
       cx.spawn(async (cx) => { await this.open(cx, false); cx.notify(); });
     } else if (name === "edit") this.edit();
+    else if (name === "part-work" || name === "part-branch") this.pickPart(name.slice(5), cx);
   }
 
   pickFile() {
@@ -775,8 +909,13 @@ export default class GitDiff extends View {
     const title = !s ? "Diff" : s.kind === "work" ? "Uncommitted changes" : s.kind === "branch" ? review.branchName(s.branch) : s.title || s.sha.slice(0, 7);
     const sub = !s ? "" : s.kind === "work" ? base(this.req.root) : s.kind === "branch" ? "against " + review.branchName(s.base) : s.sub ?? "";
     const side = this.layout() === "split", compact = this.width() < 490;
+    const parts = this.session?.root && this.req?.root === this.session.root ? this.parts?.parts ?? [] : [];
     return h_flex().flex_none().h(40).px(12).gap(8).items_center().border_b(1).border_color(t.border)
-      .child(div().flex_none().max_w("55%").truncate().font_semibold().child(title))
+      .when(parts.length > 1, (e) => e.child(h_flex().flex_none().rounded(7).gap(1).p(2).bg(t.raised)
+        .children(parts.map((p) => this.button(t, `gd-part-${p.kind}`, null,
+          p.kind === "work" ? "What this session has not committed" : "What this branch committed since it left its base",
+          `part-${p.kind}`, { label: p.label, on: this.shownPart === p.kind })))))
+      .when(parts.length <= 1, (e) => e.child(div().flex_none().max_w("55%").truncate().font_semibold().child(title)))
       .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(sub))
       .when(all.length > 0, (e) => e
         .when(!compact, (x) => x.child(div().flex_none().text_size(11).text_color(seen === all.length ? t.successText : t.dim).child(`${seen} / ${all.length} viewed`)))
@@ -977,7 +1116,7 @@ export default class GitDiff extends View {
   table(t, cx) {
     const doc = this.doc, f = this.file();
     const say = (text) => div().p(16).text_color(t.dim).child(text);
-    if (!doc) return say(this.sessionError ?? this.error ?? (!this.req ? "Pick a session in the menu to see what it changed" : this.cur || !this.loaded ? "Reading…" : "Nothing changed here"));
+    if (!doc) return say(this.sessionError ?? this.error ?? (!this.req ? "Pick a session in the menu, or focus a Claude tab, to see what it changed" : this.cur || !this.loaded ? "Reading…" : "Nothing changed here"));
     if (doc.note) return say(doc.note);
     if (doc.binary) return say("A binary file: there are no lines to compare");
     const side = this.layout() === "split", rows = side ? doc.split : doc.unified;

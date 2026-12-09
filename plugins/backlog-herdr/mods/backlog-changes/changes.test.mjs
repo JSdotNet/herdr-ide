@@ -1,7 +1,10 @@
 // node --test plugins/backlog-herdr/mods/backlog-changes/changes.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { KEEP, added, choicesOf, countText, deliveryText, markedSent, noteOf, notesFor, repositoryOf, requestOf, sessionOf } from "./changes.js";
+import {
+  KEEP, added, baseRefOf, branchSource, choicesOf, countText, countStatus, deliveryText, followedAddress, followedSession, latestCwd, markedSent, normalisePath,
+  noteOf, notesFor, partsOf, repositoryOf, requestOf, sessionCwd, sessionOf, worktreeOf,
+} from "./changes.js";
 
 const terminals = [
   { address: "t7", state: "live", labels: { "claude.session": "0b7c-transcript", "backlog.entry": "aa0235cc-a197-474c-99f9-b7a7b9b0eb8d" } },
@@ -87,4 +90,88 @@ test("Send to session types where the note is and how to read it, never the note
 test("the footer counts the notes", () => {
   assert.equal(countText(1), "1 note · picked up through Backlog annotations");
   assert.equal(countText(3), "3 notes · picked up through Backlog annotations");
+});
+
+test("the pane follows the menu's pick while it is live, else the focused tab's agent", () => {
+  const live = new Set(["t7", "t9"]);
+  assert.equal(followedAddress({ terminal: "t9" }, "t7", live), "t9");
+  assert.equal(followedAddress(null, "t7", live), "t7", "nothing picked: the focused agent");
+  assert.equal(followedAddress({ terminal: "gone" }, "t7", live), "t7", "a pick whose terminal is gone");
+  assert.equal(followedAddress(null, null, live), null);
+});
+
+test("with nothing picked the followed session is the focused agent's, with its folder and labels", () => {
+  const session = followedSession(null, "t7", panes, terminals);
+  assert.equal(session.terminal, "t7");
+  assert.equal(session.cwd, "D:/worktrees/herdr/Backlog/entry-16");
+  assert.equal(session.claudeSession, "0b7c-transcript");
+  assert.equal(followedSession({ terminal: "t9", tab: "tab-5" }, "t7", panes, terminals).tab, "tab-5", "a live pick wins");
+  assert.equal(followedSession(null, null, panes, terminals), null);
+});
+
+test("a folder as Git Bash writes it reads as the Windows folder; others keep their drive and lose a trailing slash", () => {
+  assert.equal(normalisePath("/d/worktrees/herdr/Backlog/claude-can-we-solve-this"), "D:/worktrees/herdr/Backlog/claude-can-we-solve-this");
+  assert.equal(normalisePath("/c"), "C:/");
+  assert.equal(normalisePath("D:\\worktrees\\claude\\x\\"), "D:/worktrees/claude/x");
+  assert.equal(normalisePath("/home/you/src"), "/home/you/src", "a real POSIX folder stays");
+  assert.equal(normalisePath(""), null);
+  assert.equal(normalisePath(null), null);
+});
+
+test("the session's folder: its transcript's latest cwd, then its sessions file's, then the pane's", () => {
+  assert.equal(worktreeOf({ transcriptCwd: "/d/w/x/.claude/worktrees/flow", sessionCwd: "D:/w/x", paneCwd: "D:/w/x" }), "D:/w/x/.claude/worktrees/flow");
+  assert.equal(worktreeOf({ transcriptCwd: null, sessionCwd: "D:\\w\\y", paneCwd: "D:/w/x" }), "D:/w/y");
+  assert.equal(worktreeOf({ transcriptCwd: "", sessionCwd: undefined, paneCwd: "D:/w/x" }), "D:/w/x");
+  assert.equal(worktreeOf({}), null);
+});
+
+test("the latest cwd is the last main-thread line's, never a sub-agent's, and a torn first line is skipped", () => {
+  const text = [
+    '{"cwd":"/d/w/x/sr',
+    JSON.stringify({ type: "user", cwd: "/d/w/x" }),
+    JSON.stringify({ type: "assistant", cwd: "/d/w/x/.claude/worktrees/flow" }),
+    JSON.stringify({ type: "assistant", isSidechain: true, cwd: "/d/elsewhere" }),
+    "",
+  ].join("\n");
+  assert.equal(latestCwd(text), "/d/w/x/.claude/worktrees/flow");
+  assert.equal(latestCwd("not json\n"), null);
+});
+
+test("the sessions file that names the transcript gives its cwd", () => {
+  const files = [{ pid: 1, sessionId: "other", cwd: "D:/a" }, { pid: 2, sessionId: "0b7c-transcript", cwd: "D:/b" }, null];
+  assert.equal(sessionCwd(files, "0b7c-transcript"), "D:/b");
+  assert.equal(sessionCwd(files, "none"), null);
+  assert.equal(sessionCwd(files, null), null);
+});
+
+test("the base: the pull request's base on origin, else origin's HEAD, else origin/main; a ref that does not resolve is passed over", () => {
+  assert.equal(baseRefOf({ prBase: "plan/x", originHead: "refs/remotes/origin/main" }), "refs/remotes/origin/plan/x");
+  assert.equal(baseRefOf({ prBase: null, originHead: "refs/remotes/origin/develop" }), "refs/remotes/origin/develop");
+  assert.equal(baseRefOf({}), "refs/remotes/origin/main");
+  const exists = (ref) => ref !== "refs/remotes/origin/gone";
+  assert.equal(baseRefOf({ prBase: "gone", originHead: "refs/remotes/origin/main", exists }), "refs/remotes/origin/main");
+  assert.equal(baseRefOf({ exists: () => false }), null);
+});
+
+test("the branch part compares the branch with its base, but not on the base itself or on a detached HEAD", () => {
+  assert.deepEqual(branchSource({ head: "claude/x", base: "refs/remotes/origin/main" }), { kind: "branch", branch: "refs/heads/claude/x", base: "refs/remotes/origin/main" });
+  assert.equal(branchSource({ head: "main", base: "refs/remotes/origin/main" }), null, "on the base branch");
+  assert.equal(branchSource({ head: null, base: "refs/remotes/origin/main" }), null, "detached");
+  assert.equal(branchSource({ head: "claude/x", base: null }), null, "no base");
+});
+
+test("git status -z counts each changed or new file once, a rename's old name not again", () => {
+  assert.equal(countStatus(" M a.js\0?? b.js\0A  c.js\0"), 3);
+  assert.equal(countStatus("R  new.js\0old.js\0 M d.js\0"), 2);
+  assert.equal(countStatus(""), 0);
+});
+
+test("the parts: uncommitted and the branch against its base, each counted; the uncommitted ones first unless there are none", () => {
+  const base = "refs/remotes/origin/main";
+  assert.deepEqual(partsOf({ work: 2, branch: 5, base }), {
+    parts: [{ kind: "work", count: 2, label: "Uncommitted · 2" }, { kind: "branch", count: 5, label: "Branch vs origin/main · 5" }],
+    preferred: "work",
+  });
+  assert.equal(partsOf({ work: 0, branch: 5, base }).preferred, "branch", "all committed: the committed diff");
+  assert.deepEqual(partsOf({ work: 0, branch: null, base: null }), { parts: [{ kind: "work", count: 0, label: "Uncommitted · 0" }], preferred: "work" }, "on the base: uncommitted only");
 });

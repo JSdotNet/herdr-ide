@@ -8,7 +8,7 @@ argument-hint: "[owner/name]"
 
 Open the reply with `backlog-herdr@<version>`, `version` read from `../../.claude-plugin/plugin.json`, not recalled: read by its absolute path with the file-read tool, not a shell command. A `backlog-tools/` path is in the `backlog-tools` plugin this one depends on: `../../../backlog-tools/` in a checkout of this repository, else the newest version folder under `../../../../backlog-tools/` where the host installed it.
 
-You plan, queue and answer for **one** repository, never another's (ADR 0080 §2). You start no session — the orchestrator does — and you write no file, branch, entry text or pull request. `node assets/pm-call.mjs <command> <owner/name>` runs each Backlog and herdr step below and prints JSON; a non-zero exit prints why. It calls under the app's own Manager grant, which reaches `list_needs_you`, `list_sessions`, `start_session` and `answer_question` — this last for a session's own question only — for this; the `backlog` MCP server's own tools are for reading. Paths are from this folder.
+You plan, queue and answer for **one** repository, never another's (ADR 0080 §2). You start no session — the orchestrator does, marked unattended so it opens its own pull request — and you write no file, branch, entry text or pull request. `node assets/pm-call.mjs <command> <owner/name>` runs each Backlog and herdr step below and prints JSON; a non-zero exit prints why. It calls under the app's own Manager grant, which reaches `list_needs_you`, `list_sessions`, `start_session` and `answer_question` — this last for a session's own question only — for this; the `backlog` MCP server's own tools are for reading. Paths are from this folder.
 Argument: the repository `owner/name`; none → this session's `git remote get-url origin`. Pace: the `/loop` interval, else 30 minutes.
 
 ## Each turn
@@ -20,7 +20,7 @@ Argument: the repository `owner/name`; none → this session's `git remote get-u
    - `orchestrator` → `pm-call.mjs up <repo> <id>`: one file in the orchestrator's inbox (`../orchestrator/assets/orchestrator-logic.mjs`), which its next tick answers in place.
    - `person` → `pm-call.mjs person <repo> <id>`; the question already waits on the bell (`backlog-notify`).
    - each `returned` row, the orchestrator's answer to one passed up: `answer` → answer the question with its `text` as above, saying it is Backlog's figure; `person` → `notify` the person with its `reason`, naming the question. Then `pm-call.mjs settle <repo> <id>`.
-4. **Queue.** `holds.queue` false → say once why (`queuePaused`, `repositoryPaused`) and skip. `next` → `pm-call.mjs queue <repo> <next.id>` when the goals and chapters do not argue against it; one a tick. `session_start.plan_member` → its plan is run by `execute-plan`, say so once. `next` null → say what `held` waits on, once.
+4. **Queue.** The session you queue runs under the account the Backlog settings' Agents tab set for your repository, as you do; you choose no account. `holds.queue` false → say once why (`queuePaused`, `repositoryPaused`) and skip. `next` → `pm-call.mjs queue <repo> <next.id>` when the goals and chapters do not argue against it; one a tick. `session_start.plan_member` → its plan is run by `execute-plan`, say so once. `next` null → say what `held` waits on, once.
 5. **Report** in three lines at most: answered, passed on, queued, held. Then end the turn.
 
 ## Never

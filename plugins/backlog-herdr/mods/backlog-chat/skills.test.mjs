@@ -121,6 +121,14 @@ test("discovery: Windows backslashes in home and folder still find the files", a
   assert.equal(got.skills.length, 2);
 });
 
+test("discovery: a session under an account reads that account's Claude folder, not ~/.claude", async () => {
+  const files = {};
+  for (const [file, text] of Object.entries(tree())) files[file.replace(`${HOME}/.claude/`, "D:/claude-work/")] = text;
+  const got = await discoverSkills({ home: HOME, folder: FOLDER, fs: fakeFs(files), claude: "D:\\claude-work\\" });
+  assert.equal(got.skills.some((s) => s.name === "personal"), true);
+  assert.deepEqual(await discoverSkills({ home: HOME, folder: null, fs: fakeFs(tree()), claude: "D:/claude-work" }), { plugins: [], skills: [] });
+});
+
 test("discovery: missing or unreadable sources yield nothing and never throw", async () => {
   assert.deepEqual(await discoverSkills({ home: HOME, folder: FOLDER, fs: fakeFs({}) }), { plugins: [], skills: [] });
   assert.deepEqual(await discoverSkills({ home: HOME, folder: null, fs: fakeFs({}) }), { plugins: [], skills: [] });
