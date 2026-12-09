@@ -395,10 +395,23 @@ after each, until it shows the mode picked; after a full round without it the ch
 the modes the cycle reaches: Manual, Accept edits, Plan and Auto, always — on an account without
 Auto the pick stops with that note. Don't
 ask is set at launch only: it shows while it is the mode, switching away is allowed, and the cycle
-cannot come back to it. Bypass permissions is never offered. The chip is off, with the dropdown's
-"Can change once Claude stops", while Claude works or asks, while a box of Claude's is open, and
-while a model / effort pick or a read of the model list runs: one run of keys per terminal. A dev
-container's Claude switches the same way. Leaving Don't ask changes what
+cannot come back to it. Bypass permissions is never offered. The chip is off while a box of
+Claude's is open ("Close the box in Claude's terminal first") and while a model / effort pick or a
+read of the model list runs: one run of keys per terminal. A dev container's Claude switches the
+same way.
+
+While Claude works or asks, the chip and the model / effort dropdown queue a pick instead of
+sending keys: the list's footer says "A pick now applies when Claude stops", the control reads the
+queued value, `Plan · after this turn` or `Sonnet 5.5 · high · after this turn`, with the live one
+in its tooltip, and the queued row carries a dot beside the live row's ✓. A later pick of the same
+kind replaces it; picking the live value, or the Cancel row the kind's list shows while one is
+queued, takes it back. Picks are kept per agent and survive a switch to another session and back.
+Once Claude has stayed stopped for two ticks, with no box of its own open and no other pick
+running, they apply one at a time through the same pick as a click, model first, then effort,
+then mode; a pick already equal to the live value is dropped without keys, and a failed one shows
+its note and is not retried. They apply only while their session is the one the chat shows, and
+are dropped when its agent closes or moves to another address. `deferred-picks.js` holds the
+rules, held by `deferred-picks.test.mjs`. Leaving Don't ask changes what
 [`hooks/pr-policy.mjs`](hooks/pr-policy.mjs) does for a session no plan or orchestrator started: a
 `gh pr create` it denied there now asks the person. `screen.js` reads the footer and the command
 line and lists the choices, held by `screen.test.mjs`.
