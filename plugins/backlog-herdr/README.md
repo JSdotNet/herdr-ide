@@ -893,6 +893,9 @@ visible (archived entries left out) once the plan's tag is known; without it, or
 it counts the sub-sessions, a finished terminal as done. A click opens
 the session's tab (`agent.focus`, else `tab.select`) and selects it in the menu
 (`backlog.selectedSession`); the chevron folds a group or a plan, kept across window restarts.
+A New session start not claimed yet (`backlog.pendingStarts`) lists in its folder's group as its
+tab's name and Starting…, until its terminal lists as a row of its own; while the menu's pick waits
+on that start, that row is the selected one, so no other session reads as picked.
 
 Props: `{ "build": "release" | "debug", "launcher" }`, `build` as `backlog-queue` takes it.
 
@@ -937,11 +940,13 @@ tab's images go with it.
 The box's text is the first message (`tab.new.task`), and its first words name the tab — a Shaping
 prefix it starts with (`PLAN: …`) kept, so the session lists in Shaping. Start runs `tab.new` in the
 focused space, focused, running `bin/start-claude.ps1 --session-id <new id>` with those flags, so a
-reboot resumes it on the same conversation, hands the start on as `backlog.pendingStarts`, clears
-the menu's pick (`backlog.selectedSession`) and turns the Session area to Chat, where the new session
-is; the Session header, like the chat, follows the focused tab once focus leaves the picked one's. `backlog-projects` labels the new tab's
+reboot resumes it on the same conversation, hands the start on as `backlog.pendingStarts`, sets
+the menu's pick (`backlog.selectedSession`) to wait on that start — no terminal yet, which every
+reader takes for no pick, and Projects selects the start's row — and turns the Session area to
+Chat, where the new session is; the Session header, like the chat, follows the focused tab once focus leaves the picked one's. `backlog-projects` labels the new tab's
 terminal — the one whose launch argv names that id — `claude.session=<id>`, never `backlog.agent`,
-and selects it in the menu, so it appears in Projects (or Shaping) and the Session area follows it;
+and selects it in the menu unless the person picked another session meanwhile, so it appears in
+Projects (or Shaping) and the Session area follows it;
 one not found within 30 seconds is dropped with an error line under Projects. A value Claude would
 not take is refused before anything starts. The model is `sessions.js`, held by
 `sessions.test.mjs`, and the attachments' is `attachments.js`, held by `attachments.test.mjs`.
