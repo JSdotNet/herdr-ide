@@ -25,7 +25,7 @@ import { agents, appHome, checking, exec, hc, home, layout, openOverlay, props, 
 import { launchProfile } from "./agent-settings.js";
 import { BacklogClient } from "./backlog.js";
 import { badge, button, colors, fonts, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
-import { AGENT_LABEL, PENDING_STARTS, UNREAD, cloneFolderOf, errorLineOf, inPlan, pendingStarts, startedTerminal, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerTabName, markedRead, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
+import { AGENT_LABEL, PENDING_STARTS, UNREAD, cloneFolderOf, errorLineOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerTabName, markedRead, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -333,6 +333,7 @@ export default class Projects extends View {
       if (!terminal) {
         if (Date.now() - (start.since || 0) > START_MS) {
           setShared(PENDING_STARTS, withoutStart(shared(PENDING_STARTS), start.transcriptId));
+          if (pickAfterClaim(shared(SELECTED), start.transcriptId, null) === null) setShared(SELECTED, null);
           this.error = { tone: "warning", text: "A new session started, but its terminal was not found to label: Backlog may not list it." };
           cx.notify();
         }
@@ -343,8 +344,10 @@ export default class Projects extends View {
         const labelled = await hc(["label", terminal.address, `claude.session=${start.transcriptId}`]).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
         setShared(PENDING_STARTS, withoutStart(shared(PENDING_STARTS), start.transcriptId));
         this.labelling.delete(start.transcriptId);
+        // Its terminal is found either way, so the pick moves to it even when the label failed.
+        const pick = pickAfterClaim(shared(SELECTED), start.transcriptId, terminal);
+        if (pick !== undefined) setShared(SELECTED, pick);
         if (labelled.code === 0) {
-          setShared(SELECTED, { terminal: terminal.address, tab: terminal.labels?.["herdr.tab"] ?? null, from: "projects" });
           this.error = null;
         } else {
           this.error = { tone: "error", text: `Could not label the new session's terminal ${terminal.address}: ${(labelled.stderr ?? "").trim()}` };
@@ -352,6 +355,22 @@ export default class Projects extends View {
         cx.notify();
       });
     }
+  }
+
+  // The groups with the New session starts not claimed yet, each placed by its folder's repository
+  // and found by the terminal claimStarts would take for it — or has just labelled, while the
+  // start is still listed.
+  startsShown(groups, pick) {
+    if (pendingStarts(shared(PENDING_STARTS)).length === 0) return { groups, selected: null };
+    const tabs = [...this.tabsById().values()];
+    const all = terminals();
+    const windows = (app()?.platform ?? "windows") === "windows";
+    return withStarts(groups, shared(PENDING_STARTS), {
+      pick,
+      repoOf: (folder) => this.repos.get(folder) || repositoryOf(folder),
+      terminalOf: (start) => startedTerminal(start, { tabs, terminals: all, windows, fallback: this.pending.size === 0 })
+        ?? all.find((t) => t?.state === "live" && t.labels?.["claude.session"] === start.transcriptId) ?? null,
+    });
   }
 
   // The group's head row: its project manager, opened on a click, or Start while none runs and the
@@ -403,6 +422,17 @@ export default class Projects extends View {
 
   chevron(t, open, color = t.muted) {
     return div().w(12).flex_none().text_color(color).child(svg(`mods/backlog-projects/chevron-${open ? "down" : "right"}.svg`).size(12));
+  }
+
+  // A New session start not claimed yet (`backlog.pendingStarts`): its tab's name, Starting…, and
+  // the selection while the menu's pick waits on it, so no other row reads as picked meanwhile.
+  starting(t, start) {
+    return rowStyle(h_flex().id(`starting-${start.key}`), { selected: start.selected, hover: false })
+      .h(30)
+      .pl(28)
+      .child(div().w(8).h(8).rounded(4).flex_none().bg(t.working))
+      .child(div().flex_1().truncate().child(start.title))
+      .child(div().flex_none().text_size(11).text_color(t.muted).child("Starting…"));
   }
 
   session(t, row, indent, selected, height = 30) {
@@ -474,13 +504,15 @@ export default class Projects extends View {
       .child(div().flex_none().text_size(11).text_color(t.muted).child(String(group.count)));
     if (!open) return [head];
     const manager = this.manager(t, group, selected);
-    return [head, ...(manager ? [manager] : []), ...group.rows.flatMap((r) => (r.plan ? this.plan(t, r, selected) : [this.session(t, r, 28, selected)]))];
+    const starts = (group.starting ?? []).map((s) => this.starting(t, s));
+    return [head, ...(manager ? [manager] : []), ...starts, ...group.rows.flatMap((r) => (r.plan ? this.plan(t, r, selected) : [this.session(t, r, 28, selected)]))];
   }
 
   render(_cx) {
     const t = palette(theme());
-    const groups = this.groups();
-    const selected = shared(SELECTED)?.terminal ?? null;
+    const picked = shared(SELECTED);
+    const { groups, selected: started } = this.startsShown(this.groups(), pendingPickOf(picked));
+    const selected = picked?.terminal ?? started;
     this.unread = unreadOf(shared(UNREAD));
     const needs = groups.reduce((n, g) => n + g.needs, 0);
     const error = errorLineOf(this.error);

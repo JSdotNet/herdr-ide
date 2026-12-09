@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AGENTS } from "../backlog-agents/agents.js";
-import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, PENDING_STARTS, REPOSITORY_LABEL, UNREAD, errorLineOf, inPlan, pendingStarts, startedTerminal, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerTabName, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, PENDING_STARTS, REPOSITORY_LABEL, UNREAD, errorLineOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerTabName, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -340,4 +340,48 @@ test("the project manager's row carries its clipboard glyph, shipped beside the 
   const main = fs.readFileSync(path.join(HERE, "main.js"), "utf8");
   assert.match(main, /svg\("mods\/backlog-projects\/clipboard\.svg"\)/);
   assert.equal(main.match(/this\.managerIcon\(/g)?.length, 2);
+});
+
+const ID = "11111111-2222-4333-8444-555555555555";
+
+test("a pick waiting on a New session start names its transcript id; a terminal pick or none does not", () => {
+  assert.equal(pendingPickOf({ terminal: null, pending: ID, from: "new" }), ID);
+  assert.equal(pendingPickOf({ terminal: "w:1", pending: ID }), null, "a terminal pick leads");
+  assert.equal(pendingPickOf({ terminal: "w:1" }), null);
+  assert.equal(pendingPickOf(null), null);
+});
+
+test("a claimed start takes the pick while it waits on it or nothing is picked, never one picked since", () => {
+  const terminal = { address: "w:9", labels: { "herdr.tab": "tab9" } };
+  const picked = { terminal: "w:9", tab: "tab9", from: "projects" };
+  assert.deepEqual(pickAfterClaim({ terminal: null, pending: ID }, ID, terminal), picked);
+  assert.deepEqual(pickAfterClaim(null, ID, terminal), picked);
+  assert.equal(pickAfterClaim({ terminal: "w:2", tab: "t2" }, ID, terminal), undefined, "the person picked another session");
+  assert.equal(pickAfterClaim({ terminal: null, pending: "other" }, ID, terminal), undefined, "a later start waits");
+  assert.equal(pickAfterClaim({ terminal: null, pending: ID }, ID, null), null, "a start dropped unclaimed clears its pick");
+  assert.equal(pickAfterClaim({ terminal: "w:2" }, ID, null), undefined);
+});
+
+test("an unclaimed start shows as a Starting row in its folder's group, selected while the pick waits on it", () => {
+  const groups = [{ repository: "Backlog", rows: [{ address: "w:1", title: "old" }], count: 1, needs: 0, manager: null }];
+  const start = { transcriptId: ID, folder: "D:/Repos/Brain", name: "fix it" };
+  const { groups: shown, selected } = withStarts(groups, [start], { repoOf: () => "Brain", terminalOf: () => null, pick: ID });
+  assert.deepEqual(shown.map((g) => g.repository), ["Backlog", "Brain"]);
+  assert.deepEqual(shown[1].starting, [{ key: ID, title: "fix it", selected: true }]);
+  assert.equal(shown[1].count, 1);
+  assert.equal(selected, null, "no listed row is selected");
+  const unnamed = withStarts(groups, [{ ...start, name: null }], { repoOf: () => "Backlog", terminalOf: () => null, pick: null });
+  assert.deepEqual(unnamed.groups[0].starting, [{ key: ID, title: "New session", selected: false }]);
+  assert.equal(unnamed.groups[0].count, 2);
+});
+
+test("a start whose terminal already lists is that row: no Starting row, and the row is selected for the pick", () => {
+  const groups = [{ repository: "Backlog", rows: [{ address: "w:1" }, { address: "w:9" }], count: 2, needs: 0, manager: null }];
+  const start = { transcriptId: ID, folder: "D:/Repos/Backlog", name: "fix it" };
+  const found = withStarts(groups, [start], { repoOf: () => "Backlog", terminalOf: () => ({ address: "w:9" }), pick: ID });
+  assert.equal(found.groups[0].starting, undefined);
+  assert.equal(found.selected, "w:9");
+  assert.equal(withStarts(groups, [start], { repoOf: () => "Backlog", terminalOf: () => ({ address: "w:9" }), pick: null }).selected, null);
+  const plan = [{ repository: "Backlog", rows: [{ address: "w:1", plan: { sessions: [{ address: "w:9" }] } }], count: 2, needs: 0, manager: null }];
+  assert.equal(withStarts(plan, [start], { repoOf: () => "Backlog", terminalOf: () => ({ address: "w:9" }), pick: ID }).selected, "w:9");
 });

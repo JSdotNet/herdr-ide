@@ -269,6 +269,55 @@ export function withoutStart(value, transcriptId) {
   return pendingStarts(value).filter((s) => s.transcriptId !== transcriptId);
 }
 
+// The menu's pick while a New session start runs: backlog-sessions sets `{ terminal: null,
+// pending: <transcript id> }`, which every reader of `.terminal` takes for no pick. The start's
+// transcript id, else null.
+export function pendingPickOf(selected) {
+  return !selected?.terminal && typeof selected?.pending === "string" && selected.pending ? selected.pending : null;
+}
+
+// The pick once the start `transcriptId` is claimed by `terminal` — or dropped, `terminal` null —
+// when the pick still waits on it or nothing is picked; undefined leaves the pick alone, so a
+// session the person picked meanwhile stays picked.
+export function pickAfterClaim(selected, transcriptId, terminal) {
+  const waiting = pendingPickOf(selected);
+  if (terminal) {
+    if (selected?.terminal || (waiting && waiting !== transcriptId)) return undefined;
+    return { terminal: terminal.address, tab: labelsOf(terminal)["herdr.tab"] ?? null, from: "projects" };
+  }
+  return waiting === transcriptId ? null : undefined;
+}
+
+// The groups with the starts not yet claimed: each a Starting row (`starting`: { key, title,
+// selected }) in the group `repoOf(folder)` names — made when none lists yet — unless
+// `terminalOf(start)` is a terminal the groups already list, which then stands for it. `selected`
+// is that row's address when the pick (`pick`, a transcript id) waits on its start, else null.
+export function withStarts(groups, starts, { repoOf = () => null, terminalOf = () => null, pick = null } = {}) {
+  const listed = new Set();
+  for (const g of groups) {
+    if (g.manager?.address) listed.add(g.manager.address);
+    for (const r of g.rows) {
+      listed.add(r.address);
+      for (const s of r.plan?.sessions ?? []) listed.add(s.address);
+    }
+  }
+  const byRepo = new Map(groups.map((g) => [g.repository, g]));
+  let selected = null;
+  for (const start of pendingStarts(starts)) {
+    const terminal = terminalOf(start);
+    if (terminal && listed.has(terminal.address)) {
+      if (start.transcriptId === pick) selected = terminal.address;
+      continue;
+    }
+    const repo = repoOf(start.folder) ?? "Other folders";
+    const group = byRepo.get(repo) ?? { repository: repo, rows: [], count: 0, needs: 0, manager: null };
+    byRepo.set(repo, group);
+    group.starting = [...(group.starting ?? []), { key: start.transcriptId, title: start.name || "New session", selected: start.transcriptId === pick }];
+    group.count += 1;
+  }
+  return { groups: [...byRepo.values()].sort((a, b) => a.repository.localeCompare(b.repository)), selected };
+}
+
 // The view's error line as render reads it — { tone, text } — from a line or a plain message (in
 // `tone`), else null: a string reaching render as is gave child(undefined), which froze the view.
 export function errorLineOf(value, tone = "error") {

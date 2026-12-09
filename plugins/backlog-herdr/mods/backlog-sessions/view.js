@@ -42,9 +42,10 @@
 //
 // Start runs `tab.new` in the focused space with the start-claude.ps1 launcher on a conversation
 // named up front, the box's text as its first message, hands the start on as
-// `backlog.pendingStarts` (backlog-projects labels its terminal `claude.session=<id>` and selects
-// it in the menu), and turns the area to the Chat view, where the session is. Esc, or Chat or
-// Terminal in the area's header, leaves the view.
+// `backlog.pendingStarts` (backlog-projects lists it as Starting…, then labels its terminal
+// `claude.session=<id>` and selects it in the menu, which waits on it meanwhile), and turns the
+// area to the Chat view, where the session is. Esc, or Chat or Terminal in the area's header,
+// leaves the view.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Popover, ScrollHandle, Textarea, TextareaState } from "gpui-base";
@@ -554,8 +555,10 @@ export default class NewSessionView {
         });
         const before = new Set(spaces().flatMap((s) => (s.tabs ?? []).map((t) => t.id)));
         run("tab.new", args);
-        // The menu's pick no longer leads: the header and chat follow the new, focused tab.
-        setShared(SELECTED, null);
+        // The menu's pick waits on this start: Projects selects its Starting row, then its session's
+        // row once backlog-projects claims the terminal. No terminal, so the header and chat follow the
+        // new, focused tab meanwhile.
+        setShared(SELECTED, { terminal: null, tab: null, pending: transcriptId, from: "new" });
         setShared(PENDING_STARTS, addPendingStart(shared(PENDING_STARTS), { since: Date.now(), before: [...before], folder: args.folder, name: args.name ?? null, transcriptId }));
         this.recent = rememberFolder(this.recent, this.folder);
         try {
