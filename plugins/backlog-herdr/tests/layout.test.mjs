@@ -6,7 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NEW_SESSION, followedSessionName, sessionHeaderName, sessionHeaderTip } from "../mods/backlog-area/scope.js";
-import { NEW_SESSION_COMMAND, NEW_SESSION_VIEW, commandCopy, headerButtons, viewAfterPick } from "../mods/backlog-area/buttons.js";
+import { NEW_SESSION_COMMAND, NEW_SESSION_VIEW, TOOLS_FULL_COMMAND, commandCopy, headerButtons, viewAfterPick } from "../mods/backlog-area/buttons.js";
+import { FULL as DIAGRAM_FULL, TOOLS_FULL } from "../mods/backlog-devbook/diagram.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const layout = JSON.parse(fs.readFileSync(path.join(ROOT, "layouts", "backlog.json"), "utf8"));
@@ -227,4 +228,10 @@ test("the top bar is the window's title bar: no system bar, dragged by the bar",
   assert.equal(layout.children[0], topbar, "the top bar is the window's first row");
   assert.ok(topbar.size.px >= 44, "tall enough for 44 px window buttons");
   assert.ok(layout.traffic_lights[1] <= topbar.size.px, "the traffic lights sit in the top bar");
+});
+
+test("the Devbook tab's Open full size is backlog-area's tools-full command, read against its full-screen state", () => {
+  assert.equal(TOOLS_FULL, `backlog-area.${TOOLS_FULL_COMMAND}`);
+  assert.equal(DIAGRAM_FULL, "backlog.full");
+  assert.match(fs.readFileSync(path.join(ROOT, "mods", "backlog-area", "main.js"), "utf8"), /const FULL = "backlog\.full"/);
 });

@@ -508,7 +508,8 @@ Backlog that cannot be read says so above the list. `mods/backlog-devbook/sessio
 reasons, held by `session-list.test.mjs`; `claude-session.js` finds the session and its transcript.
 
 Every chapter the reading pane opens has the same frame, the design's Adr and Arc42 artboards; a
-decision or debt record has a body of its own (below), and every other kind reads as Markdown. The header's
+requirements or invariants chapter (the Requirement view) and a decision or debt record (the Adr
+artboard) each have a body of their own, below, and every other kind reads as Markdown. The header's
 verdict badge is the chapter's latest sync verdict — its file's own, else the most serious of its
 sections' — and `unresolved` draws none:
 
@@ -563,6 +564,24 @@ or a worktree with no GitHub remote, falls back to the Status section's word.
 `mods/backlog-devbook/adr-view.js` holds the record's facts, track, rows, context and touches as
 pure functions, held by `adr-view.test.mjs`; `adr-artboard.js` draws them.
 
+A chapter whose own `meta` says `type: requirements` — Backlog's `requirements.<aggregate>.md` —
+or `type: invariants` — its `domain.<aggregate>.invariants.md` — opens as the Requirement view,
+the design's Requirement artboard; a Requirements (or Invariants) / Markdown switch under the
+header reads it as Markdown again, where a selection still takes a note:
+
+| Part | Shows |
+| --- | --- |
+| Count and bar | how many requirements (invariants) it lists, a 10 px bar stacked built, building and planned (and drift when one drifts), and each count in its state's colour with its meaning: tests linked (enforced), open entry or branch change, no tests yet (not enforced yet) |
+| Sections | one row per `##` heading that holds rules: its name, the 7 px teal dot when the session's entry names it, a heading or a rule in it, or the session's worktree changes a heading in it, a 90 px built/building bar and `built/total`; rules above every `##` go under the title. The section picked, else the session's, else the first, is open |
+| Rules | the open section's requirements (invariants), each with its 8 px state square and state word |
+| Card | the rule picked: `Requirement: <title>` (`Invariant: …`) and its state chip, the SHALL sentence (the invariant's statement and its `Enforced at:` line), each `#### Scenario:` with **Given**, **When**, **Then**, **And** in the accent, and chips for each in-progress entry, or the session's own, whose Devbook references name the rule, a heading over it or its file; its tests (`Tests · n linked`, or "none linked yet"); and its feature — the first `related` of the rule or the nearest heading over it that lists one, a features chapter first |
+
+The states are the tab's delivery states below, from the same tree read; an entry chip opens the
+entry in Backlog's Tasks and the feature chip its chapter in the tab.
+`mods/backlog-devbook/requirement-view.js` reads the chapter as pure functions, held by
+`requirement-view.test.mjs`, which also reads Backlog's own task requirements and invariants;
+`requirement-pane.js` draws it.
+
 A posted note is a default-branch Devbook note, so `handle-remarks` finds it with
 `devbook_list_notes` and answers it there. The Instructions folder, whose root is the whole clone,
 is not listed, and an archived repository takes no note.
@@ -605,6 +624,20 @@ rule of it carries that state (a verdict on the file). The kind tags are
 CTX (`context.md`, `dependencies.md`), DOM, MOD, INV, FEAT and REQ in the domain, and ADR, C4, QS
 and ARC in arc42. Every colour is a token of `backlog-theme.js`: `delivery` for the scale, the
 track and a hidden state's dot, `statusTones` for the pills, and `chip()` for the area chips.
+
+The diagram views draw on one surface, the design's Model and C4 artboards, in gpui-kit with no
+browser and no image: a `#18181B` panel with a 1 px `#353539` edge holding boxes (a stereotype
+line, a title, body lines; a solid, accent, teal or dashed edge), orthogonal connectors with an
+arrow head and an optional label, and dashed tags. A box that carries a delivery state is drawn on
+the scale above instead: built a `#72C086` edge, building `#7FD1C1` on `#0A2C31`, planned a dashed
+`#8595AD` edge with no fill, drift `#F0A868`, its word under the body. Boxes are placed by
+coordinates. The surface opens fitted, never past 100%; − and + walk the zoom steps (25% to 300%),
+the percentage goes back to 100%, Fit shows the whole diagram, and Open full size runs
+`backlog-area.tools-full`, which shows the Tool panes full screen exactly as their strip's own
+button does and reads Exit full size while it is. Dragging pans, Ctrl (⌘) with the wheel or a pinch
+zooms about the pointer, and a press that does not drag is hit-tested. `mods/backlog-devbook/diagram.js`
+holds the geometry — box sizes and styles, routes, heads, labels, bounds, fit, zoom and hit-testing —
+as pure functions, held by `diagram.test.mjs`; `diagram-view.js` draws it.
 
 ## Artifacts
 

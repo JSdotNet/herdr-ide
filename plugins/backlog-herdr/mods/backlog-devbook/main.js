@@ -40,6 +40,7 @@ import { navigatorOf } from "./navigator.js";
 import { backlogLinkOf, bodyStart, chapterVerdict, headerOf, linksOf } from "./reading-header.js";
 import { recordOf } from "./adr-view.js";
 import { adrArtboard, readRecordFacts, recordTile, recordTitle } from "./adr-artboard.js";
+import { requirementBody, requirementSwitch } from "./requirement-pane.js";
 import { sessionIdOf, transcriptOf, utf8 } from "./claude-session.js";
 import {
   RELATED_COLOUR, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
@@ -675,25 +676,29 @@ export default class DevbookTab extends View {
     const path = this.open.path;
     const md = this.open.markdown;
     const offset = bodyStart(md);
-    let view = this.body(t, path, md.slice(offset), offset);
+    // A requirements or invariants chapter opens as the Requirement view (./requirement-pane.js).
+    const ruled = requirementBody(this, t, path);
+    let view = ruled ?? this.body(t, path, md.slice(offset), offset);
     const range = this.selection?.path === path ? this.selection.range : null;
-    if (range) view = view.highlight_range(range.start, range.end, t.selection);
+    if (range && !ruled) view = view.highlight_range(range.start, range.end, t.selection);
     // A decision or debt record reads as the Adr artboard, its whole text behind a toggle.
-    if (recordOf(path) && this.open.model) view = adrArtboard(this, t, { path, markdown: md, model: this.open.model, facts: this.open.record ?? null, text: view });
+    if (!ruled && recordOf(path) && this.open.model) view = adrArtboard(this, t, { path, markdown: md, model: this.open.model, facts: this.open.record ?? null, text: view });
+    const ruleSwitch = requirementSwitch(this, t, path);
     // An archived repository's devbook is read-only: Backlog refuses a note there. A worktree with
     // no GitHub remote has no devbook in Backlog to post one to.
     const archived = this.chapters?.archived === true || !this.repository;
     const changedHere = this.open.changedHere ?? [];
     return pane
       .child(this.header(t, path, this.open.model ?? null))
+      .when(Boolean(ruleSwitch), (el) => el.child(ruleSwitch))
       .when(changedHere.length > 0, (el) => el.child(v_flex().gap(4)
         .children(changedHere.map((h) => h_flex().gap(8).items_center().text_size(12)
           .child(div().px(7).h(18).flex().items_center().rounded(9).border(1).border_color(RELATED_COLOUR)
             .text_size(11).text_color(RELATED_COLOUR).child("changed here"))
           .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(h.text))))))
       .child(view)
-      .when(this.selection?.path === path && !archived, (el) => el.child(this.noteBox(t)))
-      .when(this.selection?.path === path && archived, (el) => el.child(div().text_size(12).text_color(t.muted)
+      .when(this.selection?.path === path && !ruled && !archived, (el) => el.child(this.noteBox(t)))
+      .when(this.selection?.path === path && !ruled && archived, (el) => el.child(div().text_size(12).text_color(t.muted)
         .child(this.repository ? "This repository is archived: its devbook takes no new notes." : "This worktree has no GitHub remote, so a note has nowhere to go.")))
       .when(Boolean(this.said) && this.said.ok, (el) => el.child(div().text_size(12).text_color(t.done).child(this.said.text)))
       .when(Boolean(this.said) && !this.said.ok, (el) => el.child(message(h_flex(), { marker: div() })
@@ -701,8 +706,9 @@ export default class DevbookTab extends View {
       .child(this.links(t, path, this.open.model ?? null));
   }
 
-  // The chapter's body below its header. Every kind reads as Markdown until a view of its own is
-  // added here; a selection's range is the body's, `offset` where the body starts in the file.
+  // The chapter's body below its header, as Markdown — a requirements or invariants chapter opens
+  // as requirement-pane.js's view instead; a selection's range is the body's, `offset` where the
+  // body starts in the file.
   body(_t, path, markdown, offset) {
     return TextView.markdown(`devbook-md-${path}`, markdown).selectable(true).on_selection_change((s, cx) => {
       if (s?.text) {

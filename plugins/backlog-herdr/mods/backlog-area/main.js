@@ -42,7 +42,7 @@ import {
   settingsText as agentSettingsText, withAccount, withAgentAccount, withFolder, withProfile, withRepositoryAccount, withoutAccount,
 } from "./agent-settings.js";
 import { SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
-import { AGENT_SETTINGS_COMMAND, NEW_SESSION_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS, commandCopy, headerButtons, settingsTabFrom } from "./buttons.js";
+import { AGENT_SETTINGS_COMMAND, NEW_SESSION_COMMAND, TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS, commandCopy, headerButtons, settingsTabFrom } from "./buttons.js";
 
 export const AREAS = ["sidebar", "session", "session-sidebar", "tools", "queue"];
 // The area shown full screen: { area, shown: [ids hidden on the way in], zoomed: pane | null }.
@@ -115,6 +115,16 @@ function leaveFull() {
   for (const id of full.shown ?? []) run("layout.show", { id });
   if (full.zoomed && panes().find((p) => p.pane === full.zoomed)?.zoomed) run("pane.zoom", { pane: full.zoomed });
   setShared(FULL, null);
+}
+
+// What an area strip's full screen button does: out of full screen when this area has it, else
+// into it, out of another's first.
+function toggleFull(area) {
+  if (shared(FULL)?.area === area) leaveFull();
+  else {
+    leaveFull();
+    enterFull(area);
+  }
 }
 
 const message = (e) => String(e?.message ?? e);
@@ -258,6 +268,9 @@ export default class Area extends View {
           if (command === NEW_SESSION_COMMAND) openNewSession();
           else if (command === AGENT_SETTINGS_COMMAND) openSettings("agents");
         }
+        // Full screen changes which copies show, so the first shown copy could change between two
+        // copies' reads and the toggle run twice. The Tool panes' own strip shows in both states.
+        if (command === TOOLS_FULL_COMMAND && mine === "tools-head") toggleFull("tools");
         cx.notify();
       }
     });
@@ -810,7 +823,7 @@ export default class Area extends View {
     if (kind === "full") {
       return this.button(t, `full-${area}`, isFull ? "unfull" : "full",
         `${isFull ? "Exit full screen" : "Full screen"}: ${label}`,
-        () => (isFull ? leaveFull() : (leaveFull(), enterFull(area))));
+        () => toggleFull(area));
     }
     return this.button(t, `collapse-${area}`, "rail", `Collapse ${label}`, () => collapse(area));
   }
