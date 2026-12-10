@@ -508,7 +508,8 @@ Backlog that cannot be read says so above the list. `mods/backlog-devbook/sessio
 reasons, held by `session-list.test.mjs`; `claude-session.js` finds the session and its transcript.
 
 Every chapter the reading pane opens has the same frame, the design's Adr and Arc42 artboards; a
-body of its own per kind comes later, and until then every kind reads as Markdown. The header's
+requirements or invariants chapter has a body of its own (the Requirement view, below), and every
+other kind reads as Markdown. The header's
 verdict badge is the chapter's latest sync verdict — its file's own, else the most serious of its
 sections' — and `unresolved` draws none:
 
@@ -539,6 +540,24 @@ range is the body's, and the title and `meta` block it starts after are added ba
 `mods/backlog-devbook/reading-header.js` holds the header, the body's start and the links as pure
 functions, held by `reading-header.test.mjs`; the verdict tones are `verdictTones` of
 `backlog-theme.js`.
+
+A chapter whose own `meta` says `type: requirements` — Backlog's `requirements.<aggregate>.md` —
+or `type: invariants` — its `domain.<aggregate>.invariants.md` — opens as the Requirement view,
+the design's Requirement artboard; a Requirements (or Invariants) / Markdown switch under the
+header reads it as Markdown again, where a selection still takes a note:
+
+| Part | Shows |
+| --- | --- |
+| Count and bar | how many requirements (invariants) it lists, a 10 px bar stacked built, building and planned (and drift when one drifts), and each count in its state's colour with its meaning: tests linked (enforced), open entry or branch change, no tests yet (not enforced yet) |
+| Sections | one row per `##` heading that holds rules: its name, the 7 px teal dot when the session's entry names it, a heading or a rule in it, or the session's worktree changes a heading in it, a 90 px built/building bar and `built/total`; rules above every `##` go under the title. The section picked, else the session's, else the first, is open |
+| Rules | the open section's requirements (invariants), each with its 8 px state square and state word |
+| Card | the rule picked: `Requirement: <title>` (`Invariant: …`) and its state chip, the SHALL sentence (the invariant's statement and its `Enforced at:` line), each `#### Scenario:` with **Given**, **When**, **Then**, **And** in the accent, and chips for each in-progress entry, or the session's own, whose Devbook references name the rule, a heading over it or its file; its tests (`Tests · n linked`, or "none linked yet"); and its feature — the first `related` of the rule or the nearest heading over it that lists one, a features chapter first |
+
+The states are the tab's delivery states below, from the same tree read; an entry chip opens the
+entry in Backlog's Tasks and the feature chip its chapter in the tab.
+`mods/backlog-devbook/requirement-view.js` reads the chapter as pure functions, held by
+`requirement-view.test.mjs`, which also reads Backlog's own task requirements and invariants;
+`requirement-pane.js` draws it.
 
 A posted note is a default-branch Devbook note, so `handle-remarks` finds it with
 `devbook_list_notes` and answers it there. The Instructions folder, whose root is the whole clone,
