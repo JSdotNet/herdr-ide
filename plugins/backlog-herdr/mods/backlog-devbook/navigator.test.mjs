@@ -1,0 +1,166 @@
+// node --test navigator.test.mjs — the area chips, the state toggles and the tree rows.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { AREAS, areaOf, domainPartOf, kindTagOf, navigatorOf, shownOf, unitsOf } from "./navigator.js";
+import { devbookOf, statusOf } from "./devbook-source.js";
+import { chip, colors, delivery as tones, state, statusTones } from "./backlog-theme.js";
+import { STATES } from "./delivery-state.js";
+
+const chapter = (path, status = null) => ({ path, folder: path.split("/")[1], status: status ? statusOf(path.split("/")[1], status) : null });
+const PATHS = [
+  ".devbook/domain/work/context.md",
+  ".devbook/domain/work/domain.md",
+  ".devbook/domain/work/domain.task.md",
+  ".devbook/domain/work/model.task.md",
+  ".devbook/domain/work/domain.task.invariants.md",
+  ".devbook/domain/work/features.task.md",
+  ".devbook/domain/work/requirements.task.md",
+  ".devbook/domain/work/domain.goal.md",
+  ".devbook/domain/work/requirements.goals.md",
+  ".devbook/domain/work/dependencies.md",
+  ".devbook/arc42/01-introduction-and-goals.md",
+  ".devbook/arc42/10-quality-requirements.md",
+  ".devbook/arc42/adr/0001-local-first.md",
+  ".devbook/arc42/adr/0002-sqlite.md",
+  ".devbook/arc42/c4/containers.md",
+  ".devbook/arc42/tdr/0001-debt.md",
+  ".devbook/tech/desktop.md",
+  ".devbook/design/color-scheme.md",
+  ".devbook/ai/agents.md",
+];
+const tree = devbookOf(PATHS.map((p) => chapter(p, p.endsWith("context.md") ? "active" : null)), {
+  contexts: [{ chapters: [{ path: ".devbook/domain/work/requirements.task.md", openNotes: 3 }] }],
+});
+const counts = (built, building, planned, drift) => ({ built, building, planned, drift, total: built + building + planned + drift });
+const DELIVERY = new Map([
+  [".devbook/domain/work/requirements.task.md", { state: "building", counts: counts(50, 2, 25, 0) }],
+  [".devbook/domain/work/domain.task.invariants.md", { state: "built", counts: counts(11, 0, 0, 0) }],
+  [".devbook/domain/work/requirements.goals.md", { state: "drift", counts: counts(3, 0, 1, 1) }],
+  [".devbook/domain/work/context.md", { state: "planned", counts: counts(0, 0, 0, 0) }],
+  [".devbook/arc42/adr/0001-local-first.md", { state: "building", counts: counts(0, 0, 0, 0) }],
+]);
+const rowOf = (nav, label) => nav.rows.find((r) => r.label === label);
+
+test("each chapter is in one area: arc42 splits into ADR, C4, Quality and the rest", () => {
+  assert.deepEqual(AREAS.map((a) => a.label), ["All", "Domain", "arc42", "ADR", "C4", "Quality", "Tech", "Design", "AI"]);
+  assert.equal(areaOf(".devbook/domain/work/context.md"), "domain");
+  assert.equal(areaOf(".devbook/arc42/adr/0001-local-first.md"), "adr");
+  assert.equal(areaOf(".devbook/arc42/c4/containers.md"), "c4");
+  assert.equal(areaOf(".devbook/arc42/10-quality-requirements.md"), "quality");
+  assert.equal(areaOf(".devbook/arc42/tdr/0001-debt.md"), "arc42");
+  assert.equal(areaOf(".devbook/ai/agents.md"), "ai");
+});
+
+test("kind tags: CTX, DOM, MOD, INV, FEAT, REQ in the domain; ADR, ARC, C4, QS in arc42; none elsewhere", () => {
+  const tags = Object.fromEntries(PATHS.map((p) => [p.split("/").slice(2).join("/"), kindTagOf(p)]));
+  assert.deepEqual(tags, {
+    "work/context.md": "CTX", "work/domain.md": "DOM", "work/domain.task.md": "DOM", "work/model.task.md": "MOD",
+    "work/domain.task.invariants.md": "INV", "work/features.task.md": "FEAT", "work/requirements.task.md": "REQ",
+    "work/domain.goal.md": "DOM", "work/requirements.goals.md": "REQ", "work/dependencies.md": "CTX",
+    "01-introduction-and-goals.md": "ARC", "10-quality-requirements.md": "QS", "adr/0001-local-first.md": "ADR",
+    "adr/0002-sqlite.md": "ADR", "c4/containers.md": "C4", "tdr/0001-debt.md": "ARC",
+    "desktop.md": "", "color-scheme.md": "", "agents.md": "",
+  });
+  assert.deepEqual(domainPartOf(".devbook/domain/work/domain.invariants.md"), { part: "invariants", aggregate: null });
+  assert.deepEqual(domainPartOf(".devbook/domain/work/domain.task.invariants.md"), { part: "invariants", aggregate: "task" });
+});
+
+test("area chips count the chapters per area; one is selected", () => {
+  const nav = navigatorOf(tree, { delivery: DELIVERY, area: "domain" });
+  assert.deepEqual(nav.areas.map((a) => [a.label, a.count]), [
+    ["All", 19], ["Domain", 10], ["arc42", 2], ["ADR", 2], ["C4", 1], ["Quality", 1], ["Tech", 1], ["Design", 1], ["AI", 1],
+  ]);
+  assert.deepEqual(nav.areas.filter((a) => a.selected).map((a) => a.key), ["domain"]);
+  assert.equal(navigatorOf(tree, { query: "sqlite" }).areas.find((a) => a.key === "adr").count, 1);
+});
+
+test("the domain groups by context, then by aggregate: Domain, Model, Invariants, Features, Requirements", () => {
+  const nav = navigatorOf(tree, { delivery: DELIVERY, area: "domain" });
+  assert.deepEqual(nav.rows.map((r) => `${"  ".repeat(r.depth)}${r.tag ? `${r.tag} ` : ""}${r.label}`), [
+    "Work",
+    "  CTX Context",
+    "  DOM Domain",
+    "  Goal",
+    "    DOM Domain",
+    "    REQ Requirements",
+    "  Task",
+    "    DOM Domain",
+    "    MOD Model",
+    "    INV Invariants",
+    "    FEAT Features",
+    "    REQ Requirements",
+    "  CTX Dependencies",
+  ]);
+});
+
+test("rows carry the status, the notes, and a built/building bar on requirement and invariant rows only", () => {
+  const nav = navigatorOf(tree, { delivery: DELIVERY, area: "domain" });
+  const task = nav.rows.filter((r) => r.path?.includes(".task"));
+  const reqs = task.find((r) => r.tag === "REQ");
+  assert.deepEqual(reqs.bar, { built: 50, building: 2, total: 77 });
+  assert.equal(reqs.notes, 3);
+  assert.deepEqual(task.find((r) => r.tag === "INV").bar, { built: 11, building: 0, total: 11 });
+  assert.equal(task.find((r) => r.tag === "DOM").bar, null);
+  assert.equal(rowOf(nav, "Context").status.word, "active");
+  assert.equal(rowOf(nav, "Context").bar, null);
+});
+
+test("the toggles count each requirement and invariant, and a chapter without any as one", () => {
+  const nav = navigatorOf(tree, { delivery: DELIVERY, area: "all" });
+  assert.deepEqual(nav.states.map((s) => [s.label, s.count, s.on]), [
+    ["Built", 64, true], ["Building", 3, true], ["Planned", 27, true], ["Drift", 1, true],
+  ]);
+  assert.deepEqual(navigatorOf(tree, { delivery: DELIVERY, area: "adr" }).states.map((s) => s.count), [0, 1, 0, 0]);
+  assert.equal(unitsOf(undefined), null);
+  assert.deepEqual(unitsOf({ state: "drift", counts: counts(0, 0, 0, 0) }), counts(0, 0, 0, 1));
+  // A verdict on the file itself drifts the chapter while every rule in it is built.
+  const fileDrift = { state: "drift", counts: counts(4, 0, 0, 0) };
+  assert.deepEqual(unitsOf(fileDrift), counts(4, 0, 0, 1));
+  assert.deepEqual(shownOf(fileDrift, new Set(["built"])), { shown: true, units: counts(0, 0, 0, 1) });
+  // …while its bar still counts only its rules.
+  const drifted = new Map([[".devbook/domain/work/requirements.task.md", fileDrift]]);
+  const row = navigatorOf(tree, { delivery: drifted, area: "domain" }).rows.find((r) => r.path?.endsWith("requirements.task.md"));
+  assert.deepEqual(row.bar, { built: 4, building: 0, total: 4 });
+});
+
+test("a toggled-off state hides its chapters and drops its requirements from the bars", () => {
+  const off = new Set(["planned", "building"]);
+  const nav = navigatorOf(tree, { delivery: DELIVERY, area: "domain", off });
+  assert.equal(nav.states.find((s) => s.key === "planned").on, false);
+  assert.equal(rowOf(nav, "Context"), undefined, "a planned chapter is hidden");
+  assert.deepEqual(nav.rows.find((r) => r.path?.endsWith("requirements.task.md")).bar, { built: 50, building: 0, total: 50 });
+  assert.ok(rowOf(nav, "Features"), "a chapter of unknown delivery always shows");
+  const onlyDrift = navigatorOf(tree, { delivery: DELIVERY, area: "domain", off: new Set(["built", "building", "planned"]) });
+  assert.deepEqual(onlyDrift.rows.filter((r) => r.bar).map((r) => r.path.split("/").at(-1)), ["requirements.goals.md"]);
+  assert.deepEqual(shownOf({ state: "built", counts: counts(4, 0, 0, 0) }, new Set(["built"])), { shown: false, units: counts(0, 0, 0, 0) });
+});
+
+test("a closed group sums the notes and the bars under it; a search opens every group", () => {
+  const collapsed = new Set([".devbook/domain/work#task"]);
+  const nav = navigatorOf(tree, { delivery: DELIVERY, area: "domain", collapsed });
+  const task = rowOf(nav, "Task");
+  assert.equal(task.open, false);
+  assert.deepEqual(task.bar, { built: 61, building: 2, total: 88 });
+  assert.equal(task.notes, 3);
+  assert.equal(nav.rows.some((r) => r.path?.endsWith("model.task.md")), false);
+  assert.ok(navigatorOf(tree, { area: "domain", collapsed, query: "model" }).rows.some((r) => r.path?.endsWith("model.task.md")));
+});
+
+test("All lists each folder over its chapters; a subfolder area lists its chapters at the top", () => {
+  const all = navigatorOf(tree, {});
+  assert.deepEqual(all.rows.filter((r) => r.depth === 0).map((r) => r.label), ["Domain", "arc42", "Tech", "Design", "AI"]);
+  const adr = navigatorOf(tree, { area: "adr" });
+  assert.deepEqual(adr.rows.map((r) => [r.depth, r.tag]), [[0, "ADR"], [0, "ADR"]]);
+});
+
+test("every colour the tab draws comes from the theme: the delivery scale, the chips and the status pills", () => {
+  assert.deepEqual(Object.fromEntries(Object.entries(STATES).map(([k, s]) => [k, s.colour])),
+    { built: tones.built, building: tones.building, planned: tones.planned, drift: tones.drift });
+  assert.deepEqual([tones.built, tones.building, tones.planned, tones.drift], [state.done, state.working, state.idle, state.needsYou]);
+  const calls = [];
+  const el = new Proxy({}, { get: (_t, name) => (...args) => { calls.push([name, ...args]); if (name === "when" && args[0]) args[1](el); return el; } });
+  chip(el, { selected: true });
+  assert.ok(calls.some(([n, v]) => n === "bg" && v === colors.primary) && calls.some(([n, v]) => n === "text_color" && v === colors.textInverse));
+  assert.equal(colors.primary, "#F2C14E");
+  assert.equal(statusTones.active.bg, colors.primary);
+});

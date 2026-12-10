@@ -35,14 +35,18 @@ export function groupOf(path, contextPath) {
   return parts.length > 1 ? parts.slice(0, -1).join("/") : "";
 }
 
+// The search box's words, lower-cased; a chapter matches when every one is in its name or path.
+export const searchWords = (query) => String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+export const chapterMatches = (c, words) => words.every((w) => c.path.toLowerCase().includes(w) || c.name.toLowerCase().includes(w));
+
 // The tree from a list_knowledge_chapters answer, filtered by the search words (every word must be
 // in the chapter's name or path, case aside): [{ key, label, available, message, notes,
 // groups: [{ name, chapters: [{ path, name, notes, status }] }] }]; `status` is the one
 // devbook-source.js read from the worktree, null from the listener. A folder with no match is left out
 // while searching; one that cannot be read is kept, with its message, when not.
 export function treeOf(answer, query = "") {
-  const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = (c) => words.every((w) => c.path.toLowerCase().includes(w) || c.name.toLowerCase().includes(w));
+  const words = searchWords(query);
+  const matches = (c) => chapterMatches(c, words);
   const tree = [];
   for (const folder of answer?.contexts ?? []) {
     const context = folder.context ?? {};

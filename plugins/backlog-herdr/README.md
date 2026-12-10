@@ -469,7 +469,9 @@ desktop app does, from the Markdown in the session's worktree, and draws it as s
 | Part | Shows | Through |
 | --- | --- | --- |
 | Search | filters the tree to the chapters whose name or path holds every word | — |
-| Tree | each devbook folder (Domain, arc42, Tech, Design, AI), its subfolders and chapters, each with its status in the desktop's word and tone and its open notes | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), each chapter read with `readTextFile`; read again every 30 seconds and after a note is posted |
+| Areas | one chip per area — All, Domain, arc42, ADR, C4, Quality, Tech, Design, AI — with its chapter count; the selected one, filled in the brand, narrows the tree | — |
+| States | Built, Building, Planned and Drift toggles with their counts; a state toggled off is struck through and its chapters, requirements and invariants leave the tree | the delivery states below |
+| Tree | each devbook folder, its subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, and its open notes | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), each chapter read with `readTextFile`; read again every 30 seconds and after a note is posted |
 | Notes | each chapter's open notes, the default branch's | `list_knowledge_chapters` |
 | Chapter | the chosen chapter as Markdown, selectable | `readTextFile` from the worktree into `TextView.markdown` |
 | Note box | opens on a selection; Post note sends the selected words quoted, then the note, to the section the selection starts in | `devbook_post_note`, kind `comment` |
@@ -509,7 +511,20 @@ repository, each chapter path keyed the way `DevbookChapterKey` keys it (`.devbo
 invariants, rolls them up as built / building / total: built is the requirements whose `meta` lists
 `tests:`, out of every requirement.
 `mods/backlog-devbook/delivery-state.js` derives the states as pure functions, held by
-`delivery-state.test.mjs`; no view draws them yet.
+`delivery-state.test.mjs`. The tab reads them from the worktree's Markdown only: the app's
+fallback tree has no Markdown, so its chapters are never counted and never hidden. The verdicts
+file is `~/.claude/backlog/sync-verdicts.json`, the branch's files are its diff against
+`origin/HEAD` (else its upstream), uncommitted and untracked files included, and the in-progress
+entries are `list_entries` then `read_item`, read again every five minutes.
+
+`mods/backlog-devbook/navigator.js` turns the tree, the delivery and the reader's choices into the
+chips, the toggles and the rows, held by `navigator.test.mjs`. An area is a chapter's folder, with
+arc42 split into `adr/` (ADR), `c4/` (C4), `10-quality…` (Quality) and the rest. A toggle counts
+each requirement and invariant, and a chapter as one in its own state when it has none or when no
+rule of it carries that state (a verdict on the file). The kind tags are
+CTX (`context.md`, `dependencies.md`), DOM, MOD, INV, FEAT and REQ in the domain, and ADR, C4, QS
+and ARC in arc42. Every colour is a token of `backlog-theme.js`: `delivery` for the scale, the
+track and a hidden state's dot, `statusTones` for the pills, and `chip()` for the area chips.
 
 ## Artifacts
 

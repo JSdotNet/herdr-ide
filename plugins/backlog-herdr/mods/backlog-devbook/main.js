@@ -1,6 +1,7 @@
 // The Devbook tab of the tool panes (layouts/backlog.json, design artboard Devbook): a search box,
-// the chapter tree of the followed session's repository with each chapter's open notes, and the
-// chosen chapter drawn with TextView.markdown. Selecting words in it opens a note box; Post note
+// the navigator under it (navigator.js: area chips, delivery-state toggles, and the chapter tree of
+// the followed session's repository, each row with its kind tag, status, built bar and open notes),
+// and the chosen chapter drawn with TextView.markdown. Selecting words in it opens a note box; Post note
 // sends a Devbook note through the Herdr mods grant (devbook_post_note), which is where
 // handle-remarks reads it.
 //
@@ -16,33 +17,27 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { agents, checking, exec, focused, panes, props, readTextFile, shared, terminals, theme, window as app } from "herdr";
+import { agents, checking, exec, focused, home, panes, props, readTextFile, shared, terminals, theme, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
-import { badge, button as buttonStyle, colors, fonts, message, palette } from "./backlog-theme.js";
-import { SELECTED, followedAddress, noteAddress, noteBody, repositoryOfRemote, treeOf } from "./devbook.js";
+import { badge, button as buttonStyle, chip, delivery as tones, fontWeight, fonts, message, palette, statusTones } from "./backlog-theme.js";
+import { SELECTED, followedAddress, noteAddress, noteBody, repositoryOfRemote } from "./devbook.js";
 import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
+import { chapterDelivery, deliveryContext, verdictsOf } from "./delivery-state.js";
+import { navigatorOf } from "./navigator.js";
 
 // How often the followed session is looked at, and the tree read again for new note counts.
 const TICK_MS = 2_000;
 const TREE_MS = 30_000;
 const REMOTE_MS = 60_000;
+// How often the in-progress entries are listed again for the Building state: list_entries answers
+// every entry of the repository, so not on every tree read.
+const ENTRIES_MS = 300_000;
 
 // How many chapter files are read at once.
 const READS = 16;
 
 const failure = (e) => String(e?.message ?? e);
 const baseName = (path) => String(path ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "";
-
-// The status badge a tone's modifier wears: DevbookStatus's badge--status-* colours.
-const STATUS_STYLE = {
-  draft: { bg: colors.backgroundRaised, ink: colors.textSecondary },
-  ready: { bg: colors.info, ink: colors.textPrimary },
-  active: { bg: colors.primary, ink: colors.textInverse },
-  done: { bg: colors.success, ink: colors.textPrimary },
-  blocked: { bg: colors.error, ink: colors.textPrimary },
-  archived: { bg: null, ink: colors.textDisabled, line: colors.border },
-  "": { bg: colors.backgroundRaised, ink: colors.textPrimary },
-};
 
 async function inBatches(items, size, read) {
   const out = [];
@@ -61,7 +56,11 @@ export default class DevbookTab extends View {
     this.chapters = null; // the tree's answer, list_knowledge_chapters' shape
     this.treeAt = 0;
     this.treeSeq = 0;
-    this.collapsed = new Set(); // folder keys the reader closed
+    this.collapsed = new Set(); // group keys the reader closed
+    this.area = "all"; // the area chip selected
+    this.off = new Set(); // the delivery states toggled off
+    this.delivery = new Map(); // chapter path → chapterDelivery, from the worktree's Markdown
+    this.entries = { repository: null, at: 0, list: [] }; // the in-progress entries, read_item's
     this.open = null; // { path, markdown } of the chapter shown, markdown null while it is read
     this.selection = null; // { path, text, range } the note box is about
     this.posting = false;
@@ -128,7 +127,7 @@ export default class DevbookTab extends View {
   async refresh() {
     const { root, repository } = await this.placeNow();
     if (root !== this.root || repository !== this.repository) {
-      Object.assign(this, { root, repository, source: null, countsProblem: null, chapters: null, treeAt: 0, open: null, selection: null, said: null, problem: null });
+      Object.assign(this, { root, repository, source: null, countsProblem: null, chapters: null, delivery: new Map(), treeAt: 0, open: null, selection: null, said: null, problem: null });
       if (!root && !repository) return true;
     }
     if ((!root && !repository) || Date.now() - this.treeAt < TREE_MS) return false;
@@ -144,10 +143,59 @@ export default class DevbookTab extends View {
     if (paths.length === 0) return null;
     const read = await inBatches(paths, READS, async (path) => {
       const markdown = await readTextFile(`${root}/${path}`).catch(() => null);
-      return markdown === null ? null : chapterOf(path, markdown);
+      return markdown === null ? null : { chapter: chapterOf(path, markdown), markdown };
     });
-    const chapters = read.filter(Boolean);
-    return chapters.length ? chapters : null;
+    const files = read.filter(Boolean);
+    return files.length ? files : null;
+  }
+
+  // What the delivery states are read against: this repository's sync verdicts, the in-progress
+  // entries' Devbook references, and the files the worktree's branch changes. Each part that
+  // cannot be read is left empty, so the states fall back to Built or Planned.
+  async deliveryContextOf(root, repository) {
+    const profile = String(home() ?? "").replace(/[\\/]+$/, "");
+    const [verdictsText, changedFiles, entries] = await Promise.all([
+      profile ? readTextFile(`${profile}/.claude/backlog/sync-verdicts.json`).catch(() => null) : null,
+      this.changedFiles(root),
+      this.inProgressEntries(repository),
+    ]);
+    return deliveryContext({ verdicts: verdictsOf(verdictsText, repository), entries, changedFiles });
+  }
+
+  // The paths the branch changes against the remote's default branch — else its upstream, which
+  // a pushed branch would match itself — with its uncommitted and untracked files.
+  async changedFiles(root) {
+    const git = (args) => exec("git", ["-C", root, "-c", "core.quotePath=false", ...args], { timeout: 10_000 }).catch(() => null);
+    const lines = (out) => (out?.code === 0 ? out.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean) : []);
+    const untracked = git(["ls-files", "--others", "--exclude-standard"]);
+    for (const ref of ["origin/HEAD", "@{upstream}"]) {
+      const base = await git(["merge-base", "HEAD", ref]);
+      if (base?.code !== 0) continue;
+      const diff = await git(["diff", "--name-only", base.stdout.trim()]);
+      if (diff?.code === 0) return [...lines(diff), ...lines(await untracked)];
+    }
+    return lines(await untracked);
+  }
+
+  // The repository's in-progress entries with their Devbook references, read again every
+  // ENTRIES_MS; none when Backlog does not answer.
+  async inProgressEntries(repository) {
+    if (!repository) return [];
+    const held = this.entries;
+    if (held.repository === repository && Date.now() - held.at < ENTRIES_MS) return held.list;
+    try {
+      const listed = await this.backlog.call("list_entries", { repository });
+      const ids = (listed?.entries ?? []).filter((e) => /^in[_-]progress$/i.test(String(e.status ?? ""))).map((e) => e.id);
+      const read = await inBatches(ids, READS, (id) => this.backlog.call("read_item", { id }).catch(() => null));
+      const list = read.filter(Boolean);
+      // Held only when every entry answered, so a Backlog that went away mid-read is asked again.
+      if (list.length === read.length) this.entries = { repository, at: Date.now(), list };
+      return list;
+    } catch {
+      // Not held, so the next tree read asks again once Backlog answers.
+      this.backlog.forget();
+      return held.repository === repository ? held.list : [];
+    }
   }
 
   // Each read is numbered, so a slow answer never replaces a newer one. The worktree's Markdown
@@ -156,21 +204,28 @@ export default class DevbookTab extends View {
     const { root, repository } = this;
     const seq = ++this.treeSeq;
     this.treeAt = Date.now();
-    const local = await this.readWorktree(root);
-    let notes = null;
+    // The note counts are asked for at once, so a slow git or entry read never holds them up.
+    const listing = repository
+      ? this.backlog.call("list_knowledge_chapters", { repository }).then((answer) => ({ answer }), (error) => ({ error }))
+      : Promise.resolve({ answer: null });
+    const files = await this.readWorktree(root);
+    const local = files?.map((f) => f.chapter) ?? null;
+    let delivery = new Map();
+    if (files) {
+      const context = await this.deliveryContextOf(root, repository);
+      delivery = new Map(files.map((f) => [f.chapter.path, chapterDelivery(f.chapter.path, f.markdown, context)]));
+    }
+    const { answer: notes = null, error } = await listing;
     let problem = null;
-    if (repository) {
-      try {
-        notes = await this.backlog.call("list_knowledge_chapters", { repository });
-      } catch (e) {
-        if (!local) throw e;
-        this.backlog.forget();
-        problem = failure(e);
-      }
+    if (error) {
+      if (!local) throw error;
+      this.backlog.forget();
+      problem = failure(error);
     }
     if (root !== this.root || repository !== this.repository || seq !== this.treeSeq) return;
     this.source = local ? "worktree" : "default";
     this.chapters = local ? devbookOf(local, notes) : notes;
+    this.delivery = delivery;
     this.problem = null;
     this.countsProblem = problem;
   }
@@ -243,50 +298,90 @@ export default class DevbookTab extends View {
 
   // A chapter's status, in the word and tone the desktop app draws it with.
   status(t, status) {
-    const s = STATUS_STYLE[status.modifier] ?? STATUS_STYLE[""];
-    return div().px(6).h(18).flex().items_center().rounded(3).text_size(11).text_color(s.ink)
+    const s = statusTones[status.modifier] ?? statusTones[""];
+    return div().px(6).h(18).flex().flex_none().items_center().rounded(3).text_size(11).text_color(s.ink)
       .when(Boolean(s.bg), (el) => el.bg(s.bg))
       .when(Boolean(s.line), (el) => el.border(1).border_color(s.line))
       .child(status.word);
   }
 
-  tree(t) {
-    const list = v_flex().id("devbook-tree").gap(2).p(8).max_h(320).overflow_y_scrollbar()
+  // The 64px built / building bar, then built/total.
+  bar(t, { built, building, total }) {
+    const w = (n) => Math.round((64 * n) / total);
+    const shown = w(built + building) - w(built);
+    return h_flex().flex_none().gap(6).items_center().text_size(11).text_color(t.muted)
+      .child(h_flex().w(64).h(6).rounded(3).overflow_hidden().bg(tones.track)
+        .when(built > 0, (el) => el.child(div().h_full().w(w(built)).bg(tones.built)))
+        .when(shown > 0, (el) => el.child(div().h_full().w(shown).bg(tones.building))))
+      .child(`${built}/${total}`);
+  }
+
+  // The area chips and the delivery-state toggles under the search box.
+  filters(t, nav) {
+    const areas = h_flex().flex_wrap().gap(4);
+    for (const a of nav.areas) {
+      areas.child(chip(div().id(`area-${a.key}`), { selected: a.selected }).cursor_pointer()
+        .on_click((_e, cx) => { this.area = a.key; cx.notify(); })
+        .child(a.label)
+        .when(a.count > 0, (el) => el.child(div().text_size(11).opacity(0.7).child(String(a.count)))));
+    }
+    const states = h_flex().gap(10).items_center().text_size(12)
+      .child(div().text_color(t.dim).child("Show"));
+    for (const s of nav.states) {
+      states.child(h_flex().id(`state-${s.key}`).gap(5).items_center().py(2).cursor_pointer()
+        .text_color(s.on ? t.muted : t.dim)
+        .when(!s.on, (el) => el.line_through())
+        .on_click((_e, cx) => { if (s.on) this.off.add(s.key); else this.off.delete(s.key); cx.notify(); })
+        .child(div().w(8).h(8).rounded(2).bg(s.on ? tones[s.key] : tones.off))
+        .child(`${s.label} ${s.count}`));
+    }
+    return v_flex().gap(8).child(areas).child(states);
+  }
+
+  navigator() {
+    return navigatorOf(this.chapters, { delivery: this.delivery, query: this.search.value(), area: this.area, off: this.off, collapsed: this.collapsed });
+  }
+
+  tree(t, nav) {
+    const list = v_flex().id("devbook-tree").gap(1).p(6).max_h(420).overflow_y_scrollbar()
       .border_b(1).border_color(t.border);
     if (!this.chapters) return list.child(div().px(6).text_size(12).text_color(t.muted).child(this.problem ? `Backlog: ${this.problem}` : "Reading the devbook…"));
     if (this.problem) list.child(div().px(6).text_size(12).text_color(t.muted).child(`Backlog: ${this.problem}`));
     else if (this.countsProblem) list.child(div().px(6).text_size(12).text_color(t.muted).child(`Note counts unavailable — Backlog: ${this.countsProblem}`));
-    const query = this.search.value();
-    const folders = treeOf(this.chapters, query);
-    if (folders.length === 0) return list.child(div().px(6).text_size(12).text_color(t.muted).child(query.trim() ? "No chapter matches." : "This repository has no devbook folder."));
-    for (const f of folders) {
-      const shut = this.collapsed.has(f.key) && !query.trim();
-      list.child(h_flex().id(`folder-${f.key}`).gap(6).h(26).px(6).items_center().rounded(6).cursor_pointer()
-        .text_color(t.muted).hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => { if (shut) this.collapsed.delete(f.key); else this.collapsed.add(f.key); cx.notify(); })
-        .child(div().w(12).child(svg(`mods/backlog-devbook/chevron-${shut ? "right" : "down"}.svg`).size(12)))
-        .child(div().flex_1().truncate().child(f.label))
-        .when(shut && f.notes > 0, (el) => el.child(this.count(t, f.notes))));
-      if (shut) continue;
-      if (!f.available) {
-        list.child(div().pl(24).text_size(12).text_color(t.muted).child(f.message ?? "Not readable now."));
+    const query = this.search.value().trim();
+    if (nav.rows.length === 0) {
+      const why = query ? "No chapter matches." : this.area !== "all" || this.off.size ? "No chapter in this area and these states." : "This repository has no devbook folder.";
+      return list.child(div().px(6).text_size(12).text_color(t.muted).child(why));
+    }
+    for (const r of nav.rows) {
+      const indent = 8 + r.depth * 18;
+      if (r.group) {
+        list.child(h_flex().id(`group-${r.key}`).gap(8).h(26).pl(indent).pr(8).items_center().rounded(4).cursor_pointer()
+          .hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => {
+            if (query) return; // a search holds every group open
+            if (r.open) this.collapsed.add(r.key); else this.collapsed.delete(r.key);
+            cx.notify();
+          })
+          .child(div().w(10).flex_none().child(svg(`mods/backlog-devbook/chevron-${r.open ? "down" : "right"}.svg`).size(10)))
+          .child(div().flex_1().truncate().font_weight(r.depth === 0 ? fontWeight.semibold : fontWeight.medium).child(r.label))
+          .when(Boolean(r.bar), (el) => el.child(this.bar(t, r.bar)))
+          .when(r.notes > 0, (el) => el.child(this.count(t, r.notes))));
+        if (r.open && r.message) list.child(div().pl(indent + 18).text_size(12).text_color(t.muted).child(r.message));
         continue;
       }
-      for (const g of f.groups) {
-        if (g.name) list.child(div().pl(24).pt(4).text_size(11).font_semibold().text_color(t.muted).child(g.name));
-        for (const c of g.chapters) {
-          const on = this.open?.path === c.path;
-          list.child(h_flex().id(`chapter-${c.path}`).gap(8).h(26).items_center().rounded(6).cursor_pointer()
-            .pl(g.name ? 36 : 24).pr(6)
-            .when(on, (el) => el.bg(t.selected))
-            .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
-            .tooltip(c.path)
-            .on_click((_e, cx) => this.openChapter(c.path, cx))
-            .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(c.name))
-            .when(Boolean(c.status), (el) => el.child(this.status(t, c.status)))
-            .when(c.notes > 0, (el) => el.child(this.count(t, c.notes))));
-        }
-      }
+      const on = this.open?.path === r.path;
+      list.child(h_flex().id(`chapter-${r.path}`).gap(8).h(26).pl(indent).pr(8).items_center().rounded(4).cursor_pointer()
+        .when(on, (el) => el.bg(t.selected))
+        .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+        .tooltip(r.path)
+        .on_click((_e, cx) => this.openChapter(r.path, cx))
+        .child(div().w(10).flex_none())
+        .when(Boolean(r.tag), (el) => el.child(div().w(30).flex_none().text_size(10).font_weight(fontWeight.semibold).text_color(t.dim).child(r.tag)))
+        .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(r.label))
+        .when(Boolean(r.bar), (el) => el.child(this.bar(t, r.bar)))
+        .when(Boolean(r.status), (el) => el.child(this.status(t, r.status)))
+        .when(r.notes > 0, (el) => el.child(this.count(t, r.notes))));
     }
     return list;
   }
@@ -345,12 +440,14 @@ export default class DevbookTab extends View {
         .child("This worktree has no .devbook/ folder and no GitHub remote, so it has no devbook."));
     }
     const where = this.source === "worktree" ? `worktree ${baseName(this.root)}` : this.source === "default" ? "Default branch" : null;
+    const nav = this.chapters ? this.navigator() : null;
     const footer = [this.repository ?? baseName(this.root), where, "notes reach a session through handle-remarks"].filter(Boolean).join(" · ");
     return root
-      .child(h_flex().px(14).py(10).gap(8).items_center().border_b(1).border_color(t.border)
+      .child(h_flex().px(14).py(10).gap(8).items_center().when(!nav, (el) => el.border_b(1).border_color(t.border))
         .child(div().flex_1().h(32).px(10).flex().items_center().rounded(8).border(1).border_color(t.strong).bg(t.chrome)
           .child(Input.new(this.search).flex_1().text_size(13))))
-      .child(this.tree(t))
+      .when(Boolean(nav), (el) => el.child(div().px(12).pb(10).border_b(1).border_color(t.border).child(this.filters(t, nav))))
+      .child(this.tree(t, nav))
       .child(this.chapter(t))
       .child(div().px(14).py(10).border_t(1).border_color(t.border).text_size(12).text_color(t.muted)
         .child(footer));

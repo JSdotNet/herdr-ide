@@ -12,13 +12,14 @@
 // Drift outranks the rest — the spec and the code disagree whatever else holds — and Built
 // outranks Building, so a chapter's bar reads built, then building, out of its total.
 
+import { delivery } from "./backlog-theme.js";
 import { FOLDERS, headingsOf } from "./devbook-source.js";
 
 export const STATES = Object.freeze({
-  built: Object.freeze({ key: "built", label: "Built", colour: "#72C086" }),
-  building: Object.freeze({ key: "building", label: "Building", colour: "#7FD1C1" }),
-  planned: Object.freeze({ key: "planned", label: "Planned", colour: "#8595AD" }),
-  drift: Object.freeze({ key: "drift", label: "Drift", colour: "#F0A868" }),
+  built: Object.freeze({ key: "built", label: "Built", colour: delivery.built }),
+  building: Object.freeze({ key: "building", label: "Building", colour: delivery.building }),
+  planned: Object.freeze({ key: "planned", label: "Planned", colour: delivery.planned }),
+  drift: Object.freeze({ key: "drift", label: "Drift", colour: delivery.drift }),
 });
 
 // The order the states are listed and filtered in.

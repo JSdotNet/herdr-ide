@@ -348,3 +348,43 @@ export function message(el, { tone = "error", marker } = {}) {
         .child(glyph),
     ));
 }
+
+// The Devbook tab's delivery scale: Built, Building, Planned and Drift, each a state hue the
+// stylesheet already carries, plus the bar's empty `track` and the `off` dot of a hidden state.
+export const delivery = Object.freeze({
+  built: state.done,
+  building: state.working,
+  planned: state.idle,
+  drift: state.needsYou,
+  track: colors.backgroundRaised,
+  off: colors.border,
+});
+
+// A devbook chapter's status pill per DevbookStatus badge modifier: its surface (`bg`, none for
+// an outlined one), its ink and, for archived, its edge. "" is a word the folder does not know.
+export const statusTones = Object.freeze({
+  draft: Object.freeze({ bg: colors.backgroundRaised, ink: colors.textSecondary }),
+  ready: Object.freeze({ bg: colors.info, ink: colors.textPrimary }),
+  active: Object.freeze({ bg: colors.primary, ink: colors.textInverse }),
+  done: Object.freeze({ bg: colors.success, ink: colors.textPrimary }),
+  blocked: Object.freeze({ bg: colors.error, ink: colors.textPrimary }),
+  archived: Object.freeze({ bg: null, ink: colors.textDisabled, line: colors.border }),
+  "": Object.freeze({ bg: colors.backgroundRaised, ink: colors.textPrimary }),
+});
+
+// A filter chip: a 26px pill, outlined in the border with secondary ink, or — the selected one —
+// filled in the brand with inverse ink.
+export function chip(el, { selected = false } = {}) {
+  return el
+    .flex()
+    .items_center()
+    .gap(5)
+    .h(26)
+    .px(9)
+    .rounded(13)
+    .border(1)
+    .border_color(selected ? colors.primary : colors.border)
+    .when(selected, (s) => s.bg(colors.primary).font_weight(fontWeight.semibold))
+    .text_color(selected ? colors.textInverse : colors.textSecondary)
+    .text_size(12);
+}
