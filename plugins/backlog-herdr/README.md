@@ -492,6 +492,25 @@ tones ported from `DevbookStatus.cs`, held by `devbook-source.test.mjs` over the
 `tests/fixtures/devbook/`. `mods/backlog-devbook/devbook.js` holds the tree, the section and the
 note body, held by `devbook.test.mjs`.
 
+Every requirement, invariant and chapter has one delivery state, on one scale every view of the tab
+draws; Drift outranks Built, and Built outranks Building:
+
+| State | When | Colour |
+| --- | --- | --- |
+| Built | a requirement's `meta` lists `tests:`; an invariant's `Enforced at:` names a place, not `open` | `#72C086` |
+| Building | an in-progress entry's Devbook references name it, a heading over it or its file (`list_entries`, then `read_item`), or the session's branch changes its file | `#7FD1C1` |
+| Planned | neither | `#8595AD` |
+| Drift | its latest sync verdict is `code-ahead`, `spec-ahead` or `conflict` | `#F0A868` |
+
+The verdicts are the local runs', not the Markdown's: `<home>/backlog/sync-verdicts.json`, the file
+`DevbookSyncVerdictStore` writes when a run's `finish_run` carries verdicts, its rows for this
+repository, each chapter path keyed the way `DevbookChapterKey` keys it (`.devbook/domain/…` as
+`.domain/…`). A missing file means no verdicts. A chapter, and each heading over requirements or
+invariants, rolls them up as built / building / total: built is the requirements whose `meta` lists
+`tests:`, out of every requirement.
+`mods/backlog-devbook/delivery-state.js` derives the states as pure functions, held by
+`delivery-state.test.mjs`; no view draws them yet.
+
 ## Artifacts
 
 `backlog-artifacts` is the tool panes' Artifacts tab, the design's Artifacts artboard: the artifacts
