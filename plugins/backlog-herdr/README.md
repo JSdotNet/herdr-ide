@@ -608,13 +608,26 @@ line, a title, body lines; a solid, accent, teal or dashed edge), orthogonal con
 arrow head and an optional label, and dashed tags. A box that carries a delivery state is drawn on
 the scale above instead: built a `#72C086` edge, building `#7FD1C1` on `#0A2C31`, planned a dashed
 `#8595AD` edge with no fill, drift `#F0A868`, its word under the body. Boxes are placed by
-coordinates. The surface opens fitted, never past 100%; − and + walk the zoom steps (25% to 300%),
+coordinates, or laid out from a graph — nodes, directed edges, an optional root and tags — by a
+layered layout the model, C4 and state views share:
+
+| Step | What it does |
+| --- | --- |
+| Ranks | top to bottom along the edges, each node at its longest path from a source; the root, when one is named, in the top rank, every edge into it turned round; a cycle broken by turning each back edge a depth-first walk finds round, its arrow still at its own target |
+| Order | barycentre sweeps, down then up, keep the order of each rank with the fewest crossings |
+| Boxes | as wide as their widest text (112 to 280 px), as tall as their parts; each pulled toward its neighbours' centre, 24 px apart, ranks at least 48 px apart |
+| Connectors | out of a box's bottom, into the other's top, ports spread along the side; each sideways jog on its own track in the gap between ranks, and an edge across several ranks through a slot of its own in each, so no connector crosses a box |
+| Labels | beside the longest segment where the label overlaps no box and no other label, else beside the next |
+| Tags | in rows under the graph, as wide as it is |
+
+The surface opens fitted, never past 100%; − and + walk the zoom steps (25% to 300%),
 the percentage goes back to 100%, Fit shows the whole diagram, and Open full size runs
 `backlog-area.tools-full`, which shows the Tool panes full screen exactly as their strip's own
 button does and reads Exit full size while it is. Dragging pans, Ctrl (⌘) with the wheel or a pinch
 zooms about the pointer, and a press that does not drag is hit-tested. `mods/backlog-devbook/diagram.js`
 holds the geometry — box sizes and styles, routes, heads, labels, bounds, fit, zoom and hit-testing —
-as pure functions, held by `diagram.test.mjs`; `diagram-view.js` draws it.
+as pure functions, held by `diagram.test.mjs`; `diagram-layout.js` lays a graph out into it, held
+by `diagram-layout.test.mjs`; `diagram-view.js` draws it.
 
 ## Artifacts
 
