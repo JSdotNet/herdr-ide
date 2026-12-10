@@ -14,7 +14,10 @@
 // transcripts (<session>/subagents/*.jsonl, for that alone), and its state comes from GitHub: `gh pr
 // view` for the one the transcripts name, else `gh pr list --head <branch>` in the session's
 // checkout — at most once a minute per checkout and branch, at once after a push or gh pr create,
-// and quietly nothing when gh is missing or fails. props: { contextWindow? } — the window to
+// and quietly nothing when gh is missing or fails. The Changes section at the bottom counts the
+// checkout's lines added and removed against the pull request's base (else origin's default
+// branch) with `git diff --shortstat` from the merge base, every 10 s, falling back to the pull
+// request's own counts once the checkout matches its base. props: { contextWindow? } — the window to
 // measure the context against, over anything the settings or the transcript say.
 
 import { View, div, svg } from "gpui-kit";
@@ -27,7 +30,8 @@ import { BacklogClient } from "./backlog.js";
 import { design, fonts, message, palette } from "./backlog-theme.js";
 import {
   SELECTED, contextBreakdown, emptyFacts, entryView, folderName, followedAddress, foldSubagentText, foldText, formatShare, formatTokens,
-  ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow, shouldAskGitHub, taskLook, windowLabel, worktreeText,
+  COUNT_CHANGES_MS, changesFromShortstat, diffBase, ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow,
+  shouldAskGitHub, shownChanges, taskLook, windowLabel, worktreeText,
 } from "./session.js";
 
 const CLAUDE = `${home()}/.claude`;
@@ -47,6 +51,8 @@ const PR_URL = /https:\/\/github\.com\/([^/\s)]+\/[^/\s)]+)\/pull\/(\d+)/;
 const SUBAGENTS_MS = 10_000;
 // How long a pull request that appeared while the pane watched stays marked as just opened.
 const OPENED_MS = 10 * 60_000;
+// How long a copy button shows its tick.
+const COPIED_MS = 1_500;
 
 // UTF-8 bytes as a string (this runtime's Buffer can't decode, and there's no TextDecoder).
 function utf8(bytes) {
@@ -95,7 +101,7 @@ async function sessionUnder(address) {
 }
 
 // A shown session's state that is read from its files and from GitHub, before any is read.
-const unread = () => ({ side: new Map(), sideAt: 0, nudgesSeen: 0, github: null, prNumber: null, primed: false, opened: null });
+const unread = () => ({ side: new Map(), sideAt: 0, nudgesSeen: 0, github: null, prNumber: null, primed: false, opened: null, changes: null, changesSeen: 0 });
 
 // Where a transcript's whole lines end: just after its last newline.
 const end0 = (bytes) => bytes.lastIndexOf(10) + 1;
@@ -173,6 +179,10 @@ export default class SessionSidebar extends View {
     this.github = new Map();
     // A session folder's git top level, once asked: folder → root or null.
     this.roots = new Map();
+    // What the checkout last counted against its base, per checkout and base: { at, changes }.
+    this.changes = new Map();
+    // The copy button that just copied: { id }, until its tick times out.
+    this.copied = null;
     if (checking()) return;
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     cx.timer.after(50, (cx) => this.tick(cx));
@@ -275,8 +285,9 @@ export default class SessionSidebar extends View {
     const entry = await this.readEntry(s.facts.entryId);
     const github = await this.readGitHub(s, address);
     const pr = this.pullRequest(s.facts);
+    const counted = await this.readChanges(s, address, pr);
     const number = pr?.number ?? null;
-    let changed = entry || github;
+    let changed = entry || github || counted;
     if (number !== s.prNumber) {
       if (prOpened({ primed: s.primed, before: s.prNumber, after: number })) s.opened = { number, at: Date.now() };
       s.prNumber = number;
@@ -310,7 +321,9 @@ export default class SessionSidebar extends View {
     const named = facts.pullRequest ?? (this.entry?.id === facts.entryId ? this.entry?.pr : null);
     const asked = this.shown?.github?.pr ?? null;
     if (!named) return asked;
-    return asked?.number === named.number ? { ...named, state: asked.state, draft: asked.draft, base: asked.base } : named;
+    return asked?.number === named.number
+      ? { ...named, state: asked.state, draft: asked.draft, base: asked.base, additions: asked.additions, deletions: asked.deletions }
+      : named;
   }
 
   // Asks GitHub about the session's pull request through gh, in its checkout: at most once a minute
@@ -320,11 +333,7 @@ export default class SessionSidebar extends View {
   async readGitHub(s, address) {
     const { folder, branch } = githubTarget(s.facts, panes().find((p) => p.terminal === address));
     if (!folder || !branch) return false;
-    if (!this.roots.has(folder)) {
-      const top = await exec("git", ["-C", folder, "rev-parse", "--show-toplevel"], { timeout: 10_000 }).catch(() => null);
-      this.roots.set(folder, top?.code === 0 ? top.stdout.trim().replace(/\\/g, "/") : null);
-    }
-    const root = this.roots.get(folder);
+    const root = await this.rootOf(folder);
     const key = `${root}\0${branch}`;
     const held = this.github.get(key) ?? null;
     const named = s.facts.pullRequest ?? (this.entry?.id === s.facts.entryId ? this.entry?.pr : null);
@@ -339,6 +348,44 @@ export default class SessionSidebar extends View {
     }
     s.github = this.github.get(key) ?? null;
     return was !== JSON.stringify(s.github?.pr ?? null);
+  }
+
+  // A folder's git top level, asked once: null outside a repository.
+  async rootOf(folder) {
+    if (!this.roots.has(folder)) {
+      const top = await exec("git", ["-C", folder, "rev-parse", "--show-toplevel"], { timeout: 10_000 }).catch(() => null);
+      this.roots.set(folder, top?.code === 0 ? top.stdout.trim().replace(/\\/g, "/") : null);
+    }
+    return this.roots.get(folder);
+  }
+
+  // Counts what the session's checkout changed against its base — `git diff --shortstat` from the
+  // merge base, so uncommitted edits count and what landed on the base since does not: at most
+  // every COUNT_CHANGES_MS per checkout and base, at once after a push or gh pr create. Nothing is
+  // fetched. A failure keeps what was counted. Answers whether what is shown changed.
+  async readChanges(s, address, pr) {
+    const { folder } = githubTarget(s.facts, panes().find((p) => p.terminal === address));
+    const root = folder ? await this.rootOf(folder) : null;
+    if (!root) {
+      const had = s.changes !== null;
+      s.changes = null;
+      return had;
+    }
+    const base = diffBase(pr);
+    const key = `${root}\0${base}`;
+    const held = this.changes.get(key) ?? null;
+    const nudged = s.facts.nudges !== s.changesSeen;
+    s.changesSeen = s.facts.nudges;
+    const was = JSON.stringify(s.changes ?? null);
+    if (nudged || !held || Date.now() - held.at >= COUNT_CHANGES_MS) {
+      const git = (args) => exec("git", ["-C", root, ...args], { timeout: 10_000 }).catch(() => null);
+      const fork = await git(["merge-base", "HEAD", base]);
+      const stat = fork?.code === 0 ? await git(["diff", "--shortstat", fork.stdout.trim()]) : null;
+      const changes = stat?.code === 0 ? changesFromShortstat(stat.stdout) : null;
+      this.changes.set(key, { at: Date.now(), base, changes: changes ?? held?.changes ?? null, failed: changes === null });
+    }
+    s.changes = this.changes.get(key) ?? null;
+    return was !== JSON.stringify(s.changes);
   }
 
   // The settings files for the session's folder and Claude folder, read again when either changes
@@ -394,6 +441,26 @@ export default class SessionSidebar extends View {
       .when(note !== null, (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(note)));
   }
 
+  // A small button that copies `text` and shows a tick for a moment.
+  copyButton(t, id, text, what) {
+    const done = this.copied?.id === id;
+    return div().id(id).flex_none().w(22).h(22).flex().items_center().justify_center().rounded(4).cursor_pointer()
+      .text_color(done ? t.successText : t.muted)
+      .hover((s) => s.bg(t.selected).text_color(t.foreground))
+      .tooltip(done ? "Copied" : `Copy ${what}`)
+      .on_click((_e, cx) => {
+        cx.write_to_clipboard(text);
+        const mark = { id };
+        this.copied = mark;
+        cx.notify();
+        cx.timer.after(COPIED_MS, (cx) => {
+          if (this.copied === mark) this.copied = null;
+          cx.notify();
+        });
+      })
+      .child(svg(`mods/backlog-session/${done ? "check" : "copy"}.svg`).size(13));
+  }
+
   muted(t, text) {
     return div().px(8).py(4).text_size(12).text_color(t.muted).child(text);
   }
@@ -427,17 +494,45 @@ export default class SessionSidebar extends View {
     return section.child(this.line(t, "session-entry", "entry", div().truncate().tooltip(view.title).child(view.title), note));
   }
 
+  // Where the session works: its folder and its branch, each with a copy button.
   environment(t, facts) {
     const pane = panes().find((p) => p.terminal === this.shown?.address);
     const branch = pane?.branch || facts.branch;
     const folder = facts.cwd || pane?.cwd;
-    const pr = this.pullRequest(facts);
     return v_flex()
       .child(this.heading(t, "Environment"))
-      .when(Boolean(folder), (el) => el.child(this.line(t, "session-folder", "folder", div().truncate().tooltip(folder).child(worktreeText(folder)))))
+      .when(Boolean(folder), (el) => el.child(this.line(t, "session-folder", "folder",
+        h_flex().gap(4).items_center()
+          .child(div().flex_1().min_w(0).truncate().tooltip(folder).child(worktreeText(folder)))
+          .child(this.copyButton(t, "copy-folder", folder, "folder path")))))
       .child(this.line(t, "session-branch", "branch",
-        div().truncate().font_family(fonts.mono).text_size(12).when(!branch, (d) => d.text_color(t.muted)).child(branch || "No branch"),
-        folder && branch ? "Worktree" : null))
+        h_flex().gap(4).items_center()
+          .child(div().flex_1().min_w(0).truncate().font_family(fonts.mono).text_size(12).when(!branch, (d) => d.text_color(t.muted)).child(branch || "No branch"))
+          .when(Boolean(branch), (el) => el.child(this.copyButton(t, "copy-branch", branch, "branch name"))),
+        folder && branch ? "Worktree" : null));
+  }
+
+  // What the session changed and where it goes: the lines added and removed against the base, and
+  // the pull request, as the Code tab's Changes section.
+  changesSection(t, facts) {
+    const pr = this.pullRequest(facts);
+    const counted = this.shown?.changes ?? null;
+    const shown = shownChanges(counted?.changes ?? null, pr);
+    const base = counted?.base?.replace(/^origin\//, "") ?? null;
+    let diff;
+    if (!shown) diff = this.line(t, "session-changes", "diff", div().truncate().text_color(t.muted).child(!counted ? "No checkout to count" : counted.failed ? `Can't count: no ${counted.base} here` : "Not counted yet"));
+    else if (shown.additions + shown.deletions === 0) diff = this.line(t, "session-changes", "diff", div().truncate().text_color(t.muted).child(base && base !== "HEAD" ? `No changes against ${base}` : "No changes"));
+    else {
+      const tip = shown.from === "pull-request" ? `As pull request #${pr.number} counts them` : `Against ${base && base !== "HEAD" ? base : "the default branch"}, uncommitted edits included`;
+      diff = this.line(t, "session-changes", "diff",
+        h_flex().id("session-changes-count").gap(6).items_center().font_family(fonts.mono).text_size(12).tooltip(tip)
+          .child(div().text_color(t.successText).child(`+${shown.additions}`))
+          .child(div().text_color(t.errorText).child(`\u2212${shown.deletions}`)),
+        shown.files === null ? null : `${shown.files} file${shown.files === 1 ? "" : "s"}`);
+    }
+    return v_flex()
+      .child(this.heading(t, "Changes"))
+      .child(diff)
       .child(pr
         ? this.prLine(t, pr)
         : this.line(t, "session-pr", "pull-request", div().truncate().text_color(t.muted).child("No pull request yet")));
@@ -585,6 +680,8 @@ export default class SessionSidebar extends View {
       .child(this.tasks(t, facts))
       .child(this.rule(t))
       .child(this.outputs(t, facts))
+      .child(this.rule(t))
+      .child(this.changesSection(t, facts))
       .when(Boolean(this.problem), (el) => el.child(this.said(this.problem, this.problemTone))));
   }
 }

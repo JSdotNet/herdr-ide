@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   contextBreakdown, contextPercent, emptyFacts, entryView, fold, foldSubagentText, foldText, followedAddress, folderName, formatShare, formatTokens,
-  ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow, shouldAskGitHub, taskLook, windowLabel, worktreeText,
+  changesFromShortstat, diffBase, shownChanges, ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow, shouldAskGitHub, taskLook, windowLabel, worktreeText,
 } from "./session.js";
 import { readFileSync } from "node:fs";
 
@@ -329,16 +329,16 @@ test("a git push or gh pr create in either thread nudges the pane to ask GitHub;
 
 test("gh's answer, a list or one pull request, reads as the pull request and its state", () => {
   const listed = JSON.stringify([{ number: 2411, url: "https://github.com/JSdotNet/Backlog/pull/2411", state: "OPEN", isDraft: true, baseRefName: "main" }]);
-  assert.deepEqual(pullRequestFromGh(listed), { repository: "JSdotNet/Backlog", number: 2411, url: "https://github.com/JSdotNet/Backlog/pull/2411", state: "open", draft: true, base: "main" });
-  const viewed = JSON.stringify({ number: 7, url: "https://github.com/o/r/pull/7", state: "MERGED", isDraft: false, baseRefName: "plan/x" });
-  assert.deepEqual(pullRequestFromGh(viewed), { repository: "o/r", number: 7, url: "https://github.com/o/r/pull/7", state: "merged", draft: false, base: "plan/x" });
+  assert.deepEqual(pullRequestFromGh(listed), { repository: "JSdotNet/Backlog", number: 2411, url: "https://github.com/JSdotNet/Backlog/pull/2411", state: "open", draft: true, base: "main", additions: null, deletions: null });
+  const viewed = JSON.stringify({ number: 7, url: "https://github.com/o/r/pull/7", state: "MERGED", isDraft: false, baseRefName: "plan/x", additions: 589, deletions: 52 });
+  assert.deepEqual(pullRequestFromGh(viewed), { repository: "o/r", number: 7, url: "https://github.com/o/r/pull/7", state: "merged", draft: false, base: "plan/x", additions: 589, deletions: 52 });
   for (const nothing of ["", "[]", "not json", "null", JSON.stringify([{ number: "x" }]), undefined]) assert.equal(pullRequestFromGh(nothing), null, String(nothing));
 });
 
 test("GitHub is asked about the known pull request by number, else about the branch", () => {
-  assert.deepEqual(ghArguments({ pullRequest: { number: 12 }, branch: "b" }), ["pr", "view", "12", "--json", "number,url,state,isDraft,baseRefName"]);
+  assert.deepEqual(ghArguments({ pullRequest: { number: 12 }, branch: "b" }), ["pr", "view", "12", "--json", "number,url,state,isDraft,baseRefName,additions,deletions"]);
   assert.deepEqual(ghArguments({ pullRequest: null, branch: "claude/demo" }),
-    ["pr", "list", "--head", "claude/demo", "--state", "all", "--json", "number,url,state,isDraft,baseRefName", "--limit", "1"]);
+    ["pr", "list", "--head", "claude/demo", "--state", "all", "--json", "number,url,state,isDraft,baseRefName,additions,deletions", "--limit", "1"]);
   assert.equal(ghArguments({ pullRequest: null, branch: null }), null);
 });
 
@@ -389,4 +389,27 @@ test("gh pr new, the alias, names the pull request as gh pr create does", () => 
   const f = foldText(emptyFacts(), lines(use("a", "Bash", { command: "gh pr new --fill" }), result("a", "https://github.com/o/r/pull/5\n")));
   assert.equal(f.pullRequest?.number, 5);
   assert.equal(f.nudges, 1);
+});
+
+test("the Changes section counts against the pull request's base, else origin's default branch", () => {
+  assert.equal(diffBase({ base: "plan/x" }), "origin/plan/x");
+  assert.equal(diffBase(null), "origin/HEAD");
+  assert.equal(diffBase({ base: null }), "origin/HEAD");
+});
+
+test("git diff --shortstat reads as files, lines added and lines removed", () => {
+  assert.deepEqual(changesFromShortstat(" 12 files changed, 589 insertions(+), 52 deletions(-)\n"), { files: 12, additions: 589, deletions: 52 });
+  assert.deepEqual(changesFromShortstat(" 1 file changed, 1 insertion(+)"), { files: 1, additions: 1, deletions: 0 });
+  assert.deepEqual(changesFromShortstat(" 2 files changed, 3 deletions(-)"), { files: 2, additions: 0, deletions: 3 });
+  assert.deepEqual(changesFromShortstat(""), { files: 0, additions: 0, deletions: 0 });
+  assert.equal(changesFromShortstat("fatal: bad revision"), null);
+});
+
+test("the checkout's own diff wins; a checkout level with its base shows the pull request's counts", () => {
+  const pr = { number: 7, additions: 589, deletions: 52 };
+  assert.deepEqual(shownChanges({ files: 3, additions: 10, deletions: 2 }, pr), { files: 3, additions: 10, deletions: 2, from: "checkout" });
+  assert.deepEqual(shownChanges({ files: 0, additions: 0, deletions: 0 }, pr), { files: null, additions: 589, deletions: 52, from: "pull-request" });
+  assert.deepEqual(shownChanges(null, pr), { files: null, additions: 589, deletions: 52, from: "pull-request" });
+  assert.deepEqual(shownChanges({ files: 0, additions: 0, deletions: 0 }, null), { files: 0, additions: 0, deletions: 0, from: "checkout" });
+  assert.equal(shownChanges(null, { number: 7, additions: null, deletions: null }), null);
 });
