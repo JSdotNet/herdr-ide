@@ -178,6 +178,16 @@ export const statusTones = Object.freeze({
   "": Object.freeze({ bg: colors.backgroundRaised, ink: colors.textPrimary }),
 });
 
+// A devbook chapter's sync verdict badge: its ink on its surface, each a pair the stylesheet
+// already carries — aligned the success pair, code-ahead needs-you on warning, spec-ahead working
+// on info, conflict the error pair.
+export const verdictTones = Object.freeze({
+  aligned: Object.freeze({ ink: colors.successText, bg: colors.success }),
+  "code-ahead": Object.freeze({ ink: state.needsYou, bg: colors.warning }),
+  "spec-ahead": Object.freeze({ ink: state.working, bg: colors.info }),
+  conflict: Object.freeze({ ink: colors.errorText, bg: colors.error }),
+});
+
 // A filter chip: a 26px pill, outlined in the border with secondary ink, or — the selected one —
 // filled in the brand with inverse ink.
 export function chip(el, { selected = false } = {}) {

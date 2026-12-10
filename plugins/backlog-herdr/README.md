@@ -474,7 +474,9 @@ desktop app does, from the Markdown in the session's worktree, and draws it as s
 | This session | pinned above the tree: a teal dot, "This session", the session's name and its entry's title, an "Only these" toggle that narrows the tree to the chapters below, then each chapter related to the session with a chip per reason | see below |
 | Tree | each devbook folder, its subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), each chapter read with `readTextFile`; read again every 30 seconds and after a note is posted |
 | Notes | each chapter's open notes, the default branch's | `list_knowledge_chapters` |
-| Chapter | the chosen chapter as Markdown, selectable; above it, a "changed here" mark for each heading the session's worktree added or renamed | `readTextFile` from the worktree into `TextView.markdown`; the headings against `git show <merge-base>:<path>`, a renamed chapter's at its old path |
+| Chapter header | the chapter's path in mono 11 px, its kind tag and title, then a chip row: its status, its sync verdict, the session's reasons and its open notes — see below | the chapter's own `meta`, the verdicts, "This session" and the note counts |
+| Chapter | the chosen chapter's body as Markdown, selectable, below the title and `meta` block the header draws; above it, a "changed here" mark for each heading the session's worktree added or renamed | `readTextFile` from the worktree into `TextView.markdown`; the headings against `git show <merge-base>:<path>`, a renamed chapter's at its old path |
+| Links | LINKS at the chapter's foot: a chip per C4 element, citing decision, related and depends-on chapter and referencing entry, then Open in Backlog — see below | the tree's chapter models, the in-progress entries and the session's |
 | Note box | opens on a selection; Post note sends the selected words quoted, then the note, to the section the selection starts in | `devbook_post_note`, kind `comment`, with the session's `sessionId` |
 | Footer | the repository and where the tree was read: `worktree <folder>`, or `Default branch` | — |
 
@@ -504,6 +506,39 @@ the tree, then every 30 seconds and after a note is posted — each tick while a
 still being read, 4 MB at a time — and the open chapter and its marks are read again with it. A
 Backlog that cannot be read says so above the list. `mods/backlog-devbook/session-list.js` holds the
 reasons, held by `session-list.test.mjs`; `claude-session.js` finds the session and its transcript.
+
+Every chapter the reading pane opens has the same frame, the design's Adr and Arc42 artboards; a
+body of its own per kind comes later, and until then every kind reads as Markdown. The header's
+verdict badge is the chapter's latest sync verdict — its file's own, else the most serious of its
+sections' — and `unresolved` draws none:
+
+| Verdict | Ink on surface |
+| --- | --- |
+| aligned | `#72C086` on `#1A3A22` |
+| code-ahead | `#F0A868` on `#3D2E00` |
+| spec-ahead | `#7FD1C1` on `#0A2C31` |
+| conflict | `#EC8E97` on `#3D0A0D` |
+
+The LINKS row lists, in this order:
+
+| Chip | From | Opens |
+| --- | --- | --- |
+| C4 · element | the chapter's `c4` and `c4-touches` | the first other chapter whose `c4` names that element, a C4 view first |
+| ADR nnnn | each decision record whose `related` names this chapter, the reverse scan; an org record under `adr/guidelines/` reads Guideline nnnn | that record |
+| related, depends-on | the chapter's own `related` and `depends-on`, a citing decision not twice | that chapter |
+| Entry · title | each in-progress entry, and the session's own, whose Devbook references name it; a `#brain:` one never | the entry in Backlog's Tasks |
+| Open in Backlog | — | this chapter in Backlog's Devbook |
+
+A chip whose target the tree does not hold is drawn faded and opens nothing. The app's fallback
+tree has no Markdown, so there the reverse scan and the C4 lookups find nothing, while related and
+depends-on chips still open. A chip opens a
+chapter in the tab; an entry and Open in Backlog go to the app through its `backlog://window/…`
+link (local ADR 0043 §7), handed to the system with `open_url`, since the Herdr mods grant may not
+call `open_window`. A selection in the body still posts its note to the section it starts in: its
+range is the body's, and the title and `meta` block it starts after are added back.
+`mods/backlog-devbook/reading-header.js` holds the header, the body's start and the links as pure
+functions, held by `reading-header.test.mjs`; the verdict tones are `verdictTones` of
+`backlog-theme.js`.
 
 A posted note is a default-branch Devbook note, so `handle-remarks` finds it with
 `devbook_list_notes` and answers it there. The Instructions folder, whose root is the whole clone,

@@ -20,17 +20,23 @@
 // with read_item), those its worktree changes against the default branch, and those an open note
 // it posted is on — through devbook_post_note in its transcript, or from this tab, which records
 // each note it posts in <appHome>/backlog/devbook-session-notes.json and passes the session's id.
+//
+// The reading pane frames every chapter the same way (./reading-header.js, design artboards Adr
+// and Arc42): its path in mono, kind tag and title, a chip row — status, sync verdict, the
+// session's reasons, open notes — then its body, and a LINKS row at the foot whose chips open
+// their chapter in the tab, or an entry or the chapter itself in Backlog.
 
 import { mkdir, readFile } from "fs/promises";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { agents, appHome, checking, exec, focused, home, panes, props, readTextFile, shared, terminals, theme, window as app, writeTextFile } from "herdr";
 import { BacklogClient } from "./backlog.js";
-import { badge, button as buttonStyle, chip, delivery as tones, fontWeight, fonts, message, palette, statusTones } from "./backlog-theme.js";
+import { badge, button as buttonStyle, chip, colors, delivery as tones, fontWeight, fonts, message, palette, statusTones } from "./backlog-theme.js";
 import { SELECTED, chapterName, followedAddress, noteAddress, noteBody, repositoryOfRemote } from "./devbook.js";
 import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
 import { chapterDelivery, deliveryContext, verdictsOf } from "./delivery-state.js";
 import { navigatorOf } from "./navigator.js";
+import { backlogLinkOf, bodyStart, chapterVerdict, headerOf, linksOf } from "./reading-header.js";
 import { sessionIdOf, transcriptOf, utf8 } from "./claude-session.js";
 import {
   RELATED_COLOUR, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
@@ -79,9 +85,10 @@ export default class DevbookTab extends View {
     this.area = "all"; // the area chip selected
     this.off = new Set(); // the delivery states toggled off
     this.delivery = new Map(); // chapter path → chapterDelivery, from the worktree's Markdown
+    this.verdicts = null; // deliveryContext's verdictsIn, for the reading pane's verdict badge
     this.entries = { repository: null, at: 0, list: [] }; // the in-progress entries, read_item's
-    this.open = null; // { path, markdown } of the chapter shown, markdown null while it is read
-    this.selection = null; // { path, text, range } the note box is about
+    this.open = null; // { path, markdown, changedHere, model } of the chapter shown, markdown null while it is read
+    this.selection = null; // { path, text, range, offset } the note box is about: range in the body, offset where it starts
     this.posting = false;
     this.said = null; // a line under the note box: what happened to the last note
     this.problem = null;
@@ -156,7 +163,7 @@ export default class DevbookTab extends View {
   async refresh() {
     const { root, repository } = await this.placeNow();
     if (root !== this.root || repository !== this.repository) {
-      Object.assign(this, { root, repository, source: null, countsProblem: null, chapters: null, local: null, related: null, delivery: new Map(), treeAt: 0, open: null, selection: null, said: null, problem: null });
+      Object.assign(this, { root, repository, source: null, countsProblem: null, chapters: null, local: null, related: null, delivery: new Map(), verdicts: null, treeAt: 0, open: null, selection: null, said: null, problem: null });
       if (!root && !repository) return true;
     }
     if ((!root && !repository) || Date.now() - this.treeAt < TREE_MS) return false;
@@ -240,9 +247,11 @@ export default class DevbookTab extends View {
     const files = await this.readWorktree(root);
     const local = files?.map((f) => f.chapter) ?? null;
     let delivery = new Map();
+    let verdicts = null;
     if (files) {
       const context = await this.deliveryContextOf(root, repository);
       delivery = new Map(files.map((f) => [f.chapter.path, chapterDelivery(f.chapter.path, f.markdown, context)]));
+      verdicts = context.verdictsIn;
     }
     const { answer: notes = null, error } = await listing;
     let problem = null;
@@ -255,6 +264,7 @@ export default class DevbookTab extends View {
     this.source = local ? "worktree" : "default";
     this.chapters = local ? devbookOf(local, notes) : notes;
     this.delivery = delivery;
+    this.verdicts = verdicts;
     this.problem = null;
     this.countsProblem = problem;
     this.local = local;
@@ -281,7 +291,11 @@ export default class DevbookTab extends View {
     if (!open || open.markdown === null || this.source !== "worktree") return;
     const markdown = await readTextFile(`${this.root}/${open.path}`).catch(() => open.markdown);
     const changedHere = await this.changedHere(this.root, open.path, markdown);
-    if (this.open?.path === open.path) this.open = { ...this.open, markdown, changedHere };
+    if (this.open?.path !== open.path) return;
+    // A selection's range is the body's: once the title or meta above it changed length, it no
+    // longer points at the words the reader chose.
+    if (this.selection?.path === open.path && bodyStart(markdown) !== this.selection.offset) this.selection = null;
+    this.open = { ...this.open, markdown, changedHere, model: chapterOf(open.path, markdown) };
   }
 
   // The session's Claude id and what its transcript says, read a new part at a time.
@@ -327,11 +341,13 @@ export default class DevbookTab extends View {
     const problems = [];
     let entryTitle = null;
     let references = [];
+    let entry = null;
     if (s?.facts.entryId) {
       try {
         const item = await this.backlog.call("read_item", { id: s.facts.entryId });
         entryTitle = item?.title ?? null;
         references = Array.isArray(item?.devbookReferences) ? item.devbookReferences : [];
+        entry = { id: item?.id ?? s.facts.entryId, title: entryTitle, devbookReferences: references };
       } catch (e) {
         this.backlog.forget();
         problems.push(failure(e));
@@ -353,7 +369,7 @@ export default class DevbookTab extends View {
       return { ...r, name: chapterName(r.path), kind: kindOf(model) };
     });
     return {
-      sessionId: s?.sessionId ?? null, name, entryTitle, rows, paths: new Set(rows.map((r) => r.path)),
+      sessionId: s?.sessionId ?? null, name, entryTitle, entry, rows, paths: new Set(rows.map((r) => r.path)),
       changed: new Set(changed), renamed, base, problem: problems[0] ?? null,
     };
   }
@@ -405,7 +421,7 @@ export default class DevbookTab extends View {
           : (await this.backlog.call("read_knowledge_chapter", { repository, chapterPath: path }))?.markdown;
         const text = String(markdown ?? "");
         const changedHere = await this.changedHere(root, path, text);
-        if (current()) this.open = { path, markdown: text, changedHere };
+        if (current()) this.open = { path, markdown: text, changedHere, model: chapterOf(path, text) };
       } catch (e) {
         this.backlog.forget();
         if (current()) this.open = { path, markdown: null, error: failure(e) };
@@ -436,7 +452,9 @@ export default class DevbookTab extends View {
     const sessionId = this.mine?.address === this.session ? this.mine?.sessionId ?? null : null;
     cx.spawn(async (cx) => {
       try {
-        const address = noteAddress(sel.path, this.open.markdown, sel.range);
+        // The selection's range is the body's, which starts after the title and meta the header draws.
+        const range = sel.range ? { start: sel.range.start + sel.offset, end: sel.range.end + sel.offset } : null;
+        const address = noteAddress(sel.path, this.open.markdown, range);
         const answer = await this.backlog.call("devbook_post_note", {
           repository,
           address,
@@ -643,13 +661,8 @@ export default class DevbookTab extends View {
     if (this.open.markdown === null) return pane.child(div().text_size(12).text_color(t.muted).child("Reading the chapter…"));
     const path = this.open.path;
     const md = this.open.markdown;
-    let view = TextView.markdown(`devbook-md-${path}`, md).selectable(true).on_selection_change((s, cx) => {
-      if (s?.text) {
-        this.selection = { path, text: s.text, range: s.range ?? null };
-        this.said = null;
-        cx.notify();
-      }
-    });
+    const offset = bodyStart(md);
+    let view = this.body(t, path, md.slice(offset), offset);
     const range = this.selection?.path === path ? this.selection.range : null;
     if (range) view = view.highlight_range(range.start, range.end, t.selection);
     // An archived repository's devbook is read-only: Backlog refuses a note there. A worktree with
@@ -657,7 +670,7 @@ export default class DevbookTab extends View {
     const archived = this.chapters?.archived === true || !this.repository;
     const changedHere = this.open.changedHere ?? [];
     return pane
-      .child(div().text_size(11).text_color(t.muted).truncate().child(path))
+      .child(this.header(t, path, this.open.model ?? null))
       .when(changedHere.length > 0, (el) => el.child(v_flex().gap(4)
         .children(changedHere.map((h) => h_flex().gap(8).items_center().text_size(12)
           .child(div().px(7).h(18).flex().items_center().rounded(9).border(1).border_color(RELATED_COLOUR)
@@ -669,7 +682,100 @@ export default class DevbookTab extends View {
         .child(this.repository ? "This repository is archived: its devbook takes no new notes." : "This worktree has no GitHub remote, so a note has nowhere to go.")))
       .when(Boolean(this.said) && this.said.ok, (el) => el.child(div().text_size(12).text_color(t.done).child(this.said.text)))
       .when(Boolean(this.said) && !this.said.ok, (el) => el.child(message(h_flex(), { marker: div() })
-        .child(div().flex_1().min_w(0).child(this.said.text))));
+        .child(div().flex_1().min_w(0).child(this.said.text))))
+      .child(this.links(t, path, this.open.model ?? null));
+  }
+
+  // The chapter's body below its header. Every kind reads as Markdown until a view of its own is
+  // added here; a selection's range is the body's, `offset` where the body starts in the file.
+  body(_t, path, markdown, offset) {
+    return TextView.markdown(`devbook-md-${path}`, markdown).selectable(true).on_selection_change((s, cx) => {
+      if (s?.text) {
+        this.selection = { path, text: s.text, range: s.range ?? null, offset };
+        this.said = null;
+        cx.notify();
+      }
+    });
+  }
+
+  // The tree's chapter row for a path: its open notes and status, the default branch's counts.
+  treeChapter(path) {
+    for (const f of this.chapters?.contexts ?? []) {
+      const c = (f.chapters ?? []).find((x) => x.path === path);
+      if (c) return c;
+    }
+    return null;
+  }
+
+  // The header: the path in mono 11 px, the kind tag and the title, then the chip row — status,
+  // verdict, the session's reasons and the open notes.
+  header(t, path, model) {
+    const row = this.treeChapter(path);
+    const h = headerOf(path, model, row?.status ?? null);
+    const verdict = this.verdicts ? chapterVerdict(this.verdicts(path), model?.headings?.find((x) => x.level === 1)?.slug ?? null) : null;
+    const reasons = this.related?.rows?.find((r) => r.path === path)?.reasons ?? [];
+    const notes = row?.openNotes ?? 0;
+    const chips = h_flex().id("devbook-header-chips").flex_wrap().gap(6).items_center()
+      .when(Boolean(h.status), (el) => el.child(this.status(t, h.status)))
+      .when(Boolean(verdict), (el) => el.child(div().id("devbook-verdict").px(7).h(18).flex().items_center().rounded(3).text_size(11)
+        .bg(verdict.bg).text_color(verdict.ink).tooltip("The latest sync verdict on this chapter").child(verdict.label)))
+      .children(reasons.map((reason) => this.chip(reason)))
+      .when(notes > 0, (el) => el.child(h_flex().gap(5).items_center().text_size(11).text_color(t.muted)
+        .child(this.count(t, notes)).child(notes === 1 ? "open note" : "open notes")));
+    return v_flex().id("devbook-header").gap(8)
+      .child(div().font_family(fonts.mono).text_size(11).text_color(t.muted).truncate().tooltip(path).child(path))
+      .child(h_flex().gap(10).items_center()
+        .when(Boolean(h.tag), (el) => el.child(div().flex_none().text_size(10).font_weight(fontWeight.semibold).text_color(t.dim).child(h.tag)))
+        .child(div().flex_1().min_w(0).text_size(22).font_weight(fontWeight.medium).child(h.title)))
+      .child(chips);
+  }
+
+  // The LINKS row at the chapter's foot: each chip opens its chapter in the tab, an entry in
+  // Backlog, and "Open in Backlog" this chapter in the app's Devbook.
+  links(t, path, model) {
+    const entries = [...(this.entries.repository === this.repository ? this.entries.list : []), ...(this.related?.entry ? [this.related.entry] : [])];
+    // The app's tree has no Markdown: its chapters are paths alone, so related and depends-on
+    // still open, while the reverse scan and the C4 lookups need the worktree's models.
+    const models = this.local ?? (this.chapters?.contexts ?? []).flatMap((f) => (f.chapters ?? []).map((c) => ({ path: c.path, meta: null })));
+    const chips = linksOf(model, { models, entries });
+    const row = h_flex().id("devbook-links-row").flex_wrap().gap(6);
+    for (const c of chips) {
+      const live = Boolean(c.path || c.entryId);
+      row.child(div().id(`link-${c.key}`).px(8).py(2).rounded(4).border(1).text_size(12)
+        .border_color(c.kind === "c4" ? colors.primary : t.border)
+        .text_color(c.kind === "c4" ? colors.primary : t.foreground)
+        .when(!live, (el) => el.opacity(0.6))
+        .when(live, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.follow(c, cx)))
+        .tooltip(c.tooltip)
+        .child(c.label));
+    }
+    const repository = this.repository;
+    row.child(div().id("link-open-in-backlog").px(8).py(2).rounded(4).border(1).text_size(12)
+      .border_color(t.border).text_color(t.muted)
+      .when(!repository, (el) => el.opacity(0.6))
+      .when(Boolean(repository), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => this.openInBacklog(backlogLinkOf("devbook", [["chapter", path], ["scope", repository]]), cx)))
+      .tooltip(repository ? "Open this chapter in the Backlog app's Devbook" : "This worktree has no GitHub remote, so Backlog has no devbook for it.")
+      .child("Open in Backlog"));
+    return v_flex().id("devbook-links").gap(6).pt(10).border_t(1).border_color(t.border)
+      .child(div().text_size(11).font_weight(fontWeight.semibold).text_color(t.muted).child("LINKS"))
+      .child(row);
+  }
+
+  follow(chip, cx) {
+    if (chip.path) this.openChapter(chip.path, cx);
+    else if (chip.entryId) this.openInBacklog(backlogLinkOf("tasks", [["entry", chip.entryId]]), cx);
+  }
+
+  // Hands a backlog:// link to the system, which opens it in the installed app; a failure says so
+  // under the chapter.
+  openInBacklog(link, cx) {
+    try {
+      cx.open_url(link);
+    } catch (e) {
+      this.said = { ok: false, text: `Not opened in Backlog: ${failure(e)}` };
+      cx.notify();
+    }
   }
 
   render(_cx) {
