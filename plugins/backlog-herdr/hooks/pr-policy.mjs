@@ -5,7 +5,13 @@
 // <plan|orchestrator>, which sets BACKLOG_UNATTENDED on the claude process; a hook inherits
 // claude's environment, in a sub-agent too, and a tool call cannot set it for claude.
 //
-//   marked, or not `gh pr create`/`gh pr new`   no output: the normal permission flow decides
+// The policy is herdr's: it holds only a session in a herdr terminal, which herdr marks with
+// HC_TERMINAL_ID. A session outside one — Claude Desktop's, which backlog-desktop's execute-plan and
+// dispatch-sessions start unattended through start_session — is left to its host's permission flow,
+// so the plugin enabled in both hosts does not hold Desktop's entry sessions.
+//
+//   no herdr terminal, marked, or not
+//   `gh pr create`/`gh pr new`                  no output: the normal permission flow decides
 //   unmarked, in bypassPermissions or dontAsk   permissionDecision "deny": no prompt reaches the
 //                                               person there (bypassPermissions shows none, so "ask"
 //                                               may pass silently; dontAsk denies it without a
@@ -55,6 +61,7 @@ export const PROMPTLESS_MODES = Object.freeze(["bypassPermissions", "dontAsk"]);
 export function decide({ toolName, command, env, permissionMode }) {
   if (toolName !== "Bash" && toolName !== "PowerShell") return null;
   if (!opensPullRequest(command)) return null;
+  if (!env?.HC_TERMINAL_ID) return null;
   if (MARKERS.includes(env?.BACKLOG_UNATTENDED)) return null;
   const deny = PROMPTLESS_MODES.includes(permissionMode);
   return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: deny ? "deny" : "ask", permissionDecisionReason: deny ? DENY_REASON : REASON } };
