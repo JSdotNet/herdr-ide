@@ -76,3 +76,20 @@ export function bellSaysNone(published, sessionId) {
   if (!published || published.error || !Array.isArray(published.sessions)) return null;
   return !published.sessions.includes(sessionId);
 }
+
+// Why a model, effort or mode pick can't send its keys to the terminal now, or null when it can.
+// `located`: whether a Claude process was found in the tab (`locate`) — true, false once a look
+// found none, null while still looking. Without one the tab's shell gets the keys: a Claude that
+// exited (a crash, an updater killing claude.exe) leaves its shell and herdr's last status behind,
+// and "More models" typed /model into PowerShell (2026-12-09). `busy`: a pick or a read of
+// Claude's list is under way. `box`: Claude shows a box of its own, which blocks the picks whose
+// presses would land in it (`needsPrompt`).
+export const NO_CLAUDE = "No Claude found in this tab";
+export function pickBlocker({ status, located, busy = false, box = false }, { needsPrompt = false } = {}) {
+  if (located === false) return NO_CLAUDE;
+  if (!located) return "Looking for Claude in this tab…";
+  if (status === "working" || status === "blocked") return "Can change once Claude stops";
+  if (needsPrompt && box) return "Close the box in Claude's terminal first";
+  if (busy) return "Can change once Claude stops";
+  return null;
+}

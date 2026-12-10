@@ -23,7 +23,7 @@ import COMMANDS from "./commands.js";
 import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
-import { SELECTED, followed, titleParts, subtitle, sessionTitle, questionsFor, bellSaysNone } from "./session.js";
+import { SELECTED, followed, titleParts, subtitle, sessionTitle, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE } from "./session.js";
 import { cleanScreen, promptGone, pickMono, widestLine, modeFrom, modeName, launchMode, modeChoices, modeLabel } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
@@ -937,7 +937,7 @@ export default class ClaudeChat extends View {
   // Each agent's chat is kept, so going back to one shows it at once; the tick then catches up.
   reset(address) {
     if (this.address) this.cache.set(this.address, { where: this.where, session: this.session, file: this.file,
-      pos: this.pos, items: this.items, tools: this.tools, skills: this.skills, subs: this.subs, looked: this.looked, lastReply: this.lastReply,
+      pos: this.pos, items: this.items, tools: this.tools, skills: this.skills, subs: this.subs, looked: this.looked, missing: this.missing, lastReply: this.lastReply,
       model: this.model, effort: this.effort, fill: this.fill, modeSaid: this.modeSaid, modeSeen: this.modeSeen });
     this.address = address;
     const kept = this.cache.get(address) ?? {};
@@ -956,6 +956,7 @@ export default class ClaudeChat extends View {
     this.modeSaid = kept.modeSaid ?? null; this.modeSeen = kept.modeSeen ?? null; this.modeDrop = false;
     this.fill = kept.fill ?? null;
     this.drop = null; this.pickNote = null;
+    this.missing = kept.missing ?? false;
     this.limit = PAGE; this.problem = null; this.screen = null; this.up = 0;
     // Which agent `screen` was last read for, and the time of the tick that read it.
     this.screenAt = null;
@@ -1112,6 +1113,8 @@ export default class ClaudeChat extends View {
     this.drop = null;
     // One run of keys at a time on a terminal.
     if (this.listing || this.pending) return;
+    // No keys without a Claude in the tab: its shell would get them.
+    if (!this.where) { this.pickNote = pickBlocker({ located: this.located() }); return cx.notify(); }
     // The picker's keys would land in a box that's open on Claude's screen (see boxText).
     if (this.screen) { this.pickNote = "Close the box in Claude's terminal first"; return cx.notify(); }
     this.pending = { kind, value, address, until: Date.now() + 20000 };
@@ -1206,6 +1209,8 @@ export default class ClaudeChat extends View {
   }
 
   // Claude's list for the dropdown, per computer or container (shared MODEL_LIST).
+  // Whether the tab's Claude was found: true, false once a look found none, null while looking.
+  located() { return this.where ? true : this.missing ? false : null; }
   modelsKey() { return this.where?.container ?? "local"; }
   keepModels(seen, whole) {
     if (!whole) return;
@@ -1221,6 +1226,8 @@ export default class ClaudeChat extends View {
   // own /model picker, opened on this agent's terminal and closed again with Esc.
   readModels(address, cx) {
     if (this.listing || this.pending) return;
+    // No keys without a Claude in the tab: its shell would get them.
+    if (!this.where) { this.pickNote = pickBlocker({ located: this.located() }); return cx.notify(); }
     if (this.screen) { this.pickNote = "Close the box in Claude's terminal first"; return cx.notify(); }
     this.listing = true;
     cx.notify();
@@ -1259,6 +1266,8 @@ export default class ClaudeChat extends View {
   pickMode(value, address, cx) {
     this.modeDrop = false;
     if (this.listing || this.pending) return;
+    // No keys without a Claude in the tab: its shell would get them.
+    if (!this.where) { this.pickNote = pickBlocker({ located: this.located() }); return cx.notify(); }
     if (this.screen) { this.pickNote = "Close the box in Claude's terminal first"; return cx.notify(); }
     this.pending = { kind: "mode", value, address, until: Date.now() + 60000 };
     this.pickNote = null;
@@ -1309,6 +1318,8 @@ export default class ClaudeChat extends View {
     const address = agent.address;
     const since = this.stoppedAt[address];
     if (!Object.keys(queuedFor(this.deferred, address)).length) return;
+    // No Claude found in the tab: the pick waits rather than being taken and refused.
+    if (!this.where) return;
     if (this.screenAt?.address !== address || since == null || this.screenAt.at < since) return;
     if (!canApply({ status: agent.status, screen: this.screen, pending: this.pending, listing: this.listing, idleSince: since, now })) return;
     // Taken off the queue before its keys go out: a failed apply shows its note and is not retried.
@@ -1356,9 +1367,11 @@ export default class ClaudeChat extends View {
     // A mode pick is the mode chip's to show; only a model or effort pick colours this one.
     const p = this.pending?.address === this.address && this.pending.kind !== "mode" ? this.pending : null;
     // Claude mid-turn: a pick is queued. Not while a pick or a read of the list has Claude's
-    // picker open either (`free`).
+    // picker open either (`free`), nor with no Claude in the tab (`missing`): its shell would get
+    // the keys, so nothing is queued for it either.
     const busy = agent.status === "working" || agent.status === "blocked";
-    const free = !this.listing && !this.pending;
+    const missing = this.located() === true ? null : pickBlocker({ located: this.located() });
+    const free = !this.listing && !this.pending && !missing;
     const ready = !busy && free;
     const queued = queuedFor(this.deferred, agent.address);
     const waiting = !p && ("model" in queued || "effort" in queued);
@@ -1434,7 +1447,7 @@ export default class ClaudeChat extends View {
         .children(EFFORTS.map(row("effort")))
         .when("effort" in queued, (el) => el.child(cancel("effort")))
         .child(div().px(8).pt(6).pb(2).text_size(px(10.5)).text_color(t.dim)
-          .child(busy ? QUEUED_FOOTER : "This session only. Mid-chat, a new effort makes the next reply re-read the history.")));
+          .child(missing ?? (busy ? QUEUED_FOOTER : "This session only. Mid-chat, a new effort makes the next reply re-read the history."))));
   }
 
   // A popover's "Cancel <value> after this turn" row, shown only while a pick of the kind is
@@ -1465,7 +1478,8 @@ export default class ClaudeChat extends View {
     const now = this.modeNow();
     const p = this.pending?.address === this.address && this.pending.kind === "mode" ? this.pending : null;
     const busy = agent.status === "working" || agent.status === "blocked";
-    const free = !this.listing && !this.pending;
+    const missing = this.located() === true ? null : pickBlocker({ located: this.located() });
+    const free = !this.listing && !this.pending && !missing;
     // While blocked `screen` is Claude's question, not a box in the way of a queued pick.
     const ready = !busy && free && !this.screen;
     const queued = queuedFor(this.deferred, agent.address).mode;
@@ -1505,10 +1519,10 @@ export default class ClaudeChat extends View {
         .child(modeLabel(mode));
     };
     const cancel = this.cancelRow(t, "mode-cancel", modeLabel(queued), agent.address, "mode");
-    const why = busy ? QUEUED_FOOTER
+    const why = missing ?? (busy ? QUEUED_FOOTER
       : this.screen ? "Close the box in Claude's terminal first"
         : now === "dontAsk" ? "Started in Don't ask: once left, it can't be picked again."
-          : "This session only, as shift+tab in the Terminal.";
+          : "This session only, as shift+tab in the Terminal.");
     return Popover.new("mode-drop").anchor("bottom_right")
       .open(open)
       .on_open_change((o, cx) => { this.modeDrop = o; this.pickNote = null; cx.notify(); })
@@ -1745,7 +1759,8 @@ export default class ClaudeChat extends View {
           const where = await locate(address);
           if (this.address !== address) return;
           this.where = where;
-          if (!where) this.problem = "Can't find this agent's Claude session.";
+          this.missing = !where;
+          if (!where) this.problem = `${NO_CLAUDE}: if it exited, start it again in the Terminal.`;
         }
         const where = this.where;
         if (where && this.address === address) {

@@ -1,7 +1,7 @@
 // node --test plugins/backlog-herdr/mods/backlog-chat/session.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { followed, titleParts, stateWord, subtitle, sessionTitle, questionsFor, bellSaysNone } from "./session.js";
+import { followed, titleParts, stateWord, subtitle, sessionTitle, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE } from "./session.js";
 
 const agents = [{ address: "t1", tab: "a" }, { address: "t2", tab: "b" }];
 
@@ -69,4 +69,33 @@ test("the bell's state says when there is nothing to ask Backlog for", () => {
   assert.equal(bellSaysNone({ sessions: ["s1"], error: true }, "s1"), null);
   assert.equal(bellSaysNone({ sessions: ["s2"] }, "s1"), true);
   assert.equal(bellSaysNone({ sessions: ["s1"] }, "s1"), false);
+});
+
+// pickBlocker: why a model, effort or mode pick can't send its keys now, or null.
+// Terminals t1m–t1s, 2026-12-09: Claude had exited under them (the shell lived on), herdr still
+// said done, and "More models" typed /model into PowerShell.
+test("no pick once a look found no Claude in the tab", () => {
+  assert.equal(pickBlocker({ status: "done", located: false }), NO_CLAUDE);
+  assert.equal(pickBlocker({ status: "working", located: false }), NO_CLAUDE);
+});
+
+test("no pick while the chat is still looking for the tab's Claude", () => {
+  assert.equal(pickBlocker({ status: "done", located: null }), "Looking for Claude in this tab…");
+});
+
+test("a found Claude takes picks while it waits", () => {
+  assert.equal(pickBlocker({ status: "done", located: true }), null);
+  assert.equal(pickBlocker({ status: "idle", located: true }), null);
+});
+
+test("no pick while Claude works, is blocked, or a pick is under way", () => {
+  assert.equal(pickBlocker({ status: "working", located: true }), "Can change once Claude stops");
+  assert.equal(pickBlocker({ status: "blocked", located: true }), "Can change once Claude stops");
+  assert.equal(pickBlocker({ status: "done", located: true, busy: true }), "Can change once Claude stops");
+});
+
+test("a box open in Claude's terminal blocks only the picks that ask, and is named first", () => {
+  assert.equal(pickBlocker({ status: "done", located: true, box: true }), null);
+  assert.equal(pickBlocker({ status: "done", located: true, box: true }, { needsPrompt: true }), "Close the box in Claude's terminal first");
+  assert.equal(pickBlocker({ status: "done", located: true, box: true, busy: true }, { needsPrompt: true }), "Close the box in Claude's terminal first");
 });

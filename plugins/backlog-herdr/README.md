@@ -410,7 +410,8 @@ Once Claude has stayed stopped for two ticks, with no box of its own open and no
 running, they apply one at a time through the same pick as a click, model first, then effort,
 then mode; a pick already equal to the live value is dropped without keys, and a failed one shows
 its note and is not retried. They apply only while their session is the one the chat shows, and
-are dropped when its agent closes or moves to another address. `deferred-picks.js` holds the
+are dropped when its agent closes or moves to another address. With no Claude found in the tab
+nothing is queued or applied: its shell would get the keys. `deferred-picks.js` holds the
 rules, held by `deferred-picks.test.mjs`. Leaving Don't ask changes what
 [`hooks/pr-policy.mjs`](hooks/pr-policy.mjs) does for a session no plan or orchestrator started: a
 `gh pr create` it denied there now asks the person. `screen.js` reads the footer and the command
@@ -567,12 +568,15 @@ command's flags.
 
 Only a session that `execute-plan` or the orchestrator started opens a pull request on its own —
 the project manager's go through the orchestrator. Any other herdr session's `gh pr create` waits
-for the person, so its flow stops at Personal Validation until they allow it.
+for the person, so its flow stops at Personal Validation until they allow it. The policy holds herdr
+terminals only: a Claude Desktop session — `backlog-desktop`'s `execute-plan` and `dispatch-sessions`
+start their entry sessions unattended there — is left to Desktop's own permission flow, with this
+plugin enabled in both hosts too.
 
 | Part | Does |
 | --- | --- |
 | The marker | `start-claude.ps1 --backlog-unattended plan` (execute-plan's children) or `orchestrator` (every orchestrator start: a project manager's entry, a plan the app queued, a red pull request's fixer) sets `BACKLOG_UNATTENDED` on the `claude` process. A tool call sets the environment only for its own child, never for Claude or its hooks, so a session cannot mark itself. The menu's Agents, Projects and New session starts pass none |
-| The hook | `hooks/pr-policy.mjs`, a Claude Code `PreToolUse` hook on `Bash` and `PowerShell` (`hooks/hooks.json`), in sub-agents too: a command that runs `gh pr create` or its alias `gh pr new` — `gh` or `gh.exe`, bare, by path or quoted, after `cd … &&`, `;`, `\|`, `&` or an env assignment — in an unmarked session gets `permissionDecision: "ask"`, so Claude Code's own prompt, tagged with the plugin and the policy, asks the person. A marked session, and every other command, gets no answer: the normal permission flow decides |
+| The hook | `hooks/pr-policy.mjs`, a Claude Code `PreToolUse` hook on `Bash` and `PowerShell` (`hooks/hooks.json`), in sub-agents too, acting only where herdr set `HC_TERMINAL_ID`, which it does in every terminal it runs: a command that runs `gh pr create` or its alias `gh pr new` — `gh` or `gh.exe`, bare, by path or quoted, after `cd … &&`, `;`, `\|`, `&` or an env assignment — in an unmarked session gets `permissionDecision: "ask"`, so Claude Code's own prompt, tagged with the plugin and the policy, asks the person. A marked session, and every other command, gets no answer: the normal permission flow decides |
 | The person | allows it in the prompt, or declines and the session holds at Personal Validation. A sub-agent's call, in the foreground or the background, asks the same way. In `bypassPermissions`, where no prompt shows, and `dontAsk`, where one is denied without a word, the hook reads the hook input's `permission_mode` and denies the call instead, its reason telling the session to stop at Personal Validation and ask; the person opens it with `!gh pr create …`, which is no tool call |
 
 The hook denies only in those two modes and offers no override a session could type; its own error answers nothing and
