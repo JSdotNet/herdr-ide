@@ -89,14 +89,14 @@ export default class DevbookTab extends View {
     return this.session;
   }
 
-  // The session's worktree and its repository, asked of git once per folder; a folder without a
-  // remote is asked again after a minute, so one added later is seen.
+  // The session's worktree and its repository, asked of git once per folder; a folder without
+  // either is asked again after a minute, so a remote added or a slow git later is seen.
   async placeNow() {
     const address = this.address();
     const cwd = address ? panes().find((p) => p.terminal === address)?.cwd ?? null : null;
     if (!cwd) return { root: null, repository: null };
     const known = this.places.get(cwd);
-    if (!known || (!known.repository && Date.now() - known.at > REMOTE_MS)) {
+    if (!known || ((!known.repository || !known.root) && Date.now() - known.at > REMOTE_MS)) {
       const git = (args) => exec("git", ["-C", cwd, ...args], { timeout: 10_000 }).catch(() => null);
       const [top, remote] = await Promise.all([git(["rev-parse", "--show-toplevel"]), git(["remote", "get-url", "origin"])]);
       this.places.set(cwd, {
@@ -128,7 +128,7 @@ export default class DevbookTab extends View {
   async refresh() {
     const { root, repository } = await this.placeNow();
     if (root !== this.root || repository !== this.repository) {
-      Object.assign(this, { root, repository, source: null, chapters: null, treeAt: 0, open: null, selection: null, said: null, problem: null });
+      Object.assign(this, { root, repository, source: null, countsProblem: null, chapters: null, treeAt: 0, open: null, selection: null, said: null, problem: null });
       if (!root && !repository) return true;
     }
     if ((!root && !repository) || Date.now() - this.treeAt < TREE_MS) return false;
@@ -139,7 +139,7 @@ export default class DevbookTab extends View {
   // The worktree's chapters, parsed; null when it has no worktree or no chapter under .devbook/.
   async readWorktree(root) {
     if (!root) return null;
-    const out = await exec("git", ["-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "--", ".devbook"], { timeout: 20_000 }).catch(() => null);
+    const out = await exec("git", ["-C", root, "-c", "core.quotePath=false", "ls-files", "--cached", "--others", "--exclude-standard", "--", ".devbook"], { timeout: 20_000 }).catch(() => null);
     const paths = out?.code === 0 ? chapterPaths(out.stdout) : [];
     if (paths.length === 0) return null;
     const read = await inBatches(paths, READS, async (path) => {
@@ -171,13 +171,14 @@ export default class DevbookTab extends View {
     if (root !== this.root || repository !== this.repository || seq !== this.treeSeq) return;
     this.source = local ? "worktree" : "default";
     this.chapters = local ? devbookOf(local, notes) : notes;
-    this.problem = problem;
+    this.problem = null;
+    this.countsProblem = problem;
   }
 
   openChapter(path, cx) {
     if (this.open?.path === path) return;
     const { repository, root, source } = this;
-    const current = () => this.repository === repository && this.root === root && this.open?.path === path;
+    const current = () => this.repository === repository && this.root === root && this.source === source && this.open?.path === path;
     this.open = { path, markdown: null };
     this.selection = null;
     this.said = null;
@@ -253,7 +254,8 @@ export default class DevbookTab extends View {
     const list = v_flex().id("devbook-tree").gap(2).p(8).max_h(320).overflow_y_scrollbar()
       .border_b(1).border_color(t.border);
     if (!this.chapters) return list.child(div().px(6).text_size(12).text_color(t.muted).child(this.problem ? `Backlog: ${this.problem}` : "Reading the devbook…"));
-    if (this.problem) list.child(div().px(6).text_size(12).text_color(t.muted).child(`Note counts unavailable — Backlog: ${this.problem}`));
+    if (this.problem) list.child(div().px(6).text_size(12).text_color(t.muted).child(`Backlog: ${this.problem}`));
+    else if (this.countsProblem) list.child(div().px(6).text_size(12).text_color(t.muted).child(`Note counts unavailable — Backlog: ${this.countsProblem}`));
     const query = this.search.value();
     const folders = treeOf(this.chapters, query);
     if (folders.length === 0) return list.child(div().px(6).text_size(12).text_color(t.muted).child(query.trim() ? "No chapter matches." : "This repository has no devbook folder."));
