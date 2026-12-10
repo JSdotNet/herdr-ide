@@ -25,7 +25,8 @@
 // and Arc42): its path in mono, kind tag and title, a chip row — status, sync verdict, the
 // session's reasons, open notes — then its body, and a LINKS row at the foot whose chips open
 // their chapter in the tab, or an entry or the chapter itself in Backlog. A decision or debt record
-// reads as the Adr artboard instead of its Markdown (./adr-view.js, ./adr-artboard.js).
+// reads as the Adr artboard instead of its Markdown (./adr-view.js, ./adr-artboard.js), and the
+// quality chapter as the Quality artboard (./quality-view.js, ./quality-artboard.js).
 
 import { mkdir, readFile } from "fs/promises";
 import { View, div, svg } from "gpui-kit";
@@ -40,6 +41,8 @@ import { navigatorOf } from "./navigator.js";
 import { backlogLinkOf, bodyStart, chapterVerdict, headerOf, linksOf } from "./reading-header.js";
 import { recordOf } from "./adr-view.js";
 import { adrArtboard, readRecordFacts, recordTile, recordTitle } from "./adr-artboard.js";
+import { qualityArtboard, readQualityFacts } from "./quality-artboard.js";
+import { isQualityChapter } from "./quality-view.js";
 import { requirementBody, requirementSwitch } from "./requirement-pane.js";
 import { sessionIdOf, transcriptOf, utf8 } from "./claude-session.js";
 import {
@@ -304,11 +307,15 @@ export default class DevbookTab extends View {
     this.open = { ...this.open, markdown, changedHere, record, model: chapterOf(open.path, markdown) };
   }
 
-  // A decision or debt record's workflow state and merge-base copy (./adr-artboard.js); null for
-  // any other chapter.
+  // A decision or debt record's workflow state and merge-base copy (./adr-artboard.js), the
+  // quality chapter's journeys and test references (./quality-artboard.js); null for any other.
   recordFacts(path, markdown) {
     const { backlog, repository, root, related } = this;
-    return readRecordFacts({ backlog, repository, root: this.source === "worktree" ? root : null, related, path, markdown }).catch(() => null);
+    const worktree = this.source === "worktree" ? root : null;
+    const facts = recordOf(path)
+      ? readRecordFacts({ backlog, repository, root: worktree, related, path, markdown })
+      : readQualityFacts({ root: worktree, models: this.local ?? [], path, markdown });
+    return facts.catch(() => null);
   }
 
   // The session's Claude id and what its transcript says, read a new part at a time.
@@ -683,6 +690,8 @@ export default class DevbookTab extends View {
     if (range && !ruled) view = view.highlight_range(range.start, range.end, t.selection);
     // A decision or debt record reads as the Adr artboard, its whole text behind a toggle.
     if (!ruled && recordOf(path) && this.open.model) view = adrArtboard(this, t, { path, markdown: md, model: this.open.model, facts: this.open.record ?? null, text: view });
+    // The quality chapter reads as the Quality artboard, one card per scenario.
+    else if (!ruled && this.open.model && isQualityChapter(this.open.model, md)) view = qualityArtboard(this, t, { path, markdown: md, model: this.open.model, facts: this.open.record ?? null, text: view });
     const ruleSwitch = requirementSwitch(this, t, path);
     // An archived repository's devbook is read-only: Backlog refuses a note there. A worktree with
     // no GitHub remote has no devbook in Backlog to post one to.
