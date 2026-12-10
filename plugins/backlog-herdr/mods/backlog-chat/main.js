@@ -23,7 +23,7 @@ import COMMANDS from "./commands.js";
 import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
-import { SELECTED, followed, titleParts, subtitle, sessionTitle, questionsFor, bellSaysNone } from "./session.js";
+import { SELECTED, followed, titleParts, subtitle, sessionTitle, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE } from "./session.js";
 import { cleanScreen, promptGone, pickMono, widestLine, modeFrom, modeName, launchMode, modeChoices, modeLabel } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
@@ -931,7 +931,7 @@ export default class ClaudeChat extends View {
   // Each agent's chat is kept, so going back to one shows it at once; the tick then catches up.
   reset(address) {
     if (this.address) this.cache.set(this.address, { where: this.where, session: this.session, file: this.file,
-      pos: this.pos, items: this.items, tools: this.tools, skills: this.skills, subs: this.subs, looked: this.looked, lastReply: this.lastReply,
+      pos: this.pos, items: this.items, tools: this.tools, skills: this.skills, subs: this.subs, looked: this.looked, missing: this.missing, lastReply: this.lastReply,
       model: this.model, effort: this.effort, fill: this.fill, modeSaid: this.modeSaid, modeSeen: this.modeSeen });
     this.address = address;
     const kept = this.cache.get(address) ?? {};
@@ -950,6 +950,7 @@ export default class ClaudeChat extends View {
     this.modeSaid = kept.modeSaid ?? null; this.modeSeen = kept.modeSeen ?? null; this.modeDrop = false;
     this.fill = kept.fill ?? null;
     this.drop = null; this.pickNote = null;
+    this.missing = kept.missing ?? false;
     this.limit = PAGE; this.problem = null; this.screen = null; this.up = 0;
     this.rowH = new Map(); this.seek = null;
   }
@@ -1104,6 +1105,8 @@ export default class ClaudeChat extends View {
     this.drop = null;
     // One run of keys at a time on a terminal.
     if (this.listing || this.pending) return;
+    // No keys without a Claude in the tab: its shell would get them.
+    if (!this.where) { this.pickNote = pickBlocker({ located: this.located() }); return cx.notify(); }
     // The picker's keys would land in a box that's open on Claude's screen (see boxText).
     if (this.screen) { this.pickNote = "Close the box in Claude's terminal first"; return cx.notify(); }
     this.pending = { kind, value, address, until: Date.now() + 20000 };
@@ -1198,6 +1201,8 @@ export default class ClaudeChat extends View {
   }
 
   // Claude's list for the dropdown, per computer or container (shared MODEL_LIST).
+  // Whether the tab's Claude was found: true, false once a look found none, null while looking.
+  located() { return this.where ? true : this.missing ? false : null; }
   modelsKey() { return this.where?.container ?? "local"; }
   keepModels(seen, whole) {
     if (!whole) return;
@@ -1213,6 +1218,8 @@ export default class ClaudeChat extends View {
   // own /model picker, opened on this agent's terminal and closed again with Esc.
   readModels(address, cx) {
     if (this.listing || this.pending) return;
+    // No keys without a Claude in the tab: its shell would get them.
+    if (!this.where) { this.pickNote = pickBlocker({ located: this.located() }); return cx.notify(); }
     if (this.screen) { this.pickNote = "Close the box in Claude's terminal first"; return cx.notify(); }
     this.listing = true;
     cx.notify();
@@ -1251,6 +1258,8 @@ export default class ClaudeChat extends View {
   pickMode(value, address, cx) {
     this.modeDrop = false;
     if (this.listing || this.pending) return;
+    // No keys without a Claude in the tab: its shell would get them.
+    if (!this.where) { this.pickNote = pickBlocker({ located: this.located() }); return cx.notify(); }
     if (this.screen) { this.pickNote = "Close the box in Claude's terminal first"; return cx.notify(); }
     this.pending = { kind: "mode", value, address, until: Date.now() + 60000 };
     this.pickNote = null;
@@ -1321,8 +1330,10 @@ export default class ClaudeChat extends View {
     const now = { model: this.modelNow(), effort: this.effortNow() };
     // A mode pick is the mode chip's to show; only a model or effort pick colours this one.
     const p = this.pending?.address === this.address && this.pending.kind !== "mode" ? this.pending : null;
-    // Not while a pick or a read of the list has Claude's picker open either.
-    const ready = agent.status !== "working" && agent.status !== "blocked" && !this.listing && !this.pending;
+    // Not while a pick or a read of the list has Claude's picker open either, nor with no Claude
+    // in the tab: its shell would get the keys.
+    const blocker = pickBlocker({ status: agent.status, located: this.located(), busy: this.listing || Boolean(this.pending) });
+    const ready = !blocker;
     const open = Boolean(this.drop);
     const shown = (kind) => (p?.kind === kind ? `${p.value}…` : now[kind]);
     const label = [shown("model") ?? "Model", shown("effort")].filter(Boolean).join(" · ");
@@ -1369,7 +1380,7 @@ export default class ClaudeChat extends View {
         .child(head("Effort"))
         .children(EFFORTS.map(row("effort")))
         .child(div().px(8).pt(6).pb(2).text_size(px(10.5)).text_color(t.dim)
-          .child(!ready ? "Can change once Claude stops" : "This session only. Mid-chat, a new effort makes the next reply re-read the history.")));
+          .child(blocker ?? "This session only. Mid-chat, a new effort makes the next reply re-read the history.")));
   }
 
   // The permission mode chip, left of the model / effort dropdown and drawn like it: the live mode
@@ -1380,7 +1391,8 @@ export default class ClaudeChat extends View {
   modeDropdown(t, agent) {
     const now = this.modeNow();
     const p = this.pending?.address === this.address && this.pending.kind === "mode" ? this.pending : null;
-    const ready = agent.status !== "working" && agent.status !== "blocked" && !this.listing && !this.pending && !this.screen;
+    const blocker = pickBlocker({ status: agent.status, located: this.located(), busy: this.listing || Boolean(this.pending), box: Boolean(this.screen) }, { needsPrompt: true });
+    const ready = !blocker;
     const open = this.modeDrop;
     const trigger = h_flex().id("mode-trigger").flex_none().gap(4).px(8).h(28).items_center().rounded(7)
       .border(1).border_color(open ? t.accent : t.border).bg(t.background).cursor_pointer()
@@ -1401,10 +1413,9 @@ export default class ClaudeChat extends View {
         .child(div().w(12).flex_none().text_color(t.accent).child(current ? "✓" : ""))
         .child(modeLabel(mode));
     };
-    const why = !ready
-      ? (this.screen && agent.status !== "working" && agent.status !== "blocked" ? "Close the box in Claude's terminal first" : "Can change once Claude stops")
-      : now === "dontAsk" ? "Started in Don't ask: once left, it can't be picked again."
-        : "This session only, as shift+tab in the Terminal.";
+    const why = blocker
+      ?? (now === "dontAsk" ? "Started in Don't ask: once left, it can't be picked again."
+        : "This session only, as shift+tab in the Terminal.");
     return Popover.new("mode-drop").anchor("bottom_right")
       .open(open)
       .on_open_change((o, cx) => { this.modeDrop = o; this.pickNote = null; cx.notify(); })
@@ -1638,7 +1649,8 @@ export default class ClaudeChat extends View {
           const where = await locate(address);
           if (this.address !== address) return;
           this.where = where;
-          if (!where) this.problem = "Can't find this agent's Claude session.";
+          this.missing = !where;
+          if (!where) this.problem = `${NO_CLAUDE}: if it exited, start it again in the Terminal.`;
         }
         const where = this.where;
         if (where && this.address === address) {
