@@ -1,0 +1,5 @@
+# Design
+
+```meta
+status: Deprecated
+```

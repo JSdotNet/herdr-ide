@@ -461,23 +461,36 @@ The Context section reads the main thread only; a sub-agent's request and reply 
 
 ## The Devbook tab
 
-`backlog-devbook` is the Devbook tab of the tool panes, the design's Devbook artboard: the devbook
-of the repository the followed session works in — the session picked in the menu
-(`backlog.selectedSession`), else the focused agent; the repository is its folder's GitHub
-`origin`. Everything comes from the Backlog app under the Herdr mods grant, never the disk, so the
-tab shows what the app's Devbook panels show.
+`backlog-devbook` is the Devbook tab of the tool panes, the design's Devbook artboard. The tab
+belongs to one session: the one picked in the menu (`backlog.selectedSession`) when it opens, else
+the focused agent, kept while its terminal lives. It reads that session's devbook the way the
+desktop app does, from the Markdown in the session's worktree, and draws it as soon as it opens.
 
 | Part | Shows | Through |
 | --- | --- | --- |
 | Search | filters the tree to the chapters whose name or path holds every word | — |
-| Tree | each devbook folder, its subfolders and chapters, each chapter with its open notes | `list_knowledge_chapters`, read again every 30 seconds and after a note is posted |
-| Chapter | the chosen chapter as Markdown, selectable | `read_knowledge_chapter` into `TextView.markdown` |
+| Tree | each devbook folder (Domain, arc42, Tech, Design, AI), its subfolders and chapters, each with its status in the desktop's word and tone and its open notes | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), each chapter read with `readTextFile`; read again every 30 seconds and after a note is posted |
+| Notes | each chapter's open notes, the default branch's | `list_knowledge_chapters` |
+| Chapter | the chosen chapter as Markdown, selectable | `readTextFile` from the worktree into `TextView.markdown` |
 | Note box | opens on a selection; Post note sends the selected words quoted, then the note, to the section the selection starts in | `devbook_post_note`, kind `comment` |
+| Footer | the repository and where the tree was read: `worktree <folder>`, or `Default branch` | — |
+
+A session with no worktree, or one with no chapter under `.devbook/`, falls back to the app under
+the Herdr mods grant: the tree from `list_knowledge_chapters`, a chapter from
+`read_knowledge_chapter`, both the default branch's, and the footer says `Default branch`. The
+repository is the worktree's GitHub `origin`; a worktree without one still draws its devbook but
+takes no note.
 
 A posted note is a default-branch Devbook note, so `handle-remarks` finds it with
 `devbook_list_notes` and answers it there. The Instructions folder, whose root is the whole clone,
-is not listed, and an archived repository takes no note. `mods/backlog-devbook/devbook.js` holds the tree, the section and the note body,
-held by `devbook.test.mjs`.
+is not listed, and an archived repository takes no note.
+
+`mods/backlog-devbook/devbook-source.js` holds the chapter model — the folder, the display name,
+the fenced `meta` block under each heading (`type`, `status`, `tests`, `related`, `depends-on`,
+`c4`, `c4-touches`, `code`, `date`), the heading tree with its slugs — and the status words and
+tones ported from `DevbookStatus.cs`, held by `devbook-source.test.mjs` over the fixture devbook in
+`tests/fixtures/devbook/`. `mods/backlog-devbook/devbook.js` holds the tree, the section and the
+note body, held by `devbook.test.mjs`.
 
 ## Artifacts
 

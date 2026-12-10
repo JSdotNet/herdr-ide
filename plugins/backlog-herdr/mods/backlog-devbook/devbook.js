@@ -1,5 +1,6 @@
 // The Devbook tab's pure parts: which repository a session works in, the chapter tree the tab
-// draws from Backlog's list_knowledge_chapters answer, and the address and body of the note a
+// draws from a list_knowledge_chapters-shaped answer (the listener's, or devbookOf's from the
+// worktree), and the address and body of the note a
 // selection posts through devbook_post_note. No herdr import, so node --test reads it.
 
 // The shared key the menu writes when a session is picked (backlog-shaping, -agents, -projects).
@@ -36,7 +37,8 @@ export function groupOf(path, contextPath) {
 
 // The tree from a list_knowledge_chapters answer, filtered by the search words (every word must be
 // in the chapter's name or path, case aside): [{ key, label, available, message, notes,
-// groups: [{ name, chapters: [{ path, name, notes }] }] }]. A folder with no match is left out
+// groups: [{ name, chapters: [{ path, name, notes, status }] }] }]; `status` is the one
+// devbook-source.js read from the worktree, null from the listener. A folder with no match is left out
 // while searching; one that cannot be read is kept, with its message, when not.
 export function treeOf(answer, query = "") {
   const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
@@ -45,7 +47,7 @@ export function treeOf(answer, query = "") {
   for (const folder of answer?.contexts ?? []) {
     const context = folder.context ?? {};
     const chapters = (folder.chapters ?? [])
-      .map((c) => ({ path: c.path, name: chapterName(c.path), notes: c.openNotes ?? 0 }))
+      .map((c) => ({ path: c.path, name: chapterName(c.path), notes: c.openNotes ?? 0, status: c.status ?? null }))
       .filter(matches);
     if (words.length && chapters.length === 0) continue;
     const groups = new Map();
