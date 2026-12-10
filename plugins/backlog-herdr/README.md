@@ -583,6 +583,20 @@ CTX (`context.md`, `dependencies.md`), DOM, MOD, INV, FEAT and REQ in the domain
 and ARC in arc42. Every colour is a token of `backlog-theme.js`: `delivery` for the scale, the
 track and a hidden state's dot, `statusTones` for the pills, and `chip()` for the area chips.
 
+The diagram views draw on one surface, the design's Model and C4 artboards, in gpui-kit with no
+browser and no image: a `#18181B` panel with a 1 px `#353539` edge holding boxes (a stereotype
+line, a title, body lines; a solid, accent, teal or dashed edge), orthogonal connectors with an
+arrow head and an optional label, and dashed tags. A box that carries a delivery state is drawn on
+the scale above instead: built a `#72C086` edge, building `#7FD1C1` on `#0A2C31`, planned a dashed
+`#8595AD` edge with no fill, drift `#F0A868`, its word under the body. Boxes are placed by
+coordinates. The surface opens fitted, never past 100%; − and + walk the zoom steps (25% to 300%),
+the percentage goes back to 100%, Fit shows the whole diagram, and Open full size runs
+`backlog-area.tools-full`, which shows the Tool panes full screen exactly as their strip's own
+button does and reads Exit full size while it is. Dragging pans, Ctrl (⌘) with the wheel or a pinch
+zooms about the pointer, and a press that does not drag is hit-tested. `mods/backlog-devbook/diagram.js`
+holds the geometry — box sizes and styles, routes, heads, labels, bounds, fit, zoom and hit-testing —
+as pure functions, held by `diagram.test.mjs`; `diagram-view.js` draws it.
+
 ## Artifacts
 
 `backlog-artifacts` is the tool panes' Artifacts tab, the design's Artifacts artboard: the artifacts
