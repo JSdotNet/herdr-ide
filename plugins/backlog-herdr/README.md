@@ -508,8 +508,9 @@ Backlog that cannot be read says so above the list. `mods/backlog-devbook/sessio
 reasons, held by `session-list.test.mjs`; `claude-session.js` finds the session and its transcript.
 
 Every chapter the reading pane opens has the same frame, the design's Adr and Arc42 artboards; a
-requirements or invariants chapter (the Requirement view) and a decision or debt record (the Adr
-artboard) each have a body of their own, below, and every other kind reads as Markdown. The header's
+requirements or invariants chapter (the Requirement view), a decision or debt record (the Adr
+artboard) and a numbered arc42 chapter (the arc42 view) each have a body of their own, below, and
+every other kind reads as Markdown. The header's
 verdict badge is the chapter's latest sync verdict — its file's own, else the most serious of its
 sections' — and `unresolved` draws none:
 
@@ -581,6 +582,25 @@ entry in Backlog's Tasks and the feature chip its chapter in the tab.
 `mods/backlog-devbook/requirement-view.js` reads the chapter as pure functions, held by
 `requirement-view.test.mjs`, which also reads Backlog's own task requirements and invariants;
 `requirement-pane.js` draws it.
+
+A numbered arc42 chapter, `.devbook/arc42/NN-*.md` with NN from 01 to 12, opens as the arc42 view,
+the design's Arc42 artboard; an arc42 / Markdown switch under the header reads it as Markdown
+again. A selection takes a note in either, posted to the section it starts in:
+
+| Part | Shows |
+| --- | --- |
+| Strip | above the header, twelve 28 px cells 01–12: the open chapter filled in the accent, one in "This session" outlined teal (`#7FD1C1`), one the devbook lacks dimmed; a cell opens its chapter |
+| Breadcrumb | the chapter as `05 Building Block View`, then `›` and the picked section; the chapter's name shows the whole chapter again |
+| In this chapter | each `##` and `###` (indented), `C4` beside one whose own lines hold a C4 image; a row shows only that section, its subsections included, and picked again the whole chapter |
+| Body | the chapter's Markdown, split at each `![title](c4:<view>)` line outside a fence, which becomes a dashed card — C4, the title, "· embedded view" and Open view → |
+| Modules | after the own lines of a heading that names two or more of the repository's own contexts — a `Backlog.Modules.<Name>` (in a diagram fence too) or a link into `domain/<context>/` — "MODULES · DESCRIBED IN THEIR CONTEXT" and a chip per context opening its `domain/<context>/context.md`, teal when "This session" holds it; a heading's `meta` `related` is no listing, and a module with no context draws no chip |
+
+Open view calls one hook, `openC4View` in `mods/backlog-devbook/c4-open.js`, which the C4 reading
+view replaces. Until it lands the view reads as Markdown: the chapter under `arc42/c4/` named for
+the view, or whose `c4` lists it, else this chapter switched to its Markdown.
+`mods/backlog-devbook/arc42-view.js` reads the strip, sections, breadcrumb, blocks and modules as
+pure functions, held by `arc42-view.test.mjs`, which also reads Backlog's own chapter 05;
+`arc42-pane.js` draws them.
 
 A posted note is a default-branch Devbook note, so `handle-remarks` finds it with
 `devbook_list_notes` and answers it there. The Instructions folder, whose root is the whole clone,

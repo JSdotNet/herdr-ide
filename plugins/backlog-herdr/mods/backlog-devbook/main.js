@@ -41,6 +41,7 @@ import { backlogLinkOf, bodyStart, chapterVerdict, headerOf, linksOf } from "./r
 import { recordOf } from "./adr-view.js";
 import { adrArtboard, readRecordFacts, recordTile, recordTitle } from "./adr-artboard.js";
 import { requirementBody, requirementSwitch } from "./requirement-pane.js";
+import { arc42Body, arc42Strip, arc42Switch } from "./arc42-pane.js";
 import { sessionIdOf, transcriptOf, utf8 } from "./claude-session.js";
 import {
   RELATED_COLOUR, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
@@ -678,17 +679,21 @@ export default class DevbookTab extends View {
     const offset = bodyStart(md);
     // A requirements or invariants chapter opens as the Requirement view (./requirement-pane.js).
     const ruled = requirementBody(this, t, path);
-    let view = ruled ?? this.body(t, path, md.slice(offset), offset);
+    // A numbered arc42 chapter opens as the arc42 view (./arc42-pane.js), its blocks selectable.
+    const arc42 = ruled ? null : arc42Body(this, t, path);
+    let view = ruled ?? arc42 ?? this.body(t, path, md.slice(offset), offset);
     const range = this.selection?.path === path ? this.selection.range : null;
-    if (range && !ruled) view = view.highlight_range(range.start, range.end, t.selection);
+    if (range && !ruled && !arc42) view = view.highlight_range(range.start, range.end, t.selection);
     // A decision or debt record reads as the Adr artboard, its whole text behind a toggle.
     if (!ruled && recordOf(path) && this.open.model) view = adrArtboard(this, t, { path, markdown: md, model: this.open.model, facts: this.open.record ?? null, text: view });
-    const ruleSwitch = requirementSwitch(this, t, path);
+    const ruleSwitch = requirementSwitch(this, t, path) ?? arc42Switch(this, t, path);
+    const strip = arc42Strip(this, t, path);
     // An archived repository's devbook is read-only: Backlog refuses a note there. A worktree with
     // no GitHub remote has no devbook in Backlog to post one to.
     const archived = this.chapters?.archived === true || !this.repository;
     const changedHere = this.open.changedHere ?? [];
     return pane
+      .when(Boolean(strip), (el) => el.child(strip))
       .child(this.header(t, path, this.open.model ?? null))
       .when(Boolean(ruleSwitch), (el) => el.child(ruleSwitch))
       .when(changedHere.length > 0, (el) => el.child(v_flex().gap(4)
