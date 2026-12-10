@@ -189,8 +189,8 @@ export function modulesIn(lines, from, to, contexts = [], related = []) {
 
 // The body the pane draws, as blocks in order: { kind: "markdown", text, offset } — `offset` where
 // the text starts in the chapter, so a selection's range is added back to it — { kind: "c4", view,
-// title, anchor } for an image line, and { kind: "modules", anchor, chips } after the own lines of
-// a heading that lists modules. The whole chapter from `start` (where the header stops), or only
+// title, anchor } for an image line, and { kind: "modules", anchor, chips } after the lines of a
+// `##` or `###` that lists modules, a deeper heading's lines counted with it. The whole chapter from `start` (where the header stops), or only
 // the section `anchor` names, its subsections included.
 export function blocksOf(markdown, { start = 0, anchor = null, contexts = [], related = [] } = {}) {
   const text = String(markdown ?? "");
@@ -232,7 +232,8 @@ export function blocksOf(markdown, { start = 0, anchor = null, contexts = [], re
       fence = marker[1];
       continue;
     }
-    if (headingAt.has(i)) {
+    // A heading below ### is no section of the list: its lines count toward the one over it.
+    if (headingAt.has(i) && headings[headingAt.get(i)].level <= 3) {
       close(i);
       current = { anchor: headings[headingAt.get(i)].slug, from: i };
       continue;

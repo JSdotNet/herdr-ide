@@ -5,8 +5,11 @@
 
 import { c4ChapterOf } from "./arc42-view.js";
 
+// The tree's chapter models; the app's fallback tree has paths alone, which still match by name.
+const modelsOf = (tab) => tab.local ?? (tab.chapters?.contexts ?? []).flatMap((f) => (f.chapters ?? []).map((c) => ({ path: c.path, meta: null })));
+
 export function openC4View(tab, view, cx) {
-  const path = c4ChapterOf(view, tab.local ?? []);
+  const path = c4ChapterOf(view, modelsOf(tab));
   if (path && path !== tab.open?.path) {
     tab.openChapter(path, cx);
     return;

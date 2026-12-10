@@ -161,3 +161,10 @@ test("Backlog's own chapter 05 reads with its views and the Desktop App's module
   assert.ok(modules, "the Desktop App lists its modules");
   for (const key of ["work", "inbox", "devbook", "sessions"]) assert.ok(modules.chips.some((c) => c.key === key), key);
 });
+
+test("a heading below ### counts its modules toward the section over it", () => {
+  const md = ["## Adapters", "", "Words.", "", "#### Sessions adapters", "", "Backlog.Modules.Sessions and Backlog.Modules.Work", ""].join("\n");
+  const blocks = blocksOf(md, { contexts });
+  assert.deepEqual(blocks.map((b) => b.kind), ["markdown", "modules"]);
+  assert.equal(blocks[1].anchor, "adapters");
+});

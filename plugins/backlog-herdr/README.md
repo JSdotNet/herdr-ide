@@ -593,11 +593,12 @@ again. A selection takes a note in either, posted to the section it starts in:
 | Breadcrumb | the chapter as `05 Building Block View`, then `›` and the picked section; the chapter's name shows the whole chapter again |
 | In this chapter | each `##` and `###` (indented), `C4` beside one whose own lines hold a C4 image; a row shows only that section, its subsections included, and picked again the whole chapter |
 | Body | the chapter's Markdown, split at each `![title](c4:<view>)` line outside a fence, which becomes a dashed card — C4, the title, "· embedded view" and Open view → |
-| Modules | after the own lines of a heading that names two or more of the repository's own contexts — a `Backlog.Modules.<Name>` (in a diagram fence too) or a link into `domain/<context>/` — "MODULES · DESCRIBED IN THEIR CONTEXT" and a chip per context opening its `domain/<context>/context.md`, teal when "This session" holds it; a heading's `meta` `related` is no listing, and a module with no context draws no chip |
+| Modules | after the own lines of a `##` or `###` — a deeper heading's lines counted with it — that names two or more of the repository's own contexts — a `Backlog.Modules.<Name>` (in a diagram fence too) or a link into `domain/<context>/` — "MODULES · DESCRIBED IN THEIR CONTEXT" and a chip per context opening its `domain/<context>/context.md`, teal when "This session" holds it; a heading's `meta` `related` is no listing, and a module with no context draws no chip |
 
 Open view calls one hook, `openC4View` in `mods/backlog-devbook/c4-open.js`, which the C4 reading
 view replaces. Until it lands the view reads as Markdown: the chapter under `arc42/c4/` named for
-the view, or whose `c4` lists it, else this chapter switched to its Markdown.
+the view, or whose `c4` lists it (the app's fallback tree has no `meta`, so there by name alone),
+else this chapter switched to its Markdown.
 `mods/backlog-devbook/arc42-view.js` reads the strip, sections, breadcrumb, blocks and modules as
 pure functions, held by `arc42-view.test.mjs`, which also reads Backlog's own chapter 05;
 `arc42-pane.js` draws them.
