@@ -54,6 +54,19 @@ test("searching keeps the chapters every word matches, and drops folders with no
   assert.deepEqual(treeOf(answer, "nothing-like-this"), []);
 });
 
+test("related chapters mark their folder and group; Only these keeps them alone", () => {
+  const related = new Set([".devbook/arc42/adr/0041-answer-delivery.md"]);
+  const tree = treeOf(answer, "", { related });
+  assert.equal(tree[0].mine, true);
+  assert.deepEqual(tree[0].groups.map((g) => [g.name, g.mine]), [["", false], ["adr", true]]);
+  assert.deepEqual(tree[0].groups[1].chapters.map((c) => c.mine), [false, true]);
+  assert.equal(tree[1].mine, false);
+  const only = treeOf(answer, "", { related, only: true });
+  assert.deepEqual(only.map((f) => f.label), ["Architecture"]);
+  assert.deepEqual(only[0].groups.flatMap((g) => g.chapters.map((c) => c.path)), [".devbook/arc42/adr/0041-answer-delivery.md"]);
+  assert.deepEqual(treeOf(answer, "", { related: new Set(), only: true }), []);
+});
+
 test("a heading's slug follows the devbook checker", () => {
   assert.equal(slugOf("## Decision"), "decision");
   assert.equal(slugOf("### 4. The grant: `herdr:mods`"), "4-the-grant-herdrmods");

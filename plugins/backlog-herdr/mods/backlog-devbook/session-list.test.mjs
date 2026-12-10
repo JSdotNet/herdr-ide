@@ -1,0 +1,106 @@
+// node --test session-list.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  REASONS, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
+  sessionLine, withPostedNote,
+} from "./session-list.js";
+
+const ENTRY = "c0096ccf-0bb5-4388-8421-c71df51daaff";
+const OTHER = "82902eb3-3736-45f3-a13e-7c5e827f91ac";
+const lines = (...objects) => objects.map((o) => JSON.stringify(o)).join("\n") + "\n";
+const use = (id, name, input) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
+const result = (id, text, isError = false) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text }], is_error: isError }] } });
+
+test("the entry: a pasted entry marker, until a link_session call names it", () => {
+  const facts = foldSessionText(emptySessionFacts(), lines({ type: "user", message: { content: `/backlog-tools:run-plan-item entry \`${OTHER}\`:` } }));
+  assert.equal(facts.entryId, OTHER);
+  foldSessionText(facts, lines(use("u1", "mcp__backlog__link_session", { id: ENTRY.toUpperCase(), repository: "JSdotNet/Backlog", sessionId: "s" })));
+  assert.equal(facts.entryId, ENTRY);
+  foldSessionText(facts, lines({ type: "user", message: { content: `entry \`${OTHER}\`` } }));
+  assert.equal(facts.entryId, ENTRY, "a later marker does not replace a linked entry");
+});
+
+test("a sub-agent's lines and lines that are not JSON count for nothing", () => {
+  const facts = foldSessionText(emptySessionFacts(), `not json\n${lines({ ...use("u1", "link_session", { id: ENTRY }), isSidechain: true })}`);
+  assert.equal(facts.entryId, null);
+});
+
+test("the notes the session posted: the address from the call, the id from its answer", () => {
+  const facts = foldSessionText(emptySessionFacts(), lines(
+    use("n1", "mcp__backlog__devbook_post_note", { repository: "JSdotNet/Backlog", address: ".devbook/arc42/05.md#x", body: "b" }),
+    result("n1", JSON.stringify({ id: "note-1", status: "open" })),
+    use("n2", "devbook_post_note", { repository: "r", address: ".devbook/arc42/06.md", body: "b" }),
+    result("n2", JSON.stringify({ refused: "unknown-note" })),
+    use("n3", "devbook_post_note", { repository: "r", address: ".devbook/arc42/07.md", body: "b", replyTo: "note-0" }),
+    result("n3", JSON.stringify({ id: "note-0" })),
+    use("n4", "devbook_post_note", { repository: "r", address: ".devbook/arc42/08.md", body: "b" }),
+    result("n4", "boom", true),
+  ));
+  assert.deepEqual(facts.notes, [{ id: "note-1", address: ".devbook/arc42/05.md#x" }]);
+});
+
+test("a note's id from devbook_post_note's answer", () => {
+  assert.equal(noteIdOf('{"id":"a1","status":"open"}'), "a1");
+  assert.equal(noteIdOf({ id: "a2" }), "a2");
+  assert.equal(noteIdOf('{"refused":"unknown-note","message":"m"}'), null);
+  assert.equal(noteIdOf("not json"), null);
+});
+
+test("the notes the tab posted, kept per session", () => {
+  let text = withPostedNote(null, "s1", { id: "a", address: ".devbook/arc42/05.md" });
+  text = withPostedNote(text, "s1", { id: "b", address: ".devbook/arc42/06.md#y" });
+  text = withPostedNote(text, "s2", { id: "c", address: ".devbook/tech/x.md" });
+  text = withPostedNote(text, "s1", { id: "a", address: ".devbook/arc42/05.md" });
+  const all = postedNotesOf(text);
+  assert.deepEqual(all.s1.map((n) => n.id), ["b", "a"]);
+  assert.deepEqual(all.s2, [{ id: "c", address: ".devbook/tech/x.md" }]);
+  assert.deepEqual(postedNotesOf("garbage"), {});
+});
+
+test("the changed chapters: the diff and the untracked files under a devbook folder", () => {
+  const diff = ".devbook/arc42/05-building-block-view.md\n.devbook/_tools/x.md\nsrc/a.cs\n";
+  const others = ".devbook/domain/work/new.md\r\n.devbook/arc42/05-building-block-view.md\n";
+  assert.deepEqual(changedChapters(diff, others), [".devbook/arc42/05-building-block-view.md", ".devbook/domain/work/new.md"]);
+});
+
+test("the diff's paths, a deleted one left out, a renamed one with the path it had", () => {
+  const { paths, renamed } = diffChanges("M\t.devbook/arc42/a.md\nR087\t.devbook/arc42/old.md\t.devbook/arc42/new.md\nD\t.devbook/arc42/gone.md\nA\t.devbook/tech/x.md\n");
+  assert.deepEqual(paths, [".devbook/arc42/a.md", ".devbook/arc42/new.md", ".devbook/tech/x.md"]);
+  assert.deepEqual([...renamed], [[".devbook/arc42/new.md", ".devbook/arc42/old.md"]]);
+  assert.deepEqual(diffChanges(""), { paths: [], renamed: new Map() });
+});
+
+test("changed here: the headings the base does not have, every one in a new chapter", () => {
+  const base = "# Title\n\n## Kept\n\ntext\n\n## Old name\n";
+  const now = "# Title\n\n## Kept\n\nmore text\n\n## New name\n\n### Added\n";
+  assert.deepEqual(changedHeadings(base, now).map((h) => h.slug), ["new-name", "added"]);
+  assert.deepEqual(changedHeadings(null, "# A\n## B\n").map((h) => h.text), ["A", "B"]);
+  assert.deepEqual(changedHeadings(now, now), []);
+});
+
+test("related chapters: each reason a chip, in the tree's order; a read alone and a #brain note are not", () => {
+  const paths = [".devbook/arc42/05-building-block-view.md", ".devbook/arc42/adr/0038-x.md", ".devbook/domain/work/plan.md", ".devbook/tech/read-only.md"];
+  const rows = relatedChapters({
+    references: ["arc42/adr/0038-x.md#decision", "#brain:notes/x.md", ".devbook/domain/work/plan.md"],
+    changed: [".devbook/domain/work/plan.md", ".devbook/arc42/05-building-block-view.md"],
+    noted: [".devbook/domain/work/plan.md#rules"],
+    paths,
+  });
+  assert.deepEqual(rows.map((r) => [r.path, r.reasons.map((x) => x.label)]), [
+    [".devbook/arc42/05-building-block-view.md", ["Changed"]],
+    [".devbook/arc42/adr/0038-x.md", ["Referenced"]],
+    [".devbook/domain/work/plan.md", ["Referenced", "Changed", "Noted"]],
+  ]);
+  assert.equal(REASONS.referenced.colour, "#F2C14E");
+  assert.equal(REASONS.changed.colour, "#7FD1C1");
+  assert.equal(REASONS.noted.colour, "#F0A868");
+});
+
+test("a row's kind and the header's line", () => {
+  assert.equal(kindOf({ meta: { type: "requirements" }, folder: "domain" }), "REQU");
+  assert.equal(kindOf({ meta: null, folder: "arc42" }), "ARC4");
+  assert.equal(sessionLine("goofy-newton", "Plans view rail"), "goofy-newton · entry “Plans view rail”");
+  assert.equal(sessionLine("goofy-newton", null), "goofy-newton");
+  assert.equal(sessionLine(null, null), "");
+});

@@ -13,14 +13,26 @@
 // from read_knowledge_chapter, and "Default branch" in the footer. The repository is the
 // worktree's GitHub remote. props: { build? } — "release" or "debug" to pin which Backlog app is
 // asked.
+//
+// Between the search and the tree, "This session" lists the chapters related to that session
+// (./session-list.js): those its Backlog entry references (the entry its transcript names, read
+// with read_item), those its worktree changes against the default branch, and those an open note
+// it posted is on — through devbook_post_note in its transcript, or from this tab, which records
+// each note it posts in <appHome>/backlog/devbook-session-notes.json and passes the session's id.
 
+import { mkdir, readFile } from "fs/promises";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { agents, checking, exec, focused, panes, props, readTextFile, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, panes, props, readTextFile, shared, terminals, theme, window as app, writeTextFile } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { badge, button as buttonStyle, colors, fonts, message, palette } from "./backlog-theme.js";
-import { SELECTED, followedAddress, noteAddress, noteBody, repositoryOfRemote, treeOf } from "./devbook.js";
+import { SELECTED, chapterName, followedAddress, noteAddress, noteBody, repositoryOfRemote, treeOf } from "./devbook.js";
 import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
+import { sessionIdOf, transcriptOf, utf8 } from "./claude-session.js";
+import {
+  RELATED_COLOUR, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
+  sessionLine, withPostedNote,
+} from "./session-list.js";
 
 // How often the followed session is looked at, and the tree read again for new note counts.
 const TICK_MS = 2_000;
@@ -29,6 +41,13 @@ const REMOTE_MS = 60_000;
 
 // How many chapter files are read at once.
 const READS = 16;
+
+// A terminal's Claude session is looked up again this often: /clear starts a new transcript.
+const LOCATE_MS = 60_000;
+// The notes this tab posted, per session, under herdr's app home.
+const POSTED = "backlog/devbook-session-notes.json";
+// At most this much of a transcript is decoded per read; a long one catches up over a few ticks.
+const CHUNK = 4 * 1024 * 1024;
 
 const failure = (e) => String(e?.message ?? e);
 const baseName = (path) => String(path ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "";
@@ -68,6 +87,9 @@ export default class DevbookTab extends View {
     this.said = null; // a line under the note box: what happened to the last note
     this.problem = null;
     this.busy = false;
+    this.mine = null; // the session's own state: { address, sessionId, locatedAt, file, pos, facts }
+    this.related = null; // { name, entryTitle, rows: [{ path, name, kind, reasons }], paths: Set, changed: Set, base, problem }
+    this.only = false; // "Only these": the tree keeps the related chapters alone
 
     this.search = InputState.new({ placeholder: "Search chapters" });
     this.search.on("change", (_e, cx) => cx.notify());
@@ -118,6 +140,13 @@ export default class DevbookTab extends View {
         this.backlog.forget();
         this.problem = failure(e);
         cx.notify();
+      }
+      try {
+        if (await this.relate()) cx.notify();
+      } catch (e) {
+        this.backlog.forget();
+        this.related = { ...(this.related ?? { rows: [], paths: new Set(), changed: new Set(), renamed: new Map() }), problem: failure(e) };
+        cx.notify();
       } finally {
         this.busy = false;
       }
@@ -128,7 +157,7 @@ export default class DevbookTab extends View {
   async refresh() {
     const { root, repository } = await this.placeNow();
     if (root !== this.root || repository !== this.repository) {
-      Object.assign(this, { root, repository, source: null, countsProblem: null, chapters: null, treeAt: 0, open: null, selection: null, said: null, problem: null });
+      Object.assign(this, { root, repository, source: null, countsProblem: null, chapters: null, local: null, related: null, treeAt: 0, open: null, selection: null, said: null, problem: null });
       if (!root && !repository) return true;
     }
     if ((!root && !repository) || Date.now() - this.treeAt < TREE_MS) return false;
@@ -173,6 +202,137 @@ export default class DevbookTab extends View {
     this.chapters = local ? devbookOf(local, notes) : notes;
     this.problem = null;
     this.countsProblem = problem;
+    this.local = local;
+    this.relatedAt = 0;
+  }
+
+  // The related list, read on the tick after the tree is drawn, then every TREE_MS, or each tick
+  // while the transcript still has a part unread; the open chapter's marks follow it. Answers
+  // whether anything shown changed.
+  async relate() {
+    if (!this.chapters || (Date.now() - (this.relatedAt ?? 0) < TREE_MS && !this.mine?.behind)) return false;
+    const { root, repository, treeSeq } = this;
+    this.relatedAt = Date.now();
+    const related = await this.readRelated();
+    if (root !== this.root || repository !== this.repository || treeSeq !== this.treeSeq) return false;
+    this.related = related;
+    await this.markOpen();
+    return true;
+  }
+
+  // The open chapter read again from the worktree, with its "changed here" marks.
+  async markOpen() {
+    const open = this.open;
+    if (!open || open.markdown === null || this.source !== "worktree") return;
+    const markdown = await readTextFile(`${this.root}/${open.path}`).catch(() => open.markdown);
+    const changedHere = await this.changedHere(this.root, open.path, markdown);
+    if (this.open?.path === open.path) this.open = { ...this.open, markdown, changedHere };
+  }
+
+  // The session's Claude id and what its transcript says, read a new part at a time.
+  async readSession() {
+    const address = this.session;
+    if (!address) return null;
+    if (this.mine?.address !== address) this.mine = { address, sessionId: null, locatedAt: 0, file: null, pos: 0, facts: emptySessionFacts() };
+    const s = this.mine;
+    if (!s.sessionId || Date.now() - s.locatedAt > LOCATE_MS) {
+      const id = await sessionIdOf(terminals().find((t) => t.address === address)).catch(() => null);
+      s.locatedAt = Date.now();
+      if (id !== s.sessionId) Object.assign(s, { sessionId: id, file: null, pos: 0, facts: emptySessionFacts() });
+    }
+    if (!s.sessionId) return s;
+    if (!s.file) s.file = await transcriptOf(s.sessionId, panes().find((p) => p.terminal === address)?.cwd ?? null).catch(() => null);
+    if (!s.file) return s;
+    const bytes = await readFile(s.file).catch(() => null);
+    if (bytes === null) return s;
+    if (bytes.length < s.pos) Object.assign(s, { pos: 0, facts: emptySessionFacts() });
+    const last = bytes.lastIndexOf(10) + 1;
+    let end = s.pos + CHUNK < last ? bytes.lastIndexOf(10, s.pos + CHUNK - 1) + 1 : last;
+    if (end <= s.pos) end = last;
+    if (end > s.pos) {
+      let text = null;
+      try {
+        text = utf8(bytes.subarray(s.pos, end));
+      } catch {
+        // malformed UTF-8: the part is skipped rather than read again forever
+      }
+      if (text !== null) foldSessionText(s.facts, text);
+      s.pos = end;
+    }
+    s.behind = s.pos < last;
+    return s;
+  }
+
+  // The chapters related to the session, each with its reasons.
+  async readRelated() {
+    const { root, repository } = this;
+    const s = await this.readSession();
+    const name = agents().find((a) => a.address === this.session)?.title || (root ? baseName(root) : null);
+    const paths = (this.chapters?.contexts ?? []).flatMap((f) => (f.chapters ?? []).map((c) => c.path));
+    const problems = [];
+    let entryTitle = null;
+    let references = [];
+    if (s?.facts.entryId) {
+      try {
+        const item = await this.backlog.call("read_item", { id: s.facts.entryId });
+        entryTitle = item?.title ?? null;
+        references = Array.isArray(item?.devbookReferences) ? item.devbookReferences : [];
+      } catch (e) {
+        this.backlog.forget();
+        problems.push(failure(e));
+      }
+    }
+    const { base, changed, renamed } = await this.readChanged(root);
+    let noted = [];
+    if (s?.sessionId && repository) {
+      try {
+        noted = await this.readNoted(repository, s);
+      } catch (e) {
+        this.backlog.forget();
+        problems.push(failure(e));
+      }
+    }
+    const models = new Map((this.local ?? []).map((c) => [c.path, c]));
+    const rows = relatedChapters({ references, changed, noted, paths }).map((r) => {
+      const model = models.get(r.path) ?? { path: r.path, folder: r.path.split("/")[1] ?? null, meta: null };
+      return { ...r, name: chapterName(r.path), kind: kindOf(model) };
+    });
+    return {
+      sessionId: s?.sessionId ?? null, name, entryTitle, rows, paths: new Set(rows.map((r) => r.path)),
+      changed: new Set(changed), renamed, base, problem: problems[0] ?? null,
+    };
+  }
+
+  // The chapter files the worktree changes against where it left the default branch, committed or
+  // not, untracked ones too; and that merge base, for the headings a chapter changes.
+  async readChanged(root) {
+    if (!root) return { base: null, changed: [], renamed: new Map() };
+    const git = (args) => exec("git", ["-C", root, "-c", "core.quotePath=false", ...args], { timeout: 20_000 }).catch(() => null);
+    const head = await git(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+    const target = head?.code === 0 && head.stdout.trim() ? head.stdout.trim() : "origin/main";
+    const merged = await git(["merge-base", "HEAD", target]);
+    const base = merged?.code === 0 ? merged.stdout.trim() || null : null;
+    const [diff, others] = await Promise.all([
+      base ? git(["diff", "--name-status", "-M", base, "--", ".devbook"]) : null,
+      git(["ls-files", "--others", "--exclude-standard", "--", ".devbook"]),
+    ]);
+    const { paths, renamed } = diffChanges(diff?.code === 0 ? diff.stdout : "");
+    return { base, changed: changedChapters(paths.join("\n"), others?.code === 0 ? others.stdout : ""), renamed };
+  }
+
+  // The chapter paths an open note of this session is on: the ones its transcript posted and the
+  // ones this tab posted for it, each still open in devbook_list_notes.
+  async readNoted(repository, s) {
+    const posted = postedNotesOf(await readTextFile(`${appHome()}/${POSTED}`).catch(() => null))[s.sessionId] ?? [];
+    const mine = [...s.facts.notes, ...(Array.isArray(posted) ? posted : [])].filter((n) => n?.id && n?.address);
+    if (mine.length === 0) return [];
+    const ids = new Set(mine.map((n) => n.id));
+    const chapters = [...new Set(mine.map((n) => String(n.address).split("#")[0]))];
+    const open = await Promise.all(chapters.map(async (path) => {
+      const answer = await this.backlog.call("devbook_list_notes", { repository, address: path });
+      return (answer?.notes ?? []).some((n) => ids.has(n.id) && n.status === "open") ? path : null;
+    }));
+    return open.filter(Boolean);
   }
 
   openChapter(path, cx) {
@@ -188,13 +348,26 @@ export default class DevbookTab extends View {
         const markdown = source === "worktree"
           ? await readTextFile(`${root}/${path}`)
           : (await this.backlog.call("read_knowledge_chapter", { repository, chapterPath: path }))?.markdown;
-        if (current()) this.open = { path, markdown: String(markdown ?? "") };
+        const text = String(markdown ?? "");
+        const changedHere = await this.changedHere(root, path, text);
+        if (current()) this.open = { path, markdown: text, changedHere };
       } catch (e) {
         this.backlog.forget();
         if (current()) this.open = { path, markdown: null, error: failure(e) };
       }
       cx.notify();
     });
+  }
+
+  // The headings the session's worktree added or renamed in a chapter it changes; none when the
+  // chapter is unchanged or read from the app.
+  async changedHere(root, path, markdown) {
+    const related = this.related;
+    if (!root || !related?.changed.has(path)) return [];
+    if (!related.base) return changedHeadings(null, markdown);
+    const was = related.renamed?.get(path) ?? path;
+    const shown = await exec("git", ["-C", root, "show", `${related.base}:${was}`], { timeout: 10_000 }).catch(() => null);
+    return changedHeadings(shown?.code === 0 ? shown.stdout : null, markdown);
   }
 
   postNote(cx) {
@@ -205,18 +378,23 @@ export default class DevbookTab extends View {
     this.said = null;
     cx.notify();
     const repository = this.repository;
+    const sessionId = this.mine?.address === this.session ? this.mine?.sessionId ?? null : null;
     cx.spawn(async (cx) => {
       try {
-        await this.backlog.call("devbook_post_note", {
+        const address = noteAddress(sel.path, this.open.markdown, sel.range);
+        const answer = await this.backlog.call("devbook_post_note", {
           repository,
-          address: noteAddress(sel.path, this.open.markdown, sel.range),
+          address,
           body: noteBody(sel.text, text),
           kind: "comment",
+          ...(sessionId ? { sessionId } : {}),
         });
+        const id = noteIdOf(answer);
+        if (sessionId && id) await this.rememberNote(sessionId, { id, address }).catch(() => {});
         this.note.set_value("");
         this.selection = null;
         this.said = { ok: true, text: "Note posted: a session picks it up through handle-remarks." };
-        await this.readTree().catch(() => {});
+        this.treeAt = 0;
       } catch (e) {
         this.backlog.forget();
         this.said = { ok: false, text: `Not posted: ${failure(e)}` };
@@ -225,6 +403,14 @@ export default class DevbookTab extends View {
         cx.notify();
       }
     });
+  }
+
+  // Records a note this tab posted for the session, so Noted finds it while it is open.
+  async rememberNote(sessionId, note) {
+    const file = `${appHome()}/${POSTED}`;
+    const text = await readTextFile(file).catch(() => null);
+    await mkdir(`${appHome()}/backlog`, { recursive: true });
+    await writeTextFile(file, withPostedNote(text, sessionId, note), text);
   }
 
   button(t, id, label, primary, enabled, onClick) {
@@ -257,15 +443,18 @@ export default class DevbookTab extends View {
     if (this.problem) list.child(div().px(6).text_size(12).text_color(t.muted).child(`Backlog: ${this.problem}`));
     else if (this.countsProblem) list.child(div().px(6).text_size(12).text_color(t.muted).child(`Note counts unavailable — Backlog: ${this.countsProblem}`));
     const query = this.search.value();
-    const folders = treeOf(this.chapters, query);
-    if (folders.length === 0) return list.child(div().px(6).text_size(12).text_color(t.muted).child(query.trim() ? "No chapter matches." : "This repository has no devbook folder."));
+    const related = this.related?.paths ?? null;
+    const folders = treeOf(this.chapters, query, { related, only: this.only && related !== null });
+    if (folders.length === 0) return list.child(div().px(6).text_size(12).text_color(t.muted)
+      .child(query.trim() || this.only ? "No chapter matches." : "This repository has no devbook folder."));
     for (const f of folders) {
-      const shut = this.collapsed.has(f.key) && !query.trim();
+      const shut = this.collapsed.has(f.key) && !query.trim() && !(this.only && related !== null);
       list.child(h_flex().id(`folder-${f.key}`).gap(6).h(26).px(6).items_center().rounded(6).cursor_pointer()
         .text_color(t.muted).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => { if (shut) this.collapsed.delete(f.key); else this.collapsed.add(f.key); cx.notify(); })
         .child(div().w(12).child(svg(`mods/backlog-devbook/chevron-${shut ? "right" : "down"}.svg`).size(12)))
         .child(div().flex_1().truncate().child(f.label))
+        .when(f.mine, (el) => el.child(this.mineDot()))
         .when(shut && f.notes > 0, (el) => el.child(this.count(t, f.notes))));
       if (shut) continue;
       if (!f.available) {
@@ -273,7 +462,9 @@ export default class DevbookTab extends View {
         continue;
       }
       for (const g of f.groups) {
-        if (g.name) list.child(div().pl(24).pt(4).text_size(11).font_semibold().text_color(t.muted).child(g.name));
+        if (g.name) list.child(h_flex().pl(24).pr(6).pt(4).gap(6).items_center().text_size(11).font_semibold().text_color(t.muted)
+          .child(div().flex_1().truncate().child(g.name))
+          .when(g.mine, (el) => el.child(this.mineDot())));
         for (const c of g.chapters) {
           const on = this.open?.path === c.path;
           list.child(h_flex().id(`chapter-${c.path}`).gap(8).h(26).items_center().rounded(6).cursor_pointer()
@@ -283,12 +474,59 @@ export default class DevbookTab extends View {
             .tooltip(c.path)
             .on_click((_e, cx) => this.openChapter(c.path, cx))
             .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(c.name))
+            .when(c.mine, (el) => el.child(this.mineDot()))
             .when(Boolean(c.status), (el) => el.child(this.status(t, c.status)))
             .when(c.notes > 0, (el) => el.child(this.count(t, c.notes))));
         }
       }
     }
     return list;
+  }
+
+  // The 7 px teal mark of a related chapter, and of each folder holding one.
+  mineDot() {
+    return div().size(7).rounded_full().bg(RELATED_COLOUR);
+  }
+
+  chip(reason) {
+    return div().px(7).h(18).flex().items_center().rounded(9).border(1).border_color(reason.colour)
+      .text_size(11).text_color(reason.colour).child(reason.label);
+  }
+
+  // "This session": the header, then one row per related chapter with a chip per reason.
+  sessionList(t) {
+    const r = this.related;
+    const line = sessionLine(r?.name ?? null, r?.entryTitle ?? null);
+    const section = v_flex().id("devbook-session").gap(2).px(12).pt(10).pb(10).border_b(1).border_color(t.border)
+      .child(h_flex().gap(8).items_center().pb(2)
+        .child(div().size(8).rounded_full().bg(RELATED_COLOUR))
+        .child(div().font_semibold().text_size(12).child("This session"))
+        .child(div().id("session-line").flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).when(Boolean(line), (el) => el.tooltip(line)).child(line))
+        .child(div().id("session-only").px(8).h(22).flex().items_center().rounded(4).cursor_pointer().text_size(12)
+          .when(this.only, (el) => el.bg(t.selected).text_color(t.foreground))
+          .when(!this.related, (el) => el.opacity(0.5))
+          .when(!this.only, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover)))
+          .tooltip(this.only ? "Show the whole tree" : "Narrow the tree to these chapters")
+          .on_click((_e, cx) => { this.only = !this.only; cx.notify(); })
+          .child("Only these")));
+    const quiet = (text) => section.child(div().px(8).py(4).text_size(12).text_color(t.muted).child(text));
+    if (!r) return quiet(this.problem && !this.chapters ? `Backlog: ${this.problem}` : "Reading what relates to this session…");
+    if (r.problem && !r.rows?.length) return quiet(`Backlog: ${r.problem}`);
+    if (r.problem && r.rows?.length) section.child(div().px(8).text_size(12).text_color(t.muted).child(`Backlog: ${r.problem} — Referenced and Noted may be missing.`));
+    if (!r.rows.length) return quiet(r.sessionId ? "Nothing in the devbook relates to this session yet." : "No Claude session found in this terminal: only its changes count.");
+    const rows = v_flex().id("devbook-session-rows").gap(1).max_h(168).overflow_y_scrollbar();
+    for (const row of r.rows) {
+      const on = this.open?.path === row.path;
+      rows.child(h_flex().id(`session-${row.path}`).gap(8).h(26).px(8).items_center().rounded(4).cursor_pointer()
+        .when(on, (el) => el.bg(t.selected))
+        .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+        .tooltip(row.path)
+        .on_click((_e, cx) => this.openChapter(row.path, cx))
+        .child(div().w(34).text_size(10).font_semibold().text_color(t.muted).child(row.kind))
+        .child(div().flex_1().min_w(0).truncate().child(row.name))
+        .children(row.reasons.map((reason) => this.chip(reason))));
+    }
+    return section.child(rows);
   }
 
   noteBox(t) {
@@ -322,8 +560,14 @@ export default class DevbookTab extends View {
     // An archived repository's devbook is read-only: Backlog refuses a note there. A worktree with
     // no GitHub remote has no devbook in Backlog to post one to.
     const archived = this.chapters?.archived === true || !this.repository;
+    const changedHere = this.open.changedHere ?? [];
     return pane
       .child(div().text_size(11).text_color(t.muted).truncate().child(path))
+      .when(changedHere.length > 0, (el) => el.child(v_flex().gap(4)
+        .children(changedHere.map((h) => h_flex().gap(8).items_center().text_size(12)
+          .child(div().px(7).h(18).flex().items_center().rounded(9).border(1).border_color(RELATED_COLOUR)
+            .text_size(11).text_color(RELATED_COLOUR).child("changed here"))
+          .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(h.text))))))
       .child(view)
       .when(this.selection?.path === path && !archived, (el) => el.child(this.noteBox(t)))
       .when(this.selection?.path === path && archived, (el) => el.child(div().text_size(12).text_color(t.muted)
@@ -350,6 +594,7 @@ export default class DevbookTab extends View {
       .child(h_flex().px(14).py(10).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().flex_1().h(32).px(10).flex().items_center().rounded(8).border(1).border_color(t.strong).bg(t.chrome)
           .child(Input.new(this.search).flex_1().text_size(13))))
+      .child(this.sessionList(t))
       .child(this.tree(t))
       .child(this.chapter(t))
       .child(div().px(14).py(10).border_t(1).border_color(t.border).text_size(12).text_color(t.muted)

@@ -1,0 +1,186 @@
+// The Devbook tab's "This session" list (design artboards Main and Session): the chapters related
+// to the session the tab belongs to, each for one or more reasons — Referenced, its Backlog entry
+// names it; Changed, its worktree changes it; Noted, an open note this session posted is on it.
+// A chapter the session only read is not related. Pure functions, no herdr import, so node --test
+// reads them; main.js reads the transcript, git and Backlog.
+
+import { canonicalPath, chapterKey } from "./delivery-state.js";
+import { folderOf, headingsOf } from "./devbook-source.js";
+
+// The reasons, in the order a row lists its chips, each in its own colour.
+export const REASONS = Object.freeze({
+  referenced: Object.freeze({ key: "referenced", label: "Referenced", colour: "#F2C14E" }),
+  changed: Object.freeze({ key: "changed", label: "Changed", colour: "#7FD1C1" }),
+  noted: Object.freeze({ key: "noted", label: "Noted", colour: "#F0A868" }),
+});
+const ORDER = [REASONS.referenced, REASONS.changed, REASONS.noted];
+
+// The teal of the header dot and of the tree's related mark.
+export const RELATED_COLOUR = "#7FD1C1";
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// The run-plan-item marker an entry pasted into the session carries: "entry `<id>`".
+const ENTRY_MARKER = /\bentry `([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`/i;
+
+const toolName = (name) => String(name ?? "").split("__").pop();
+
+const textOf = (content) => {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.filter((b) => b?.type === "text").map((b) => String(b.text ?? "")).join("\n");
+};
+
+// What the session's transcript says for the list, as the Activity pane reads its entry: a
+// `link_session` call names the entry, else the first pasted `entry` marker does; and each note
+// the session posted with devbook_post_note, its id from the call's answer.
+export function emptySessionFacts() {
+  return { entryId: null, linked: false, notes: [], pending: {} };
+}
+
+// Folds one transcript line (parsed JSON) into the facts. A sub-agent's line counts for nothing.
+export function foldSessionLine(facts, line) {
+  if (!line || typeof line !== "object" || line.isSidechain) return facts;
+  const content = line.message?.content;
+  if (line.type === "user" && facts.entryId === null) {
+    const m = ENTRY_MARKER.exec(textOf(content));
+    if (m) facts.entryId = m[1].toLowerCase();
+  }
+  if (!Array.isArray(content)) return facts;
+  for (const block of content) {
+    if (block?.type === "tool_use") {
+      const tool = toolName(block.name);
+      const input = block.input ?? {};
+      if (tool === "link_session" && GUID.test(String(input.id ?? ""))) {
+        facts.entryId = String(input.id).toLowerCase();
+        facts.linked = true;
+      } else if (tool === "devbook_post_note" && !input.replyTo && typeof input.address === "string") {
+        facts.pending[block.id] = { address: input.address };
+      }
+    } else if (block?.type === "tool_result" && facts.pending[block.tool_use_id]) {
+      const use = facts.pending[block.tool_use_id];
+      delete facts.pending[block.tool_use_id];
+      if (block.is_error) continue;
+      const id = noteIdOf(textOf(block.content) || block.content);
+      if (id && !facts.notes.some((n) => n.id === id)) facts.notes.push({ id, address: use.address });
+    }
+  }
+  return facts;
+}
+
+// The id devbook_post_note answered, from its JSON; null for a refusal or anything else.
+export function noteIdOf(answer) {
+  let parsed = answer;
+  if (typeof answer === "string") {
+    try {
+      parsed = JSON.parse(answer);
+    } catch {
+      return null;
+    }
+  }
+  return parsed && typeof parsed === "object" && !parsed.refused && typeof parsed.id === "string" && parsed.id ? parsed.id : null;
+}
+
+// Folds a transcript's text, a whole line at a time; a line that is not JSON is skipped.
+export function foldSessionText(facts, text) {
+  for (const raw of String(text ?? "").split("\n")) {
+    if (!raw.trim()) continue;
+    try {
+      foldSessionLine(facts, JSON.parse(raw));
+    } catch {
+      // not a JSON line
+    }
+  }
+  return facts;
+}
+
+// The notes the tab itself posted, as it keeps them in <appHome>/backlog/devbook-session-notes.json:
+// { "<sessionId>": [{ id, address }] }. Unreadable text keeps nothing.
+export function postedNotesOf(text) {
+  try {
+    const parsed = JSON.parse(String(text ?? ""));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+// The file's text after the tab posted one more note for `sessionId`; the newest 200 per session.
+export function withPostedNote(text, sessionId, note) {
+  const all = postedNotesOf(text);
+  const mine = (Array.isArray(all[sessionId]) ? all[sessionId] : []).filter((n) => n?.id !== note.id);
+  all[sessionId] = [...mine, { id: note.id, address: note.address }].slice(-200);
+  return `${JSON.stringify(all, null, 2)}\n`;
+}
+
+// The chapter paths `git diff --name-only` and `git ls-files --others` printed, under .devbook/.
+export function changedChapters(...outputs) {
+  const paths = new Set();
+  for (const out of outputs) {
+    for (const line of String(out ?? "").split(/\r?\n/)) {
+      const p = line.trim();
+      if (p && folderOf(p)) paths.add(p);
+    }
+  }
+  return [...paths].sort();
+}
+
+// What `git diff --name-status -M` printed: the paths changed now (a deleted one is gone, so not
+// listed) and, for each renamed or moved one, the path it had: { paths, renamed: Map(now → was) }.
+export function diffChanges(nameStatus) {
+  const paths = [];
+  const renamed = new Map();
+  for (const line of String(nameStatus ?? "").split(/\r?\n/)) {
+    const [status, first, second] = line.split("\t");
+    if (!status || !first) continue;
+    if (/^[RC]/.test(status) && second) {
+      paths.push(second);
+      if (status[0] === "R") renamed.set(second, first);
+    } else if (status[0] !== "D") {
+      paths.push(first);
+    }
+  }
+  return { paths, renamed };
+}
+
+// The headings of the chapter now whose text the base's copy does not have: added or renamed. A
+// chapter new on the branch (base null) has every heading changed here. [{ slug, text, line }].
+export function changedHeadings(baseMarkdown, markdown) {
+  const now = headingsOf(markdown);
+  if (baseMarkdown === null || baseMarkdown === undefined) return now.map(({ slug, text, line }) => ({ slug, text, line }));
+  const before = new Set(headingsOf(baseMarkdown).map((h) => `${h.level}:${h.text}`));
+  return now.filter((h) => !before.has(`${h.level}:${h.text}`)).map(({ slug, text, line }) => ({ slug, text, line }));
+}
+
+// A short kind for a row: the chapter's meta `type`, else its folder, in capitals.
+export function kindOf(chapter) {
+  const type = typeof chapter?.meta?.type === "string" ? chapter.meta.type : chapter?.folder ?? "";
+  return String(type).replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase();
+}
+
+// The related chapters: [{ path, reasons: [REASONS.*] }], in the order the tree lists them, each
+// with its reasons in chip order. `references` is the entry's Devbook references as stored
+// (`path` or `path#anchor`; a #brain: one never counts), `changed` the changed chapter paths,
+// `noted` the paths an open note of this session is on; `paths` the tree's chapters, so a
+// reference written the short way (`arc42/…`) finds its `.devbook/arc42/…` file.
+export function relatedChapters({ references = [], changed = [], noted = [], paths = [] } = {}) {
+  const known = new Map(paths.map((p) => [canonicalPath(p).toLowerCase(), p]));
+  const pathOf = (p) => known.get(canonicalPath(p).toLowerCase()) ?? null;
+  const reasons = new Map();
+  const add = (path, reason) => {
+    if (!path) return;
+    if (!reasons.has(path)) reasons.set(path, new Set());
+    reasons.get(path).add(reason);
+  };
+  for (const r of references) {
+    if (typeof r !== "string" || r.trim().startsWith("#brain:")) continue;
+    add(pathOf(chapterKey(r).path), REASONS.referenced);
+  }
+  for (const p of changed) add(pathOf(p), REASONS.changed);
+  for (const p of noted) add(pathOf(String(p).split("#")[0]), REASONS.noted);
+  return paths.filter((p) => reasons.has(p)).map((path) => ({ path, reasons: ORDER.filter((r) => reasons.get(path).has(r)) }));
+}
+
+// The header's line: the session's name and its entry's title, either left out when unknown.
+export function sessionLine(name, entryTitle) {
+  return [name, entryTitle ? `entry “${entryTitle}”` : null].filter(Boolean).join(" · ");
+}

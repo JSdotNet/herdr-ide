@@ -469,10 +469,11 @@ desktop app does, from the Markdown in the session's worktree, and draws it as s
 | Part | Shows | Through |
 | --- | --- | --- |
 | Search | filters the tree to the chapters whose name or path holds every word | — |
-| Tree | each devbook folder (Domain, arc42, Tech, Design, AI), its subfolders and chapters, each with its status in the desktop's word and tone and its open notes | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), each chapter read with `readTextFile`; read again every 30 seconds and after a note is posted |
+| This session | pinned above the tree: a teal dot, "This session", the session's name and its entry's title, an "Only these" toggle that narrows the tree to the chapters below, then each chapter related to the session with a chip per reason | see below |
+| Tree | each devbook folder (Domain, arc42, Tech, Design, AI), its subfolders and chapters, each with its status in the desktop's word and tone and its open notes; a 7 px teal dot on a chapter related to the session and on each folder and subfolder holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), each chapter read with `readTextFile`; read again every 30 seconds and after a note is posted |
 | Notes | each chapter's open notes, the default branch's | `list_knowledge_chapters` |
-| Chapter | the chosen chapter as Markdown, selectable | `readTextFile` from the worktree into `TextView.markdown` |
-| Note box | opens on a selection; Post note sends the selected words quoted, then the note, to the section the selection starts in | `devbook_post_note`, kind `comment` |
+| Chapter | the chosen chapter as Markdown, selectable; above it, a "changed here" mark for each heading the session's worktree added or renamed | `readTextFile` from the worktree into `TextView.markdown`; the headings against `git show <merge-base>:<path>`, a renamed chapter's at its old path |
+| Note box | opens on a selection; Post note sends the selected words quoted, then the note, to the section the selection starts in | `devbook_post_note`, kind `comment`, with the session's `sessionId` |
 | Footer | the repository and where the tree was read: `worktree <folder>`, or `Default branch` | — |
 
 A session with no worktree, or one with no chapter under `.devbook/`, falls back to the app under
@@ -480,6 +481,27 @@ the Herdr mods grant: the tree from `list_knowledge_chapters`, a chapter from
 `read_knowledge_chapter`, both the default branch's, and the footer says `Default branch`. The
 repository is the worktree's GitHub `origin`; a worktree without one still draws its devbook but
 takes no note.
+
+A chapter is related to the session for any of three reasons, each a chip in its own colour; one
+the session only read is not:
+
+| Reason | When | Colour |
+| --- | --- | --- |
+| Referenced | the session's Backlog entry names it in its Devbook references, a `#brain:` one never | `#F2C14E` |
+| Changed | the worktree changes it against where it left the default branch: `git diff --name-status -M <merge-base> -- .devbook` (committed or not) and `git ls-files --others --exclude-standard -- .devbook`, the merge base taken with `origin/HEAD`, else `origin/main`; with no merge base, the untracked files alone | `#7FD1C1` |
+| Noted | an open note on it was posted with this session's id | `#F0A868` |
+
+The entry is found the way the Activity pane finds it: the session's transcript, its
+`link_session` call, else a pasted `entry` marker, read with `read_item`; the session is the
+terminal's `claude.session` label, else the Claude in its process tree. A note carries the
+session's id when the session posted it — its `devbook_post_note` calls and the ids they answered,
+read off its transcript — or when this tab posted it, which passes `sessionId` and records the
+note's id in `<appHome>/backlog/devbook-session-notes.json`, since `devbook_list_notes` answers no
+session id; either counts while `devbook_list_notes` lists it open. The list is read just after
+the tree, then every 30 seconds and after a note is posted — each tick while a long transcript is
+still being read, 4 MB at a time — and the open chapter and its marks are read again with it. A
+Backlog that cannot be read says so above the list. `mods/backlog-devbook/session-list.js` holds the
+reasons, held by `session-list.test.mjs`; `claude-session.js` finds the session and its transcript.
 
 A posted note is a default-branch Devbook note, so `handle-remarks` finds it with
 `devbook_list_notes` and answers it there. The Instructions folder, whose root is the whole clone,
