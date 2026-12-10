@@ -35,7 +35,7 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Read the session queue and the answers waiting delivery | `list_session_requests`, `list_deliveries` |
 | Read session states | `list_sessions` |
 | Read delivery runs and their stages | `list_runs`, `get_run` |
-| Read devbook chapters and their notes | `list_knowledge_contexts`, `list_knowledge_chapters`, `read_knowledge_chapter`, `devbook_list_notes`, `list_annotations` |
+| Read devbook chapters, their notes and a record's workflow state | `list_knowledge_contexts`, `list_knowledge_chapters`, `read_knowledge_chapter`, `devbook_list_notes`, `list_annotations`, `devbook_get_state` |
 | Read the needs-you list | `list_needs_you`: the open questions |
 | Read Backlog's repositories: owner/name, alias, clone folder, archived — never a token | `list_repositories` |
 | Answer a question | `answer_question`, as this desktop |
@@ -508,7 +508,7 @@ Backlog that cannot be read says so above the list. `mods/backlog-devbook/sessio
 reasons, held by `session-list.test.mjs`; `claude-session.js` finds the session and its transcript.
 
 Every chapter the reading pane opens has the same frame, the design's Adr and Arc42 artboards; a
-body of its own per kind comes later, and until then every kind reads as Markdown. The header's
+decision or debt record has a body of its own (below), and every other kind reads as Markdown. The header's
 verdict badge is the chapter's latest sync verdict — its file's own, else the most serious of its
 sections' — and `unresolved` draws none:
 
@@ -539,6 +539,29 @@ range is the body's, and the title and `meta` block it starts after are added ba
 `mods/backlog-devbook/reading-header.js` holds the header, the body's start and the links as pure
 functions, held by `reading-header.test.mjs`; the verdict tones are `verdictTones` of
 `backlog-theme.js`.
+
+A decision record under `.devbook/arc42/adr/` (org ones under `adr/guidelines/`) or a debt record
+under `.devbook/arc42/tdr/` reads as the design's Adr artboard instead of its Markdown. The header
+draws a 52 px tile with ADR or TDR and the number in place of the kind tag, beside the title
+without its `ADR nnnn:` prefix. The body, top to bottom:
+
+| Part | Shows | From |
+| --- | --- | --- |
+| Track | Proposed → Decided → Built → Superseded, the current step filled in `#72C086` on `#1A3A22`, the ones before it in `#202023` | Superseded when the Status section, its dated amendment blockquotes included, says the record is superseded by another (a part superseded is not); Built when its own words, the blockquotes left out, say built or merged, not negated or still to come; else the workflow state Backlog keeps — a decision proposed, decided or declined, a debt identified, planned, in progress or resolved; else the Status section's first word (Accepted is Decided), and an org record's lead (Inherited is Decided) |
+| Line | the date (`meta` `date`), Local or Org, Declined when it was, each plan the Status section names (`+tag` or `plan/<tag>`) and each pull request (`PR #n`, which opens on GitHub) | the Status section |
+| Amendment | the sentence that says an amendment lands with its code, in `#7FD1C1` on `#0A2C31`, "open on this session's branch" when the branch changes the record | the Status section |
+| DECISION | each `### n.` subsection of `## Decision` as a numbered row, marked amending (`#7FD1C1`) when the session's branch changes its text against the merge base, else built (`#72C086`) once the record is Built or Superseded, else planned (`#8595AD`) | `git show <merge-base>:<path>` |
+| CONTEXT | the Context section's first paragraph; a debt record's "The debt" | the record |
+| TOUCHES | `c4` elements in the accent, `c4-touches` plain, each domain chapter `related` names with the built/total of the section or rule it points at, then "builds on" the records `related` names and "cited by" the records whose `related` names this one; a chip opens its chapter in the tab | the tree's chapter models and their delivery |
+| Whole record | a toggle that shows the record's Markdown, where a selection still posts a note | — |
+
+The workflow state is read with `devbook_get_state` under the Herdr mods grant and kept a minute. A
+debt record is keyed by its path; a decision by its path and the pull request it is decided in, so
+the session branch's own pull request (`gh pr view`) is asked first when the branch changes the
+record, then the ones the Status section names, newest first, three asked at most. A record Backlog keeps no state for,
+or a worktree with no GitHub remote, falls back to the Status section's word.
+`mods/backlog-devbook/adr-view.js` holds the record's facts, track, rows, context and touches as
+pure functions, held by `adr-view.test.mjs`; `adr-artboard.js` draws them.
 
 A posted note is a default-branch Devbook note, so `handle-remarks` finds it with
 `devbook_list_notes` and answers it there. The Instructions folder, whose root is the whole clone,

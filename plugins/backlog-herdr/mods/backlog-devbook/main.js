@@ -24,7 +24,8 @@
 // The reading pane frames every chapter the same way (./reading-header.js, design artboards Adr
 // and Arc42): its path in mono, kind tag and title, a chip row — status, sync verdict, the
 // session's reasons, open notes — then its body, and a LINKS row at the foot whose chips open
-// their chapter in the tab, or an entry or the chapter itself in Backlog.
+// their chapter in the tab, or an entry or the chapter itself in Backlog. A decision or debt record
+// reads as the Adr artboard instead of its Markdown (./adr-view.js, ./adr-artboard.js).
 
 import { mkdir, readFile } from "fs/promises";
 import { View, div, svg } from "gpui-kit";
@@ -37,6 +38,8 @@ import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
 import { chapterDelivery, deliveryContext, verdictsOf } from "./delivery-state.js";
 import { navigatorOf } from "./navigator.js";
 import { backlogLinkOf, bodyStart, chapterVerdict, headerOf, linksOf } from "./reading-header.js";
+import { recordOf } from "./adr-view.js";
+import { adrArtboard, readRecordFacts, recordTile, recordTitle } from "./adr-artboard.js";
 import { sessionIdOf, transcriptOf, utf8 } from "./claude-session.js";
 import {
   RELATED_COLOUR, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
@@ -289,13 +292,22 @@ export default class DevbookTab extends View {
   async markOpen() {
     const open = this.open;
     if (!open || open.markdown === null || this.source !== "worktree") return;
+    const { root, repository } = this;
     const markdown = await readTextFile(`${this.root}/${open.path}`).catch(() => open.markdown);
     const changedHere = await this.changedHere(this.root, open.path, markdown);
-    if (this.open?.path !== open.path) return;
+    const record = await this.recordFacts(open.path, markdown);
+    if (this.open?.path !== open.path || this.root !== root || this.repository !== repository) return;
     // A selection's range is the body's: once the title or meta above it changed length, it no
     // longer points at the words the reader chose.
     if (this.selection?.path === open.path && bodyStart(markdown) !== this.selection.offset) this.selection = null;
-    this.open = { ...this.open, markdown, changedHere, model: chapterOf(open.path, markdown) };
+    this.open = { ...this.open, markdown, changedHere, record, model: chapterOf(open.path, markdown) };
+  }
+
+  // A decision or debt record's workflow state and merge-base copy (./adr-artboard.js); null for
+  // any other chapter.
+  recordFacts(path, markdown) {
+    const { backlog, repository, root, related } = this;
+    return readRecordFacts({ backlog, repository, root: this.source === "worktree" ? root : null, related, path, markdown }).catch(() => null);
   }
 
   // The session's Claude id and what its transcript says, read a new part at a time.
@@ -421,7 +433,8 @@ export default class DevbookTab extends View {
           : (await this.backlog.call("read_knowledge_chapter", { repository, chapterPath: path }))?.markdown;
         const text = String(markdown ?? "");
         const changedHere = await this.changedHere(root, path, text);
-        if (current()) this.open = { path, markdown: text, changedHere, model: chapterOf(path, text) };
+        const record = await this.recordFacts(path, text);
+        if (current()) this.open = { path, markdown: text, changedHere, record, model: chapterOf(path, text) };
       } catch (e) {
         this.backlog.forget();
         if (current()) this.open = { path, markdown: null, error: failure(e) };
@@ -665,6 +678,8 @@ export default class DevbookTab extends View {
     let view = this.body(t, path, md.slice(offset), offset);
     const range = this.selection?.path === path ? this.selection.range : null;
     if (range) view = view.highlight_range(range.start, range.end, t.selection);
+    // A decision or debt record reads as the Adr artboard, its whole text behind a toggle.
+    if (recordOf(path) && this.open.model) view = adrArtboard(this, t, { path, markdown: md, model: this.open.model, facts: this.open.record ?? null, text: view });
     // An archived repository's devbook is read-only: Backlog refuses a note there. A worktree with
     // no GitHub remote has no devbook in Backlog to post one to.
     const archived = this.chapters?.archived === true || !this.repository;
@@ -712,6 +727,7 @@ export default class DevbookTab extends View {
   header(t, path, model) {
     const row = this.treeChapter(path);
     const h = headerOf(path, model, row?.status ?? null);
+    const record = recordOf(path);
     const verdict = this.verdicts ? chapterVerdict(this.verdicts(path), model?.headings?.find((x) => x.level === 1)?.slug ?? null) : null;
     const reasons = this.related?.rows?.find((r) => r.path === path)?.reasons ?? [];
     const notes = row?.openNotes ?? 0;
@@ -725,8 +741,9 @@ export default class DevbookTab extends View {
     return v_flex().id("devbook-header").gap(8)
       .child(div().font_family(fonts.mono).text_size(11).text_color(t.muted).truncate().tooltip(path).child(path))
       .child(h_flex().gap(10).items_center()
-        .when(Boolean(h.tag), (el) => el.child(div().flex_none().text_size(10).font_weight(fontWeight.semibold).text_color(t.dim).child(h.tag)))
-        .child(div().flex_1().min_w(0).text_size(22).font_weight(fontWeight.medium).child(h.title)))
+        .when(Boolean(record), (el) => el.child(recordTile(record)))
+        .when(Boolean(h.tag) && !record, (el) => el.child(div().flex_none().text_size(10).font_weight(fontWeight.semibold).text_color(t.dim).child(h.tag)))
+        .child(div().flex_1().min_w(0).text_size(record ? 19 : 22).font_weight(fontWeight.medium).child(record ? recordTitle(h.title) : h.title)))
       .child(chips);
   }
 
