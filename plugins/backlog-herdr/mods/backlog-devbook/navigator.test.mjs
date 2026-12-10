@@ -164,3 +164,12 @@ test("every colour the tab draws comes from the theme: the delivery scale, the c
   assert.equal(colors.primary, "#F2C14E");
   assert.equal(statusTones.active.bg, colors.primary);
 });
+
+test("a chapter related to the session, and each group holding one, carries the dot; Only these keeps them alone", () => {
+  const related = new Set([".devbook/domain/work/requirements.task.md"]);
+  const nav = navigatorOf(tree, { delivery: DELIVERY, area: "domain", related, collapsed: new Set([".devbook/domain/work#task"]) });
+  assert.deepEqual(nav.rows.filter((r) => r.mine).map((r) => r.label), ["Work", "Task"]);
+  const only = navigatorOf(tree, { delivery: DELIVERY, area: "domain", related, only: true, collapsed: new Set([".devbook/domain/work#task"]) });
+  assert.deepEqual(only.rows.map((r) => r.label), ["Work", "Task", "Requirements"]);
+  assert.ok(only.rows.every((r) => r.mine));
+});

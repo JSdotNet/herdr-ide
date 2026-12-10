@@ -43,17 +43,21 @@ export const chapterMatches = (c, words) => words.every((w) => c.path.toLowerCas
 // in the chapter's name or path, case aside): [{ key, label, available, message, notes,
 // groups: [{ name, chapters: [{ path, name, notes, status }] }] }]; `status` is the one
 // devbook-source.js read from the worktree, null from the listener. A folder with no match is left out
-// while searching; one that cannot be read is kept, with its message, when not.
-export function treeOf(answer, query = "") {
+// while searching; one that cannot be read is kept, with its message, when not. `related`, a Set
+// of chapter paths, marks each related chapter, and each folder and group holding one, `mine`;
+// with `only`, the tree keeps the related chapters alone, as it does a search's matches.
+export function treeOf(answer, query = "", { related = null, only = false } = {}) {
   const words = searchWords(query);
-  const matches = (c) => chapterMatches(c, words);
+  const mine = (c) => Boolean(related?.has(c.path));
+  const narrowed = only && related !== null;
+  const matches = (c) => chapterMatches(c, words) && (!narrowed || mine(c));
   const tree = [];
   for (const folder of answer?.contexts ?? []) {
     const context = folder.context ?? {};
     const chapters = (folder.chapters ?? [])
-      .map((c) => ({ path: c.path, name: chapterName(c.path), notes: c.openNotes ?? 0, status: c.status ?? null }))
+      .map((c) => ({ path: c.path, name: chapterName(c.path), notes: c.openNotes ?? 0, status: c.status ?? null, mine: mine(c) }))
       .filter(matches);
-    if (words.length && chapters.length === 0) continue;
+    if ((words.length || narrowed) && chapters.length === 0) continue;
     const groups = new Map();
     for (const c of chapters) {
       const g = groupOf(c.path, context.path);
@@ -66,7 +70,8 @@ export function treeOf(answer, query = "") {
       available: context.available !== false,
       message: context.message ?? null,
       notes: chapters.reduce((n, c) => n + c.notes, 0),
-      groups: [...groups].map(([name, list]) => ({ name, chapters: list })),
+      mine: chapters.some((c) => c.mine),
+      groups: [...groups].map(([name, list]) => ({ name, chapters: list, mine: list.some((c) => c.mine) })),
     });
   }
   return tree;

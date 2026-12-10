@@ -198,14 +198,19 @@ function folderNodes(chapters, contextPath) {
 // The navigator for one moment: { areas, states, rows, empty }.
 // - areas: each chip with its chapter count (search applied, state toggles not) and `selected`;
 // - states: each toggle with its count (search and area applied) and `on`;
-// - rows: the tree flattened, [{ key, depth, label, group, open, path, tag, status, notes, bar }],
-//   `bar` { built, building, total } on a requirement or invariant row, and on a closed group
-//   that holds any; `notes` on a closed group is the sum under it.
+// - rows: the tree flattened, [{ key, depth, label, group, open, path, tag, status, notes, bar,
+//   mine }], `bar` { built, building, total } on a requirement or invariant row, and on a closed
+//   group that holds any; `notes` on a closed group is the sum under it; `mine` on a chapter
+//   related to the session and on each group holding one.
 // `tree` is list_knowledge_chapters-shaped; `delivery` a Map path → chapterDelivery; `area` an
-// AREAS key; `off` the states toggled off; `collapsed` the group keys the reader closed.
-export function navigatorOf(tree, { delivery = new Map(), query = "", area = "all", off = new Set(), collapsed = new Set() } = {}) {
+// AREAS key; `off` the states toggled off; `collapsed` the group keys the reader closed;
+// `related` a Set of the session's related chapter paths, and `only` keeps those alone, every group
+// held open, as a search does.
+export function navigatorOf(tree, { delivery = new Map(), query = "", area = "all", off = new Set(), collapsed = new Set(), related = null, only = false } = {}) {
   const words = searchWords(query);
-  const matches = (c) => chapterMatches(c, words);
+  const mine = (path) => Boolean(related?.has(path));
+  const narrowed = only && related !== null;
+  const matches = (c) => chapterMatches(c, words) && (!narrowed || mine(c.path));
   const folders = (tree?.contexts ?? []).map((f) => ({
     context: f.context ?? {},
     chapters: (f.chapters ?? []).map((c) => ({ path: c.path, name: chapterName(c.path), notes: c.openNotes ?? 0, status: c.status ?? null })).filter(matches),
@@ -238,12 +243,13 @@ export function navigatorOf(tree, { delivery = new Map(), query = "", area = "al
   const rows = [];
   const unitsUnder = (n) => (n.children ? n.children.reduce((u, c) => addUnits(u, unitsUnder(c)), zero()) : ruled(n) ? rulesShown(delivery.get(n.path), off) ?? zero() : zero());
   const notesUnder = (n) => (n.children ? sum(n.children.map(notesUnder)) : n.notes ?? 0);
+  const mineUnder = (n) => (n.children ? n.children.some(mineUnder) : mine(n.path));
   const ruled = (n) => ["REQ", "INV"].includes(kindTagOf(n.path));
   const barOf = (u) => (u && u.total > 0 ? { built: u.built, building: u.building, total: u.total } : null);
   const walk = (n, depth) => {
     if (n.children) {
-      const open = words.length > 0 || !collapsed.has(n.key);
-      rows.push({ key: n.key, depth, label: n.label, group: true, open, message: n.message ?? null, notes: open ? 0 : notesUnder(n), bar: open ? null : barOf(unitsUnder(n)) });
+      const open = words.length > 0 || narrowed || !collapsed.has(n.key);
+      rows.push({ key: n.key, depth, label: n.label, group: true, open, message: n.message ?? null, notes: open ? 0 : notesUnder(n), bar: open ? null : barOf(unitsUnder(n)), mine: mineUnder(n) });
       if (open) for (const c of n.children) walk(c, depth + 1);
       return;
     }
@@ -257,6 +263,7 @@ export function navigatorOf(tree, { delivery = new Map(), query = "", area = "al
       status: n.status,
       notes: n.notes ?? 0,
       bar: ruled(n) ? barOf(rulesShown(delivery.get(n.path), off)) : null,
+      mine: mine(n.path),
     });
   };
   for (const n of tops) walk(n, 0);

@@ -50,7 +50,7 @@ for (const mod of ["backlog-notify", "backlog-chat", "backlog-session", "backlog
 
 // Every launch site reads the person's agent settings by the same rules: the Agents mod's
 // agent-settings.js, copied into the Projects mod, into backlog-area for the settings dialog's Agents
-// tab, into New session for its account chip, into the chat, Activity and artifacts mods for the
+// tab, into New session for its account chip, into the chat, Activity, artifacts and Devbook mods for the
 // accounts' Claude folders a transcript may be under, and beside the orchestrator's and
 // execute-plan's node steps (as .mjs, so node loads it as a module there).
 for (const copy of [
@@ -60,6 +60,7 @@ for (const copy of [
   "mods/backlog-chat/agent-settings.js",
   "mods/backlog-session/agent-settings.js",
   "mods/backlog-artifacts/agent-settings.js",
+  "mods/backlog-devbook/agent-settings.js",
   `${ADAPTER}/agent-settings.mjs`,
   "skills/execute-plan/assets/agent-settings.mjs",
 ]) {
