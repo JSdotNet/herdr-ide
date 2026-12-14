@@ -89,7 +89,7 @@ export function ownerNameOf(url) {
 
 // The tab.new arguments that start a repository's project manager: a tab named for it, in the
 // clone folder, running Claude through the start-claude.ps1 launcher on a conversation named up
-// front under the long-running agents' profile (./agent-settings.js; acceptEdits when none is set)
+// front under the long-running agents' profile (./agent-settings.js; auto when none is set)
 // and its repository's account (`configDir`, null for Default; `defaultAccount` when Default was
 // chosen on purpose), with
 // `/loop /backlog-herdr:project-manager <owner/name>` as its first message.

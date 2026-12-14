@@ -28,12 +28,12 @@ export const RECENT_LIMIT = 8;
 // Where a new worktree goes without BACKLOG_HERDR_WORKTREES: the orchestrator's root.
 export const DEFAULT_ROOT = "D:/worktrees/herdr";
 
-// The start settings, as Claude's CLI takes them (`claude --help`). acceptEdits is every herdr
-// start's mode, so it is the view's default too; a model or effort left at Default adds no flag.
+// The start settings, as Claude's CLI takes them (`claude --help`). Auto is every herdr start's
+// default mode, so it is the view's default too; a model or effort left at Default adds no flag.
 // bypassPermissions is not one: start-claude.ps1 refuses it, as it refuses every launch that asks for it.
 // Listed from the most permission to the least: dontAsk denies every tool not pre-approved.
 export const PERMISSION_MODES = ["auto", "acceptEdits", "manual", "plan", "dontAsk"];
-export const DEFAULT_PERMISSION_MODE = "acceptEdits";
+export const DEFAULT_PERMISSION_MODE = "auto";
 // The aliases backlog-chat lists.
 export const MODELS = ["opus", "fable", "sonnet", "haiku"];
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];

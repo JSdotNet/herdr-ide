@@ -342,7 +342,7 @@ export const foldSubagentText = (facts, text) => foldLines(facts, text, foldSuba
 
 // What gh is asked, in the session's checkout: the pull request the transcripts named, by number,
 // else the newest one whose head is the branch. Null with neither.
-const GH_FIELDS = "number,url,state,isDraft,baseRefName";
+const GH_FIELDS = "number,url,state,isDraft,baseRefName,additions,deletions";
 export function ghArguments({ pullRequest, branch }) {
   if (Number.isInteger(pullRequest?.number)) return ["pr", "view", String(pullRequest.number), "--json", GH_FIELDS];
   if (!branch) return null;
@@ -350,7 +350,7 @@ export function ghArguments({ pullRequest, branch }) {
 }
 
 // gh pr list's or gh pr view's JSON answer as the pull request: { repository, number, url, state
-// (open, merged or closed), draft, base }. Null for anything else, an empty list included.
+// (open, merged or closed), draft, base, additions, deletions } — the line counts null when unsaid. Null for anything else, an empty list included.
 export function pullRequestFromGh(stdout) {
   let parsed;
   try { parsed = JSON.parse(String(stdout ?? "")); } catch { return null; }
@@ -365,7 +365,40 @@ export function pullRequestFromGh(stdout) {
     state: String(pr.state ?? "").toLowerCase() || null,
     draft: pr.isDraft === true,
     base: typeof pr.baseRefName === "string" && pr.baseRefName ? pr.baseRefName : null,
+    additions: Number.isInteger(pr.additions) ? pr.additions : null,
+    deletions: Number.isInteger(pr.deletions) ? pr.deletions : null,
   };
+}
+
+// The ref the session's changes are counted against: the pull request's base on origin once GitHub
+// said it, else origin's default branch.
+export function diffBase(pr) {
+  return pr?.base ? `origin/${pr.base}` : "origin/HEAD";
+}
+
+// How often the checkout's changes are counted again, unless a push or gh pr create nudged.
+export const COUNT_CHANGES_MS = 10_000;
+
+// `git diff --shortstat`'s line as { files, additions, deletions }; all zero for an empty answer
+// (nothing changed), null for anything that is not a shortstat line.
+export function changesFromShortstat(stdout) {
+  const text = String(stdout ?? "").trim();
+  if (!text) return { files: 0, additions: 0, deletions: 0 };
+  const files = /(\d+) files? changed/.exec(text);
+  if (!files) return null;
+  const count = (re) => Number(re.exec(text)?.[1] ?? 0);
+  return { files: Number(files[1]), additions: count(/(\d+) insertions?\(\+\)/), deletions: count(/(\d+) deletions?\(-\)/) };
+}
+
+// What the Changes section counts: the checkout's own diff against its base while it holds one,
+// else — a merged branch's checkout matches its base — the pull request's counts once GitHub said
+// them. `from` says which; null when neither is known.
+export function shownChanges(local, pr) {
+  if (local && local.files > 0) return { ...local, from: "checkout" };
+  if (Number.isInteger(pr?.additions) && Number.isInteger(pr?.deletions) && pr.additions + pr.deletions > 0) {
+    return { files: null, additions: pr.additions, deletions: pr.deletions, from: "pull-request" };
+  }
+  return local ? { ...local, from: "checkout" } : null;
 }
 
 // Where GitHub is asked from: the checkout and branch the transcript's main thread works in now —
