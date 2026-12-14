@@ -11,6 +11,7 @@ import { RELATED_COLOUR } from "./session-list.js";
 import { arc42NumberOf, blocksOf, breadcrumbOf, contextsOf, sectionsOf, stripOf } from "./arc42-view.js";
 import { bodyStart } from "./reading-header.js";
 import { openC4View } from "./c4-open.js";
+import { diagramRuns } from "./diagram-block-view.js";
 
 // The tab's paths: the worktree's chapter models, else the app tree's paths.
 export const pathsOf = (tab) => (tab.local ? tab.local.map((m) => m.path) : (tab.chapters?.contexts ?? []).flatMap((f) => (f.chapters ?? []).map((c) => c.path)));
@@ -78,7 +79,8 @@ export function arc42Switch(tab, t, path) {
 
 // The body of a numbered arc42 chapter; null when the chapter is any other or the reader switched
 // to its Markdown.
-export function arc42Body(tab, t, path) {
+// `diagrams` ({ base }, the chapter's merge-base copy) draws its sequence and state diagrams.
+export function arc42Body(tab, t, path, diagrams = null) {
   const s = stateOf(tab, path);
   if (!s || s.asText) return null;
   const { sections, picked, blocks } = readingOf(tab, s);
@@ -91,7 +93,7 @@ export function arc42Body(tab, t, path) {
       .when(Boolean(picked), (el) => el.child("›").child(div().font_weight(fontWeight.semibold).text_color(t.foreground).child(crumb.section))));
   if (sections.length) body.child(contents(t, sections, picked, pick));
   blocks.forEach((b, i) => {
-    if (b.kind === "markdown") body.child(markdownBlock(tab, t, path, b));
+    if (b.kind === "markdown") body.child(markdownBlock(tab, t, path, b, diagrams));
     else if (b.kind === "c4") body.child(viewCard(tab, t, b, i));
     else body.child(moduleChips(tab, t, b, i));
   });
@@ -116,7 +118,10 @@ function contents(t, sections, picked, onPick) {
 }
 
 // A Markdown block, selectable: its range is the block's, `offset` where it starts in the chapter.
-function markdownBlock(tab, t, path, b) {
+// A sequence or state diagram in it is drawn in place of its source (./diagram-block-view.js).
+function markdownBlock(tab, t, path, b, diagrams) {
+  const drawn = diagrams ? diagramRuns(tab, t, { path, text: b.text, offset: b.offset, base: diagrams.base }) : null;
+  if (drawn) return drawn;
   let view = tab.body(t, path, b.text, b.offset, true);
   const sel = tab.selection;
   if (sel?.path === path && sel.offset === b.offset && sel.range) view = view.highlight_range(sel.range.start, sel.range.end, t.selection);
