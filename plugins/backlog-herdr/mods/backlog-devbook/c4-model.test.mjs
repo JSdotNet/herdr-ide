@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  BOUNDARY, GRID, WORKSPACE, c4Diagram, codePathsOf, documentedBy, elementOfBox, elementStates, includesOf, joinPath, layoutInside,
+  BOUNDARY, GRID, WORKSPACE, c4Diagram, codePathsOf, codeViewOf, documentedBy, elementOfBox, elementStates, includesOf, joinPath, layoutInside,
   levelOf, parseWorkspace, scopeOf, stereotypeOf, systemOf, tokensOf, viewTarget, wrapLines,
 } from "./c4-model.js";
 import { boxRect } from "./diagram.js";
@@ -62,6 +62,7 @@ workspace "Shop" "A shop." {
         }
         image shop.web.cart cart-code {
             title "Cart classes"
+            mermaid code/cart.mmd
         }
         dynamic shop "checkout" "Checking out" {
             me -> shop.web "Pays"
@@ -116,6 +117,8 @@ test("parseWorkspace reads the relationships and the views", () => {
     ["deployment", "live", "shop", "Live deployment"],
   ]);
   assert.deepEqual(model.views[2].exclude, ["shop.web.cart"]);
+  assert.equal(codeViewOf(model, "shop.web.cart")?.source, ".devbook/arc42/code/cart.mmd", "relative to the file naming it");
+  assert.equal(codeViewOf(model, "shop.web"), null);
 });
 
 test("viewTarget opens a structural view at its level and scope, nothing else", () => {
@@ -260,6 +263,7 @@ test("Backlog's own workspace reads whole, with its generated includes", () => {
   assert.equal(own.elements.get("backlog.desktop")?.technology, ".NET MAUI Blazor Hybrid");
   assert.equal(own.elements.get("backlog.herdrPlugin.toolPanes")?.kind, "component");
   assert.ok(own.relationships.some((r) => r.from === "backlog.desktop.devbook" && r.to === "backlog.desktop.work"));
+  assert.equal(codeViewOf(own, "backlog.desktop.work")?.source, ".devbook/arc42/c4/generated/code/backlog.desktop.work.mmd");
   assert.deepEqual(viewTarget(own, "container-view"), { level: "containers", focus: "backlog", view: own.views.find((v) => v.key === "container-view") });
   for (const [level, focus] of [["context", "backlog"], ["containers", "backlog"], ["components", "backlog.desktop"], ["components", "backlog.herdrPlugin"]]) {
     const d = c4Diagram(own, level, focus);

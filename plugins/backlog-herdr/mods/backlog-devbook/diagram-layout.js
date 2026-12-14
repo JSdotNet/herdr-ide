@@ -4,7 +4,7 @@
 //
 // A graph is what the views know, with no coordinate in it:
 //
-//   { nodes: [{ id, title, stereotype?, lines?, border?, state?, stateNote?, w? }],
+//   { nodes: [{ id, title, stereotype?, lines?, border?, state?, stateNote?, badge?, w? }],
 //     edges: [{ id?, from, to, label?, arrow? }],
 //     root?:  the node id forced to the top rank,
 //     tags?:  [text…] }
@@ -27,7 +27,7 @@
 //
 // Tags — enums on a class diagram — wrap in rows under the graph, as wide as it is.
 
-import { METRICS, STATE_BOXES, boxHeight, tagRect, textWidth } from "./diagram.js";
+import { METRICS, STATE_BOXES, badgeWidth, boxHeight, tagRect, textWidth } from "./diagram.js";
 
 export const LAYOUT = Object.freeze({
   margin: 16,
@@ -47,12 +47,12 @@ const EPSILON = 1e-6;
 const EMPTY_TAG_ROW = 480;
 const lineText = (l) => (typeof l === "string" ? l : String(l?.text ?? ""));
 
-// A box's width from its text: the widest of its stereotype, title, body lines and state line,
-// with its padding and 1 px edges, held in [minWidth, maxWidth]. A node's own `w` wins.
+// A box's width from its text: the widest of its stereotype, title and badge, body lines and
+// state line, with its padding and 1 px edges, held in [minWidth, maxWidth]. A node's own `w` wins.
 export function boxWidth(node, { minWidth = LAYOUT.minWidth, maxWidth = LAYOUT.maxWidth } = {}) {
   if (Number.isFinite(node?.w) && node.w > 0) return node.w;
   const m = METRICS;
-  const widths = [textWidth(node?.title ?? node?.id, m.title.size)];
+  const widths = [textWidth(node?.title ?? node?.id, m.title.size) + badgeWidth(node?.badge)];
   if (node?.stereotype) widths.push(textWidth(node.stereotype, m.stereotype.size));
   for (const l of Array.isArray(node?.lines) ? node.lines : []) widths.push(textWidth(lineText(l), m.body.size, { mono: true }));
   const s = STATE_BOXES[node?.state];

@@ -750,9 +750,9 @@ container at Containers, anything else at Context. Top to bottom:
 | Header | `.devbook/arc42/workspace.dsl › <focused element>` in mono, then C4 and the scope's name with its level: `Desktop App — components` |
 | Level switch | Context / Containers / Components / Code, the level shown filled in the accent |
 | Focus | the focused element's name, `[Container: ASP.NET Core]`-style kind and technology, its state, and its description |
-| Diagram | the level on the diagram surface above: Context the software system with the people and systems it relates to; Containers its containers inside its dashed boundary, the people and systems around it; Components the focused container's components inside its dashed boundary, the containers, people and systems around them. Code says "Code level comes in the next step." |
+| Diagram | the level on the diagram surface above: Context the software system with the people and systems it relates to; Containers its containers inside its dashed boundary, the people and systems around it; Components the focused container's components inside its dashed boundary, the containers, people and systems around them; Code the focused element's types, below |
 | Relationships | a press on a connector lists the relationships it stands for: from → to, the description and the technology |
-| Legend | built · code maps, building · this branch, planned · no code yet, drawn on the scale above |
+| Legend | built · code maps, building · this branch, planned · no code yet, drawn on the scale above; not at Code |
 | DOCUMENTED BY | a chip per chapter whose `c4` — its own or a section's — names the focused element, a C4 chapter first, then arc42, the domain and the decision records; a chip opens its chapter |
 
 A press on a box focuses its element, the boundary its scope, so a container picked at Containers
@@ -776,10 +776,36 @@ around it, a connector to a child ending at its edge.
 
 A person and an external system take no code paths, and an element with no state is drawn plain,
 the focused one in the accent. The model and the states are read each time the view opens.
+
+Code draws the focused element's code the way the desktop's C4 zoom does since its lenses landed
+(local ADR 0046 §3). It reads the C# that `git ls-files` lists under the element's code paths,
+`bin/` and `obj/` left out and at most 1,500 files, and falls back to the Mermaid `classDiagram` of
+the element's generated code view: the `image` view in `c4/generated/code.dsl` scoped to it, whose
+`mermaid` line names a file under `c4/generated/code/`. An element with neither says so and offers
+the elements that have code, its own descendants first. The code is read when Code is first shown
+for an element, and again each time the view opens.
+
+| Part | Shows |
+| --- | --- |
+| Lens | Domain / Application / Everything. Domain is the default when a base list names `IAggregateRoot`, `AggregateRoot`, `IEntity`, `Entity`, `IValueObject` or `ValueObject` (in the Mermaid, an `aggregate root`, `entity` or `value object` stereotype); Application otherwise. Everything is never the default |
+| Detail | Names / Public / All, shared by every lens and kept while the view is open: Names draws the stereotype and the name, Public adds the public members, All every member. Below All, a type that is not public or is nested is not drawn |
+| Tabs | Domain: one tab per aggregate root, holding the root and the types it reaches over holds uses without entering another root, with other roots and shared types it holds drawn dashed by name as stubs; then Shared, the types two aggregates reach; then Unowned, the marked types no root reaches. Application: the types Domain does not draw, one tab per namespace, titled without the leading part every namespace shares. Everything: one tab with every type and every use. A tab with nothing to draw at the detail is left out; more than eight tabs become a picker, the tab shown and a list that opens under it |
+| Diagram | the tab on the diagram surface, laid out as a boundary's children are: a root in the accent, a value object in teal, any other type solid, a stub dashed, each box's members cut at twelve lines with "+ n more". Only inherits (labelled "inherits") and holds draw as arrows, never into an enum; every other use is a count badge at the end of the type's title. Everything draws every use, a reference labelled "uses" |
+| Picked type | a press on a type shows its stereotype, files, every member, and the types its badge counts; a press on a stub opens the tab that draws it in full |
+| Footer | how many types were read from how many files in which folders, and how to read an arrow and a badge |
+
+A use is read from syntax alone, like the desktop's reader: inherits when the base list names the
+type, holds when the declared type of a field, a property or a record's positional parameter names
+it (type arguments included), references anywhere else, the strongest kept per pair; a name resolves
+to the type of that name nested in the reading type, then in its namespace, then in one over it.
+Partial types merge. In the Mermaid an inheritance is inherits, a composition, aggregation or
+association holds, anything else references.
+
 `mods/backlog-devbook/c4-model.js` parses the DSL, lays each level out and derives the states and
 DOCUMENTED BY as pure functions, held by `c4-model.test.mjs`, which also reads Backlog's own
-workspace; `c4-artboard.js` reads the worktree and draws it, and `c4-open.js` holds the three ways
-in.
+workspace; `c4-code.js` reads the C# and the generated Mermaid, groups the lenses' tabs and lays a
+tab out, held by `c4-code.test.mjs`, which also reads Backlog's own Work code; `c4-artboard.js` reads
+the worktree and draws it, and `c4-open.js` holds the three ways in.
 
 ## Artifacts
 

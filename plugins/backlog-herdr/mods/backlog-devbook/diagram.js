@@ -6,7 +6,7 @@
 // A diagram is placed by coordinates, in px at 100%:
 //
 //   { boxes:      [{ id, x, y, w, h?, title, stereotype?, lines?, border?, state?,
-//                    stateNote? }],
+//                    stateNote?, badge? }],
 //     connectors: [{ id?, from: [x, y], to: [x, y], via?: [[x, y]…], start?, label?, labelAt?,
 //                    arrow? }],
 //     tags:       [{ id?, x, y, text }] }
@@ -14,12 +14,12 @@
 // A box's `lines` are its body, each a string or { text, muted }; `border` is solid (the default),
 // accent, teal or dashed; `state` — built, building, planned or drift, the tab's delivery scale —
 // outranks `border` and adds its word under the body, `stateNote` after it ("building · changed
-// here"). A connector runs from `from` through each `via` to `to` in horizontal and vertical
-// segments only, `start` ("h" or "v") saying which way it leaves; `labelAt` ([x, y], the label's
-// top-left) places its label, which otherwise centres on the longest segment; `arrow: false` drops
-// its head. ./diagram-layout.js places boxes and routes connectors from a graph instead. A
-// tag is a dashed chip, an enum on a class diagram. No coordinate is negative: the layer the view
-// draws in starts at (0, 0).
+// here"); `badge`, a short count, ends the title line. A connector runs from `from` through each
+// `via` to `to` in horizontal and vertical segments only, `start` ("h" or "v") saying which way it
+// leaves; `labelAt` ([x, y], the label's top-left) places its label, which otherwise centres on the
+// longest segment; `arrow: false` drops its head. ./diagram-layout.js places boxes and routes
+// connectors from a graph instead. A tag is a dashed chip, an enum on a class diagram. No
+// coordinate is negative: the layer the view draws in starts at (0, 0).
 
 import { colors, delivery, state as stateTones } from "./backlog-theme.js";
 
@@ -70,6 +70,7 @@ export const METRICS = Object.freeze({
   state: Object.freeze({ size: 10, line: 14, gap: 4 }),
   label: Object.freeze({ size: 10, line: 14, padX: 4 }),
   tag: Object.freeze({ size: 11, line: 15, padX: 7, padY: 2 }),
+  badge: Object.freeze({ size: 10, padX: 4, gap: 4 }),
   arrow: Object.freeze({ length: 7, half: 4 }),
   radius: 6,
 });
@@ -88,6 +89,13 @@ export const clampZoom = (z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, num(z, 1))
 // label's chip or a tag's border needs a width to sit behind it. `mono` for the body's font.
 export function textWidth(text, size, { mono = false } = {}) {
   return String(text ?? "").length * size * (mono ? 0.6 : 0.56);
+}
+
+// A badge's width on the title line, its gap before it included; 0 for a box with none.
+export function badgeWidth(badge) {
+  if (badge === undefined || badge === null || badge === "") return 0;
+  const m = METRICS.badge;
+  return textWidth(String(badge), m.size) + 2 * m.padX + 2 + m.gap;
 }
 
 // The way a box is drawn: its delivery state's when it carries one, else its border's.

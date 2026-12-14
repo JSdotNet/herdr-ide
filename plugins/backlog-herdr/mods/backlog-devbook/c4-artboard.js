@@ -8,6 +8,12 @@
 //
 // A press on a box focuses its element (the boundary its scope); on a connector it lists the
 // relationships the connector stands for. The model and the states are read when the view opens.
+//
+// Code draws the focused element's code the way the desktop's C4 zoom does (./c4-code.js): the C#
+// under the `code` of the chapters whose `c4` names it, else the Mermaid of its generated code view,
+// in the tabs of a lens — Domain, Application or Everything, more than TAB_LIMIT tabs a picker — at
+// the Names / Public / All detail every lens shares. The code is read when Code is first shown
+// for an element.
 
 import { exec, readTextFile } from "herdr";
 import { div } from "gpui-kit";
@@ -17,9 +23,12 @@ import { STATE_BOXES } from "./diagram.js";
 import { DiagramSurface } from "./diagram-view.js";
 import { chapterLabel } from "./reading-header.js";
 import {
-  LEVELS, WORKSPACE, allCodePaths, c4Diagram, codePathsOf, containersWithComponents, documentedBy, elementOfBox, elementStates,
+  LEVELS, WORKSPACE, allCodePaths, c4Diagram, codePathsOf, codeViewOf, containersWithComponents, documentedBy, elementOfBox, elementStates,
   includesOf, levelOf, parseWorkspace, scopeOf, stereotypeOf, systemOf, viewTarget,
 } from "./c4-model.js";
+import {
+  DEFAULT_DETAIL, DETAILS, LENSES, TAB_LIMIT, codeDiagram, codeFromMermaid, codeTabs, defaultLens, membersAt, readCSharp, tabOwning,
+} from "./c4-code.js";
 
 const failure = (e) => String(e?.message ?? e);
 const HEIGHT = 520;
@@ -52,7 +61,60 @@ async function readC4(tab, root) {
     tab.changedFiles(root).catch(() => []),
   ]);
   const existing = listed?.code === 0 ? listed.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean) : [];
-  return { model, chapters, states: elementStates(model, { codePaths, existing, changed }) };
+  return { model, chapters, codePaths, states: elementStates(model, { codePaths, existing, changed }) };
+}
+
+// The most C# files one element's Code level reads, and how many are read at once.
+const CODE_FILES = 1500;
+const READ_BATCH = 24;
+
+// Reads the focused element's code into `c4.code` once per element: the C# git lists under its
+// code paths (bin/ and obj/ left out), else its generated code view's Mermaid; `level` stays null
+// when it has neither. The lens opens on the level's default, the detail is kept.
+async function readCode(c4) {
+  const focus = c4.focus;
+  if (c4.code?.focus === focus && !c4.code.error) return;
+  const code = {
+    focus, loading: true, error: null, level: null, source: null, folders: [], files: 0, truncated: false,
+    lens: null, tab: null, picker: false, picked: null, tabs: new Map(), diagrams: new Map(),
+  };
+  c4.code = code;
+  try {
+    const paths = c4.codePaths?.get(focus) ?? [];
+    if (paths.length && c4.root) {
+      const listed = await exec("git", ["-C", c4.root, "-c", "core.quotePath=false", "ls-files", "--cached", "--others", "--exclude-standard", "--", ...paths], { timeout: 20_000 });
+      if (listed?.code !== 0) throw new Error(`git ls-files failed: ${String(listed?.stderr ?? "").trim() || "no output"}`);
+      const all = listed.stdout.split(/\r?\n/).map((l) => l.trim()).filter((f) => f.endsWith(".cs") && !/(^|\/)(bin|obj)\//.test(f));
+      const files = all.slice(0, CODE_FILES);
+      const texts = [];
+      for (let i = 0; i < files.length; i += READ_BATCH) {
+        texts.push(...await Promise.all(files.slice(i, i + READ_BATCH).map(async (path) => ({ path, text: await readTextFile(`${c4.root}/${path}`).catch(() => "") }))));
+      }
+      const level = readCSharp(texts);
+      if (level.types.length) Object.assign(code, { source: "csharp", level, folders: paths, files: files.length, truncated: all.length > files.length });
+    }
+    const view = code.level ? null : codeViewOf(c4.model, focus);
+    if (view && c4.root) {
+      const text = await readTextFile(`${c4.root}/${view.source}`).catch(() => null);
+      if (text === null) throw new Error(`The code view's ${view.source} is not in this worktree.`);
+      const level = codeFromMermaid(text, view.source);
+      if (level.types.length) Object.assign(code, { source: "mermaid", level, folders: [view.source], files: 1 });
+    }
+    if (code.level) code.lens = defaultLens(code.level);
+  } catch (e) {
+    code.error = failure(e);
+  }
+  code.loading = false;
+}
+
+// Shows Code for the focused element, reading its code when it is not read yet.
+function showCode(c4, cx) {
+  cx.notify();
+  if (c4.code?.focus === c4.focus && !c4.code.error) return;
+  cx.spawn(async (cx) => {
+    await readCode(c4);
+    cx.notify();
+  });
 }
 
 // Where a request lands once the model is read: { level, focus, notice? }, null for a view that
@@ -74,7 +136,8 @@ export function openC4(tab, request, cx, otherwise = null) {
   const prev = tab.c4 ?? tab.c4Last ?? null;
   const held = prev?.root === root ? prev : null;
   const c4 = {
-    root, model: held?.model ?? null, chapters: held?.chapters ?? [], states: held?.states ?? new Map(),
+    root, model: held?.model ?? null, chapters: held?.chapters ?? [], states: held?.states ?? new Map(), codePaths: held?.codePaths ?? new Map(),
+    code: null, codeDetail: held?.codeDetail ?? DEFAULT_DETAIL,
     level: held?.level ?? "context", focus: held?.focus ?? null, picked: null, notice: null,
     surfaces: held?.surfaces ?? new Map(), diagrams: new Map(), error: null, loading: true,
   };
@@ -102,6 +165,7 @@ export function openC4(tab, request, cx, otherwise = null) {
       }
       // The diagrams drawn from the held model while this read ran are laid out again.
       Object.assign(c4, read, { loading: false, diagrams: new Map() }, target ? { level: target.level, focus: target.focus, notice: target.notice ?? null } : {});
+      if (c4.level === "code") await readCode(c4);
     } catch (e) {
       if (tab.c4 !== c4) return;
       // A view's card still reads as Markdown when the workspace cannot be read.
@@ -133,17 +197,27 @@ function surfaceOf(c4, level, scope) {
 
 const quiet = (t, text) => div().text_size(12).text_color(t.muted).child(text);
 
-function levelSwitch(c4) {
-  const row = h_flex().id("c4-levels").flex_none().rounded(6).border(1).border_color(colors.border).overflow_hidden();
-  for (const l of LEVELS) {
-    const on = l.key === c4.level;
-    row.child(div().id(`c4-level-${l.key}`).px(12).py(5).text_size(12).cursor_pointer()
+// A segmented switch: one cell per item, the current one filled in the accent.
+function segmented(id, items, current, onPick) {
+  const row = h_flex().id(id).flex_none().rounded(6).border(1).border_color(colors.border).overflow_hidden();
+  for (const item of items) {
+    const on = item.key === current;
+    row.child(div().id(`${id}-${item.key}`).px(12).py(5).text_size(12).cursor_pointer()
       .when(on, (el) => el.bg(colors.primary).text_color(colors.textInverse).font_weight(fontWeight.semibold))
       .when(!on, (el) => el.text_color(colors.textSecondary).hover((s) => s.bg(colors.backgroundRaised)))
-      .on_click((_e, cx) => { c4.level = l.key; c4.picked = null; cx.notify(); })
-      .child(l.label));
+      .on_click((_e, cx) => onPick(item.key, cx))
+      .child(item.label));
   }
-  return h_flex().child(row);
+  return row;
+}
+
+function levelSwitch(c4) {
+  return h_flex().child(segmented("c4-levels", LEVELS, c4.level, (key, cx) => {
+    c4.level = key;
+    c4.picked = null;
+    if (key === "code") showCode(c4, cx);
+    else cx.notify();
+  }));
 }
 
 function legend(t) {
@@ -169,10 +243,7 @@ function picked(t, c4, d) {
 
 // What the level draws: the surface, or why it draws nothing.
 function stage(t, c4) {
-  if (c4.level === "code") {
-    return div().id("c4-code").px(14).py(18).rounded(8).border(1).border_color(colors.backgroundRaised).bg(colors.backgroundAlt)
-      .text_size(12).text_color(t.muted).child("Code level comes in the next step.");
-  }
+  if (c4.level === "code") return codeStage(t, c4);
   const d = diagramOf(c4);
   if (d.empty) {
     const scope = c4.model.elements.get(d.scope);
@@ -198,6 +269,153 @@ function stage(t, c4) {
       },
     }))
     .when(Boolean(c4.picked), (el) => { const p = picked(t, c4, d); return p ? el.child(p) : el; });
+}
+
+// ── Code ───────────────────────────────────────────────────────────────────────────────────────
+
+const LENS_EMPTY = {
+  domain: "No type here is marked as part of a domain model at this detail.",
+  application: "Every type drawn at this detail is the domain model's: see Domain.",
+  everything: "Nothing is drawn at this detail: switch to All.",
+};
+
+const card = (id) => v_flex().id(id).gap(8).px(14).py(14).rounded(8).border(1).border_color(colors.backgroundRaised).bg(colors.backgroundAlt);
+
+// The tabs a lens offers at a detail, once per lens and detail.
+function tabsOf(code, detail) {
+  const key = `${code.lens}|${detail}`;
+  if (!code.tabs.has(key)) code.tabs.set(key, codeTabs(code.level, code.lens, detail));
+  return code.tabs.get(key);
+}
+
+function codeDiagramOf(code, tab, detail) {
+  const key = `${code.lens}|${detail}|${tab.id}`;
+  if (!code.diagrams.has(key)) {
+    if (code.diagrams.size > 12) code.diagrams.clear();
+    code.diagrams.set(key, codeDiagram(tab, detail));
+  }
+  return code.diagrams.get(key);
+}
+
+// The elements whose code the level can draw — code paths or a generated code view — the
+// focused one's own descendants first, else every one.
+function elementsWithCode(c4) {
+  const has = (id) => (c4.codePaths?.get(id)?.length ?? 0) > 0 || Boolean(codeViewOf(c4.model, id));
+  const all = [...c4.model.elements.values()].filter((e) => has(e.id)).sort((a, b) => a.order - b.order);
+  const under = (e) => { for (let at = e.parent; at; at = c4.model.elements.get(at)?.parent) if (at === c4.focus) return true; return false; };
+  const own = all.filter(under);
+  return (own.length ? own : all).map((e) => e.id).slice(0, 24);
+}
+
+// Tabs as chips up to TAB_LIMIT; past it a picker, the tab shown and a list that opens under it.
+function tabRow(t, code, tabs, current) {
+  const pick = (id, cx) => {
+    code.tab = id;
+    code.picker = false;
+    code.picked = null;
+    cx.notify();
+  };
+  if (tabs.length <= TAB_LIMIT) {
+    return h_flex().id("c4-code-tabs").flex_wrap().gap(6).children(tabs.map((tab) => {
+      const on = tab.id === current?.id;
+      return div().id(`c4-code-tab-${tab.id}`).px(8).py(2).rounded(4).border(1).text_size(12).cursor_pointer().tooltip(tab.fullTitle)
+        .when(on, (el) => el.border_color(colors.primary).bg(colors.primary).text_color(colors.textInverse).font_weight(fontWeight.semibold))
+        .when(!on, (el) => el.border_color(colors.border).text_color(t.foreground).hover((s) => s.bg(t.hover)))
+        .on_click((_e, cx) => pick(tab.id, cx))
+        .child(tab.title);
+    }));
+  }
+  const col = v_flex().id("c4-code-picker").gap(4)
+    .child(h_flex().child(h_flex().id("c4-code-picker-head").gap(8).items_center().px(10).py(4).rounded(6).border(1).border_color(colors.border)
+      .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(current?.fullTitle ?? "Pick a tab")
+      .on_click((_e, cx) => { code.picker = !code.picker; cx.notify(); })
+      .child(div().text_size(12).font_weight(fontWeight.semibold).child(current?.title ?? "Pick a tab"))
+      .child(div().text_size(11).text_color(t.muted).child(`${tabs.length} tabs ${code.picker ? "▴" : "▾"}`))));
+  if (!code.picker) return col;
+  return col.child(v_flex().id("c4-code-picker-list").max_h(280).overflow_y_scrollbar().rounded(6).border(1).border_color(colors.border).bg(colors.backgroundAlt)
+    .children(tabs.map((tab) => h_flex().id(`c4-code-pick-${tab.id}`).gap(8).px(10).py(4).cursor_pointer().hover((s) => s.bg(t.hover))
+      .when(tab.id === current?.id, (el) => el.bg(colors.backgroundRaised))
+      .on_click((_e, cx) => pick(tab.id, cx))
+      .child(div().flex_1().min_w(0).text_size(12).truncate().child(tab.fullTitle))
+      .child(div().flex_none().text_size(11).text_color(t.muted).child(`${tab.types.length}`)))));
+}
+
+// The type a press picked: its stereotype, files, members and the uses its badge counts.
+function pickedType(t, code, tab) {
+  const entry = tab?.types.find((x) => x.type.id === code.picked);
+  if (!entry) return null;
+  const { type, referenced } = entry;
+  const members = membersAt(type, "all");
+  return v_flex().id("c4-code-picked").gap(4).px(10).py(8).rounded(6).bg(colors.backgroundAlt).text_size(12)
+    .child(h_flex().gap(8).items_center()
+      .child(div().font_weight(fontWeight.semibold).child(type.name))
+      .child(div().text_size(11).text_color(t.muted).truncate().child(type.stereotype)))
+    .when(type.files.length > 0, (el) => el.child(div().font_family(fonts.mono).text_size(11).text_color(t.muted).child(type.files.join(" · "))))
+    .child(div().text_color(t.muted).child(referenced.length
+      ? `Also uses, drawn without an arrow: ${referenced.join(", ")}`
+      : entry.stub ? "Drawn by name: another tab owns it." : "Every use it makes here is an arrow."))
+    .when(members.length > 0, (el) => el.child(v_flex().id("c4-code-members").font_family(fonts.mono).text_size(11).text_color(t.muted)
+      .children(members.slice(0, 40).map((m, i) => div().id(`c4-code-member-${i}`).truncate().child(m)))
+      .when(members.length > 40, (e) => e.child(div().child(`+ ${members.length - 40} more`)))));
+}
+
+// What Code draws: the lens and detail switches, the tabs, the tab on the diagram surface, and
+// what a press on a type picked; else why it draws nothing.
+function codeStage(t, c4) {
+  const code = c4.code;
+  const name = c4.model.elements.get(c4.focus)?.name ?? c4.focus ?? "This element";
+  if (!code || code.focus !== c4.focus || code.loading) return card("c4-code").child(quiet(t, `Reading ${name}'s code…`));
+  if (code.error) return card("c4-code").child(quiet(t, code.error));
+  if (!code.level) {
+    const choices = elementsWithCode(c4);
+    return card("c4-code")
+      .child(quiet(t, `${name} maps to no code: no chapter whose c4 names it has a code path, and the workspace has no code view of it.`))
+      .when(choices.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).children(choices.map((id) => chipFor(t, `c4-code-pick-${id}`, c4.model.elements.get(id).name, id, (cx) => {
+        c4.focus = id;
+        showCode(c4, cx);
+      })))));
+  }
+  const detail = c4.codeDetail;
+  const tabs = tabsOf(code, detail);
+  const current = tabs.find((x) => x.id === code.tab) ?? tabs[0] ?? null;
+  const controls = h_flex().id("c4-code-controls").flex_wrap().gap(10).items_center()
+    .child(segmented("c4-code-lens", LENSES, code.lens, (key, cx) => {
+      Object.assign(code, { lens: key, tab: null, picker: false, picked: null });
+      cx.notify();
+    }))
+    .child(segmented("c4-code-detail", DETAILS, detail, (key, cx) => {
+      c4.codeDetail = key;
+      cx.notify();
+    }));
+  const from = code.source === "mermaid"
+    ? `${code.level.types.length} types from the generated ${code.folders[0]}`
+    : `${code.level.types.length} types from ${code.files} files in ${code.folders.join(", ")}${code.truncated ? ` (the first ${code.files})` : ""}`;
+  const stage = v_flex().gap(8).child(controls);
+  if (!current) return stage.child(card("c4-code-empty").child(quiet(t, LENS_EMPTY[code.lens]))).child(quiet(t, from));
+  const d = codeDiagramOf(code, current, detail);
+  // One surface per tab, so a change of detail keeps its zoom; a long stay in Code starts afresh.
+  if (c4.surfaces.size > 40) c4.surfaces.clear();
+  const surface = surfaceOf(c4, "code", `${c4.focus}|${code.lens}|${current.id}`);
+  return stage
+    .child(tabRow(t, code, tabs, current))
+    .child(surface.render(t, d, {
+      height: HEIGHT,
+      onSelect: (hit, cx) => {
+        if (hit.kind !== "box") return;
+        // A stub opens the tab that draws it in full.
+        const stub = current.types.find((x) => x.type.id === hit.id)?.stub;
+        const owner = stub ? tabOwning(tabs, hit.id) : null;
+        if (owner) code.tab = owner;
+        code.picked = hit.id;
+        cx.notify();
+      },
+    }))
+    .when(Boolean(code.picked), (el) => {
+      const shown = tabs.find((x) => x.id === code.tab) ?? current;
+      const p = pickedType(t, code, shown);
+      return p ? el.child(p) : el;
+    })
+    .child(quiet(t, `${from}. A solid arrow holds the type, a labelled one inherits it; a count on a type is how many others it uses without an arrow.`));
 }
 
 function chipFor(t, id, label, tooltip, onClick) {

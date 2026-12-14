@@ -9,6 +9,7 @@
 //   c4Diagram(model, level, focus, { states })  { scope, diagram, edges, empty }
 //   elementStates(model, { codePaths, existing, changed })  Map(id → built | building | planned)
 //   documentedBy(id, chapters)  the chapter paths whose `c4` names the element
+//   codeViewOf(model, id)  the generated image view that draws the element's code, its Mermaid path
 //
 // An element is { id, kind, name, description, technology, tags, parent }: `id` the hierarchical
 // identifier (`backlog.desktop.work`), `kind` person, softwareSystem, container or component.
@@ -18,7 +19,7 @@ import { boundsOf, boxHeight } from "./diagram.js";
 
 export const WORKSPACE = ".devbook/arc42/workspace.dsl";
 
-// The level switch, in its order; Code is drawn by a later step.
+// The level switch, in its order; ./c4-code.js draws Code.
 export const LEVELS = Object.freeze([
   Object.freeze({ key: "context", label: "Context", noun: "context" }),
   Object.freeze({ key: "containers", label: "Containers", noun: "containers" }),
@@ -153,6 +154,8 @@ export function parseWorkspace(files, entry = WORKSPACE) {
       if (frame?.kind === "view") {
         if (a.w === "title" && strings[0]) frame.view.title = strings[0];
         if (a.w === "exclude") frame.view.exclude.push(...tokens.slice(1).map((t) => t.w ?? t.s).filter(Boolean));
+        // An image view's generated Mermaid, relative to the file that names it.
+        if (a.w === "mermaid" && (strings[0] ?? b?.w)) frame.view.source = joinPath(dirOf(path), strings[0] ?? b.w);
         if (opens) stack.push({ kind: "skip" });
         continue;
       }
@@ -246,6 +249,10 @@ export function levelOf(model, id) {
   return kind === "component" ? "components" : kind === "container" ? "containers" : "context";
 }
 
+// The generated code view of an element: the image view scoped to it that names a Mermaid
+// source (`c4/generated/code.dsl`), null when it has none.
+export const codeViewOf = (model, id) => model.views.find((v) => v.kind === "image" && v.scope === id && v.source) ?? null;
+
 // Where a view's key opens: { level, focus } for a structural view, null for a dynamic or
 // deployment view and for a key the workspace does not define.
 export function viewTarget(model, key) {
@@ -301,7 +308,7 @@ const LABEL = 30;
 // components inside its boundary with the containers, people and systems around them. A
 // relationship is lifted to the element each end is drawn as, and the ones between the same two
 // boxes become one connector, `(+n)` after its label. `edges` maps a connector id to the
-// relationships it stands for. `empty` names why nothing is drawn.
+// relationships it stands for. `empty` names why nothing is drawn; Code is ./c4-code.js's.
 export function c4Diagram(model, level, focus, { states = new Map(), labelChars = 34 } = {}) {
   const scope = scopeOf(model, level, focus);
   const empty = (why) => ({ scope, diagram: { boxes: [], connectors: [], tags: [] }, edges: new Map(), empty: why });

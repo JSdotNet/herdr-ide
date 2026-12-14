@@ -105,7 +105,8 @@ export class DiagramSurface {
     return byZoom.get(key);
   }
 
-  // One box: its stereotype and title, a divider, its body lines, and its state's word.
+  // One box: its stereotype and title (its badge at the title's end), a divider, its body lines,
+  // and its state's word.
   box(b, z) {
     const m = METRICS;
     const { rect, style, box } = b;
@@ -116,7 +117,10 @@ export class DiagramSurface {
       .when(style.dashed, (e) => e.border_dashed())
       .child(v_flex().px(m.padX * z).py(m.padY * z)
         .when(Boolean(box.stereotype), (e) => e.child(div().h(m.stereotype.line * z).text_size(m.stereotype.size * z).text_color(style.ink).truncate().child(String(box.stereotype))))
-        .child(div().h(m.title.line * z).text_size(m.title.size * z).font_weight(fontWeight.semibold).text_color(SURFACE.title).truncate().child(String(box.title ?? ""))));
+        .child(h_flex().h(m.title.line * z).gap(m.badge.gap * z).items_center()
+          .child(div().flex_1().min_w(0).text_size(m.title.size * z).font_weight(fontWeight.semibold).text_color(SURFACE.title).truncate().child(String(box.title ?? "")))
+          .when(box.badge !== undefined && box.badge !== null && box.badge !== "", (e) => e.child(div().flex_none().px(m.badge.padX * z).rounded(3 * z).border(1)
+            .border_color(SURFACE.divider).bg(SURFACE.bg).text_size(m.badge.size * z).text_color(SURFACE.label).child(String(box.badge))))));
     if (lines.length) {
       el.child(div().h(1).flex_none().bg(SURFACE.divider));
       el.child(v_flex().px(m.padX * z).py(m.padY * z).font_family(fonts.mono)
