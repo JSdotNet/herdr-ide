@@ -7,7 +7,7 @@
 
 import { state as stateInk, colors } from "./backlog-theme.js";
 import { rulesOf } from "./delivery-state.js";
-import { headingsOf } from "./devbook-source.js";
+import { headingsOf, sectionSpan, unfenced } from "./devbook-source.js";
 import { plainText } from "./requirement-view.js";
 
 // How many of a root's members its box lists before "+ N fields".
@@ -24,16 +24,18 @@ export const KINDS = Object.freeze({
   foreign: Object.freeze({ border: "dashed" }),
 });
 
-// The relation arrows a classDiagram writes, longest first, each read as { kind, reversed }:
-// `reversed` when the arrow's whole (or source) is its right-hand class. Inheritance puts the
-// parent above the child.
+// The relation arrows a classDiagram writes, longest first, each read as { kind, reversed, twoWay }:
+// `reversed` when the arrow's whole (or source) is its right-hand class; `twoWay` when both ends
+// carry the same mark, so neither is the source. Inheritance puts the parent above the child.
 const ARROWS = [
+  ["<-->", "association", false, true], ["<..>", "dependency", false, true], ["*--*", "composition", false, true], ["o--o", "aggregation", false, true],
   ["<|--", "inheritance", false], ["--|>", "inheritance", true], ["<|..", "realization", false], ["..|>", "realization", true],
   ["*--", "composition", false], ["--*", "composition", true], ["o--", "aggregation", false], ["--o", "aggregation", true],
   ["-->", "association", false], ["<--", "association", true], ["..>", "dependency", false], ["<..", "dependency", true],
   ["--", "link", false], ["..", "dashed", false],
 ];
-const NAME = "[A-Za-z_]\\w*(?:~[^~]*~)?";
+// A class name, its generic written between tildes and nested as List~List~int~~.
+const NAME = "[A-Za-z_]\\w*(?:~[\\w., ~\\[\\]?]*~)?";
 const RELATION_LEFT = new RegExp(`^(${NAME})\\s*(?:"([^"]*)")?\\s*$`);
 const RELATION_RIGHT = new RegExp(`^\\s*(?:"([^"]*)")?\\s*(${NAME})\\s*(?::\\s*(.*))?$`);
 
@@ -55,8 +57,38 @@ const CLASS_OPEN = new RegExp(`^class\\s+(${NAME})(?::::\\w+)?(?:\\s*\\[[^\\]]*\
 const ANNOTATION = new RegExp(`^<<\\s*([^>]+?)\\s*>>\\s*(${NAME})?\\s*$`);
 const MEMBER_LINE = new RegExp(`^(${NAME})\\s*:\\s*(.+)$`);
 
-const idOf = (name) => String(name).replace(/~[^~]*~$/, "");
-const generic = (text) => String(text).replace(/~([^~]*)~/g, "<$1>");
+const idOf = (name) => String(name).replace(/~.*$/s, "");
+
+// Tilde generics as angle brackets, nested ones included: List~List~int~~ is List<List<int>>. A
+// tilde between a word and what opens one starts a generic; any other inside one ends it.
+export function generic(text) {
+  const s = String(text);
+  let out = "";
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] !== "~") {
+      out += s[i];
+      continue;
+    }
+    if (/\w/.test(s[i - 1] ?? "") && /[\w[]/.test(s[i + 1] ?? "")) {
+      depth++;
+      out += "<";
+    } else if (depth > 0) {
+      depth--;
+      out += ">";
+    } else out += "~";
+  }
+  return out;
+}
+
+// A mermaid block's text without the `---` frontmatter it may open with (a title, a config).
+function withoutFrontmatter(text) {
+  const lines = String(text ?? "").split(/\r?\n/);
+  const first = lines.findIndex((l) => l.trim());
+  if (first < 0 || lines[first].trim() !== "---") return lines.join("\n");
+  const close = lines.findIndex((l, i) => i > first && l.trim() === "---");
+  return close < 0 ? lines.join("\n") : lines.slice(close + 1).join("\n");
+}
 
 // The kind a stereotype names; "foreign" for a class with none.
 export function kindOf(stereotype) {
@@ -74,9 +106,16 @@ export function kindOf(stereotype) {
 export function memberText(raw) {
   const text = generic(String(raw ?? "").trim().replace(/^[+\-#~]\s*/, "")).replace(/[$*]$/, "").trim();
   if (!text || text.includes("(") || text.includes(":")) return text;
-  const parts = text.split(/\s+/);
-  if (parts.length === 2) return `${parts[1]} : ${parts[0]}`;
-  return text;
+  // The name is the last word; the type all before it, one word once its generic is set aside, so
+  // Map<K, List<V>> index reads index : Map<K, List<V>>.
+  const cut = text.search(/\s\S+$/);
+  if (cut < 0) return text;
+  const type = text.slice(0, cut).trim();
+  const name = text.slice(cut).trim();
+  const open = type.indexOf("<");
+  const bare = open < 0 ? type : type.slice(0, open) + type.slice(type.lastIndexOf(">") + 1);
+  if (/\s/.test(bare)) return text;
+  return `${name} : ${type}`;
 }
 
 // The text of a chapter's class diagram: the `mermaid` block under its Model diagram heading, else
@@ -98,7 +137,7 @@ export function classDiagramOf(markdown) {
       if (close && close[1][0] === open[1][0] && close[1].length >= open[1].length) break;
       body.push(lines[j]);
     }
-    if (open[2].toLowerCase() === "mermaid") blocks.push({ heading: headingAt(i + 1), text: body.join("\n") });
+    if (open[2].toLowerCase() === "mermaid") blocks.push({ heading: headingAt(i + 1), text: withoutFrontmatter(body.join("\n")) });
     i = j;
   }
   const isClass = (b) => /^\s*classDiagram\b/m.test(b.text.split("\n").find((l) => l.trim() && !l.trim().startsWith("%%")) ?? "");
@@ -120,7 +159,7 @@ export function parseClassDiagram(source) {
     return classes.get(id);
   };
   let open = null;
-  for (const raw of String(source ?? "").split(/\r?\n/)) {
+  for (const raw of withoutFrontmatter(source).split(/\r?\n/)) {
     const line = raw.trim();
     if (!line || line.startsWith("%%") || /^classDiagram\b/.test(line) || /^direction\b/.test(line)) continue;
     if (open) {
@@ -151,13 +190,13 @@ export function parseClassDiagram(source) {
     const r = relationOf(line);
     if (r) {
       const [, left, leftCard, arrow, rightCard, right, label] = r;
-      const [, kind, reversed] = ARROWS.find(([x]) => x === arrow);
+      const [, kind, reversed, twoWay = false] = ARROWS.find(([x]) => x === arrow);
       classOf(left);
       classOf(right);
       const ends = reversed
         ? { from: idOf(right), to: idOf(left), fromCard: rightCard ?? null, toCard: leftCard ?? null }
         : { from: idOf(left), to: idOf(right), fromCard: leftCard ?? null, toCard: rightCard ?? null };
-      relations.push({ ...ends, kind, label: label?.trim() || null });
+      relations.push({ ...ends, kind, label: label?.trim() || null, ...(twoWay ? { twoWay } : {}) });
       continue;
     }
     const m = MEMBER_LINE.exec(line);
@@ -177,7 +216,8 @@ export const relationLabel = (r) => [r.toCard, r.label].filter(Boolean).join("  
 // in the accent with its first ROOT_MEMBERS members and "+ N fields" (then "+ N methods" for the
 // operations among the rest), the first root forced to
 // the top — every relation between two boxes as an edge labelled with its cardinality and words,
-// an arrow on an association or a dependency only, and each enum a dashed tag.
+// an arrow on a one-way association or dependency only — the surface draws one head, so a two-way
+// relation goes without — and each enum a dashed tag.
 export function modelGraphOf(diagram) {
   const boxes = (diagram?.classes ?? []).filter((c) => c.kind !== "enum");
   const ids = new Set(boxes.map((c) => c.id));
@@ -199,7 +239,7 @@ export function modelGraphOf(diagram) {
   });
   const edges = (diagram?.relations ?? [])
     .filter((r) => ids.has(r.from) && ids.has(r.to))
-    .map((r, i) => ({ id: `r${i}`, from: r.from, to: r.to, label: relationLabel(r), arrow: r.kind === "association" || r.kind === "dependency" }));
+    .map((r, i) => ({ id: `r${i}`, from: r.from, to: r.to, label: relationLabel(r), arrow: !r.twoWay && (r.kind === "association" || r.kind === "dependency") }));
   const root = boxes.find((c) => c.kind === "root")?.id ?? null;
   const tags = (diagram?.classes ?? []).filter((c) => c.kind === "enum").map((c) => c.id);
   return { nodes, edges, root, tags };
@@ -230,16 +270,6 @@ export function invariantsPageOf(path) {
   return m ? `${m[1] ?? ""}domain${m[2] ?? ""}.invariants.md` : null;
 }
 
-// The lines under one heading, to the next heading at its level or above, fences left whole.
-function sectionLines(lines, headings, index) {
-  const h = headings[index];
-  let end = lines.length;
-  for (let i = index + 1; i < headings.length; i++) {
-    if (headings[i].level <= h.level) { end = headings[i].line - 1; break; }
-  }
-  return lines.slice(h.line, end);
-}
-
 const BULLET = /^\s*[-*+]\s+(.*)$/;
 const LINK = /\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g;
 
@@ -264,31 +294,42 @@ export function fieldGroupsOf(path, markdown) {
   for (let i = at + 1; i < headings.length && headings[i].level > 2; i++) {
     const h = headings[i];
     if (h.level !== 3) continue;
-    const own = sectionLines(lines, headings, i);
+    const { start, end } = sectionSpan(headings, i, lines.length);
     const fields = [];
     const rules = [];
     const seen = new Set();
     const prose = [];
-    let fence = false;
-    for (const line of own) {
-      if (/^\s*(`{3,}|~{3,})/.test(line)) { fence = !fence; continue; }
-      if (fence) continue;
+    // A bullet is read once it ends, with the lines it wraps onto, so a `Rules:` link on a
+    // continuation line counts.
+    let bullet = null;
+    const close = () => {
+      if (bullet === null) return;
+      const text = bullet;
+      bullet = null;
+      const names = fieldNamesOf(text);
+      if (names.length) {
+        const meaning = text.split(/\s+[—–]\s+/).slice(1).join(" — ");
+        fields.push({ names, meaning: plainText(meaning.replace(/\s*Rules:.*$/s, "")) });
+      }
+      for (const [, , href] of text.matchAll(LINK)) {
+        const target = resolveLink(path, href);
+        if (!target || !/invariants\.md$/i.test(target.path) || !target.anchor) continue;
+        const key = `${target.path}#${target.anchor}`;
+        if (!seen.has(key)) { seen.add(key); rules.push(target); }
+      }
+    };
+    for (const line of unfenced(lines.slice(start, end))) {
       const b = BULLET.exec(line);
       if (b) {
-        const text = b[1].trim();
-        const names = fieldNamesOf(text);
-        if (names.length) {
-          const meaning = text.split(/\s+[—–]\s+/).slice(1).join(" — ");
-          fields.push({ names, meaning: plainText(meaning.replace(/\s*Rules:.*$/s, "")) });
-        }
-        for (const [, , href] of text.matchAll(LINK)) {
-          const target = resolveLink(path, href);
-          if (!target || !/invariants\.md$/i.test(target.path) || !target.anchor) continue;
-          const key = `${target.path}#${target.anchor}`;
-          if (!seen.has(key)) { seen.add(key); rules.push(target); }
-        }
-      } else if (!fields.length && !/^\s*#/.test(line)) prose.push(line);
+        close();
+        bullet = b[1].trim();
+      } else if (bullet !== null && line.trim() && !/^\s*#/.test(line)) bullet = `${bullet} ${line.trim()}`;
+      else {
+        close();
+        if (!fields.length && !/^\s*#/.test(line)) prose.push(line);
+      }
     }
+    close();
     const question = plainText(prose.join("\n").trim().split(/\n\s*\n/)[0] ?? "");
     groups.push({ name: h.text, anchor: h.slug, question, fields, rules });
   }

@@ -22,9 +22,12 @@ export const AREAS = Object.freeze([
   { key: "ai", label: "AI" },
 ].map(Object.freeze));
 
+// A chapter path from its devbook folder on: .devbook/arc42/x.md, and a legacy root folder's
+// .arc42/x.md, are both arc42/x.md.
 const rest = (path) => {
   const parts = String(path ?? "").replace(/\\/g, "/").split("/");
-  return parts[0] === ".devbook" ? parts.slice(1) : parts;
+  if (parts[0] === ".devbook") return parts.slice(1);
+  return parts.length > 1 && /^\.\w/.test(parts[0]) ? [parts[0].slice(1), ...parts.slice(1)] : parts;
 };
 const fileOf = (path) => (rest(path).at(-1) ?? "").replace(/\.md$/i, "").toLowerCase();
 
@@ -123,27 +126,28 @@ function domainNodes(chapters, contextPath) {
     const g = groupOf(c.path, contextPath);
     const [context, ...deeper] = g.split("/");
     if (!contexts.has(context)) contexts.set(context, []);
-    contexts.get(context).push({ ...c, deeper: deeper.join("/") });
+    // Each chapter's place in its context, worked out once.
+    contexts.get(context).push({ ...c, deeper: deeper.join("/"), place: domainPartOf(c.path) });
   }
   const nodes = [];
   for (const [context, list] of contexts) {
     if (!context) {
-      nodes.push(...list.map(leaf));
+      nodes.push(...list.map((c) => leaf(c)));
       continue;
     }
-    const named = new Set(list.map((c) => domainPartOf(c.path)).filter((p) => p.part === "domain" && p.aggregate).map((p) => p.aggregate));
+    const named = new Set(list.map((c) => c.place).filter((p) => p.part === "domain" && p.aggregate).map((p) => p.aggregate));
     const aggregateOf = (c) => {
       if (c.deeper) return null;
-      const a = domainPartOf(c.path).aggregate;
+      const a = c.place.aggregate;
       if (!a || named.has(a) || !named.has(a.replace(/s$/, ""))) return a;
       return a.replace(/s$/, "");
     };
     const rank = (c) => {
-      const i = PART_ORDER.indexOf(domainPartOf(c.path).part);
+      const i = PART_ORDER.indexOf(c.place.part);
       return i < 0 ? PART_ORDER.length : i;
     };
     const byRank = (a, b) => rank(a) - rank(b) || a.path.localeCompare(b.path);
-    const own = list.filter((c) => !c.deeper && !aggregateOf(c) && domainPartOf(c.path).part !== "dependencies").sort(byRank);
+    const own = list.filter((c) => !c.deeper && !aggregateOf(c) && c.place.part !== "dependencies").sort(byRank);
     const aggregates = new Map();
     for (const c of list) {
       const a = aggregateOf(c);
@@ -151,7 +155,7 @@ function domainNodes(chapters, contextPath) {
       if (!aggregates.has(a)) aggregates.set(a, []);
       aggregates.get(a).push(c);
     }
-    const tail = list.filter((c) => !c.deeper && !aggregateOf(c) && domainPartOf(c.path).part === "dependencies");
+    const tail = list.filter((c) => !c.deeper && !aggregateOf(c) && c.place.part === "dependencies");
     const folders = new Map();
     for (const c of list.filter((c) => c.deeper)) {
       if (!folders.has(c.deeper)) folders.set(c.deeper, []);
@@ -162,11 +166,11 @@ function domainNodes(chapters, contextPath) {
       key,
       label: titled(context),
       children: [
-        ...own.map((c) => leaf(c, PARTS[domainPartOf(c.path).part])),
+        ...own.map((c) => leaf(c, PARTS[c.place.part])),
         ...[...aggregates].sort(([a], [b]) => a.localeCompare(b)).map(([a, parts]) => ({
           key: `${key}#${a}`,
           label: titled(a),
-          children: parts.sort(byRank).map((c) => leaf(c, PARTS[domainPartOf(c.path).part])),
+          children: parts.sort(byRank).map((c) => leaf(c, PARTS[c.place.part])),
         })),
         ...tail.map((c) => leaf(c, PARTS.dependencies)),
         ...[...folders].map(([name, files]) => ({ key: `${key}/${name}`, label: name, children: files.map((c) => leaf(c)) })),

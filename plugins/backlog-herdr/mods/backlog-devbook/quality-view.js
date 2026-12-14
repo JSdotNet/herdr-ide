@@ -7,7 +7,7 @@
 
 import { state as stateInk } from "./backlog-theme.js";
 import { canonicalPath } from "./delivery-state.js";
-import { anchorOf, chapterOf, headingsOf } from "./devbook-source.js";
+import { anchorOf, chapterOf, headingsOf, sectionSpan, unfenced } from "./devbook-source.js";
 import { areaOf } from "./navigator.js";
 import { plainText } from "./requirement-view.js";
 
@@ -25,24 +25,6 @@ const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const names = (text, id) => new RegExp(`(?<![A-Za-z0-9_-])${escape(id)}(?![A-Za-z0-9_-])`, "i").test(String(text ?? ""));
 const listOf = (value) => (Array.isArray(value) ? value : typeof value === "string" && value.trim() ? [value.trim()] : [])
   .map((v) => String(v).trim()).filter(Boolean);
-
-// Lines with every fenced block taken out, a meta block included; a fence's lines become "" so
-// line numbers hold.
-function unfenced(lines) {
-  let fence = null;
-  return lines.map((line) => {
-    const marker = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (fence) {
-      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = null;
-      return "";
-    }
-    if (marker) {
-      fence = marker[1];
-      return "";
-    }
-    return line;
-  });
-}
 
 // The Quality Scenarios heading of a chapter model, null when it has none.
 const sectionOf = (model) => model?.headings?.find((h) => h.level >= 2 && h.slug === SECTION) ?? null;
@@ -71,8 +53,8 @@ function sectionLines(markdown, model) {
   const section = sectionOf(model);
   if (!section) return [];
   const lines = String(markdown ?? "").split(/\r?\n/);
-  const next = model.headings.find((h) => h.line > section.line && h.level <= section.level);
-  return unfenced(lines.slice(section.line, next ? next.line - 1 : lines.length));
+  const { start, end } = sectionSpan(model.headings, model.headings.indexOf(section), lines.length);
+  return unfenced(lines.slice(start, end));
 }
 
 // A table row's cells, the outer pipes dropped; an escaped pipe stays in its cell.
@@ -125,7 +107,8 @@ function tableOf(lines) {
 }
 
 // The bullets after the table that open with a scenario's id in bold — `- **Q9:** …` — each joined
-// with its continuation lines: { notes: Map id → [text], rest: the other lines }.
+// with its continuation lines and the sub-bullets indented under it, each sub-bullet's text after
+// a "·": { notes: Map id → [text], rest: the other lines }.
 function notesOf(lines, ids) {
   const notes = new Map(ids.map((id) => [id, []]));
   const rest = [];
@@ -138,8 +121,9 @@ function notesOf(lines, ids) {
       notes.get(id).push(open);
       continue;
     }
-    if (open && line.trim() && /^\s+/.test(line) && !/^\s*[-*+]\s/.test(line)) {
-      open.text = `${open.text} ${line.trim()}`;
+    if (open && line.trim() && /^\s+/.test(line)) {
+      const sub = /^\s*[-*+]\s+(.*)$/.exec(line);
+      open.text = sub ? `${open.text} · ${sub[1].trim()}` : `${open.text} ${line.trim()}`;
       continue;
     }
     open = null;
@@ -168,8 +152,8 @@ export function journeysOf(files, chapterPath) {
     const headings = headingsOf(markdown);
     headings.forEach((h, i) => {
       if (!journeyPointsAt(h, chapterPath)) return;
-      const next = headings.slice(i + 1).find((x) => x.level <= 2);
-      const body = unfenced(lines.slice(h.line, next ? next.line - 1 : lines.length));
+      const { start, end } = sectionSpan(headings, i, lines.length);
+      const body = unfenced(lines.slice(start, end));
       out.push({ path, anchor: h.slug, title: h.text, text: [h.text, ...body].join("\n") });
     });
   }
@@ -220,10 +204,15 @@ export function qualityViewOf(model, markdown, { journeys = [], testRefs = [] } 
   const m = model ?? chapterOf("", markdown);
   const { rows, before, after } = tableOf(sectionLines(markdown, m));
   const { notes, rest } = notesOf(after, rows.map((r) => r.id));
+  const taken = new Map();
   const cards = rows.map((r) => {
     const evidence = evidenceFor(r.id, { model: m, journeys, testRefs });
     const state = evidence.length ? "proved" : "unproved";
-    return { ...r, anchor: anchorOf(r.id), state, label: STATES[state].label, colour: STATES[state].colour, evidence, notes: notes.get(r.id) ?? [] };
+    // A second row with the same id anchors as `q1-1`, so no two cards share an element id.
+    const base = anchorOf(r.id);
+    const seen = taken.get(base) ?? 0;
+    taken.set(base, seen + 1);
+    return { ...r, anchor: seen ? `${base}-${seen}` : base, state, label: STATES[state].label, colour: STATES[state].colour, evidence, notes: notes.get(r.id) ?? [] };
   });
   const proved = cards.filter((c) => c.state === "proved").length;
   return {

@@ -187,3 +187,21 @@ test("Backlog's own chapter 10 reads as nine cards under its caveat, Q9's note i
   assert.match(v.cards[8].notes[0], /^The Brain is one folder per user/);
   assert.ok(v.cards.every((c) => c.attribute && c.target));
 });
+
+test("a sub-bullet indented under a scenario's bullet stays inside its card", () => {
+  const v = view(chapter({
+    after: [
+      "- **Q1:** Offline first.",
+      "  - The sync queue holds every write.",
+      "- **Note:** not a scenario.",
+    ],
+  }));
+  assert.deepEqual(v.cards.find((c) => c.id === "Q1").notes, ["Offline first. · The sync queue holds every write."]);
+  assert.match(v.after, /Note/);
+  assert.doesNotMatch(v.after, /sync queue/);
+});
+
+test("two rows with the same id give their cards different anchors", () => {
+  const md = chapter().replace("| Q9 |", "| Q1 |");
+  assert.deepEqual(view(md).cards.map((c) => c.anchor), ["q1", "q8", "q1-1"]);
+});

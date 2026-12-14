@@ -20,9 +20,11 @@ export const ARC42_TITLES = Object.freeze([
   "Architecture decisions", "Quality requirements", "Risks and technical debt", "Glossary",
 ]);
 
-const NUMBERED = /^\.devbook\/arc42\/(\d{2})-[^/]+\.md$/i;
-const C4_DIR = /^\.devbook\/arc42\/c4\/(?:.+\/)?([^/]+)\.md$/i;
-const CONTEXT = /^\.devbook\/domain\/([^/]+)\/context\.md$/i;
+// Each under .devbook/, or under a legacy root folder (.arc42/, .domain/) a repository that has
+// not moved its devbook still keeps.
+const NUMBERED = /^\.(?:devbook\/)?arc42\/(\d{2})-[^/]+\.md$/i;
+const C4_DIR = /^\.(?:devbook\/)?arc42\/c4\/(?:.+\/)?([^/]+)\.md$/i;
+const CONTEXT = /^\.(?:devbook\/)?domain\/([^/]+)\/context\.md$/i;
 // An image line whose target is a C4 view: ![Component Diagram — Desktop App](c4:components-desktop).
 export const C4_IMAGE = /^\s*!\[([^\]]*)\]\(c4:([^)\s]+)\)\s*$/;
 const FENCE = /^\s*(`{3,}|~{3,})/;
