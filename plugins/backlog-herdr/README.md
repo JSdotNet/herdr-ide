@@ -509,8 +509,8 @@ reasons, held by `session-list.test.mjs`; `claude-session.js` finds the session 
 
 Every chapter the reading pane opens has the same frame, the design's Adr and Arc42 artboards; a
 requirements or invariants chapter (the Requirement view), a decision or debt record (the Adr
-artboard) and a numbered arc42 chapter (the arc42 view) each have a body of their own, below, and
-every other kind reads as Markdown. The header's
+artboard), the quality chapter (the Quality artboard) and every other numbered arc42 chapter (the
+arc42 view) each have a body of their own, below, and every other kind reads as Markdown. The header's
 verdict badge is the chapter's latest sync verdict — its file's own, else the most serious of its
 sections' — and `unresolved` draws none:
 
@@ -583,7 +583,8 @@ entry in Backlog's Tasks and the feature chip its chapter in the tab.
 `requirement-view.test.mjs`, which also reads Backlog's own task requirements and invariants;
 `requirement-pane.js` draws it.
 
-A numbered arc42 chapter, `.devbook/arc42/NN-*.md` with NN from 01 to 12, opens as the arc42 view,
+A numbered arc42 chapter, `.devbook/arc42/NN-*.md` with NN from 01 to 12 — the quality chapter
+only when it does not open as the Quality artboard below — opens as the arc42 view,
 the design's Arc42 artboard; an arc42 / Markdown switch under the header reads it as Markdown
 again. A selection takes a note in either, posted to the section it starts in:
 
@@ -602,6 +603,27 @@ else this chapter switched to its Markdown.
 `mods/backlog-devbook/arc42-view.js` reads the strip, sections, breadcrumb, blocks and modules as
 pure functions, held by `arc42-view.test.mjs`, which also reads Backlog's own chapter 05;
 `arc42-pane.js` draws them.
+
+arc42's quality chapter (`10-quality…`) opens as the design's Quality artboard when its Quality
+Scenarios section holds a table. The chapter's opening caveat is a banner, then a count of the
+scenarios, proved and unproved, then one card per table row: the id in the accent, the quality
+attribute, its state, and the target, with the scenario as the card's tooltip. A bullet under the
+table that opens with a scenario's id in bold (`- **Q9:** …`) shows inside that card; the
+section's other words follow the cards, and a toggle shows the whole chapter, where a selection
+still posts a note.
+
+| State | When | Colour |
+| --- | --- | --- |
+| proved | a `tests:` entry of the chapter or its Quality Scenarios section, or the `tests:` of a heading of its own, names the id; a journey (`type: scenario`) whose `related` names the chapter carries it; or a line of a test file that names the chapter's file carries it — each shown in a dim "Proved by" line under the target, a journey opening in the tab | `#72C086` |
+| unproved | nothing names it | `#8595AD` |
+
+An id is matched as a whole word, so Q1 is not named by Q10. There is no partly state: the chapter
+holds nothing that would set one. The test lines are `git grep -n -i -F <chapter file name>` over
+the worktree's test files (`tests/`, `test/`, `*Tests/`, `*.test.*`, `*.spec.*`, `*Tests.cs`, `*_test.*`,
+`.devbook/_tools/` left out), kept a minute; the app's fallback tree has no worktree, so there only
+the chapter's own `tests:` prove a scenario. `mods/backlog-devbook/quality-view.js` reads the
+chapter, the journeys and the test lines as pure functions, held by `quality-view.test.mjs`, which
+also reads Backlog's own chapter 10; `quality-artboard.js` reads the worktree and draws it.
 
 A posted note is a default-branch Devbook note, so `handle-remarks` finds it with
 `devbook_list_notes` and answers it there. The Instructions folder, whose root is the whole clone,
@@ -652,13 +674,26 @@ line, a title, body lines; a solid, accent, teal or dashed edge), orthogonal con
 arrow head and an optional label, and dashed tags. A box that carries a delivery state is drawn on
 the scale above instead: built a `#72C086` edge, building `#7FD1C1` on `#0A2C31`, planned a dashed
 `#8595AD` edge with no fill, drift `#F0A868`, its word under the body. Boxes are placed by
-coordinates. The surface opens fitted, never past 100%; − and + walk the zoom steps (25% to 300%),
+coordinates, or laid out from a graph — nodes, directed edges, an optional root and tags — by a
+layered layout the model, C4 and state views share:
+
+| Step | What it does |
+| --- | --- |
+| Ranks | top to bottom along the edges, each node at its longest path from a source; the root, when one is named, in the top rank, every edge into it turned round; a cycle broken by turning each back edge a depth-first walk finds round, its arrow still at its own target |
+| Order | barycentre sweeps, down then up, keep the order of each rank with the fewest crossings |
+| Boxes | as wide as their widest text (112 to 280 px), as tall as their parts; each pulled toward its neighbours' centre, 24 px apart, ranks at least 48 px apart |
+| Connectors | out of a box's bottom, into the other's top, ports spread along the side; each sideways jog on its own track in the gap between ranks, and an edge across several ranks through a slot of its own in each, so no connector crosses a box |
+| Labels | beside the longest segment where the label overlaps no box and no other label, else beside the next |
+| Tags | in rows under the graph, as wide as it is |
+
+The surface opens fitted, never past 100%; − and + walk the zoom steps (25% to 300%),
 the percentage goes back to 100%, Fit shows the whole diagram, and Open full size runs
 `backlog-area.tools-full`, which shows the Tool panes full screen exactly as their strip's own
 button does and reads Exit full size while it is. Dragging pans, Ctrl (⌘) with the wheel or a pinch
 zooms about the pointer, and a press that does not drag is hit-tested. `mods/backlog-devbook/diagram.js`
 holds the geometry — box sizes and styles, routes, heads, labels, bounds, fit, zoom and hit-testing —
-as pure functions, held by `diagram.test.mjs`; `diagram-view.js` draws it.
+as pure functions, held by `diagram.test.mjs`; `diagram-layout.js` lays a graph out into it, held
+by `diagram-layout.test.mjs`; `diagram-view.js` draws it.
 
 ## Artifacts
 
