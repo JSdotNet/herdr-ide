@@ -34,12 +34,15 @@ export function followed(selected, focusedTab, claudeAgents, follow) {
 }
 
 // A session title's prefix (ARTIFACT, PLAN, +PLAN, RESEARCH, HOLD, …): a leading capitalised word,
-// split off so the header can colour it as the design's Chat artboard does.
+// split off so the header can colour it as the design's Chat artboard does. A plan's `+tag` is one
+// too, in any case and alone: the orchestrator names a plan's tab with the tag and nothing after
+// it, so its rest is empty. A lone capitalised word with no plus stays the title.
 const PREFIX = /^(\+?[A-Z][A-Z0-9-]+)\s+(\S.*)$/;
+const TAG = /^(\+[A-Za-z0-9][A-Za-z0-9-]*)(?:\s+(\S.*))?$/;
 export function titleParts(title) {
   const text = String(title ?? "").trim();
-  const m = PREFIX.exec(text);
-  return m ? { prefix: m[1], rest: m[2] } : { prefix: null, rest: text };
+  const m = PREFIX.exec(text) ?? TAG.exec(text);
+  return m ? { prefix: m[1], rest: m[2] ?? "" } : { prefix: null, rest: text };
 }
 
 // The header's state word. herdr's status for the terminal; a question Backlog holds for the
@@ -50,15 +53,39 @@ export function stateWord(status, asking) {
   return WORDS[status] ?? "starting";
 }
 
-// The header's second line, as the artboard draws it: "Claude Code · <space> · <state>".
-export function subtitle(space, status, asking) {
-  return ["Claude Code", space, stateWord(status, asking)].filter(Boolean).join(" · ");
+// The header's second line, as the artboard draws it: "Claude Code · <place> · <state>". The
+// caller passes the session's repository (`repositoryFor`), else herdr's space.
+export function subtitle(place, status, asking) {
+  return ["Claude Code", place, stateWord(status, asking)].filter(Boolean).join(" · ");
 }
 
-// Backlog's title for the session, from list_sessions, else herdr's.
-export function sessionTitle(sessions, sessionId, fallback) {
-  const found = sessionId ? (sessions ?? []).find((s) => s.id === sessionId) : null;
-  return found?.title?.trim() || fallback || "Claude";
+const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
+const rowOf = (sessions, sessionId) => (sessionId ? (sessions ?? []).find((s) => s.id === sessionId) : null);
+
+// Whether a dispatcher started the terminal's session: the orchestrator labels it
+// `backlog.request`, execute-plan `backlog.entry`. Either names its tab after the entry (or the
+// plan's `+tag`), while Claude's own title comes from the fixed run-plan-item brief.
+export function dispatched(terminal) {
+  const labels = labelsOf(terminal);
+  return Boolean(labels["backlog.request"] || labels["backlog.entry"]);
+}
+
+// The header's title. A dispatched session's is herdr's tab name, else its terminal's name, else
+// its pane's; any other's is Backlog's title from list_sessions, else herdr's terminal title
+// (`fallback`). `agent` is herdr's AgentInfo, `terminal` its terminals() row.
+export function sessionTitle(sessions, sessionId, fallback, { agent, terminal } = {}) {
+  if (dispatched(terminal)) {
+    const named = [agent?.tab_name, terminal?.name, agent?.pane_name].map((n) => String(n ?? "").trim()).find(Boolean);
+    if (named) return named;
+  }
+  return rowOf(sessions, sessionId)?.title?.trim() || fallback || "Claude";
+}
+
+// The session's repository as Backlog knows it — resolved from a registered clone, else recorded —
+// or null. Never guessed from the folder: a guess would read exactly like a recorded one.
+export function repositoryFor(sessions, sessionId) {
+  const row = rowOf(sessions, sessionId);
+  return row?.resolvedRepository?.trim() || row?.repository?.trim() || null;
 }
 
 // The open questions Backlog holds for this session, oldest first: list_needs_you's, by the
