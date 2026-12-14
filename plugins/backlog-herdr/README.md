@@ -509,8 +509,8 @@ reasons, held by `session-list.test.mjs`; `claude-session.js` finds the session 
 
 Every chapter the reading pane opens has the same frame, the design's Adr and Arc42 artboards; a
 requirements or invariants chapter (the Requirement view), a decision or debt record (the Adr
-artboard) and the quality chapter (the Quality artboard) each have a body of their own, below, and
-every other kind reads as Markdown. The header's
+artboard), the quality chapter (the Quality artboard) and a model chapter (the Model artboard) each
+have a body of their own, below, and every other kind reads as Markdown. The header's
 verdict badge is the chapter's latest sync verdict — its file's own, else the most serious of its
 sections' — and `unresolved` draws none:
 
@@ -603,6 +603,24 @@ the worktree's test files (`tests/`, `test/`, `*Tests/`, `*.test.*`, `*.spec.*`,
 the chapter's own `tests:` prove a scenario. `mods/backlog-devbook/quality-view.js` reads the
 chapter, the journeys and the test lines as pure functions, held by `quality-view.test.mjs`, which
 also reads Backlog's own chapter 10; `quality-artboard.js` reads the worktree and draws it.
+
+A chapter whose own `meta` says `type: model` — Backlog's `model.md` and `model.<aggregate>.md` —
+opens as the design's Model artboard, four tabs under the header:
+
+| Tab | Shows | From |
+| --- | --- | --- |
+| Diagram | the chapter's Mermaid `classDiagram` on the diagram surface below, laid out from a graph: each aggregate root in the accent with its first four members (`name : Type`) and "+ N fields" (and "+ N methods"), the first root in the top rank; entities on a solid edge and value objects in teal in the ranks under it, any other stereotype solid and a class with none (another context's type) dashed; each relation between two of them a connector labelled with its far end's cardinality and its words ("0..*  contains"), an arrow on `-->` and `..>` only; each enumeration a dashed tag. Picking a box or a tag shows all its members under the surface | the `mermaid` block under `## Model diagram`, else the first `classDiagram` |
+| Fields · n | one row per `###` group of `## Fields` — its name, its field count and how many of the invariants its `Rules:` links name are enforced: "n enforced" in `#72C086`, "e/n enforced · k open" in `#F0A868`, "—" when it links none; a row opens to the group's question and each field with its meaning | the invariants pages the links point at, a link to a heading naming every invariant under it |
+| Invariants · e/n | the matching invariants page's invariants under their headings, each enforced (`#72C086`) or open (`#F0A868`) by its `Enforced at:`; a row, or "Open the invariants page", opens that page in the tab | `domain.invariants.md` beside `model.md`, `domain.<aggregate>.invariants.md` beside `model.<aggregate>.md` |
+| Source | the chapter as Markdown, where a selection still posts a note | — |
+
+The arrows read are `*--`, `o--`, `-->`, `..>`, `<|--` and `<|..`, each also written the other way
+round (`--*`, `--o`, `<--`, `<..`, `--|>`, `..|>`), and the plain `--` and `..`, each with its
+cardinalities and label; the whole of a composition, the source of an association and the parent
+of an inheritance is its top end. A two-way arrow is not drawn. The invariants pages are read from the
+worktree, else with `read_knowledge_chapter`. `mods/backlog-devbook/model-view.js` reads the
+diagram, the graph, the groups and the tallies as pure functions, held by `model-view.test.mjs`,
+which also reads Backlog's own Task model; `model-artboard.js` reads the pages and draws it.
 
 A posted note is a default-branch Devbook note, so `handle-remarks` finds it with
 `devbook_list_notes` and answers it there. The Instructions folder, whose root is the whole clone,
