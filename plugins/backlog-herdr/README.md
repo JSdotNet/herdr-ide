@@ -509,8 +509,10 @@ reasons, held by `session-list.test.mjs`; `claude-session.js` finds the session 
 
 Every chapter the reading pane opens has the same frame, the design's Adr and Arc42 artboards; a
 requirements or invariants chapter (the Requirement view), a decision or debt record (the Adr
-artboard), the quality chapter (the Quality artboard) and a model chapter (the Model artboard) each
-have a body of their own, below, and every other kind reads as Markdown. The header's
+artboard), the quality chapter (the Quality artboard), a model chapter (the Model artboard) and
+every other numbered arc42 chapter (the arc42 view) each have a body of their own, below, and every
+other kind reads as Markdown. In the arc42 view and in Markdown, Mermaid sequence and state diagrams
+draw in place of their source (the Diagram artboard, below). The header's
 verdict badge is the chapter's latest sync verdict — its file's own, else the most serious of its
 sections' — and `unresolved` draws none:
 
@@ -582,6 +584,27 @@ entry in Backlog's Tasks and the feature chip its chapter in the tab.
 `mods/backlog-devbook/requirement-view.js` reads the chapter as pure functions, held by
 `requirement-view.test.mjs`, which also reads Backlog's own task requirements and invariants;
 `requirement-pane.js` draws it.
+
+A numbered arc42 chapter, `.devbook/arc42/NN-*.md` with NN from 01 to 12 — the quality chapter
+only when it does not open as the Quality artboard below — opens as the arc42 view,
+the design's Arc42 artboard; an arc42 / Markdown switch under the header reads it as Markdown
+again. A selection takes a note in either, posted to the section it starts in:
+
+| Part | Shows |
+| --- | --- |
+| Strip | above the header, twelve 28 px cells 01–12: the open chapter filled in the accent, one in "This session" outlined teal (`#7FD1C1`), one the devbook lacks dimmed; a cell opens its chapter |
+| Breadcrumb | the chapter as `05 Building Block View`, then `›` and the picked section; the chapter's name shows the whole chapter again |
+| In this chapter | each `##` and `###` (indented), `C4` beside one whose own lines hold a C4 image; a row shows only that section, its subsections included, and picked again the whole chapter |
+| Body | the chapter's Markdown, split at each `![title](c4:<view>)` line outside a fence, which becomes a dashed card — C4, the title, "· embedded view" and Open view → |
+| Modules | after the own lines of a `##` or `###` — a deeper heading's lines counted with it — that names two or more of the repository's own contexts — a `Backlog.Modules.<Name>` (in a diagram fence too) or a link into `domain/<context>/` — "MODULES · DESCRIBED IN THEIR CONTEXT" and a chip per context opening its `domain/<context>/context.md`, teal when "This session" holds it; a heading's `meta` `related` is no listing, and a module with no context draws no chip |
+
+Open view calls one hook, `openC4View` in `mods/backlog-devbook/c4-open.js`, which the C4 reading
+view replaces. Until it lands the view reads as Markdown: the chapter under `arc42/c4/` named for
+the view, or whose `c4` lists it (the app's fallback tree has no `meta`, so there by name alone),
+else this chapter switched to its Markdown.
+`mods/backlog-devbook/arc42-view.js` reads the strip, sections, breadcrumb, blocks and modules as
+pure functions, held by `arc42-view.test.mjs`, which also reads Backlog's own chapter 05;
+`arc42-pane.js` draws them.
 
 arc42's quality chapter (`10-quality…`) opens as the design's Quality artboard when its Quality
 Scenarios section holds a table. The chapter's opening caveat is a banner, then a count of the
@@ -691,6 +714,31 @@ zooms about the pointer, and a press that does not drag is hit-tested. `mods/bac
 holds the geometry — box sizes and styles, routes, heads, labels, bounds, fit, zoom and hit-testing —
 as pure functions, held by `diagram.test.mjs`; `diagram-layout.js` lays a graph out into it, held
 by `diagram-layout.test.mjs`; `diagram-view.js` draws it.
+
+In any chapter but a decision or debt record and the quality chapter, a `mermaid` fenced block that
+opens with `sequenceDiagram` or `stateDiagram-v2` (or `stateDiagram`) draws in place of its source, the design's Diagram artboard; the words around it stay Markdown a note can be left on,
+and a class, flowchart or other block stays its source. In the arc42 view the blocks draw inside its
+Markdown blocks, and its Markdown switch shows every one as source. Each block is a card with three
+tabs:
+
+| Tab | Shows |
+| --- | --- |
+| Diagram | a sequence: a header per participant across the top, a dashed lifeline under each, each message on its own row numbered from 1 with its label above its line and a head at its receiver (`->>` filled, `->` none, `-x` and `-)` filled too; `-->` dashed), a self-message as a hook on its lane's right with its label beside it, a label over 44 characters cut with an ellipsis; fragments, notes and activations are left out. Step through ▸ lights one message at a time in `#F2C14E`, ◂ and ▸ walk them and Done shows them all again. A state diagram: its states as rounded boxes laid out by the layered layout above from `[*]` (Start, at the top) to End, each transition a connector labelled with its number and words, on the diagram surface |
+| Steps · n | the messages or transitions as a numbered list, `from → to` over the whole label; a message opens lit in the Diagram tab |
+| Mermaid source | the block as written, in mono |
+
+A step the session's branch changes is drawn in `#7FD1C1`: a message or transition whose line no
+block of the same kind holds in the chapter's merge-base copy (`git show <merge-base>:<path>`, every
+step when the chapter is new on the branch), and in a state diagram the state it enters — the one it
+leaves when it enters End; the Steps
+tab adds "changed here". Under the body, DIAGRAMS IN THIS CONTEXT lists every Mermaid block in the
+chapters of the same context — the bounded context under `domain/`, else the devbook folder — with
+its kind (SEQ, STATE, CLASS, FLOW, ER, MMD), the heading it sits under and its chapter, read from the
+worktree and kept 30 seconds, and only for a chapter that draws a diagram. A sequence or state row
+opens that block's view, the card alone with Whole chapter to go back, until another chapter opens;
+any other row, and one in a record or the quality chapter, opens its chapter. `mods/backlog-devbook/diagram-blocks.js`
+finds and parses the blocks, lays a sequence out and finds the changed steps as pure functions,
+held by `diagram-blocks.test.mjs`; `diagram-block-view.js` draws them.
 
 ## Artifacts
 
