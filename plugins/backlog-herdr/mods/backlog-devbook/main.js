@@ -26,7 +26,9 @@
 // session's reasons, open notes — then its body, and a LINKS row at the foot whose chips open
 // their chapter in the tab, or an entry or the chapter itself in Backlog. A decision or debt record
 // reads as the Adr artboard instead of its Markdown (./adr-view.js, ./adr-artboard.js), and the
-// quality chapter as the Quality artboard (./quality-view.js, ./quality-artboard.js).
+// quality chapter as the Quality artboard (./quality-view.js, ./quality-artboard.js). The C4 area
+// chip, a C4 card's Open view and a C4 link chip open the C4 view in the pane instead
+// (./c4-open.js, ./c4-artboard.js), held in this.c4 until a chapter opens.
 
 import { mkdir, readFile } from "fs/promises";
 import { View, div, svg } from "gpui-kit";
@@ -45,6 +47,8 @@ import { qualityArtboard, readQualityFacts } from "./quality-artboard.js";
 import { isQualityChapter } from "./quality-view.js";
 import { requirementBody, requirementSwitch } from "./requirement-pane.js";
 import { arc42Body, arc42Strip, arc42Switch } from "./arc42-pane.js";
+import { c4Pane } from "./c4-artboard.js";
+import { openC4Area, openC4Element } from "./c4-open.js";
 import { sessionIdOf, transcriptOf, utf8 } from "./claude-session.js";
 import {
   RELATED_COLOUR, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
@@ -104,6 +108,7 @@ export default class DevbookTab extends View {
     this.mine = null; // the session's own state: { address, sessionId, locatedAt, file, pos, facts }
     this.related = null; // { name, entryTitle, rows: [{ path, name, kind, reasons }], paths: Set, changed: Set, base, problem }
     this.only = false; // "Only these": the tree keeps the related chapters alone
+    this.c4 = null; // the C4 view while it holds the reading pane (./c4-artboard.js)
 
     this.search = InputState.new({ placeholder: "Search chapters" });
     this.search.on("change", (_e, cx) => cx.notify());
@@ -171,7 +176,7 @@ export default class DevbookTab extends View {
   async refresh() {
     const { root, repository } = await this.placeNow();
     if (root !== this.root || repository !== this.repository) {
-      Object.assign(this, { root, repository, source: null, countsProblem: null, chapters: null, local: null, related: null, delivery: new Map(), verdicts: null, treeAt: 0, open: null, selection: null, said: null, problem: null });
+      Object.assign(this, { root, repository, c4: null, source: null, countsProblem: null, chapters: null, local: null, related: null, delivery: new Map(), verdicts: null, treeAt: 0, open: null, selection: null, said: null, problem: null });
       if (!root && !repository) return true;
     }
     if ((!root && !repository) || Date.now() - this.treeAt < TREE_MS) return false;
@@ -432,7 +437,12 @@ export default class DevbookTab extends View {
   }
 
   openChapter(path, cx) {
-    if (this.open?.path === path) return;
+    const wasC4 = Boolean(this.c4);
+    this.c4 = null;
+    if (this.open?.path === path) {
+      if (wasC4) cx.notify();
+      return;
+    }
     const { repository, root, source } = this;
     const current = () => this.repository === repository && this.root === root && this.source === source && this.open?.path === path;
     this.open = { path, markdown: null };
@@ -551,7 +561,7 @@ export default class DevbookTab extends View {
     const areas = h_flex().flex_wrap().gap(4);
     for (const a of nav.areas) {
       areas.child(chip(div().id(`area-${a.key}`), { selected: a.selected }).cursor_pointer()
-        .on_click((_e, cx) => { this.area = a.key; cx.notify(); })
+        .on_click((_e, cx) => { this.area = a.key; if (a.key === "c4") openC4Area(this, cx); else cx.notify(); })
         .child(a.label)
         .when(a.count > 0, (el) => el.child(div().text_size(11).opacity(0.7).child(String(a.count)))));
     }
@@ -680,6 +690,7 @@ export default class DevbookTab extends View {
   }
 
   chapter(t) {
+    if (this.c4) return c4Pane(this, t);
     const pane = v_flex().id("devbook-chapter").flex_1().min_h(0).p(16).gap(12).overflow_y_scrollbar();
     if (!this.open) return pane.child(div().text_size(12).text_color(t.muted).child("Pick a chapter. Select words in it to leave a note."));
     if (this.open.error) return pane.child(message(h_flex(), { marker: div() })
@@ -785,7 +796,7 @@ export default class DevbookTab extends View {
     const chips = linksOf(model, { models, entries });
     const row = h_flex().id("devbook-links-row").flex_wrap().gap(6);
     for (const c of chips) {
-      const live = Boolean(c.path || c.entryId);
+      const live = Boolean(c.path || c.entryId || (c.element && this.source === "worktree"));
       row.child(div().id(`link-${c.key}`).px(8).py(2).rounded(4).border(1).text_size(12)
         .border_color(c.kind === "c4" ? colors.primary : t.border)
         .text_color(c.kind === "c4" ? colors.primary : t.foreground)
@@ -808,7 +819,9 @@ export default class DevbookTab extends View {
   }
 
   follow(chip, cx) {
-    if (chip.path) this.openChapter(chip.path, cx);
+    // The C4 view reads the worktree's workspace; the app's fallback tree opens the chapter instead.
+    if (chip.element && this.source === "worktree") openC4Element(this, chip.element, cx);
+    else if (chip.path) this.openChapter(chip.path, cx);
     else if (chip.entryId) this.openInBacklog(backlogLinkOf("tasks", [["entry", chip.entryId]]), cx);
   }
 

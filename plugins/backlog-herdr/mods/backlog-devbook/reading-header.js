@@ -100,8 +100,9 @@ export function headerOf(path, model = null, status = null) {
 
 // The LINKS row of one chapter, in the order it draws them; each chip { key, kind, label, tooltip,
 // path?, entryId? } — `path` the tree chapter it opens, null when the tree has none:
-// - c4: each element its `c4` and `c4-touches` name, opening the first other chapter whose own
-//   `c4` documents that element, a C4 view first;
+// - c4: each element its `c4` and `c4-touches` name, `element` the identifier; main.js opens the
+//   C4 view at it (./c4-open.js), and `path` is still the first other chapter whose own `c4`
+//   documents that element, a C4 view first;
 // - adr: each decision record whose `related` names this chapter, the reverse scan;
 // - related, dependsOn: its own `related` and `depends-on`, a decision it already lists not again;
 // - entries: each entry whose Devbook references name it, a #brain: one never.
@@ -128,7 +129,7 @@ export function linksOf(model, { models = [], entries = [] } = {}) {
   };
   for (const element of [...listOf(meta.c4), ...listOf(meta["c4-touches"])]) {
     const path = documenting(element);
-    push({ key: `c4:${element}`, kind: "c4", label: `C4 · ${element}`, tooltip: path ?? "No other chapter documents this element.", path });
+    push({ key: `c4:${element}`, kind: "c4", element, label: `C4 · ${element}`, tooltip: `Open ${element} in the C4 view`, path });
   }
 
   const reference = (kind, raw) => {

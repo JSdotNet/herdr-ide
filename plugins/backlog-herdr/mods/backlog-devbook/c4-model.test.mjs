@@ -1,0 +1,270 @@
+// node --test c4-model.test.mjs — the C4 reading view's model: the Structurizr DSL and its
+// includes read into elements, relationships and views; the graph each level draws with its
+// dashed boundary; the delivery states; the chapters that document an element; and Backlog's own
+// workspace read whole.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  BOUNDARY, GRID, WORKSPACE, c4Diagram, codePathsOf, documentedBy, elementOfBox, elementStates, includesOf, joinPath, layoutInside,
+  levelOf, parseWorkspace, scopeOf, stereotypeOf, systemOf, tokensOf, viewTarget, wrapLines,
+} from "./c4-model.js";
+import { boxRect } from "./diagram.js";
+
+const DSL = `/*
+ * A block comment { with a brace }.
+ */
+workspace "Shop" "A shop." {
+    !identifiers hierarchical
+    model {
+        me = person "Buyer" "Buys things."
+        shop = softwareSystem "Shop" "Sells things." {
+            web = container "Web" "Pages." "ASP.NET Core" {
+                cart = component "Cart" "Holds the basket." "C#"
+                pay = component "Payments" "Takes the money." "C#"
+            }
+            db = container "Database" "Orders." "SQLite" "Database"
+        }
+        !include more/containers.dsl
+        !element shop.web {
+            tags "Edge"
+        }
+        group "Outside" {
+            bank = softwareSystem "Bank" "Moves money." "External"
+            mail = softwareSystem "Mail" "Sends receipts; not built." "External"
+        }
+        # a hash comment
+        me -> shop.web "Browses" "HTTPS"
+        shop.web.cart -> shop.web.pay "Checks out"
+        shop.web.pay -> bank "Charges" "HTTPS"
+        shop.web.pay -> shop.db "Writes the order"
+        shop.web.cart -> shop.db "Reads stock"
+        shop.api -> shop.db "Reads"
+        // a slash comment
+        shop.web.pay -> mail "Sends a receipt"
+        deploymentEnvironment "Live" {
+            node = deploymentNode "Box" {
+                containerInstance shop.web
+            }
+        }
+    }
+    views {
+        systemContext shop "context" "Context — Shop" {
+            include *
+            autolayout lr
+        }
+        container shop "containers" "Containers — Shop" {
+            include *
+        }
+        component shop.web "web-components" "Components — Web" {
+            include *
+            exclude shop.web.cart
+        }
+        image shop.web.cart cart-code {
+            title "Cart classes"
+        }
+        dynamic shop "checkout" "Checking out" {
+            me -> shop.web "Pays"
+        }
+        deployment shop "Live" "live" "Live deployment" {
+            include *
+        }
+    }
+}
+`;
+const MORE = `!element shop {
+    api = container "API" "The phone's door." "ASP.NET Core"
+}
+`;
+const FILES = { [WORKSPACE]: DSL, ".devbook/arc42/more/containers.dsl": MORE };
+const model = parseWorkspace(FILES);
+
+test("tokensOf splits strings, braces and words, escapes kept as the character", () => {
+  assert.deepEqual(tokensOf(`a = component "Say \\"hi\\"" "x" {`), [{ w: "a" }, { w: "=" }, { w: "component" }, { s: 'Say "hi"' }, { s: "x" }, { b: "{" }]);
+});
+
+test("includesOf answers each include against the including file's folder", () => {
+  assert.deepEqual(includesOf(DSL, WORKSPACE), [".devbook/arc42/more/containers.dsl"]);
+  assert.equal(joinPath(".devbook/arc42/c4", "../x.dsl"), ".devbook/arc42/x.dsl");
+});
+
+test("parseWorkspace reads elements with their hierarchical id, parent, technology and tags", () => {
+  assert.deepEqual([...model.elements.keys()], ["me", "shop", "shop.web", "shop.web.cart", "shop.web.pay", "shop.db", "shop.api", "bank", "mail"]);
+  const web = model.elements.get("shop.web");
+  assert.equal(web.kind, "container");
+  assert.equal(web.parent, "shop");
+  assert.equal(web.technology, "ASP.NET Core");
+  assert.deepEqual(web.tags, ["Edge"]);
+  assert.deepEqual(model.elements.get("shop.db").tags, ["Database"]);
+  assert.equal(model.elements.get("shop.web.pay").parent, "shop.web");
+  // A group adds nothing to an identifier; an included file's element is read in place.
+  assert.equal(model.elements.get("bank").parent, null);
+  assert.deepEqual(model.elements.get("bank").tags, ["External"]);
+  assert.equal(model.elements.get("shop.api").parent, "shop");
+  assert.equal(model.elements.has("node"), false);
+});
+
+test("parseWorkspace reads the relationships and the views", () => {
+  assert.equal(model.relationships.length, 7);
+  assert.deepEqual(model.relationships[0], { from: "me", to: "shop.web", description: "Browses", technology: "HTTPS" });
+  assert.deepEqual(model.views.map((v) => [v.kind, v.key, v.scope, v.title]), [
+    ["systemContext", "context", "shop", "Context — Shop"],
+    ["container", "containers", "shop", "Containers — Shop"],
+    ["component", "web-components", "shop.web", "Components — Web"],
+    ["image", "cart-code", "shop.web.cart", "Cart classes"],
+    ["dynamic", "checkout", "shop", "Checking out"],
+    ["deployment", "live", "shop", "Live deployment"],
+  ]);
+  assert.deepEqual(model.views[2].exclude, ["shop.web.cart"]);
+});
+
+test("viewTarget opens a structural view at its level and scope, nothing else", () => {
+  assert.deepEqual(viewTarget(model, "context").level, "context");
+  assert.deepEqual([viewTarget(model, "CONTAINERS").level, viewTarget(model, "containers").focus], ["containers", "shop"]);
+  assert.deepEqual([viewTarget(model, "web-components").level, viewTarget(model, "web-components").focus], ["components", "shop.web"]);
+  assert.deepEqual([viewTarget(model, "cart-code").level, viewTarget(model, "cart-code").focus], ["code", "shop.web.cart"]);
+  assert.equal(viewTarget(model, "checkout"), null);
+  assert.equal(viewTarget(model, "live"), null);
+  assert.equal(viewTarget(model, "nope"), null);
+});
+
+test("the scope and level an element opens at", () => {
+  assert.equal(systemOf(model, "bank"), "shop");
+  assert.equal(systemOf(model, "shop.web.cart"), "shop");
+  assert.equal(scopeOf(model, "containers", "shop.web.cart"), "shop");
+  assert.equal(scopeOf(model, "components", "shop.web.cart"), "shop.web");
+  assert.equal(scopeOf(model, "components", "bank"), "shop.web");
+  assert.equal(scopeOf(model, "code", "shop.web.cart"), "shop.web.cart");
+  assert.deepEqual(["me", "shop", "shop.db", "shop.web.cart"].map((id) => levelOf(model, id)), ["context", "context", "containers", "components"]);
+  assert.equal(stereotypeOf(model.elements.get("shop.db")), "[Container: SQLite]");
+  assert.equal(stereotypeOf(model.elements.get("me")), "[Person]");
+});
+
+test("Context draws the system and what it relates to, relationships lifted to it", () => {
+  const d = c4Diagram(model, "context", "shop");
+  assert.equal(d.empty, null);
+  assert.deepEqual(d.diagram.boxes.map((b) => b.id).sort(), ["bank", "mail", "me", "shop"]);
+  assert.deepEqual(d.diagram.connectors.map((c) => c.id).sort(), ["me->shop", "shop->bank", "shop->mail"]);
+  assert.equal(d.diagram.boxes.find((b) => b.id === "shop").border, "accent");
+});
+
+test("Containers draws the children inside the system's dashed boundary, the rest around it", () => {
+  const d = c4Diagram(model, "containers", "shop");
+  const boundary = d.diagram.boxes[0];
+  assert.equal(boundary.id, `${BOUNDARY}shop`);
+  assert.equal(boundary.border, "dashed");
+  assert.equal(elementOfBox(boundary.id), "shop");
+  const ids = d.diagram.boxes.map((b) => b.id);
+  assert.deepEqual(ids.slice(1).sort(), ["bank", "mail", "me", "shop.api", "shop.db", "shop.web"]);
+  // Every child lies inside the boundary, no outside element does.
+  const outer = boxRect(boundary);
+  const inside = (r) => r.x >= outer.x && r.y >= outer.y && r.x + r.w <= outer.x + outer.w && r.y + r.h <= outer.y + outer.h;
+  for (const b of d.diagram.boxes.slice(1)) assert.equal(inside(boxRect(b)), b.id.startsWith("shop."), b.id);
+  // Inner connectors join children; a crossing one ends at the boundary.
+  const conns = d.diagram.connectors.map((c) => c.id).sort();
+  assert.ok(conns.includes("shop.web->shop.db"));
+  assert.ok(conns.includes("shop.api->shop.db"));
+  assert.ok(conns.includes(`me->${BOUNDARY}shop`));
+  assert.ok(conns.includes(`${BOUNDARY}shop->bank`));
+  // Two relationships between the same boxes are one connector, the second counted.
+  assert.equal(d.edges.get("shop.web->shop.db").length, 2);
+  assert.match(d.diagram.connectors.find((c) => c.id === "shop.web->shop.db").label, /\(\+1\)$/);
+});
+
+test("Components draws the container's components; another container of the system is lifted to it", () => {
+  const d = c4Diagram(model, "components", "shop.web.cart");
+  assert.equal(d.scope, "shop.web");
+  assert.equal(d.diagram.boxes[0].id, `${BOUNDARY}shop.web`);
+  // The buyer relates to the container itself, not to a component of it, so draws no box here.
+  assert.deepEqual(d.diagram.boxes.slice(1).map((b) => b.id).sort(), ["bank", "mail", "shop.db", "shop.web.cart", "shop.web.pay"]);
+  assert.ok(d.diagram.connectors.some((c) => c.id === "shop.web.cart->shop.web.pay"));
+  // The focus, with no state, is drawn in the accent.
+  assert.equal(d.diagram.boxes.find((b) => b.id === "shop.web.cart").border, "accent");
+});
+
+test("a level with nothing to draw says why; Code waits for its step", () => {
+  assert.equal(c4Diagram(model, "components", "shop.db").empty, "no-children");
+  assert.equal(c4Diagram(model, "code", "shop.web.cart").empty, "code");
+});
+
+test("layoutInside puts children no relationship joins in rows under the graph", () => {
+  const nodes = Array.from({ length: 6 }, (_, i) => ({ id: `n${i}`, title: `Node ${i}` }));
+  const d = layoutInside(nodes, [{ id: "e", from: "n0", to: "n1" }]);
+  assert.equal(d.boxes.length, 6);
+  const alone = d.boxes.filter((b) => !["n0", "n1"].includes(b.id));
+  const rows = new Set(alone.map((b) => b.y));
+  assert.equal(rows.size, Math.ceil(alone.length / GRID));
+  const graphBottom = Math.max(...d.boxes.filter((b) => ["n0", "n1"].includes(b.id)).map((b) => boxRect(b).y + boxRect(b).h));
+  assert.ok(Math.min(...alone.map((b) => b.y)) > graphBottom);
+});
+
+test("elementStates: building, built, planned from code paths, else from children, else 'not built'", () => {
+  const chapters = [
+    { path: ".devbook/domain/cart/context.md", meta: { c4: ["shop.web.cart", "bank"], code: ["src/Cart"] }, headings: [] },
+    { path: ".devbook/domain/pay/context.md", meta: { c4: "shop.web.pay", code: "src/Pay/" }, headings: [] },
+    { path: ".devbook/arc42/05.md", meta: null, headings: [{ meta: { c4: ["shop.db"], code: ["src/Db"] } }] },
+  ];
+  const codePaths = codePathsOf(model, chapters);
+  assert.deepEqual(Object.fromEntries(codePaths), { "shop.web.cart": ["src/Cart"], "shop.web.pay": ["src/Pay"], "shop.db": ["src/Db"] });
+  const states = elementStates(model, { codePaths, existing: ["src/Cart/Cart.cs", "src/Pay/Pay.cs"], changed: ["src/Pay/Pay.cs"] });
+  assert.equal(states.get("shop.web.cart"), "built");
+  assert.equal(states.get("shop.web.pay"), "building");
+  assert.equal(states.get("shop.db"), "planned");
+  assert.equal(states.get("shop.web"), "building");
+  assert.equal(states.get("shop"), "building");
+  assert.equal(states.get("mail"), "planned");
+  assert.equal(states.has("bank"), false);
+  assert.equal(states.has("me"), false);
+  assert.equal(states.has("shop.api"), false);
+  // A state outranks the focus's accent, and planned is drawn dashed.
+  const d = c4Diagram(model, "components", "shop.web.cart", { states });
+  assert.equal(d.diagram.boxes.find((b) => b.id === "shop.web.cart").state, "built");
+  assert.equal(d.diagram.boxes.find((b) => b.id === "shop.web.cart").border, undefined);
+});
+
+test("documentedBy lists the chapters whose c4 names the element, C4 and arc42 first", () => {
+  const chapters = [
+    { path: ".devbook/arc42/adr/0001-x.md", meta: { c4: ["shop.web"] }, headings: [] },
+    { path: ".devbook/domain/web/context.md", meta: { c4: "shop.web" }, headings: [] },
+    { path: ".devbook/arc42/05-building-block-view.md", meta: {}, headings: [{ meta: { c4: ["shop.web"] } }, { meta: { c4: ["shop.web"] } }] },
+    { path: ".devbook/arc42/c4/web.md", meta: { c4: ["shop.web"] }, headings: [] },
+    { path: ".devbook/domain/db/context.md", meta: { c4: ["shop.db"] }, headings: [] },
+  ];
+  assert.deepEqual(documentedBy("shop.web", chapters), [
+    ".devbook/arc42/c4/web.md", ".devbook/arc42/05-building-block-view.md", ".devbook/domain/web/context.md", ".devbook/arc42/adr/0001-x.md",
+  ]);
+  assert.deepEqual(documentedBy("shop.web.cart", chapters), []);
+});
+
+test("wrapLines keeps a description to three lines", () => {
+  assert.deepEqual(wrapLines("short"), ["short"]);
+  const lines = wrapLines("word ".repeat(60), 20, 3);
+  assert.equal(lines.length, 3);
+  assert.match(lines[2], /…$/);
+});
+
+test("Backlog's own workspace reads whole, with its generated includes", () => {
+  const root = new URL("../../../../", import.meta.url);
+  const files = {};
+  const want = [WORKSPACE];
+  while (want.length) {
+    const p = want.shift();
+    if (p in files) continue;
+    files[p] = readFileSync(new URL(p, root), "utf8");
+    want.push(...includesOf(files[p], p));
+  }
+  assert.ok(Object.keys(files).includes(".devbook/arc42/c4/generated/components.dsl"));
+  const own = parseWorkspace(files);
+  // The generated components reopen the desktop container.
+  assert.equal(own.elements.get("backlog.desktop.work")?.parent, "backlog.desktop");
+  assert.equal(own.elements.get("backlog.desktop")?.technology, ".NET MAUI Blazor Hybrid");
+  assert.equal(own.elements.get("backlog.herdrPlugin.toolPanes")?.kind, "component");
+  assert.ok(own.relationships.some((r) => r.from === "backlog.desktop.devbook" && r.to === "backlog.desktop.work"));
+  assert.deepEqual(viewTarget(own, "container-view"), { level: "containers", focus: "backlog", view: own.views.find((v) => v.key === "container-view") });
+  for (const [level, focus] of [["context", "backlog"], ["containers", "backlog"], ["components", "backlog.desktop"], ["components", "backlog.herdrPlugin"]]) {
+    const d = c4Diagram(own, level, focus);
+    assert.equal(d.empty, null, `${level} ${focus}`);
+    assert.ok(d.diagram.boxes.length > 3, `${level} ${focus}`);
+    for (const b of d.diagram.boxes) assert.ok(b.x >= 0 && b.y >= 0, `${level} ${focus} ${b.id}`);
+  }
+});

@@ -469,7 +469,7 @@ desktop app does, from the Markdown in the session's worktree, and draws it as s
 | Part | Shows | Through |
 | --- | --- | --- |
 | Search | filters the tree to the chapters whose name or path holds every word | — |
-| Areas | one chip per area — All, Domain, arc42, ADR, C4, Quality, Tech, Design, AI — with its chapter count; the selected one, filled in the brand, narrows the tree | — |
+| Areas | one chip per area — All, Domain, arc42, ADR, C4, Quality, Tech, Design, AI — with its chapter count; the selected one, filled in the brand, narrows the tree; C4 also opens the C4 view | — |
 | States | Built, Building, Planned and Drift toggles with their counts; a state toggled off is struck through and its chapters, requirements and invariants leave the tree | the delivery states below |
 | This session | pinned above the tree: a teal dot, "This session", the session's name and its entry's title, an "Only these" toggle that narrows the tree to the chapters below, then each chapter related to the session with a chip per reason | see below |
 | Tree | each devbook folder, its subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), each chapter read with `readTextFile`; read again every 30 seconds and after a note is posted |
@@ -525,7 +525,7 @@ The LINKS row lists, in this order:
 
 | Chip | From | Opens |
 | --- | --- | --- |
-| C4 · element | the chapter's `c4` and `c4-touches` | the first other chapter whose `c4` names that element, a C4 view first |
+| C4 · element | the chapter's `c4` and `c4-touches` | the C4 view at that element |
 | ADR nnnn | each decision record whose `related` names this chapter, the reverse scan; an org record under `adr/guidelines/` reads Guideline nnnn | that record |
 | related, depends-on | the chapter's own `related` and `depends-on`, a citing decision not twice | that chapter |
 | Entry · title | each in-progress entry, and the session's own, whose Devbook references name it; a `#brain:` one never | the entry in Backlog's Tasks |
@@ -596,10 +596,10 @@ again. A selection takes a note in either, posted to the section it starts in:
 | Body | the chapter's Markdown, split at each `![title](c4:<view>)` line outside a fence, which becomes a dashed card — C4, the title, "· embedded view" and Open view → |
 | Modules | after the own lines of a `##` or `###` — a deeper heading's lines counted with it — that names two or more of the repository's own contexts — a `Backlog.Modules.<Name>` (in a diagram fence too) or a link into `domain/<context>/` — "MODULES · DESCRIBED IN THEIR CONTEXT" and a chip per context opening its `domain/<context>/context.md`, teal when "This session" holds it; a heading's `meta` `related` is no listing, and a module with no context draws no chip |
 
-Open view calls one hook, `openC4View` in `mods/backlog-devbook/c4-open.js`, which the C4 reading
-view replaces. Until it lands the view reads as Markdown: the chapter under `arc42/c4/` named for
-the view, or whose `c4` lists it (the app's fallback tree has no `meta`, so there by name alone),
-else this chapter switched to its Markdown.
+Open view opens the C4 view below at the view's level and scope. A dynamic or deployment view,
+a key the workspace does not define, or a session with no worktree still reads as Markdown: the
+chapter under `arc42/c4/` named for the view, or whose `c4` lists it (the app's fallback tree has
+no `meta`, so there by name alone), else this chapter switched to its Markdown.
 `mods/backlog-devbook/arc42-view.js` reads the strip, sections, breadcrumb, blocks and modules as
 pure functions, held by `arc42-view.test.mjs`, which also reads Backlog's own chapter 05;
 `arc42-pane.js` draws them.
@@ -694,6 +694,47 @@ zooms about the pointer, and a press that does not drag is hit-tested. `mods/bac
 holds the geometry — box sizes and styles, routes, heads, labels, bounds, fit, zoom and hit-testing —
 as pure functions, held by `diagram.test.mjs`; `diagram-layout.js` lays a graph out into it, held
 by `diagram-layout.test.mjs`; `diagram-view.js` draws it.
+
+The C4 view, the design's C4 artboard, takes the reading pane in place of a chapter; opening a
+chapter closes it. The C4 area chip opens it where it was last left, at Context the first time; a
+C4 card's Open view at its view; a C4 link chip at its element — a component at Components, a
+container at Containers, anything else at Context. Top to bottom:
+
+| Part | Shows |
+| --- | --- |
+| Header | `.devbook/arc42/workspace.dsl › <focused element>` in mono, then C4 and the scope's name with its level: `Desktop App — components` |
+| Level switch | Context / Containers / Components / Code, the level shown filled in the accent |
+| Focus | the focused element's name, `[Container: ASP.NET Core]`-style kind and technology, its state, and its description |
+| Diagram | the level on the diagram surface above: Context the software system with the people and systems it relates to; Containers its containers inside its dashed boundary, the people and systems around it; Components the focused container's components inside its dashed boundary, the containers, people and systems around them. Code says "Code level comes in the next step." |
+| Relationships | a press on a connector lists the relationships it stands for: from → to, the description and the technology |
+| Legend | built · code maps, building · this branch, planned · no code yet, drawn on the scale above |
+| DOCUMENTED BY | a chip per chapter whose `c4` — its own or a section's — names the focused element, a C4 chapter first, then arc42, the domain and the decision records; a chip opens its chapter |
+
+A press on a box focuses its element, the boundary its scope, so a container picked at Containers
+is the one Components draws; a level that has nothing inside its boundary says so and offers the
+containers that hold components. The model is the Structurizr DSL the repository keeps:
+`.devbook/arc42/workspace.dsl` and every `!include` it names, the generated
+`c4/generated/containers.dsl`, `components.dsl` and `code.dsl` among them, read from the worktree
+with `!identifiers hierarchical` — each element's id, kind, name, description, technology, tags and
+parent, the relationships and the views; deployment environments are skipped. A relationship is
+lifted to the box each end is drawn as at that level, and the ones between the same two boxes are
+one connector, its label the first description cut to 34 characters with `(+n)` after it. The
+children inside a boundary are laid out with the layered layout, the ones no relationship inside
+joins in rows of four under it, and the boundary is then laid out as one box among the elements
+around it, a connector to a child ending at its edge.
+
+| State | When |
+| --- | --- |
+| building | the element's code paths — the `code` of every chapter, or chapter section, whose `c4` names it — hold a file the session's branch changes, the tab's delivery read of the branch |
+| built | one of them exists in the worktree: `git ls-files --cached --others --exclude-standard -- <paths>` |
+| planned, dashed | it has code paths and none exists; one with none takes its children's state, building or built when one child is, planned when every child that has one is; one with neither is planned when its description says "not built" |
+
+A person and an external system take no code paths, and an element with no state is drawn plain,
+the focused one in the accent. The model and the states are read each time the view opens.
+`mods/backlog-devbook/c4-model.js` parses the DSL, lays each level out and derives the states and
+DOCUMENTED BY as pure functions, held by `c4-model.test.mjs`, which also reads Backlog's own
+workspace; `c4-artboard.js` reads the worktree and draws it, and `c4-open.js` holds the three ways
+in.
 
 ## Artifacts
 

@@ -99,6 +99,8 @@ test("a link the tree does not hold is shown but opens nothing", () => {
   const lone = chapterOf(ARC, file("Building block view", ["c4: [backlog.cloud]", 'related: [".devbook/arc42/99-missing.md"]']));
   const chips = linksOf(lone, { models: [lone] });
   assert.deepEqual(chips.map((c) => [c.label, c.path]), [["C4 · backlog.cloud", null], ["ARC · 99 missing", null]]);
+  // A C4 chip names its element, which opens the C4 view whether or not a chapter documents it.
+  assert.equal(chips[0].element, "backlog.cloud");
   assert.deepEqual(linksOf(null), []);
 });
 
