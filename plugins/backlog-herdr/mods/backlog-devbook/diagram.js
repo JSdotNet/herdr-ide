@@ -75,8 +75,9 @@ export const METRICS = Object.freeze({
   radius: 6,
 });
 
-// The zoom steps − and + walk, and the range a fit and a pinch stay in.
-export const ZOOMS = Object.freeze([0.25, 0.33, 0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]);
+// The zoom steps − and + walk, and the range a fit and a pinch stay in. The steps under 25% are
+// for a level as large as the desktop container's components, so Fit can show it whole.
+export const ZOOMS = Object.freeze([0.1, 0.15, 0.25, 0.33, 0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]);
 export const MIN_ZOOM = ZOOMS[0];
 export const MAX_ZOOM = ZOOMS.at(-1);
 const EPSILON = 1e-6;
@@ -267,8 +268,9 @@ export const toDiagram = (view, p) => ({ x: (p.x - view.x) / view.zoom, y: (p.y 
 
 // The view that shows the whole diagram centred in a viewport { w, h }, `padding` px clear of its
 // edge and `foot` px more clear of its bottom (where the controls sit), at the largest zoom in
-// [min, max] that fits. An empty diagram is shown at 100%.
-export function fitView(bounds, viewport, { padding = 16, foot = 0, min = MIN_ZOOM, max = 2 } = {}) {
+// [min, max] that fits, never past 100% unless `max` says so: a small diagram is drawn at its size,
+// by Fit as when it opens. An empty diagram is shown at 100%.
+export function fitView(bounds, viewport, { padding = 16, foot = 0, min = MIN_ZOOM, max = 1 } = {}) {
   const vw = Math.max(0, num(viewport?.w));
   const vh = Math.max(0, num(viewport?.h) - Math.max(0, num(foot)));
   if (!bounds) return { zoom: 1, x: padding, y: padding };
@@ -284,9 +286,23 @@ export function fitView(bounds, viewport, { padding = 16, foot = 0, min = MIN_ZO
   };
 }
 
-// The view a diagram opens at: fitted, but never past 100%, so a small one is drawn at its size.
-// Fit itself may enlarge a small diagram, up to 200%.
+// The view a diagram opens at: the fit, so opening and Fit agree.
 export const initialView = (bounds, viewport, options = {}) => fitView(bounds, viewport, { ...options, max: 1 });
+
+// The view for a different diagram handed to a surface showing `view`: the fit while the surface
+// is still fitted; else the same view when the bounds are the same (another focus on one level),
+// else the same zoom with the new diagram centred, its top-left corner kept in sight when it is
+// larger than the surface.
+export function nextView(view, fitted, before, after, viewport, options = {}) {
+  if (!view || fitted || !after) return initialView(after, viewport, options);
+  const same = before && ["x", "y", "w", "h"].every((k) => Math.abs(before[k] - after[k]) < 0.5);
+  if (same) return view;
+  const pad = num(options.padding, 16);
+  const vw = Math.max(0, num(viewport?.w));
+  const vh = Math.max(0, num(viewport?.h) - Math.max(0, num(options.foot)));
+  const z = view.zoom;
+  return { zoom: z, x: Math.max(pad, (vw - after.w * z) / 2) - after.x * z, y: Math.max(pad, (vh - after.h * z) / 2) - after.y * z };
+}
 
 // The next step up (dir 1) or down (dir -1) from `zoom`, held at the ends of ZOOMS.
 export function zoomStep(zoom, dir) {

@@ -6,10 +6,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  BOUNDARY, GRID, WORKSPACE, c4Diagram, codePathsOf, codeViewOf, documentedBy, elementOfBox, elementStates, includesOf, joinPath, layoutInside,
+  BOUNDARY, GRID, WORKSPACE, c4Diagram, codePathsOf, columnsOf, levelViewOf, codeViewOf, documentedBy, elementOfBox, elementStates, includesOf, joinPath, layoutInside,
   levelOf, parseWorkspace, scopeOf, stereotypeOf, systemOf, tokensOf, viewTarget, wrapLines,
 } from "./c4-model.js";
-import { boxRect } from "./diagram.js";
+import { MIN_ZOOM, boundsOf, boxRect, fitView } from "./diagram.js";
 
 const DSL = `/*
  * A block comment { with a brace }.
@@ -58,7 +58,8 @@ workspace "Shop" "A shop." {
         }
         component shop.web "web-components" "Components — Web" {
             include *
-            exclude shop.web.cart
+            exclude mail
+            exclude shop.web.cart -> shop.db
         }
         image shop.web.cart cart-code {
             title "Cart classes"
@@ -116,7 +117,8 @@ test("parseWorkspace reads the relationships and the views", () => {
     ["dynamic", "checkout", "shop", "Checking out"],
     ["deployment", "live", "shop", "Live deployment"],
   ]);
-  assert.deepEqual(model.views[2].exclude, ["shop.web.cart"]);
+  assert.deepEqual(model.views[2].exclude, ["mail"]);
+  assert.deepEqual(model.views[2].excludeRelationships, [{ from: "shop.web.cart", to: "shop.db" }]);
   assert.equal(codeViewOf(model, "shop.web.cart")?.source, ".devbook/arc42/code/cart.mmd", "relative to the file naming it");
   assert.equal(codeViewOf(model, "shop.web"), null);
 });
@@ -179,10 +181,50 @@ test("Components draws the container's components; another container of the syst
   assert.equal(d.scope, "shop.web");
   assert.equal(d.diagram.boxes[0].id, `${BOUNDARY}shop.web`);
   // The buyer relates to the container itself, not to a component of it, so draws no box here.
-  assert.deepEqual(d.diagram.boxes.slice(1).map((b) => b.id).sort(), ["bank", "mail", "shop.db", "shop.web.cart", "shop.web.pay"]);
+  // The view excludes the mail system, so it draws no box here.
+  assert.deepEqual(d.diagram.boxes.slice(1).map((b) => b.id).sort(), ["bank", "shop.db", "shop.web.cart", "shop.web.pay"]);
   assert.ok(d.diagram.connectors.some((c) => c.id === "shop.web.cart->shop.web.pay"));
   // The focus, with no state, is drawn in the accent.
   assert.equal(d.diagram.boxes.find((b) => b.id === "shop.web.cart").border, "accent");
+});
+
+test("a level applies its view's exclude list: the element, and the relationship it names", () => {
+  const d = c4Diagram(model, "components", "shop.web");
+  assert.equal(d.diagram.boxes.some((b) => b.id === "mail"), false);
+  const drawn = [...d.edges.values()].flat();
+  assert.equal(drawn.some((r) => r.to === "mail"), false);
+  assert.equal(drawn.some((r) => r.from === "shop.web.cart" && r.to === "shop.db"), false);
+  assert.ok(drawn.some((r) => r.from === "shop.web.pay" && r.to === "shop.db"));
+  // Another level's view excludes nothing, so Context still draws the mail system.
+  assert.ok(c4Diagram(model, "context", "shop").diagram.boxes.some((b) => b.id === "mail"));
+  assert.equal(levelViewOf(model, "components", "shop.web").key, "web-components");
+  assert.equal(levelViewOf(model, "components", "shop.api"), null);
+});
+
+test("parseWorkspace reads a block comment after a string, and a relationship with no source", () => {
+  const text = `workspace {
+    model {
+        a = softwareSystem "A" /* the first */ "Does a." {
+            -> b "Calls" "HTTPS"
+        }
+        b = softwareSystem "B" "Says \\"/* not a comment */\\"." /* one */ /* two
+        still a comment */
+    }
+}
+`;
+  const m = parseWorkspace({ [WORKSPACE]: text });
+  assert.equal(m.elements.get("a").description, "Does a.");
+  assert.equal(m.elements.get("b").description, 'Says "/* not a comment */".');
+  assert.deepEqual(m.relationships, [{ from: "a", to: "b", description: "Calls", technology: "HTTPS" }]);
+});
+
+test("columnsOf runs a block of many children wider than rows of four", () => {
+  assert.equal(columnsOf(3, 200), 3);
+  assert.equal(columnsOf(6, 200), GRID);
+  assert.equal(columnsOf(18, 200), 6);
+  // Under a graph 1500 px wide, a row spans it.
+  assert.equal(columnsOf(8, 200, 1000), 4);
+  assert.equal(columnsOf(8, 200, 1500), 6);
 });
 
 test("a level with nothing to draw says why; Code waits for its step", () => {
@@ -271,4 +313,24 @@ test("Backlog's own workspace reads whole, with its generated includes", () => {
     assert.ok(d.diagram.boxes.length > 3, `${level} ${focus}`);
     for (const b of d.diagram.boxes) assert.ok(b.x >= 0 && b.y >= 0, `${level} ${focus} ${b.id}`);
   }
+  // The Desktop App's Components fit the C4 view's 520 px square surface whole at the lowest
+  // zoom, Fit's controls strip kept clear.
+  const desktop = c4Diagram(own, "components", "backlog.desktop");
+  const bounds = boundsOf(desktop.diagram);
+  const room = 520 - 2 * 16;
+  assert.ok(bounds.w * MIN_ZOOM <= room && bounds.h * MIN_ZOOM <= room - 34, `${Math.round(bounds.w)} × ${Math.round(bounds.h)}`);
+  const fit = fitView(bounds, { w: 520, h: 520 }, { foot: 34 });
+  assert.ok(fit.zoom >= MIN_ZOOM && bounds.h * fit.zoom <= room - 34 + 1e-6);
+  // Its view excludes the herdr plugin's components: none is drawn, nor any relationship of theirs.
+  const view = levelViewOf(own, "components", "backlog.desktop");
+  assert.ok(view.exclude.includes("backlog.herdrPlugin.toolPanes"));
+  const ids = new Set(desktop.diagram.boxes.map((b) => b.id));
+  const drawn = [...desktop.edges.values()].flat();
+  for (const x of view.exclude) {
+    assert.equal(ids.has(x), false, x);
+    assert.equal(drawn.some((r) => r.from === x || r.to === x), false, x);
+  }
+  // Without the exclude list those relationships would be drawn.
+  const all = c4Diagram({ ...own, views: own.views.filter((v) => v !== view) }, "components", "backlog.desktop");
+  assert.ok([...all.edges.values()].flat().some((r) => view.exclude.includes(r.from) || view.exclude.includes(r.to)));
 });

@@ -721,9 +721,10 @@ layered layout the model, C4 and state views share:
 | Labels | beside the longest segment where the label overlaps no box and no other label, else beside the next |
 | Tags | in rows under the graph, as wide as it is |
 
-The surface opens fitted, never past 100%; − and + walk the zoom steps (25% to 300%),
-the percentage goes back to 100%, Fit shows the whole diagram, and Open full size runs
-`backlog-area.tools-full`, which shows the Tool panes full screen exactly as their strip's own
+The surface opens fitted, never past 100%; − and + walk the zoom steps (10% to 300%),
+the percentage goes back to 100%, Fit shows the whole diagram, never past 100% either, a
+different diagram handed to the surface is fitted afresh until the reader zooms or pans, and
+Open full size runs `backlog-area.tools-full`, which shows the Tool panes full screen exactly as their strip's own
 button does and reads Exit full size while it is. Dragging pans, Ctrl (⌘) with the wheel or a pinch
 zooms about the pointer, and a press that does not drag is hit-tested. `mods/backlog-devbook/diagram.js`
 holds the geometry — box sizes and styles, routes, heads, labels, bounds, fit, zoom and hit-testing —
@@ -779,9 +780,14 @@ with `!identifiers hierarchical` — each element's id, kind, name, description,
 parent, the relationships and the views; deployment environments are skipped. A relationship is
 lifted to the box each end is drawn as at that level, and the ones between the same two boxes are
 one connector, its label the first description cut to 34 characters with `(+n)` after it. The
-children inside a boundary are laid out with the layered layout, the ones no relationship inside
-joins in rows of four under it, and the boundary is then laid out as one box among the elements
-around it, a connector to a child ending at its edge.
+children inside a boundary are laid out with the layered layout, its connectors on tracks 5 px
+apart, the ones no relationship inside joins in rows under it — at least four to a row, about
+√(2n) for many, as wide as the graph above — and the boundary is then laid out as one box among the
+elements around it, a connector to a child ending at its edge. The workspace's view of the level at
+its scope (`component backlog.desktop …` for the desktop container's Components) applies its
+`exclude` list: an excluded element, what lies inside it, and every relationship touching either
+are left out, and `exclude a -> b` drops that relationship. A block comment may follow a string
+on its line, and `-> b` inside an element's block takes the element as its source.
 
 | State | When |
 | --- | --- |

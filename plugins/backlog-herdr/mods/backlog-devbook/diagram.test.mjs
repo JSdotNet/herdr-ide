@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   BORDERS, MAX_ZOOM, METRICS, MIN_ZOOM, STATE_BOXES, SURFACE, ZOOMS, arrowHead, boundsOf, boxHeight, boxStyle, fitView, hitTest,
-  initialView, labelRect, routeOf, scene, tagRect, toDiagram, toScreen, zoomAt, zoomLabel, zoomStep,
+  initialView, labelRect, nextView, routeOf, scene, tagRect, toDiagram, toScreen, zoomAt, zoomLabel, zoomStep,
 } from "./diagram.js";
 
 const pts = (route) => route.map((p) => [p.x, p.y]);
@@ -103,14 +103,39 @@ test("fit centres the whole diagram at the largest zoom that fits, held in range
   close(tl.x, 16);
   close(br.x, 216);
   close((tl.y + br.y) / 2, 200);
-  assert.equal(fitView(bounds, { w: 5000, h: 5000 }).zoom, 2);
+  // Fit, like opening, draws a small diagram at its size; it enlarges one only when asked to.
+  assert.equal(fitView(bounds, { w: 5000, h: 5000 }).zoom, 1);
+  assert.equal(fitView(bounds, { w: 5000, h: 5000 }, { max: 2 }).zoom, 2);
   assert.equal(fitView(bounds, { w: 10, h: 10 }).zoom, MIN_ZOOM);
   assert.equal(initialView(bounds, { w: 5000, h: 5000 }).zoom, 1);
+  // A diagram too large for 25% is fitted below it.
+  assert.ok(MIN_ZOOM < 0.25);
+  close(fitView({ x: 0, y: 0, w: 4000, h: 4000 }, { w: 432, h: 432 }).zoom, 0.1);
   assert.equal(fitView(null, { w: 100, h: 100 }).zoom, 1);
   // The controls' strip at the foot is kept clear.
   const footed = fitView(bounds, { w: 1000, h: 232 + 34 }, { padding: 16, foot: 34 });
   close(footed.zoom, 1);
   close(toScreen(footed, { x: 500, y: 250 }).y, 232 - 16);
+});
+
+test("a different diagram on the same surface: fitted afresh, or its zoom kept and centred", () => {
+  const viewport = { w: 600, h: 400 };
+  const small = { x: 0, y: 0, w: 200, h: 100 };
+  const large = { x: 0, y: 0, w: 2400, h: 1600 };
+  // Still fitted: the new diagram's own fit.
+  assert.deepEqual(nextView({ zoom: 1, x: 200, y: 150 }, true, small, large, viewport), initialView(large, viewport));
+  // No view yet: the fit.
+  assert.deepEqual(nextView(null, false, null, small, viewport), initialView(small, viewport));
+  // Zoomed or panned, the same bounds (another focus on one level): the view kept.
+  const panned = { zoom: 0.5, x: -40, y: 12 };
+  assert.equal(nextView(panned, false, small, { ...small }, viewport), panned);
+  // Zoomed, other bounds: the zoom kept, a small diagram centred, a large one's corner in sight.
+  const centred = nextView(panned, false, large, small, viewport);
+  assert.equal(centred.zoom, 0.5);
+  close(centred.x, (600 - 100) / 2);
+  close(centred.y, (400 - 50) / 2);
+  const cornered = nextView(panned, false, small, large, viewport);
+  assert.deepEqual([cornered.zoom, cornered.x, cornered.y], [0.5, 16, 16]);
 });
 
 test("the bounds take in an arrow head that reaches past its route", () => {

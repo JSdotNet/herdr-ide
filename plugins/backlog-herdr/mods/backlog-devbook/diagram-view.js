@@ -6,8 +6,8 @@
 //   const surface = new DiagramSurface("model-task");   // held by the view, one per diagram shown
 //   surface.render(t, diagram, { height, onSelect })     // an element, each render
 //
-// The surface opens fitted, never past 100%, and keeps fitting as it is resized until the reader
-// zooms or pans. Dragging pans; Ctrl (⌘ on macOS) with the wheel, or a pinch, zooms about the
+// The surface opens fitted, never past 100% (Fit too), and keeps fitting as it is resized until
+// the reader zooms or pans; a different diagram handed to it is fitted afresh while it is. Dragging pans; Ctrl (⌘ on macOS) with the wheel, or a pinch, zooms about the
 // pointer; the wheel alone scrolls the pane. A press that does not drag is hit-tested and handed
 // to onSelect({ kind, id, item }). Open full size asks backlog-area to show the Tool panes full
 // screen, as the area strip's own button does, and reads Exit full size while it is.
@@ -18,7 +18,7 @@ import { div, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, settings, shared } from "herdr";
 import { colors, fontWeight, fonts } from "./backlog-theme.js";
-import { FULL, METRICS, SURFACE, TOOLS_FULL, boundsOf, fitView, hitTest, initialView, scene, toDiagram, zoomAt, zoomLabel, zoomStep } from "./diagram.js";
+import { FULL, METRICS, SURFACE, TOOLS_FULL, boundsOf, fitView, hitTest, initialView, nextView, scene, toDiagram, zoomAt, zoomLabel, zoomStep } from "./diagram.js";
 
 const TOOLS = "tools";
 
@@ -45,6 +45,7 @@ export class DiagramSurface {
   constructor(id) {
     this.id = id;
     this.view = null; // { zoom, x, y }, null until the surface knows its size
+    this.shown = null; // the diagram the view was worked out for
     this.fitted = true; // still the fit: resizing fits again
     this.size = null; // { w, h } px at herdr's zoom 1
     this.height = 470; // the height the surface was last drawn at, for a fit before it has a size
@@ -57,13 +58,20 @@ export class DiagramSurface {
     return this.size ?? { w: 520, h: this.height };
   }
 
+  // A different diagram is fitted afresh while the surface is still fitted; after a zoom or pan
+  // it keeps the view when it lies where the last one did, else the zoom with it centred.
   current(diagram) {
-    if (!this.view) this.view = initialView(boundsOf(diagram), this.viewport(), { foot: FOOT });
+    if (diagram !== this.shown || !this.view) {
+      const before = this.shown ? boundsOf(this.shown) : null;
+      this.view = nextView(this.view, this.fitted, before, boundsOf(diagram), this.viewport(), { foot: FOOT });
+      this.shown = diagram;
+    }
     return this.view;
   }
 
   fit(diagram, cx) {
     this.view = fitView(boundsOf(diagram), this.viewport(), { foot: FOOT });
+    this.shown = diagram;
     this.fitted = true;
     cx?.notify();
   }
