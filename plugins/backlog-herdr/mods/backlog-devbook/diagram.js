@@ -7,14 +7,17 @@
 //
 //   { boxes:      [{ id, x, y, w, h?, title, stereotype?, lines?, border?, state?,
 //                    stateNote? }],
-//     connectors: [{ id?, from: [x, y], to: [x, y], via?: [[x, y]…], start?, label?, arrow? }],
+//     connectors: [{ id?, from: [x, y], to: [x, y], via?: [[x, y]…], start?, label?, labelAt?,
+//                    arrow? }],
 //     tags:       [{ id?, x, y, text }] }
 //
 // A box's `lines` are its body, each a string or { text, muted }; `border` is solid (the default),
 // accent, teal or dashed; `state` — built, building, planned or drift, the tab's delivery scale —
 // outranks `border` and adds its word under the body, `stateNote` after it ("building · changed
 // here"). A connector runs from `from` through each `via` to `to` in horizontal and vertical
-// segments only, `start` ("h" or "v") saying which way it leaves; `arrow: false` drops its head. A
+// segments only, `start` ("h" or "v") saying which way it leaves; `labelAt` ([x, y], the label's
+// top-left) places its label, which otherwise centres on the longest segment; `arrow: false` drops
+// its head. ./diagram-layout.js places boxes and routes connectors from a graph instead. A
 // tag is a dashed chip, an enum on a class diagram. No coordinate is negative: the layer the view
 // draws in starts at (0, 0).
 
@@ -196,9 +199,16 @@ export function arrowHead(route, { length = METRICS.arrow.length, half = METRICS
   ];
 }
 
-// Where a connector's label sits: centred on the middle of its longest segment, the first of equals.
-export function labelRect(route, label) {
+// Where a connector's label sits: its top-left at `at` when the diagram places it, else centred on
+// the middle of its longest segment, the first of equals.
+export function labelRect(route, label, at = null) {
   if (!label || !Array.isArray(route) || route.length < 2) return null;
+  const m = METRICS.label;
+  const w = textWidth(label, m.size) + 2 * m.padX;
+  if (at) {
+    const p = pointOf(at);
+    return { x: p.x, y: p.y, w, h: m.line };
+  }
   let best = null;
   for (let i = 1; i < route.length; i++) {
     const a = route[i - 1];
@@ -206,8 +216,6 @@ export function labelRect(route, label) {
     const len = Math.hypot(b.x - a.x, b.y - a.y);
     if (!best || len > best.len + EPSILON) best = { len, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   }
-  const m = METRICS.label;
-  const w = textWidth(label, m.size) + 2 * m.padX;
   return { x: best.x - w / 2, y: best.y - m.line / 2, w, h: m.line };
 }
 
@@ -229,7 +237,7 @@ export function layoutOf(diagram) {
   const boxes = listOf(diagram, "boxes").map((b, i) => ({ id: b.id ?? `box-${i}`, box: b, rect: boxRect(b), style: boxStyle(b) }));
   const connectors = listOf(diagram, "connectors").map((c, i) => {
     const route = routeOf(c);
-    return { id: c.id ?? `connector-${i}`, connector: c, route, head: c.arrow === false ? null : arrowHead(route), label: labelRect(route, c.label) };
+    return { id: c.id ?? `connector-${i}`, connector: c, route, head: c.arrow === false ? null : arrowHead(route), label: labelRect(route, c.label, c.labelAt) };
   });
   const tags = listOf(diagram, "tags").map((t, i) => ({ id: t.id ?? `tag-${i}`, tag: t, rect: tagRect(t) }));
   return { boxes, connectors, tags };
