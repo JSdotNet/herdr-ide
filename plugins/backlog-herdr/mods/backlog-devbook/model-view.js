@@ -33,9 +33,24 @@ const ARROWS = [
   ["-->", "association", false], ["<--", "association", true], ["..>", "dependency", false], ["<..", "dependency", true],
   ["--", "link", false], ["..", "dashed", false],
 ];
-const ARROW_SOURCE = ARROWS.map(([a]) => a.replace(/[|*.]/g, "\\$&")).join("|");
 const NAME = "[A-Za-z_]\\w*(?:~[^~]*~)?";
-const RELATION = new RegExp(`^(${NAME})\\s*(?:"([^"]*)")?\\s*(${ARROW_SOURCE})\\s*(?:"([^"]*)")?\\s*(${NAME})\\s*(?::\\s*(.*))?$`);
+const RELATION_LEFT = new RegExp(`^(${NAME})\\s*(?:"([^"]*)")?\\s*$`);
+const RELATION_RIGHT = new RegExp(`^\\s*(?:"([^"]*)")?\\s*(${NAME})\\s*(?::\\s*(.*))?$`);
+
+// A relation line split at its arrow: [, left, leftCard, arrow, rightCard, right, label], or null.
+// The arrow is found by plain string comparison, rightmost position first and the longest arrow
+// at each, so the left class keeps the longest name it can (`Foo--Bar` is Foo, not Fo with o--).
+function relationOf(line) {
+  for (let i = line.length - 1; i > 0; i -= 1) {
+    for (const [arrow] of ARROWS) {
+      if (!line.startsWith(arrow, i)) continue;
+      const l = RELATION_LEFT.exec(line.slice(0, i));
+      const r = l && RELATION_RIGHT.exec(line.slice(i + arrow.length));
+      if (r) return [line, l[1], l[2], arrow, r[1], r[2], r[3]];
+    }
+  }
+  return null;
+}
 const CLASS_OPEN = new RegExp(`^class\\s+(${NAME})(?::::\\w+)?(?:\\s*\\[[^\\]]*\\])?\\s*(\\{)?\\s*(?:\\}\\s*)?$`);
 const ANNOTATION = new RegExp(`^<<\\s*([^>]+?)\\s*>>\\s*(${NAME})?\\s*$`);
 const MEMBER_LINE = new RegExp(`^(${NAME})\\s*:\\s*(.+)$`);
@@ -133,7 +148,7 @@ export function parseClassDiagram(source) {
       cls.kind = kindOf(a[1]);
       continue;
     }
-    const r = RELATION.exec(line);
+    const r = relationOf(line);
     if (r) {
       const [, left, leftCard, arrow, rightCard, right, label] = r;
       const [, kind, reversed] = ARROWS.find(([x]) => x === arrow);

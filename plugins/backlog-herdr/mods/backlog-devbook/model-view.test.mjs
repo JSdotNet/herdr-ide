@@ -100,6 +100,13 @@ test("a reversed arrow keeps the whole as from", () => {
   assert.deepEqual([d.relations[2].from, d.relations[2].to, d.relations[2].kind], ["A", "B", "association"]);
 });
 
+test("the arrow is the one that splits the line into two classes: no spaces, an arrow in the label", () => {
+  const d = parseClassDiagram(`classDiagram\n  Foo--Bar\n  Repo --> Item : maps -- and --> back\n  Cargo<|..Hold`);
+  assert.deepEqual([d.relations[0].from, d.relations[0].to, d.relations[0].kind], ["Foo", "Bar", "link"]);
+  assert.deepEqual([d.relations[1].from, d.relations[1].to, d.relations[1].kind, d.relations[1].label], ["Repo", "Item", "association", "maps -- and --> back"]);
+  assert.deepEqual([d.relations[2].from, d.relations[2].to, d.relations[2].kind], ["Cargo", "Hold", "realization"]);
+});
+
 test("the one-line forms: an annotation and a member outside a class body", () => {
   const d = parseClassDiagram(`classDiagram\n  class Port\n  <<port>> Port\n  Port : +Read() Dto\n  class Empty {}`);
   const port = d.classes.find((c) => c.id === "Port");
