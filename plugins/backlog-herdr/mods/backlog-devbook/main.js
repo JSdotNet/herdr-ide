@@ -38,7 +38,8 @@ import { v_flex, h_flex, TextView, InputState, Input, TextareaState, Textarea } 
 import { agents, appHome, checking, exec, focused, home, panes, props, readTextFile, shared, terminals, theme, window as app, writeTextFile } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { badge, button as buttonStyle, chip, colors, delivery as tones, fontWeight, fonts, message, palette, statusTones } from "./backlog-theme.js";
-import { SELECTED, chapterName, followedAddress, noteAddress, noteBody, repositoryOfRemote } from "./devbook.js";
+import { SELECTED, chapterName, followedAddress, noteBody, repositoryOfRemote } from "./devbook.js";
+import { noteTarget } from "./note-target.js";
 import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
 import { chapterDelivery, deliveryContext, verdictsOf } from "./delivery-state.js";
 import { navigatorOf } from "./navigator.js";
@@ -310,7 +311,7 @@ export default class DevbookTab extends View {
     if (!open || open.markdown === null || this.source !== "worktree") return;
     const { root, repository } = this;
     const markdown = await readTextFile(`${this.root}/${open.path}`).catch(() => open.markdown);
-    const { headings: changedHere, base } = await this.changedHere(this.root, open.path, markdown);
+    const { headings: changedHere, base, onDefault } = await this.changedHere(this.root, open.path, markdown);
     const record = await this.recordFacts(open.path, markdown);
     const diagrams = await this.diagramFacts(open.path, markdown);
     if (this.open?.path !== open.path || this.root !== root || this.repository !== repository) return;
@@ -321,7 +322,7 @@ export default class DevbookTab extends View {
     if (sel && (typeof sel.block === "string"
       ? markdown.slice(sel.offset, sel.offset + sel.block.length) !== sel.block
       : bodyStart(markdown) !== sel.offset)) this.selection = null;
-    this.open = { ...this.open, markdown, changedHere, base, record, diagrams, model: chapterOf(open.path, markdown) };
+    this.open = { ...this.open, markdown, changedHere, base, onDefault, record, diagrams, model: chapterOf(open.path, markdown) };
   }
 
   // A decision or debt record's workflow state and merge-base copy (./adr-artboard.js), the
@@ -412,6 +413,9 @@ export default class DevbookTab extends View {
       }
     }
     const models = new Map((this.local ?? []).map((c) => [c.path, c]));
+    // A note posted to a renamed chapter's default-branch path counts for its worktree path.
+    const renamedTo = new Map([...renamed].map(([path, was]) => [was, path]));
+    noted = noted.map((p) => renamedTo.get(String(p).split("#")[0]) ?? p);
     const rows = relatedChapters({ references, changed, noted, paths }).map((r) => {
       const model = models.get(r.path) ?? { path: r.path, folder: r.path.split("/")[1] ?? null, meta: null };
       return { ...r, name: chapterName(r.path), kind: kindOf(model) };
@@ -475,10 +479,10 @@ export default class DevbookTab extends View {
           ? await readTextFile(`${root}/${path}`)
           : (await this.backlog.call("read_knowledge_chapter", { repository, chapterPath: path }))?.markdown;
         const text = String(markdown ?? "");
-        const { headings: changedHere, base } = await this.changedHere(root, path, text);
+        const { headings: changedHere, base, onDefault } = await this.changedHere(root, path, text);
         const record = await this.recordFacts(path, text);
         const diagrams = await this.diagramFacts(path, text);
-        if (current()) this.open = { path, markdown: text, changedHere, base, record, diagrams, model: chapterOf(path, text) };
+        if (current()) this.open = { path, markdown: text, changedHere, base, onDefault, record, diagrams, model: chapterOf(path, text) };
       } catch (e) {
         this.backlog.forget();
         if (current()) this.open = { path, markdown: null, error: failure(e) };
@@ -489,17 +493,25 @@ export default class DevbookTab extends View {
 
   // The headings the session's worktree added or renamed in a chapter it changes, and its
   // merge-base copy: no headings and base undefined when the chapter is unchanged or read from the
-  // app, base null when the chapter is new or its copy could not be read.
+  // app, base null when the chapter is new or its copy could not be read. `onDefault`, for
+  // noteTarget: the chapter's path and text at the merge base, undefined when there is none.
   async changedHere(root, path, markdown) {
     const related = this.related;
-    if (!root || !related?.changed.has(path)) return { headings: [], base: undefined };
+    if (!root || !related?.changed.has(path)) return { headings: [], base: undefined, onDefault: undefined };
     let base = null;
+    const was = related.renamed?.get(path) ?? path;
     if (related.base) {
-      const was = related.renamed?.get(path) ?? path;
       const shown = await exec("git", ["-C", root, "show", `${related.base}:${was}`], { timeout: 10_000 }).catch(() => null);
       if (shown?.code === 0) base = shown.stdout;
     }
-    return { headings: changedHeadings(base, markdown), base };
+    return { headings: changedHeadings(base, markdown), base, onDefault: related.base ? { path: was, markdown: base } : undefined };
+  }
+
+  // Where a note on the selection lands on the default branch, and why when not where it was made.
+  noteTargetOf(sel) {
+    // The selection's range is the body's, which starts after the title and meta the header draws.
+    const range = sel.range ? { start: sel.range.start + sel.offset, end: sel.range.end + sel.offset } : null;
+    return noteTarget({ path: sel.path, markdown: this.open.markdown, range, onDefault: this.open.onDefault });
   }
 
   postNote(cx) {
@@ -513,9 +525,7 @@ export default class DevbookTab extends View {
     const sessionId = this.mine?.address === this.session ? this.mine?.sessionId ?? null : null;
     cx.spawn(async (cx) => {
       try {
-        // The selection's range is the body's, which starts after the title and meta the header draws.
-        const range = sel.range ? { start: sel.range.start + sel.offset, end: sel.range.end + sel.offset } : null;
-        const address = noteAddress(sel.path, this.open.markdown, range);
+        const { address } = this.noteTargetOf(sel);
         const answer = await this.backlog.call("devbook_post_note", {
           repository,
           address,
@@ -705,8 +715,10 @@ export default class DevbookTab extends View {
 
   noteBox(t) {
     const sel = this.selection;
+    const { warning } = this.noteTargetOf(sel);
     const box = v_flex().gap(8).p(10).rounded(8).bg(t.chrome).border(1).border_color(t.accent)
       .child(div().text_size(12).text_color(t.muted).truncate().child(`Note on “${sel.text}”`))
+      .when(Boolean(warning), (el) => el.child(div().id("note-target").text_size(12).text_color(t.foreground).child(warning)))
       .child(div().rounded(6).border(1).border_color(t.strong).bg(t.background).p(6).child(Textarea.new(this.note)))
       .child(h_flex().gap(8).justify_end()
         .child(this.button(t, "note-cancel", "Cancel", false, !this.posting, (cx) => { this.selection = null; this.note.set_value(""); cx.notify(); }))
