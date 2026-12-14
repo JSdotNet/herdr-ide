@@ -26,7 +26,9 @@
 // session's reasons, open notes — then its body, and a LINKS row at the foot whose chips open
 // their chapter in the tab, or an entry or the chapter itself in Backlog. A decision or debt record
 // reads as the Adr artboard instead of its Markdown (./adr-view.js, ./adr-artboard.js), and the
-// quality chapter as the Quality artboard (./quality-view.js, ./quality-artboard.js).
+// quality chapter as the Quality artboard (./quality-view.js, ./quality-artboard.js). A Mermaid
+// sequence or state diagram in any other chapter is drawn in place of its source
+// (./diagram-block-view.js).
 
 import { mkdir, readFile } from "fs/promises";
 import { View, div, svg } from "gpui-kit";
@@ -43,6 +45,8 @@ import { recordOf } from "./adr-view.js";
 import { adrArtboard, readRecordFacts, recordTile, recordTitle } from "./adr-artboard.js";
 import { qualityArtboard, readQualityFacts } from "./quality-artboard.js";
 import { isQualityChapter } from "./quality-view.js";
+import { diagramBody, readDiagramFacts } from "./diagram-block-view.js";
+import { hasDrawnBlock, hasOwnView } from "./diagram-blocks.js";
 import { requirementBody, requirementSwitch } from "./requirement-pane.js";
 import { sessionIdOf, transcriptOf, utf8 } from "./claude-session.js";
 import {
@@ -298,13 +302,14 @@ export default class DevbookTab extends View {
     if (!open || open.markdown === null || this.source !== "worktree") return;
     const { root, repository } = this;
     const markdown = await readTextFile(`${this.root}/${open.path}`).catch(() => open.markdown);
-    const changedHere = await this.changedHere(this.root, open.path, markdown);
+    const { headings: changedHere, base } = await this.changedHere(this.root, open.path, markdown);
     const record = await this.recordFacts(open.path, markdown);
+    const diagrams = await this.diagramFacts(open.path, markdown);
     if (this.open?.path !== open.path || this.root !== root || this.repository !== repository) return;
     // A selection's range is the body's: once the title or meta above it changed length, it no
     // longer points at the words the reader chose.
-    if (this.selection?.path === open.path && bodyStart(markdown) !== this.selection.offset) this.selection = null;
-    this.open = { ...this.open, markdown, changedHere, record, model: chapterOf(open.path, markdown) };
+    if (this.selection?.path === open.path && bodyStart(markdown) !== (this.selection.base ?? this.selection.offset)) this.selection = null;
+    this.open = { ...this.open, markdown, changedHere, base, record, diagrams, model: chapterOf(open.path, markdown) };
   }
 
   // A decision or debt record's workflow state and merge-base copy (./adr-artboard.js), the
@@ -316,6 +321,14 @@ export default class DevbookTab extends View {
       ? readRecordFacts({ backlog, repository, root: worktree, related, path, markdown })
       : readQualityFacts({ root: worktree, models: this.local ?? [], path, markdown });
     return facts.catch(() => null);
+  }
+
+  // The diagram blocks of the open chapter's context, for DIAGRAMS IN THIS CONTEXT; null for a
+  // chapter that draws no diagram, so no other chapter is read for it.
+  diagramFacts(path, markdown) {
+    if (hasOwnView(path) || !hasDrawnBlock(markdown)) return Promise.resolve(null);
+    const root = this.source === "worktree" ? this.root : null;
+    return readDiagramFacts({ root, paths: (this.local ?? []).map((c) => c.path), path, markdown }).catch(() => null);
   }
 
   // The session's Claude id and what its transcript says, read a new part at a time.
@@ -428,6 +441,8 @@ export default class DevbookTab extends View {
 
   openChapter(path, cx) {
     if (this.open?.path === path) return;
+    // A diagram opened from DIAGRAMS IN THIS CONTEXT stays open only in the chapter it is in.
+    if (this.diagramFocus?.path !== path) this.diagramFocus = null;
     const { repository, root, source } = this;
     const current = () => this.repository === repository && this.root === root && this.source === source && this.open?.path === path;
     this.open = { path, markdown: null };
@@ -440,9 +455,10 @@ export default class DevbookTab extends View {
           ? await readTextFile(`${root}/${path}`)
           : (await this.backlog.call("read_knowledge_chapter", { repository, chapterPath: path }))?.markdown;
         const text = String(markdown ?? "");
-        const changedHere = await this.changedHere(root, path, text);
+        const { headings: changedHere, base } = await this.changedHere(root, path, text);
         const record = await this.recordFacts(path, text);
-        if (current()) this.open = { path, markdown: text, changedHere, record, model: chapterOf(path, text) };
+        const diagrams = await this.diagramFacts(path, text);
+        if (current()) this.open = { path, markdown: text, changedHere, base, record, diagrams, model: chapterOf(path, text) };
       } catch (e) {
         this.backlog.forget();
         if (current()) this.open = { path, markdown: null, error: failure(e) };
@@ -451,15 +467,19 @@ export default class DevbookTab extends View {
     });
   }
 
-  // The headings the session's worktree added or renamed in a chapter it changes; none when the
-  // chapter is unchanged or read from the app.
+  // The headings the session's worktree added or renamed in a chapter it changes, and its
+  // merge-base copy: no headings and base undefined when the chapter is unchanged or read from the
+  // app, base null when the chapter is new or its copy could not be read.
   async changedHere(root, path, markdown) {
     const related = this.related;
-    if (!root || !related?.changed.has(path)) return [];
-    if (!related.base) return changedHeadings(null, markdown);
-    const was = related.renamed?.get(path) ?? path;
-    const shown = await exec("git", ["-C", root, "show", `${related.base}:${was}`], { timeout: 10_000 }).catch(() => null);
-    return changedHeadings(shown?.code === 0 ? shown.stdout : null, markdown);
+    if (!root || !related?.changed.has(path)) return { headings: [], base: undefined };
+    let base = null;
+    if (related.base) {
+      const was = related.renamed?.get(path) ?? path;
+      const shown = await exec("git", ["-C", root, "show", `${related.base}:${was}`], { timeout: 10_000 }).catch(() => null);
+      if (shown?.code === 0) base = shown.stdout;
+    }
+    return { headings: changedHeadings(base, markdown), base };
   }
 
   postNote(cx) {
@@ -685,9 +705,13 @@ export default class DevbookTab extends View {
     const offset = bodyStart(md);
     // A requirements or invariants chapter opens as the Requirement view (./requirement-pane.js).
     const ruled = requirementBody(this, t, path);
-    let view = ruled ?? this.body(t, path, md.slice(offset), offset);
+    // Any other chapter with a sequence or state diagram draws it in place of its source.
+    const drawn = !ruled && !hasOwnView(path)
+      ? diagramBody(this, t, { path, body: md.slice(offset), offset, base: this.open.base, facts: this.open.diagrams ?? null })
+      : null;
+    let view = ruled ?? drawn ?? this.body(t, path, md.slice(offset), offset);
     const range = this.selection?.path === path ? this.selection.range : null;
-    if (range && !ruled) view = view.highlight_range(range.start, range.end, t.selection);
+    if (range && !ruled && !drawn) view = view.highlight_range(range.start, range.end, t.selection);
     // A decision or debt record reads as the Adr artboard, its whole text behind a toggle.
     if (!ruled && recordOf(path) && this.open.model) view = adrArtboard(this, t, { path, markdown: md, model: this.open.model, facts: this.open.record ?? null, text: view });
     // The quality chapter reads as the Quality artboard, one card per scenario.
@@ -717,11 +741,12 @@ export default class DevbookTab extends View {
 
   // The chapter's body below its header, as Markdown — a requirements or invariants chapter opens
   // as requirement-pane.js's view instead; a selection's range is the body's, `offset` where the
-  // body starts in the file.
-  body(_t, path, markdown, offset) {
-    return TextView.markdown(`devbook-md-${path}`, markdown).selectable(true).on_selection_change((s, cx) => {
+  // body starts in the file. A body drawn around its diagrams is several runs of Markdown: `offset`
+  // is then where the run starts, `base` where the body does.
+  body(_t, path, markdown, offset, base = offset) {
+    return TextView.markdown(`devbook-md-${path}${offset === base ? "" : `-${offset - base}`}`, markdown).selectable(true).on_selection_change((s, cx) => {
       if (s?.text) {
-        this.selection = { path, text: s.text, range: s.range ?? null, offset };
+        this.selection = { path, text: s.text, range: s.range ?? null, offset, base };
         this.said = null;
         cx.notify();
       }
