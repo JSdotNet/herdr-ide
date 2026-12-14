@@ -508,8 +508,9 @@ Backlog that cannot be read says so above the list. `mods/backlog-devbook/sessio
 reasons, held by `session-list.test.mjs`; `claude-session.js` finds the session and its transcript.
 
 Every chapter the reading pane opens has the same frame, the design's Adr and Arc42 artboards; a
-requirements or invariants chapter (the Requirement view) and a decision or debt record (the Adr
-artboard) each have a body of their own, below, and every other kind reads as Markdown. The header's
+requirements or invariants chapter (the Requirement view), a decision or debt record (the Adr
+artboard) and the quality chapter (the Quality artboard) each have a body of their own, below, and
+every other kind reads as Markdown. The header's
 verdict badge is the chapter's latest sync verdict — its file's own, else the most serious of its
 sections' — and `unresolved` draws none:
 
@@ -581,6 +582,27 @@ entry in Backlog's Tasks and the feature chip its chapter in the tab.
 `mods/backlog-devbook/requirement-view.js` reads the chapter as pure functions, held by
 `requirement-view.test.mjs`, which also reads Backlog's own task requirements and invariants;
 `requirement-pane.js` draws it.
+
+arc42's quality chapter (`10-quality…`) opens as the design's Quality artboard when its Quality
+Scenarios section holds a table. The chapter's opening caveat is a banner, then a count of the
+scenarios, proved and unproved, then one card per table row: the id in the accent, the quality
+attribute, its state, and the target, with the scenario as the card's tooltip. A bullet under the
+table that opens with a scenario's id in bold (`- **Q9:** …`) shows inside that card; the
+section's other words follow the cards, and a toggle shows the whole chapter, where a selection
+still posts a note.
+
+| State | When | Colour |
+| --- | --- | --- |
+| proved | a `tests:` entry of the chapter or its Quality Scenarios section, or the `tests:` of a heading of its own, names the id; a journey (`type: scenario`) whose `related` names the chapter carries it; or a line of a test file that names the chapter's file carries it — each shown in a dim "Proved by" line under the target, a journey opening in the tab | `#72C086` |
+| unproved | nothing names it | `#8595AD` |
+
+An id is matched as a whole word, so Q1 is not named by Q10. There is no partly state: the chapter
+holds nothing that would set one. The test lines are `git grep -n -i -F <chapter file name>` over
+the worktree's test files (`tests/`, `test/`, `*Tests/`, `*.test.*`, `*.spec.*`, `*Tests.cs`, `*_test.*`,
+`.devbook/_tools/` left out), kept a minute; the app's fallback tree has no worktree, so there only
+the chapter's own `tests:` prove a scenario. `mods/backlog-devbook/quality-view.js` reads the
+chapter, the journeys and the test lines as pure functions, held by `quality-view.test.mjs`, which
+also reads Backlog's own chapter 10; `quality-artboard.js` reads the worktree and draws it.
 
 A posted note is a default-branch Devbook note, so `handle-remarks` finds it with
 `devbook_list_notes` and answers it there. The Instructions folder, whose root is the whole clone,
