@@ -27,7 +27,7 @@ import {
   includesOf, levelOf, parseWorkspace, scopeOf, stereotypeOf, systemOf, viewTarget,
 } from "./c4-model.js";
 import {
-  DEFAULT_DETAIL, DETAILS, LENSES, TAB_LIMIT, codeDiagram, codeFromMermaid, codeTabs, defaultLens, membersAt, readCSharp, tabOwning,
+  DEFAULT_DETAIL, DETAILS, LENSES, TAB_LIMIT, codeDiagram, codeFilesOf, codeFromMermaid, codeTabs, defaultLens, membersAt, readCSharp, tabOwning,
 } from "./c4-code.js";
 
 const failure = (e) => String(e?.message ?? e);
@@ -61,15 +61,17 @@ async function readC4(tab, root) {
     tab.changedFiles(root).catch(() => []),
   ]);
   const existing = listed?.code === 0 ? listed.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean) : [];
-  return { model, chapters, codePaths, states: elementStates(model, { codePaths, existing, changed }) };
+  // The listing is kept for Code, which reads the focused element's C# out of it.
+  const listing = listed?.code === 0 || !paths.length ? existing : null;
+  return { model, chapters, codePaths, listing, states: elementStates(model, { codePaths, existing, changed }) };
 }
 
 // The most C# files one element's Code level reads, and how many are read at once.
 const CODE_FILES = 1500;
 const READ_BATCH = 24;
 
-// Reads the focused element's code into `c4.code` once per element: the C# git lists under its
-// code paths (bin/ and obj/ left out), else its generated code view's Mermaid; `level` stays null
+// Reads the focused element's code into `c4.code` once per element: the C# under its code paths
+// in the listing readC4 made (bin/ and obj/ left out), else its generated code view's Mermaid; `level` stays null
 // when it has neither. The lens opens on the level's default, the detail is kept.
 async function readCode(c4) {
   const focus = c4.focus;
@@ -82,9 +84,8 @@ async function readCode(c4) {
   try {
     const paths = c4.codePaths?.get(focus) ?? [];
     if (paths.length && c4.root) {
-      const listed = await exec("git", ["-C", c4.root, "-c", "core.quotePath=false", "ls-files", "--cached", "--others", "--exclude-standard", "--", ...paths], { timeout: 20_000 });
-      if (listed?.code !== 0) throw new Error(`git ls-files failed: ${String(listed?.stderr ?? "").trim() || "no output"}`);
-      const all = listed.stdout.split(/\r?\n/).map((l) => l.trim()).filter((f) => f.endsWith(".cs") && !/(^|\/)(bin|obj)\//.test(f));
+      if (!c4.listing) throw new Error("git ls-files could not list the worktree's code paths.");
+      const all = codeFilesOf(c4.listing, paths);
       const files = all.slice(0, CODE_FILES);
       const texts = [];
       for (let i = 0; i < files.length; i += READ_BATCH) {
@@ -136,7 +137,7 @@ export function openC4(tab, request, cx, otherwise = null) {
   const prev = tab.c4 ?? tab.c4Last ?? null;
   const held = prev?.root === root ? prev : null;
   const c4 = {
-    root, model: held?.model ?? null, chapters: held?.chapters ?? [], states: held?.states ?? new Map(), codePaths: held?.codePaths ?? new Map(),
+    root, model: held?.model ?? null, chapters: held?.chapters ?? [], states: held?.states ?? new Map(), codePaths: held?.codePaths ?? new Map(), listing: held?.listing ?? null,
     code: null, codeDetail: held?.codeDetail ?? DEFAULT_DETAIL,
     level: held?.level ?? "context", focus: held?.focus ?? null, picked: null, notice: null,
     surfaces: held?.surfaces ?? new Map(), diagrams: new Map(), error: null, loading: true,

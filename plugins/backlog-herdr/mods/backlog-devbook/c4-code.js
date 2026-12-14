@@ -3,6 +3,7 @@
 // them, grouped into the tabs a lens offers, each drawn at a detail every lens shares. Pure
 // functions, no herdr import, so node --test reads it; ./c4-artboard.js reads the files and draws.
 //
+//   codeFilesOf(listed, paths)            the C# files of `listed` under `paths`, bin/ and obj/ left out
 //   readCSharp(files)                     the level read from C# sources: [{ path, text }]
 //   codeFromMermaid(source, path)         the level read from a generated Mermaid classDiagram
 //   defaultLens(level)                    domain when a base list names a domain marker, else application
@@ -274,8 +275,16 @@ export function roleOf(bases = []) {
 const IDENT = /[A-Za-z_]\w*/g;
 const identifiers = (text) => String(text ?? "").match(IDENT) ?? [];
 
-// One file's type declarations, each a part: a partial type has one per declaration.
-function partsOf(path, source) {
+// The namespace a plain `using` imports — an alias or a `using static` imports none — and
+// whether it is global.
+function importOf(statement) {
+  const m = /^(global\s+)?using\s+(?!static\b)(?:global::)?([\w.]+)$/.exec(statement);
+  return m ? { global: Boolean(m[1]), ns: m[2] } : null;
+}
+
+// One file's type declarations, each a part: a partial type has one per declaration. A part
+// carries the namespaces its file imports where it sits; a global using goes to `globals`.
+function partsOf(path, source, globals = new Set()) {
   const t = stripCSharp(source);
   const n = t.length;
   const parts = [];
@@ -297,7 +306,7 @@ function partsOf(path, source) {
     const id = `${prefix}${ident}${head.typeParams.length ? `\`${head.typeParams.length}` : ""}`;
     const part = {
       id, ident, name: head.typeParams.length ? `${ident}<${head.typeParams.join(", ")}>` : ident,
-      namespace: ctx.ns.value, containing: containing?.id ?? null, kind: head.kind, mods: head.mods, bases: head.bases,
+      namespace: ctx.ns.value, usings: ctx.usings, containing: containing?.id ?? null, kind: head.kind, mods: head.mods, bases: head.bases,
       file: path, members: [], held: [], text: head.bases.join(" "), isEnum: head.kind === "enum", isInterface: head.kind === "interface",
     };
     if (head.params !== null && head.kind.startsWith("record")) {
@@ -349,14 +358,14 @@ function partsOf(path, source) {
         buf = "";
         const ns = /^namespace\s+([\w.]+)$/.exec(header);
         if (ns) {
-          scope({ ns: { value: ctx.ns.value ? `${ctx.ns.value}.${ns[1]}` : ns[1] }, type: null });
+          scope({ ns: { value: ctx.ns.value ? `${ctx.ns.value}.${ns[1]}` : ns[1] }, usings: [...ctx.usings], type: null });
           continue;
         }
         const head = typeHeader(header);
         if (head) {
           const part = addType(ctx, head);
           if (part.isEnum) skipBlock();
-          else scope({ ns: ctx.ns, type: part });
+          else scope({ ns: ctx.ns, usings: ctx.usings, type: part });
           continue;
         }
         member(ctx.type, header, "block");
@@ -381,7 +390,16 @@ function partsOf(path, source) {
       ctx.ns.value = ns[1];
       return;
     }
-    if (/^(global\s+)?using\s/.test(s) && !ctx.type) return;
+    if (/^(global\s+)?using\s/.test(s) && !ctx.type) {
+      const imported = importOf(s);
+      if (imported?.global) globals.add(imported.ns);
+      else if (imported) {
+        // Inside `namespace Shop`, `using Shared;` may mean Shop.Shared as well.
+        ctx.usings.push(imported.ns);
+        for (let scope = ctx.ns.value; scope; scope = scope.includes(".") ? scope.slice(0, scope.lastIndexOf(".")) : "") ctx.usings.push(`${scope}.${imported.ns}`);
+      }
+      return;
+    }
     const head = typeHeader(s);
     if (head) {
       addType(ctx, head);
@@ -389,21 +407,32 @@ function partsOf(path, source) {
     }
     member(ctx.type, s, "statement");
   };
-  scope({ ns: { value: "" }, type: null });
+  scope({ ns: { value: "" }, usings: [], type: null });
   return parts;
+}
+
+// The C# files of `listed` — the worktree's files the C4 view listed once for every element's
+// code paths — that lie under one of `paths`, bin/ and obj/ left out, in listed order.
+export function codeFilesOf(listed = [], paths = []) {
+  const roots = (paths ?? []).map((p) => String(p).replace(/\\/g, "/").replace(/\/+$/, ""));
+  return (listed ?? [])
+    .map((f) => String(f).replace(/\\/g, "/"))
+    .filter((f) => f.endsWith(".cs") && !/(^|\/)(bin|obj)\//.test(f) && roots.some((r) => f === r || f.startsWith(`${r}/`)));
 }
 
 // The level read from C# sources: `files` is [{ path, text }], repository-relative paths. Each
 // type once — a partial type's parts merged, its first file first — in id order.
 export function readCSharp(files = []) {
-  const parts = (files ?? []).flatMap((f) => partsOf(String(f.path ?? "").replace(/\\/g, "/"), f.text));
+  const globals = new Set();
+  const parts = (files ?? []).flatMap((f) => partsOf(String(f.path ?? "").replace(/\\/g, "/"), f.text, globals));
   const byId = new Map();
   for (const p of parts) {
     const known = byId.get(p.id);
     if (!known) {
-      byId.set(p.id, { ...p, files: [p.file], members: [...p.members], held: [...p.held], bases: [...p.bases], mods: [...p.mods] });
+      byId.set(p.id, { ...p, files: [p.file], members: [...p.members], held: [...p.held], bases: [...p.bases], mods: [...p.mods], usings: [...p.usings] });
       continue;
     }
+    for (const u of p.usings) if (!known.usings.includes(u)) known.usings.push(u);
     if (!known.files.includes(p.file)) known.files.push(p.file);
     known.members.push(...p.members);
     known.held.push(...p.held);
@@ -413,8 +442,10 @@ export function readCSharp(files = []) {
   }
   const merged = [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
-  // A name resolves to the type of that name nested in the reading type's line, then in its
-  // namespace, then in a namespace over it, then the first of that name.
+  // A name resolves the way the desktop's reader looks it up: the type of that name nested in the
+  // reading type or one of its containers, then in its namespace or one enclosing it, then the one
+  // type of that name in a namespace its file imports, global usings included. A name still
+  // ambiguous is left unresolved rather than guessed.
   const byIdent = new Map();
   for (const p of merged) {
     if (!byIdent.has(p.ident)) byIdent.set(p.ident, []);
@@ -424,10 +455,17 @@ export function readCSharp(files = []) {
     const candidates = byIdent.get(name);
     if (!candidates) return null;
     if (candidates.length === 1) return candidates[0];
-    return candidates.find((c) => c.containing && (c.containing === from.id || c.containing === from.containing))
-      ?? candidates.find((c) => c.namespace === from.namespace && !c.containing)
-      ?? candidates.find((c) => from.namespace.startsWith(`${c.namespace}.`))
-      ?? candidates[0];
+    for (let container = from; container; container = byId.get(container.containing)) {
+      const nested = candidates.find((c) => c.containing === container.id);
+      if (nested) return nested;
+    }
+    for (let ns = from.namespace; ; ns = ns.includes(".") ? ns.slice(0, ns.lastIndexOf(".")) : "") {
+      const local = candidates.find((c) => !c.containing && c.namespace === ns);
+      if (local) return local;
+      if (!ns) break;
+    }
+    const imported = candidates.filter((c) => !c.containing && (from.usings.includes(c.namespace) || globals.has(c.namespace)));
+    return imported.length === 1 ? imported[0] : null;
   };
 
   const uses = new Map();

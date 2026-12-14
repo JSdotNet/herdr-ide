@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
-  TAB_LIMIT, codeDiagram, codeFromMermaid, codeTabs, defaultLens, memberOf, membersAt, readCSharp, roleOf, sharedNamespace,
+  TAB_LIMIT, codeDiagram, codeFilesOf, codeFromMermaid, codeTabs, defaultLens, memberOf, membersAt, readCSharp, roleOf, sharedNamespace,
   stripCSharp, tabOwning, typeHeader,
 } from "./c4-code.js";
 import { badgeWidth } from "./diagram.js";
@@ -314,4 +314,37 @@ test("Backlog's generated Work code view reads the same roots", () => {
   const text = readFileSync(new URL(".devbook/arc42/c4/generated/code/backlog.desktop.work.mmd", ROOT), "utf8");
   const tabs = codeTabs(codeFromMermaid(text), "domain", "public").map((t) => t.title);
   assert.deepEqual(tabs.slice(0, 4), ["Goal", "Impediment", "RoadmapPlan", "TaskItem"]);
+});
+
+test("Code reads an element's C# out of the listing the view already made", () => {
+  const listed = [
+    "src/Shop/Orders/Order.cs", "src/Shop/Orders/obj/Generated.cs", "src/Shop/Orders/README.md",
+    "src/Shop/OrdersTests/OrderTests.cs", "src/Shop/Kernel/Money.cs", "src/Shop/Orders/bin/Debug/X.cs",
+  ];
+  assert.deepEqual(codeFilesOf(listed, ["src/Shop/Orders/"]), ["src/Shop/Orders/Order.cs"]);
+  assert.deepEqual(codeFilesOf(listed, ["src/Shop/Orders", "src/Shop/Kernel/Money.cs"]), ["src/Shop/Orders/Order.cs", "src/Shop/Kernel/Money.cs"]);
+  assert.deepEqual(codeFilesOf(listed, []), []);
+});
+
+test("a name in two namespaces resolves through the file's using directives, else stays unresolved", () => {
+  const money = [
+    { path: "Billing/Money.cs", text: "namespace Billing; public record Money(decimal Amount);" },
+    { path: "Shipping/Money.cs", text: "namespace Shipping; public record Money(decimal Weight);" },
+  ];
+  const usesOf = (level, from) => level.uses.filter((u) => u.from === from).map((u) => `${u.kind} ${u.to}`);
+
+  const imported = readCSharp([...money, { path: "Shop/Order.cs", text: "using Billing;\nnamespace Shop.Orders;\npublic class Order { public Money Total { get; init; } }" }]);
+  assert.deepEqual(usesOf(imported, "Shop.Orders.Order"), ["holds Billing.Money"]);
+
+  const nested = readCSharp([...money, { path: "Shop/Order.cs", text: "namespace Shop { using Billing; namespace Orders { public class Order { public Money Total { get; init; } } } }" }]);
+  assert.deepEqual(usesOf(nested, "Shop.Orders.Order"), ["holds Billing.Money"]);
+
+  const global = readCSharp([...money, { path: "Usings.cs", text: "global using Shipping;" }, { path: "Shop/Order.cs", text: "namespace Shop.Orders;\npublic class Order { public Money Total { get; init; } }" }]);
+  assert.deepEqual(usesOf(global, "Shop.Orders.Order"), ["holds Shipping.Money"]);
+
+  const none = readCSharp([...money, { path: "Shop/Order.cs", text: "using static Billing.Money;\nusing M = Shipping.Money;\nnamespace Shop.Orders;\npublic class Order { public Money Total { get; init; } }" }]);
+  assert.deepEqual(usesOf(none, "Shop.Orders.Order"), []);
+
+  const both = readCSharp([...money, { path: "Shop/Order.cs", text: "using Billing;\nusing Shipping;\nnamespace Shop.Orders;\npublic class Order { public Money Total { get; init; } }" }]);
+  assert.deepEqual(usesOf(both, "Shop.Orders.Order"), []);
 });
