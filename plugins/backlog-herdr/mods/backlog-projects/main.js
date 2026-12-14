@@ -51,7 +51,7 @@ const DOT = { needs: "blocked", working: "working", starting: "working", idle: "
 // The task list's marks: done green, in a session yellow, ready teal.
 const MARK = { done: state.done, inSession: colors.primary, ready: state.working };
 
-// The long-running agents' profile the person set in the Backlog agents settings (acceptEdits when
+// The long-running agents' profile the person set in the Backlog agents settings (auto when
 // none is), under the repository's account (else the long-running agents'), with that account's
 // plugin-cache settings file when its switch is on (./agent-settings.js).
 const managerProfile = (repository) => launchProfile("agents", {

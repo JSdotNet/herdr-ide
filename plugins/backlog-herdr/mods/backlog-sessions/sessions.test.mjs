@@ -81,10 +81,10 @@ const ID = "11111111-2222-4333-8444-555555555555";
 const BASE = { folder: "D:\\Repos\\Backlog", launcher: "C:/h/bin/start-claude.ps1", transcriptId: ID };
 const LAUNCH = ["pwsh", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/h/bin/start-claude.ps1", "--session-id", ID];
 
-test("start: the launcher on a named conversation in acceptEdits, the folder, focused, no name or task unless given", () => {
+test("start: the launcher on a named conversation in auto, the folder, focused, no name or task unless given", () => {
   assert.deepEqual(startArguments(BASE), {
     folder: "D:/Repos/Backlog",
-    argv: [...LAUNCH, "--permission-mode", "acceptEdits"],
+    argv: [...LAUNCH, "--permission-mode", "auto"],
     focus: true,
   });
 });
@@ -98,8 +98,8 @@ test("start: each setting maps onto its flag in a fixed order; Default adds none
     task: "do it",
     focus: true,
   });
-  assert.deepEqual(startArguments({ ...BASE, model: "default", effort: "default" }).argv, [...LAUNCH, "--permission-mode", "acceptEdits"]);
-  assert.deepEqual(startArguments({ ...BASE, model: "", effort: null, name: "", task: "  " }).argv, [...LAUNCH, "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(startArguments({ ...BASE, model: "default", effort: "default" }).argv, [...LAUNCH, "--permission-mode", "auto"]);
+  assert.deepEqual(startArguments({ ...BASE, model: "", effort: null, name: "", task: "  " }).argv, [...LAUNCH, "--permission-mode", "auto"]);
   for (const mode of ["acceptEdits", "plan", "auto", "manual", "dontAsk"]) {
     assert.equal(startArguments({ ...BASE, permissionMode: mode }).argv.at(-1), mode);
   }
@@ -108,8 +108,8 @@ test("start: each setting maps onto its flag in a fixed order; Default adds none
 });
 
 test("start: the account picked runs Claude under its config folder, --config-dir before the mode; Default adds none", () => {
-  assert.deepEqual(startArguments({ ...BASE, configDir: "D:/claude-work" }).argv, [...LAUNCH, "--config-dir", "D:/claude-work", "--permission-mode", "acceptEdits"]);
-  assert.deepEqual(startArguments({ ...BASE, configDir: null }).argv, [...LAUNCH, "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(startArguments({ ...BASE, configDir: "D:/claude-work" }).argv, [...LAUNCH, "--config-dir", "D:/claude-work", "--permission-mode", "auto"]);
+  assert.deepEqual(startArguments({ ...BASE, configDir: null }).argv, [...LAUNCH, "--permission-mode", "auto"]);
 });
 
 test("start: an unknown value is refused, never passed on", () => {
@@ -127,14 +127,14 @@ test("start: an unknown value is refused, never passed on", () => {
 test("start: each added folder becomes one --add-dir after the settings, in order, normalised like the folder", () => {
   const args = startArguments({ ...BASE, model: "opus", addDirs: ["D:\\Repos\\Brain\\", "C:/My Files/notes", "//server/share/x"] });
   assert.deepEqual(args.argv, [
-    ...LAUNCH, "--permission-mode", "acceptEdits", "--model", "opus",
+    ...LAUNCH, "--permission-mode", "auto", "--model", "opus",
     "--add-dir", "D:/Repos/Brain", "--add-dir", "C:/My Files/notes", "--add-dir", "//server/share/x",
   ]);
   assert.deepEqual(startArguments({ ...BASE, addDirs: ["D:\\"] }).argv.slice(-2), ["--add-dir", "D:/"]);
 });
 
 test("start: no --add-dir when no folder is added", () => {
-  const plain = [...LAUNCH, "--permission-mode", "acceptEdits"];
+  const plain = [...LAUNCH, "--permission-mode", "auto"];
   assert.deepEqual(startArguments({ ...BASE, addDirs: [] }).argv, plain);
   assert.deepEqual(startArguments({ ...BASE, addDirs: undefined }).argv, plain);
   assert.deepEqual(startArguments({ ...BASE, addDirs: null }).argv, plain);
@@ -274,7 +274,7 @@ test("the permission modes read as Claude Code's picker, from the most permissio
   assert.deepEqual(PERMISSION_MODES.map(modeLabel), ["Auto", "Accept edits", "Manual", "Plan", "Don't ask"]);
   assert.equal(modeDescription("acceptEdits"), "Edits and deletes project files without asking");
   for (const mode of PERMISSION_MODES) assert.ok(modeDescription(mode), `${mode} has a description`);
-  assert.equal(DEFAULT_PERMISSION_MODE, "acceptEdits");
+  assert.equal(DEFAULT_PERMISSION_MODE, "auto");
 });
 
 // ---- the project select: Backlog's repositories (list_repositories), then recent folders, then Browse
@@ -380,6 +380,8 @@ test("the launch choice read back: each of model, effort and mode kept only when
   assert.deepEqual(launchChoiceFrom('{"model":"default","effort":"default","mode":"dontAsk"}'), { model: DEFAULT, effort: DEFAULT, mode: "dontAsk" });
   assert.deepEqual(launchChoiceFrom('{"model":"gpt","effort":9,"mode":"bypassPermissions"}'), fallback);
   assert.deepEqual(launchChoiceFrom('{"model":"opus"}'), { ...fallback, model: "opus" });
+  assert.equal(launchChoiceFrom('{"mode":"yolo"}').mode, "auto");
+  assert.equal(launchChoiceFrom('{"mode":"acceptEdits"}').mode, "acceptEdits");
   for (const text of [null, undefined, "", "not json", "[]", "null", "7"]) assert.deepEqual(launchChoiceFrom(text), fallback, String(text));
 });
 
@@ -390,6 +392,6 @@ test("the launch choice written is read back as itself", () => {
 });
 
 test("start: Default picked while accounts exist passes the launcher's --default-account before the mode", () => {
-  assert.deepEqual(startArguments({ ...BASE, configDir: null, defaultAccount: true }).argv, [...LAUNCH, "--default-account", "--permission-mode", "acceptEdits"]);
-  assert.deepEqual(startArguments({ ...BASE, configDir: "D:/claude-work", defaultAccount: true }).argv, [...LAUNCH, "--config-dir", "D:/claude-work", "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(startArguments({ ...BASE, configDir: null, defaultAccount: true }).argv, [...LAUNCH, "--default-account", "--permission-mode", "auto"]);
+  assert.deepEqual(startArguments({ ...BASE, configDir: "D:/claude-work", defaultAccount: true }).argv, [...LAUNCH, "--config-dir", "D:/claude-work", "--permission-mode", "auto"]);
 });

@@ -207,7 +207,7 @@ test("a project manager starts in its clone, under /loop, labelled for its repos
   assert.equal(args.name, "PM Backlog");
   assert.equal(args.folder, "D:/Repos/Backlog");
   assert.equal(args.task, "/loop /backlog-herdr:project-manager JSdotNet/Backlog");
-  assert.deepEqual(args.argv.slice(-6), ["-File", "L.ps1", "--session-id", "t-1", "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(args.argv.slice(-6), ["-File", "L.ps1", "--session-id", "t-1", "--permission-mode", "auto"]);
   assert.equal(managerTabName("JSdotNet/Backlog"), "PM Backlog");
   assert.deepEqual(managerLabels({ repository: "JSdotNet/Backlog", transcriptId: "t-1" }), ["backlog.agent=project-manager", "backlog.repository=JSdotNet/Backlog", "claude.session=t-1"]);
 });
@@ -218,14 +218,14 @@ test("a project manager launches with the long-running agents' profile the perso
   assert.equal(args.folder, "D:/Repos/Backlog");
   assert.deepEqual(args.argv.slice(-6), ["--session-id", "t-1", "--permission-mode", "auto", "--settings", file]);
   const bypass = managerStartArguments({ repository: "JSdotNet/Backlog", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "bypassPermissions" } });
-  assert.deepEqual(bypass.argv.slice(-2), ["--permission-mode", "acceptEdits"]);
+  assert.deepEqual(bypass.argv.slice(-2), ["--permission-mode", "auto"]);
 });
 
 test("a project manager runs under its account's config folder, given first; none for Default", () => {
   const args = managerStartArguments({ repository: "JSdotNet/Backlog", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "auto" }, configDir: "D:/claude-work" });
   assert.deepEqual(args.argv.slice(-6), ["--session-id", "t-1", "--config-dir", "D:/claude-work", "--permission-mode", "auto"]);
   const none = managerStartArguments({ repository: "JSdotNet/Backlog", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", configDir: null });
-  assert.deepEqual(none.argv.slice(-4), ["--session-id", "t-1", "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(none.argv.slice(-4), ["--session-id", "t-1", "--permission-mode", "auto"]);
 });
 
 test("the clone folder and owner/name come from git's answers", () => {

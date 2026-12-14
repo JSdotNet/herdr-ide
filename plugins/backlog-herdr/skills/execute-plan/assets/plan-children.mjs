@@ -76,7 +76,7 @@ export function launcherMarks(text) {
 
 // The argv the child runs: the launcher, marked `plan` when it takes the marker (`marks`), on a
 // conversation named up front, under the entry-session profile the person set (agent-settings.mjs;
-// acceptEdits when none is) — a child takes the person's default mode otherwise, not its parent's —
+// auto when none is) — a child takes the person's default mode otherwise, not its parent's —
 // and the chosen account's config folder (`configDir`, null for Default; `defaultAccount` when
 // Default was chosen on purpose), with the brief as its prompt.
 export function launchArgv({ launcher, transcriptId, brief, shell = "pwsh", profile = null, pluginCacheFile = null, configDir = null, defaultAccount = false, marks = false }) {

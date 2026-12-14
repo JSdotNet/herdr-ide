@@ -80,12 +80,12 @@ test("Start places the worktree under D:/worktrees/herdr/<repo>/<branch> on a he
     assert.equal(worktreePlace({ cwd: "D:/Repos/Backlog/", title: "", transcriptId: "ff" }).branch, "herdr/session-ff");
 });
 
-test("tab.new runs Claude through the launcher, in acceptEdits, on a named conversation, with the brief as its task", () => {
+test("tab.new runs Claude through the launcher, in auto, on a named conversation, with the brief as its task", () => {
     const args = tabNewArguments({ title: "6 - Put", folder: "D:/worktrees/herdr/Backlog/x", launcher: LAUNCHER, transcriptId: "id-1", brief: "/backlog-tools:run-plan-item entry `x`:" });
     assert.deepEqual(args, {
         name: "6 - Put",
         folder: "D:/worktrees/herdr/Backlog/x",
-        argv: ["pwsh", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LAUNCHER, "--session-id", "id-1", "--permission-mode", "acceptEdits"],
+        argv: ["pwsh", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LAUNCHER, "--session-id", "id-1", "--permission-mode", "auto"],
         task: "/backlog-tools:run-plan-item entry `x`:",
         focus: false,
     });
@@ -97,7 +97,7 @@ test("a dispatched session launches with the entry-session profile the person se
     const file = "C:/Users/you/.config/herdr-app/backlog/plugin-cache-read.json";
     assert.deepEqual(launchArgv({ launcher: LAUNCHER, transcriptId: "i", profile: { mode: "dontAsk", pluginCache: true }, pluginCacheFile: file }).slice(-6), ["--session-id", "i", "--permission-mode", "dontAsk", "--settings", file]);
     assert.deepEqual(launchArgv({ launcher: LAUNCHER, transcriptId: "i", profile: { mode: "auto", pluginCache: false }, pluginCacheFile: file }).slice(-4), ["--session-id", "i", "--permission-mode", "auto"]);
-    assert.deepEqual(launchArgv({ launcher: LAUNCHER, transcriptId: "i", profile: { mode: "bypassPermissions" } }).slice(-2), ["--permission-mode", "acceptEdits"]);
+    assert.deepEqual(launchArgv({ launcher: LAUNCHER, transcriptId: "i", profile: { mode: "bypassPermissions" } }).slice(-2), ["--permission-mode", "auto"]);
 });
 
 test("the host reads the launch profile at each start, and only there", async () => {
@@ -288,7 +288,7 @@ test("shellOnly needs a live shell row with no status, past the grace", () => {
 
 test("a session the orchestrator starts is marked unattended for the launcher, before the profile", () => {
     assert.deepEqual(launchArgv({ launcher: LAUNCHER, transcriptId: "i", marks: true }).slice(-8),
-        ["-File", LAUNCHER, "--backlog-unattended", "orchestrator", "--session-id", "i", "--permission-mode", "acceptEdits"]);
+        ["-File", LAUNCHER, "--backlog-unattended", "orchestrator", "--session-id", "i", "--permission-mode", "auto"]);
     assert.ok(!launchArgv({ launcher: LAUNCHER, transcriptId: "i" }).includes("--backlog-unattended"), "not unless the launcher takes it");
 });
 

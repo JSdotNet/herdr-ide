@@ -11,12 +11,12 @@
 //     agents:  { mode, pluginCache, account },  the long-running agents and the project managers
 //     entries: { mode, pluginCache, account } } the dispatched and plan entry sessions (folder: their worktree)
 //
-// Nothing set launches as before this file existed: acceptEdits, no extra settings, the Default
-// account (~/.claude, no --config-dir). An account id may also be "default", chosen on purpose.
+// Nothing set launches in auto, with no extra settings, under the Default account (~/.claude, no
+// --config-dir). An account id may also be "default", chosen on purpose.
 // bypassPermissions is never offered, never stored and never passed on; the launcher refuses it as well.
 
 export const MODES = Object.freeze(["acceptEdits", "auto", "dontAsk"]);
-export const DEFAULT_MODE = "acceptEdits";
+export const DEFAULT_MODE = "auto";
 export const PROFILES = Object.freeze(["agents", "entries"]);
 // The providers an account may be for: the ones a launcher exists for.
 export const PROVIDERS = Object.freeze(["claude"]);
