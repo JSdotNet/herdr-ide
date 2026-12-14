@@ -9,6 +9,8 @@
 // a row opens that block's view — the card alone, with the way back to the whole chapter.
 //
 //   diagramBody(view, t, { path, body, offset, base, facts })  // null when no block is drawn
+//   diagramRuns(view, t, { path, text, offset, base })         // one arc42 block, null likewise
+//   withDiagramContext(view, t, el, { path, facts })           // el with the context list under it
 //   readDiagramFacts({ root, paths, path, markdown })          // the context's diagram blocks
 
 import { PathBuilder, div } from "gpui-kit";
@@ -196,9 +198,10 @@ function sourcePanel(id, block) {
 }
 
 // One block's card: the tabs, then the drawing, the steps or the source.
-function card(view, t, path, block, base) {
-  const id = `diagram-${path}-${block.index}`;
-  const s = cardState(view, `${path}#${block.index}`);
+// `at` is where the block starts in the chapter, which names the card whatever text it was found in.
+function card(view, t, path, block, base, at) {
+  const id = `diagram-${path}@${at}`;
+  const s = cardState(view, `${path}@${at}`);
   const changed = changedSteps(block, base);
   const count = stepsOf(block).length;
   const shown = s.tab === "steps" ? stepsPanel(t, id, block, s, changed)
@@ -233,35 +236,52 @@ function contextList(view, t, path, facts) {
     .child(rows);
 }
 
-// The body with its sequence and state blocks drawn; null when it has none, so main.js keeps its
-// Markdown. `body` is the chapter's text below its header, `offset` where it starts in the file,
-// `base` the merge-base copy (undefined when the branch does not change the chapter, null when it
-// is new or could not be read) and `facts` what readDiagramFacts answered. While a block is opened
-// from the context list it is shown alone.
+// A run of a chapter's Markdown with its sequence and state blocks drawn; null when it has none.
+// `text` starts at `offset` in the chapter; each run of words between the blocks is a selectable
+// block of its own (main.js's body with `block` true), so a note still lands at its words. The
+// arc42 view hands each of its Markdown blocks here; diagramBody hands the whole body.
+export function diagramRuns(view, t, { path, text, offset, base }) {
+  const blocks = diagramBlocksOf(text);
+  if (!blocks.some((b) => DRAWN.has(b.kind))) return null;
+  const pane = v_flex().id(`diagram-runs-${path}@${offset}`).gap(12).w_full();
+  const sel = view.selection?.path === path ? view.selection : null;
+  for (const seg of segmentsOf(text, blocks)) {
+    if (seg.kind === "diagram") {
+      pane.child(card(view, t, path, seg.block, base, offset + seg.block.start));
+      continue;
+    }
+    const at = offset + seg.start;
+    let run = view.body(t, path, text.slice(seg.start, seg.end), at, true);
+    if (sel?.range && sel.offset === at) run = run.highlight_range(sel.range.start, sel.range.end, t.selection);
+    pane.child(run);
+  }
+  return pane;
+}
+
+// An element with DIAGRAMS IN THIS CONTEXT under it, when the chapter draws a diagram.
+export function withDiagramContext(view, t, el, { path, facts }) {
+  const list = contextList(view, t, path, facts);
+  return list ? el.child(list) : el;
+}
+
+// The body with its sequence and state blocks drawn and DIAGRAMS IN THIS CONTEXT under it; null
+// when it has none, so main.js keeps its Markdown. `body` is the chapter's text below its header,
+// `offset` where it starts in the file, `base` the merge-base copy (undefined when the branch does
+// not change the chapter, null when it is new or could not be read) and `facts` what
+// readDiagramFacts answered. While a block is opened from the context list it is shown alone.
 export function diagramBody(view, t, { path, body, offset, base, facts }) {
   const blocks = diagramBlocksOf(body);
   if (!blocks.some((b) => DRAWN.has(b.kind))) return null;
-  const pane = v_flex().id(`diagram-body-${path}`).gap(12).w_full();
   const focus = view.diagramFocus?.path === path ? blocks.find((b) => b.index === view.diagramFocus.index && DRAWN.has(b.kind)) : null;
+  let pane;
   if (focus) {
-    pane.child(h_flex().gap(8).items_center()
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.textSecondary).child(focus.section?.text ?? "Diagram"))
-      .child(control(`diagram-whole-${path}`, "Whole chapter", "Show the chapter this diagram is in", (cx) => { view.diagramFocus = null; cx.notify(); })));
-    pane.child(card(view, t, path, focus, base));
+    pane = v_flex().id(`diagram-focus-${path}`).gap(12).w_full()
+      .child(h_flex().gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.textSecondary).child(focus.section?.text ?? "Diagram"))
+        .child(control(`diagram-whole-${path}`, "Whole chapter", "Show the chapter this diagram is in", (cx) => { view.diagramFocus = null; cx.notify(); })))
+      .child(card(view, t, path, focus, base, offset + focus.start));
   } else {
-    const sel = view.selection?.path === path ? view.selection : null;
-    for (const seg of segmentsOf(body, blocks)) {
-      if (seg.kind === "diagram") {
-        pane.child(card(view, t, path, seg.block, base));
-        continue;
-      }
-      const at = offset + seg.start;
-      let text = view.body(t, path, body.slice(seg.start, seg.end), at, offset);
-      if (sel?.range && sel.offset === at) text = text.highlight_range(sel.range.start, sel.range.end, t.selection);
-      pane.child(text);
-    }
+    pane = diagramRuns(view, t, { path, text: body, offset, base });
   }
-  const list = contextList(view, t, path, facts);
-  if (list) pane.child(list);
-  return pane;
+  return withDiagramContext(view, t, pane, { path, facts });
 }
