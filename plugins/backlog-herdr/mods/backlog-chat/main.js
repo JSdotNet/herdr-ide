@@ -23,7 +23,7 @@ import COMMANDS from "./commands.js";
 import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
-import { SELECTED, followed, titleParts, subtitle, sessionTitle, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE } from "./session.js";
+import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE } from "./session.js";
 import { cleanScreen, promptGone, pickMono, widestLine, modeFrom, modeName, launchMode, modeChoices, modeLabel } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
@@ -1556,7 +1556,7 @@ export default class ClaudeChat extends View {
       cx.spawn(async (cx) => {
         try {
           const listed = await this.backlog.call("list_sessions");
-          const titles = (listed?.sessions ?? []).map((s) => ({ id: s.id, title: s.title, state: s.state }));
+          const titles = (listed?.sessions ?? []).map((s) => ({ id: s.id, title: s.title, state: s.state, repository: s.repository, resolvedRepository: s.resolvedRepository }));
           if (JSON.stringify(titles) !== JSON.stringify(this.titles)) { this.titles = titles; cx.notify(); }
         } catch {
           // The header keeps herdr's title; the question read below says what went wrong.
@@ -1686,16 +1686,20 @@ export default class ClaudeChat extends View {
           this.button(t, "bq-send", this.bqSending ? "Sending…" : "Answer", (_e, cx) => this.answerBacklog(cx), true))));
   }
 
-  // The header's title line: Backlog's title for the session, its prefix coloured as the design's
-  // Chat artboard draws it, then herdr's state for the terminal.
+  // The header's title line: the tab name a dispatcher gave its session, else Backlog's title for
+  // it (`sessionTitle`), its prefix coloured as the design's Chat artboard draws it — a plan's bare
+  // `+tag` is the prefix alone, truncated in the rest's place; then the session's repository as
+  // Backlog knows it, else herdr's space, and herdr's state.
   headerTitle(t, agent) {
-    const { prefix, rest } = titleParts(sessionTitle(this.titles, this.sessionId(), agent.title));
+    const terminal = terminals().find((x) => x.address === agent.address);
+    const id = this.sessionId();
+    const { prefix, rest } = titleParts(sessionTitle(this.titles, id, agent.title, { agent, terminal }));
     return v_flex().flex_1().min_w(0)
       .child(h_flex().min_w(0).gap(6).font_family(backlogFonts.heading).text_size(design.titleSize).font_semibold().text_color(t.foreground)
-        .when(Boolean(prefix), (el) => el.child(div().flex_none().text_color(t.accent).child(prefix)))
-        .child(div().flex_1().min_w(0).truncate().child(rest || "Claude")))
+        .when(Boolean(prefix), (el) => el.child((rest ? div().flex_none() : div().flex_1().min_w(0).truncate()).text_color(t.accent).child(prefix)))
+        .when(!prefix || Boolean(rest), (el) => el.child(div().flex_1().min_w(0).truncate().child(rest || "Claude"))))
       .child(div().min_w(0).truncate().text_size(12).text_color(t.muted)
-        .child(subtitle(agent.space_name, agent.status, this.bq.length > 0)));
+        .child(subtitle(repositoryFor(this.titles, id) ?? agent.space_name, agent.status, this.bq.length > 0)));
   }
 
   // Every 2 s: which session the agent is on now (/clear and /resume change it), and while

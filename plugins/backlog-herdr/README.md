@@ -319,7 +319,7 @@ another tab, then the focused tab's Claude, as the original does.
 
 | Part | Shows | From |
 | --- | --- | --- |
-| Header | the session's title with its prefix (`RESEARCH`, `PLAN`, …) in the accent colour, then `Claude Code · <space> · <state>` | Backlog's `list_sessions`, else herdr's title; herdr's terminal state, `needs you` while a question waits |
+| Header | the session's title with its prefix (`RESEARCH`, `PLAN`, `+PLAN`, …) in the accent colour, then `Claude Code · <repository> · <state>` | for a session the orchestrator or execute-plan started (labelled `backlog.request` or `backlog.entry`), herdr's tab name, else its terminal's or pane's name; for any other, Backlog's `list_sessions` title, else herdr's title; the repository is `list_sessions`' resolved, else recorded, else herdr's space name; herdr's terminal state, `needs you` while a question waits |
 | Chat / Terminal | the switch between the chat and the tab's terminals | the layout's `views` stack, unchanged |
 | Question for you | the first open question Backlog holds for the session, with its choices and, when it takes them, words | `list_needs_you`, subject `sessions/session/<transcript id>` |
 
