@@ -17,6 +17,7 @@ import {
     launcherMarks,
     memoryRecords,
     requestOf,
+    resumeTabArguments,
     samePath,
     shellOnly,
     sendOutcome,
@@ -343,4 +344,36 @@ test("with no account configured a start records no account, and Default chosen 
     const chosen = await start({ profile: { mode: "acceptEdits" }, pluginCacheFile: null, configDir: null, account: { id: "default", name: "Default" }, reason: "repository JSdotNet/Backlog", accounts: 1, defaultAccount: true });
     assert.equal(chosen.record.account, "Default");
     assert.deepEqual(chosen.argv.slice(-3), ["--default-account", "--permission-mode", "acceptEdits"]);
+});
+
+// ── Resuming a session stopped on a usage limit ─────────────────────────────────────────────
+
+test("a resume runs the launcher on --resume <id> in the session's own worktree, with no task", () => {
+    const tab = resumeTabArguments({ title: "6 - Put", folder: "D:/worktrees/herdr/Backlog/6-put-00000001", launcher: LAUNCHER, transcriptId: "s1", marks: true });
+    assert.equal(tab.folder, "D:/worktrees/herdr/Backlog/6-put-00000001");
+    assert.equal(tab.focus, false);
+    assert.equal("task" in tab, false);
+    assert.deepEqual(tab.argv.slice(6, 11), [LAUNCHER, "--backlog-unattended", "orchestrator", "--resume", "s1"]);
+    assert.ok(!tab.argv.includes("--session-id"));
+    assert.deepEqual(launchArgv({ launcher: LAUNCHER, transcriptId: "s1" }).slice(7, 9), ["--session-id", "s1"]);
+});
+
+test("relaunch opens a new tab in the recorded worktree and finds that tab, not the shell Claude ended in", async () => {
+    const clock = { now: 1_000_000 };
+    const { calls, terminals, records, host } = herdr({ clock });
+    const backlog = { async call(tool) { return tool === "claim_session_request" ? { claimed: true } : { marked: true }; } };
+    await dispatchRequest({ id: "r1", cloneFolder: "D:/Repos/Backlog", brief: "b" }, { backlog, host, dispatcher: "d", title: "6 - Put" });
+    const transcriptId = "00000001-aaaa-bbbb-cccc-dddddddddddd";
+    assert.equal(records.all()[0].terminal, "t20");
+    clock.now += 10 * 60_000;
+    await host.relaunch(transcriptId);
+    const tab = JSON.parse(calls.filter((c) => c[0] === "herdr-app").at(-1)[3]);
+    assert.deepEqual(tab, resumeTabArguments({ title: "6 - Put", folder: "D:/worktrees/herdr/Backlog/6-put-00000001", launcher: LAUNCHER, transcriptId }));
+    assert.equal(records.all()[0].previousTerminal, "t20");
+    assert.equal(records.all()[0].startedAt, clock.now);
+    // t20 is still a live shell in the worktree; the resumed one is t21.
+    assert.equal(terminals.filter((t) => t.state === "live" && /6-put-00000001/.test(t.cwd)).length, 2);
+    await host.list();
+    assert.equal(records.all()[0].terminal, "t21");
+    await assert.rejects(host.relaunch("nobody"), /No recorded worktree/);
 });

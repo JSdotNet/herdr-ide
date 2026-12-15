@@ -4,9 +4,12 @@
 //
 //   node herdr-call.mjs release                       give back what a restart left claimed
 //   node herdr-call.mjs deliver                       deliver every pending answer (ADR 0041)
-//   node herdr-call.mjs count                         {"working","fixers"} among the sessions started here
+//   node herdr-call.mjs count                         {"working","fixers","plans","children"} started here
+//   node herdr-call.mjs red <clone folder> [max]      read its default branch; red → its fixer first (ADR 0080 §1)
 //   node herdr-call.mjs dispatch <id> <title|@file>   claim, start and report one request (ADR 0038)
+//   node herdr-call.mjs resume [max]                  resume the sessions whose usage limit reset (ADR 0080 §1)
 //   node herdr-call.mjs mend <clone folder> [max]     start a fixer per red bot pull request (ADR 0038 §6)
+//   node herdr-call.mjs idle [minutes]                the sessions idle that long where no project manager runs
 //   node herdr-call.mjs route                         answer the questions project managers passed up
 //   node herdr-call.mjs sessions                      the requests' sessions started here, running or ended
 //   node herdr-call.mjs report                        the tick's short report, from what the commands did
@@ -16,6 +19,9 @@
 // day's budget, the entries at their cap, the paused repositories and the kill switch (local ADR
 // 0080). deliver, dispatch, mend, route and report read it, and each reads the kill switch and the
 // paused repositories again from list_session_requests. Without it, only those two hold.
+// `--plans <n>` before the command is the plans limit dispatch holds a plan request at (2).
+// The default branches `red` read are kept in orchestrator-red.json, so every later start of a
+// repository whose branch is red is held until a read finds it green.
 //
 // Backlog is reached through manager-call.mjs under the Manager grant; herdr through `git`,
 // `herdr-app do` and `hc`; the decisions are dispatcher-logic.mjs', orchestrator-logic.mjs' and
@@ -38,8 +44,28 @@ import { fileURLToPath } from "node:url";
 
 import { launchFrom, repositoryOfOrigin } from "./agent-settings.mjs";
 import { countSessions, deliverAnswers, releaseHeld } from "./dispatcher-logic.mjs";
-import { deliveryTarget, herdrHost, launcherMarks } from "./herdr-host.mjs";
-import { dispatchedSessions, dispatchWithinLimits, limitsFrom, mayDeliver, routeInbox, startFixerWithinLimits, tickReport, withStartAccount } from "./orchestrator-logic.mjs";
+import { deliveryTarget, herdrHost, launcherMarks, terminalsOf } from "./herdr-host.mjs";
+import {
+    backlogHoldOf,
+    branchFixerFor,
+    DEFAULTS,
+    dispatchedSessions,
+    dispatchWithinLimits,
+    idleOf,
+    limitsFrom,
+    managersCheckedIn,
+    mayDeliver,
+    planLoad,
+    redBranchOf,
+    RESUME_MESSAGE,
+    resumeDecision,
+    routeInbox,
+    startBranchFixer,
+    startFixerWithinLimits,
+    tickReport,
+    usageLimitOf,
+    withStartAccount,
+} from "./orchestrator-logic.mjs";
 import { dispatcherName } from "./wait-logic.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -47,6 +73,14 @@ const CONFIG = path.join(os.homedir(), ".config", "herdr-app");
 const RECORD = path.join(CONFIG, "backlog", "orchestrator-sessions.json");
 const INBOX = path.join(CONFIG, "backlog", "orchestrator-inbox");
 const TICK = path.join(CONFIG, "backlog", "orchestrator-tick.jsonl");
+const RED = path.join(CONFIG, "backlog", "orchestrator-red.json");
+// Each project manager's last tick, one <owner__name>.json each, written by its pm-call.mjs.
+const MANAGERS = path.join(CONFIG, "backlog", "project-manager", "checked-in");
+// A red reading older than this is not trusted to hold starts: mend may have been turned off.
+const RED_FRESH_MS = 2 * 60 * 60 * 1000;
+// Sessions started longer ago than this are no longer read for a usage limit.
+const RESUME_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const TAIL_BYTES = 64 * 1024;
 const LAUNCHER = path.join(CONFIG, "bin", "start-claude.ps1").replace(/\\/g, "/");
 const ROOT = process.env.BACKLOG_HERDR_WORKTREES ?? "D:/worktrees/herdr";
 
@@ -145,33 +179,118 @@ const host = herdrHost({ run, records, newId: randomUUID, launcher: LAUNCHER, ro
 const dispatcher = dispatcherName(os.hostname());
 // The sessions this orchestrator counts against its limit: the ones it started.
 const own = (row) => row.requestId !== null || records.all().some((r) => r.transcriptId === row.id);
-// A dispatched session, recorded against its request and that request's repository.
-const record = (transcriptId, request) => records.put({ transcriptId, requestId: request.id, repository: request.repository });
+// A dispatched session, recorded against its request, that request's repository and its kind.
+const record = (transcriptId, request) => records.put({ transcriptId, requestId: request.id, repository: request.repository, kind: request.kind ?? null });
 
-// The arguments with `--limits <file>` taken out, and what that file holds (or null).
-function limitsArgument(args) {
-    const at = args.indexOf("--limits");
-    if (at < 0) return { args, given: null };
-    const file = String(args[at + 1] ?? "").replace(/^@/, "");
-    const given = file ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
-    return { args: [...args.slice(0, at), ...args.slice(at + 2)], given };
+// herdr's terminals, live and finished.
+const terminals = () => {
+    const answer = run("hc", ["ls", "--json", "--all"]);
+    if (answer.status !== 0) throw new Error(`hc ls failed: ${(answer.stderr || answer.stdout).trim()}`);
+    return terminalsOf(answer.stdout);
+};
+
+// The red default branches last read, by repository; only fresh ones.
+function readRed() {
+    if (!fs.existsSync(RED)) return [];
+    const held = JSON.parse(fs.readFileSync(RED, "utf8"));
+    return Object.values(held ?? {}).filter((r) => Date.now() - Date.parse(r.readAt ?? "") <= RED_FRESH_MS);
 }
 
-// Backlog's limits now: the check-in's, with the kill switch and the pauses list_session_requests answers.
+function writeRed(reading) {
+    const held = fs.existsSync(RED) ? JSON.parse(fs.readFileSync(RED, "utf8")) : {};
+    held[String(reading.repository).toLowerCase()] = { ...reading, readAt: new Date().toISOString() };
+    fs.mkdirSync(path.dirname(RED), { recursive: true });
+    fs.writeFileSync(RED, JSON.stringify(held, null, 2));
+}
+
+const gh = (folder, args) => {
+    const answer = spawnSync("gh", args, { cwd: folder, encoding: "utf8", windowsHide: true, timeout: 120_000 });
+    if (answer.status !== 0) throw new Error((answer.stderr || answer.error?.message || `gh ${args[0]} failed`).trim());
+    return JSON.parse(answer.stdout);
+};
+
+// A recorded session's transcript: <config dir>/projects/<folder as Claude names it>/<id>.jsonl,
+// else the first projects folder holding <id>.jsonl. Null when none is found.
+function transcriptOf(r) {
+    const projects = path.join(r.configDir ?? path.join(os.homedir(), ".claude"), "projects");
+    const name = `${r.transcriptId}.jsonl`;
+    const guess = r.folder ? path.join(projects, String(path.resolve(r.folder)).replace(/[^A-Za-z0-9]/g, "-"), name) : null;
+    if (guess && fs.existsSync(guess)) return guess;
+    if (!fs.existsSync(projects)) return null;
+    for (const dir of fs.readdirSync(projects)) {
+        const file = path.join(projects, dir, name);
+        if (fs.existsSync(file)) return file;
+    }
+    return null;
+}
+
+// The last lines of a transcript, oldest first; the first, likely cut, is dropped.
+function tailOf(file) {
+    const size = fs.statSync(file).size;
+    const start = Math.max(0, size - TAIL_BYTES);
+    const handle = fs.openSync(file, "r");
+    try {
+        const buffer = Buffer.alloc(size - start);
+        fs.readSync(handle, buffer, 0, buffer.length, start);
+        const lines = buffer.toString("utf8").split(/\r?\n/).filter(Boolean);
+        return start > 0 ? lines.slice(1) : lines;
+    } finally {
+        fs.closeSync(handle);
+    }
+}
+
+// The project managers' heartbeats: { repository, at } each.
+function heartbeats() {
+    if (!fs.existsSync(MANAGERS)) return [];
+    const beats = [];
+    for (const name of fs.readdirSync(MANAGERS).filter((n) => n.endsWith(".json"))) {
+        try {
+            beats.push(JSON.parse(fs.readFileSync(path.join(MANAGERS, name), "utf8")));
+        } catch {
+            // Half written: the next tick writes it whole.
+        }
+    }
+    return beats;
+}
+
+// The arguments with `--limits <file>` and `--plans <n>` taken out, what that file holds (or null)
+// and the plans limit.
+function optionsOf(argv) {
+    let args = [...argv];
+    let given = null;
+    let plans = DEFAULTS.plans;
+    const at = args.indexOf("--limits");
+    if (at >= 0) {
+        const file = String(args[at + 1] ?? "").replace(/^@/, "");
+        given = file ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+        args = [...args.slice(0, at), ...args.slice(at + 2)];
+    }
+    const p = args.indexOf("--plans");
+    if (p >= 0) {
+        const n = Number(args[p + 1]);
+        if (!Number.isInteger(n) || n < 0) throw new Error("--plans takes a whole number, 0 or more.");
+        plans = n;
+        args = [...args.slice(0, p), ...args.slice(p + 2)];
+    }
+    return { args, given, plans };
+}
+
+// Backlog's limits now: the check-in's, with the kill switch and the pauses list_session_requests
+// answers, and the red default branches last read.
 async function currentLimits(given, listed = null) {
     const fresh = listed ?? (await backlog.call("list_session_requests", { state: "requested" }));
-    return limitsFrom({ checkIn: given, listed: fresh });
+    return limitsFrom({ checkIn: given, listed: fresh, red: readRed() });
 }
 
 async function main(argv) {
-    const { args, given } = limitsArgument(argv);
+    const { args, given, plans } = optionsOf(argv);
     const [command, ...rest] = args;
-    const result = await step(command, rest, given);
-    if (["deliver", "dispatch", "mend", "route", "sessions"].includes(command)) tickLog.add(command, result);
+    const result = await step(command, rest, given, plans);
+    if (["deliver", "dispatch", "mend", "route", "sessions", "red", "resume", "idle"].includes(command)) tickLog.add(command, result);
     return result;
 }
 
-async function step(command, rest, given) {
+async function step(command, rest, given, plans = DEFAULTS.plans) {
     switch (command) {
         case "release":
             return { released: await releaseHeld({ backlog, dispatcher }) };
@@ -191,8 +310,29 @@ async function step(command, rest, given) {
             }
             return { outcomes: await deliverAnswers({ backlog, host, dispatcher, target: (d) => deliveryTarget(d, { records, labelled }) }) };
         }
-        case "count":
-            return countSessions({ host, own });
+        case "count": {
+            // A plan's children are no request started here, yet they count toward `sessions`.
+            const counted = await countSessions({ host, own });
+            return { ...counted, ...planLoad({ records, rows: terminals() }) };
+        }
+        case "red": {
+            const [folder, max = "1"] = rest;
+            const repo = gh(folder, ["repo", "view", "--json", "nameWithOwner,defaultBranchRef"]);
+            const repository = repo.nameWithOwner;
+            const branch = repo.defaultBranchRef?.name ?? "main";
+            const head = gh(folder, ["api", `repos/${repository}/commits/${branch}`, "--jq", "{sha: .sha}"]).sha;
+            const runs = gh(folder, ["api", `repos/${repository}/commits/${head}/check-runs?per_page=100`, "--jq", "[.check_runs[] | {status, conclusion}]"]);
+            const statuses = gh(folder, ["api", `repos/${repository}/commits/${head}/status`, "--jq", "[.statuses[] | {state}]"]);
+            const reading = redBranchOf({ repository, branch, head, checks: [...runs, ...statuses] });
+            writeRed(reading);
+            if (!reading.red) return { ...reading, outcome: "green" };
+            const fixer = branchFixerFor(reading, await host.list());
+            if (fixer.skip) return { ...reading, outcome: fixer.skip };
+            if (Number(max) < 1) return { ...reading, outcome: "no-room" };
+            const started = withStartAccount(await startBranchFixer(fixer, { host, folder, limits: await currentLimits(given) }), records);
+            if (started.sessionId) records.put({ transcriptId: started.sessionId, repository, kind: "fixer" });
+            return { ...reading, ...started };
+        }
         case "dispatch": {
             // The title as given, or read from a file when given as @<file>: an apostrophe survives no shell quoting.
             const [id, ...words] = rest;
@@ -204,7 +344,73 @@ async function step(command, rest, given) {
             const request = (listed?.requests ?? []).find((r) => r.id === id);
             if (!request) return { id, outcome: "gone" };
             const limits = await currentLimits(given, listed);
-            return withStartAccount(await dispatchWithinLimits(request, { backlog, host, dispatcher, title: title ?? "", limits, record }), records);
+            const running = request.kind === "plan" ? planLoad({ records, rows: terminals() }).plans : 0;
+            return withStartAccount(await dispatchWithinLimits(request, { backlog, host, dispatcher, title: title ?? "", limits, plans: { plans, running }, record }), records);
+        }
+        case "resume": {
+            const [max = "1"] = rest;
+            const rows = terminals();
+            const limits = await currentLimits(given);
+            const now = Date.now();
+            const outcomes = [];
+            let resumed = 0;
+            for (const r of records.all().filter((x) => x.folder && now - (x.startedAt ?? 0) <= RESUME_WINDOW_MS)) {
+                const file = transcriptOf(r);
+                const limit = file ? usageLimitOf(tailOf(file)) : null;
+                if (!limit) {
+                    if (r.usageLimit) records.put({ transcriptId: r.transcriptId, usageLimit: null });
+                    continue;
+                }
+                const row = r.terminal ? rows.find((t) => t.address === r.terminal) : rows.find((t) => t.state === "live" && String(t.cwd ?? "").replace(/\\/g, "/").toLowerCase() === r.folder.toLowerCase() && t.address !== r.previousTerminal) ?? null;
+                const decision = resumeDecision({ record: r, limit, row, now });
+                if (decision.action === "done") continue;
+                const base = { transcriptId: r.transcriptId, title: r.title ?? null, repository: r.repository ?? null };
+                records.put({ transcriptId: r.transcriptId, usageLimit: { at: limit.at, resetsAt: limit.resetsAt } });
+                if (decision.action === "wait") {
+                    outcomes.push({ ...base, outcome: "wait", resetsAt: new Date(decision.resetsAt).toISOString() });
+                    continue;
+                }
+                const held = backlogHoldOf(r.repository, limits);
+                if (held) {
+                    outcomes.push({ ...base, outcome: "held", ...held });
+                    continue;
+                }
+                if (resumed >= Number(max)) {
+                    outcomes.push({ ...base, outcome: "no-room" });
+                    continue;
+                }
+                try {
+                    if (decision.action === "send") {
+                        const sent = await host.deliver(r.transcriptId, RESUME_MESSAGE);
+                        if (sent?.delivered !== true) throw new Error(sent?.reason ?? "hc send refused it");
+                    } else {
+                        await host.relaunch(r.transcriptId);
+                    }
+                    records.put({ transcriptId: r.transcriptId, usageLimit: null, resumedFrom: limit.at });
+                    resumed += 1;
+                    outcomes.push({ ...base, outcome: decision.action === "send" ? "sent" : "relaunched" });
+                } catch (failure) {
+                    outcomes.push({ ...base, outcome: "error", reason: failure?.message ?? String(failure) });
+                }
+            }
+            return { outcomes };
+        }
+        case "idle": {
+            const [minutes = String(DEFAULTS.idleMinutes)] = rest;
+            const rows = terminals();
+            const now = Date.now();
+            const managers = managersCheckedIn(heartbeats(), now);
+            const idle = [];
+            for (const r of records.all()) {
+                const row = r.terminal ? rows.find((t) => t.address === r.terminal) : null;
+                const file = row ? transcriptOf(r) : null;
+                const lastActivity = file ? fs.statSync(file).mtimeMs : null;
+                const flagged = idleOf({ record: r, row, lastActivity, now, managers, idleMinutes: Number(minutes) });
+                if (!flagged) continue;
+                if (flagged.notify) records.put({ transcriptId: r.transcriptId, idleFlaggedAt: now });
+                idle.push(flagged);
+            }
+            return { idle };
         }
         case "mend": {
             const [folder, max = "2"] = rest;
@@ -223,7 +429,10 @@ async function step(command, rest, given) {
                 }
                 try {
                     const outcome = withStartAccount(await startFixerWithinLimits(line, { host, folder, limits }), records);
-                    if (outcome.outcome === "started") started += 1;
+                    if (outcome.outcome === "started") {
+                        started += 1;
+                        records.put({ transcriptId: outcome.sessionId, repository: line.repository, kind: "fixer" });
+                    }
                     outcomes.push(outcome);
                 } catch (failure) {
                     outcomes.push({ repository: line.repository, number: line.number, outcome: "error", reason: failure?.message ?? String(failure) });
@@ -246,6 +455,9 @@ async function step(command, rest, given) {
                 mended: of("mend").flatMap((r) => r.outcomes ?? []),
                 routed: of("route").flatMap((r) => r.routed ?? []),
                 sessions: of("sessions").at(-1)?.sessions ?? (await dispatchedSessions({ host, records })),
+                red: of("red"),
+                resumed: of("resume").flatMap((r) => r.outcomes ?? []),
+                idle: of("idle").at(-1)?.idle ?? [],
             });
             return { report };
         }
@@ -254,7 +466,7 @@ async function step(command, rest, given) {
         case "state":
             return { id: rest[0], state: await host.state(rest[0]) };
         default:
-            throw new Error("usage: herdr-call.mjs [--limits <file>] release | deliver | count | dispatch <request id> <title>|@<file> | mend <clone folder> [max] | route | sessions | report | list | state <id>");
+            throw new Error("usage: herdr-call.mjs [--limits <file>] [--plans <n>] release | deliver | count | red <clone folder> [max] | dispatch <request id> <title>|@<file> | resume [max] | mend <clone folder> [max] | idle [minutes] | route | sessions | report | list | state <id>");
     }
 }
 

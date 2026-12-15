@@ -90,14 +90,23 @@ export function launcherMarks(text) {
 // auto when none is) and the chosen account's config folder (`configDir`, null for Default;
 // `defaultAccount` when Default was chosen on purpose). herdr wraps it in the default shell and
 // appends `task` as one more argument (docs/rehearsal.md).
-export function launchArgv({ launcher, transcriptId, shell = "pwsh", profile = null, pluginCacheFile = null, configDir = null, defaultAccount = false, marks = false }) {
+// With `resume`, the conversation is taken up again (`--resume <id>`), as the launcher's own resume
+// command does for a restored terminal, instead of named for a first start.
+export function launchArgv({ launcher, transcriptId, shell = "pwsh", profile = null, pluginCacheFile = null, configDir = null, defaultAccount = false, marks = false, resume = false }) {
     const marker = marks ? ["--backlog-unattended", "orchestrator"] : [];
-    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, ...marker, "--session-id", transcriptId, ...profileArguments(profile, { pluginCacheFile, configDir, defaultAccount })];
+    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, ...marker, resume ? "--resume" : "--session-id", transcriptId, ...profileArguments(profile, { pluginCacheFile, configDir, defaultAccount })];
 }
 
 // The tab.new arguments for one start. `focus: false` keeps the person's own tab in front.
 export function tabNewArguments({ title, folder, launcher, transcriptId, brief, shell, profile, pluginCacheFile, configDir, defaultAccount, marks = false }) {
     return { name: String(title ?? ""), folder, argv: launchArgv({ launcher, transcriptId, shell, profile, pluginCacheFile, configDir, defaultAccount, marks }), task: brief, focus: false };
+}
+
+// The tab.new arguments that resume a recorded session in its own worktree: the launcher on
+// `--resume <transcript id>`, under the profile and account a start there takes now, and no task —
+// the conversation already holds its brief.
+export function resumeTabArguments({ title, folder, launcher, transcriptId, shell, profile, pluginCacheFile, configDir, defaultAccount, marks = false }) {
+    return { name: String(title ?? ""), folder, argv: launchArgv({ launcher, transcriptId, shell, profile, pluginCacheFile, configDir, defaultAccount, marks, resume: true }), focus: false };
 }
 
 // `hc ls --json` read: the terminals, live and finished. Throws on output that is not herdr's.
@@ -176,7 +185,8 @@ export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT,
     const rowOf = (record, rows) => {
         const kept = record.terminal ? rows.find((r) => r.address === record.terminal) : null;
         if (kept) return kept;
-        const there = rows.filter((r) => r.state === "live" && samePath(r.cwd, record.folder));
+        // A terminal the session was resumed away from — the shell its Claude ended in — is not it.
+        const there = rows.filter((r) => r.state === "live" && samePath(r.cwd, record.folder) && r.address !== record.previousTerminal);
         if (there.length !== 1) return null;
         records.put({ transcriptId: record.transcriptId, terminal: there[0].address });
         return there[0];
@@ -211,8 +221,22 @@ export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT,
             }
             // With no account configured the record and the tick report say nothing of accounts.
             const chosen = account && accounts > 0 ? { account: account.name, accountReason: reason } : {};
-            records.put({ transcriptId, requestId: requestOf(background), title: String(title ?? ""), cwd, folder, branch, terminal: null, startedAt: now(), ...chosen });
+            // The account's config folder, where its transcript is kept, when it is not Default's.
+            const kept = configDir ? { configDir } : {};
+            records.put({ transcriptId, requestId: requestOf(background), title: String(title ?? ""), cwd, folder, branch, terminal: null, startedAt: now(), ...chosen, ...kept });
             return { transcriptId };
+        },
+        // Beyond the port: resumes a recorded session whose Claude ended — a usage limit it stopped
+        // on reset — through the launcher's resume command, in a new tab on its own worktree.
+        async relaunch(id) {
+            const record = recordOf(id);
+            if (!record?.folder) throw new Error(`No recorded worktree for session ${id}.`);
+            const { profile, pluginCacheFile, configDir = null, defaultAccount = false } = await launch({ cwd: record.cwd });
+            const tab = await call("herdr-app", ["do", "tab.new", JSON.stringify(resumeTabArguments({ title: record.title, folder: record.folder, launcher, transcriptId: record.transcriptId, shell, profile, pluginCacheFile, configDir, defaultAccount, marks }))]);
+            if (tab.status !== 0) throw failed("herdr-app do tab.new", tab);
+            // The new terminal is found again in its worktree, as at a start.
+            records.put({ transcriptId: record.transcriptId, terminal: null, previousTerminal: record.terminal ?? null, startedAt: now() });
+            return { transcriptId: record.transcriptId };
         },
         async sessionId(handle) {
             const record = recordOf(handle?.transcriptId);
