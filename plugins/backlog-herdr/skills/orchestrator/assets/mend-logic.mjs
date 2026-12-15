@@ -54,17 +54,30 @@ export function isFixer(name) {
     return String(name ?? "").startsWith("CI fix ");
 }
 
+// The title of the session bringing <repository>#<number> level with its base after a merge left
+// it behind (ADR 0038 §6), an update fixer's.
+export function updateTitle(repository, number) {
+    return `Update ${repository}#${number}`;
+}
+
+// Whether a session name is an update fixer's.
+export function isUpdater(name) {
+    return /^Update [^\s#/]+\/[^\s#/]+#\d+$/.test(String(name ?? ""));
+}
+
 // Why a pull request gets no fixer, or null when it may get one. `sessions` are the session
 // host's list() rows, archived included where it keeps any — in the port's shape, or Claude
-// Desktop's list_sessions rows (`title`, `isArchived`), read the same way: an open session bound
-// to the pull request watches it already; a fixer not yet archived still holds it; MAX_FIXERS ends it.
+// Desktop's list_sessions rows (`title`, `isArchived`), read the same way: a fixer for it not yet
+// archived — its CI fix or its update fixer — still holds it, so two sessions never push to one
+// branch at once; an open session bound to the pull request, working or parked, watches it
+// already; MAX_FIXERS CI fixes end it.
 export function skipReason(repository, number, sessions) {
     const rows = (sessions ?? []).map(portSession);
-    if (rows.some((s) => !s.archived && s.prNumber === number)) return "watched";
     const marker = fixTitle(repository, number);
-    const fixers = rows.filter((s) => s.name === marker);
-    if (fixers.some((s) => !s.archived)) return "fixing";
-    if (fixers.length >= MAX_FIXERS) return "gave-up";
+    const update = updateTitle(repository, number);
+    if (rows.some((s) => !s.archived && (s.name === marker || s.name === update))) return "fixing";
+    if (rows.some((s) => !s.archived && s.prNumber === number)) return "watched";
+    if (rows.filter((s) => s.name === marker).length >= MAX_FIXERS) return "gave-up";
     return null;
 }
 

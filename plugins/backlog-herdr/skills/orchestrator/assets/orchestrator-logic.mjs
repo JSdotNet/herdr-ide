@@ -14,7 +14,7 @@
 
 import { dispatchRequest, mendBackground } from "./dispatcher-logic.mjs";
 import { shellOnly, stateOf } from "./herdr-host.mjs";
-import { checkState, fixTitle, isFixer, MAX_FIXERS } from "./mend-logic.mjs";
+import { checkState, fixTitle, isFixer, isUpdater, MAX_FIXERS, updateTitle } from "./mend-logic.mjs";
 import { canCleanUp, portSession, sessionHost } from "./session-host-port.mjs";
 
 // The holds, in the order the app's AgentLimitsReading.HoldOf checks them.
@@ -380,14 +380,27 @@ export function inMergeOrder(pullRequests, order) {
     });
 }
 
-// The title of the session bringing <repository>#<number> level with its base, an update fixer's.
-export function updateTitle(repository, number) {
-    return `Update ${repository}#${number}`;
-}
+// An update fixer's title and its test live in the shared mend-logic.mjs, so the red pull
+// requests' mend there sees an update fixer too; the orchestrator's callers read them here.
+export { isUpdater, updateTitle };
 
-// Whether a session name is an update fixer's.
-export function isUpdater(name) {
-    return /^Update [^\s#/]+\/[^\s#/]+#\d+$/.test(String(name ?? ""));
+// The pull requests to record against the sessions this orchestrator started, so each watches its
+// own: a session still in its tab, with no pull request recorded yet, whose worktree has an open
+// pull request's branch checked out (`branches`, a map of session id to branch), in any state —
+// working or parked at Personal Validation. The record holds after the session switches branch,
+// until its tab ends and the host lists it archived. `records` are the orchestrator's, `sessions`
+// the host's list(); answers [{ transcriptId, pullRequest }].
+export function pullRequestsToRecord({ repository, sessions, records = [], branches = new Map(), pullRequests = [] }) {
+    const recorded = [];
+    for (const row of (sessions ?? []).map(portSession).filter((s) => !s.archived)) {
+        const record = (records ?? []).find((r) => r.transcriptId === row.id);
+        if (!record || Number.isInteger(record.pullRequest)) continue;
+        if (record.repository && !sameRepository(record.repository, repository)) continue;
+        const branch = branches.get(row.id);
+        const pr = branch ? (pullRequests ?? []).find((p) => p.isCrossRepository === false && p.headRefName === branch) : null;
+        if (pr) recorded.push({ transcriptId: record.transcriptId, pullRequest: pr.number });
+    }
+    return recorded;
 }
 
 // The whole prompt of an update fixer. Fixed: only the repository, the number and the commit vary.
@@ -402,10 +415,10 @@ export function updateBrief(repository, number, head) {
 }
 
 // What the mend does for the pull requests a merge into `branch` left behind, in merge `order`:
-// each with the update fixer to start, or why it gets none — `watched` when a working session has
-// its branch checked out (`watched`, a set of branch names) or is bound to it, `fixing` while an
-// update fixer or a red pull request's fixer for it is still open — two sessions never push to one
-// branch at once — `gave-up` after MAX_FIXERS of them at this head of `branch`
+// each with the update fixer to start, or why it gets none — `fixing` while an update fixer or a
+// red pull request's fixer for it is still open — two sessions never push to one branch at once —
+// `watched` when a working session has its branch checked out (`watched`, a set of branch names)
+// or an open session, working or parked, is bound to it or has it recorded, `gave-up` after MAX_FIXERS of them at this head of `branch`
 // (`baseHead`), as the orchestrator's `records` hold them. A later merge moves `baseHead`, so the
 // pull request may get fixers again.
 export function updatersFor({ repository, branch, baseHead, pullRequests, sessions, records = [], watched = new Set(), order = null }) {
@@ -413,10 +426,10 @@ export function updatersFor({ repository, branch, baseHead, pullRequests, sessio
     const base = String(baseHead ?? "").slice(0, 7);
     return inMergeOrder(behindPullRequests(pullRequests, branch), order).map((pr) => {
         const skipped = { repository, number: pr.number, why: pr.why, update: true };
-        if ((pr.headRefName && watched.has(pr.headRefName)) || rows.some((s) => !s.archived && s.prNumber === pr.number)) return { ...skipped, skip: "watched" };
         const title = updateTitle(repository, pr.number);
         const ciFix = fixTitle(repository, pr.number);
         if (rows.some((s) => !s.archived && (s.name === title || s.name === ciFix))) return { ...skipped, skip: "fixing" };
+        if ((pr.headRefName && watched.has(pr.headRefName)) || rows.some((s) => !s.archived && s.prNumber === pr.number)) return { ...skipped, skip: "watched" };
         const tries = (records ?? []).filter((r) => r.kind === "fixer" && r.pullRequest === pr.number && r.baseHead === base && sameRepository(r.repository, repository));
         if (tries.length >= MAX_FIXERS) return { ...skipped, skip: "gave-up" };
         return { ...skipped, head: pr.head, baseHead: base, title, brief: updateBrief(repository, pr.number, pr.head) };

@@ -269,6 +269,16 @@ test("a session whose tab is gone or back to a bare shell is listed archived and
     assert.deepEqual(rows.filter((r) => r.id === other).map((r) => r.archived), [false]);
 });
 
+test("list carries the pull request recorded against a session as its prNumber, archived once its tab ends", async () => {
+    const { terminals, records, host } = herdr();
+    const id = await host.sessionId(await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "T", background: requestBackground("r7") }));
+    assert.equal((await host.list()).find((r) => r.id === id).prNumber, null);
+    records.put({ transcriptId: id, pullRequest: 2260 });
+    assert.deepEqual((await host.list()).filter((r) => r.id === id).map((r) => [r.prNumber, r.archived]), [[2260, false]]);
+    terminals.splice(terminals.findIndex((t) => t.address === records.all().find((r) => r.transcriptId === id).terminal), 1);
+    assert.deepEqual((await host.list()).filter((r) => r.id === id).map((r) => [r.prNumber, r.archived]), [[2260, true]]);
+});
+
 test("a second live terminal in the worktree binds neither, and a recorded terminal is never replaced while hc lists it", async () => {
     const { terminals, records, host } = herdr({ });
     const handle = await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "T", background: requestBackground("r6") });

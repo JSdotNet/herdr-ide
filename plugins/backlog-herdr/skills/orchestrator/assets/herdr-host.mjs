@@ -360,7 +360,9 @@ export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT,
                 const row = rowOf(record, rows);
                 if (row) claimed.add(row.address);
                 const archived = !row || row.state !== "live" || shellOnly(row, record, now());
-                listed.push({ ...portSession({ id: record.transcriptId, name: record.title }), archived, terminal: row?.address ?? record.terminal ?? null, requestId: record.requestId ?? null });
+                // The pull request recorded against it — an update fixer's, or the one its worktree had
+                // checked out at a mend — is the one it watches until its tab ends.
+                listed.push({ ...portSession({ id: record.transcriptId, name: record.title, prNumber: record.pullRequest }), archived, terminal: row?.address ?? record.terminal ?? null, requestId: record.requestId ?? null });
             }
             // A Claude terminal the person started is the host's too: it counts, by its address.
             for (const row of rows.filter((r) => r.agent === "claude-code" && !claimed.has(r.address))) {

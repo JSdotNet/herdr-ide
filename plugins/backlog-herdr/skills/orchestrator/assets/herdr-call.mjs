@@ -62,6 +62,7 @@ import {
     managersCheckedIn,
     mayDeliver,
     planLoad,
+    pullRequestsToRecord,
     redBranchOf,
     reportedMergeOrder,
     RESUME_MESSAGE,
@@ -333,6 +334,23 @@ async function workingBranches(listed) {
     return branches;
 }
 
+// Records, against each session this orchestrator started in `folder`'s repository and still in its
+// tab, the open pull request whose branch its worktree has checked out, in any state: a session
+// parked at Personal Validation watches its pull request as much as a working one.
+async function recordWatchedPullRequests(folder) {
+    const repository = gh(folder, ["repo", "view", "--json", "nameWithOwner"]).nameWithOwner;
+    const pullRequests = gh(folder, ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,isCrossRepository,headRefName"]);
+    const listed = await host.list();
+    const branches = new Map();
+    for (const row of listed.filter((r) => !r.archived)) {
+        const record = records.all().find((r) => r.transcriptId === row.id);
+        if (!record?.folder || Number.isInteger(record.pullRequest)) continue;
+        const current = run("git", ["-C", record.folder, "branch", "--show-current"]);
+        if (current.status === 0 && current.stdout.trim()) branches.set(row.id, current.stdout.trim());
+    }
+    for (const found of pullRequestsToRecord({ repository, sessions: listed, records: records.all(), branches, pullRequests })) records.put(found);
+}
+
 // The arguments with `--limits <file>` and `--plans <n>` taken out, what that file holds (or null)
 // and the plans limit.
 function optionsOf(argv) {
@@ -496,6 +514,14 @@ async function step(command, rest, given, plans = DEFAULTS.plans) {
         }
         case "mend": {
             const [folder, max = "2"] = rest;
+            // First each session this orchestrator started learns the pull request its worktree has
+            // checked out, working or parked, so the mend below reads it as watched until its tab ends.
+            // A read that fails records nothing this time; the mend still runs.
+            try {
+                await recordWatchedPullRequests(folder);
+            } catch {
+                // Recorded on a later tick.
+            }
             const sessions = path.join(os.tmpdir(), `herdr-orchestrator-sessions-${process.pid}.json`);
             fs.writeFileSync(sessions, JSON.stringify(await host.list()));
             const red = run(process.execPath, [path.join(HERE, "red-bot-prs.mjs"), folder, "--sessions", sessions]);

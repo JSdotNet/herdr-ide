@@ -33,6 +33,7 @@ import {
     memoryInbox,
     planHoldOf,
     planLoad,
+    pullRequestsToRecord,
     redBranchOf,
     reportedMergeOrder,
     resetOf,
@@ -605,6 +606,43 @@ test("each one behind gets an update fixer on a fixed brief that runs update-pr-
     assert.match(two.brief, /never check that branch out here/);
     const later = updatersFor({ repository: "o/r", branch: "main", baseHead: "newhead", pullRequests: [open(5)], sessions: [], records });
     assert.equal(later[0].skip, undefined, "a later merge gives it fixers again");
+});
+
+test("a session parked at Personal Validation watches the pull request recorded against it, until its tab ends", () => {
+    const parked = [{ id: "p", name: "4 - Some entry", prNumber: 2, archived: false }];
+    assert.equal(updatersFor({ repository: "o/r", branch: "main", baseHead: "h", pullRequests: [open(2)], sessions: parked })[0].skip, "watched");
+    const ended = [{ id: "p", name: "4 - Some entry", prNumber: 2, archived: true }];
+    assert.equal(updatersFor({ repository: "o/r", branch: "main", baseHead: "h", pullRequests: [open(2)], sessions: ended })[0].skip, undefined, "its tab ended: the pull request may get a fixer");
+    const updater = [{ id: "u", name: "Update o/r#2", prNumber: 2, archived: false }];
+    assert.equal(updatersFor({ repository: "o/r", branch: "main", baseHead: "h", pullRequests: [open(2)], sessions: updater })[0].skip, "fixing", "an update fixer recording its pull request reads as fixing");
+});
+
+test("the mend records against each session it started, working or parked, the open pull request its worktree has checked out", () => {
+    const sessions = [
+        { id: "a", name: "4 - Parked", archived: false },
+        { id: "b", name: "5 - Already", archived: false },
+        { id: "c", name: "6 - Ended", archived: true },
+        { id: "d", name: "7 - No pull request", archived: false },
+        { id: "e", name: "8 - Other repository", archived: false },
+        { id: "f", name: "The person's own", archived: false },
+    ];
+    const records = [
+        { transcriptId: "a", repository: "o/r" },
+        { transcriptId: "b", repository: "o/r", pullRequest: 9 },
+        { transcriptId: "c", repository: "o/r" },
+        { transcriptId: "d", repository: "o/r" },
+        { transcriptId: "e", repository: "o/other" },
+    ];
+    const branches = new Map([["a", "herdr/4"], ["b", "herdr/5"], ["c", "herdr/6"], ["d", "herdr/7"], ["e", "herdr/8"], ["f", "herdr/4"]]);
+    const pullRequests = [
+        { number: 2, isCrossRepository: false, headRefName: "herdr/4" },
+        { number: 3, isCrossRepository: false, headRefName: "herdr/5" },
+        { number: 4, isCrossRepository: false, headRefName: "herdr/6" },
+        { number: 5, isCrossRepository: true, headRefName: "herdr/7" },
+        { number: 6, isCrossRepository: false, headRefName: "herdr/8" },
+    ];
+    assert.deepEqual(pullRequestsToRecord({ repository: "O/R", sessions, records, branches, pullRequests }), [{ transcriptId: "a", pullRequest: 2 }]);
+    assert.deepEqual(pullRequestsToRecord({ repository: "o/r", sessions, records }), [], "no branches read: nothing recorded");
 });
 
 test("an update fixer is held by the fixers' limits, a red default branch included, and counts among the fixers", async () => {
