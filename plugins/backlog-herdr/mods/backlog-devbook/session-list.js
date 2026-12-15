@@ -6,6 +6,7 @@
 
 import { canonicalPath, chapterKey } from "./delivery-state.js";
 import { folderOf, headingsOf } from "./devbook-source.js";
+import { chapterVerdict } from "./reading-header.js";
 
 // The reasons, in the order a row lists its chips, each in its own colour.
 export const REASONS = Object.freeze({
@@ -178,6 +179,16 @@ export function relatedChapters({ references = [], changed = [], noted = [], pat
   for (const p of changed) add(pathOf(p), REASONS.changed);
   for (const p of noted) add(pathOf(String(p).split("#")[0]), REASONS.noted);
   return paths.filter((p) => reasons.has(p)).map((path) => ({ path, reasons: ORDER.filter((r) => reasons.get(path).has(r)) }));
+}
+
+// The sync verdict a row's dot shows — the one the reading header's badge shows for the chapter:
+// its file's own, else the most serious of its sections' (reading-header.js's chapterVerdict).
+// `verdictsIn` is deliveryContext's, `model` the chapter's (for its title's anchor), null when the
+// tree has none. Answers VERDICTS' { key, label, ink, bg }, or null for no verdict or unresolved.
+export function rowVerdict(verdictsIn, path, model = null) {
+  if (typeof verdictsIn !== "function") return null;
+  const title = model?.headings?.find((h) => h.level === 1)?.slug ?? null;
+  return chapterVerdict(verdictsIn(path), title);
 }
 
 // The header's line: the session's name and its entry's title, either left out when unknown.

@@ -1,10 +1,12 @@
-// A chapter's Mermaid sequence and state diagrams drawn in place of their source (design artboard
+// A chapter's Mermaid sequence, state and class diagrams drawn in place of their source (design artboard
 // Diagram). The body is split at each drawn block (./diagram-blocks.js): the words between stay
 // selectable Markdown, and each block becomes a card with three tabs — Diagram, Steps · n and
 // Mermaid source. A sequence diagram is drawn here: lane headers, dashed lifelines, numbered
 // messages with their heads (a self-message as a hook), labels above, and Step through, which
 // lights one message at a time. A state diagram is laid out by ./diagram-layout.js and drawn on
-// ./diagram-view.js's surface. A step the session's branch changes is drawn in teal. Under the
+// ./diagram-view.js's surface, and so is a class diagram outside a `type: model` chapter, as the
+// Model artboard draws its own (Relations · n in place of Steps; a model chapter's class block stays
+// source, its artboard drawing it). A step the session's branch changes is drawn in teal. Under the
 // body, DIAGRAMS IN THIS CONTEXT lists every diagram block in the chapters of the same context;
 // a row opens that block's view — the card alone, with the way back to the whole chapter.
 //
@@ -20,7 +22,12 @@ import { colors, fontWeight, fonts, state as stateTones } from "./backlog-theme.
 import { METRICS, SURFACE, TOOLS_FULL, boundsOf } from "./diagram.js";
 import { layoutGraph } from "./diagram-layout.js";
 import { DiagramSurface } from "./diagram-view.js";
-import { DRAWN, SEQUENCE, changedSteps, contextDiagrams, contextOf, diagramBlocksOf, parseSequence, parseState, segmentsOf, sequenceLayout, stateGraph, stepsOf } from "./diagram-blocks.js";
+import { SEQUENCE, changedSteps, classGraph, contextDiagrams, contextOf, diagramBlocksOf, drawsBlock, parseSequence, parseState, segmentsOf, sequenceLayout, stateGraph, stepsOf } from "./diagram-blocks.js";
+import { isModelChapter } from "./model-view.js";
+
+// Whether the chapter open in the tab at `path` is a model chapter, whose class blocks its Model
+// artboard draws, so they stay source here.
+const modelOpen = (view, path) => view.open?.path === path && isModelChapter(view.open?.model);
 
 // The ink of a step: plain, changed on the session's branch, and the one Step through lights.
 const INK = Object.freeze({ line: colors.textSecondary, text: colors.textPrimary, teal: stateTones.working, on: colors.primary });
@@ -61,7 +68,7 @@ function cardState(view, key) {
 
 const label = (text) => div().text_size(11).font_weight(fontWeight.semibold).text_color(colors.textSecondary).child(text);
 
-function tabs(t, id, s, count) {
+function tabs(t, id, s, count, steps = "Steps") {
   const tab = (key, text) => {
     const on = s.tab === key;
     return div().id(`${id}-tab-${key}`).px(10).py(6).text_size(12).cursor_pointer()
@@ -74,7 +81,7 @@ function tabs(t, id, s, count) {
   };
   return h_flex().id(`${id}-tabs`).gap(4).border_b(1).border_color(SURFACE.border)
     .child(tab("diagram", "Diagram"))
-    .child(tab("steps", `Steps · ${count}`))
+    .child(tab("steps", `${steps} · ${count}`))
     .child(tab("source", "Mermaid source"));
 }
 
@@ -173,6 +180,19 @@ function statePanel(t, id, block, s, changed) {
   return s.surface.render(t, s.drawn, { height: h });
 }
 
+// A class diagram outside a model chapter, laid out as the Model artboard lays its own out — the
+// root in the accent, entities, value objects in teal, another context's types dashed, enums as
+// dashed tags — on the same surface as a state diagram.
+function classPanel(t, id, block, s) {
+  s.surface ??= new DiagramSurface(`${id}-surface`);
+  if (s.source !== block.source) {
+    s.source = block.source;
+    s.drawn = layoutGraph(classGraph(block.source));
+  }
+  const h = Math.min(MAX_H, Math.max(220, Math.ceil((boundsOf(s.drawn)?.h ?? 0) + 32 + FOOT)));
+  return s.surface.render(t, s.drawn, { height: h });
+}
+
 function stepsPanel(t, id, block, s, changed) {
   const list = v_flex().id(`${id}-steps`).gap(1);
   for (const st of stepsOf(block)) {
@@ -206,8 +226,9 @@ function card(view, t, path, block, base, at) {
   const count = stepsOf(block).length;
   const shown = s.tab === "steps" ? stepsPanel(t, id, block, s, changed)
     : s.tab === "source" ? sourcePanel(id, block)
-      : block.kind === "sequence" ? sequencePanel(id, block, s, changed) : statePanel(t, id, block, s, changed);
-  return v_flex().id(id).gap(8).w_full().child(tabs(t, id, s, count)).child(shown);
+      : block.kind === "sequence" ? sequencePanel(id, block, s, changed)
+        : block.kind === "class" ? classPanel(t, id, block, s) : statePanel(t, id, block, s, changed);
+  return v_flex().id(id).gap(8).w_full().child(tabs(t, id, s, count, block.kind === "class" ? "Relations" : "Steps")).child(shown);
 }
 
 // DIAGRAMS IN THIS CONTEXT: each block's kind, name and chapter; a drawn one opens its view, any
@@ -236,16 +257,17 @@ function contextList(view, t, path, facts) {
     .child(rows);
 }
 
-// A run of a chapter's Markdown with its sequence and state blocks drawn; null when it has none.
+// A run of a chapter's Markdown with its sequence, state and class blocks drawn; null when it has none.
 // `text` starts at `offset` in the chapter; each run of words between the blocks is a selectable
 // block of its own (main.js's body with `block` true), so a note still lands at its words. The
 // arc42 view hands each of its Markdown blocks here; diagramBody hands the whole body.
 export function diagramRuns(view, t, { path, text, offset, base }) {
   const blocks = diagramBlocksOf(text);
-  if (!blocks.some((b) => DRAWN.has(b.kind))) return null;
+  const model = modelOpen(view, path);
+  if (!blocks.some((b) => drawsBlock(b.kind, { model }))) return null;
   const pane = v_flex().id(`diagram-runs-${path}@${offset}`).gap(12).w_full();
   const sel = view.selection?.path === path ? view.selection : null;
-  for (const seg of segmentsOf(text, blocks)) {
+  for (const seg of segmentsOf(text, blocks, { model })) {
     if (seg.kind === "diagram") {
       pane.child(card(view, t, path, seg.block, base, offset + seg.block.start));
       continue;
@@ -264,15 +286,16 @@ export function withDiagramContext(view, t, el, { path, facts }) {
   return list ? el.child(list) : el;
 }
 
-// The body with its sequence and state blocks drawn and DIAGRAMS IN THIS CONTEXT under it; null
+// The body with its sequence, state and class blocks drawn and DIAGRAMS IN THIS CONTEXT under it; null
 // when it has none, so main.js keeps its Markdown. `body` is the chapter's text below its header,
 // `offset` where it starts in the file, `base` the merge-base copy (undefined when the branch does
 // not change the chapter, null when it is new or could not be read) and `facts` what
 // readDiagramFacts answered. While a block is opened from the context list it is shown alone.
 export function diagramBody(view, t, { path, body, offset, base, facts }) {
   const blocks = diagramBlocksOf(body);
-  if (!blocks.some((b) => DRAWN.has(b.kind))) return null;
-  const focus = view.diagramFocus?.path === path ? blocks.find((b) => b.index === view.diagramFocus.index && DRAWN.has(b.kind)) : null;
+  const model = modelOpen(view, path);
+  if (!blocks.some((b) => drawsBlock(b.kind, { model }))) return null;
+  const focus = view.diagramFocus?.path === path ? blocks.find((b) => b.index === view.diagramFocus.index && drawsBlock(b.kind, { model })) : null;
   let pane;
   if (focus) {
     pane = v_flex().id(`diagram-focus-${path}`).gap(12).w_full()

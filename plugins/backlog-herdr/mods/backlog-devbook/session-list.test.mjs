@@ -3,8 +3,29 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   REASONS, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
-  sessionLine, withPostedNote,
+  rowVerdict, sessionLine, withPostedNote,
 } from "./session-list.js";
+import { verdictTones } from "./backlog-theme.js";
+import { deliveryContext, verdictsOf } from "./delivery-state.js";
+import { chapterOf } from "./devbook-source.js";
+
+test("a row's verdict dot is the reading header's verdict, in its tone", () => {
+  const PATH = ".devbook/arc42/06-runtime-view.md";
+  const row = (anchor, verdict) => ({ repository: "JSdotNet/Backlog", chapterPath: PATH, anchor, verdict, recordedAt: "2026-12-01T10:00:00+00:00" });
+  const ctx = (...rows) => deliveryContext({ verdicts: verdictsOf(JSON.stringify(rows), "JSdotNet/Backlog") }).verdictsIn;
+  const model = chapterOf(PATH, "# Runtime view\n\n## Queue a plan\n");
+  // The file's own verdict wins over a section's, and its title's anchor counts as the file.
+  assert.equal(rowVerdict(ctx(row("", "aligned"), row("queue-a-plan", "conflict")), PATH, model).key, "aligned");
+  assert.equal(rowVerdict(ctx(row("runtime-view", "spec-ahead"), row("queue-a-plan", "conflict")), PATH, model).key, "spec-ahead");
+  // With none of its own, the most serious section's; the dot takes the badge's ink.
+  const v = rowVerdict(ctx(row("queue-a-plan", "code-ahead"), row("other", "aligned")), PATH, null);
+  assert.equal(v.key, "code-ahead");
+  assert.equal(v.ink, verdictTones["code-ahead"].ink);
+  // Unresolved, no verdict, or no verdicts read draw no dot.
+  assert.equal(rowVerdict(ctx(row("", "unresolved")), PATH, model), null);
+  assert.equal(rowVerdict(ctx(), PATH, model), null);
+  assert.equal(rowVerdict(null, PATH, model), null);
+});
 
 const ENTRY = "c0096ccf-0bb5-4388-8421-c71df51daaff";
 const OTHER = "82902eb3-3736-45f3-a13e-7c5e827f91ac";

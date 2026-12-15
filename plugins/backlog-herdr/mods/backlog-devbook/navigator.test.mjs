@@ -1,7 +1,8 @@
 // node --test navigator.test.mjs — the area chips, the state toggles and the tree rows.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AREAS, areaOf, domainPartOf, kindTagOf, navigatorOf, shownOf, unitsOf } from "./navigator.js";
+import { readFile } from "node:fs/promises";
+import { AREAS, AREA_GLYPHS, GLYPH_SIZE, areaGlyphOf, areaOf, domainPartOf, kindTagOf, navigatorOf, shownOf, unitsOf } from "./navigator.js";
 import { devbookOf, statusOf } from "./devbook-source.js";
 import { chip, colors, delivery as tones, state, statusTones } from "./backlog-theme.js";
 import { STATES } from "./delivery-state.js";
@@ -185,4 +186,24 @@ test("a legacy root-level .arc42/ chapter is in its area", () => {
 test("a chapter at the top of the domain folder is labelled with its name, not its index", () => {
   const top = { contexts: [{ context: { key: "domain", path: ".devbook/domain" }, chapters: [{ path: ".devbook/domain/README.md" }, { path: ".devbook/domain/glossary.md" }] }] };
   assert.ok(navigatorOf(top).rows.filter((r) => !r.group).every((r) => typeof r.label === "string" && r.label));
+});
+
+test("the five folder areas wear the desktop's glyphs, on their chips and their top folders only", async () => {
+  const nav = navigatorOf(tree);
+  assert.deepEqual(nav.areas.filter((a) => a.glyph).map((a) => a.key), ["domain", "arc42", "tech", "design", "ai"]);
+  assert.equal(nav.areas.find((a) => a.key === "adr").glyph, null);
+  assert.equal(areaGlyphOf("domain"), "mods/backlog-devbook/area-domain.svg");
+  assert.equal(areaGlyphOf("toString"), null);
+  const tops = nav.rows.filter((r) => r.depth === 0);
+  assert.deepEqual(tops.map((r) => r.glyph), ["domain", "arc42", "tech", "design", "ai"].map(areaGlyphOf));
+  assert.ok(nav.rows.filter((r) => r.depth > 0).every((r) => !r.glyph), "a subfolder or chapter has none");
+  assert.ok(navigatorOf(tree, { area: "domain" }).rows.every((r) => !r.glyph), "an area's own tops are its subfolders");
+  // Each glyph is a stroke outline on the 24 grid in currentColor, so the chip's ink draws it.
+  for (const key of Object.keys(AREA_GLYPHS)) {
+    const text = await readFile(new URL(`./area-${key}.svg`, import.meta.url), "utf8");
+    assert.match(text, /viewBox="0 0 24 24"/);
+    assert.match(text, /fill="none" stroke="currentColor" stroke-width="2"/);
+    assert.doesNotMatch(text, /#[0-9a-f]{3,8}\b/i, `${key} carries no colour of its own`);
+  }
+  assert.equal(GLYPH_SIZE, 14);
 });

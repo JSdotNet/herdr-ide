@@ -484,11 +484,11 @@ desktop app does, from the Markdown in the session's worktree, and draws it as s
 | Part | Shows | Through |
 | --- | --- | --- |
 | Search | filters the tree to the chapters whose name or path holds every word | — |
-| Areas | one chip per area — All, Domain, arc42, ADR, C4, Quality, Tech, Design, AI — with its chapter count; the selected one, filled in the brand, narrows the tree; C4 also opens the C4 view | — |
+| Areas | one chip per area — All, Domain, arc42, ADR, C4, Quality, Tech, Design, AI — with its chapter count; the selected one, filled in the brand, narrows the tree; C4 also opens the C4 view. Domain, arc42, Tech, Design and AI lead with the desktop's `DevbookAreaIcon` glyph — Lucide's boxes, landmark, cpu, palette and sparkles — drawn at 14 px as a stroke SVG in the chip's ink | `area-<key>.svg` beside the mod |
 | States | Built, Building, Planned and Drift toggles with their counts; a state toggled off is struck through and its chapters, requirements and invariants leave the tree | the delivery states below |
-| This session | pinned above the tree: a teal dot, "This session", the session's name and its entry's title, an "Only these" toggle that narrows the tree to the chapters below, then each chapter related to the session with a chip per reason | see below |
-| Tree | each devbook folder, its subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), each chapter read with `readTextFile`; read again every 30 seconds and after a note is posted |
-| Notes | each chapter's open notes, the default branch's | `list_knowledge_chapters` |
+| This session | pinned above the tree: a teal dot, "This session", the session's name and its entry's title, an "Only these" toggle that narrows the tree to the chapters below, then each chapter related to the session with an 8 px dot in its sync verdict's ink — the header badge's verdict, none when it has none — and a chip per reason | see below |
+| Tree | each devbook folder (under All, led by its area's glyph after the chevron), its subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), each chapter read with `readTextFile`; read again every 30 seconds and after a note is posted |
+| Notes | each chapter's open notes, the default branch's; in the reading pane, each section's too — see below | `list_knowledge_chapters`; a section's with `devbook_list_notes` |
 | Chapter header | the chapter's path in mono 11 px, its kind tag and title, then a chip row: its status, its sync verdict, the session's reasons and its open notes — see below | the chapter's own `meta`, the verdicts, "This session" and the note counts |
 | Chapter | the chosen chapter's body as Markdown, selectable, below the title and `meta` block the header draws; above it, a "changed here" mark for each heading the session's worktree added or renamed | `readTextFile` from the worktree into `TextView.markdown`; the headings against `git show <merge-base>:<path>`, a renamed chapter's at its old path |
 | Links | LINKS at the chapter's foot: a chip per C4 element, citing decision, related and depends-on chapter and referencing entry, then Open in Backlog — see below | the tree's chapter models, the in-progress entries and the session's |
@@ -520,14 +520,28 @@ session id; either counts while `devbook_list_notes` lists it open. The list is 
 the tree, then every 30 seconds and after a note is posted — each tick while a long transcript is
 still being read, 4 MB at a time — and the open chapter and its marks are read again with it. A
 Backlog that cannot be read says so above the list. `mods/backlog-devbook/session-list.js` holds the
-reasons, held by `session-list.test.mjs`; `claude-session.js` finds the session and its transcript.
+reasons and each row's verdict dot (`rowVerdict`, the header's `chapterVerdict` in `verdictTones`'
+ink), held by `session-list.test.mjs`; `claude-session.js` finds the session and its transcript.
 
 Every chapter the reading pane opens has the same frame, the design's Adr and Arc42 artboards; a
 requirements or invariants chapter (the Requirement view), a decision or debt record (the Adr
 artboard), the quality chapter (the Quality artboard), a model chapter (the Model artboard) and
 every other numbered arc42 chapter (the arc42 view) each have a body of their own, below, and every
 other kind reads as Markdown. In the arc42 view and in Markdown, Mermaid sequence and state diagrams
-draw in place of their source (the Diagram artboard, below). The header's
+draw in place of their source, and class diagrams outside a model chapter (the Diagram artboard,
+below).
+
+A section with open notes on the default branch carries their count in the orange badge the tree
+row carries for the whole chapter: in Markdown, the body is drawn a section at a time from each such
+heading, the heading as a row at its level's size with the badge beside it and the words under it
+still selectable Markdown; in the arc42 view, on its row of IN THIS CHAPTER. The counts are a
+section's open notes, a note on the chapter as a whole counting for none, asked with
+`devbook_list_notes` when the chapter opens and with each re-read, only of a chapter the tree counts
+notes on or one the branch renamed, whose notes are at its default-branch path.
+`mods/backlog-devbook/section-notes.js` counts them and splits the body as pure functions, held by
+`section-notes.test.mjs`.
+
+The header's
 verdict badge is the chapter's latest sync verdict — its file's own, else the most serious of its
 sections' — and `unresolved` draws none:
 
@@ -732,27 +746,31 @@ as pure functions, held by `diagram.test.mjs`; `diagram-layout.js` lays a graph 
 by `diagram-layout.test.mjs`; `diagram-view.js` draws it.
 
 In any chapter but a decision or debt record and the quality chapter, a `mermaid` fenced block that
-opens with `sequenceDiagram` or `stateDiagram-v2` (or `stateDiagram`) draws in place of its source, the design's Diagram artboard; the words around it stay Markdown a note can be left on,
-and a class, flowchart or other block stays its source. In the arc42 view the blocks draw inside its
+opens with `sequenceDiagram`, `stateDiagram-v2` (or `stateDiagram`) or `classDiagram` draws in place of its source, the design's Diagram artboard; the words around it stay Markdown a note can be left on,
+and a flowchart or other block stays its source. A `classDiagram` in a `type: model` chapter stays
+source there too, since the Model artboard draws it. In the arc42 view the blocks draw inside its
 Markdown blocks, and its Markdown switch shows every one as source. Each block is a card with three
 tabs:
 
 | Tab | Shows |
 | --- | --- |
-| Diagram | a sequence: a header per participant across the top, a dashed lifeline under each, each message on its own row numbered from 1 with its label above its line and a head at its receiver (`->>` filled, `->` none, `-x` and `-)` filled too; `-->` dashed), a self-message as a hook on its lane's right with its label beside it, a label over 44 characters cut with an ellipsis; fragments, notes and activations are left out. Step through ▸ lights one message at a time in `#F2C14E`, ◂ and ▸ walk them and Done shows them all again. A state diagram: its states as rounded boxes laid out by the layered layout above from `[*]` (Start, at the top) to End, each transition a connector labelled with its number and words, on the diagram surface |
-| Steps · n | the messages or transitions as a numbered list, `from → to` over the whole label; a message opens lit in the Diagram tab |
+| Diagram | a sequence: a header per participant across the top, a dashed lifeline under each, each message on its own row numbered from 1 with its label above its line and a head at its receiver (`->>` filled, `->` none, `-x` and `-)` filled too; `-->` dashed), a self-message as a hook on its lane's right with its label beside it, a label over 44 characters cut with an ellipsis; fragments, notes and activations are left out. Step through ▸ lights one message at a time in `#F2C14E`, ◂ and ▸ walk them and Done shows them all again. A state diagram: its states as rounded boxes laid out by the layered layout above from `[*]` (Start, at the top) to End, each transition a connector labelled with its number and words, on the diagram surface. A class diagram: read by the Model artboard's parser (`model-view.js`) and laid out by the layered layout as the Model artboard lays its own out — each aggregate root in the accent with its first four members, entities on a solid edge, value objects in teal, another context's types dashed, each relation a connector labelled with its far end's cardinality and words, enumerations as dashed tags |
+| Steps · n | the messages or transitions as a numbered list, `from → to` over the whole label; a message opens lit in the Diagram tab. A class diagram's tab is Relations · n: each relation `whole → part` (`source → target`, `parent → child`) with its cardinality and words, else its kind |
 | Mermaid source | the block as written, in mono |
 
 A step the session's branch changes is drawn in `#7FD1C1`: a message or transition whose line no
 block of the same kind holds in the chapter's merge-base copy (`git show <merge-base>:<path>`, every
 step when the chapter is new on the branch), and in a state diagram the state it enters — the one it
 leaves when it enters End; the Steps
-tab adds "changed here". Under the body, DIAGRAMS IN THIS CONTEXT lists every Mermaid block in the
+tab adds "changed here". A class relation is changed when no class block of the merge-base copy has
+one with the same ends, kind, cardinalities and words; only its Relations row shows it, the drawing
+none. Under the body, DIAGRAMS IN THIS CONTEXT lists every Mermaid block in the
 chapters of the same context — the bounded context under `domain/`, else the devbook folder — with
 its kind (SEQ, STATE, CLASS, FLOW, ER, MMD), the heading it sits under and its chapter, read from the
-worktree and kept 30 seconds, and only for a chapter that draws a diagram. A sequence or state row
-opens that block's view, the card alone with Whole chapter to go back, until another chapter opens;
-any other row, and one in a record or the quality chapter, opens its chapter. `mods/backlog-devbook/diagram-blocks.js`
+worktree and kept 30 seconds, and only for a chapter that draws a diagram. A sequence, state or
+class row opens that block's view, the card alone with Whole chapter to go back, until another
+chapter opens; any other row, one in a record or the quality chapter, and a class row in a model
+chapter open its chapter. `mods/backlog-devbook/diagram-blocks.js`
 finds and parses the blocks, lays a sequence out and finds the changed steps as pure functions,
 held by `diagram-blocks.test.mjs`; `diagram-block-view.js` draws them.
 

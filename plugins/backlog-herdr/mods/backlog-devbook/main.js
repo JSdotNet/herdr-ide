@@ -28,7 +28,9 @@
 // reads as the Adr artboard instead of its Markdown (./adr-view.js, ./adr-artboard.js), and the
 // quality chapter as the Quality artboard (./quality-view.js, ./quality-artboard.js), and a model
 // chapter as the Model artboard (./model-view.js, ./model-artboard.js). A Mermaid sequence or state
-// diagram in any other chapter is drawn in place of its source (./diagram-block-view.js). The C4
+// diagram in any other chapter is drawn in place of its source (./diagram-block-view.js), and a
+// class diagram too outside a model chapter. A section heading with open notes carries their orange
+// count (./section-notes.js), and so does its row in the arc42 view's contents. The C4
 // area chip, a C4 card's Open view and a C4 link chip open the C4 view in the pane instead
 // (./c4-open.js, ./c4-artboard.js), held in this.c4 until a chapter opens.
 
@@ -40,9 +42,10 @@ import { BacklogClient } from "./backlog.js";
 import { badge, button as buttonStyle, chip, colors, delivery as tones, fontWeight, fonts, message, palette, statusTones } from "./backlog-theme.js";
 import { SELECTED, chapterName, followedAddress, noteBody, repositoryOfRemote } from "./devbook.js";
 import { noteTarget } from "./note-target.js";
+import { HEADING_SIZES, notedRuns, sectionNoteCounts } from "./section-notes.js";
 import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
 import { chapterDelivery, deliveryContext, verdictsOf } from "./delivery-state.js";
-import { navigatorOf } from "./navigator.js";
+import { GLYPH_SIZE, navigatorOf } from "./navigator.js";
 import { backlogLinkOf, bodyStart, chapterVerdict, headerOf, linksOf } from "./reading-header.js";
 import { recordOf } from "./adr-view.js";
 import { adrArtboard, readRecordFacts, recordTile, recordTitle } from "./adr-artboard.js";
@@ -59,7 +62,7 @@ import { openC4Area, openC4Element } from "./c4-open.js";
 import { sessionIdOf, transcriptOf, utf8 } from "./claude-session.js";
 import {
   RELATED_COLOUR, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
-  sessionLine, withPostedNote,
+  rowVerdict, sessionLine, withPostedNote,
 } from "./session-list.js";
 
 // How often the followed session is looked at, and the tree read again for new note counts.
@@ -314,6 +317,7 @@ export default class DevbookTab extends View {
     const { headings: changedHere, base, onDefault } = await this.changedHere(this.root, open.path, markdown);
     const record = await this.recordFacts(open.path, markdown);
     const diagrams = await this.diagramFacts(open.path, markdown);
+    const sectionNotes = await this.sectionNotesOf(open.path);
     if (this.open?.path !== open.path || this.root !== root || this.repository !== repository) return;
     // A selection's range is the body's: once the title or meta above it changed length, it no
     // longer points at the words the reader chose. A selection in one block of the arc42 view, or in
@@ -322,7 +326,23 @@ export default class DevbookTab extends View {
     if (sel && (typeof sel.block === "string"
       ? markdown.slice(sel.offset, sel.offset + sel.block.length) !== sel.block
       : bodyStart(markdown) !== sel.offset)) this.selection = null;
-    this.open = { ...this.open, markdown, changedHere, base, onDefault, record, diagrams, model: chapterOf(open.path, markdown) };
+    this.open = { ...this.open, markdown, changedHere, base, onDefault, record, diagrams, sectionNotes, model: chapterOf(open.path, markdown) };
+  }
+
+  // The open notes on each section of a chapter, for the badges on its headings: Map slug → count.
+  // Asked only of a chapter the tree counts notes on, or one the branch renamed, whose notes are at
+  // its default-branch path; an empty Map when Backlog does not answer.
+  async sectionNotesOf(path) {
+    const repository = this.repository;
+    const was = this.source === "worktree" ? this.related?.renamed?.get(path) ?? null : null;
+    if (!repository || (!was && !((this.treeChapter(path)?.openNotes ?? 0) > 0))) return new Map();
+    try {
+      const answer = await this.backlog.call("devbook_list_notes", { repository, address: was ?? path });
+      return sectionNoteCounts(answer?.notes, [path, was]);
+    } catch {
+      this.backlog.forget();
+      return new Map();
+    }
   }
 
   // A decision or debt record's workflow state and merge-base copy (./adr-artboard.js), the
@@ -342,7 +362,7 @@ export default class DevbookTab extends View {
   // The diagram blocks of the open chapter's context, for DIAGRAMS IN THIS CONTEXT; null for a
   // chapter that draws no diagram, so no other chapter is read for it.
   diagramFacts(path, markdown) {
-    if (hasOwnView(path) || !hasDrawnBlock(markdown)) return Promise.resolve(null);
+    if (hasOwnView(path) || !hasDrawnBlock(markdown, { model: isModelChapter(chapterOf(path, markdown)) })) return Promise.resolve(null);
     const root = this.source === "worktree" ? this.root : null;
     return readDiagramFacts({ root, paths: (this.local ?? []).map((c) => c.path), path, markdown }).catch(() => null);
   }
@@ -482,7 +502,8 @@ export default class DevbookTab extends View {
         const { headings: changedHere, base, onDefault } = await this.changedHere(root, path, text);
         const record = await this.recordFacts(path, text);
         const diagrams = await this.diagramFacts(path, text);
-        if (current()) this.open = { path, markdown: text, changedHere, base, onDefault, record, diagrams, model: chapterOf(path, text) };
+        const sectionNotes = await this.sectionNotesOf(path);
+        if (current()) this.open = { path, markdown: text, changedHere, base, onDefault, record, diagrams, sectionNotes, model: chapterOf(path, text) };
       } catch (e) {
         this.backlog.forget();
         if (current()) this.open = { path, markdown: null, error: failure(e) };
@@ -597,6 +618,7 @@ export default class DevbookTab extends View {
     for (const a of nav.areas) {
       areas.child(chip(div().id(`area-${a.key}`), { selected: a.selected }).cursor_pointer()
         .on_click((_e, cx) => { this.area = a.key; if (a.key === "c4") openC4Area(this, cx); else cx.notify(); })
+        .when(Boolean(a.glyph), (el) => el.child(svg(a.glyph).size(GLYPH_SIZE).flex_none()))
         .child(a.label)
         .when(a.count > 0, (el) => el.child(div().text_size(11).opacity(0.7).child(String(a.count)))));
     }
@@ -643,6 +665,7 @@ export default class DevbookTab extends View {
             cx.notify();
           })
           .child(div().w(10).flex_none().child(svg(`mods/backlog-devbook/chevron-${r.open ? "down" : "right"}.svg`).size(10)))
+          .when(Boolean(r.glyph), (el) => el.child(div().flex_none().text_color(t.muted).child(svg(r.glyph).size(GLYPH_SIZE))))
           .child(div().flex_1().truncate().font_weight(r.depth === 0 ? fontWeight.semibold : fontWeight.medium).child(r.label))
           .when(r.mine, (el) => el.child(this.mineDot()))
           .when(Boolean(r.bar), (el) => el.child(this.bar(t, r.bar)))
@@ -699,8 +722,11 @@ export default class DevbookTab extends View {
     if (r.problem && r.rows?.length) section.child(div().px(8).text_size(12).text_color(t.muted).child(`Backlog: ${r.problem} — Referenced and Noted may be missing.`));
     if (!r.rows.length) return quiet(r.sessionId ? "Nothing in the devbook relates to this session yet." : "No Claude session found in this terminal: only its changes count.");
     const rows = v_flex().id("devbook-session-rows").gap(1).max_h(168).overflow_y_scrollbar();
+    const models = new Map((this.local ?? []).map((c) => [c.path, c]));
     for (const row of r.rows) {
       const on = this.open?.path === row.path;
+      // The chapter's sync verdict as a dot, the header badge's ink; none when it has no verdict.
+      const verdict = rowVerdict(this.verdicts, row.path, models.get(row.path) ?? null);
       rows.child(h_flex().id(`session-${row.path}`).gap(8).h(26).px(8).items_center().rounded(4).cursor_pointer()
         .when(on, (el) => el.bg(t.selected))
         .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
@@ -708,6 +734,8 @@ export default class DevbookTab extends View {
         .on_click((_e, cx) => this.openChapter(row.path, cx))
         .child(div().w(34).text_size(10).font_semibold().text_color(t.muted).child(row.kind))
         .child(div().flex_1().min_w(0).truncate().child(row.name))
+        .when(Boolean(verdict), (el) => el.child(div().id(`session-verdict-${row.path}`).flex_none().size(8).rounded_full().bg(verdict.ink)
+          .tooltip(`Sync verdict: ${verdict.label}`)))
         .children(row.reasons.map((reason) => this.chip(reason))));
     }
     return section.child(rows);
@@ -740,7 +768,7 @@ export default class DevbookTab extends View {
     const ruled = requirementBody(this, t, path);
     // The quality chapter has an artboard of its own (below), so it is no arc42 view.
     const quality = !ruled && Boolean(this.open.model) && isQualityChapter(this.open.model, md);
-    // A sequence or state diagram draws in place of its source (./diagram-block-view.js): inside the
+    // A sequence, state or class diagram draws in place of its source (./diagram-block-view.js): inside the
     // arc42 view's blocks, else across the body; one opened from DIAGRAMS IN THIS CONTEXT alone.
     const diagrams = { path, base: this.open.base, facts: this.open.diagrams ?? null };
     const asText = this.arc42View?.path === path && this.arc42View.asText;
@@ -751,9 +779,12 @@ export default class DevbookTab extends View {
     const drawn = !ruled && !arc42 && !asText && !hasOwnView(path)
       ? diagramBody(this, t, { ...diagrams, body: md.slice(offset), offset })
       : null;
-    let view = ruled ?? arc42 ?? drawn ?? this.body(t, path, md.slice(offset), offset);
+    // Markdown whose section headings carry open notes is drawn a section at a time, each noted
+    // heading with its badge.
+    const noted = !ruled && !arc42 && !drawn ? this.notedBody(t, path, md.slice(offset), offset) : null;
+    let view = ruled ?? arc42 ?? drawn ?? noted ?? this.body(t, path, md.slice(offset), offset);
     const range = this.selection?.path === path ? this.selection.range : null;
-    if (range && !ruled && !arc42 && !drawn) view = view.highlight_range(range.start, range.end, t.selection);
+    if (range && !ruled && !arc42 && !drawn && !noted) view = view.highlight_range(range.start, range.end, t.selection);
     // A decision or debt record reads as the Adr artboard, its whole text behind a toggle.
     if (!ruled && recordOf(path) && this.open.model) view = adrArtboard(this, t, { path, markdown: md, model: this.open.model, facts: this.open.record ?? null, text: view });
     // The quality chapter reads as the Quality artboard, one card per scenario.
@@ -799,6 +830,32 @@ export default class DevbookTab extends View {
         cx.notify();
       }
     });
+  }
+
+  // The body with each section heading that has open notes drawn as a row — its text at its
+  // level's size and the orange count badge — and the Markdown between them as selectable blocks
+  // (body with `block` true), so a note still lands at its words; null when no heading has a note.
+  notedBody(t, path, body, offset) {
+    const runs = notedRuns(body, this.open?.sectionNotes);
+    if (!runs) return null;
+    const sel = this.selection?.path === path ? this.selection : null;
+    const pane = v_flex().id(`devbook-noted-${path}`).gap(8).w_full();
+    for (const r of runs) {
+      if (r.heading) {
+        const n = r.heading.notes;
+        pane.child(h_flex().id(`section-notes-${r.heading.slug}`).gap(8).items_center().pt(r.heading.level <= 2 ? 6 : 2)
+          .child(div().flex_1().min_w(0).text_size(HEADING_SIZES[r.heading.level] ?? 13).font_weight(fontWeight.semibold).child(r.heading.text))
+          .child(div().id(`section-notes-count-${r.heading.slug}`).flex_none().tooltip(`${n} open note${n === 1 ? "" : "s"} on this section`)
+            .child(this.count(t, n))));
+      }
+      const text = body.slice(r.start, r.end);
+      if (!text.trim()) continue;
+      const at = offset + r.start;
+      let run = this.body(t, path, text, at, true);
+      if (sel?.range && sel.offset === at) run = run.highlight_range(sel.range.start, sel.range.end, t.selection);
+      pane.child(run);
+    }
+    return pane;
   }
 
   // The tree's chapter row for a path: its open notes and status, the default branch's counts.

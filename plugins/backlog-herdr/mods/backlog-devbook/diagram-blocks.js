@@ -5,11 +5,13 @@
 // no herdr import, so node --test reads it; ./diagram-block-view.js draws what they answer.
 //
 // A sequence diagram is drawn here; a state diagram is handed to ./diagram-layout.js as a graph and
-// drawn on ./diagram-view.js's surface.
+// drawn on ./diagram-view.js's surface, and so is a class diagram, read and turned into a graph by
+// the Model artboard's own ./model-view.js.
 
 import { METRICS, textWidth } from "./diagram.js";
-import { headingsOf } from "./devbook-source.js";
+import { chapterOf, headingsOf } from "./devbook-source.js";
 import { chapterName } from "./devbook.js";
+import { isModelChapter, modelGraphOf, parseClassDiagram, relationLabel } from "./model-view.js";
 
 // The first word of a block and the kind it names, with the short tag a list row carries.
 const KINDS = [
@@ -20,7 +22,14 @@ const KINDS = [
   [/^erDiagram\b/, "er", "ER"],
 ];
 // The kinds the tab draws natively; any other block stays its Markdown.
-export const DRAWN = Object.freeze(new Set(["sequence", "state"]));
+export const DRAWN = Object.freeze(new Set(["sequence", "state", "class"]));
+
+// Whether a block of `kind` is drawn in a chapter: a drawn kind, except a class diagram in a
+// `type: model` chapter (`model` true), whose Model artboard draws it already.
+export const drawsBlock = (kind, { model = false } = {}) => DRAWN.has(kind) && !(model && kind === "class");
+
+// Whether a chapter model opens as the Model artboard, its own meta saying `type: model`.
+const modelOf = (path, markdown) => isModelChapter(chapterOf(path, markdown));
 
 const OPEN = /^ {0,3}(`{3,}|~{3,})\s*mermaid\b/i;
 const CLOSE = /^ {0,3}(`{3,}|~{3,})\s*$/;
@@ -331,9 +340,24 @@ export function sequenceLayout(seq, { changed = new Set() } = {}) {
   return { width: Math.ceil(right + s.margin), height: Math.ceil(bottom + s.margin), lanes, lifeline: { top, bottom }, messages };
 }
 
+// The graph ./diagram-layout.js lays out for a class diagram outside a model chapter: the Model
+// artboard's (model-view.js's modelGraphOf) — the root in the accent, entities, value objects in
+// teal, another context's types dashed, enums as dashed tags.
+export const classGraph = (source) => modelGraphOf(parseClassDiagram(source));
+
+// A class relation as one comparable line: its ends, kind, cardinalities and words. A relation the
+// merge-base copy has with the same line is not changed, however it was spaced or which side the
+// arrow was written on.
+const relationText = (r) => [r.from, r.kind, r.to, r.fromCard ?? "", r.toCard ?? "", r.label ?? ""].join(" | ");
+
 // The steps of a drawn block, as the Steps tab lists them: { n, from, to, label, line, text } with
-// the participants' and states' names, a sequence's messages or a state diagram's transitions.
+// the participants' and states' names, a sequence's messages, a state diagram's transitions or a
+// class diagram's relations (its words led by the far end's cardinality, else the relation's kind;
+// `line` null, `text` the relation as one comparable line).
 export function stepsOf(block) {
+  if (block?.kind === "class") {
+    return parseClassDiagram(block.source).relations.map((r, i) => ({ n: i + 1, from: r.from, to: r.to, label: relationLabel(r) ?? r.kind, line: null, text: relationText(r) }));
+  }
   if (block?.kind === "sequence") {
     const seq = parseSequence(block.source);
     const name = new Map(seq.participants.map((p) => [p.id, p.name]));
@@ -351,8 +375,9 @@ const normal = (line) => String(line ?? "").trim().replace(/\s+/g, " ");
 
 // The numbers of a block's steps the session's branch changes: none when `base` is undefined (the
 // branch does not change the chapter), every one when it is null (a chapter new on the branch, or
-// one whose merge-base copy could not be read), else each step whose source line no block of the
-// same kind in the merge-base copy holds.
+// one whose merge-base copy could not be read), else each step that no block of the same kind in
+// the merge-base copy has: the same source line for a message or transition, the same ends, kind,
+// cardinalities and words for a class relation.
 export function changedSteps(block, base) {
   const steps = stepsOf(block);
   if (base === undefined) return new Set();
@@ -360,7 +385,7 @@ export function changedSteps(block, base) {
   const before = new Set();
   for (const b of diagramBlocksOf(base)) {
     if (b.kind !== block.kind) continue;
-    for (const l of b.source.split(/\r?\n/)) before.add(normal(l));
+    for (const s of stepsOf(b)) before.add(normal(s.text));
   }
   return new Set(steps.filter((s) => !before.has(normal(s.text))).map((s) => s.n));
 }
@@ -380,13 +405,14 @@ export function contextOf(path) {
 // and arc42's quality chapter — where a block stays its source.
 export const hasOwnView = (path) => /(^|\/)arc42\/(adr|tdr)\//i.test(String(path ?? "")) || /(^|\/)arc42\/10-quality[^/]*\.md$/i.test(String(path ?? ""));
 
-// Whether a text holds a block the tab draws.
-export const hasDrawnBlock = (markdown) => diagramBlocksOf(markdown).some((b) => DRAWN.has(b.kind));
+// Whether a text holds a block the tab draws; `model` when it is a model chapter's (drawsBlock).
+export const hasDrawnBlock = (markdown, { model = false } = {}) => diagramBlocksOf(markdown).some((b) => drawsBlock(b.kind, { model }));
 
 // Every diagram block in the chapters of `path`'s context, in the order `files` lists them:
 // [{ path, index, kind, tag, name, where, drawn }]. `files` are [{ path, markdown }]; the name is
 // the heading the block sits under, else its chapter's name, and `where` its chapter's name.
-// `drawn` when the tab draws it: a sequence or state block outside a chapter with a view of its own.
+// `drawn` when the tab draws it: a sequence, state or class block outside a chapter with a view of
+// its own — a class block in a model chapter is its Model artboard's, so its row opens the chapter.
 export function contextDiagrams(files, path) {
   const context = contextOf(path);
   if (!context) return [];
@@ -394,19 +420,21 @@ export function contextDiagrams(files, path) {
   for (const f of files ?? []) {
     if (!String(f?.path ?? "").startsWith(context)) continue;
     const where = chapterName(f.path);
+    const model = modelOf(f.path, f.markdown);
     for (const b of diagramBlocksOf(f.markdown)) {
-      out.push({ path: f.path, index: b.index, kind: b.kind, tag: b.tag, name: b.section?.text ?? where, where, drawn: DRAWN.has(b.kind) && !hasOwnView(f.path) });
+      out.push({ path: f.path, index: b.index, kind: b.kind, tag: b.tag, name: b.section?.text ?? where, where, drawn: drawsBlock(b.kind, { model }) && !hasOwnView(f.path) });
     }
   }
   return out;
 }
 
 // The body split at its drawn blocks: [{ kind: "text", start, end } | { kind: "diagram", block }],
-// offsets in the body, an empty text run between two blocks left out.
-export function segmentsOf(body, blocks = diagramBlocksOf(body)) {
+// offsets in the body, an empty text run between two blocks left out; `model` when it is a model
+// chapter's, whose class blocks stay text (drawsBlock).
+export function segmentsOf(body, blocks = diagramBlocksOf(body), { model = false } = {}) {
   const out = [];
   let at = 0;
-  for (const b of blocks.filter((x) => DRAWN.has(x.kind))) {
+  for (const b of blocks.filter((x) => drawsBlock(x.kind, { model }))) {
     if (String(body).slice(at, b.start).trim()) out.push({ kind: "text", start: at, end: b.start });
     out.push({ kind: "diagram", block: b });
     at = b.end;

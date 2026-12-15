@@ -2,7 +2,7 @@
 // state parsing, the sequence layout, the steps the branch changes, and the context's diagrams.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DRAWN, changedSteps, clip, contextDiagrams, contextOf, diagramBlocksOf, hasDrawnBlock, hasOwnView, kindOf, parseSequence, parseState, segmentsOf, sequenceLayout, stateGraph, stepsOf } from "./diagram-blocks.js";
+import { DRAWN, changedSteps, classGraph, clip, drawsBlock, contextDiagrams, contextOf, diagramBlocksOf, hasDrawnBlock, hasOwnView, kindOf, parseSequence, parseState, segmentsOf, sequenceLayout, stateGraph, stepsOf } from "./diagram-blocks.js";
 import { layoutGraph } from "./diagram-layout.js";
 
 const SEQ = [
@@ -43,7 +43,9 @@ test("kindOf reads a block's first statement", () => {
   assert.deepEqual(kindOf("classDiagram"), { kind: "class", tag: "CLASS" });
   assert.deepEqual(kindOf("flowchart LR"), { kind: "flow", tag: "FLOW" });
   assert.deepEqual(kindOf("pie"), { kind: "other", tag: "MMD" });
-  assert.ok(DRAWN.has("sequence") && DRAWN.has("state") && !DRAWN.has("class"));
+  assert.ok(DRAWN.has("sequence") && DRAWN.has("state") && DRAWN.has("class") && !DRAWN.has("flow"));
+  // A class diagram draws anywhere but in a model chapter, whose Model artboard draws it.
+  assert.ok(drawsBlock("class") && !drawsBlock("class", { model: true }) && drawsBlock("state", { model: true }));
 });
 
 test("diagramBlocksOf finds each mermaid block with its offsets and section", () => {
@@ -108,7 +110,9 @@ test("hasOwnView and hasDrawnBlock: records and the quality chapter keep their s
   assert.ok(hasOwnView(".devbook/arc42/10-quality-requirements.md"));
   assert.ok(!hasOwnView(".devbook/arc42/06-runtime-view.md"));
   assert.ok(hasDrawnBlock(chapter([SEQ])));
-  assert.ok(!hasDrawnBlock("# A\n\n```mermaid\nclassDiagram\n```\n"));
+  assert.ok(hasDrawnBlock("# A\n\n```mermaid\nclassDiagram\n```\n"));
+  assert.ok(!hasDrawnBlock("# A\n\n```mermaid\nclassDiagram\n```\n", { model: true }));
+  assert.ok(!hasDrawnBlock("# A\n\n```mermaid\nflowchart LR\n```\n"));
   const list = contextDiagrams([{ path: ".devbook/arc42/adr/0038-x.md", markdown: chapter([STATE]) }], ".devbook/arc42/06-runtime-view.md");
   assert.deepEqual(list.map((d) => [d.tag, d.drawn]), [["STATE", false]]);
 });
@@ -213,19 +217,50 @@ test("contextDiagrams lists every block of the context's chapters with kind, nam
   const files = [
     { path: ".devbook/arc42/06-runtime-view.md", markdown: chapter([SEQ, STATE]) },
     { path: ".devbook/arc42/05-building-block-view.md", markdown: "# B\n\n```mermaid\nclassDiagram\n```\n" },
+    { path: ".devbook/arc42/08-model.md", markdown: "# M\n\n```meta\ntype: model\n```\n\n```mermaid\nclassDiagram\n```\n\n```mermaid\nflowchart LR\n```\n" },
     { path: ".devbook/domain/task/domain.task.md", markdown: chapter([STATE]) },
   ];
   const list = contextDiagrams(files, ".devbook/arc42/06-runtime-view.md");
   assert.deepEqual(list.map((d) => [d.tag, d.name, d.where, d.drawn]), [
     ["SEQ", "Capture", "06 runtime view", true],
     ["STATE", "Capture", "06 runtime view", true],
-    ["CLASS", "B", "05 building block view", false],
+    ["CLASS", "B", "05 building block view", true],
+    // A model chapter's class diagram is its Model artboard's: the row opens the chapter.
+    ["CLASS", "M", "08 model", false],
+    ["FLOW", "M", "08 model", false],
   ]);
 });
 
-test("segmentsOf splits the body at drawn blocks and keeps a class block in its text", () => {
+test("a class diagram outside a model chapter: the Model artboard's graph and its relations as steps", () => {
+  const source = [
+    "classDiagram",
+    "  class Order {",
+    "    <<Aggregate Root>>",
+    "    +Guid id",
+    "  }",
+    "  class Line",
+    "  <<Entity>> Line",
+    "  Order \"1\" *-- \"1..*\" Line : contains",
+    "  Order --> Customer",
+  ].join("\n");
+  const g = classGraph(source);
+  assert.deepEqual(g.nodes.map((n) => [n.id, n.border]), [["Order", "accent"], ["Line", "solid"], ["Customer", "dashed"]]);
+  assert.equal(g.root, "Order");
+  const laid = layoutGraph(g);
+  assert.equal(laid.boxes.length, 3);
+  const block = { kind: "class", source };
+  assert.deepEqual(stepsOf(block).map((s) => [s.n, s.from, s.to, s.label]), [[1, "Order", "Line", "1..*  contains"], [2, "Order", "Customer", "association"]]);
+  // A relation the merge-base copy has, written the other way round, is not changed; a new one is.
+  const base = "# A\n\n```mermaid\nclassDiagram\n  Line \"1..*\" --* \"1\" Order : contains\n```\n";
+  assert.deepEqual([...changedSteps(block, base)], [2]);
+  assert.deepEqual([...changedSteps(block, null)], [1, 2]);
+  assert.equal(changedSteps(block, undefined).size, 0);
+});
+
+test("segmentsOf splits the body at drawn blocks; a model chapter keeps its class block in its text", () => {
   const body = chapter([SEQ]) + "\n```mermaid\nclassDiagram\n```\n";
-  const segs = segmentsOf(body);
+  assert.deepEqual(segmentsOf(body).map((s) => s.kind), ["text", "diagram", "text", "diagram"]);
+  const segs = segmentsOf(body, undefined, { model: true });
   assert.deepEqual(segs.map((s) => s.kind), ["text", "diagram", "text"]);
   assert.equal(segs[0].start, 0);
   assert.equal(segs[0].end, segs[1].block.start);
@@ -241,6 +276,10 @@ test("the runtime view's real blocks parse", async () => {
   const blocks = diagramBlocksOf(md).filter((b) => DRAWN.has(b.kind));
   assert.ok(blocks.length >= 5);
   for (const b of blocks) {
+    if (b.kind === "class") {
+      layoutGraph(classGraph(b.source));
+      continue;
+    }
     assert.ok(stepsOf(b).length > 0, `block ${b.index} under ${b.section?.text} has steps`);
     if (b.kind === "sequence") sequenceLayout(parseSequence(b.source));
     else layoutGraph(stateGraph(parseState(b.source)));

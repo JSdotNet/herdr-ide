@@ -6,7 +6,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { colors, fontWeight } from "./backlog-theme.js";
+import { badge, colors, fontWeight } from "./backlog-theme.js";
 import { RELATED_COLOUR } from "./session-list.js";
 import { arc42NumberOf, blocksOf, breadcrumbOf, contextsOf, sectionsOf, stripOf } from "./arc42-view.js";
 import { bodyStart } from "./reading-header.js";
@@ -79,7 +79,7 @@ export function arc42Switch(tab, t, path) {
 
 // The body of a numbered arc42 chapter; null when the chapter is any other or the reader switched
 // to its Markdown.
-// `diagrams` ({ base }, the chapter's merge-base copy) draws its sequence and state diagrams.
+// `diagrams` ({ base }, the chapter's merge-base copy) draws its sequence, state and class diagrams.
 export function arc42Body(tab, t, path, diagrams = null) {
   const s = stateOf(tab, path);
   if (!s || s.asText) return null;
@@ -91,7 +91,7 @@ export function arc42Body(tab, t, path, diagrams = null) {
       .child(div().id("arc42-crumb-chapter").when(Boolean(picked), (el) => el.cursor_pointer().hover((x) => x.text_color(t.foreground))
         .on_click((_e, cx) => pick(s.anchor, cx))).child(crumb.chapter))
       .when(Boolean(picked), (el) => el.child("›").child(div().font_weight(fontWeight.semibold).text_color(t.foreground).child(crumb.section))));
-  if (sections.length) body.child(contents(t, sections, picked, pick));
+  if (sections.length) body.child(contents(t, sections, picked, pick, tab.open.sectionNotes));
   blocks.forEach((b, i) => {
     if (b.kind === "markdown") body.child(markdownBlock(tab, t, path, b, diagrams));
     else if (b.kind === "c4") body.child(viewCard(tab, t, b, i));
@@ -100,8 +100,9 @@ export function arc42Body(tab, t, path, diagrams = null) {
   return body;
 }
 
-// "In this chapter": each `##` and `###`, the picked one selected, C4 beside one holding a view.
-function contents(t, sections, picked, onPick) {
+// "In this chapter": each `##` and `###`, the picked one selected, C4 beside one holding a view,
+// and the orange count of a section's open notes (`notes`, section-notes.js's Map slug → count).
+function contents(t, sections, picked, onPick, notes = null) {
   const list = v_flex().id("arc42-contents").gap(2).pt(8).border_t(1).border_color(t.border)
     .child(div().pb(4).text_size(11).font_weight(fontWeight.semibold).text_color(t.muted).child("IN THIS CHAPTER"));
   sections.forEach((x, i) => {
@@ -112,13 +113,15 @@ function contents(t, sections, picked, onPick) {
       .on_click((_e, cx) => onPick(x.anchor, cx))
       .child(div().flex_1().min_w(0).truncate().when(x.level === 2, (el) => el.font_weight(fontWeight.semibold)).child(x.name))
       .when(x.views.length > 0, (el) => el.child(div().flex_none().text_size(11).text_color(colors.textDisabled)
-        .tooltip(x.views.map((v) => v.title).join(", ")).child("C4"))));
+        .tooltip(x.views.map((v) => v.title).join(", ")).child("C4")))
+      .when((notes?.get(String(x.anchor).toLowerCase()) ?? 0) > 0, (el) => el.child(badge(div()).flex_none()
+        .child(String(notes.get(String(x.anchor).toLowerCase()))))));
   });
   return list;
 }
 
 // A Markdown block, selectable: its range is the block's, `offset` where it starts in the chapter.
-// A sequence or state diagram in it is drawn in place of its source (./diagram-block-view.js).
+// A sequence, state or class diagram in it is drawn in place of its source (./diagram-block-view.js).
 function markdownBlock(tab, t, path, b, diagrams) {
   const drawn = diagrams ? diagramRuns(tab, t, { path, text: b.text, offset: b.offset, base: diagrams.base }) : null;
   if (drawn) return drawn;

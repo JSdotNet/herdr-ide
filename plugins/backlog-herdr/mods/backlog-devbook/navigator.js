@@ -22,6 +22,16 @@ export const AREAS = Object.freeze([
   { key: "ai", label: "AI" },
 ].map(Object.freeze));
 
+// The desktop's DevbookAreaIcon glyphs, one per devbook folder: Lucide's boxes, landmark, cpu,
+// palette and sparkles outlines, each an area-<key>.svg beside this file, stroked in currentColor
+// so the chip's or the row's ink draws it. The arc42 sub-areas (ADR, C4, Quality) and All have none.
+export const AREA_GLYPHS = Object.freeze({ domain: "boxes", arc42: "landmark", tech: "cpu", design: "palette", ai: "sparkles" });
+// The edge a glyph is drawn at beside an area chip and a top folder, px.
+export const GLYPH_SIZE = 14;
+
+// The asset path of an area's glyph, as herdr's svg() takes it; null for a key with none.
+export const areaGlyphOf = (key) => (Object.hasOwn(AREA_GLYPHS, key) ? `mods/backlog-devbook/area-${key}.svg` : null);
+
 // A chapter path from its devbook folder on: .devbook/arc42/x.md, and a legacy root folder's
 // .arc42/x.md, are both arc42/x.md.
 const rest = (path) => {
@@ -202,7 +212,8 @@ function folderNodes(chapters, contextPath) {
 // The navigator for one moment: { areas, states, rows, empty }.
 // - areas: each chip with its chapter count (search applied, state toggles not) and `selected`;
 // - states: each toggle with its count (search and area applied) and `on`;
-// - rows: the tree flattened, [{ key, depth, label, group, open, path, tag, status, notes, bar,
+// - areas also carry `glyph`, the area's glyph asset or null (areaGlyphOf);
+// - rows: the tree flattened, [{ key, depth, label, group, glyph, open, path, tag, status, notes, bar,
 //   mine }], `bar` { built, building, total } on a requirement or invariant row, and on a closed
 //   group that holds any; `notes` on a closed group is the sum under it; `mine` on a chapter
 //   related to the session and on each group holding one.
@@ -222,7 +233,7 @@ export function navigatorOf(tree, { delivery = new Map(), query = "", area = "al
   const all = folders.flatMap((f) => f.chapters);
   const inArea = (c) => area === "all" || areaOf(c.path) === area;
 
-  const areas = AREAS.map((a) => ({ ...a, count: all.filter((c) => a.key === "all" || areaOf(c.path) === a.key).length, selected: a.key === area }));
+  const areas = AREAS.map((a) => ({ ...a, glyph: areaGlyphOf(a.key), count: all.filter((c) => a.key === "all" || areaOf(c.path) === a.key).length, selected: a.key === area }));
   const counted = all.filter(inArea).reduce((n, c) => addUnits(n, unitsOf(delivery.get(c.path))), zero());
   const states = ORDER.map((s) => ({ key: s, label: STATES[s].label, count: counted[s], on: !off.has(s) }));
 
@@ -253,7 +264,9 @@ export function navigatorOf(tree, { delivery = new Map(), query = "", area = "al
   const walk = (n, depth) => {
     if (n.children) {
       const open = words.length > 0 || narrowed || !collapsed.has(n.key);
-      rows.push({ key: n.key, depth, label: n.label, group: true, open, message: n.message ?? null, notes: open ? 0 : notesUnder(n), bar: open ? null : barOf(unitsUnder(n)), mine: mineUnder(n) });
+      // A devbook folder at the top of the whole tree wears its area's glyph.
+      const glyph = depth === 0 && area === "all" ? areaGlyphOf(n.key) : null;
+      rows.push({ key: n.key, depth, label: n.label, group: true, glyph, open, message: n.message ?? null, notes: open ? 0 : notesUnder(n), bar: open ? null : barOf(unitsUnder(n)), mine: mineUnder(n) });
       if (open) for (const c of n.children) walk(c, depth + 1);
       return;
     }
