@@ -2,7 +2,7 @@
 
 The herdr half of the Backlog tooling. Install it under herdr beside
 [`backlog-tools`](../backlog-tools/README.md), the shared plugin, which it declares as a
-dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md) instead.
+dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md); both may share one `~/.claude`.
 
 It holds three skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager) and [`execute-plan`](#execute-plan), beside the herdr layout and mods below,
 the `start-claude.ps1` launcher and the [pull-request hook](#pull-requests). It is the home of
@@ -99,7 +99,7 @@ model turn.
 
 | Port operation | herdr |
 | --- | --- |
-| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `start-claude.ps1 --backlog-unattended orchestrator --session-id <new id>` with the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode auto` when none is set) and the `--config-dir` of the account chosen for the clone's `origin` repository ([Accounts](#accounts); none for Default), and the brief as `task`; the marker lets the session open its own pull request ([Pull requests](#pull-requests)) |
+| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `start-claude.ps1 --backlog-unattended orchestrator --session-id <new id>` with the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode auto` when none is set) and the `--config-dir` of the account chosen for the clone's `origin` repository ([Accounts](#accounts); none for Default), and the brief as `task` — a plan request's `/backlog-desktop:execute-plan` (or `/backlog-tools:`) brief as `/backlog-herdr:execute-plan`, its tag and landing kept, so the plan's entries run as children of its tab; the marker lets the session open its own pull request ([Pull requests](#pull-requests)) |
 | Report id | that new id — Claude's transcript id, the one its `link_session` carries |
 | List | `hc ls --json --all`: the sessions started here by transcript id, and the person's own Claude terminals by address |
 | Read state | the terminal's status: `working` working, `blocked` waiting, `idle` or `done` idle; a live terminal that has not reported yet working |
@@ -180,7 +180,10 @@ one repository, is not built: the skill keeps to its repository itself.
 
 `skills/execute-plan` is `backlog-desktop`'s `execute-plan` for herdr, started by the person as
 `/backlog-herdr:execute-plan +<tag> [branch|stacked]` in the plan's herdr tab. Each prompt entry runs
-as a **child** of that tab's terminal, so the plan session owns its entry sessions:
+as a **child** of that tab's terminal, so the plan session owns its entry sessions. It never runs an entry
+in the plan session or as a sub-agent (Claude Desktop's **Fallback**): a failed start blocks that entry,
+and where no child can start at all the run stops and tells the person. A plan request the orchestrator
+starts runs this skill, not `backlog-desktop`'s, both installed in one `~/.claude`:
 
 | | herdr |
 | --- | --- |
@@ -1002,7 +1005,12 @@ The Agents tab warns about a folder with no login — neither a `.credentials.js
 is not checked instead — or no `backlog-herdr` in its `plugins/installed_plugins.json`; it copies
 nothing into it. The chat, the Activity pane, the
 artifacts and the Agents row's resume look for a session's transcript under every account's
-folder as well as `~/.claude`, and Agent Usage counts each account's sessions.
+folder as well as `~/.claude`, and Agent Usage counts each account's sessions. herdr lets a mod's
+file reads into home alone, so those mods, Devbook and New session's skills read a Claude folder
+through their copy of `mods/backlog-agents/claude-files.js`, held byte for byte by
+`tests/shared-copies.test.mjs`: inside home with the file system, outside it through `node` and
+herdr's `readTextFile`. An account folder anywhere on disk is read, and one that cannot be read
+leaves the others as they were.
 
 ## The Backlog layout
 

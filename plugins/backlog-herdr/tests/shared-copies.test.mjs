@@ -70,6 +70,16 @@ for (const copy of [
   });
 }
 
+// Every mod that reads a Claude folder reads it through the Agents mod's claude-files.js, so an
+// account's folder outside home is read and an unreadable one degrades only itself: the Agents row's
+// resume, the settings dialog's Agents tab, New session's skills, the chat, Activity, artifacts and Devbook.
+for (const mod of ["backlog-area", "backlog-sessions", "backlog-chat", "backlog-session", "backlog-artifacts", "backlog-devbook"]) {
+  test(`mods/${mod}/claude-files.js is mods/backlog-agents/claude-files.js, unchanged`, () => {
+    const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "claude-files.js"), "utf8").replace(/\r\n/g, "\n");
+    assert.equal(read(mod), read("backlog-agents"), `edit mods/backlog-agents/claude-files.js and copy it to mods/${mod}/claude-files.js`);
+  });
+}
+
 // The Queue draws a plan request's progress as the Projects menu draws a plan's.
 test("mods/backlog-queue/progress.js is mods/backlog-projects/progress.js, unchanged", () => {
   const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "progress.js"), "utf8").replace(/\r\n/g, "\n");

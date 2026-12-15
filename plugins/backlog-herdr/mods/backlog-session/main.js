@@ -24,12 +24,13 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { readFile, readdir, exists } from "fs/promises";
 import os from "os";
-import { agents, appHome, checking, exec, focused, hc, home, panes, props, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, hc, home, panes, props, readTextFile, shared, terminals, theme, window as app } from "herdr";
 import { claudeFoldersReader } from "./agent-settings.js";
+import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import { BacklogClient } from "./backlog.js";
 import { design, fonts, message, palette } from "./backlog-theme.js";
 import {
-  SELECTED, contextBreakdown, emptyFacts, entryView, folderName, followedAddress, foldSubagentText, foldText, formatShare, formatTokens,
+  SELECTED, contextBreakdown, emptyFacts, entryView, followedAddress, foldSubagentText, foldText, formatShare, formatTokens,
   COUNT_CHANGES_MS, changesFromShortstat, diffBase, ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow,
   shouldAskGitHub, shownChanges, taskLook, windowLabel, worktreeText,
 } from "./session.js";
@@ -38,6 +39,8 @@ const CLAUDE = `${home()}/.claude`;
 // Every Claude folder a session may run under: ~/.claude, then each account's in the Backlog agent
 // settings (./agent-settings.js claudeFoldersReader, backlog-agents' copy), read again at most every 30 s.
 const claudeFoldersNow = claudeFoldersReader({ read: (path) => readFile(path, "utf8"), appHome, home: home() });
+// Those folders' files, an account's outside home included (./claude-files.js, backlog-agents' copy).
+const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
 // How often the shown session's transcript is looked at, and Backlog's entry re-read.
 const TICK_MS = 2_000;
 const ENTRY_MS = 30_000;
@@ -53,13 +56,6 @@ const SUBAGENTS_MS = 10_000;
 const OPENED_MS = 10 * 60_000;
 // How long a copy button shows its tick.
 const COPIED_MS = 1_500;
-
-// UTF-8 bytes as a string (this runtime's Buffer can't decode, and there's no TextDecoder).
-function utf8(bytes) {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return decodeURIComponent(escape(bin));
-}
 
 // The process tree, parent pid → [{ pid }], as backlog-chat reads it.
 async function children() {
@@ -83,16 +79,13 @@ async function sessionUnder(address) {
   const shell = JSON.parse(got.stdout)?.pid;
   if (!Number.isFinite(shell)) return null;
   // pid → the Claude folder whose sessions/ holds it.
-  const known = new Map();
-  for (const folder of await claudeFoldersNow()) {
-    for (const f of await readdir(`${folder}/sessions`).catch(() => [])) if (f.endsWith(".json")) known.set(Number(f.slice(0, -5)), folder);
-  }
+  const known = await sessionFolders(claudeFs, await claudeFoldersNow());
   const tree = known.has(shell) ? null : await children();
   const queue = [shell];
   while (queue.length) {
     const pid = queue.shift();
     if (known.has(pid)) {
-      const file = JSON.parse(await readFile(`${known.get(pid)}/sessions/${pid}.json`, "utf8"));
+      const file = JSON.parse(await claudeFs.readText(`${known.get(pid)}/sessions/${pid}.json`));
       return typeof file?.sessionId === "string" ? file.sessionId : null;
     }
     queue.push(...(tree?.get(pid) ?? []));
@@ -103,32 +96,17 @@ async function sessionUnder(address) {
 // A shown session's state that is read from its files and from GitHub, before any is read.
 const unread = () => ({ side: new Map(), sideAt: 0, nudgesSeen: 0, github: null, prNumber: null, primed: false, opened: null, changes: null, changesSeen: 0 });
 
-// Where a transcript's whole lines end: just after its last newline.
-const end0 = (bytes) => bytes.lastIndexOf(10) + 1;
-
 // A session's transcript, under whichever Claude folder it ran in.
 async function transcriptOf(sessionId, cwd) {
-  const folders = await claudeFoldersNow();
-  if (cwd) {
-    for (const folder of folders) {
-      const guess = `${folder}/projects/${folderName(cwd)}/${sessionId}.jsonl`;
-      if (await exists(guess)) return guess;
-    }
-  }
-  for (const folder of folders) {
-    for (const dir of await readdir(`${folder}/projects`).catch(() => [])) {
-      const file = `${folder}/projects/${dir}/${sessionId}.jsonl`;
-      if (await exists(file)) return file;
-    }
-  }
-  return null;
+  return transcriptIn(claudeFs, await claudeFoldersNow(), sessionId, cwd);
 }
 
 // A settings file's JSON, or null when it is missing or does not parse.
 async function settingsAt(file) {
   try {
-    if (!(await exists(file))) return null;
-    const parsed = JSON.parse(await readFile(file, "utf8"));
+    const text = await claudeFs.readText(file);
+    if (!text) return null;
+    const parsed = JSON.parse(text);
     return parsed && typeof parsed === "object" ? parsed : null;
   } catch {
     return null;
@@ -260,22 +238,21 @@ export default class SessionSidebar extends View {
     s.readAt = Date.now();
     const shownFacts = (f) => JSON.stringify([f.tasks, f.context, f.artifacts, f.entryId, f.pullRequest, f.cwd, f.branch, f.contextRevision]);
     const before = shownFacts(s.facts);
-    const bytes = await readFile(s.file);
-    if (bytes.length < s.pos) Object.assign(s, { pos: 0, facts: emptyFacts(), ...unread() });
-    const last = end0(bytes);
-    const grew = last > s.pos;
-    let end = s.pos + CHUNK < last ? bytes.lastIndexOf(10, s.pos + CHUNK - 1) + 1 : last;
-    if (end <= s.pos) end = last;
-    if (end > s.pos) {
-      foldText(s.facts, utf8(bytes.subarray(s.pos, end)));
-      s.pos = end;
+    let got = await claudeFs.readAfter(s.file, s.pos, CHUNK);
+    if (got?.text === null) {
+      Object.assign(s, { pos: 0, facts: emptyFacts(), ...unread() });
+      got = await claudeFs.readAfter(s.file, 0, CHUNK);
     }
+    if (!got) throw new Error(`The transcript cannot be read: ${s.file}`);
+    const grew = got.end > s.pos || got.more;
+    if (got.text) foldText(s.facts, got.text);
+    s.pos = got.end;
     // Once the transcripts name the pull request, its sub-agents have nothing more to say: GitHub
     // keeps its state current.
     if (!s.facts.pullRequest && (grew || Date.now() - s.sideAt > SUBAGENTS_MS)) await this.readSubagents(s);
     this.problem = null;
     changed = changed || before !== shownFacts(s.facts);
-    return (await this.settle(s, address, s.pos === last)) || changed;
+    return (await this.settle(s, address, !got.more)) || changed;
   }
 
   // After the transcripts: the entry, what GitHub says of the pull request, and whether it just
@@ -298,20 +275,18 @@ export default class SessionSidebar extends View {
   }
 
   // The sub-agents' transcripts, beside the session's (<session>/subagents/*.jsonl), folded for the
-  // pull request alone, each from where it was last read; one whose size has not changed is skipped.
+  // pull request alone, each from where it was last read.
   async readSubagents(s) {
     s.sideAt = Date.now();
     const folder = `${s.file.replace(/\.jsonl$/, "")}/subagents`;
-    const names = (await readdir(folder).catch(() => [])).filter((f) => f.endsWith(".jsonl"));
+    const names = (await claudeFs.list(folder)).filter((f) => f.endsWith(".jsonl"));
     for (const name of names) {
       const file = `${folder}/${name}`;
-      const pos = s.side.get(file) ?? 0;
-      const bytes = await readFile(file).catch(() => null);
-      if (!bytes || bytes.length === pos) continue;
-      const from = bytes.length < pos ? 0 : pos;
-      const last = end0(bytes);
-      if (last > from) foldSubagentText(s.facts, utf8(bytes.subarray(from, last)));
-      s.side.set(file, last);
+      let got = await claudeFs.readAfter(file, s.side.get(file) ?? 0);
+      if (got?.text === null) got = await claudeFs.readAfter(file, 0);
+      if (!got) continue;
+      if (got.text) foldSubagentText(s.facts, got.text);
+      s.side.set(file, got.end);
     }
   }
 

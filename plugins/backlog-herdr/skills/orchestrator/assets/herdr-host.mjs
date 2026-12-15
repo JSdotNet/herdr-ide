@@ -9,7 +9,7 @@
 //               launcher takes it), --session-id <a new id> and the
 //               entry-session profile's --permission-mode (auto unless the person chose
 //               acceptEdits or dontAsk) and --settings, the account's --config-dir when it is not
-//               Default, and the brief as `task`
+//               Default, and the brief as `task` (a plan's on herdr's execute-plan, herdrBrief)
 //   Report id   that new id: Claude's transcript id, the one the session's link_session carries
 //   List        `hc ls --json --all`
 //   Read state  the terminal's `status` there: working → working, blocked → waiting, idle or
@@ -95,9 +95,17 @@ export function launchArgv({ launcher, transcriptId, shell = "pwsh", profile = n
     return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, ...marker, "--session-id", transcriptId, ...profileArguments(profile, { pluginCacheFile, configDir, defaultAccount })];
 }
 
+// The brief a herdr tab starts on. The app's plan brief names Claude Desktop's execute-plan (local
+// ADR 0038 §2 writes it `/backlog-tools:`); in herdr that skill would run the entries as its
+// Fallback sub-agents, never as children of the plan's tab, so the plan runs herdr's own, with its
+// tag and landing kept. Every other brief is the app's, unchanged.
+export function herdrBrief(brief) {
+    return String(brief ?? "").replace(/^\/backlog-(?:desktop|tools):execute-plan(?=\s|$)/, "/backlog-herdr:execute-plan");
+}
+
 // The tab.new arguments for one start. `focus: false` keeps the person's own tab in front.
 export function tabNewArguments({ title, folder, launcher, transcriptId, brief, shell, profile, pluginCacheFile, configDir, defaultAccount, marks = false }) {
-    return { name: String(title ?? ""), folder, argv: launchArgv({ launcher, transcriptId, shell, profile, pluginCacheFile, configDir, defaultAccount, marks }), task: brief, focus: false };
+    return { name: String(title ?? ""), folder, argv: launchArgv({ launcher, transcriptId, shell, profile, pluginCacheFile, configDir, defaultAccount, marks }), task: herdrBrief(brief), focus: false };
 }
 
 // `hc ls --json` read: the terminals, live and finished. Throws on output that is not herdr's.

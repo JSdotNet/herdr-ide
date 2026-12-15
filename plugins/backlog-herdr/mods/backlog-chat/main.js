@@ -19,6 +19,7 @@ import { agents, terminals, panes, focused, props, layout, hc, exec, home, run, 
 // Backlog's look (../../theme): herdr's own `fonts()` keeps its name, so the theme's families come in as backlogFonts.
 import { design, fonts as backlogFonts, message as messageStyle, palette } from "./backlog-theme.js";
 import { claudeFoldersReader } from "./agent-settings.js";
+import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import COMMANDS from "./commands.js";
 import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
@@ -43,6 +44,8 @@ const diskKey = (claude, folder) => `${claude ?? CLAUDE}|${folder}`;
 // Every Claude folder a session may run under: ~/.claude, then each account's in the Backlog agent
 // settings (./agent-settings.js claudeFoldersReader, backlog-agents' copy), read again at most every 30 s.
 const claudeFoldersNow = claudeFoldersReader({ read: (path) => readTextFile(path), appHome, home: home() });
+// Those folders' files, an account's outside home included (./claude-files.js, backlog-agents' copy).
+const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
 // The chat's look, shared by every copy and kept across restarts; the ⚙ popup changes it.
 // size: the message text in px (the rest scales with it); font: "ui", "mono" (the terminals') or a family on this computer;
 // width: "full" or "narrow" (a readable column); tools: "show" or "hide" the tool-call rows;
@@ -310,8 +313,8 @@ const OPENS = new Set(["add-dir", "agents", "artifacts", "color", "config", "con
 const MENU_ROWS = 8;
 // skills.js's file system: this machine's, a missing file null and a missing folder empty.
 const DISK = {
-  readText: (path) => readFile(path, "utf8").catch(() => null),
-  readdir: (path) => readdir(path).catch(() => []),
+  readText: (path) => claudeFs.readText(path),
+  readdir: (path) => claudeFs.list(path),
 };
 // A folder's skills found on disk are read again after this long (the "+" menu reads them on open).
 const DISK_MS = 60_000;
@@ -452,10 +455,7 @@ async function inContainer(where, p) {
 async function locate(address, tree = null) {
   const shell = JSON.parse((await hc(["get", address, "--json"])).stdout).pid;
   // pid → the Claude folder whose sessions/ holds it.
-  const known = new Map();
-  for (const folder of await claudeFoldersNow()) {
-    for (const f of await readdir(`${folder}/sessions`).catch(() => [])) if (f.endsWith(".json")) known.set(Number(f.slice(0, -5)), folder);
-  }
+  const known = await sessionFolders(claudeFs, await claudeFoldersNow());
   if (known.has(shell)) return { pid: shell, claude: known.get(shell) };
   tree ??= await children();
   const queue = [shell];
@@ -476,37 +476,16 @@ async function locate(address, tree = null) {
 
 const folderName = (cwd) => cwd.replace(/[^A-Za-z0-9]/g, "-");
 
-// UTF-8 bytes as a string (this runtime's Buffer can't decode, and there's no TextDecoder).
-function utf8(bytes) {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return decodeURIComponent(escape(bin));
-}
-
-// A local file's whole lines after byte `pos`, and the byte they end at; text null if the file
-// shrank. Read as bytes, decoding only the new part: decoding all of a 10 MB transcript on every
-// change took Herdr's UI thread 60–150 ms (the bytes alone take ~25 ms).
-// At most `max` bytes at a time (more: there's more after `end`): a 25 MB transcript decoded and
-// read in one go ran past Herdr's time limit and the chat stayed empty (2026-10-31).
-async function readAfter(file, pos, max = Infinity) {
-  const bytes = await readFile(file);
-  if (bytes.length < pos) return { text: null, end: 0 };
-  const last = bytes.lastIndexOf(10) + 1;
-  let end = pos + max < last ? bytes.lastIndexOf(10, pos + max - 1) + 1 : last;
-  if (end <= pos) end = last; // one line longer than max
-  return end > pos ? { text: utf8(bytes.subarray(pos, end)), end, more: end < last } : { text: "", end: pos };
-}
+// A transcript's whole lines after byte `pos`, and the byte they end at; text null if the file
+// shrank, nothing new while it cannot be read (./claude-files.js readAfter). Read as bytes, decoding
+// only the new part: decoding all of a 10 MB transcript on every change took Herdr's UI thread
+// 60–150 ms (the bytes alone take ~25 ms). At most `max` bytes at a time (more: there's more after
+// `end`): a 25 MB transcript decoded and read in one go ran past Herdr's time limit and the chat
+// stayed empty (2026-10-31).
+const readAfter = async (file, pos, max = Infinity) => (await claudeFs.readAfter(file, pos, max)) ?? { text: "", end: pos };
 
 // A session's transcript, under the Claude folder it runs in.
-async function transcriptOf(session, claude = CLAUDE) {
-  const guess = `${claude}/projects/${folderName(session.cwd)}/${session.sessionId}.jsonl`;
-  if (await exists(guess)) return guess;
-  for (const dir of await readdir(`${claude}/projects`)) {
-    const file = `${claude}/projects/${dir}/${session.sessionId}.jsonl`;
-    if (await exists(file)) return file;
-  }
-  return null;
-}
+const transcriptOf = (session, claude = CLAUDE) => transcriptIn(claudeFs, [claude], session.sessionId, session.cwd);
 
 // A /resume typed into Claude's own prompt changes its session, but sessions/<pid>.json keeps
 // the one from the last /clear (Claude 2.1.306; seen 2026-11-09: a dev-container agent /clear'd,
@@ -571,13 +550,10 @@ async function scanTranscripts(where, folder, at) {
 async function sessionOf(where, taken = null) {
   if (!where.container) {
     const claude = where.claude ?? CLAUDE;
-    const text = await readFile(`${claude}/sessions/${where.pid}.json`, "utf8").catch(() => null);
+    const text = await claudeFs.readText(`${claude}/sessions/${where.pid}.json`);
     let file = null;
     try { file = text ? JSON.parse(text) : null; } catch { return null; }
-    return file && followResume(where, file, async () => {
-      const bytes = await readFile(`${claude}/history.jsonl`).catch(() => null);
-      return bytes ? utf8(bytes.subarray(Math.max(0, bytes.length - HISTORY_TAIL))) : "";
-    }, null, taken);
+    return file && followResume(where, file, async () => (await claudeFs.readTail(`${claude}/history.jsonl`, HISTORY_TAIL)) ?? "", null, taken);
   }
   const r = await inDocker(where, "p=$2; n=$(readlink /proc/$p/ns/pid 2>/dev/null); k=$(awk '{print $22}' /proc/$p/stat 2>/dev/null); s=$(for f in /proc/$p/fd/*; do readlink \"$f\"; done 2>/dev/null | sed -n \"s#^/tmp/claude-[0-9]*/[^/]*/\\([0-9a-f-]\\{36\\}\\)/.*#\\1#p\" | head -n 1); c=$(readlink /proc/$p/cwd 2>/dev/null); printf '{\"ns\":\"%s\",\"ticks\":\"%s\",\"fd\":\"%s\",\"cwd\":\"%s\",\"file\":' \"$n\" \"$k\" \"$s\" \"$c\"; cat \"$d/sessions/$p.json\" 2>/dev/null || echo null; echo \"}\"; echo --history--; tail -c $3 \"$d/history.jsonl\" 2>/dev/null", String(where.pid), String(HISTORY_TAIL));
   const [head, history = ""] = r.stdout.split("--history--\n");
@@ -1720,7 +1696,7 @@ export default class ClaudeChat extends View {
       this.claudeSettingsAt = Date.now();
       this.claudeSettingsOf = claudeNow;
       cx.spawn(async (cx) => {
-        const text = await readFile(`${claudeNow}/settings.json`, "utf8").catch(() => null);
+        const text = await claudeFs.readText(`${claudeNow}/settings.json`);
         let s = null;
         try { s = text ? JSON.parse(text) : null; } catch {}
         if (JSON.stringify(s) !== JSON.stringify(this.claudeSettings)) { this.claudeSettings = s; cx.notify(); }
@@ -1779,8 +1755,10 @@ export default class ClaudeChat extends View {
             this.fill = null;
             this.session = session; this.file = file; this.problem = file ? null : "No transcript yet: say something.";
             if (file) { await this.load(cx); if (!where.container) this.watch(file, cx); }
-          } else if (where.container || this.stale) {
-            // Back to a kept chat: read what was added while away, and watch its folder again.
+          } else if (where.container || this.stale || !claudeFs.inHome(this.file)) {
+            // Back to a kept chat: read what was added while away, and watch its folder again. An
+            // account's transcript outside home is read every tick as well, as a container's is: herdr
+            // may not watch a folder outside its read roots, and only the new bytes are read.
             this.stale = false;
             await this.load(cx);
             if (!where.container && this.address === address) this.watch(this.file, cx);
@@ -1873,7 +1851,12 @@ export default class ClaudeChat extends View {
           this.items = []; this.tools = new Map(); this.skills = new Map(); this.subs = new Map(); this.trail = []; this.pos = 0;
           this.fill = null;
           this.again = true;
-        } else if (text) { this.ingest(text); this.pos = end; if (more) this.again = true; }
+        } else {
+          // A part skipped (one line over a read's limit outside home, or not UTF-8) still moves `pos` on.
+          if (text) this.ingest(text);
+          if (end > this.pos) this.pos = end;
+          if (more) this.again = true;
+        }
       } while (this.again && file === this.file);
     } finally { if (this.loading === file) this.loading = null; }
   }
@@ -1927,9 +1910,9 @@ export default class ClaudeChat extends View {
       }
     } else {
       const finished = new Set([...subs.values()].filter((s) => s.finished).map((s) => s.name));
-      for (const f of await readdir(dir).catch(() => [])) {
+      for (const f of await claudeFs.list(dir)) {
         const name = f.endsWith(".meta.json") ? f.slice(0, -".meta.json".length) : null;
-        if (name && !finished.has(name)) metas.push([name, await readFile(`${dir}/${f}`, "utf8").catch(() => null)]);
+        if (name && !finished.has(name)) metas.push([name, await claudeFs.readText(`${dir}/${f}`)]);
       }
     }
     for (const [name, text] of metas) {
@@ -1947,8 +1930,13 @@ export default class ClaudeChat extends View {
       const finished = sub.finished;
       if (where?.container) await this.loadDocker(where, sub);
       else {
-        const { text, end } = await readAfter(sub.file, sub.pos).catch(() => ({ text: "" }));
-        if (text) { this.ingest(text, sub); sub.pos = end; }
+        for (;;) {
+          const { text, end, more } = await readAfter(sub.file, sub.pos).catch(() => ({ text: "" }));
+          if (text) this.ingest(text, sub);
+          if (!(end > sub.pos)) break;
+          sub.pos = end;
+          if (!more) break;
+        }
       }
       if (finished) sub.read = true;
     }
@@ -2501,7 +2489,7 @@ export default class ClaudeChat extends View {
       : await exec("sh", ["-c", 'n=$(grep -n -m1 -F "$2" "$1" | cut -d: -f1) && [ -n "$n" ] && head -n "$n" "$1" | sed "s/\\"sessionId\\":\\"$3\\"/\\"sessionId\\":\\"$4\\"/g" > "$5"',
         "sh", file, mark, old, id, dest]).catch((e) => ({ code: -1, stderr: String(e) }));
     this.forkErr = r.code === 0 ? null : (r.code === 3 ? "message not found in the transcript" : (r.stderr || `exit ${r.code}`).slice(0, 300));
-    return r.code === 0 && (await exists(dest)) ? id : null;
+    return r.code === 0 && (await claudeFs.exists(dest)) ? id : null;
   }
 
   keys(...keys) {

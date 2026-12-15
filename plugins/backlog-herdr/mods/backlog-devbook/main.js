@@ -34,7 +34,7 @@
 // area chip, a C4 card's Open view and a C4 link chip open the C4 view in the pane instead
 // (./c4-open.js, ./c4-artboard.js), held in this.c4 until a chapter opens.
 
-import { mkdir, readFile } from "fs/promises";
+import { mkdir } from "fs/promises";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { agents, appHome, checking, exec, focused, home, panes, props, readTextFile, shared, terminals, theme, window as app, writeTextFile } from "herdr";
@@ -59,7 +59,7 @@ import { requirementBody, requirementSwitch } from "./requirement-pane.js";
 import { arc42Body, arc42Strip, arc42Switch } from "./arc42-pane.js";
 import { c4Pane } from "./c4-artboard.js";
 import { openC4Area, openC4Element } from "./c4-open.js";
-import { sessionIdOf, transcriptOf, utf8 } from "./claude-session.js";
+import { sessionIdOf, transcriptAfter, transcriptOf } from "./claude-session.js";
 import {
   RELATED_COLOUR, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
   rowVerdict, sessionLine, withPostedNote,
@@ -381,23 +381,16 @@ export default class DevbookTab extends View {
     if (!s.sessionId) return s;
     if (!s.file) s.file = await transcriptOf(s.sessionId, panes().find((p) => p.terminal === address)?.cwd ?? null).catch(() => null);
     if (!s.file) return s;
-    const bytes = await readFile(s.file).catch(() => null);
-    if (bytes === null) return s;
-    if (bytes.length < s.pos) Object.assign(s, { pos: 0, facts: emptySessionFacts() });
-    const last = bytes.lastIndexOf(10) + 1;
-    let end = s.pos + CHUNK < last ? bytes.lastIndexOf(10, s.pos + CHUNK - 1) + 1 : last;
-    if (end <= s.pos) end = last;
-    if (end > s.pos) {
-      let text = null;
-      try {
-        text = utf8(bytes.subarray(s.pos, end));
-      } catch {
-        // malformed UTF-8: the part is skipped rather than read again forever
-      }
-      if (text !== null) foldSessionText(s.facts, text);
-      s.pos = end;
+    // A part that is not UTF-8 is skipped rather than read again forever (./claude-files.js).
+    let got = await transcriptAfter(s.file, s.pos, CHUNK);
+    if (got?.text === null) {
+      Object.assign(s, { pos: 0, facts: emptySessionFacts() });
+      got = await transcriptAfter(s.file, 0, CHUNK);
     }
-    s.behind = s.pos < last;
+    if (!got) return s;
+    if (got.text) foldSessionText(s.facts, got.text);
+    s.pos = got.end;
+    s.behind = got.more;
     return s;
   }
 

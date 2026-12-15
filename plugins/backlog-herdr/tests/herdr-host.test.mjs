@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { deliverAnswers, dispatchRequest, countSessions, requestBackground } from "../skills/orchestrator/assets/dispatcher-logic.mjs";
 import {
     deliveryTarget,
+    herdrBrief,
     herdrHost,
     launchArgv,
     launcherMarks,
@@ -26,6 +27,7 @@ import {
     worktreePlace,
 } from "../skills/orchestrator/assets/herdr-host.mjs";
 import { OPERATIONS } from "../skills/orchestrator/assets/session-host-port.mjs";
+import { fixBrief } from "../../backlog-tools/resources/dispatch/assets/mend-logic.mjs";
 import { fakeSessionHost } from "../../backlog-tools/resources/dispatch/assets/fake-session-host.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -91,6 +93,29 @@ test("tab.new runs Claude through the launcher, in auto, on a named conversation
     });
     // tab.new, never `hc run --parent`: a session has no parent to end with, so it outlives the orchestrator.
     assert.ok(!launchArgv({ launcher: LAUNCHER, transcriptId: "i" }).includes("--parent"));
+});
+
+test("a plan brief runs herdr's execute-plan, keeping its tag and landing; every other brief passes unchanged", () => {
+    assert.equal(herdrBrief("/backlog-desktop:execute-plan +orchestrator-pm-roles branch"), "/backlog-herdr:execute-plan +orchestrator-pm-roles branch");
+    assert.equal(herdrBrief("/backlog-tools:execute-plan +three_level-spec stacked"), "/backlog-herdr:execute-plan +three_level-spec stacked");
+    assert.equal(herdrBrief("/backlog-herdr:execute-plan +p branch"), "/backlog-herdr:execute-plan +p branch");
+    const others = [
+        "/backlog-tools:run-plan-item entry `0f6c1b1e-2a3b-4c5d-8e9f-0a1b2c3d4e5f`:",
+        "/delivery:pr-merge-ready repository `JSdotNet/Backlog` pullRequest `12` head `abc1234`",
+        fixBrief("JSdotNet/Backlog", 9, "abc1234"),
+        "/backlog-desktop:execute-planner +p branch",
+        "run /backlog-desktop:execute-plan +p branch",
+    ];
+    for (const brief of others) assert.equal(herdrBrief(brief), brief);
+    const plan = (brief) => tabNewArguments({ title: "PLAN p", folder: "D:/worktrees/herdr/Backlog/x", launcher: LAUNCHER, transcriptId: "id-1", brief }).task;
+    assert.equal(plan("/backlog-desktop:execute-plan +p branch"), "/backlog-herdr:execute-plan +p branch");
+    assert.equal(plan(others[0]), others[0]);
+});
+
+test("a plan request the orchestrator starts opens its tab on herdr's execute-plan", async () => {
+    const { calls, host } = herdr();
+    await host.start({ cwd: "D:/Repos/Backlog", brief: "/backlog-desktop:execute-plan +orchestrator-pm-roles branch", title: "PLAN orchestrator-pm-roles", background: requestBackground("r8") });
+    assert.equal(JSON.parse(calls.find((c) => c[0] === "herdr-app")[3]).task, "/backlog-herdr:execute-plan +orchestrator-pm-roles branch");
 });
 
 test("a dispatched session launches with the entry-session profile the person set, never bypassPermissions", () => {
