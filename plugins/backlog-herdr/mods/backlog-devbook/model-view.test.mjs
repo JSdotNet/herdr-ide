@@ -251,3 +251,36 @@ test("Backlog's own Task model reads as the Model artboard", () => {
   assert.deepEqual(layout.ranks[0], ["Task"]);
   assert.ok(layout.ranks[1].includes("SubItem"));
 });
+
+test("a mermaid block that opens with --- frontmatter is still the class diagram", () => {
+  const md = "# M\n\n## Model diagram\n\n```mermaid\n---\ntitle: Task\n---\nclassDiagram\n  class Task\n```\n";
+  const source = classDiagramOf(md);
+  assert.match(source, /class Task/);
+  assert.doesNotMatch(source, /title/);
+  assert.deepEqual(parseClassDiagram("---\ntitle: Task\n---\nclassDiagram\n  class Task").classes.map((c) => c.id), ["Task"]);
+});
+
+test("a field bullet wrapped onto a continuation line keeps that line's Rules: links", () => {
+  const md = "# M\n\n## Fields\n\n### State\n\n- `status` — The state, wrapped\n  onto a second line. Rules: [one](domain.invariants.md#a).\n- `id` — Identity.\n";
+  const [group] = fieldGroupsOf(".devbook/domain/m/model.md", md);
+  assert.equal(group.fields[0].meaning, "The state, wrapped onto a second line.");
+  assert.deepEqual(group.rules, [{ path: ".devbook/domain/m/domain.invariants.md", anchor: "a" }]);
+  assert.equal(group.fields.length, 2);
+});
+
+test("two-way arrows are relations, drawn without a head", () => {
+  const d = parseClassDiagram("classDiagram\n  A <--> B\n  C *--* D\n  E o--o F\n  G <..> H\n  A --> C");
+  assert.deepEqual(d.relations.map((r) => [r.from, r.to, r.kind, Boolean(r.twoWay)]), [
+    ["A", "B", "association", true], ["C", "D", "composition", true], ["E", "F", "aggregation", true],
+    ["G", "H", "dependency", true], ["A", "C", "association", false],
+  ]);
+  assert.deepEqual(modelGraphOf(d).edges.map((e) => e.arrow), [false, false, false, false, true]);
+});
+
+test("nested generics read as one class and show in angle brackets", () => {
+  const d = parseClassDiagram("classDiagram\n  class Box~List~int~~ {\n    +List~List~int~~ rows\n    +Map~K, List~V~~ index\n  }\n  Box~List~int~~ --> Item~T~");
+  assert.deepEqual(d.classes.map((c) => c.id), ["Box", "Item"]);
+  assert.deepEqual(d.relations.map((r) => [r.from, r.to]), [["Box", "Item"]]);
+  assert.deepEqual(d.classes[0].members.map(memberText), ["rows : List<List<int>>", "index : Map<K, List<V>>"]);
+  assert.equal(memberText("+List~int~ ids"), "ids : List<int>");
+});

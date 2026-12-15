@@ -168,3 +168,10 @@ test("a heading below ### counts its modules toward the section over it", () => 
   assert.deepEqual(blocks.map((b) => b.kind), ["markdown", "modules"]);
   assert.equal(blocks[1].anchor, "adapters");
 });
+
+test("a legacy root-level .arc42/ devbook is recognised", () => {
+  assert.equal(arc42NumberOf(".arc42/05-building-block-view.md"), 5);
+  assert.equal(arc42NumberOf(".arc42/adr/0001-desktop-stack.md"), null);
+  assert.equal(c4ChapterOf("containers", [{ path: ".arc42/c4/containers.md" }]), ".arc42/c4/containers.md");
+  assert.deepEqual(contextsOf([".domain/work/context.md"]), [{ key: "work", path: ".domain/work/context.md" }]);
+});

@@ -123,6 +123,34 @@ export function headingsOf(markdown) {
   return headings;
 }
 
+// Lines with every fenced block taken out — by headingsOf's fence rule, a meta block included — a
+// fence's lines becoming "" so line numbers hold.
+export function unfenced(lines) {
+  let fence = null;
+  return lines.map((line) => {
+    const marker = FENCE.exec(line);
+    if (fence !== null) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = null;
+      return "";
+    }
+    if (marker) {
+      fence = marker[1];
+      return "";
+    }
+    return line;
+  });
+}
+
+// Where the section under headings[index] lies, its heading excluded: { start, end }, the line
+// indexes it runs over — from the line under the heading up to the next heading at its level or
+// above, else the end of `total` lines. null when there is no such heading.
+export function sectionSpan(headings, index, total) {
+  const h = headings[index];
+  if (!h) return null;
+  const next = headings.slice(index + 1).find((x) => x.level <= h.level);
+  return { start: h.line, end: next ? next.line - 1 : total };
+}
+
 // The headings as a tree: each one's children are the deeper headings under it.
 export function headingTree(headings) {
   const roots = [];

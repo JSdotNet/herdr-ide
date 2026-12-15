@@ -173,3 +173,16 @@ test("a chapter related to the session, and each group holding one, carries the 
   assert.deepEqual(only.rows.map((r) => r.label), ["Work", "Task", "Requirements"]);
   assert.ok(only.rows.every((r) => r.mine));
 });
+
+test("a legacy root-level .arc42/ chapter is in its area", () => {
+  assert.equal(areaOf(".arc42/10-quality-requirements.md"), "quality");
+  assert.equal(areaOf(".arc42/adr/0001-local-first.md"), "adr");
+  assert.equal(areaOf(".arc42/05-building-block-view.md"), "arc42");
+  assert.equal(kindTagOf(".domain/work/model.task.md"), "MOD");
+  assert.equal(areaOf("README.md"), null);
+});
+
+test("a chapter at the top of the domain folder is labelled with its name, not its index", () => {
+  const top = { contexts: [{ context: { key: "domain", path: ".devbook/domain" }, chapters: [{ path: ".devbook/domain/README.md" }, { path: ".devbook/domain/glossary.md" }] }] };
+  assert.ok(navigatorOf(top).rows.filter((r) => !r.group).every((r) => typeof r.label === "string" && r.label));
+});

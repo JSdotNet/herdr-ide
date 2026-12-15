@@ -5,7 +5,7 @@
 // no herdr import, so node --test reads them; adr-artboard.js draws what they answer.
 
 import { canonicalPath, chapterKey } from "./delivery-state.js";
-import { headingsOf } from "./devbook-source.js";
+import { headingsOf, sectionSpan } from "./devbook-source.js";
 import { areaOf, domainPartOf, kindTagOf } from "./navigator.js";
 
 // The track's steps, in order.
@@ -41,9 +41,7 @@ function sectionLines(markdown, name) {
   const headings = headingsOf(markdown);
   const at = headings.findIndex((h) => h.level === 2 && h.text.trim().toLowerCase() === name.toLowerCase());
   if (at < 0) return { lines: [], start: -1, end: -1 };
-  const start = headings[at].line;
-  const next = headings.slice(at + 1).find((h) => h.level <= 2);
-  const end = next ? next.line - 1 : lines.length;
+  const { start, end } = sectionSpan(headings, at, lines.length);
   return { lines: withoutMeta(lines.slice(start, end)), start, end };
 }
 
