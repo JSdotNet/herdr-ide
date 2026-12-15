@@ -63,7 +63,20 @@ export function tokensOf(line) {
   return out;
 }
 
-// The DSL's lines with `/* … */`, `//` and `#` comments taken out.
+// Where `/*` first opens outside a quoted string at or after `from`, -1 when it does not.
+function commentAt(line, from = 0) {
+  let quoted = false;
+  for (let i = from; i < line.length - 1; i++) {
+    const c = line[i];
+    if (quoted && c === "\\") { i++; continue; }
+    if (c === "\"") quoted = !quoted;
+    else if (!quoted && c === "/" && line[i + 1] === "*") return i;
+  }
+  return -1;
+}
+
+// The DSL's lines with `/* … */`, `//` and `#` comments taken out; a block comment may follow a
+// string on its line, and one line may hold several.
 function linesOf(text) {
   const out = [];
   let block = false;
@@ -75,10 +88,10 @@ function linesOf(text) {
       line = line.slice(end + 2);
       block = false;
     }
-    const open = line.indexOf("/*");
-    if (open !== -1 && !/"[^"]*\/\*/.test(line)) {
+    for (let open = commentAt(line); open !== -1; open = commentAt(line, open)) {
       const close = line.indexOf("*/", open + 2);
-      if (close === -1) { block = true; line = line.slice(0, open); } else line = line.slice(0, open) + line.slice(close + 2);
+      if (close === -1) { block = true; line = line.slice(0, open); break; }
+      line = line.slice(0, open) + line.slice(close + 2);
     }
     const t = line.trim();
     if (!t || t.startsWith("#") || t.startsWith("//")) continue;
@@ -146,14 +159,19 @@ export function parseWorkspace(files, entry = WORKSPACE) {
         let title = null;
         if (a.w === "image") key = tokens[2]?.w ?? tokens[2]?.s ?? null;
         else if (a.w === "deployment") { key = strings[1] ?? null; title = strings[2] ?? null; } else { key = strings[0] ?? null; title = strings[1] ?? null; }
-        const view = { kind: a.w, scope, key, title, exclude: [] };
+        const view = { kind: a.w, scope, key, title, exclude: [], excludeRelationships: [] };
         if (key) views.push(view);
         if (opens) stack.push({ kind: "view", view });
         continue;
       }
       if (frame?.kind === "view") {
         if (a.w === "title" && strings[0]) frame.view.title = strings[0];
-        if (a.w === "exclude") frame.view.exclude.push(...tokens.slice(1).map((t) => t.w ?? t.s).filter(Boolean));
+        if (a.w === "exclude") {
+          const refs = tokens.slice(1).map((t) => t.w ?? t.s).filter(Boolean);
+          // `exclude a -> b` drops a relationship, `*` either end; otherwise each word is an element.
+          if (refs.length === 3 && refs[1] === "->") frame.view.excludeRelationships.push({ from: refs[0], to: refs[2] });
+          else frame.view.exclude.push(...refs);
+        }
         // An image view's generated Mermaid, relative to the file that names it.
         if (a.w === "mermaid" && (strings[0] ?? b?.w)) frame.view.source = joinPath(dirOf(path), strings[0] ?? b.w);
         if (opens) stack.push({ kind: "skip" });
@@ -181,6 +199,12 @@ export function parseWorkspace(files, entry = WORKSPACE) {
       if (b?.w === "->" && tokens[2]?.w) {
         relationships.push({ from: resolve(a.w), to: resolve(tokens[2].w), description: strings[0] ?? "", technology: strings[1] ?? "" });
         // A relationship's own block (its tags, its properties) adds nothing here.
+        if (opens) stack.push({ kind: "skip" });
+        continue;
+      }
+      // -> b "Description" inside an element's block: the element is the source.
+      if (a.w === "->" && b?.w && owner()) {
+        relationships.push({ from: owner(), to: resolve(b.w), description: strings[0] ?? "", technology: strings[1] ?? "" });
         if (opens) stack.push({ kind: "skip" });
         continue;
       }
@@ -302,20 +326,52 @@ export const elementOfBox = (id) => (String(id).startsWith(BOUNDARY) ? String(id
 const PAD = 16;
 const LABEL = 30;
 
+// The view kinds that define each level the diagram draws.
+const LEVEL_VIEWS = { context: ["systemContext"], containers: ["container"], components: ["component"] };
+
+// The workspace's view of a level at a scope — `component backlog.desktop …` for Components of
+// the desktop container — null when it defines none.
+export const levelViewOf = (model, level, scope) =>
+  model.views.find((v) => (LEVEL_VIEWS[level] ?? []).includes(v.kind) && v.scope === scope) ?? null;
+
+// What the level's view excludes: `dropped(id)` for an element it names or one inside it (never
+// the scope or what holds it), `droppedRelationship(r)` for a relationship an `exclude a -> b`
+// names, `*` for either end.
+export function exclusionsOf(model, level, scope) {
+  const view = levelViewOf(model, level, scope);
+  const keep = new Set(lineOf(model, scope));
+  const named = (ref) => {
+    if (model.elements.has(ref)) return ref;
+    for (let p = scope; p; p = model.elements.get(p)?.parent ?? null) if (model.elements.has(`${p}.${ref}`)) return `${p}.${ref}`;
+    return ref;
+  };
+  const excluded = new Set((view?.exclude ?? []).map(named).filter((id) => model.elements.has(id) && !keep.has(id)));
+  const pairs = (view?.excludeRelationships ?? []).map((p) => ({ from: p.from === "*" ? "*" : named(p.from), to: p.to === "*" ? "*" : named(p.to) }));
+  const ends = (end, id) => end === "*" || lineOf(model, id).includes(end);
+  return {
+    view,
+    dropped: (id) => excluded.size > 0 && lineOf(model, id).some((x) => excluded.has(x)),
+    droppedRelationship: (r) => pairs.some((p) => ends(p.from, r.from) && ends(p.to, r.to)),
+  };
+}
+
 // The graph and the diagram one level draws: { scope, diagram, edges, empty }. Context draws the
 // system and the people and systems it relates to; Containers the system's containers inside its
 // dashed boundary with the people and systems around it; Components the focused container's
 // components inside its boundary with the containers, people and systems around them. A
 // relationship is lifted to the element each end is drawn as, and the ones between the same two
 // boxes become one connector, `(+n)` after its label. `edges` maps a connector id to the
-// relationships it stands for. `empty` names why nothing is drawn; Code is ./c4-code.js's.
+// relationships it stands for. `empty` names why nothing is drawn; Code is ./c4-code.js's. The
+// workspace's view of the level at its scope (levelViewOf) applies its `exclude` list: an excluded
+// element, what lies inside it, and every relationship that touches either are left out.
 export function c4Diagram(model, level, focus, { states = new Map(), labelChars = 34 } = {}) {
   const scope = scopeOf(model, level, focus);
   const empty = (why) => ({ scope, diagram: { boxes: [], connectors: [], tags: [] }, edges: new Map(), empty: why });
   if (level === "code") return empty("code");
   if (!scope) return empty("no-scope");
   const system = systemOf(model, focus);
-  const inner = level === "context" ? [scope] : childrenOf(model, scope).map((e) => e.id);
+  const { dropped, droppedRelationship } = exclusionsOf(model, level, scope);
+  const inner = level === "context" ? [scope] : childrenOf(model, scope).map((e) => e.id).filter((id) => !dropped(id));
   if (inner.length === 0) return empty("no-children");
   const innerSet = new Set(inner);
 
@@ -335,6 +391,7 @@ export function c4Diagram(model, level, focus, { states = new Map(), labelChars 
 
   const pairs = new Map();
   for (const r of model.relationships) {
+    if (dropped(r.from) || dropped(r.to) || droppedRelationship(r)) continue;
     const a = lift(r.from);
     const b = lift(r.to);
     if (!a || !b || a === b || a === scope && level !== "context" || b === scope && level !== "context") continue;
@@ -408,20 +465,33 @@ export function c4Diagram(model, level, focus, { states = new Map(), labelChars 
 }
 
 // The children inside a boundary: the ones a relationship joins laid out as a graph, then the
-// ones no relationship inside joins in rows of GRID under it, so a container whose components
-// mostly talk outward is not one long rank.
+// ones no relationship inside joins in rows under it, so a container whose components mostly
+// talk outward is not one long rank. A row holds at least GRID, more for many children (about
+// √(2n), so the block runs wider than tall) or to span the graph above it (columnsOf). The graph's
+// connectors run on tracks INNER_TRACK px apart, half the layout's own, since a container's
+// components are often joined many to many.
 export const GRID = 4;
+export const INNER_TRACK = 5;
+export function columnsOf(count, boxW, graphW = 0) {
+  const step = boxW + LAYOUT.nodeGap;
+  const square = Math.ceil(Math.sqrt(count * 2));
+  const under = Math.floor((graphW + LAYOUT.nodeGap) / step);
+  return Math.max(1, Math.min(count, Math.max(GRID, square, under)));
+}
 export function layoutInside(nodes, edges) {
   const joined = new Set(edges.filter((e) => e.from !== e.to).flatMap((e) => [e.from, e.to]));
   const alone = nodes.filter((n) => !joined.has(n.id));
-  if (alone.length <= 1) return strip(layoutGraph({ nodes, edges }));
-  const graph = alone.length === nodes.length ? { boxes: [], connectors: [], tags: [] } : strip(layoutGraph({ nodes: nodes.filter((n) => joined.has(n.id)), edges }));
-  const top = graph.boxes.length ? (boundsOf(graph)?.y ?? 0) + (boundsOf(graph)?.h ?? 0) + LAYOUT.rankGap : LAYOUT.margin;
+  const options = { trackGap: INNER_TRACK };
+  if (alone.length <= 1) return strip(layoutGraph({ nodes, edges }, options));
+  const graph = alone.length === nodes.length ? { boxes: [], connectors: [], tags: [] } : strip(layoutGraph({ nodes: nodes.filter((n) => joined.has(n.id)), edges }, options));
+  const above = boundsOf(graph);
+  const top = graph.boxes.length ? (above?.y ?? 0) + (above?.h ?? 0) + LAYOUT.rankGap : LAYOUT.margin;
   const w = Math.max(...alone.map((n) => boxWidth(n)));
+  const columns = columnsOf(alone.length, w, above?.w ?? 0);
   const boxes = [];
   let y = top;
-  for (let i = 0; i < alone.length; i += GRID) {
-    const row = alone.slice(i, i + GRID);
+  for (let i = 0; i < alone.length; i += columns) {
+    const row = alone.slice(i, i + columns);
     row.forEach((n, j) => boxes.push({ ...n, x: LAYOUT.margin + j * (w + LAYOUT.nodeGap), y, w }));
     y += Math.max(...row.map((n) => boxHeight({ ...n, w }))) + LAYOUT.nodeGap;
   }
