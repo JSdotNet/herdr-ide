@@ -35,7 +35,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { exists as fileExists, mkdir, readdir, readFile } from "fs/promises";
 import os from "os";
-import { agents, appHome, checking, closeOverlay, exec, home, layout, nextCommand, panes, pickFolder, focused, props, readTextFile, run, shared, setShared, spaces, theme, updates, writeTextFile } from "herdr";
+import { agents, appHome, checking, closeOverlay, exec, home, layout, nextCommand, panes, pickFolder, focused, props, readTextFile, run, shared, setShared, spaces, theme, updates, window as app, writeTextFile } from "herdr";
 import { badge, button as buttonStyle, fonts, message as messageStyle, palette, sectionHeader } from "./backlog-theme.js";
 import { PARTS, applyTo, canTurnOff, find, isOn, layoutCommands, settingsFrom, settingsPath, settingsText, withPart } from "./layout-settings.js";
 import { installedPluginFrom, stampFrom, stampPath, updateState, updateText } from "./mods-update.js";
@@ -45,8 +45,10 @@ import {
 } from "./agent-settings.js";
 import { claudeFiles } from "./claude-files.js";
 import { SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
+import { CONTENT, autoCollapse, emptyLabel, shownTabs, toolKey } from "./tool-tabs.js";
 import {
-  AGENT_SETTINGS_COMMAND, NEW_SESSION_COMMAND, TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS,
+  AGENT_SETTINGS_COMMAND, ANSWER_COMMAND, PICKED_QUESTION, answerPick, NEW_SESSION_COMMAND, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW,
+  TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS,
   activityButton, commandCopy, headerButtons, restorableIds, settingsTabFrom,
 } from "./buttons.js";
 
@@ -67,9 +69,28 @@ const claudeFs = claudeFiles({ fs: { readdir, readFile, exists: fileExists }, re
 
 const rail = (area) => `${area}-rail`;
 
+// The Tool panes' stack, whose tabs the tools header draws.
+const TOOL_TABS = "tool-tabs";
+// How often the tools header checks which tabs have content (./tool-tabs.js).
+const TOOLS_TICK_MS = 1_000;
+
 const tree = () => layout();
 const exists = (id) => find(tree(), id) !== null;
 const hidden = (id) => find(tree(), id)?.hidden === true;
+
+// The Tool panes tabs to draw now: the ones Layout settings has on (`on`, not hidden) that have
+// content for what the panes follow — the picked session, a question's own evidence, or the focused
+// agent — by the reports the panes publish (./tool-tabs.js shownTabs). `select`: the tab to select
+// when the active one is not drawn.
+function toolTabsNow() {
+  const stack = find(tree(), TOOL_TABS);
+  const on = (stack?.children ?? []).filter((c) => !c.hidden && c.id).map((c) => c.id);
+  const selected = shared(SELECTED);
+  const agent = focused()?.agent ?? agents().find((a) => a.focused)?.address ?? null;
+  const key = toolKey(selected, agent);
+  const { tabs, select } = shownTabs(on, shared(CONTENT), key, stack?.active ?? null, selected?.evidence ?? []);
+  return { stack, on, selected, key, tabs, select };
+}
 
 // Opens the Backlog settings dialog on one of its tabs (./buttons.js settingsTabFrom).
 function openSettings(tab) {
@@ -81,6 +102,14 @@ function openSettings(tab) {
 export function openNewSession() {
   expand("session");
   run("layout.select", { ...NEW_SESSION_VIEW });
+}
+
+// Shows backlog-notify's Notifications page in the Session area, expanding the area first (and
+// leaving full screen). The question it shows is the one written to backlog.selectedQuestion just
+// before by whoever ran the command: the top bar's bell, a toast, the palette, a Notifications row.
+export function openNotifications() {
+  expand("session");
+  run("layout.select", { ...NOTIFICATIONS_VIEW });
 }
 
 export function collapse(area) {
@@ -259,6 +288,13 @@ export default class Area extends View {
     const p = props() ?? {};
     if (p.overlay) return this.initDialog(cx);
     if (checking()) return;
+    // The tools header keeps the active tab among the ones drawn, and collapses the area to its rail
+    // while no tab has content (Decision N1, ./tool-tabs.js autoCollapse).
+    if (p.area === "tools" && !p.rail && p.stack === TOOL_TABS) {
+      this.collapsedBy = null;
+      this.toolsKey = undefined;
+      cx.timer.every(TOOLS_TICK_MS, () => this.toolsTick());
+    }
     if (p.area === "session" && !p.rail && !p.footer && shared(APPLIED) !== START) {
       setShared(APPLIED, START);
       // A start that cannot apply them leaves the layout as herdr restored it.
@@ -275,6 +311,8 @@ export default class Area extends View {
         const mine = area ? `${area}-${isRail ? "rail" : "head"}` : null;
         if (mine && commandCopy(tree()) === mine) {
           if (command === NEW_SESSION_COMMAND) openNewSession();
+          else if (command === NOTIFICATIONS_COMMAND) openNotifications();
+          else if (command === ANSWER_COMMAND) { setShared(PICKED_QUESTION, answerPick()); openNotifications(); }
           else if (command === AGENT_SETTINGS_COMMAND) openSettings("agents");
         }
         // Full screen changes which copies show, so the first shown copy could change between two
@@ -283,6 +321,27 @@ export default class Area extends View {
         cx.notify();
       }
     });
+  }
+
+  toolsTick() {
+    if (app()?.visible === false) return;
+    const now = toolTabsNow();
+    if (!now.stack) return;
+    // Full screen, or the Tool panes off in Layout settings (the area and its rail both hidden):
+    // the rule leaves the area, and its active tab, as they are.
+    const collapsed = hidden("tools");
+    if (shared(FULL) || (collapsed && hidden(rail("tools")))) return;
+    if (now.select) run("layout.select", { stack: TOOL_TABS, child: now.select });
+    // Another session or question: an area the person held open with nothing to show is the
+    // rule's again.
+    if (now.key !== this.toolsKey) {
+      this.toolsKey = now.key;
+      if (this.collapsedBy === "held") this.collapsedBy = null;
+    }
+    const next = autoCollapse(now.on.map((id) => now.tabs.includes(id)), this.collapsedBy, collapsed);
+    this.collapsedBy = next.collapsedBy;
+    if (next.action === "collapse") collapse("tools");
+    else if (next.action === "expand") expand("tools");
   }
 
   // --- The Backlog settings dialog -------------------------------------------------------------
@@ -418,12 +477,17 @@ export default class Area extends View {
     const settings = this.dialog.settings;
     const on = isOn(settings, part.id);
     const locked = on && !canTurnOff(settings, part.id);
-    return h_flex().id(`part-${part.id}`).flex_none().h(32).px(8).gap(8).items_center()
+    const row = h_flex().id(`part-${part.id}`).flex_none().h(32).px(8).gap(8).items_center()
       .when(Boolean(part.parent), (el) => el.pl(26))
       .when(!locked, (el) => el.cursor_pointer().on_click((_e, cx) => this.toggle(cx, part.id, !on)))
       .when(locked, (el) => el.opacity(0.5).tooltip(GUARD[part.parent] ?? "This part cannot be turned off."))
       .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(part.label))
       .child(switchView(t, on));
+    // A part whose switch does more than show and hide it says so under the switch.
+    if (!part.note) return row;
+    return v_flex().id(`part-${part.id}-with-note`).flex_none()
+      .child(row)
+      .child(div().id(`part-${part.id}-note`).px(8).pb(6).text_size(11).text_color(t.muted).child(part.note));
   }
 
   // The Layout tab: one list, each column a row and its parts indented under it.
@@ -808,7 +872,11 @@ export default class Area extends View {
       .child(text);
     const view = (child, text) => tab(views, VIEWS.stack, child, text);
     const tabs = stack ? find(tree(), stack) : null;
-    const shown = (tabs?.children ?? []).filter((c) => !c.hidden && c.id);
+    // The Tool panes draw only the tabs with content (./tool-tabs.js); hiding one is not drawing it,
+    // never layout.hide, so Layout settings' own hide and show stay the person's.
+    const toolTabs = stack === TOOL_TABS ? toolTabsNow() : null;
+    const shown = (tabs?.children ?? []).filter((c) => !c.hidden && c.id && (!toolTabs || toolTabs.tabs.includes(c.id)));
+    const nothing = toolTabs && shown.length === 0 ? emptyLabel(toolTabs.selected) : null;
     const ofSession = scope === "session";
     const here = ofSession ? focused() : null;
     const tabName = here ? spaces().flatMap((s) => s.tabs ?? []).find((tb) => tb.id === here.tab)?.name ?? null : null;
@@ -830,7 +898,8 @@ export default class Area extends View {
         .when(Boolean(sessionName), (el) => el.child(div().id(`scope-${area}`).min_w(0).truncate().text_size(11)
           .text_color(t.foreground).tooltip(sessionHeaderTip(area === "session" ? views?.active : null, sessionName)).child(sessionName)))
         .when(shown.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
-          .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id))))))
+          .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id)))))
+        .when(Boolean(nothing), (el) => el.child(div().id("tools-nothing").min_w(0).truncate().text_size(11).text_color(t.muted).child(nothing))))
       .when(Boolean(views), (el) => el.child(h_flex().gap(2).text_size(11)
         .child(view(VIEWS.chat, "Chat"))
         .child(view(VIEWS.terminal, "Terminal"))))

@@ -33,7 +33,8 @@
               "children": [
                 { "id": "backlog-shaping", "type": "block", "size": { "weight": 1 }, "min": 90, "content": { "mod": "backlog-shaping" } },
                 { "id": "backlog-agents", "type": "block", "size": { "px": 166 }, "content": { "mod": "backlog-agents" } },
-                { "id": "backlog-projects", "type": "block", "size": { "weight": 2 }, "min": 120, "content": { "mod": "backlog-projects" } }
+                { "id": "backlog-projects", "type": "block", "size": { "weight": 2 }, "min": 120, "content": { "mod": "backlog-projects" } },
+                { "id": "backlog-notifications", "type": "block", "size": { "weight": 1 }, "min": 90, "content": { "mod": "backlog-notify", "props": { "role": "menu" } } }
               ]
             },
             { "id": "sidebar-footer", "type": "block", "size": { "px": 37 }, "content": { "mod": "backlog-area", "props": { "footer": true } } }
@@ -87,6 +88,12 @@
                       "title": "New session",
                       "type": "block",
                       "content": { "mod": "backlog-sessions", "props": { "view": "new" } }
+                    },
+                    {
+                      "id": "question",
+                      "title": "Notifications",
+                      "type": "block",
+                      "content": { "mod": "backlog-notify", "props": { "view": "question" } }
                     }
                   ]
                 },

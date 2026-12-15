@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  contextBreakdown, contextPercent, emptyFacts, entryView, fold, foldSubagentText, foldText, followedSessionAddress, followedSessionFrom, folderName, formatShare, formatTokens,
+  contextBreakdown, contextPercent, emptyFacts, entryView, fold, foldSubagentText, foldText, followedSessionAddress, followedSessionFrom, folderName, onNotificationsPage, formatShare, formatTokens,
   changesFromShortstat, diffBase, shownChanges, ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow, shouldAskGitHub, taskLook, windowLabel, worktreeText,
 } from "./session.js";
 import { readFileSync } from "node:fs";
@@ -439,4 +439,37 @@ test("the checkout's own diff wins; a checkout level with its base shows the pul
   assert.deepEqual(shownChanges(null, pr), { files: null, additions: 589, deletions: 52, from: "pull-request" });
   assert.deepEqual(shownChanges({ files: 0, additions: 0, deletions: 0 }, null), { files: 0, additions: 0, deletions: 0, from: "checkout" });
   assert.equal(shownChanges(null, { number: 7, additions: null, deletions: null }), null);
+});
+
+test("Activity follows nothing for a Notifications question with no live terminal", () => {
+  const unlinked = { terminal: null, tab: null, from: "notifications", question: "q7", evidence: [] };
+  const list = [{ address: "t9", tab: "tab9" }];
+  assert.equal(followedSessionAddress(unlinked, "t9", list, "tab9"), null);
+  assert.equal(followedSessionFrom(unlinked, { tab: "tab9", agent: "t9" }, list), null, "as the pane reads it");
+});
+
+test("Activity still follows focus for any other pick without a terminal", () => {
+  const list = [{ address: "t1", tab: "tab1" }, { address: "t9", tab: "tab9" }];
+  assert.equal(followedSessionAddress({ terminal: null, from: "agents" }, "t9", list, "tab9"), "t9");
+  assert.equal(followedSessionAddress(null, "t9", list, "tab9"), "t9");
+  assert.equal(followedSessionFrom({ terminal: "t1", from: "notifications", question: "q7" }, { tab: "tab1", agent: null }, list), "t1", "a linked question follows its terminal");
+});
+
+test("on the Notifications page a linked question holds over focus on another tab", () => {
+  // The page links a question to its terminal without focusing its tab, and the Session header
+  // names the page there, so the pane shows the question's session; off the page focus leads again.
+  const list = [{ address: "t1", tab: "tab1" }, { address: "t9", tab: "tab9" }];
+  const linked = { terminal: "t1", tab: "tab1", from: "notifications", question: "q7" };
+  const here = { tab: "tab9", agent: "t9" };
+  assert.equal(followedSessionFrom(linked, here, list, true), "t1");
+  assert.equal(followedSessionFrom(linked, here, list, false), "t9", "off the page");
+  assert.equal(followedSessionFrom(linked, here, list), "t9", "the page not known");
+  assert.equal(followedSessionFrom({ terminal: "t1", tab: "tab1", from: "agents" }, here, list, true), "t9", "a menu pick keeps the tab rule");
+  assert.equal(followedSessionFrom({ ...linked, terminal: "gone" }, here, list, true), "t9", "a terminal no longer running");
+});
+
+test("the Activity pane reads whether the Notifications page shows", () => {
+  assert.equal(onNotificationsPage({ id: "root", children: [{ id: "views", type: "stack", active: "question" }] }), true);
+  assert.equal(onNotificationsPage({ id: "root", children: [{ id: "views", type: "stack", active: "chat" }] }), false);
+  assert.equal(onNotificationsPage(null), false);
 });

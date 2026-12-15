@@ -1,156 +1,150 @@
-// Needs you: the questions Backlog holds open for the person — a Claude session's, through the
-// question relay (local ADR 0041), a delivery run's gate, a long-running agent's `ask` — raised in
-// herdr and answered here. Data comes from Backlog's MCP listener under the Herdr mods grant
-// (./backlog.js, the same file as backlog-queue's).
+// Notifications: the questions Backlog holds open for the person — a Claude session's, through the
+// question relay (local ADR 0041), a delivery run's gate, a long-running agent's `ask` — listed in
+// the Menu and answered on a page of the Session area. Data comes from Backlog's MCP listener under
+// the Herdr mods grant (./backlog.js, the same file as backlog-queue's).
 //
-// One mod, two copies:
-// - In a layout without backlog-topbar, which runs the same poll (props { role: "bell", build? }):
-//   a bell with its count. It reads list_needs_you every POLL_MS, publishes the open questions and
-//   the sessions waiting under
-//   backlog.needsYou (./needs-you.js, read by the menu mods for their badges) and raises a herdr
-//   notification through notify() for each new one. Clicking the bell opens the answer card.
-// - As an overlay (mod.json's dialog, opened by the bell or a toast's click): the answer card. Its
-//   answer goes to Backlog through answer_question, so the phone app and the Backlog app see the
-//   same question answered; Later closes it and leaves the question open. A delivery run's question
-//   (subject sessions/run/<runId>) also offers Changes, Delivery, Artifacts (and Devbook when its
-//   evidence names the devbook): each selects the run's session, shows the Tool panes on that tab
-//   and closes the card, leaving the question open as Later does (./review.js).
+// The top bar's bell (backlog-topbar) polls list_needs_you, publishes backlog.needsYou and raises
+// the toasts; its click, a toast's click and the palette open the page. This mod polls nothing on
+// its own. One mod, two copies:
+// - props { role: "menu" }: the Menu's fourth part, "4 · NOTIFICATIONS". Its header carries the
+//   bell's count and tooltip; one row per open question from backlog.needsYou, oldest first, the
+//   picked one (backlog.selectedQuestion) highlighted. A row's click picks its question and runs
+//   backlog-area's notifications command, which expands the Session area and shows the page.
+// - props { view: "question" }: the Notifications page, a child of the Session area's views stack.
+//   It reads list_needs_you for the full questions only while it shows, and shows the picked one:
+//   the pager (Previous and Next move the pick), the meta line, the title, the summary, the Markdown
+//   body, the choices, a free-text answer and Answer, sent through answer_question so the phone app
+//   and the Backlog app see the question answered. After an answer it moves to the next open
+//   question. The question it shows selects its session for the Activity pane and the tool panes
+//   (backlog.selectedSession, from "notifications"): the session it waits in, the terminal running
+//   its delivery run, or — with no live terminal — nothing to follow (./notifications.js,
+//   ./review.js). A run question also offers its tool tabs, which show beside the page.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
-import { theme, props, shared, setShared, notify, checking, closeOverlay, openOverlay, layout, panes, run, terminals, window as app } from "herdr";
-import { SELECTED, candidates, findNode, reviewSteps, runOf, selection, tabsFor, terminalOf } from "./review.js";
+import { theme, props, shared, setShared, checking, layout, panes, run, terminals, agents, focused, window as app } from "herdr";
+import { SELECTED, candidates, findNode, reviewSteps, runOf, selection, terminalOf } from "./review.js";
+import { CONTENT, shownTabs, toolKey } from "./tool-tabs.js";
 import { BacklogClient } from "./backlog.js";
-import { badge, design, fonts, message, palette } from "./backlog-theme.js";
-import { SHARED, MOD, CARD, publish, unreachable, without, fresh, toast, answerArgs, sessionOf, metaOf, CLAUDE_CODE, MAX_DOTS } from "./needs-you.js";
+import { badge, design, fonts, message, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
+import { SHARED, MOD, PICKED, OPEN_PAGE, without, answerArgs, bellLabel, sessionOf, metaOf, CLAUDE_CODE, MAX_DOTS } from "./needs-you.js";
+import { FROM, currentOf, evidenceOf, reviewTabs, leftPick, linkTarget, nextAfterAnswer, pageOrder, pageShown, rowsFrom, settledPick } from "./notifications.js";
 
+// How often the page reads Backlog while it shows, and how long after a failure.
 const POLL_MS = 5_000;
-// After a failure (the app closed, no grant) it backs off to this.
 const RETRY_MS = 30_000;
 const STUCK_MS = 60_000;
+const TICK_MS = 1_000;
+// How often the Menu's part redraws so its rows' ages ("2m", "1h") stay current.
+const AGES_MS = 30_000;
 
-export default class NeedsYou extends View {
+export default class Notifications extends View {
   init(_props, cx) {
     const p = props() ?? {};
+    this.role = p.role === "menu" ? "menu" : p.view === "question" ? "page" : null;
+    if (this.role === "menu" && !checking()) {
+      cx.timer.every(AGES_MS, (cx) => { if (app()?.visible !== false) cx.notify(); });
+    }
+    if (this.role !== "page") return;
     this.client = new BacklogClient(p.build);
-    this.card = Boolean(p.overlay);
-    if (this.card) return this.initCard(p, cx);
-    this.questions = [];
-    this.error = null;
-    this.signature = null;
-    this.busy = 0;
-    this.nextAt = 0;
-    // What an earlier run published was raised then: a reload does not raise it again.
-    this.seen = new Set((shared(SHARED)?.questions ?? []).map((q) => q.id));
-    if (checking()) return;
-    this.refresh(cx);
-    cx.timer.every(POLL_MS, (cx) => {
-      if (app()?.visible === false || Date.now() < this.nextAt) return;
-      this.refresh(cx);
-    });
-  }
-
-  refresh(cx) {
-    // A read the listener never answers (fetch has no timeout) is given up after STUCK_MS.
-    if (this.busy && Date.now() - this.busy < STUCK_MS) return;
-    const run = (this.busy = Date.now());
-    cx.spawn(async (cx) => {
-      try {
-        const listed = await this.client.call("list_needs_you");
-        const questions = listed?.questions ?? [];
-        for (const q of fresh(questions, this.seen)) notify(toast(q));
-        this.apply(cx, questions, null);
-      } catch (e) {
-        this.client.forget();
-        this.nextAt = Date.now() + RETRY_MS;
-        this.apply(cx, null, String(e?.message ?? e));
-      } finally {
-        if (this.busy === run) this.busy = 0;
-      }
-    });
-  }
-
-  // `questions` null: Backlog could not be read, and what was published stays, flagged.
-  apply(cx, questions, error) {
-    const next = questions ? publish(questions, error) : unreachable(shared(SHARED));
-    if (questions) this.questions = questions;
-    this.error = error;
-    const signature = JSON.stringify([next, this.questions.map((q) => q.id), error]);
-    if (signature === this.signature) return;
-    this.signature = signature;
-    setShared(SHARED, next);
-    cx.notify();
-  }
-
-  openCard() {
-    openOverlay({ mod: MOD, kind: "dialog", width: CARD.width, height: CARD.height, props: { build: props()?.build } });
-  }
-
-  // The bell, as the design's top bar draws it: a count of what waits on the person.
-  bell(t) {
-    // What is published, so an answer given on the card shows at once and an unreachable Backlog
-    // keeps the last count.
-    const count = shared(SHARED)?.count ?? 0;
-    const label = this.error ? `Backlog unreachable: ${this.error}` : count ? `${count} waiting on you` : "Nothing waiting on you";
-    return h_flex()
-      .id("needs-you-bell")
-      .size_full()
-      .items_center()
-      .justify_center()
-      .bg(t.chrome)
-      .child(div()
-        .id("needs-you-button")
-        .relative()
-        .w(36)
-        .h(32)
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(8)
-        .border(1)
-        .border_color(t.border)
-        .bg(t.background)
-        .cursor_pointer()
-        .text_color(this.error ? t.dim : t.foreground)
-        .hover((s) => s.bg(t.hover))
-        .tooltip(label)
-        .on_click((_e, cx) => { cx.stop_propagation(); this.openCard(); })
-        .child(svg(`mods/${MOD}/bell.svg`).size(16))
-        .when(count > 0, (el) => el.child(badge(div())
-          .absolute()
-          .top(-6)
-          .right(-6)
-          .child(String(count)))));
-  }
-
-  // --- The answer card -------------------------------------------------------------------------
-
-  initCard(p, cx) {
-    this.overlay = p.overlay;
     this.open = [];
-    this.index = 0;
-    this.picked = [];
+    this.loaded = false;
     this.problem = null;
     this.sending = false;
-    this.loaded = false;
+    this.picked = [];
+    this.busy = 0;
+    this.readAt = 0;
+    this.nextAt = 0;
+    // The question whose choices and words the page holds, and the one it selected the session for.
+    this.answering = null;
+    this.linked = null;
     this.input = InputState.new({ placeholder: "Or answer in your words" });
     this.input.on("change", (_e, cx) => { this.problem = null; cx.notify(); });
     this.input.on("submit", (_e, cx) => this.send(cx));
     if (checking()) return;
+    this.tick(cx);
+    cx.timer.every(TICK_MS, (cx) => this.tick(cx));
+  }
+
+  shown() {
+    return pageShown(layout());
+  }
+
+  // While the page shows: reads Backlog when due or when the pick is not among what it read, and
+  // selects the shown question's session once per question. Hidden, it forgets the question it
+  // selected for, so coming back selects again, and releases a selection that follows nothing.
+  tick(cx) {
+    if (app()?.visible === false) return;
+    if (!this.shown()) {
+      this.linked = null;
+      if (leftPick(shared(SELECTED), false)) setShared(SELECTED, null);
+      return;
+    }
+    const pick = shared(PICKED);
+    const missing = pick?.id != null && !this.open.some((q) => q.id === pick.id);
+    const due = Date.now() - this.readAt >= POLL_MS || (missing && Date.now() - this.readAt >= TICK_MS);
+    if (due && Date.now() >= this.nextAt) this.read(cx);
+    this.follow(cx);
+  }
+
+  read(cx) {
+    // A read the listener never answers (fetch has no timeout) is given up after STUCK_MS.
+    if (this.busy && Date.now() - this.busy < STUCK_MS) return;
+    const started = (this.busy = Date.now());
+    // The pick as the read finds it: one made while the read is out is not settled over.
+    const pickedAt = shared(PICKED)?.at ?? null;
     cx.spawn(async (cx) => {
       try {
         const listed = await this.client.call("list_needs_you");
-        this.open = listed?.questions ?? [];
+        this.open = pageOrder(listed?.questions ?? []);
+        if (!this.sending) this.problem = null;
+        // A pick answered elsewhere, or none: the page settles it on the question it shows, so the
+        // highlighted row is that one and the next read waits its turn.
+        const settled = settledPick(this.open, shared(PICKED), Date.now(), pickedAt);
+        if (settled) setShared(PICKED, settled);
       } catch (e) {
+        this.client.forget();
+        this.nextAt = Date.now() + RETRY_MS;
         this.problem = String(e?.message ?? e);
+      } finally {
+        this.readAt = Date.now();
+        this.loaded = true;
+        if (this.busy === started) this.busy = 0;
+        this.follow(cx);
+        cx.notify();
       }
-      this.loaded = true;
+    });
+  }
+
+  current() {
+    return currentOf(this.open, shared(PICKED));
+  }
+
+  // The panes follow the question shown: its session's terminal, its run's, or nothing.
+  follow(cx) {
+    const { question: q } = this.current();
+    if (q?.id !== this.answering) {
+      this.answering = q?.id ?? null;
+      this.picked = [];
+      this.input.set_value("");
+    }
+    if (!q || q.id === this.linked) return;
+    this.linked = q.id;
+    const target = linkTarget(q, candidates(panes(), terminals()));
+    const select = (terminal) => {
+      // Left the page, or moved on, while get_run answered: the pick is no longer this page's.
+      if (!this.shown() || this.current().question?.id !== q.id) return;
+      setShared(SELECTED, selection(terminal ?? null, FROM, q.id, evidenceOf(q)));
+    };
+    if (!target?.run) return select(target?.terminal ?? null);
+    cx.spawn(async (cx) => {
+      select(await this.runTerminal(target.run).catch(() => null));
       cx.notify();
     });
   }
 
   // The terminal running the delivery run `runId`: get_run asked in each live terminal's worktree.
-  // Cached per run; null when no live terminal holds it.
+  // Cached per run once found; null when no live terminal holds it.
   async runTerminal(runId) {
     this.terminalsOf ??= new Map();
     if (this.terminalsOf.get(runId)) return this.terminalsOf.get(runId);
@@ -160,11 +154,21 @@ export default class NeedsYou extends View {
       found = terminalOf(fetched, group.terminals);
       if (found) break;
     }
-    this.terminalsOf.set(runId, found);
+    if (found) this.terminalsOf.set(runId, found);
     return found;
   }
 
-  // Shows the run's evidence on `child`'s tool tab and closes the card; the question stays open.
+  // The tool tabs the Tool panes header draws now (backlog-area's tool-tabs.js, the same rules from
+  // this mod's copy): the page offers a review button for these alone.
+  toolTabs() {
+    const stack = findNode(layout(), "tool-tabs");
+    const on = (stack?.children ?? []).filter((c) => !c.hidden && c.id).map((c) => c.id);
+    const selected = shared(SELECTED);
+    const agent = focused()?.agent ?? agents().find((a) => a.focused)?.address ?? null;
+    return shownTabs(on, shared(CONTENT), toolKey(selected, agent), stack?.active ?? null, selected?.evidence ?? []).tabs;
+  }
+
+  // Shows the run's evidence on `child`'s tool tab beside the page, which stays.
   review(q, child, cx) {
     const runId = runOf(q);
     if (!runId || this.sending) return;
@@ -176,25 +180,16 @@ export default class NeedsYou extends View {
         cx.notify();
         return;
       }
-      setShared(SELECTED, selection(terminal));
+      setShared(SELECTED, selection(terminal, FROM, q.id, evidenceOf(q)));
       const tree = layout();
       const steps = reviewSteps(child, (id) => findNode(tree, id)?.hidden === true, (id) => findNode(tree, id) !== null);
       for (const step of steps) run(step.command, step.args);
-      this.later();
+      cx.notify();
     });
   }
 
-  current() {
-    return this.open[Math.min(this.index, this.open.length - 1)] ?? null;
-  }
-
-  later() {
-    this.input.release?.();
-    closeOverlay(this.overlay);
-  }
-
   pick(id, cx) {
-    const spec = this.current()?.answer;
+    const spec = this.current().question?.answer;
     if (spec?.allowMultiple) this.picked = this.picked.includes(id) ? this.picked.filter((c) => c !== id) : [...this.picked, id];
     else this.picked = this.picked[0] === id ? [] : [id];
     this.problem = null;
@@ -205,31 +200,43 @@ export default class NeedsYou extends View {
   }
 
   send(cx) {
-    const q = this.current();
+    const { question: q, index } = this.current();
     if (!q || this.sending) return;
     const made = answerArgs(q, { choices: this.picked, text: this.input.value() });
     if (made.error) { this.problem = made.error; cx.notify(); return; }
+    // The order the answer was given in: a read while it is sent may replace this.open.
+    const ids = this.open.map((o) => o.id);
     this.sending = true;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
         await this.client.call("answer_question", made.args);
-        // Settled in Backlog: the bell's next read drops it; this card moves on, or closes.
+        // Settled in Backlog: the bell's next read drops it; the page moves on to the next one.
         this.open = this.open.filter((o) => o.id !== q.id);
-        this.picked = [];
-        this.input.set_value("");
         this.problem = null;
         const published = shared(SHARED);
         if (published) setShared(SHARED, without(published, q.id));
-        if (this.open.length === 0) return this.later();
+        setShared(PICKED, { id: nextAfterAnswer(ids, q.id, index), at: Date.now() });
       } catch (e) {
-        // Answered elsewhere already, or the choices no longer fit: say so and keep the card.
+        // Answered elsewhere already, or the choices no longer fit: say so and keep the question.
         this.problem = String(e?.message ?? e);
       } finally {
         this.sending = false;
+        this.follow(cx);
         cx.notify();
       }
     });
+  }
+
+  // Previous and Next move the pick, so the Menu's highlighted row is the question shown.
+  move(step, cx) {
+    const n = this.open.length;
+    const { index } = this.current();
+    if (n < 2 || index < 0) return;
+    setShared(PICKED, { id: this.open[(index + step + n) % n].id, at: Date.now() });
+    this.problem = null;
+    this.follow(cx);
+    cx.notify();
   }
 
   button(t, id, label, { primary = false, on = false } = {}, onClick) {
@@ -251,34 +258,23 @@ export default class NeedsYou extends View {
       .child(label);
   }
 
-  move(step, cx) {
-    const n = this.open.length;
-    if (n < 2) return;
-    this.index = (Math.min(this.index, n - 1) + step + n) % n;
-    this.picked = [];
-    this.input.set_value("");
-    this.problem = null;
-    cx.notify();
-  }
-
   // The phone's pager row: Previous, "n / total" with a dot per question, Next.
-  pager(t) {
+  pager(t, at) {
     const n = this.open.length;
-    const at = Math.min(this.index, n - 1);
     const step = (id, icon, label, by) => div().id(id).w(28).h(28).flex().items_center().justify_center().rounded(8)
       .text_color(n > 1 ? t.foreground : t.dim)
       .when(n > 1, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
       .tooltip(label)
       .on_click((_e, cx) => { cx.stop_propagation(); this.move(by, cx); })
       .child(svg(`mods/${MOD}/${icon}.svg`).size(18));
-    return h_flex().id("card-pager").gap(8).items_center().justify_center()
-      .child(step("card-previous", "chevron-left", "Previous", -1))
+    return h_flex().id("page-pager").gap(8).items_center().justify_center()
+      .child(step("page-previous", "chevron-left", "Previous", -1))
       .child(v_flex().items_center().gap(4)
         .child(div().text_size(12).text_color(t.muted).child(`${at + 1} / ${n}`))
         .when(n > 1 && n <= MAX_DOTS, (el) => el.child(h_flex().gap(4).items_center().children(this.open.map((q, i) => i === at
           ? div().w(8).h(8).rounded(4).border(1).border_color(t.foreground).bg(t.accent)
           : div().w(6).h(6).rounded(3).bg(t.strong))))))
-      .child(step("card-next", "chevron-right", "Next", 1));
+      .child(step("page-next", "chevron-right", "Next", 1));
   }
 
   // The phone card's meta line: kind and severity as glyphs, where it came from, then its age.
@@ -289,61 +285,98 @@ export default class NeedsYou extends View {
       .border(1).border_color(t.border).text_color(color).tooltip(word).child(svg(`mods/${MOD}/${icon}.svg`).size(14));
     const session = sessionOf(q);
     const place = m.origin?.place ?? (session ? `Session ${session}` : null);
-    return h_flex().id("card-meta").gap(6).items_center().text_size(12).text_color(t.muted)
-      .child(tag("card-kind", "question", "Question", t.blocked))
-      .child(tag("card-severity", m.severity, m.severityLabel, tone))
+    return h_flex().id("page-meta").gap(6).items_center().text_size(12).text_color(t.muted)
+      .child(tag("page-kind", "question", "Question", t.blocked))
+      .child(tag("page-severity", m.severity, m.severityLabel, tone))
       .when(Boolean(m.origin), (el) => el.child(m.origin.system === CLAUDE_CODE
-        ? tag("card-system", "sparkles", m.origin.system, t.foreground)
+        ? tag("page-system", "sparkles", m.origin.system, t.foreground)
         : div().h(22).px(8).flex().items_center().rounded(6).border(1).border_color(t.border).child(m.origin.system)))
       .when(Boolean(place), (el) => el.child(div().flex_1().min_w(0).truncate().tooltip(place).child(place)))
       .when(!place, (el) => el.child(div().flex_1()))
       .child(div().flex_none().child(m.age));
   }
 
-  cardView(t) {
-    const q = this.current();
-    // The design's answer card: the menu's surface, edged in the needs-you colour.
-    const root = v_flex().id("answer-card").size_full().p(16).gap(12).bg(t.chrome).border(1).border_color(t.blocked).rounded(12)
+  pageView(t) {
+    const { question: q, index } = this.current();
+    // The answer card filling the Session area, edged above in the needs-you colour.
+    const root = v_flex().id("notifications-page").size_full().p(16).gap(12).bg(t.background).border_t_2().border_color(t.blocked)
       .font_family(fonts.base).text_size(13).text_color(t.foreground);
     const title = (text) => div().font_family(fonts.heading).text_size(design.headingSize).font_semibold().child(text);
     if (!q) {
       return root
-        .child(title("Needs you"))
+        .child(title("Notifications"))
         .child(this.problem
           ? message(h_flex(), { marker: div() }).child(div().flex_1().min_w(0).child(this.problem))
-          : div().text_color(t.muted).child(this.loaded ? "Nothing is waiting on you." : "Reading Backlog…"))
-        .child(h_flex().mt_auto().justify_end().child(this.button(t, "card-close", "Close", {}, () => this.later())));
+          : div().text_color(t.muted).child(this.loaded ? "Nothing is waiting on you." : "Reading Backlog…"));
     }
     const spec = q.answer;
     const summary = q.summary && q.summary !== q.title ? q.summary : null;
     const body = (q.bodyMarkdown ?? "").trim();
     return root
-      .child(this.pager(t))
+      .child(this.pager(t, index))
       .child(this.meta(t, q))
       // The question, the summary and the evidence scroll together; the answers stay in reach below.
-      .child(div().id("card-question").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().gap(10).pr(6)
+      .child(div().id("page-question").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().gap(10).pr(6)
         .child(title(q.title))
         .when(Boolean(summary), (el) => el.child(div().text_color(t.muted).child(summary)))
-        .when(Boolean(body), (el) => el.child(div().id("card-evidence").pt(10).border_t(1).border_color(t.border)
-          .child(TextView.markdown(`card-evidence-${q.id}`, body).raw_html(false).selectable(true))))))
+        .when(Boolean(body), (el) => el.child(div().id("page-evidence").pt(10).border_t(1).border_color(t.border)
+          .child(TextView.markdown(`page-evidence-${q.id}`, body).raw_html(false).selectable(true))))))
       .when(Boolean(spec?.choices.length), (el) => el.child(h_flex().flex_wrap().gap(8)
         .children(spec.choices.map((c) => this.button(t, `choice-${c.id}`, c.label, { on: this.picked.includes(c.id) }, (cx) => this.pick(c.id, cx))))))
       .when(Boolean(spec?.takesText || spec?.choices.some((c) => c.takesText)), (el) => el.child(
-        div().h(36).px(10).flex().items_center().rounded(8).border(1).border_color(t.strong).bg(t.background)
+        div().h(36).px(10).flex().items_center().rounded(8).border(1).border_color(t.strong).bg(t.chrome)
           .child(Input.new(this.input).flex_1().text_size(13).text_color(t.foreground))))
       .when(!spec, (el) => el.child(div().text_size(12).text_color(t.muted).child("This one takes no answer here: answer it in Backlog.")))
       .when(Boolean(this.problem), (el) => el.child(message(h_flex(), { marker: div() })
         .child(div().flex_1().min_w(0).child(this.problem))))
       .child(h_flex().gap(8).items_center()
         .child(div().flex_1().text_size(11).text_color(t.muted).child("Answers go through Backlog, so the phone app can answer too."))
-        .when(Boolean(runOf(q)), (el) => el.children(tabsFor(q).map((tab) =>
-          this.button(t, `card-review-${tab.child}`, tab.label, {}, (cx) => this.review(q, tab.child, cx)))))
-        .child(this.button(t, "card-later", "Later", {}, () => this.later()))
-        .when(Boolean(spec), (el) => el.child(this.button(t, "card-send", this.sending ? "Sending…" : "Answer", { primary: true }, (cx) => this.send(cx)))));
+        .when(Boolean(runOf(q)), (el) => el.children(reviewTabs(q, this.toolTabs()).map((tab) =>
+          this.button(t, `page-review-${tab.child}`, tab.label, {}, (cx) => this.review(q, tab.child, cx)))))
+        .when(Boolean(spec), (el) => el.child(this.button(t, "page-send", this.sending ? "Sending…" : "Answer", { primary: true }, (cx) => this.send(cx)))));
+  }
+
+  // --- The Menu's part -------------------------------------------------------------------------
+
+  // A row's click: pick the question and show the page on it.
+  openPage(id) {
+    setShared(PICKED, { id, at: Date.now() });
+    run(OPEN_PAGE);
+  }
+
+  menuView(t) {
+    const published = shared(SHARED);
+    const list = rowsFrom(published, shared(PICKED));
+    const label = bellLabel(published, list.error ? "showing the last list read" : null);
+    return v_flex()
+      .id("backlog-notifications")
+      .size_full()
+      .px(4)
+      .py(4)
+      .gap(2)
+      .bg(t.chrome)
+      .font_family(fonts.base)
+      .text_size(13)
+      .text_color(t.foreground)
+      .child(sectionHeader(h_flex().id("notifications-head").tooltip(label))
+        .child(div().flex_1().child("4 · NOTIFICATIONS"))
+        .child(div().flex_none().text_color(list.error ? t.dim : t.muted).child(svg(`mods/${MOD}/bell.svg`).size(12)))
+        .when(list.count > 0, (el) => el.child(badge(div()).child(String(list.count)))))
+      .child(v_flex().id("notifications-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
+        .when(Boolean(list.empty), (el) => el.child(div().px(8).py(4).text_size(11).text_color(t.muted).child(list.empty)))
+        .children(list.rows.map((r) => rowStyle(h_flex().id(`notification-${r.id}`), { selected: r.selected })
+          .cursor_pointer()
+          .on_click(() => this.openPage(r.id))
+          // The design's needs-you dot: the state colour ringed in its own tint.
+          .child(div().w(10).h(10).rounded(5).flex_none().bg(t.blocked).border(2).border_color(t.warning))
+          .child(div().flex_1().min_w(0).truncate().tooltip(r.title).child(r.title))
+          .child(div().flex_none().text_size(11).text_color(t.muted).child(r.age)))));
   }
 
   render() {
     const t = palette(theme());
-    return this.card ? this.cardView(t) : this.bell(t);
+    if (this.role === "menu") return this.menuView(t);
+    if (this.role === "page") return this.pageView(t);
+    return div();
   }
 }

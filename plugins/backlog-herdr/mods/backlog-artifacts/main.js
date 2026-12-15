@@ -14,12 +14,13 @@ import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { readFile, readdir, exists, mkdir, unlink, rmdir } from "fs/promises";
 import os from "os";
-import { agents, appHome, checking, exec, focused, hc, home, notify, panes, readTextFile, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, hc, home, notify, panes, readTextFile, setShared, shared, terminals, theme, window as app } from "herdr";
 import { claudeFoldersReader } from "./agent-settings.js";
 import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import {
-  SELECTED, emptyFacts, followedAddress, foldText, labelledSession, listed, markOf, previewOf,
+  SELECTED, emptyFacts, followedAddress, foldText, hasContent, labelledSession, listed, markOf, previewOf,
 } from "./artifacts.js";
+import { CONTENT, reported } from "./tool-tabs.js";
 import { button as buttonStyle, design, fonts, message, palette } from "./backlog-theme.js";
 
 const MOD = "backlog-artifacts";
@@ -151,6 +152,7 @@ export default class Artifacts extends View {
     cx.spawn(async (cx) => {
       try {
         if (await this.refresh()) cx.notify();
+        this.report();
       } catch (e) {
         this.problem = failure(e);
         cx.notify();
@@ -215,8 +217,25 @@ export default class Artifacts extends View {
     if (!got) throw new Error(`The transcript cannot be read: ${s.file}`);
     if (got.text) foldText(s.facts, got.text);
     s.pos = got.end;
+    // The whole transcript read: what it lists is what the tab has.
+    s.read = !got.more;
     this.problem = null;
     return changed || before !== JSON.stringify(s.facts.artifacts);
+  }
+
+  // Tells the Tool panes header whether this tab has content for the session followed
+  // (backlog.toolContent, ./tool-tabs.js): an artifact its transcript lists; none with no session or
+  // no transcript; unknown until the transcript is read to its end, so a tab is not hidden over its
+  // first chunk.
+  report() {
+    const s = this.shown;
+    if (!s) return;
+    let has;
+    if (!s.sessionId || !s.file) has = false;
+    else if (hasContent(s.facts)) has = true;
+    else has = s.read ? false : null;
+    const next = reported(shared(CONTENT), "artifacts", s.address, has);
+    if (next) setShared(CONTENT, next);
   }
 
   // Leaves the session shown: its stills are deleted.

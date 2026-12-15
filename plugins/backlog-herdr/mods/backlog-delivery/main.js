@@ -9,10 +9,11 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, checking, exec, focused, panes, run, shared, terminals, theme, window as app } from "herdr";
+import { agents, checking, exec, focused, panes, run, setShared, shared, terminals, theme, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { design, fonts, message, palette } from "./backlog-theme.js";
-import { SELECTED, followedAddress, labelledSession, pickRun, runView, worktreeKey } from "./delivery.js";
+import { SELECTED, followedAddress, hasContent, labelledSession, pickRun, runView, worktreeKey } from "./delivery.js";
+import { CONTENT, reported } from "./tool-tabs.js";
 
 // How often the shown run is re-read, and the worktree's run list looked at again.
 const TICK_MS = 3_000;
@@ -56,6 +57,7 @@ export default class DeliveryTab extends View {
       try {
         if (await this.refresh()) cx.notify();
         this.failedAt = 0;
+        this.report();
       } catch (e) {
         this.backlog.forget();
         this.failedAt = Date.now();
@@ -96,6 +98,7 @@ export default class DeliveryTab extends View {
     if (!fresh && (!s.runId || Date.now() - s.listedAt > LIST_MS)) {
       const listed = await this.backlog.call("list_runs", { worktree: s.worktree });
       s.listedAt = Date.now();
+      s.runs = Array.isArray(listed?.runs) ? listed.runs : [];
       fresh = pickRun(listed?.runs, s.sessionId);
       s.runId = fresh?.id ?? null;
     }
@@ -103,6 +106,17 @@ export default class DeliveryTab extends View {
     const hadProblem = this.problem !== null;
     this.problem = null;
     return changed || hadProblem || before !== (s.view?.key ?? null);
+  }
+
+  // Tells the Tool panes header whether this tab has content for the session followed
+  // (backlog.toolContent, ./tool-tabs.js): a run of its worktree that names it; none when it has no
+  // worktree; unknown until list_runs answers.
+  report() {
+    const s = this.shown;
+    if (!s) return;
+    const has = !s.worktree ? false : hasContent(s.runs, s.sessionId);
+    const next = reported(shared(CONTENT), "delivery", s.address, has);
+    if (next) setShared(CONTENT, next);
   }
 
   stage(t, stage, i, last) {

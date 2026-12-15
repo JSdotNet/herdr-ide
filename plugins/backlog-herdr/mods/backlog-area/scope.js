@@ -11,6 +11,9 @@ export const SELECTED = "backlog.selectedSession";
 // The pick holds only while focus is on its tab (`focusedTab`, when known): once the person moves to
 // another tab — a session just started included — focus leads, as backlog-chat's followed() does.
 export function followedSessionName(selected, focusedAgent, agentList, focusedTabName = null, focusedTab = null) {
+  // A question picked in Notifications with no live terminal (backlog-notify's review.js
+  // selection()): no session to name, never the focused agent's.
+  if (selected?.from === "notifications" && !selected.terminal) return null;
   const list = agentList ?? [];
   const picked = selected?.terminal ? list.find((a) => a.address === selected.terminal) ?? null : null;
   const left = picked && focusedTab != null && picked.tab != null && focusedTab !== picked.tab;
@@ -25,12 +28,20 @@ export function followedSessionName(selected, focusedAgent, agentList, focusedTa
 export const NEW_SESSION = "New session";
 export const NEW_SESSION_CHILD = "new";
 
+// So does the Notifications page (backlog-notify's view "question"): it is about what Backlog waits
+// on, not one session.
+export const NOTIFICATIONS = "Notifications";
+export const NOTIFICATIONS_CHILD = "question";
+
 export function sessionHeaderName(activeView, followedName) {
-  return activeView === NEW_SESSION_CHILD ? NEW_SESSION : followedName ?? null;
+  if (activeView === NEW_SESSION_CHILD) return NEW_SESSION;
+  if (activeView === NOTIFICATIONS_CHILD) return NOTIFICATIONS;
+  return followedName ?? null;
 }
 
 // The tip on the Session header's name.
 export function sessionHeaderTip(activeView, name) {
   if (activeView === NEW_SESSION_CHILD) return "Starting a new session";
+  if (activeView === NOTIFICATIONS_CHILD) return "Answering what Backlog is waiting on";
   return name ? `Shows the session ${name}` : null;
 }

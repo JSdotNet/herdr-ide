@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  absolute, emptyFacts, fold, foldText, followedAddress, folderName, kindOf, labelledSession, listed, markOf, previewOf, utf8Base64,
+  absolute, emptyFacts, hasContent, fold, foldText, followedAddress, folderName, kindOf, labelledSession, listed, markOf, previewOf, utf8Base64,
 } from "./artifacts.js";
 
 const use = (id, name, input) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
@@ -178,4 +178,24 @@ test("the followed terminal, its labelled session and its projects folder", () =
   assert.equal(labelledSession({ labels: { "claude.session": "B3512967-75B5-44DE-8AA6-31D79B413DD3" } }), "b3512967-75b5-44de-8aa6-31d79b413dd3");
   assert.equal(labelledSession({ labels: { "claude.session": "nope" } }), null);
   assert.equal(folderName("D:\\worktrees\\claude\\Backlog"), "D--worktrees-claude-Backlog");
+});
+
+test("Artifacts follows nothing for a Notifications question with no live terminal", () => {
+  const unlinked = { terminal: null, tab: null, from: "notifications", question: "q7", evidence: [] };
+  assert.equal(followedAddress(unlinked, "t9", new Set(["t9"])), null);
+});
+
+test("Artifacts still follows focus for any other pick without a terminal", () => {
+  assert.equal(followedAddress({ terminal: null, from: "agents" }, "t9", new Set(["t9"])), "t9");
+  assert.equal(followedAddress(null, "t9", new Set(["t9"])), "t9");
+  assert.equal(followedAddress({ terminal: "t1", from: "notifications", question: "q7" }, "t9", new Set(["t1", "t9"])), "t1", "a linked question follows its terminal");
+});
+
+test("Artifacts has content once the transcript lists an artifact", () => {
+  const f = emptyFacts();
+  assert.equal(hasContent(f), false);
+  fold(f, use("a", "Artifact", { file_path: "/s/a.html" }));
+  fold(f, result("a", "Published /s/a.html at https://claude.ai/artifact/Aaaa"));
+  assert.equal(hasContent(f), true);
+  assert.equal(hasContent(null), null, "unknown before the transcript is read");
 });

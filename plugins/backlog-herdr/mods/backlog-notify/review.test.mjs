@@ -41,16 +41,15 @@ test("the run's terminal is the one whose session it recorded, else the only one
   assert.equal(terminalOf(null, two), null);
 });
 
-test("review shows the chat, expands a collapsed Tool panes area and picks the tab", () => {
+test("review keeps the page, expands a collapsed Tool panes area and picks the tab", () => {
   const collapsed = { tools: true, "tools-rail": false };
   assert.deepEqual(reviewSteps("delivery", (id) => collapsed[id]), [
-    { command: "layout.select", args: { stack: "views", child: "chat" } },
     { command: "layout.toggle", args: { id: "tools" } },
     { command: "layout.toggle", args: { id: "tools-rail" } },
     { command: "layout.select", args: { stack: "tool-tabs", child: "delivery" } },
   ]);
   const open = { tools: false, "tools-rail": true };
-  assert.deepEqual(reviewSteps("changes", (id) => open[id]).map((s) => s.command), ["layout.select", "layout.select"]);
+  assert.deepEqual(reviewSteps("changes", (id) => open[id]).map((s) => s.command), ["layout.select"]);
 });
 
 test("the layout tree is searched by id, and the selection is the menu's shape", () => {
@@ -58,4 +57,17 @@ test("the layout tree is searched by id, and the selection is the menu's shape",
   assert.equal(findNode(tree, "tools").hidden, true);
   assert.equal(findNode(tree, "nope"), null);
   assert.deepEqual(selection({ address: "t1", tab: "a" }), { terminal: "t1", tab: "a", from: "needs-you" });
+});
+
+test("a question picked in Notifications selects its terminal and names itself", () => {
+  assert.deepEqual(selection({ address: "t1", tab: "a" }, "notifications", "q7"), { terminal: "t1", tab: "a", from: "notifications", question: "q7" });
+});
+
+test("a question's own evidence travels with the selection, for the tools header", () => {
+  assert.deepEqual(selection(null, "notifications", "q7", ["delivery"]), { terminal: null, tab: null, from: "notifications", question: "q7", evidence: ["delivery"] });
+  assert.deepEqual(selection({ address: "t1", tab: "a" }, "notifications", "q7", []), { terminal: "t1", tab: "a", from: "notifications", question: "q7", evidence: [] });
+});
+
+test("a question with no live terminal selects nothing to follow, not the focused agent", () => {
+  assert.deepEqual(selection(null, "notifications", "q7"), { terminal: null, tab: null, from: "notifications", question: "q7" });
 });

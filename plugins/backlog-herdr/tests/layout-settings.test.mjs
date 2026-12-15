@@ -73,6 +73,17 @@ test("every part, rail and stack names a node of layouts/backlog.json, and the s
   }
 });
 
+test("the Notifications part is no switch of its own: it goes with the Menu", () => {
+  assert.equal(PARTS.some((p) => p.id === "backlog-notifications"), false);
+  assert.ok(find(LAYOUT, "backlog-notifications"), "the part is in the layout");
+});
+
+test("the Top bar's switch says that it carries the notifications", () => {
+  const topbar = PARTS.find((p) => p.id === "topbar");
+  assert.equal(topbar.note, "Turning the Top bar off also stops notifications and the menu's needs-you badges.");
+  assert.deepEqual(PARTS.filter((p) => p.note).map((p) => p.id), ["topbar"]);
+});
+
 test("the settings live under the app home's backlog folder", () => {
   assert.equal(SETTINGS_FILE, "backlog/layout-settings.json");
   assert.equal(settingsPath("C:\\Users\\me\\.config\\herdr-app\\"), "C:/Users/me/.config/herdr-app/backlog/layout-settings.json");
