@@ -102,7 +102,7 @@ export function launchArgv({ launcher, transcriptId, shell = "pwsh", profile = n
 
 // The app's plan brief, exactly as SessionRequests writes it: Desktop's execute-plan, a plan tag
 // (IsPlanTag: a letter, then letters, digits, '_' or '-') and the landing.
-const DESKTOP_PLAN_BRIEF = /^\/backlog-desktop:execute-plan (\+[A-Za-z][\p{L}\p{Nd}_-]*) (branch|stacked)$/u;
+const DESKTOP_PLAN_BRIEF = /^\/backlog-(?:desktop|tools):execute-plan (\+[A-Za-z][\p{L}\p{Nd}_-]*) (branch|stacked)$/u;
 
 // The prompt a herdr tab runs for a brief. The app names Desktop's execute-plan, which cannot start
 // herdr tabs; a herdr plan tab runs herdr's own (local ADR 0038 §4: each host's adapter runs the

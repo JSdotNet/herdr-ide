@@ -33,7 +33,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { exists as fileExists, mkdir, readFile } from "fs/promises";
+import { exists as fileExists, mkdir, readdir, readFile } from "fs/promises";
 import os from "os";
 import { agents, appHome, checking, closeOverlay, exec, home, layout, nextCommand, panes, pickFolder, focused, props, readTextFile, run, shared, setShared, spaces, theme, updates, writeTextFile } from "herdr";
 import { badge, button as buttonStyle, fonts, message as messageStyle, palette, sectionHeader } from "./backlog-theme.js";
@@ -41,8 +41,9 @@ import { PARTS, applyTo, canTurnOff, find, isOn, layoutCommands, settingsFrom, s
 import { installedPluginFrom, stampFrom, stampPath, updateState, updateText } from "./mods-update.js";
 import {
   DEFAULT_ACCOUNT, MODES, accountUses, accountWarnings, ensurePluginCacheFile, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath,
-  settingsText as agentSettingsText, underHome, withAccount, withAgentAccount, withFolder, withProfile, withRepositoryAccount, withoutAccount,
+  settingsText as agentSettingsText, withAccount, withAgentAccount, withFolder, withProfile, withRepositoryAccount, withoutAccount,
 } from "./agent-settings.js";
+import { claudeFiles } from "./claude-files.js";
 import { SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
 import {
   AGENT_SETTINGS_COMMAND, NEW_SESSION_COMMAND, TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS,
@@ -61,6 +62,8 @@ const VIEWS = { stack: "views", chat: "chat", terminal: "main" };
 // the flag holds a token of this start rather than `true`: a restart applies them again.
 const APPLIED = "backlog.layoutApplied";
 const START = `${Date.now()}-${Math.random()}`;
+// An account's Claude folder, read wherever it is (./claude-files.js, backlog-agents' copy).
+const claudeFs = claudeFiles({ fs: { readdir, readFile, exists: fileExists }, readTextFile, exec, home: home() });
 
 const rail = (area) => `${area}-rail`;
 
@@ -212,13 +215,9 @@ const pluginCacheFile = (account = null) => ensurePluginCacheFile({
 async function accountWarningsOf(settings) {
   const out = {};
   for (const a of settings.accounts) {
-    if (!underHome(a.configDir, home())) {
-      out[a.id] = accountWarnings({ configDir: a.configDir, home: home() });
-      continue;
-    }
-    const credentials = await fileExists(`${a.configDir}/.credentials.json`).catch(() => false);
-    const claudeJson = await readFile(`${a.configDir}/.claude.json`, "utf8").catch(() => null);
-    const installedText = await readFile(`${a.configDir}/plugins/installed_plugins.json`, "utf8").catch(() => null);
+    const credentials = await claudeFs.exists(`${a.configDir}/.credentials.json`);
+    const claudeJson = await claudeFs.readText(`${a.configDir}/.claude.json`);
+    const installedText = await claudeFs.readText(`${a.configDir}/plugins/installed_plugins.json`);
     out[a.id] = accountWarnings({ credentials, claudeJson, installedText, platform: os.platform() });
   }
   return out;

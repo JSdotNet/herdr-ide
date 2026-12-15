@@ -20,10 +20,11 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exists, mkdir } from "fs/promises";
-import { agents, appHome, checking, hc, home, layout, nextCommand, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile } from "herdr";
+import { exists, mkdir, readdir, readFile } from "fs/promises";
+import { agents, appHome, checking, exec, hc, home, layout, nextCommand, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile } from "herdr";
 import { AGENTS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, resumeIdOf, startArguments, startable, stateOf, stopCommand, terminalOf, tickText, transcriptPath, unlabelledIn } from "./agents.js";
-import { accountFor, ensurePluginCacheFile, settingsFrom, settingsPath, settingsText, underHome, withFolder } from "./agent-settings.js";
+import { accountFor, ensurePluginCacheFile, settingsFrom, settingsPath, settingsText, withFolder } from "./agent-settings.js";
+import { claudeFiles } from "./claude-files.js";
 import { badge, button, fonts, message as messageStyle, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
@@ -38,6 +39,8 @@ const PIN_MS = 120_000;
 // The last working start seen per agent, { <key>: { address, at } }, kept across window restarts.
 const TICKS = "backlog-agents.ticks";
 const DOT = { working: "working", starting: "working", blocked: "blocked", done: "done", idle: "idle" };
+// An account's Claude folder, read wherever it is (./claude-files.js).
+const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
 
 function tabsById() {
   const map = new Map();
@@ -274,10 +277,8 @@ export default class Agents extends View {
         args = startArguments(agent, { ...given(), settings });
       }
       // The account it starts under keeps the transcript: --resume finds none in another's folder.
-      // One outside the home folder is not looked in — herdr refuses the read — so it starts afresh.
       const { account } = accountFor(agent.key, settings);
-      const claude = account.configDir ?? `${home()}/.claude`;
-      if (resumeId && underHome(claude, home()) && (await exists(transcriptPath(claude, args.folder, resumeId)).catch(() => false))) {
+      if (resumeId && (await claudeFs.exists(transcriptPath(account.configDir ?? `${home()}/.claude`, args.folder, resumeId)))) {
         start.transcriptId = resumeId;
         start.resume = true;
         args = startArguments(agent, { ...given(), settings });

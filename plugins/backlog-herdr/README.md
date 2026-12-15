@@ -2,7 +2,7 @@
 
 The herdr half of the Backlog tooling. Install it under herdr beside
 [`backlog-tools`](../backlog-tools/README.md), the shared plugin, which it declares as a
-dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md) instead.
+dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md); both may share one `~/.claude`.
 
 It holds three skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager) and [`execute-plan`](#execute-plan), beside the herdr layout and mods below,
 the `start-claude.ps1` launcher and the [pull-request hook](#pull-requests). It is the home of
@@ -180,7 +180,10 @@ one repository, is not built: the skill keeps to its repository itself.
 
 `skills/execute-plan` is `backlog-desktop`'s `execute-plan` for herdr, started by the person as
 `/backlog-herdr:execute-plan +<tag> [branch|stacked]` in the plan's herdr tab. Each prompt entry runs
-as a **child** of that tab's terminal, so the plan session owns its entry sessions:
+as a **child** of that tab's terminal, so the plan session owns its entry sessions. It never runs an entry
+in the plan session or as a sub-agent (Claude Desktop's **Fallback**): a failed start blocks that entry,
+and where no child can start at all the run stops and tells the person. A plan request the orchestrator
+starts runs this skill, not `backlog-desktop`'s, both installed in one `~/.claude`:
 
 | | herdr |
 | --- | --- |
@@ -1020,10 +1023,7 @@ account to set up: with none added, every start launches as before. The Agents t
 name and the folder picker, renames it (Enter in its name box) and removes it; whatever chose a
 removed account falls back to its default, and the tab says which. An account is kept only with
 a kebab id, a name, the `claude` provider (the only one a launcher exists for) and an absolute
-folder other than `~/.claude`. Put that folder under your home folder: herdr lets a mod read only
-there, so the mods leave an account folder elsewhere out — the panes find none of its sessions,
-transcripts or skills, and an agent under it starts a new conversation on every restart (Agent
-Usage, which reads outside herdr, still counts it) — and the Agents tab warns that it is outside the home folder instead of checking it.
+folder other than `~/.claude`, anywhere on disk.
 
 | Start | Runs under, the first that is set |
 | --- | --- |
@@ -1048,7 +1048,12 @@ The Agents tab warns about a folder with no login — neither a `.credentials.js
 is not checked instead — or no `backlog-herdr` in its `plugins/installed_plugins.json`; it copies
 nothing into it. The chat, the Activity pane, the
 artifacts and the Agents row's resume look for a session's transcript under every account's
-folder under the home folder as well as `~/.claude`, and Agent Usage counts each account's sessions.
+folder as well as `~/.claude`, and Agent Usage counts each account's sessions. herdr lets a mod's
+file reads into home alone, so those mods, Devbook and New session's skills read a Claude folder
+through their copy of `mods/backlog-agents/claude-files.js`, held byte for byte by
+`tests/shared-copies.test.mjs`: inside home with the file system, outside it through `node` and
+herdr's `readTextFile`. An account folder anywhere on disk is read, and one that cannot be read
+leaves the others as they were.
 
 ## The Backlog layout
 

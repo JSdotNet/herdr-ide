@@ -198,6 +198,14 @@ test("the skill waits on hc, never polls, and never answers a child's dialog", (
     assert.match(SKILL, /^disable-model-invocation: true$/m);
 });
 
+test("the skill starts an entry only as a child, never in this session or as a sub-agent, and stops when none can start", () => {
+    assert.match(SKILL, /an entry starts only through `children-call\.mjs start`/);
+    assert.match(SKILL, /\*\*Fallback\*\*[^\n]*does not apply in herdr/);
+    assert.match(SKILL, /run an entry in this session or as a sub-agent/);
+    assert.match(SKILL, /A failed start blocks the entry with its error/);
+    assert.match(SKILL, /no child can start[^\n]*stop the run and tell the person/);
+});
+
 const REAL_LAUNCHER = fs.readFileSync(path.join(HERE, "..", "scripts", "start-claude.ps1"), "utf8");
 
 test("a child of a plan is marked unattended for the launcher, before the profile and the brief", () => {
