@@ -33,7 +33,8 @@ import {
     memoryInbox,
     planHoldOf,
     planLoad,
-    pullRequestsToRecord,
+    pullRequestOfRecord,
+    recordWatchedPullRequests,
     redBranchOf,
     reportedMergeOrder,
     resetOf,
@@ -51,6 +52,7 @@ import {
     withStartAccount,
 } from "../skills/orchestrator/assets/orchestrator-logic.mjs";
 import { fakeSessionHost } from "../../backlog-tools/resources/dispatch/assets/fake-session-host.mjs";
+import { skipReason } from "../skills/orchestrator/assets/mend-logic.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = fs.readFileSync(path.join(HERE, "..", "skills", "orchestrator", "SKILL.md"), "utf8");
@@ -617,32 +619,110 @@ test("a session parked at Personal Validation watches the pull request recorded 
     assert.equal(updatersFor({ repository: "o/r", branch: "main", baseHead: "h", pullRequests: [open(2)], sessions: updater })[0].skip, "fixing", "an update fixer recording its pull request reads as fixing");
 });
 
-test("the mend records against each session it started, working or parked, the open pull request its worktree has checked out", () => {
-    const sessions = [
-        { id: "a", name: "4 - Parked", archived: false },
-        { id: "b", name: "5 - Already", archived: false },
+test("the mend records against each session it started, working or parked, the open pull request its worktree has checked out", async () => {
+    const host = fakeSessionHost({ sessions: [
+        { id: "a", name: "4 - Parked", state: "idle" },
+        { id: "b", name: "5 - Switched", state: "working" },
         { id: "c", name: "6 - Ended", archived: true },
-        { id: "d", name: "7 - No pull request", archived: false },
-        { id: "e", name: "8 - Other repository", archived: false },
-        { id: "f", name: "The person's own", archived: false },
-    ];
-    const records = [
-        { transcriptId: "a", repository: "o/r" },
-        { transcriptId: "b", repository: "o/r", pullRequest: 9 },
-        { transcriptId: "c", repository: "o/r" },
-        { transcriptId: "d", repository: "o/r" },
-        { transcriptId: "e", repository: "o/other" },
-    ];
-    const branches = new Map([["a", "herdr/4"], ["b", "herdr/5"], ["c", "herdr/6"], ["d", "herdr/7"], ["e", "herdr/8"], ["f", "herdr/4"]]);
+        { id: "d", name: "7 - Fork branch" },
+        { id: "e", name: "8 - Other repository" },
+        { id: "f", name: "The person's own" },
+        { id: "g", name: "Update o/r#2" },
+        { id: "h", name: "9 - Same as before" },
+    ] });
+    const records = memoryRecords([
+        { transcriptId: "a", repository: "o/r", folder: "w/a" },
+        { transcriptId: "b", repository: "o/r", folder: "w/b", watchedPullRequest: 3 },
+        { transcriptId: "c", repository: "o/r", folder: "w/c" },
+        { transcriptId: "d", repository: "o/r", folder: "w/d" },
+        { transcriptId: "e", repository: "o/other", folder: "w/e" },
+        { transcriptId: "g", repository: "o/r", folder: "w/g", kind: "fixer", pullRequest: 2 },
+        { transcriptId: "h", repository: "o/r", folder: "w/h", watchedPullRequest: 7 },
+    ]);
+    const branches = { "w/a": "herdr/4", "w/b": "herdr/5-new", "w/c": "herdr/6", "w/d": "herdr/7", "w/e": "herdr/8", "w/g": "herdr/2", "w/h": "herdr/9" };
+    const read = [];
+    const branchOf = async (folder) => {
+        read.push(folder);
+        return branches[folder] ?? null;
+    };
     const pullRequests = [
         { number: 2, isCrossRepository: false, headRefName: "herdr/4" },
-        { number: 3, isCrossRepository: false, headRefName: "herdr/5" },
-        { number: 4, isCrossRepository: false, headRefName: "herdr/6" },
-        { number: 5, isCrossRepository: true, headRefName: "herdr/7" },
-        { number: 6, isCrossRepository: false, headRefName: "herdr/8" },
+        { number: 4, isCrossRepository: false, headRefName: "herdr/5-new" },
+        { number: 5, isCrossRepository: false, headRefName: "herdr/6" },
+        { number: 6, isCrossRepository: true, headRefName: "herdr/7" },
+        { number: 8, isCrossRepository: false, headRefName: "herdr/8" },
+        { number: 7, isCrossRepository: false, headRefName: "herdr/9" },
     ];
-    assert.deepEqual(pullRequestsToRecord({ repository: "O/R", sessions, records, branches, pullRequests }), [{ transcriptId: "a", pullRequest: 2 }]);
-    assert.deepEqual(pullRequestsToRecord({ repository: "o/r", sessions, records }), [], "no branches read: nothing recorded");
+    const put = await recordWatchedPullRequests({ repository: "O/R", pullRequests, host, records, branchOf });
+    assert.deepEqual(put, [{ transcriptId: "a", watchedPullRequest: 2 }, { transcriptId: "b", watchedPullRequest: 4 }], "a parked session is recorded, and one that switched to another open pull request is recorded again");
+    assert.deepEqual(read, ["w/a", "w/b", "w/d", "w/h"], "another repository's session, an ended one and a fixer have no branch read");
+    assert.equal(records.all().find((r) => r.transcriptId === "g").watchedPullRequest, undefined, "a fixer keeps its own pull request");
+    const none = await recordWatchedPullRequests({ repository: "o/r", pullRequests: [], host, records, branchOf });
+    assert.deepEqual(none, []);
+    assert.equal(records.all().find((r) => r.transcriptId === "b").watchedPullRequest, 4, "on a branch with no open pull request, a session keeps what it watched");
+});
+
+test("the mend records the watched pull requests before it reads the sessions, and says a failed read as an error outcome", () => {
+    const source = fs.readFileSync(path.join(HERE, "..", "skills", "orchestrator", "assets", "herdr-call.mjs"), "utf8");
+    const mend = source.slice(source.indexOf('case "mend":'));
+    assert.ok(mend.indexOf("watchPullRequests(folder)") >= 0 && mend.indexOf("watchPullRequests(folder)") < mend.indexOf("host.list()"), "the record comes before the mend lists the sessions");
+    assert.match(mend, /watchFailure = \{ folder, outcome: "error", reason:/);
+    assert.match(mend, /const outcomes = watchFailure \? \[watchFailure\] : \[\]/);
+});
+
+// git and gh as Clean Up's lookup calls them: `branch` the worktree's current branch, `byBranch`
+// the newest pull request gh lists per head branch, `byNumber` what gh pr view answers.
+function lookup({ branch = "", byBranch = {}, byNumber = {} } = {}) {
+    const calls = [];
+    const run = async (command, args) => {
+        calls.push([command, ...args]);
+        if (command === "git") return { status: 0, stdout: `${branch}\n`, stderr: "" };
+        if (args[1] === "view") return { status: 0, stdout: JSON.stringify(byNumber[args[2]] ?? null), stderr: "" };
+        const head = args[args.indexOf("--head") + 1];
+        return { status: 0, stdout: JSON.stringify(byBranch[head] ? [byBranch[head]] : []), stderr: "" };
+    };
+    return { run, calls, repositoryOf: () => "o/r" };
+}
+
+test("Clean Up looks up an update fixer's own pull request by number, and any other session's by the branch its worktree has checked out", async () => {
+    const fixer = lookup({ byNumber: { 12: { number: 12, state: "MERGED" } } });
+    assert.deepEqual(await pullRequestOfRecord({ repository: "o/r", kind: "fixer", pullRequest: 12, folder: "w/f" }, fixer), { number: 12, state: "MERGED" });
+    assert.deepEqual(fixer.calls.map((c) => c.slice(0, 3)), [["gh", "pr", "view"]]);
+    const watching = lookup({ branch: "herdr/mine", byBranch: { "herdr/mine": { number: 30, state: "OPEN" } }, byNumber: { 12: { number: 12, state: "MERGED" } } });
+    const record = { repository: "o/r", folder: "w/s", branch: "herdr/start", watchedPullRequest: 12, pullRequest: 12 };
+    assert.deepEqual(await pullRequestOfRecord(record, watching), { number: 30, state: "OPEN" }, "a dispatched session's recorded number is what it watched, not the pull request it opened");
+    assert.ok(!watching.calls.some((c) => c[2] === "view"));
+    const started = lookup({ branch: "", byBranch: { "herdr/start": { number: 31, state: "CLOSED" } } });
+    assert.deepEqual(await pullRequestOfRecord({ cwd: "D:/Repos/r", folder: "w/s", branch: "herdr/start" }, started), { number: 31, state: "CLOSED" }, "else the herdr/ branch it started on");
+    assert.equal(await pullRequestOfRecord({ cwd: "D:/Repos/r", folder: "w/s" }, lookup()), null);
+});
+
+test("Clean up asks the lookup for a dispatched session that watched another pull request by its record, and cleans on the answer", async () => {
+    const host = fakeSessionHost();
+    const id = await host.sessionId(await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "watcher" }));
+    const records = memoryRecords([{ transcriptId: id, title: "watcher", folder: "w/x", repository: "o/r", watchedPullRequest: 5 }]);
+    host.gone(id);
+    const asked = [];
+    const pullRequestOf = async (record) => {
+        asked.push(record.watchedPullRequest);
+        return { number: 40, state: "MERGED" };
+    };
+    const { outcomes } = await cleanUpEnded({ host, records, pullRequestOf });
+    assert.deepEqual(asked, [5]);
+    assert.deepEqual(outcomes.map((o) => [o.pr.number, o.outcome]), [[40, "cleaned"]]);
+});
+
+test("a bound session with two archived CI fixes is watched, and an open update fixer beside a bound session is fixing", () => {
+    const watchedRows = [
+        { id: "s", name: "4 - Some entry", prNumber: 2, archived: false },
+        { id: "x", name: "CI fix o/r#2", archived: true },
+        { id: "y", name: "CI fix o/r#2", archived: true },
+    ];
+    assert.equal(skipReason("o/r", 2, watchedRows), "watched");
+    assert.equal(updatersFor({ repository: "o/r", branch: "main", baseHead: "h", pullRequests: [open(2)], sessions: watchedRows })[0].skip, "watched");
+    const fixingRows = [{ id: "u", name: "Update o/r#2", archived: false }, { id: "s", name: "4 - Some entry", prNumber: 2, archived: false }];
+    assert.equal(skipReason("o/r", 2, fixingRows), "fixing");
+    assert.equal(updatersFor({ repository: "o/r", branch: "main", baseHead: "h", pullRequests: [open(2)], sessions: fixingRows })[0].skip, "fixing");
 });
 
 test("an update fixer is held by the fixers' limits, a red default branch included, and counts among the fixers", async () => {

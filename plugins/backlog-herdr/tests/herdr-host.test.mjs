@@ -273,8 +273,10 @@ test("list carries the pull request recorded against a session as its prNumber, 
     const { terminals, records, host } = herdr();
     const id = await host.sessionId(await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "T", background: requestBackground("r7") }));
     assert.equal((await host.list()).find((r) => r.id === id).prNumber, null);
-    records.put({ transcriptId: id, pullRequest: 2260 });
-    assert.deepEqual((await host.list()).filter((r) => r.id === id).map((r) => [r.prNumber, r.archived]), [[2260, false]]);
+    records.put({ transcriptId: id, kind: "fixer", pullRequest: 2259 });
+    assert.equal((await host.list()).find((r) => r.id === id).prNumber, 2259, "an update fixer's own pull request");
+    records.put({ transcriptId: id, watchedPullRequest: 2260 });
+    assert.deepEqual((await host.list()).filter((r) => r.id === id).map((r) => [r.prNumber, r.archived]), [[2260, false]], "the pull request it watched wins");
     terminals.splice(terminals.findIndex((t) => t.address === records.all().find((r) => r.transcriptId === id).terminal), 1);
     assert.deepEqual((await host.list()).filter((r) => r.id === id).map((r) => [r.prNumber, r.archived]), [[2260, true]]);
 });

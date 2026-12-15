@@ -384,23 +384,54 @@ export function inMergeOrder(pullRequests, order) {
 // requests' mend there sees an update fixer too; the orchestrator's callers read them here.
 export { isUpdater, updateTitle };
 
-// The pull requests to record against the sessions this orchestrator started, so each watches its
-// own: a session still in its tab, with no pull request recorded yet, whose worktree has an open
-// pull request's branch checked out (`branches`, a map of session id to branch), in any state —
-// working or parked at Personal Validation. The record holds after the session switches branch,
-// until its tab ends and the host lists it archived. `records` are the orchestrator's, `sessions`
-// the host's list(); answers [{ transcriptId, pullRequest }].
-export function pullRequestsToRecord({ repository, sessions, records = [], branches = new Map(), pullRequests = [] }) {
-    const recorded = [];
-    for (const row of (sessions ?? []).map(portSession).filter((s) => !s.archived)) {
-        const record = (records ?? []).find((r) => r.transcriptId === row.id);
-        if (!record || Number.isInteger(record.pullRequest)) continue;
+// The open pull request each session this orchestrator started watches, recorded as its
+// `watchedPullRequest`, which the host lists as its prNumber: for a session of `repository` still in
+// its tab, in any state — working or parked at Personal Validation — the open pull request whose
+// branch its worktree has checked out (`branchOf(folder)`, the branch or null). A session that
+// switches to another open pull request's branch is recorded again; one on a branch with no open
+// pull request keeps what it watched until its tab ends and the host lists it archived. A fixer
+// is skipped: its title already holds its pull request. `pullRequests` is gh's open list
+// (number, isCrossRepository, headRefName); answers the [{ transcriptId, watchedPullRequest }] it put.
+export async function recordWatchedPullRequests({ repository, pullRequests = [], host, records, branchOf }) {
+    const put = [];
+    const listed = (await host.list()).map((r) => ({ ...r, ...portSession(r) })).filter((s) => !s.archived);
+    for (const row of listed) {
+        const record = records.all().find((r) => r.transcriptId === row.id);
+        if (!record?.folder || record.kind === "fixer") continue;
         if (record.repository && !sameRepository(record.repository, repository)) continue;
-        const branch = branches.get(row.id);
+        const branch = await branchOf(record.folder);
         const pr = branch ? (pullRequests ?? []).find((p) => p.isCrossRepository === false && p.headRefName === branch) : null;
-        if (pr) recorded.push({ transcriptId: record.transcriptId, pullRequest: pr.number });
+        if (!pr || record.watchedPullRequest === pr.number) continue;
+        const found = { transcriptId: record.transcriptId, watchedPullRequest: pr.number };
+        records.put(found);
+        put.push(found);
     }
-    return recorded;
+    return put;
+}
+
+// The pull request a recorded session opened, for Clean Up: an update fixer's is the one it was
+// started on — it pushes to a pull request it did not open, from a branch of its own; any other
+// session's is the newest on the branch its worktree has checked out — a session switches off its
+// herdr/ branch to its own — else on the herdr/ branch it started on. `run(command, args)` answers
+// { status, stdout, stderr }; `repositoryOf(cwd)` the owner/name of a clone. { number, state } as gh
+// answers it (OPEN, MERGED, CLOSED), or null when it opened none.
+export async function pullRequestOfRecord(record, { run, repositoryOf }) {
+    const repository = record.repository ?? repositoryOf(record.cwd);
+    if (!repository) return null;
+    if (record.kind === "fixer" && Number.isInteger(record.pullRequest)) {
+        const viewed = await run("gh", ["pr", "view", String(record.pullRequest), "-R", repository, "--json", "number,state"]);
+        if (viewed.status !== 0) throw new Error(`gh pr view: ${viewed.stderr.trim() || `exit ${viewed.status}`}`);
+        return JSON.parse(viewed.stdout);
+    }
+    const current = await run("git", ["-C", record.folder, "branch", "--show-current"]);
+    const branches = [...new Set([current.status === 0 ? current.stdout.trim() : "", record.branch ?? ""].filter(Boolean))];
+    for (const branch of branches) {
+        const found = await run("gh", ["pr", "list", "-R", repository, "--head", branch, "--state", "all", "--limit", "1", "--json", "number,state"]);
+        if (found.status !== 0) throw new Error(`gh pr list: ${found.stderr.trim() || `exit ${found.status}`}`);
+        const pr = JSON.parse(found.stdout || "[]")[0];
+        if (pr) return pr;
+    }
+    return null;
 }
 
 // The whole prompt of an update fixer. Fixed: only the repository, the number and the commit vary.

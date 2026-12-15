@@ -62,7 +62,8 @@ import {
     managersCheckedIn,
     mayDeliver,
     planLoad,
-    pullRequestsToRecord,
+    pullRequestOfRecord,
+    recordWatchedPullRequests,
     redBranchOf,
     reportedMergeOrder,
     RESUME_MESSAGE,
@@ -201,28 +202,8 @@ const own = (row) => row.requestId !== null || records.all().some((r) => r.trans
 // A dispatched session, recorded against its request, that request's repository and its kind.
 const record = (transcriptId, request) => records.put({ transcriptId, requestId: request.id, repository: request.repository, kind: request.kind ?? null });
 
-// The pull request a recorded session opened: the newest on the branch its worktree has checked
-// out — a session switches off its herdr/ branch to its own — else on the herdr/ branch it started
-// on. { number, state } as gh answers it (OPEN, MERGED, CLOSED), or null when it opened none.
-const pullRequestOf = (record) => {
-    const repository = record.repository ?? repositoryOf(record.cwd);
-    if (!repository) return null;
-    // An update fixer pushes to a pull request it did not open, from a branch of its own: that one.
-    if (Number.isInteger(record.pullRequest)) {
-        const viewed = run("gh", ["pr", "view", String(record.pullRequest), "-R", repository, "--json", "number,state"]);
-        if (viewed.status !== 0) throw new Error(`gh pr view: ${viewed.stderr.trim() || `exit ${viewed.status}`}`);
-        return JSON.parse(viewed.stdout);
-    }
-    const current = run("git", ["-C", record.folder, "branch", "--show-current"]);
-    const branches = [...new Set([current.status === 0 ? current.stdout.trim() : "", record.branch ?? ""].filter(Boolean))];
-    for (const branch of branches) {
-        const found = run("gh", ["pr", "list", "-R", repository, "--head", branch, "--state", "all", "--limit", "1", "--json", "number,state"]);
-        if (found.status !== 0) throw new Error(`gh pr list: ${found.stderr.trim() || `exit ${found.status}`}`);
-        const pr = JSON.parse(found.stdout || "[]")[0];
-        if (pr) return pr;
-    }
-    return null;
-};
+// The pull request a recorded session opened, for Clean Up (orchestrator-logic.mjs).
+const pullRequestOf = (record) => pullRequestOfRecord(record, { run, repositoryOf });
 
 // herdr's terminals, live and finished.
 const terminals = () => {
@@ -335,20 +316,16 @@ async function workingBranches(listed) {
 }
 
 // Records, against each session this orchestrator started in `folder`'s repository and still in its
-// tab, the open pull request whose branch its worktree has checked out, in any state: a session
-// parked at Personal Validation watches its pull request as much as a working one.
-async function recordWatchedPullRequests(folder) {
+// tab, the open pull request whose branch its worktree has checked out, working or parked
+// (orchestrator-logic.mjs): the mend below reads it as watched until the session's tab ends.
+async function watchPullRequests(folder) {
     const repository = gh(folder, ["repo", "view", "--json", "nameWithOwner"]).nameWithOwner;
     const pullRequests = gh(folder, ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,isCrossRepository,headRefName"]);
-    const listed = await host.list();
-    const branches = new Map();
-    for (const row of listed.filter((r) => !r.archived)) {
-        const record = records.all().find((r) => r.transcriptId === row.id);
-        if (!record?.folder || Number.isInteger(record.pullRequest)) continue;
-        const current = run("git", ["-C", record.folder, "branch", "--show-current"]);
-        if (current.status === 0 && current.stdout.trim()) branches.set(row.id, current.stdout.trim());
-    }
-    for (const found of pullRequestsToRecord({ repository, sessions: listed, records: records.all(), branches, pullRequests })) records.put(found);
+    const branchOf = (worktree) => {
+        const current = run("git", ["-C", worktree, "branch", "--show-current"]);
+        return current.status === 0 && current.stdout.trim() ? current.stdout.trim() : null;
+    };
+    return recordWatchedPullRequests({ repository, pullRequests, host, records, branchOf });
 }
 
 // The arguments with `--limits <file>` and `--plans <n>` taken out, what that file holds (or null)
@@ -516,11 +493,12 @@ async function step(command, rest, given, plans = DEFAULTS.plans) {
             const [folder, max = "2"] = rest;
             // First each session this orchestrator started learns the pull request its worktree has
             // checked out, working or parked, so the mend below reads it as watched until its tab ends.
-            // A read that fails records nothing this time; the mend still runs.
+            // A read that fails is said once; the mend still runs.
+            let watchFailure = null;
             try {
-                await recordWatchedPullRequests(folder);
-            } catch {
-                // Recorded on a later tick.
+                await watchPullRequests(folder);
+            } catch (failure) {
+                watchFailure = { folder, outcome: "error", reason: `recording watched pull requests: ${failure?.message ?? String(failure)}` };
             }
             const sessions = path.join(os.tmpdir(), `herdr-orchestrator-sessions-${process.pid}.json`);
             fs.writeFileSync(sessions, JSON.stringify(await host.list()));
@@ -528,7 +506,7 @@ async function step(command, rest, given, plans = DEFAULTS.plans) {
             fs.rmSync(sessions, { force: true });
             if (red.status !== 0) throw new Error(red.stderr.trim() || `red-bot-prs exited ${red.status}`);
             const limits = await currentLimits(given);
-            const outcomes = [];
+            const outcomes = watchFailure ? [watchFailure] : [];
             let started = 0;
             for (const line of red.stdout.split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l))) {
                 if (!line.brief || started >= Number(max)) {
