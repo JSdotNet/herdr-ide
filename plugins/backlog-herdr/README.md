@@ -180,37 +180,42 @@ itself.
 ## The project manager
 
 `skills/project-manager` is local ADR 0080 §2's project manager: one per repository, started as
-`/loop /backlog-herdr:project-manager <owner/name>` from that repository's head row in the
-[Projects](#projects) menu, in a pinned tab in its clone folder. Each tick it reads the
-repository's goals and plans through the `backlog` MCP server and its arc42 chapters 1, 2 and 10,
-then:
+`/loop /backlog-herdr:project-manager <owner/name> [stall=30]` from that repository's head row in
+the [Projects](#projects) menu, in a pinned tab in its clone folder. It queues nothing — only the
+person queues, and the orchestrator starts — and reads the repository's goals and arc42 chapters
+1, 2 and 10 only to answer. Each tick:
 
 | Step | Through |
 | --- | --- |
-| Stops at once while Backlog's kill switch is on; queues nothing while the queue or the repository is paused | `list_session_requests` (`killSwitch`, `paused`, `pausedRepositories`) |
-| Queues the first ready prompt entry of the repository, in rank order, that no open request holds and whose dependencies are all done; the orchestrator starts it | `list_entries`, `read_item` for a dependency elsewhere, `start_session` |
+| Checks in as the `project-manager` loop kind with its repository, so Backlog shows a stalled project manager; `stop` (the person's, or the kill switch) ends the turn and the loop, `pause` skips the tick. A paused repository holds its sessions' starts, never this tick | `check_in` |
 | Answers a waiting question of one of its sessions that the entry, its plan and the chapters settle; Backlog hands the answer to the session (local ADR 0041 §3) | `list_needs_you`, `answer_question` |
-| Passes a question that crosses projects — the budget, a cap, capacity, a paused repository, another repository Backlog knows — up to the orchestrator as one file in its inbox, in the shape above; next tick it answers the session with the orchestrator's answer, or notifies the person with its reason, and removes the file | `orchestrator-inbox/<id>.json`, `answer_question`, `notify` |
+| Passes a question that crosses projects — the budget, a cap, capacity, a paused repository, another repository its machine works in — up to the orchestrator as one file in its inbox, in the shape above; next tick it answers the session with the orchestrator's answer, or notifies the person with its reason, and removes the file | `orchestrator-inbox/<id>.json`, `answer_question`, `notify` |
 | Leaves every gate (Personal Validation, approving, merging) and anything else it cannot settle to the person, on the bell (`backlog-notify`) where it already waits | — |
+| Watches the sessions the orchestrator started for its repository, fixers included, never a person's own: one with no transcript activity for `stall` minutes (30), or whose run passed one stage three times, is stuck. It reads the run, the entry and the plan and sends one message — a nudge, a fact from the entry or plan, a review finding to look at — to the terminal labelled `claude.session=<id>`, never `--force`, once per stuck spell. A steer never answers a gate, stops a session, changes its brief or runs a command | `list_sessions`, `list_runs`, `get_run`, `hc ls`, `hc send` |
+| Follows up a run that ended `blocked`: notifies the person once with why and a proposal to retry, split or drop; the person decides | `get_run`, `notify` |
+| Moves each entry whose pull request merged into the default branch or a `plan/` branch to Done, as `backlog-tools`' `close-merged` does | `list_entries`, `gh pr list`, `find_item`, `transition` |
+| Records every answer, steer, pass-up, follow-up and close, with the line of the entry, plan or chapter that settled an answer or a steer, in its digest | `digest/<owner__name>.jsonl` |
 
-`assets/pm-logic.mjs` decides — the next entry and each question's route — and
-`tests/project-manager.test.mjs` holds the routing; `assets/pm-call.mjs` runs each step and keeps,
-per repository, the questions it has routed on in
-`~/.config/herdr-app/backlog/project-manager/`, so none is weighed twice, and writes a heartbeat
-there on every tick (`checked-in/<owner__name>.json`), so the orchestrator leaves watching its
-sessions to it. It changes no file in a
-repository and never merges.
+`assets/pm-logic.mjs` decides — the check-in, each question's route, which session is stuck and
+whether to steer it, which words a steer may not carry, which run wants a follow-up, which merge
+closes an entry and each digest line — and `tests/project-manager.test.mjs` holds those rules and
+runs `pm-call.mjs` over a stand-in grant. `assets/pm-call.mjs` runs each step and keeps, per
+repository in `~/.config/herdr-app/backlog/project-manager/`, the questions it routed, the
+sessions it steered and the runs it followed up, so none is acted on twice; a heartbeat on every
+tick (`checked-in/<owner__name>.json`), so the orchestrator leaves watching its sessions to it; and
+the digest (`digest/<owner__name>.jsonl`, read back with `pm-call.mjs digest <owner/name>`). It
+changes no file in a repository and never merges.
 
 It runs under its repository's account, else the long-running agents' ([Accounts](#accounts)), so a
 repository's project manager and its sessions use the same Claude account.
 
-It calls Backlog through the orchestrator's `manager-call.mjs` under the **Manager** grant. That
-grant's scopes do not reach `list_needs_you`, `answer_question`, `start_session` (`herdr:mods`) or
-`list_sessions` (`runs:write`); the app admits those four to a token of the Manager grant it made
-itself, still holding `sessions:dispatch` (`McpManagerAccess`) — never a person-made or delegated
-grant, a static or a tokenless caller — and answers only an open question a Claude session asked
-about itself through it, never a gate. ADR 0080 §2's grant of its own, bound to
-one repository, is not built: the skill keeps to its repository itself.
+It calls Backlog under its repository's own **project manager** grant (`assets/pm-grant.mjs`): the
+app makes one per registered repository and records its id in `settings.json` under
+`mcpServer.grants.projectManagers["owner/name"]`; a token, asked for through the app's headers
+helper, reaches the read tools, `list_needs_you`, `list_sessions`, `answer_question`,
+`decide_gate`, `transition` and its own `check_in`, each refused for any other repository, and
+never `start_session`. Runs (`list_runs`, `get_run`) and `notify` it reads and sends through the
+`backlog` MCP server. An app that records no grant for the repository fails the tick with why.
 
 ## execute-plan
 
@@ -965,7 +970,7 @@ plugin enabled in both hosts too.
 
 | Part | Does |
 | --- | --- |
-| The marker | `start-claude.ps1 --backlog-unattended plan` (execute-plan's children) or `orchestrator` (every orchestrator start: a project manager's entry, a plan the app queued, a red pull request's fixer) sets `BACKLOG_UNATTENDED` on the `claude` process. A tool call sets the environment only for its own child, never for Claude or its hooks, so a session cannot mark itself. The menu's Agents, Projects and New session starts pass none |
+| The marker | `start-claude.ps1 --backlog-unattended plan` (execute-plan's children) or `orchestrator` (every orchestrator start: an entry or a plan the app queued, a red pull request's fixer) sets `BACKLOG_UNATTENDED` on the `claude` process. A tool call sets the environment only for its own child, never for Claude or its hooks, so a session cannot mark itself. The menu's Agents, Projects and New session starts pass none |
 | The hook | `hooks/pr-policy.mjs`, a Claude Code `PreToolUse` hook on `Bash` and `PowerShell` (`hooks/hooks.json`), in sub-agents too, acting only where herdr set `HC_TERMINAL_ID`, which it does in every terminal it runs: a command that runs `gh pr create` or its alias `gh pr new` — `gh` or `gh.exe`, bare, by path or quoted, after `cd … &&`, `;`, `\|`, `&` or an env assignment — in an unmarked session gets `permissionDecision: "ask"`, so Claude Code's own prompt, tagged with the plugin and the policy, asks the person. A marked session, and every other command, gets no answer: the normal permission flow decides |
 | The person | allows it in the prompt, or declines and the session holds at Personal Validation. A sub-agent's call, in the foreground or the background, asks the same way. In `bypassPermissions`, where no prompt shows, and `dontAsk`, where one is denied without a word, the hook reads the hook input's `permission_mode` and denies the call instead, its reason telling the session to stop at Personal Validation and ask; the person opens it with `!gh pr create …`, which is no tool call |
 

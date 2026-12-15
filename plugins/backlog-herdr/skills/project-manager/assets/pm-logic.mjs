@@ -1,57 +1,14 @@
 // The project manager's decisions, free of Node and of herdr so `node --test` can hold them (local
-// ADR 0080 §2–§3): which ready entry of its repository it queues next, and where each question one
-// of its sessions waits on goes — answered here, passed up to the orchestrator, or left for the
-// person. pm-call.mjs feeds them what Backlog answered; the model writes the answer itself.
+// ADR 0080 §2–§3): what its check-in lets the tick do, where each question one of its sessions
+// waits on goes — answered here, passed up to the orchestrator, or left for the person — which of
+// its sessions is stuck and may be steered, and with what words, which run ended blocked and wants
+// a follow-up, which merged pull request moves its entry to Done, and the digest line each answer
+// and steer leaves. It queues nothing. pm-call.mjs feeds them what Backlog answered; the model
+// writes the answers and the steers itself.
 
 import { aboutOf as orchestratorAboutOf } from "../../orchestrator/assets/orchestrator-logic.mjs";
 
-// A request still on its way to a session, or running one: the entry is taken.
-export const OPEN_REQUEST_STATES = new Set(["requested", "claimed", "started", "linked"]);
-
 const same = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
-const statusOf = (entry) => String(entry?.status ?? "").replace(/-/g, "_").toLowerCase();
-
-// Whether an entry is filed against the repository.
-export function namesRepository(entry, repository) {
-  return Array.isArray(entry?.repositories) && entry.repositories.some((r) => same(r, repository));
-}
-
-// The entry ids a request already holds: one still open for an entry is never queued twice.
-export function takenEntries(requests) {
-  return new Set((requests ?? []).filter((r) => r?.entryId && OPEN_REQUEST_STATES.has(String(r.state).toLowerCase())).map((r) => String(r.entryId)));
-}
-
-// The next entry to queue: the first, in the order given (rank order), that is a ready prompt of
-// this repository, held by no open request, whose every dependency is done. `known` maps an
-// entry id to what Backlog said of it, for dependencies outside `entries`; one nobody knows has
-// not landed. Answers { entry, held } — `held` the ready entries passed over and why — so the
-// tick can say what waits.
-export function nextReady({ entries = [], repository, requests = [], known = new Map() }) {
-  const byId = new Map(known);
-  for (const e of entries) if (e?.id) byId.set(String(e.id), e);
-  const taken = takenEntries(requests);
-  const held = [];
-  for (const e of entries) {
-    if (!e || e.type !== "prompt" || statusOf(e) !== "ready" || !namesRepository(e, repository)) continue;
-    // A plan's entry is queued with its plan, which execute-plan runs: start_session refuses it
-    // (session_start.plan_member), and picking it would hold every entry after it.
-    if (e.planId) {
-      held.push({ id: e.id, title: e.title, why: "plan", plan: e.planId });
-      continue;
-    }
-    if (taken.has(String(e.id))) {
-      held.push({ id: e.id, title: e.title, why: "queued" });
-      continue;
-    }
-    const missing = (e.dependsOn ?? []).filter((d) => statusOf(byId.get(String(d))) !== "done");
-    if (missing.length > 0) {
-      held.push({ id: e.id, title: e.title, why: "after", missing });
-      continue;
-    }
-    return { entry: e, held };
-  }
-  return { entry: null, held };
-}
 
 // The transcript id a question waits for: its subject `sessions/session/<id>`, else none.
 export function sessionOf(question) {
@@ -142,10 +99,197 @@ export function returnedOf(inboxFiles, repository) {
       : { id: f.id, act: "person", reason: String(f.routed.reason ?? ""), about: f.routed.about ?? null });
 }
 
-// Whether the tick does anything: Backlog's kill switch stops it, and a paused queue or a
-// repository paused after three failed sessions stops its queueing, never its answering.
-export function holdsOf(requestsAnswer, repository) {
-  const killSwitch = Boolean(requestsAnswer?.killSwitch);
-  const repositoryPaused = (requestsAnswer?.pausedRepositories ?? []).some((p) => same(p?.repository, repository));
-  return { stop: killSwitch, queue: !killSwitch && !requestsAnswer?.paused && !repositoryPaused, repositoryPaused, queuePaused: Boolean(requestsAnswer?.paused) };
+// ── The check-in (ADR 0080 §2.1, ADR 0051) ──────────────────────────────────────────────────
+
+// What a check_in answer lets the tick do: `stop` (the person's stop or Backlog's kill switch)
+// ends the turn and the loop, `pause` does no work this tick. A paused repository holds its
+// sessions' starts, never the project manager's answering, watching or closing (ADR 0080 §5).
+export function checkInOf(answer, repository) {
+  const command = String(answer?.command ?? "").toLowerCase() || null;
+  const limits = answer?.limits ?? null;
+  const stop = command === "stop" || Boolean(limits?.killSwitch);
+  return {
+    command,
+    stop,
+    pause: !stop && command === "pause",
+    repositoryPaused: (limits?.pausedRepositories ?? []).some((p) => same(p?.repository ?? p, repository)),
+  };
+}
+
+// The project manager grant's id the app recorded for a repository in its settings.json:
+// mcpServer.grants.projectManagers["owner/name"], matched without regard to case. Null when the
+// file is unreadable or records none for it.
+export function projectManagerGrantOf(settingsText, repository) {
+  let grants;
+  try {
+    grants = JSON.parse(String(settingsText ?? ""))?.mcpServer?.grants?.projectManagers;
+  } catch {
+    return null;
+  }
+  if (!grants || typeof grants !== "object") return null;
+  const found = Object.entries(grants).find(([r]) => same(r, repository))?.[1];
+  return typeof found === "string" && found.trim() ? found.trim() : null;
+}
+
+// ── Watching its sessions (ADR 0080 §2.4–§2.6) ──────────────────────────────────────────────
+
+// Minutes with no transcript activity before a session counts as stalled: the `stall` argument.
+export const STALL_MINUTES = 30;
+// A stage passed this many times in one run — its done count, plus the pass under way — is a
+// session going round the same stage.
+export const REPEAT_PASSES = 3;
+// A finished session is still read for a blocked run this long after its last activity.
+export const FOLLOW_UP_HOURS = 24;
+
+const timeOf = (value) => {
+  const t = typeof value === "number" ? value : Date.parse(String(value ?? ""));
+  return Number.isFinite(t) ? t : null;
+};
+const stateWord = (session) => String(session?.state ?? "").toLowerCase();
+
+// The plan tag and the entry title a session's title names, `<tag>:<n> - <Title>` as run-plan-item
+// titles it, else nulls: what the model looks the entry and its plan up by.
+export function entryHintOf(title) {
+  const m = String(title ?? "").match(/^\s*([\w.-]+):(\d+\s*-\s*.+?)\s*$/);
+  return m ? { plan: m[1], title: m[2] } : { plan: null, title: null };
+}
+
+// The sessions a tick watches — its own: those the orchestrator started for this repository, fixers
+// included, never a person's own session in the clone — still live, or finished within
+// FOLLOW_UP_HOURS, whose run may have ended blocked. `records` are the orchestrator's records for
+// this repository; `sessions` the list_sessions rows that give a record's state and last activity,
+// else its transcript's last write.
+export function watchListOf({ sessions = [], records = [], now = Date.now() }) {
+  const listed = new Map(sessions.filter((s) => s?.id).map((s) => [String(s.id), s]));
+  const rows = new Map();
+  for (const r of records) {
+    if (!r?.transcriptId) continue;
+    const id = String(r.transcriptId);
+    const s = listed.get(id);
+    rows.set(id, {
+      id,
+      title: s?.title ?? r.title ?? null,
+      worktree: s?.workingFolder ?? r.folder ?? null,
+      state: stateWord(s) || null,
+      lastActivityAt: s?.lastActivityAt ?? r.lastActivityAt ?? null,
+      fixer: r.kind === "fixer",
+    });
+  }
+  return [...rows.values()]
+    .filter((s) => {
+      const at = timeOf(s.lastActivityAt);
+      return s.state !== "finished" || (at !== null && now - at <= FOLLOW_UP_HOURS * 3_600_000);
+    })
+    .map((s) => {
+      const hint = entryHintOf(s.title);
+      return { ...s, fixer: Boolean(s.fixer), plan: hint.plan, entryTitle: hint.title };
+    });
+}
+
+// The latest in-progress run of a session's runs, or null.
+const liveRunOf = (runs) =>
+  (runs ?? []).filter((r) => r?.inProgress || r?.status === "in_progress")
+    .sort((a, b) => (timeOf(b.updatedAt) ?? 0) - (timeOf(a.updatedAt) ?? 0))[0] ?? null;
+
+// The stage a run keeps going round, or null: one passed REPEAT_PASSES times.
+export function repeatedStageOf(run) {
+  let worst = null;
+  for (const stage of run?.stages ?? []) {
+    const passes = Number(stage?.doneCount ?? 0) + (stage?.status === "in_progress" ? 1 : 0);
+    if (passes >= REPEAT_PASSES && (!worst || passes > worst.passes)) worst = { stage: stage.name, passes };
+  }
+  return worst;
+}
+
+// Whether one watched session is stuck, and whether to steer it now:
+//   null                     it moves, waits on a question (its answer is on its way), or ended
+//   { why: "stalled", … }    no transcript activity for `stallMinutes`
+//   { why: "repeating", … }  its live run passed one stage REPEAT_PASSES times
+// `steer` is false once this same spell was steered — a stall steered after its last activity, or
+// the same stage at the same pass count — so one stuck spell is steered once.
+export function stuckOf({ session, runs = [], now = Date.now(), stallMinutes = STALL_MINUTES, steered = null }) {
+  const state = stateWord(session);
+  if (state === "finished" || state === "waiting") return null;
+  const base = { session: session.id, title: session.title ?? null, worktree: session.worktree ?? null, fixer: Boolean(session.fixer) };
+  const run = liveRunOf(runs);
+  const repeated = run ? repeatedStageOf(run) : null;
+  if (repeated) {
+    const again = steered?.why === "repeating" && steered.stage === repeated.stage && Number(steered.passes) >= repeated.passes;
+    return { ...base, why: "repeating", run: run.id ?? null, stage: repeated.stage, passes: repeated.passes, steer: !again };
+  }
+  const last = timeOf(session.lastActivityAt);
+  if (last === null || now - last < stallMinutes * 60_000) return null;
+  const again = steered?.why === "stalled" && (timeOf(steered.at) ?? 0) >= last;
+  return { ...base, why: "stalled", run: run?.id ?? null, idleMinutes: Math.floor((now - last) / 60_000), steer: !again };
+}
+
+// The runs of its sessions that ended blocked and were not followed up yet (ADR 0080 §2.6): the
+// person gets one proposal per run — retry, split or drop — and decides.
+export function blockedOf({ watched = [], runsBySession = {}, followed = new Set() }) {
+  const out = [];
+  for (const s of watched) {
+    for (const run of runsBySession[s.id] ?? []) {
+      if (String(run?.status ?? "").toLowerCase() !== "blocked" || !run.id || followed.has(String(run.id))) continue;
+      const stage = (run.stages ?? []).find((x) => x?.status === "blocked")?.name ?? null;
+      out.push({ session: s.id, title: s.title ?? null, run: String(run.id), runTitle: run.title ?? null, stage, worktree: run.worktree ?? s.worktree ?? null, fixer: Boolean(s.fixer) });
+    }
+  }
+  return out;
+}
+
+// Words that answer a gate rather than nudge: an approval, a sign-off, a go to merge, open the pull
+// request or mark it ready. Naming the gate ("you are at Personal Validation") is not answering it.
+const GATE_ANSWER = /\b(approved?|approving|lgtm|signed[ -]?off|sign[ -]?off)\b|\bpersonal validation (is |has )?(passed|done|approved|granted)\b|\bmark (it |the (pr|pull request) )?(as )?ready\b|\bgo ahead and (merge|create|open)\b|\bmerge (it|the (pr|pull request))\b/i;
+
+// Why a steer may not be sent, or null. A steer nudges, relays a fact from the entry or plan, or
+// points at a review finding; it never answers a gate, stops a session or changes its brief, and
+// never runs a command in it (ADR 0080 §2.5).
+export function steerRefusal(text) {
+  const words = String(text ?? "").trim();
+  if (!words) return "a steer needs words";
+  if (/^[/!]/.test(words)) return "a steer runs no command in the session";
+  if (GATE_ANSWER.test(words)) return "a steer never answers a gate";
+  if (/\b(stop|abort|cancel|quit|exit|end|kill)\b[^.\n]{0,20}\b(session|run|work|flow)\b/i.test(words)) return "a steer never stops a session";
+  if (/\b(ignore|replace|drop|forget|change|rewrite|new)\b[^.\n]{0,20}\b(brief|instructions?|prompt|task you were given)\b/i.test(words)) return "a steer never changes a session's brief";
+  return null;
+}
+
+// ── Closing merged entries (close-merged, ADR 0080 §2.8) ─────────────────────────────────────
+
+// The entries a merge may move to Done: prompts in progress or ready, as close-merged keeps them.
+export function closableEntries(entries) {
+  return (entries ?? []).filter((e) => e?.id && (e.type ?? "prompt") === "prompt" && ["in_progress", "ready"].includes(String(e.status ?? "").replace(/-/g, "_").toLowerCase()));
+}
+
+// The day the merged search starts from: the oldest `startedOn` of the in-progress entries, else
+// 30 days back, as YYYY-MM-DD.
+export function mergedSinceOf(entries, now = Date.now()) {
+  const started = closableEntries(entries)
+    .filter((e) => String(e.status).replace(/-/g, "_").toLowerCase() === "in_progress")
+    .map((e) => timeOf(e.startedOn))
+    .filter((t) => t !== null);
+  const from = started.length ? Math.min(...started) : now - 30 * 86_400_000;
+  return new Date(from).toISOString().slice(0, 10);
+}
+
+// The merged pull requests that finish an entry: merged into the default branch or a `plan/`
+// integration branch; one merged into a stacked parent's branch finishes nothing yet.
+export function closingPullRequests(prs, defaultBranch) {
+  return (prs ?? []).filter((p) => p?.number && (same(p.baseRefName, defaultBranch) || /^plan\//i.test(String(p.baseRefName ?? ""))));
+}
+
+// ── The digest (ADR 0080 §2.9) ──────────────────────────────────────────────────────────────
+
+export const DIGEST_KINDS = new Set(["answer", "steer", "follow-up", "pass-up", "close"]);
+
+// One digest line: what it decided, about which question, session, run or entry, the words it
+// sent, and the line of the entry, plan or chapter that settled it — required for an answer and a
+// steer, the decisions the person reads the digest to check.
+export function digestLineOf({ kind, repository, subject = null, text = "", settledBy = "", at = new Date().toISOString() }) {
+  if (!DIGEST_KINDS.has(kind)) throw new Error(`Unknown digest kind ${kind}.`);
+  const settled = String(settledBy ?? "").trim();
+  if ((kind === "answer" || kind === "steer") && !settled) {
+    throw new Error(`An ${kind} records the line that settled it: give "settledBy".`);
+  }
+  return { at, kind, repository, subject: subject === null ? null : String(subject), text: String(text ?? ""), settledBy: settled || null };
 }
