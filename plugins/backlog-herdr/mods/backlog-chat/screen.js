@@ -44,6 +44,11 @@ export function widestLine(screen) {
   return String(screen ?? "").split("\n").reduce((most, line) => Math.max(most, [...line.replace(/\r$/, "")].length), 0);
 }
 
+// Whether the screen card should be pinned to its bottom again: the prompt's options are the
+// screen's last lines, and a scroller opens at the top. Only on a new screen, so a re-read of the
+// same one leaves a reader who scrolled up where they are.
+export const screenChanged = (before, after) => Boolean(after) && after !== before;
+
 // Claude's permission mode, as its prompt's footer shows it. The prompt box sits between the
 // screen's last two rules and the footer under the second; a mode other than the default says so
 // there ("⏵⏵ accept edits on (shift+tab to cycle)"), the default says nothing ("? for shortcuts").
