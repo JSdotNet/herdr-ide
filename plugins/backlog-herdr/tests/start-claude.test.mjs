@@ -230,6 +230,8 @@ test("the launcher declares the option, the line the starters read before passin
 // An account's Claude config folder travels as the launcher's own --config-dir: herdr's tab.new and
 // hc run take no environment, so the launcher sets CLAUDE_CONFIG_DIR for claude itself.
 const STAND_IN = "@echo CONFIG=[%CLAUDE_CONFIG_DIR%] ARGS=[%*]\r\n@exit /b 0\r\n";
+// Every start hands claude the host's plugin overlay first ("Host plugins" below).
+const HOST_SETTINGS = String.raw`--settings \S+backlog-herdr-settings[\\/][0-9a-f]{16}\.json`;
 
 function launchWithStandIn(args, token = "", inherited = "") {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-"));
@@ -246,7 +248,7 @@ test("--config-dir starts claude under that account's folder and is not one of c
     const ran = launchWithStandIn(["--config-dir", account, "--permission-mode", "acceptEdits", "task"]);
     assert.equal(ran.status, 0, ran.stderr);
     assert.ok(ran.stdout.includes(`CONFIG=[${account}]`), ran.stdout);
-    assert.match(ran.stdout, /ARGS=\[--permission-mode acceptEdits task\]/);
+    assert.match(ran.stdout, new RegExp(String.raw`ARGS=\[${HOST_SETTINGS} --permission-mode acceptEdits task\]`));
   } finally {
     fs.rmSync(account, { recursive: true, force: true });
   }
@@ -258,7 +260,7 @@ test("one argument before --config-dir stays an argument of its own", { skip: wi
     const ran = launchWithStandIn(["--verbose", "--config-dir", account, "--permission-mode", "acceptEdits", "task"]);
     assert.equal(ran.status, 0, ran.stderr);
     assert.ok(ran.stdout.includes(`CONFIG=[${account}]`), ran.stdout);
-    assert.match(ran.stdout, /ARGS=\[--verbose --permission-mode acceptEdits task\]/);
+    assert.match(ran.stdout, new RegExp(String.raw`ARGS=\[${HOST_SETTINGS} --verbose --permission-mode acceptEdits task\]`));
   } finally {
     fs.rmSync(account, { recursive: true, force: true });
   }
@@ -299,7 +301,7 @@ test("--default-account clears an inherited CLAUDE_CONFIG_DIR, is not one of cla
   const ran = launchWithStandIn(["--default-account", "--permission-mode", "auto", "task"], "tok", "D:/claude-work");
   assert.equal(ran.status, 0, ran.stderr);
   assert.ok(ran.stdout.includes("CONFIG=[]"), ran.stdout);
-  assert.match(ran.stdout, /ARGS=\[--session-id [0-9a-f-]+ --permission-mode auto task\]/);
+  assert.match(ran.stdout, new RegExp(String.raw`ARGS=\[${HOST_SETTINGS} --session-id [0-9a-f-]+ --permission-mode auto task\]`));
   const report = /\x1b\]7577;[^\x07]*argv=([^:]+):cwd=/.exec(ran.stdout);
   assert.ok(report, ran.stdout);
   const argv = report[1].split(",").map((b) => Buffer.from(b, "base64").toString("utf8"));
@@ -318,7 +320,7 @@ test("--config-dir and --backlog-unattended work together: both leave claude's a
     const ran = launchWithStandIn(["--backlog-unattended", "plan", "--config-dir", account, "--permission-mode", "auto", "task"], "tok");
     assert.equal(ran.status, 0, ran.stderr);
     assert.ok(ran.stdout.includes(`CONFIG=[${account}]`), ran.stdout);
-    assert.match(ran.stdout, /ARGS=\[--session-id [0-9a-f-]+ --permission-mode auto task\]/);
+    assert.match(ran.stdout, new RegExp(String.raw`ARGS=\[${HOST_SETTINGS} --session-id [0-9a-f-]+ --permission-mode auto task\]`));
     const report = /\x1b\]7577;[^\x07]*argv=([^:]+):cwd=/.exec(ran.stdout);
     assert.ok(report, ran.stdout);
     const argv = report[1].split(",").map((b) => Buffer.from(b, "base64").toString("utf8"));
@@ -391,4 +393,66 @@ test("the resume command keeps -NoExit before -File when the launcher's own star
   assert.deepEqual(plain.slice(1, plain.indexOf("-File")), ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass"]);
   assert.deepEqual(kept.slice(1, kept.indexOf("-File")), ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit"]);
   assert.deepEqual(plain.slice(plain.indexOf("-File") + 2, plain.indexOf("-File") + 4), ["--backlog-unattended", "plan"]);
+});
+
+// Host plugins: Claude Desktop and herdr share ~/.claude/settings.json, so every start through the
+// launcher turns backlog-herdr on and backlog-desktop off. Claude Code keeps only the last
+// --settings, so the overlay is merged over the start's own into the one file claude gets.
+const OVERLAY = { "backlog-herdr@jsdotnet-backlog": true, "backlog-desktop@jsdotnet-backlog": false };
+
+// Each --settings value claude was handed, one per line of the stand-in's output, and the files' JSON.
+function settingsGiven(stdout) {
+  const args = [...stdout.matchAll(/^arg=(.*)$/gm)].map((m) => m[1].trim());
+  const at = args.flatMap((a, i) => (a === "--settings" ? [args[i + 1]] : []));
+  return { args, values: at, json: at.map((file) => JSON.parse(fs.readFileSync(file, "utf8"))) };
+}
+
+test("claude gets one --settings that turns backlog-herdr on and backlog-desktop off", { skip: windowsOnly }, () => {
+  const ran = launchStandIn(["--permission-mode", "acceptEdits", "task"]);
+  assert.equal(ran.status, 0, ran.stderr);
+  const { args, values, json } = settingsGiven(ran.stdout);
+  assert.equal(values.length, 1, args.join(" "));
+  assert.deepEqual(json[0], { enabledPlugins: OVERLAY });
+  assert.deepEqual(args.slice(2), ["--permission-mode", "acceptEdits", "task"]);
+});
+
+test("the overlay is merged over the start's own --settings file and inline JSON, the launcher's two plugins winning", { skip: windowsOnly }, () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-"));
+  try {
+    const cache = path.join(folder, "plugin-cache-read.json");
+    const own = { permissions: { allow: ["Read(~/.claude/plugins/cache/**)"] }, enabledPlugins: { "other@market": true, "backlog-desktop@jsdotnet-backlog": true } };
+    fs.writeFileSync(cache, JSON.stringify(own));
+    const ran = launchStandIn(["--permission-mode", "dontAsk", "--settings", cache, "task"]);
+    assert.equal(ran.status, 0, ran.stderr);
+    const { args, values, json } = settingsGiven(ran.stdout);
+    assert.equal(values.length, 1, args.join(" "));
+    assert.notEqual(values[0], cache);
+    assert.deepEqual(json[0].permissions, own.permissions);
+    assert.deepEqual(json[0].enabledPlugins, { "other@market": true, ...OVERLAY });
+
+    const inline = launchStandIn(["--settings", JSON.stringify({ model: "x" }), "task"]);
+    assert.equal(inline.status, 0, inline.stderr);
+    const merged = settingsGiven(inline.stdout);
+    assert.equal(merged.values.length, 1, merged.args.join(" "));
+    assert.deepEqual(merged.json[0], { model: "x", enabledPlugins: OVERLAY });
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("the resume command keeps the start's own --settings, never the overlay file, so a restore merges again", { skip: windowsOnly }, () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-"));
+  try {
+    const cache = path.join(folder, "plugin-cache-read.json");
+    fs.writeFileSync(cache, JSON.stringify({ permissions: { allow: [] } }));
+    const ran = launchStandIn(["--permission-mode", "dontAsk", "--settings", cache, "the task"], { token: "test-token" });
+    assert.equal(ran.status, 0, ran.stderr);
+    const report = /\x1b\]7577;pid=\d+:time=\d+:argv=([^:]+):cwd=/.exec(ran.stdout);
+    assert.ok(report, "an OSC 7577 resume report");
+    const argv = report[1].split(",").map((b) => Buffer.from(b, "base64").toString("utf8"));
+    assert.deepEqual(argv.filter((a, i) => argv[i - 1] === "--settings"), [cache]);
+    assert.ok(!argv.some((a) => a.includes("backlog-herdr-settings")), argv.join(" "));
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
 });

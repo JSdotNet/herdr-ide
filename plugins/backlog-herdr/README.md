@@ -205,6 +205,13 @@ Under herdr, inside a session started at the repository root, after `backlog-too
 
 Not in Claude Desktop: there, install `backlog-desktop`.
 
+Claude Desktop and herdr share `~/.claude/settings.json`, so leave `backlog-herdr` off at user
+scope — enable only `backlog-tools` and `backlog-desktop` there. Every herdr start goes through
+`start-claude.ps1` ([Claude after a reboot](#claude-after-a-reboot)), which hands Claude a
+`--settings` overlay whose `enabledPlugins` turns `backlog-herdr@jsdotnet-backlog` on and
+`backlog-desktop@jsdotnet-backlog` off, so each host loads only its own plugin. A `claude` started in
+a herdr tab without the launcher loads what the user scope enables.
+
 ## Pinned mods and layouts
 
 `mods.lock.json` lists every herdr mod and layout the Backlog IDE window uses, and the files beside
@@ -919,6 +926,7 @@ hc run --keep --bg pwsh -NoProfile -ExecutionPolicy Bypass -File $HOME\.config\h
 | Keeps `--permission-mode`, `--settings` and `--add-dir` with their values in the resume command | a restored session runs under the profile it was started with |
 | Takes its own `--config-dir <folder>` out of Claude's arguments, sets `CLAUDE_CONFIG_DIR` to it for Claude, and puts it first in the resume command; refuses, with exit code 2, a folder that does not exist or the option without one. Its own `--default-account` (Default chosen on purpose while accounts exist) is taken out the same way, removes an inherited `CLAUDE_CONFIG_DIR`, and is kept in the resume command | herdr passes a tab no environment, so the account travels as an argument, and a restored terminal comes back under the same account, never silently under `~/.claude`. That folder's own `settings.json` is outside what the launcher checks for `bypassPermissions` |
 | Takes its own `--backlog-unattended <plan\|orchestrator>` out of Claude's arguments, sets `BACKLOG_UNATTENDED` to it in Claude's environment and keeps it in the resume command; without it clears `BACKLOG_UNATTENDED`; refuses any other value, or none, with exit code 2 | a session execute-plan or the orchestrator started, and only such a session, opens its pull request unattended ([Pull requests](#pull-requests)), after a restore too |
+| Hands Claude one `--settings` whose `enabledPlugins` sets `backlog-herdr@jsdotnet-backlog` `true` and `backlog-desktop@jsdotnet-backlog` `false`, merged over the `--settings` values the start carries (Claude Code keeps only the last `--settings`) and written to a file under the temp folder; the resume command keeps the arguments as given, so a restore merges again | Claude Desktop and herdr share `~/.claude/settings.json`: herdr loads its own plugin and never `backlog-desktop`, whatever the user scope enables ([Install](#install)) |
 | Keeps `-NoExit` in the resume command, before `-File`, when its own PowerShell was started with it there (the orchestrator's starts) | a restored orchestrator tab keeps the launcher's shell, with the marker and the account, once Claude ends, as the first start did |
 
 Telling the prompt from an option's value takes a list of Claude's value-less options: an option
@@ -930,8 +938,8 @@ launcher's own pid, the time, the base64 argv and folder, and a SHA-256 over the
 terminal's `OSC7577_TOKEN`. `docs/rehearsal.md` records the run that proved it.
 
 The launcher answers no dialog Claude Code shows and records no workspace trust for it.
-`tests/start-claude.test.mjs` runs it in PowerShell 7 to hold the refusal and the resume
-command's flags.
+`tests/start-claude.test.mjs` runs it in PowerShell 7 to hold the refusal, the resume
+command's flags and the host-plugin overlay.
 
 ## Pull requests
 

@@ -36,6 +36,12 @@
   and into the resume command unchanged.
   It never answers a dialog Claude Code shows, nor records workspace trust for it.
 
+  Claude Desktop and herdr share ~/.claude/settings.json, so the launcher scopes the Backlog plugins
+  to herdr: claude gets one --settings file whose enabledPlugins sets backlog-herdr@jsdotnet-backlog
+  true and backlog-desktop@jsdotnet-backlog false, merged over every --settings value the arguments
+  carry (Claude Code keeps only the last --settings), written under the temp folder and named by its
+  content. The resume command keeps the arguments as given, so a restore merges again.
+
   --backlog-unattended <plan|orchestrator> is the launcher's own option, never claude's: execute-plan
   passes plan for its entry sessions and the orchestrator passes orchestrator for each session it
   starts. The launcher takes it out of claude's arguments, sets BACKLOG_UNATTENDED to its value in
@@ -299,6 +305,66 @@ if ($resumable) {
     Write-Warning 'These arguments do not fit an OSC 7577 resume command; this terminal will come back as a shell.'
   }
 }
+
+# Each host loads only its own Backlog plugin: herdr this one, never backlog-desktop, whatever the
+# shared ~/.claude/settings.json enables. Claude Code keeps only the last --settings, so the overlay
+# is merged over every --settings value the start carries — each already checked above — into one
+# file claude gets in their place. The resume command, announced above, keeps the arguments as
+# given, so a restore merges again.
+$hostPlugins = [ordered]@{ 'backlog-herdr@jsdotnet-backlog' = $true; 'backlog-desktop@jsdotnet-backlog' = $false }
+
+function Get-HostSettingsArguments {
+  param([string[]]$Arguments)
+
+  $merged = [ordered]@{}
+  $rest = New-Object System.Collections.Generic.List[string]
+  $positional = $false
+  for ($i = 0; $i -lt $Arguments.Count; $i++) {
+    $argument = $Arguments[$i]
+    $value = $null
+    if (-not $positional -and $argument -eq '--settings' -and $i + 1 -lt $Arguments.Count) { $value = $Arguments[$i + 1]; $i++ }
+    elseif (-not $positional -and $argument -like '--settings=*') { $value = $argument.Substring('--settings='.Length) }
+    else {
+      if ($argument -eq '--') { $positional = $true }
+      $rest.Add($argument)
+      continue
+    }
+    $text = if ($value.TrimStart().StartsWith('{')) { $value } else { Get-Content -LiteralPath $value -Raw }
+    $json = $text | ConvertFrom-Json
+    if ($json -isnot [System.Management.Automation.PSCustomObject]) { continue }
+    foreach ($property in $json.PSObject.Properties) { $merged[$property.Name] = $property.Value }
+  }
+
+  $plugins = [ordered]@{}
+  if ($merged['enabledPlugins'] -is [System.Management.Automation.PSCustomObject]) {
+    foreach ($property in $merged['enabledPlugins'].PSObject.Properties) { $plugins[$property.Name] = $property.Value }
+  }
+  foreach ($name in $hostPlugins.Keys) { $plugins[$name] = $hostPlugins[$name] }
+  $merged['enabledPlugins'] = $plugins
+
+  $text = ConvertTo-Json -InputObject $merged -Depth 64 -Compress
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    $digest = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($text))
+  } finally {
+    $sha.Dispose()
+  }
+  $name = -join ($digest[0..7] | ForEach-Object { $_.ToString('x2') })
+  $folder = Join-Path ([System.IO.Path]::GetTempPath()) 'backlog-herdr-settings'
+  [void](New-Item -ItemType Directory -Path $folder -Force)
+  $file = Join-Path $folder "$name.json"
+  # Named by its content, so a file already there is this one: written once, through a file of its
+  # own moved into place, never rewritten under a claude another start is reading it in.
+  if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+    $own = Join-Path $folder "$name.$PID.tmp"
+    [System.IO.File]::WriteAllText($own, $text, (New-Object System.Text.UTF8Encoding $false))
+    try { Move-Item -LiteralPath $own -Destination $file -ErrorAction Stop }
+    catch { Remove-Item -LiteralPath $own -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw } }
+  }
+  return , (@('--settings', $file) + $rest.ToArray())
+}
+
+$claudeArguments = Get-HostSettingsArguments -Arguments $claudeArguments
 
 if ($configDir) { $env:CLAUDE_CONFIG_DIR = $configDir }
 elseif ($defaultAccount) { Remove-Item -Path Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue }

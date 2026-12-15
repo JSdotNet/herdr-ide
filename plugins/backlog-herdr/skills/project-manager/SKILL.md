@@ -13,7 +13,7 @@ Argument: the repository `owner/name`; none → this session's `git remote get-u
 
 ## Each turn
 
-1. **Mark**, first turn only, per `backlog-tools/resources/standing-session.md#mark` (`📋 PROJECT MANAGER`). herdr has no title, section or pin tool: the Projects mod's Start labels and pins this tab; started by hand, say once that the person starts it from the Projects mod instead. It has no loop kind, so it does not check in.
+1. **Tab.** The Projects mod's Start labels and pins this tab `📋 PROJECT MANAGER`, its row in `backlog-tools/resources/standing-session.md`; you mark nothing. It has no loop kind, so it does not check in.
 2. **Read.** `pm-call.mjs tick <repo>`. `holds.stop` (Backlog's kill switch) → say so once, do nothing else, end the turn. Then read what the tick needs, once per session and again when a chapter changed: the repository's goals (`list_goals`), and its arc42 chapters 1, 2 and 10 (`read_knowledge_chapter`, `repository` the repo; `.devbook/arc42/01-introduction-and-goals.md`, `02-constraints.md`, `10-quality-requirements.md`).
 3. **Answer** each `questions` row, oldest first:
    - `answer` → read its entry (`read_item` on `entry`), the entry's plan (`get_plan_items` on its `+tag`) and the chapters. Only when they settle it — a choice they make, a fact they state — write the answer to a scratch file as `{"choiceIds":[…],"text":"…"}`, fitting the row's `answer` spec, and run `pm-call.mjs answer <repo> <id> @<file>`; Backlog hands it to the waiting session (ADR 0041 §3). Say in the answer which line settled it. Not settled → `pm-call.mjs person <repo> <id>`.
