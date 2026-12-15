@@ -9,7 +9,7 @@ import {
   BOUNDARY, GRID, WORKSPACE, c4Diagram, codePathsOf, columnsOf, levelViewOf, codeViewOf, documentedBy, elementOfBox, elementStates, includesOf, joinPath, layoutInside,
   levelOf, parseWorkspace, scopeOf, stereotypeOf, systemOf, tokensOf, viewTarget, wrapLines,
 } from "./c4-model.js";
-import { MIN_ZOOM, boundsOf, boxRect, fitView } from "./diagram.js";
+import { MIN_ZOOM, boundsOf, boxRect, diagramKey, fitView } from "./diagram.js";
 
 const DSL = `/*
  * A block comment { with a brace }.
@@ -227,9 +227,8 @@ test("columnsOf runs a block of many children wider than rows of four", () => {
   assert.equal(columnsOf(8, 200, 1500), 6);
 });
 
-test("a level with nothing to draw says why; Code waits for its step", () => {
+test("a level with nothing to draw says why", () => {
   assert.equal(c4Diagram(model, "components", "shop.db").empty, "no-children");
-  assert.equal(c4Diagram(model, "code", "shop.web.cart").empty, "code");
 });
 
 test("layoutInside puts children no relationship joins in rows under the graph", () => {
@@ -312,6 +311,8 @@ test("Backlog's own workspace reads whole, with its generated includes", () => {
     assert.equal(d.empty, null, `${level} ${focus}`);
     assert.ok(d.diagram.boxes.length > 3, `${level} ${focus}`);
     for (const b of d.diagram.boxes) assert.ok(b.x >= 0 && b.y >= 0, `${level} ${focus} ${b.id}`);
+    // The surface caches its paths by content: a rebuilt view keys the same.
+    assert.equal(diagramKey(c4Diagram(own, level, focus).diagram), diagramKey(d.diagram), `${level} ${focus}`);
   }
   // The Desktop App's Components fit the C4 view's 520 px square surface whole at the lowest
   // zoom, Fit's controls strip kept clear.

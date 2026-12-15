@@ -2,10 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  REASONS, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
+  REASONS, RELATED_COLOUR, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
   rowVerdict, sessionLine, withPostedNote,
 } from "./session-list.js";
-import { verdictTones } from "./backlog-theme.js";
+import { colors, state, verdictTones } from "./backlog-theme.js";
 import { deliveryContext, verdictsOf } from "./delivery-state.js";
 import { chapterOf } from "./devbook-source.js";
 
@@ -124,4 +124,11 @@ test("a row's kind and the header's line", () => {
   assert.equal(sessionLine("goofy-newton", "Plans view rail"), "goofy-newton · entry “Plans view rail”");
   assert.equal(sessionLine("goofy-newton", null), "goofy-newton");
   assert.equal(sessionLine(null, null), "");
+});
+
+test("the reason chips and the related mark take their colours from the theme", () => {
+  assert.equal(REASONS.referenced.colour, colors.primary);
+  assert.equal(REASONS.changed.colour, state.working);
+  assert.equal(REASONS.noted.colour, state.needsYou);
+  assert.equal(RELATED_COLOUR, state.working);
 });

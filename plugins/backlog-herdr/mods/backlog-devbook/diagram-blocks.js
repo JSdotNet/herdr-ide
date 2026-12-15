@@ -37,7 +37,10 @@ const ANY_FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
 // A block's kind from its first word that is not a comment or front matter: { kind, tag }.
 export function kindOf(source) {
-  for (const raw of String(source ?? "").split(/\r?\n/)) {
+  const lines = String(source ?? "").split(/\r?\n/);
+  const first = lines.findIndex((l) => l.trim());
+  const close = first >= 0 && lines[first].trim() === "---" ? lines.findIndex((l, i) => i > first && l.trim() === "---") : -1;
+  for (const raw of close < 0 ? lines : lines.slice(close + 1)) {
     const line = raw.trim();
     if (!line || line.startsWith("%%")) continue;
     for (const [re, kind, tag] of KINDS) if (re.test(line)) return { kind, tag };

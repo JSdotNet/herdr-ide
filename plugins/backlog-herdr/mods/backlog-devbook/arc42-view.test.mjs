@@ -175,3 +175,9 @@ test("a legacy root-level .arc42/ devbook is recognised", () => {
   assert.equal(c4ChapterOf("containers", [{ path: ".arc42/c4/containers.md" }]), ".arc42/c4/containers.md");
   assert.deepEqual(contextsOf([".domain/work/context.md"]), [{ key: "work", path: ".domain/work/context.md" }]);
 });
+
+test("a c4 image line inside any fence, backticks or tildes, is no view and no card", () => {
+  const md = "## Views\n\n~~~md\n![Web](c4:web)\n```\n![Db](c4:db)\n~~~\n\n![Api](c4:api)\n";
+  assert.deepEqual(sectionsOf(md)[0].views.map((v) => v.view), ["api"]);
+  assert.deepEqual(blocksOf(md).filter((b) => b.kind === "c4").map((b) => b.view), ["api"]);
+});

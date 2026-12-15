@@ -367,7 +367,6 @@ export function exclusionsOf(model, level, scope) {
 export function c4Diagram(model, level, focus, { states = new Map(), labelChars = 34 } = {}) {
   const scope = scopeOf(model, level, focus);
   const empty = (why) => ({ scope, diagram: { boxes: [], connectors: [], tags: [] }, edges: new Map(), empty: why });
-  if (level === "code") return empty("code");
   if (!scope) return empty("no-scope");
   const system = systemOf(model, focus);
   const { dropped, droppedRelationship } = exclusionsOf(model, level, scope);

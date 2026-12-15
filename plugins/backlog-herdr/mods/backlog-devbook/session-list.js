@@ -6,18 +6,19 @@
 
 import { canonicalPath, chapterKey } from "./delivery-state.js";
 import { folderOf, headingsOf } from "./devbook-source.js";
+import { colors, state } from "./backlog-theme.js";
 import { chapterVerdict } from "./reading-header.js";
 
 // The reasons, in the order a row lists its chips, each in its own colour.
 export const REASONS = Object.freeze({
-  referenced: Object.freeze({ key: "referenced", label: "Referenced", colour: "#F2C14E" }),
-  changed: Object.freeze({ key: "changed", label: "Changed", colour: "#7FD1C1" }),
-  noted: Object.freeze({ key: "noted", label: "Noted", colour: "#F0A868" }),
+  referenced: Object.freeze({ key: "referenced", label: "Referenced", colour: colors.primary }),
+  changed: Object.freeze({ key: "changed", label: "Changed", colour: state.working }),
+  noted: Object.freeze({ key: "noted", label: "Noted", colour: state.needsYou }),
 });
 const ORDER = [REASONS.referenced, REASONS.changed, REASONS.noted];
 
 // The teal of the header dot and of the tree's related mark.
-export const RELATED_COLOUR = "#7FD1C1";
+export const RELATED_COLOUR = state.working;
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // The run-plan-item marker an entry pasted into the session carries: "entry `<id>`".

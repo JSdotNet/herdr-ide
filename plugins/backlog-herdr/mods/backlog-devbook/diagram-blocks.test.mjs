@@ -285,3 +285,9 @@ test("the runtime view's real blocks parse", async () => {
     else layoutGraph(stateGraph(parseState(b.source)));
   }
 });
+
+test("kindOf skips the front matter a block opens with", () => {
+  assert.deepEqual(kindOf("---\ntitle: Checkout\n---\nsequenceDiagram\n A->>B: x"), { kind: "sequence", tag: "SEQ" });
+  assert.deepEqual(kindOf("\n---\nconfig:\n  theme: dark\n---\n%% note\nstateDiagram-v2"), { kind: "state", tag: "STATE" });
+  assert.deepEqual(kindOf("---\ntitle: unclosed\nsequenceDiagram"), { kind: "other", tag: "MMD" });
+});

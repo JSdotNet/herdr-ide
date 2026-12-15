@@ -240,6 +240,11 @@ const union = (rects) => {
 
 const listOf = (diagram, key) => (Array.isArray(diagram?.[key]) ? diagram[key] : []);
 
+// A diagram's content as a string: equal for two diagrams that draw the same, however often they
+// were rebuilt, so a cache keyed by it survives a rebuild. A Map is written as its entries.
+export const diagramKey = (diagram) =>
+  JSON.stringify(diagram ?? null, (_, v) => (v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
+
 // Every part of a diagram in diagram space, px at 100%: each box's rectangle and style, each
 // connector's route, head and label, and each tag's rectangle.
 export function layoutOf(diagram) {

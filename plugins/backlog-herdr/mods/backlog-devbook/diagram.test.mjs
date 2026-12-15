@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  BORDERS, MAX_ZOOM, METRICS, MIN_ZOOM, STATE_BOXES, SURFACE, ZOOMS, arrowHead, boundsOf, boxHeight, boxStyle, fitView, hitTest,
+  BORDERS, MAX_ZOOM, METRICS, MIN_ZOOM, STATE_BOXES, SURFACE, ZOOMS, arrowHead, boundsOf, diagramKey, boxHeight, boxStyle, fitView, hitTest,
   initialView, labelRect, nextView, routeOf, scene, tagRect, toDiagram, toScreen, zoomAt, zoomLabel, zoomStep,
 } from "./diagram.js";
 
@@ -194,4 +194,10 @@ test("the scene multiplies every rectangle, route and head by the zoom", () => {
   assert.deepEqual(s.connectors[0].head[0], { x: 0, y: 100 });
   assert.equal(s.tags[0].rect.x, 8);
   assert.equal(scene({ connectors: [{ from: [0, 0], to: [9, 0], arrow: false }] }, 1).connectors[0].head, null);
+});
+
+test("diagramKey is equal for equal diagrams, rebuilt or not, and differs when a route moves", () => {
+  const build = (y) => ({ boxes: [{ id: "a", x: 0, y: 0, w: 40, h: 20 }], connectors: [{ id: "c", route: [[0, 0], [0, y]] }], labelAt: new Map([["c", { x: 1, y }]]) });
+  assert.equal(diagramKey(build(10)), diagramKey(build(10)));
+  assert.notEqual(diagramKey(build(10)), diagramKey(build(12)));
 });

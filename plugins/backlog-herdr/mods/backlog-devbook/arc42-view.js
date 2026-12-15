@@ -11,7 +11,7 @@
 //   `domain/<context>/context.md` (devbook migration 046 moved the modules' descriptions there).
 
 import { canonicalPath } from "./delivery-state.js";
-import { headingsOf } from "./devbook-source.js";
+import { headingsOf, unfenced } from "./devbook-source.js";
 
 // arc42's twelve chapters, in their template's words, for a cell whose chapter is missing.
 export const ARC42_TITLES = Object.freeze([
@@ -27,7 +27,6 @@ const C4_DIR = /^\.(?:devbook\/)?arc42\/c4\/(?:.+\/)?([^/]+)\.md$/i;
 const CONTEXT = /^\.(?:devbook\/)?domain\/([^/]+)\/context\.md$/i;
 // An image line whose target is a C4 view: ![Component Diagram — Desktop App](c4:components-desktop).
 export const C4_IMAGE = /^\s*!\[([^\]]*)\]\(c4:([^)\s]+)\)\s*$/;
-const FENCE = /^\s*(`{3,}|~{3,})/;
 const MODULE = /\bBacklog\.Modules\.([A-Za-z][A-Za-z0-9]*)/g;
 const DOMAIN_PATH = /\bdomain\/([a-z0-9][a-z0-9-]*)\//g;
 
@@ -90,18 +89,9 @@ function ownRange(headings, index, total) {
 // Each C4 view an image line names in lines [from, to), outside fences: [{ view, title }].
 function viewsIn(lines, from, to) {
   const views = [];
-  let fence = null;
+  const plain = unfenced(lines.slice(from, to));
   for (let i = from; i < to; i++) {
-    const marker = FENCE.exec(lines[i]);
-    if (fence) {
-      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = null;
-      continue;
-    }
-    if (marker) {
-      fence = marker[1];
-      continue;
-    }
-    const m = C4_IMAGE.exec(lines[i]);
+    const m = C4_IMAGE.exec(plain[i - from]);
     if (m) views.push({ view: m[2], title: m[1].trim() || m[2] });
   }
   return views;
@@ -223,24 +213,15 @@ export function blocksOf(markdown, { start = 0, anchor = null, contexts = [], re
       blocks.push({ kind: "modules", anchor: current?.anchor ?? "", chips });
     }
   };
-  let fence = null;
+  const plain = unfenced(lines.slice(from, to));
   for (let i = from; i < to; i++) {
-    const marker = FENCE.exec(lines[i]);
-    if (fence) {
-      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = null;
-      continue;
-    }
-    if (marker) {
-      fence = marker[1];
-      continue;
-    }
     // A heading below ### is no section of the list: its lines count toward the one over it.
     if (headingAt.has(i) && headings[headingAt.get(i)].level <= 3) {
       close(i);
       current = { anchor: headings[headingAt.get(i)].slug, from: i };
       continue;
     }
-    const m = C4_IMAGE.exec(lines[i]);
+    const m = C4_IMAGE.exec(plain[i - from]);
     if (m) {
       flush(i);
       blocks.push({ kind: "c4", view: m[2], title: m[1].trim() || m[2], anchor: current?.anchor ?? "" });

@@ -12,13 +12,13 @@
 // to onSelect({ kind, id, item }). Open full size asks backlog-area to show the Tool panes full
 // screen, as the area strip's own button does, and reads Exit full size while it is.
 //
-// Panning moves one layer: the connectors' paths are built once per diagram and zoom.
+// Panning moves one layer: the connectors' paths are built once per diagram, by its content, and zoom.
 
 import { div, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, settings, shared } from "herdr";
 import { colors, fontWeight, fonts } from "./backlog-theme.js";
-import { FULL, METRICS, SURFACE, TOOLS_FULL, boundsOf, fitView, hitTest, initialView, nextView, scene, toDiagram, zoomAt, zoomLabel, zoomStep } from "./diagram.js";
+import { FULL, METRICS, SURFACE, TOOLS_FULL, boundsOf, diagramKey, fitView, hitTest, initialView, nextView, scene, toDiagram, zoomAt, zoomLabel, zoomStep } from "./diagram.js";
 
 const TOOLS = "tools";
 
@@ -29,6 +29,8 @@ const DRAG = 3;
 const WHEEL = 0.0008;
 // The controls' strip at the foot, which a fit keeps the diagram clear of.
 const FOOT = 34;
+// How many diagrams keep their connector paths: the ones on screen and a few just left.
+const PATH_DIAGRAMS = 8;
 
 // Sizes and positions come in the window's pixels; the layout is drawn at herdr's zoom.
 const appZoom = () => Number(settings()?.zoom) || 1;
@@ -50,7 +52,10 @@ export class DiagramSurface {
     this.size = null; // { w, h } px at herdr's zoom 1
     this.height = 470; // the height the surface was last drawn at, for a fit before it has a size
     this.drag = null; // { at, view, moved, down }
-    this.paths = new WeakMap(); // diagram → Map(zoom → { lines, heads })
+    // diagram → diagramKey(diagram), worked out once per object: every view hands the surface a
+    // memoised diagram, so the key is stringified once per new diagram, not once per frame.
+    this.keys = new WeakMap();
+    this.paths = new Map(); // diagramKey → Map(zoom → { lines, heads }), the latest PATH_DIAGRAMS kept
   }
 
   // The view the surface shows now, worked out against its size (or a guess before it has one).
@@ -86,8 +91,13 @@ export class DiagramSurface {
 
   // The connectors' lines in one stroked path and their heads in one filled path, at a zoom.
   shapes(diagram, s) {
-    let byZoom = this.paths.get(diagram);
-    if (!byZoom) this.paths.set(diagram, (byZoom = new Map()));
+    let id = this.keys.get(diagram);
+    if (id === undefined) this.keys.set(diagram, (id = diagramKey(diagram)));
+    let byZoom = this.paths.get(id);
+    if (byZoom) this.paths.delete(id);
+    else byZoom = new Map();
+    this.paths.set(id, byZoom); // the most recently drawn last
+    if (this.paths.size > PATH_DIAGRAMS) this.paths.delete(this.paths.keys().next().value);
     const key = s.zoom.toFixed(4);
     if (!byZoom.has(key)) {
       if (byZoom.size > 8) byZoom.clear();
