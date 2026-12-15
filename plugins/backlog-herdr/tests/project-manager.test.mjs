@@ -1,6 +1,7 @@
 // The project manager's decisions (skills/project-manager/assets/pm-logic.mjs) and its steps
 // (pm-call.mjs) under local ADR 0080 §2–§3: its check-in, the answer routing, watching and steering
-// its sessions, following up a blocked run, closing merged entries and the digest. It queues nothing.
+// its sessions, following up a blocked run, the gates it may approve, reviewing its pull requests,
+// closing merged entries and the digest. It queues nothing, and writes nothing to GitHub.
 //   node --test plugins/backlog-herdr/tests/project-manager.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -426,4 +427,262 @@ test("settle removes only its own repository's inbox file", () => {
   assert.match(pm("settle", REPO, "q1").err, /not JSdotNet\/Backlog's/);
   assert.ok(fs.existsSync(path.join(inbox, "q1.json")));
   assert.deepEqual(pm("settle", REPO, "q2").out, { questionId: "q2", settled: true });
+});
+
+// ── Review (ADR 0080 §2.7) ──────────────────────────────────────────────────────────────────
+
+const pr = (number, { head = `h${number}aaaaaaa`, files = [], checks = "SUCCESS", merge = "CLEAN", mergeable = "MERGEABLE", base = "main", branch = `b${number}`, draft = false } = {}) => ({
+  number, title: `PR ${number}`, url: `https://x/${number}`, headRefOid: head, headRefName: branch, baseRefName: base, isDraft: draft,
+  mergeStateStatus: merge, mergeable, statusCheckRollup: checks ? [{ conclusion: checks }] : [], files: files.map((p) => ({ path: p })), author: { login: "a" },
+});
+
+test("checks read green, red, pending or none; readiness reads behind, conflicts and open threads", () => {
+  assert.equal(logic.checksStateOf([{ conclusion: "SUCCESS" }, { state: "SUCCESS" }]), "green");
+  assert.equal(logic.checksStateOf([{ conclusion: "SUCCESS" }, { conclusion: "FAILURE" }]), "red");
+  assert.equal(logic.checksStateOf([{ status: "IN_PROGRESS" }]), "pending");
+  assert.equal(logic.checksStateOf([]), "none");
+  assert.deepEqual(logic.readinessOf(pr(1, { merge: "BEHIND" }), 2), { checks: "green", behind: true, conflicts: false, draft: false, openThreads: 2 });
+  assert.equal(logic.readinessOf(pr(1, { mergeable: "CONFLICTING" })).conflicts, true);
+});
+
+test("only a pull request with a new head commit is reviewed again", () => {
+  const prs = [pr(1, { head: "aaa" }), pr(2, { head: "bbb" })];
+  assert.deepEqual(logic.reviewTargetsOf(prs, { 1: "aaa", 2: "old" }).map((p) => p.number), [2]);
+});
+
+test("overlap names the other pull requests touching the same files", () => {
+  const o = logic.overlapOf([pr(1, { files: ["a.cs", "b.cs"] }), pr(2, { files: ["b.cs"] }), pr(3, { files: ["c.cs"] })]);
+  assert.deepEqual(o["1"], [{ with: 2, files: ["b.cs"] }]);
+  assert.deepEqual(o["3"], []);
+});
+
+test("a ready verdict must agree with GitHub; every verdict names its reasons", () => {
+  const green = logic.readinessOf(pr(1));
+  assert.match(logic.verdictRefusal({ verdict: "merge", reasons: ["x"] }, green), /one of ready, fix, hold/);
+  assert.match(logic.verdictRefusal({ verdict: "ready", reasons: [] }, green), /reasons/);
+  assert.equal(logic.verdictRefusal({ verdict: "ready", reasons: ["fits"] }, green), null);
+  assert.match(logic.verdictRefusal({ verdict: "ready", reasons: ["fits"] }, logic.readinessOf(pr(1, { checks: "FAILURE" }))), /red/);
+  assert.match(logic.verdictRefusal({ verdict: "ready", reasons: ["fits"] }, logic.readinessOf(pr(1), 1)), /open review thread/);
+  assert.equal(logic.verdictRefusal({ verdict: "fix", reasons: ["red checks"] }, logic.readinessOf(pr(1, { checks: "FAILURE" }))), null);
+  assert.equal(logic.verdictNoteOf({ number: 7, head: "abcdef123", verdict: "fix", reasons: ["checks red", " "] }), "Review of #7 at abcdef1: fix — checks red.");
+});
+
+test("the merge order puts a stacked parent and an earlier overlapping pull request first, then ready before fix", () => {
+  const prs = [pr(5, { files: ["x"] }), pr(3, { files: ["x"] }), pr(4, { branch: "child", base: "b6" }), pr(6, { branch: "b6" }), pr(7)];
+  const order = logic.mergeOrderOf(prs, { 5: "ready", 3: "fix", 4: "ready", 6: "hold", 7: "ready" });
+  const at = (n) => order.findIndex((o) => o.number === n);
+  assert.ok(at(3) < at(5), "the earlier overlapping pull request merges first");
+  assert.ok(at(6) < at(4), "the stacked parent merges first");
+  assert.ok(at(7) < at(3), "ready before fix");
+  assert.deepEqual(order.find((o) => o.number === 5).after, [3]);
+});
+
+// ── Gates (ADR 0080 §3) ─────────────────────────────────────────────────────────────────────
+
+const APPROVED = { what: "entry 5 queued", approvedAt: "2026-12-15T10:00:00Z" };
+const okLimits = { budget: { reached: false }, entriesAtCap: [] };
+const doneStages = ["Review", "Build & Test", "Verify"].map((name) => ({ name, status: "done" }));
+const yes = { approve: true, scope: true, evidence: true, reasons: ["fits"], settledBy: "AC 1: 'two steps'", provider: "anthropic", model: "m" };
+
+test("a gate with no queue approval — a fixer's — goes to the person and is never judged", () => {
+  assert.equal(logic.gateRouteOf({ runId: "r", gate: "pv", approval: null }).route, "person");
+  assert.equal(logic.gateRouteOf({ runId: "r", gate: "pv", approval: APPROVED }).route, "judge");
+  const d = logic.gateDecisionOf({ gate: { approval: null }, failures: [], judge: yes });
+  assert.equal(d.decision, "person");
+  assert.match(d.reasons[0], /fixer/);
+});
+
+test("the scripted checks: protected paths, decision records, checks or stages, budget and cap", () => {
+  assert.deepEqual(logic.gateChecksOf({ files: ["src/a.cs"], stages: doneStages, limits: okLimits }), []);
+  assert.match(logic.gateChecksOf({ files: [".github/workflows/ci.yml"], stages: doneStages, limits: okLimits })[0], /protected path/);
+  assert.match(logic.gateChecksOf({ files: ["infra/main.bicep"], stages: doneStages, limits: okLimits })[0], /protected path/);
+  assert.match(logic.gateChecksOf({ files: [".devbook/arc42/adr/0080-x.md"], stages: doneStages, limits: okLimits })[0], /decision record/);
+  assert.match(logic.gateChecksOf({ files: ["docs/x.md"], protectedPaths: ["docs/**"], stages: doneStages, limits: okLimits })[0], /protected path/);
+  assert.match(logic.gateChecksOf({ files: null, stages: doneStages, limits: okLimits })[0], /could not be read/);
+  assert.match(logic.gateChecksOf({ files: [], pr: pr(1, { checks: "FAILURE" }), limits: okLimits })[0], /checks are red/);
+  assert.deepEqual(logic.gateChecksOf({ files: [], pr: pr(1), limits: okLimits }), []);
+  assert.match(logic.gateChecksOf({ files: [], stages: [{ name: "Review", status: "done" }], limits: okLimits })[0], /Build & Test stage is missing/);
+  assert.match(logic.gateChecksOf({ files: [], stages: doneStages, limits: null })[0], /budget could not be read/);
+  assert.match(logic.gateChecksOf({ files: [], stages: doneStages, limits: { budget: { reached: true } } })[0], /budget is spent/);
+  assert.match(logic.gateChecksOf({ files: [], stages: doneStages, limits: { ...okLimits, entriesAtCap: ["e1"] }, entryId: "e1" })[0], /cap/);
+  assert.equal(logic.globMatches("**/*.bicep", "main.bicep"), true);
+  assert.equal(logic.globMatches(".devbook/**", "src/.devbook.cs"), false);
+});
+
+test("a gate is approved only when it was queued, every check passed and the judge approved; else the person's", () => {
+  const gate = { approval: APPROVED };
+  const ok = logic.gateDecisionOf({ gate, failures: [], judge: yes });
+  assert.equal(ok.decision, "approve");
+  assert.match(ok.note, /AC 1: 'two steps' \(judged by anthropic\/m in a fresh context\)/);
+  assert.deepEqual(logic.gateDecisionOf({ gate, failures: ["its checks are red"], judge: yes }), { decision: "person", reasons: ["its checks are red"] });
+  assert.match(logic.gateDecisionOf({ gate, failures: [], judge: null }).reasons[0], /answered nothing/);
+  assert.match(logic.gateDecisionOf({ gate, failures: [], judge: { ...yes, scope: false } }).reasons[0], /scope/);
+  assert.match(logic.gateDecisionOf({ gate, failures: [], judge: { ...yes, evidence: false } }).reasons[0], /evidence/);
+  assert.match(logic.gateDecisionOf({ gate, failures: [], judge: { ...yes, settledBy: "" } }).reasons[0], /settledBy/);
+  const no = logic.gateDecisionOf({ gate, failures: [], judge: { ...yes, approve: false, reasons: ["QA capture missing"] } });
+  assert.deepEqual(no.reasons, ["the judge did not approve", "QA capture missing"]);
+});
+
+// ── pm-call.mjs: prs, verdict, gates, facts, decide ─────────────────────────────────────────
+
+const FAKE_TOOL = `
+import fs from "node:fs";
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.PM_TOOL_LOG, JSON.stringify(args) + "\\n");
+const answers = JSON.parse(fs.readFileSync(process.env.PM_TOOL_ANSWERS, "utf8"));
+const key = Object.keys(answers).find((k) => args.join(" ").includes(k));
+if (key === undefined) { process.stderr.write("no answer for " + args.join(" ")); process.exit(1); }
+const a = answers[key];
+process.stdout.write(typeof a === "string" ? a : JSON.stringify(a));
+`;
+
+function withTools(h, toolAnswers) {
+  const tool = path.join(h.home, "fake-tool.mjs");
+  fs.writeFileSync(tool, FAKE_TOOL);
+  fs.writeFileSync(path.join(h.home, "tool-answers.json"), JSON.stringify(toolAnswers));
+  const env = {
+    ...process.env, HOME: h.home, USERPROFILE: h.home, BACKLOG_HERDR_PM_CALL: path.join(h.home, "fake-grant.mjs"),
+    PM_LOG: path.join(h.home, "log.jsonl"), PM_ANSWERS: path.join(h.home, "answers.json"),
+    BACKLOG_HERDR_PM_GH: tool, BACKLOG_HERDR_PM_GIT: tool, PM_TOOL_LOG: path.join(h.home, "tool-log.jsonl"), PM_TOOL_ANSWERS: path.join(h.home, "tool-answers.json"),
+  };
+  const pm = (...args) => {
+    const r = spawnSync(process.execPath, [PM_CALL, ...args], { env, encoding: "utf8" });
+    return { status: r.status, out: r.stdout ? JSON.parse(r.stdout) : null, err: r.stderr };
+  };
+  const toolCalls = () => (fs.existsSync(env.PM_TOOL_LOG) ? fs.readFileSync(env.PM_TOOL_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+  return { ...h, pm, toolCalls };
+}
+
+test("prs reviews read only: new heads with readiness, overlap and entry; one verdict per head; nothing written to GitHub", () => {
+  const h = withTools(harness({ find_item: { id: "e1", title: "5 - Review" } }), {
+    "pr list": [pr(1, { files: ["a.cs"] }), pr(2, { files: ["a.cs"], checks: "FAILURE" })],
+    "api graphql": { data: { repository: { pullRequests: { nodes: [{ number: 1, reviewThreads: { nodes: [{ isResolved: true }] } }, { number: 2, reviewThreads: { nodes: [{ isResolved: false }] } }] } } } },
+  });
+  const listed = h.pm("prs", REPO);
+  assert.equal(listed.status, 0, listed.err);
+  assert.deepEqual(listed.out.targets.map((t) => [t.number, t.readiness.checks, t.readiness.openThreads, t.overlap.map((o) => o.with), t.entry?.id]), [[1, "green", 0, [2], "e1"], [2, "red", 1, [1], "e1"]]);
+
+  assert.match(h.pm("verdict", REPO, "2", h.file("v0.json", { verdict: "ready", reasons: ["fits"] })).err, /red/);
+  const v = h.pm("verdict", REPO, "1", h.file("v1.json", { verdict: "ready", reasons: ["fits its entry"], settledBy: "AC 1" }));
+  assert.equal(v.status, 0, v.err);
+  assert.equal(v.out.note, "Review of #1 at h1aaaaa: ready — fits its entry.");
+  assert.match(h.pm("verdict", REPO, "1", h.file("v2.json", { verdict: "fix", reasons: ["again"] })).err, /one per head commit/);
+  assert.deepEqual(h.pm("prs", REPO).out.targets.map((t) => t.number), [2], "a reviewed head is not reviewed again");
+
+  for (const args of h.toolCalls()) {
+    assert.ok(["pr list", "api graphql"].some((k) => args.join(" ").startsWith(k.split(" ")[0]) && args.join(" ").includes(k)), `not a read: gh ${args.join(" ")}`);
+    assert.doesNotMatch(args.join(" "), /\b(comment|review|merge|ready|edit|close)\b/);
+  }
+  const digest = fs.readFileSync(path.join(h.stateDir, "digest", "JSdotNet__Backlog.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(digest.map((d) => [d.kind, d.subject]), [["verdict", "#1@h1aaaaa"]]);
+});
+
+test("gates: a fixer's goes to the person unjudged; a queued one is approved through decide_gate only past every check", () => {
+  const gatesAnswer = { gates: [{ runId: "r-fix", gate: "pv", kind: "personal-validation", entryId: null, approval: null }, { runId: "r-q", gate: "pv", kind: "personal-validation", entryId: "e1", approval: APPROVED }] };
+  const h = withTools(harness({ check_in: { command: null, limits: { killSwitch: false, budget: { reached: false } } }, list_sessions: { sessions: [] }, list_needs_you: { questions: [] }, list_held_gates: gatesAnswer, decide_gate: { decision: "approve", by: "project-manager" } }), {
+    "branch --show-current": "entry-branch\n",
+    "pr list": [pr(9, { files: ["plugins/x.mjs"] })],
+  });
+  assert.equal(h.pm("tick", REPO, "--session", "pm").status, 0);
+  const listed = h.pm("gates", REPO);
+  assert.deepEqual(listed.out.gates.map((g) => [g.runId, g.route]), [["r-fix", "person"], ["r-q", "judge"]]);
+
+  const fixer = h.pm("decide", REPO, "r-fix", h.file("j0.json", yes));
+  assert.equal(fixer.out.decision, "person");
+  assert.match(fixer.out.reasons[0], /fixer/);
+
+  assert.match(h.pm("decide", REPO, "r-q", h.file("j1.json", yes)).err, /facts .* first/);
+  const facts = h.pm("facts", REPO, "r-q", h.file("f.json", { worktree: "D:/w/q" }));
+  assert.equal(facts.status, 0, facts.err);
+  assert.deepEqual([facts.out.pr.number, facts.out.failures, facts.out.judge], [9, [], true]);
+  assert.match(facts.out.brief, /gate-judge\.md$/);
+
+  const approved = h.pm("decide", REPO, "r-q", h.file("j2.json", yes));
+  assert.equal(approved.status, 0, approved.err);
+  assert.equal(approved.out.decision, "approve");
+  const decided = h.calls().filter((c) => c.tool === "decide_gate");
+  assert.equal(decided.length, 1, "a fixer's gate was decided");
+  assert.deepEqual([decided[0].args.runId, decided[0].args.gate, decided[0].args.decision], ["r-q", "pv", "approve"]);
+  assert.match(decided[0].args.note, /AC 1/);
+  assert.match(h.pm("decide", REPO, "r-q", h.file("j3.json", yes)).err, /decided already/);
+  // The approval is the app's digest's to record; the gate passed to the person is this one's.
+  const digest = fs.readFileSync(path.join(h.stateDir, "digest", "JSdotNet__Backlog.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(digest.map((d) => [d.kind, d.subject]), [["gate", "r-fix:pv"]]);
+});
+
+test("a gate whose scripted checks fail, or whose budget was never read, is the person's whatever the judge says", () => {
+  const h = withTools(harness({ check_in: { command: null }, list_sessions: { sessions: [] }, list_needs_you: { questions: [] }, list_held_gates: { gates: [{ runId: "r", gate: "pv", entryId: "e1", approval: APPROVED }] } }), {
+    "branch --show-current": "b\n",
+    "pr list": [pr(3, { files: [".devbook/arc42/adr/0080-x.md"] })],
+  });
+  assert.equal(h.pm("tick", REPO, "--session", "pm").status, 0);
+  h.pm("gates", REPO);
+  const facts = h.pm("facts", REPO, "r", h.file("f.json", { worktree: "D:/w" }));
+  assert.equal(facts.out.judge, false);
+  assert.ok(facts.out.failures.some((f) => /decision record/.test(f)));
+  assert.ok(facts.out.failures.some((f) => /budget could not be read/.test(f)));
+  const d = h.pm("decide", REPO, "r", h.file("j.json", yes));
+  assert.equal(d.out.decision, "person");
+  assert.equal(h.calls().some((c) => c.tool === "decide_gate"), false);
+});
+
+// ── Review findings held ────────────────────────────────────────────────────────────────────
+
+test("the always-protected paths are the app stand-in's, word for word", () => {
+  const standIn = fs.readFileSync(path.join(HERE, "..", "..", "..", "src", "Modules", "Factory", "Backlog.Modules.Factory", "Sequencing", "StandIn.cs"), "utf8");
+  const listed = standIn.match(/AlwaysProtected \{ get; \} =\s*\[([^\]]*)\]/)[1].match(/"([^"]+)"/g).map((q) => q.slice(1, -1));
+  assert.deepEqual(logic.ALWAYS_PROTECTED, listed);
+});
+
+test("a ready verdict is refused for a draft or while the review threads are unread", () => {
+  assert.match(logic.verdictRefusal({ verdict: "ready", reasons: ["fits"] }, logic.readinessOf(pr(1, { draft: true }))), /draft/);
+  assert.match(logic.verdictRefusal({ verdict: "ready", reasons: ["fits"] }, logic.readinessOf(pr(1)), false), /threads could not be read/);
+  assert.equal(logic.verdictRefusal({ verdict: "hold", reasons: ["draft"] }, logic.readinessOf(pr(1, { draft: true })), false), null);
+});
+
+test("with a per-item cap set, the entry's spend is held to it and an unread spend fails", () => {
+  const capped = { budget: { reached: false, itemCapTokens: 1000 }, entriesAtCap: [] };
+  assert.deepEqual(logic.gateChecksOf({ files: [], stages: doneStages, limits: capped, entryId: "e", itemSpentTokens: 400 }), []);
+  assert.match(logic.gateChecksOf({ files: [], stages: doneStages, limits: capped, entryId: "e", itemSpentTokens: 1000 })[0], /per-item cap/);
+  assert.match(logic.gateChecksOf({ files: [], stages: doneStages, limits: capped, entryId: "e" })[0], /spend could not be read/);
+});
+
+test("a new head drops its old verdict from the order, and an unposted note comes back until noted", () => {
+  const answers = { "api graphql": { data: { repository: { pullRequests: { nodes: [] } } } } };
+  const h = withTools(harness({ find_item: { id: "e1", title: "t" } }), { ...answers, "pr list": [pr(1, { head: "aaaaaaa1" })] });
+  h.pm("prs", REPO);
+  assert.equal(h.pm("verdict", REPO, "1", h.file("v.json", { verdict: "fix", reasons: ["x"] })).out.entry.id, "e1");
+  assert.deepEqual(h.pm("prs", REPO).out.unposted.map((u) => [u.number, u.entry.id]), [[1, "e1"]]);
+  assert.equal(h.pm("noted", REPO, "1").out.noted, true);
+  assert.deepEqual(h.pm("prs", REPO).out.unposted, []);
+  fs.writeFileSync(path.join(h.home, "tool-answers.json"), JSON.stringify({ ...answers, "pr list": [pr(1, { head: "bbbbbbb2" })] }));
+  const again = h.pm("prs", REPO).out;
+  assert.deepEqual(again.targets.map((t) => t.number), [1]);
+  assert.equal(again.order[0].verdict, null, "the old head's verdict still ranks it");
+});
+
+test("decide_gate answering an earlier decision is not recorded as this project manager's approval", () => {
+  const h = withTools(harness({ check_in: { command: null, limits: { budget: { reached: false } } }, list_sessions: { sessions: [] }, list_needs_you: { questions: [] }, list_held_gates: { gates: [{ runId: "r", gate: "pv", entryId: "e1", approval: APPROVED }] }, decide_gate: { decision: "revise", by: "session" } }), {
+    "branch --show-current": "b\n",
+    "pr list": [pr(4, { files: ["src/a.cs"] })],
+  });
+  h.pm("tick", REPO, "--session", "pm");
+  h.pm("gates", REPO);
+  assert.equal(h.pm("facts", REPO, "r", h.file("f.json", { worktree: "D:/w" })).out.judge, true);
+  assert.equal(h.pm("decide", REPO, "r", h.file("j.json", yes)).out.decision, "elsewhere");
+});
+
+test("a head that moved between facts and decide sends the gate to the person", () => {
+  const h = withTools(harness({ check_in: { command: null, limits: { budget: { reached: false } } }, list_sessions: { sessions: [] }, list_needs_you: { questions: [] }, list_held_gates: { gates: [{ runId: "r", gate: "pv", entryId: "e1", approval: APPROVED }] }, decide_gate: { decision: "approve", by: "project-manager" } }), {
+    "branch --show-current": "b\n",
+    "pr list": [pr(4, { head: "old0000", files: ["src/a.cs"] })],
+  });
+  h.pm("tick", REPO, "--session", "pm");
+  h.pm("gates", REPO);
+  h.pm("facts", REPO, "r", h.file("f.json", { worktree: "D:/w" }));
+  fs.writeFileSync(path.join(h.home, "tool-answers.json"), JSON.stringify({ "branch --show-current": "b\n", "pr list": [pr(4, { head: "new0000", files: ["src/a.cs"] })] }));
+  const d = h.pm("decide", REPO, "r", h.file("j.json", yes));
+  assert.equal(d.out.decision, "person");
+  assert.match(d.out.reasons[0], /moved/);
+  assert.equal(h.calls().some((c) => c.tool === "decide_gate"), false);
 });

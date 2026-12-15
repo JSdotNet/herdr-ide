@@ -6,6 +6,12 @@
 //   node pm-call.mjs steer <owner/name> <session id> @file              send a steer to its terminal (hc send)
 //   node pm-call.mjs followed <owner/name> <run id> @file               record a blocked run's follow-up
 //   node pm-call.mjs close <owner/name>                                 move entries whose pull request merged to Done
+//   node pm-call.mjs prs <owner/name>                                   its open pull requests with a new head, and the merge order
+//   node pm-call.mjs verdict <owner/name> <number> @file                record one verdict for a pull request's head commit
+//   node pm-call.mjs noted <owner/name> <number>                        its verdict note is recorded against the entry
+//   node pm-call.mjs gates <owner/name>                                 the gates Backlog holds for it, each routed
+//   node pm-call.mjs facts <owner/name> <run id> @file                  a held gate's scripted checks, for its judge
+//   node pm-call.mjs decide <owner/name> <run id> [@judge]              approve the gate, or pass it to the person
 //   node pm-call.mjs answer <owner/name> <question id> @file            answer through Backlog's answer flow
 //   node pm-call.mjs up <owner/name> <question id>                      pass a question up: the orchestrator's inbox
 //   node pm-call.mjs settle <owner/name> <question id>                  remove an inbox file once acted on
@@ -22,11 +28,14 @@
 // Per repository, ~/.config/herdr-app/backlog/project-manager/ keeps what it routed, steered and
 // followed up (<owner__name>.json), so nothing is weighed or sent twice, its heartbeat
 // (checked-in/<owner__name>.json, which the orchestrator's liveness reads) and its digest
-// (digest/<owner__name>.jsonl): every answer and steer with the line that settled it. Nothing here
-// writes into a repository.
+// (digest/<owner__name>.jsonl): every answer and steer with the line that settled it, every review
+// verdict and every gate it passed to the person. A gate it approves through decide_gate the app
+// records in its own digest, the one the project manager's card shows. Nothing here writes into a
+// repository, and nothing here writes to GitHub: `gh` is only read.
 //
 // BACKLOG_HERDR_PM_CALL, a script run as `node <script> <tool> <arguments as JSON>` that prints
-// the result, stands in for the grant in tests.
+// the result, stands in for the grant in tests; BACKLOG_HERDR_PM_GH and BACKLOG_HERDR_PM_GIT,
+// scripts run as `node <script> <arguments…>`, for `gh` and `git`.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -34,6 +43,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { sendOutcome } from "../../orchestrator/assets/herdr-host.mjs";
+import { limitsFrom } from "../../orchestrator/assets/orchestrator-logic.mjs";
 import { callAsProjectManager } from "./pm-grant.mjs";
 import {
     blockedOf,
@@ -41,6 +51,16 @@ import {
     closableEntries,
     closingPullRequests,
     digestLineOf,
+    filesOf,
+    gateChecksOf,
+    gateDecisionOf,
+    gateRouteOf,
+    mergeOrderOf,
+    overlapOf,
+    readinessOf,
+    reviewTargetsOf,
+    verdictNoteOf,
+    verdictRefusal,
     mergedSinceOf,
     passUpOf,
     returnedOf,
@@ -60,7 +80,12 @@ const DIGEST = path.join(STATE_DIR, "digest");
 // What the orchestrator started, fixers included: the sessions list_sessions may not place in the clone.
 const ORCHESTRATED = path.join(CONFIG, "orchestrator-sessions.json");
 
+// `gh` and `git` may be stood in for by a script (tests); everything else runs as named.
+const STAND_IN = { gh: "BACKLOG_HERDR_PM_GH", git: "BACKLOG_HERDR_PM_GIT" };
+
 const run = (command, args) => {
+    const fake = STAND_IN[command] ? process.env[STAND_IN[command]] : null;
+    if (fake) [command, args] = [process.execPath, [fake, ...args]];
     const answer = spawnSync(command, args, { encoding: "utf8", windowsHide: true, timeout: 120_000 });
     if (answer.error) return { status: 127, stdout: "", stderr: answer.error.message };
     return { status: answer.status ?? 1, stdout: answer.stdout ?? "", stderr: answer.stderr ?? "" };
@@ -81,7 +106,7 @@ const stateFile = (repository) => path.join(STATE_DIR, `${fileName(repository)}.
 function readState(repository) {
     const file = stateFile(repository);
     const held = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
-    return { passed: {}, steered: {}, followed: {}, watch: [], ...held };
+    return { passed: {}, steered: {}, followed: {}, watch: [], reviewed: {}, verdicts: {}, notes: {}, prs: [], held: [], facts: {}, gates: {}, limits: null, ...held };
 }
 
 function writeState(repository, state) {
@@ -173,11 +198,18 @@ async function tick(repository, rest) {
     const every = Number(optionOf(rest, "every", "30"));
     // A check-in that fails holds nothing back: the tick carries on and says so (standing-session.md).
     let checkIn;
+    let limits = null;
     try {
-        checkIn = checkInOf(await call(repository, "check_in", { kind: "project-manager", sessionId, state: "working", heartbeatMinutes: every, repository }), repository);
+        const answer = await call(repository, "check_in", { kind: "project-manager", sessionId, state: "working", heartbeatMinutes: every, repository });
+        checkIn = checkInOf(answer, repository);
+        limits = limitsFrom({ checkIn: answer });
     } catch (failure) {
         checkIn = { command: null, stop: false, pause: false, repositoryPaused: false, failed: failure?.message ?? String(failure) };
     }
+    // The budget and caps a gate is judged against (ADR 0080 §3–§4); unread, no gate is approved.
+    const kept = readState(repository);
+    kept.limits = limits;
+    writeState(repository, kept);
     if (checkIn.stop) return { repository, checkIn };
     // A paused tick still beats, so the orchestrator does not take its sessions for unwatched.
     heartbeat(repository);
@@ -279,11 +311,6 @@ function followed(repository, runId, spec) {
 async function close(repository) {
     const entries = closableEntries((await call(repository, "list_entries", { repository }))?.entries ?? []);
     if (entries.length === 0) return { repository, moved: [], refused: [], needsPerson: [] };
-    const gh = (args) => {
-        const answer = run("gh", args);
-        if (answer.status !== 0) throw new Error((answer.stderr || `gh ${args[0]} failed`).trim());
-        return JSON.parse(answer.stdout);
-    };
     const defaultBranch = gh(["repo", "view", repository, "--json", "defaultBranchRef"])?.defaultBranchRef?.name ?? "main";
     const prs = closingPullRequests(
         gh(["pr", "list", "-R", repository, "--state", "merged", "--search", `merged:>=${mergedSinceOf(entries)}`, "--limit", "500", "--json", "number,title,baseRefName,url"]),
@@ -321,6 +348,240 @@ async function close(repository) {
         }
     }
     return { repository, defaultBranch, moved, refused, needsPerson };
+}
+
+const gh = (args) => {
+    const answer = run("gh", args);
+    if (answer.status !== 0) throw new Error((answer.stderr || `gh ${args[0]} failed`).trim());
+    return JSON.parse(answer.stdout);
+};
+
+const PR_FIELDS = "number,title,url,headRefOid,headRefName,baseRefName,isDraft,mergeStateStatus,mergeable,statusCheckRollup,files,author";
+
+// The open review threads of each open pull request, by number, or null when GitHub did not
+// answer: then a `ready` verdict cannot rule an open thread out, and the model says so.
+function openThreadsOf(repository) {
+    const [owner, name] = repository.split("/");
+    const query = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100){nodes{number reviewThreads(first:100){nodes{isResolved}}}}}}";
+    try {
+        const answer = gh(["api", "graphql", "-f", `query=${query}`, "-F", `owner=${owner}`, "-F", `name=${name}`]);
+        return new Map((answer?.data?.repository?.pullRequests?.nodes ?? []).map((n) => [n.number, (n.reviewThreads?.nodes ?? []).filter((t) => t && !t.isResolved).length]));
+    } catch {
+        return null;
+    }
+}
+
+const orderRows = (kept) => kept.map((p) => ({ number: p.number, headRefName: p.headRefName, baseRefName: p.baseRefName, files: p.files.map((f) => ({ path: f })) }));
+
+// Review, read only (ADR 0080 §2.7): its open pull requests whose head commit has no verdict yet,
+// each with its readiness, the others it overlaps and its entry, and the order to merge them in.
+async function prs(repository) {
+    const open = gh(["pr", "list", "-R", repository, "--state", "open", "--limit", "100", "--json", PR_FIELDS]);
+    const threads = openThreadsOf(repository);
+    const overlaps = overlapOf(open);
+    const state = readState(repository);
+    const kept = new Map(state.prs.map((p) => [p.number, p]));
+    state.prs = open.map((p) => ({
+        number: p.number,
+        head: String(p.headRefOid ?? ""),
+        headRefName: p.headRefName ?? null,
+        baseRefName: p.baseRefName ?? null,
+        files: filesOf(p),
+        readiness: readinessOf(p, threads?.get(p.number) ?? 0),
+        threadsRead: Boolean(threads),
+        entry: kept.get(p.number)?.entry ?? null,
+    }));
+    // A pull request no longer open, or with a new head, keeps no verdict in the order; one no
+    // longer open keeps no record at all.
+    const heads = new Map(state.prs.map((p) => [String(p.number), p.head]));
+    for (const key of Object.keys(state.verdicts)) if (state.reviewed[key] !== heads.get(key)) delete state.verdicts[key];
+    for (const key of Object.keys(state.reviewed)) if (!heads.has(key)) delete state.reviewed[key];
+
+    const targets = [];
+    for (const p of reviewTargetsOf(open, state.reviewed)) {
+        let entry = null;
+        try {
+            const item = await call(repository, "find_item", { externalId: String(p.number), repoId: repository });
+            const found = item?.entry ?? item;
+            if (found?.id) entry = { id: String(found.id), title: found.title ?? null };
+        } catch {
+            // No entry links it — a bot's or a person's own pull request: reviewed all the same.
+        }
+        const kept = state.prs.find((k) => k.number === p.number);
+        kept.entry = entry;
+        targets.push({
+            number: p.number,
+            title: p.title ?? null,
+            url: p.url ?? null,
+            head: kept.head,
+            base: kept.baseRefName,
+            author: p.author?.login ?? null,
+            readiness: kept.readiness,
+            threadsRead: kept.threadsRead,
+            overlap: overlaps[String(p.number)] ?? [],
+            entry,
+        });
+    }
+    writeState(repository, state);
+    // Verdict notes not yet recorded against their entry: record each, then `noted`.
+    const unposted = Object.entries(state.notes).map(([number, n]) => ({ number: Number(number), ...n }));
+    return { repository, targets, unposted, order: mergeOrderOf(orderRows(state.prs), state.verdicts) };
+}
+
+// One verdict for one pull request's head commit, at most one per head. Its note is what the model
+// records against the entry in Backlog; nothing goes to GitHub.
+function verdict(repository, number, spec) {
+    const given = readFileArg(spec);
+    const state = readState(repository);
+    const pr = state.prs.find((p) => String(p.number) === String(number));
+    if (!pr) throw new Error(`#${number} is not one of ${repository}'s open pull requests in the last prs.`);
+    if (state.reviewed[String(number)] === pr.head) throw new Error(`#${number} at ${pr.head.slice(0, 7)} has its verdict already: one per head commit.`);
+    const refused = verdictRefusal(given, pr.readiness, pr.threadsRead);
+    if (refused) throw new Error(`Not recorded: ${refused}.`);
+    const note = verdictNoteOf({ number: pr.number, head: pr.head, verdict: given.verdict, reasons: given.reasons });
+    state.reviewed[String(number)] = pr.head;
+    state.verdicts[String(number)] = given.verdict;
+    // Held until `noted`: a note whose comment failed comes back in the next `prs`. Only the entry
+    // find_item named for this repository's pull request is ever written to.
+    if (pr.entry) state.notes[String(number)] = { head: pr.head, note, entry: pr.entry };
+    writeState(repository, state);
+    const line = record({ kind: "verdict", repository, subject: `#${pr.number}@${pr.head.slice(0, 7)}`, text: note, settledBy: given.settledBy ?? "" });
+    return { number: pr.number, head: pr.head, verdict: given.verdict, note, entry: pr.entry, digest: line, order: mergeOrderOf(orderRows(state.prs), state.verdicts) };
+}
+
+// A verdict note recorded against its entry: no longer handed back as unposted.
+function noted(repository, number) {
+    const state = readState(repository);
+    const had = Boolean(state.notes[String(number)]);
+    delete state.notes[String(number)];
+    writeState(repository, state);
+    return { number: Number(number), noted: had };
+}
+
+const gateKey = (gate) => `${gate.runId}:${gate.gate}`;
+
+// The gates Backlog holds for it this tick (list_held_gates), less the ones already decided or
+// passed on, each routed: `person` when it carries no queue approval — a fixer's gate is never
+// judged — else `judge`.
+async function gates(repository) {
+    const held = (await call(repository, "list_held_gates", { repository }))?.gates ?? [];
+    const state = readState(repository);
+    const open = held.filter((g) => g?.runId && g.gate && !state.gates[gateKey(g)]);
+    state.held = open;
+    // Facts outlive no tick: a gate held again is checked again.
+    const live = new Set(open.map(gateKey));
+    for (const key of Object.keys(state.facts)) if (!live.has(key)) delete state.facts[key];
+    writeState(repository, state);
+    return { repository, gates: open.map((g) => ({ ...g, ...gateRouteOf(g) })) };
+}
+
+// The paths a worktree's branch changes against the branch its run targets (`base`, e.g.
+// origin/plan/x; origin/HEAD, the default branch, when none is named), committed, pushed or not;
+// null when unread.
+function changedFiles(worktree, base) {
+    const git = (args) => run("git", ["-C", worktree, ...args]);
+    const diff = git(["diff", "--name-only", `${base}...HEAD`]);
+    const status = git(["status", "--porcelain"]);
+    if (diff.status !== 0 || status.status !== 0) return null;
+    const files = new Set(diff.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
+    for (const line of status.stdout.split(/\r?\n/)) {
+        const file = line.slice(3).split(" -> ").pop()?.trim();
+        if (file) files.add(file);
+    }
+    return [...files];
+}
+
+// A held gate's scripted checks (gateChecksOf): its files, its pull request's checks or else the
+// run's stages, and the check-in's budget and caps. The judge gets these and decides the rest.
+// gh lists at most 100 files of a pull request: a list that long may be cut short, so it reads as unread.
+const GH_FILES_CAP = 100;
+
+// The head a gate's facts were read at: the pull request's, else the worktree's HEAD; null unread.
+function headAt(repository, worktree) {
+    if (!worktree) return { pr: null, head: null, branch: null };
+    const branch = run("git", ["-C", worktree, "branch", "--show-current"]);
+    const name = branch.status === 0 ? branch.stdout.trim() : "";
+    let pr = null;
+    if (name) {
+        try {
+            pr = gh(["pr", "list", "-R", repository, "--head", name, "--state", "open", "--json", "number,url,headRefOid,statusCheckRollup,files"])[0] ?? null;
+        } catch {
+            pr = null;
+        }
+    }
+    const local = run("git", ["-C", worktree, "rev-parse", "HEAD"]);
+    return { pr, head: pr?.headRefOid ?? (local.status === 0 ? local.stdout.trim() : null), branch: name || null };
+}
+
+function facts(repository, runId, spec) {
+    const { worktree = null, stages = null, protectedPaths = [], base = null, itemSpentTokens = null } = spec ? readFileArg(spec) : {};
+    const state = readState(repository);
+    const gate = state.held.find((g) => String(g.runId) === String(runId));
+    if (!gate) throw new Error(`Run ${runId} stands at no gate held for ${repository} in the last gates.`);
+    const { pr, head } = headAt(repository, worktree);
+    let files = null;
+    if (worktree) {
+        const listed = pr ? filesOf(pr) : null;
+        files = listed && listed.length < GH_FILES_CAP ? listed : changedFiles(worktree, base || "origin/HEAD");
+    }
+    const failures = gateChecksOf({ files, protectedPaths, pr, stages, limits: state.limits, entryId: gate.entryId, itemSpentTokens });
+    if (!head) failures.push("its head commit could not be read, so the checks cannot be tied to what is approved");
+    state.facts[gateKey(gate)] = { failures, pr: pr?.number ?? null, head, worktree };
+    writeState(repository, state);
+    return {
+        runId: gate.runId,
+        gate: gate.gate,
+        kind: gate.kind ?? null,
+        entryId: gate.entryId ?? null,
+        approval: gate.approval ?? null,
+        pr: pr ? { number: pr.number, url: pr.url ?? null, head: pr.headRefOid ?? null } : null,
+        files,
+        failures,
+        // Every scripted check passed and the person queued it: judge it in a fresh context.
+        // Otherwise `decide` with no judge passes it to the person now.
+        judge: failures.length === 0 && Boolean(gate.approval),
+        brief: path.join(import.meta.dirname, "gate-judge.md"),
+    };
+}
+
+// The gate decided: decide_gate approves it — the app records that in its digest, delegated under
+// the person's queue approval — only when gateDecisionOf allows; otherwise it is the person's, with
+// every reason, recorded here. It never revises or declines a gate.
+async function decide(repository, runId, spec) {
+    const judge = spec ? readFileArg(spec) : null;
+    const state = readState(repository);
+    const gate = state.held.find((g) => String(g.runId) === String(runId));
+    if (!gate) throw new Error(`Run ${runId} stands at no gate held for ${repository} in the last gates.`);
+    const key = gateKey(gate);
+    if (state.gates[key]) throw new Error(`The gate ${gate.gate} of run ${runId} was decided already.`);
+    const checked = state.facts[key];
+    if (gate.approval && judge && !checked) throw new Error(`Run facts for run ${runId} first: a gate is never approved unchecked.`);
+    let outcome = gateDecisionOf({ gate, failures: checked?.failures ?? [], judge });
+    // The change moved since its checks were read: they no longer speak for it.
+    if (outcome.decision === "approve" && headAt(repository, checked.worktree).head !== checked.head) {
+        outcome = { decision: "person", reasons: ["its head commit moved since its checks were read"] };
+    }
+    if (outcome.decision === "approve") {
+        try {
+            const answered = await call(repository, "decide_gate", { runId: gate.runId, gate: gate.gate, decision: "approve", note: outcome.note });
+            if (answered?.by === "project-manager" && answered?.decision === "approve") {
+                state.gates[key] = { decision: "approve", at: new Date().toISOString() };
+                writeState(repository, state);
+                return { runId: gate.runId, gate: gate.gate, decision: "approve", answered };
+            }
+            // decide_gate answers a gate already decided with that earlier answer: not this one's.
+            state.gates[key] = { decision: "elsewhere", answered, at: new Date().toISOString() };
+            writeState(repository, state);
+            return { runId: gate.runId, gate: gate.gate, decision: "elsewhere", answered };
+        } catch (failure) {
+            // Backlog refused it — not queued work, say: the person's after all.
+            outcome = { decision: "person", reasons: [`Backlog refused the approval: ${failure?.message ?? failure}`] };
+        }
+    }
+    state.gates[key] = { decision: "person", reasons: outcome.reasons, at: new Date().toISOString() };
+    writeState(repository, state);
+    const line = record({ kind: "gate", repository, subject: key, text: `To the person: ${outcome.reasons.join("; ")}`, settledBy: judge?.settledBy ?? "" });
+    return { runId: gate.runId, gate: gate.gate, decision: "person", reasons: outcome.reasons, digest: line };
 }
 
 // The orchestrator's inbox, as herdr-call.mjs' fileInbox names it: one <id>.json per question.
@@ -377,7 +638,7 @@ function digest(repository, rest) {
 
 async function main([command, repository, ...rest]) {
     if (!command || !repository || !/^[^/\s]+\/[^/\s]+$/.test(repository)) {
-        throw new Error("Usage: node pm-call.mjs <tick|watch|steer|followed|close|answer|up|settle|person|digest> <owner/name> [...]");
+        throw new Error("Usage: node pm-call.mjs <tick|watch|steer|followed|close|prs|verdict|noted|gates|facts|decide|answer|up|settle|person|digest> <owner/name> [...]");
     }
     switch (command) {
         case "tick":
@@ -390,6 +651,18 @@ async function main([command, repository, ...rest]) {
             return followed(repository, rest[0], rest[1]);
         case "close":
             return close(repository);
+        case "prs":
+            return prs(repository);
+        case "verdict":
+            return verdict(repository, rest[0], rest[1]);
+        case "noted":
+            return noted(repository, rest[0]);
+        case "gates":
+            return gates(repository);
+        case "facts":
+            return facts(repository, rest[0], rest[1]);
+        case "decide":
+            return decide(repository, rest[0], rest[1]);
         case "answer": {
             const parsed = readFileArg(rest[1]);
             // Checked before the call, so an answer never leaves without its line in the digest.

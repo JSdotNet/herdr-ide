@@ -2,8 +2,9 @@
 // ADR 0080 §2–§3): what its check-in lets the tick do, where each question one of its sessions
 // waits on goes — answered here, passed up to the orchestrator, or left for the person — which of
 // its sessions is stuck and may be steered, and with what words, which run ended blocked and wants
-// a follow-up, which merged pull request moves its entry to Done, and the digest line each answer
-// and steer leaves. It queues nothing. pm-call.mjs feeds them what Backlog answered; the model
+// a follow-up, which merged pull request moves its entry to Done, what each of its pull requests'
+// review may say and in which order they merge, which gate it may approve, and the digest line each
+// decision leaves. It queues nothing. pm-call.mjs feeds them what Backlog answered; the model
 // writes the answers and the steers itself.
 
 import { aboutOf as orchestratorAboutOf } from "../../orchestrator/assets/orchestrator-logic.mjs";
@@ -280,7 +281,9 @@ export function closingPullRequests(prs, defaultBranch) {
 
 // ── The digest (ADR 0080 §2.9) ──────────────────────────────────────────────────────────────
 
-export const DIGEST_KINDS = new Set(["answer", "steer", "follow-up", "pass-up", "close"]);
+// A gate it approves is recorded by the app in its own digest, from the decide_gate call (local
+// ADR 0080 §2.9); a gate it passes to the person, and each review verdict, are recorded here.
+export const DIGEST_KINDS = new Set(["answer", "steer", "follow-up", "pass-up", "close", "verdict", "gate"]);
 
 // One digest line: what it decided, about which question, session, run or entry, the words it
 // sent, and the line of the entry, plan or chapter that settled it — required for an answer and a
@@ -292,4 +295,194 @@ export function digestLineOf({ kind, repository, subject = null, text = "", sett
     throw new Error(`An ${kind} records the line that settled it: give "settledBy".`);
   }
   return { at, kind, repository, subject: subject === null ? null : String(subject), text: String(text ?? ""), settledBy: settled || null };
+}
+
+// ── Reviewing its pull requests (ADR 0080 §2.7) ─────────────────────────────────────────────
+//
+// Read only: what `gh pr list`, `gh pr diff` and the checks answer. A verdict advises the person;
+// it never posts to GitHub, approves, marks ready or merges.
+
+// The verdicts a review gives one head commit:
+//   ready  nothing on its side holds it: it fits its entry, its checks are green, it is level with
+//          its base, has no conflict and no open thread
+//   fix    its session has something to fix: a misfit, red checks, a conflict, behind its base, an
+//          open thread
+//   hold   it waits on something else: a stacked parent, an overlapping pull request ahead of it,
+//          checks still running, or the person's validation of a draft
+export const VERDICTS = new Set(["ready", "fix", "hold"]);
+
+// One rollup of `gh pr view --json statusCheckRollup`: green, red, pending or none.
+export function checksStateOf(rollup) {
+  const rows = Array.isArray(rollup) ? rollup : [];
+  if (rows.length === 0) return "none";
+  const word = (r) => String(r?.conclusion || r?.state || r?.status || "").toUpperCase();
+  if (rows.some((r) => ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"].includes(word(r)))) return "red";
+  if (rows.some((r) => ["", "PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED", "WAITING", "REQUESTED"].includes(word(r)))) return "pending";
+  return "green";
+}
+
+// The paths a pull request touches, from `gh pr view --json files`.
+export const filesOf = (pr) => (pr?.files ?? []).map((f) => String(f?.path ?? f ?? "")).filter(Boolean);
+
+// Its readiness, as GitHub answers it: checks, behind its base, a conflict, open review threads.
+export function readinessOf(pr, openThreads = 0) {
+  const merge = String(pr?.mergeStateStatus ?? "").toUpperCase();
+  return {
+    checks: checksStateOf(pr?.statusCheckRollup),
+    behind: merge === "BEHIND",
+    conflicts: String(pr?.mergeable ?? "").toUpperCase() === "CONFLICTING" || merge === "DIRTY",
+    draft: pr?.isDraft === true,
+    openThreads: Number(openThreads) || 0,
+  };
+}
+
+// The open pull requests whose head commit no verdict was recorded for yet. `reviewed` maps a
+// number to the head its last verdict was for.
+export function reviewTargetsOf(prs, reviewed = {}) {
+  return (prs ?? []).filter((p) => p?.number && p.headRefOid && reviewed[String(p.number)] !== String(p.headRefOid));
+}
+
+// For each open pull request, the others that touch one of its files, and which files.
+export function overlapOf(prs) {
+  const out = {};
+  const list = (prs ?? []).filter((p) => p?.number);
+  for (const a of list) {
+    const mine = new Set(filesOf(a));
+    out[String(a.number)] = list
+      .filter((b) => b.number !== a.number)
+      .map((b) => ({ with: b.number, files: filesOf(b).filter((f) => mine.has(f)) }))
+      .filter((o) => o.files.length > 0);
+  }
+  return out;
+}
+
+// Why a verdict may not be recorded as given, or null. `ready` needs what GitHub answers to agree:
+// green checks, level with its base, no conflict, no open thread. Every verdict carries a reason.
+export function verdictRefusal({ verdict, reasons = [] } = {}, readiness = null, threadsRead = true) {
+  if (!VERDICTS.has(String(verdict))) return `a verdict is one of ${[...VERDICTS].join(", ")}`;
+  if (!(reasons ?? []).some((r) => String(r ?? "").trim())) return "a verdict names its reasons";
+  if (verdict === "ready" && readiness) {
+    if (readiness.draft) return "it is a draft waiting on the person's validation: hold";
+    if (!threadsRead) return "its review threads could not be read, so an open one cannot be ruled out";
+    if (readiness.checks !== "green") return `its checks are ${readiness.checks}, not green`;
+    if (readiness.behind) return "it is behind its base";
+    if (readiness.conflicts) return "it has a conflict";
+    if (readiness.openThreads > 0) return `it has ${readiness.openThreads} open review thread(s)`;
+  }
+  return null;
+}
+
+// The verdict note, one per head commit: what the person reads in Backlog against the entry.
+export function verdictNoteOf({ number, head, verdict, reasons = [] }) {
+  return `Review of #${number} at ${String(head ?? "").slice(0, 7)}: ${verdict} — ${(reasons ?? []).map((r) => String(r).trim()).filter(Boolean).join("; ")}.`;
+}
+
+// The order to merge in: each pull request after its stacked parent (the one whose head branch is
+// its base) and after any earlier-numbered one it overlaps; otherwise ready before fix before hold,
+// then by number. `verdicts` maps a number to its last verdict.
+export function mergeOrderOf(prs, verdicts = {}) {
+  const list = (prs ?? []).filter((p) => p?.number);
+  const rank = (p) => ({ ready: 0, fix: 1, hold: 2 })[verdicts[String(p.number)]] ?? 3;
+  const overlaps = overlapOf(list);
+  const after = new Map(list.map((p) => {
+    const parents = list.filter((q) => q.number !== p.number && q.headRefName && q.headRefName === p.baseRefName).map((q) => q.number);
+    const earlier = (overlaps[String(p.number)] ?? []).map((o) => o.with).filter((n) => n < p.number);
+    return [p.number, [...new Set([...parents, ...earlier])]];
+  }));
+  const pending = [...list].sort((a, b) => rank(a) - rank(b) || a.number - b.number);
+  const order = [];
+  const placed = new Set();
+  while (pending.length) {
+    const at = pending.findIndex((p) => after.get(p.number).every((n) => placed.has(n)));
+    const [next] = pending.splice(at < 0 ? 0 : at, 1);
+    placed.add(next.number);
+    order.push({ number: next.number, verdict: verdicts[String(next.number)] ?? null, after: after.get(next.number) });
+  }
+  return order;
+}
+
+// ── Gates (ADR 0080 §3, ADR 0081 §5) ────────────────────────────────────────────────────────
+
+// The paths always protected, copied from the app's stand-in — StandIn.AlwaysProtected in
+// src/Modules/Factory/Backlog.Modules.Factory/Sequencing/StandIn.cs, which a test holds this list
+// to — and the devbook, where every decision record lives: a gate touching one is the person's.
+export const ALWAYS_PROTECTED = [".devbook/config.json", ".github/workflows/**", "LICENSE", "LICENSE.*", "infra/**", "**/*.bicep"];
+export const DECISION_RECORDS = [".devbook/**"];
+
+// A path glob: `**` any depth, `*` within one segment.
+export function globMatches(glob, file) {
+  const source = String(glob).replace(/\\/g, "/").split("**").map((part) => part.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")).join(".*");
+  return new RegExp(`^${source.replace(/\.\*\//g, "(?:.*/)?")}$`, "i").test(String(file).replace(/\\/g, "/"));
+}
+
+// Where one held gate goes before anything is judged: a gate with no queue approval — a fixer's,
+// or a run the person did not queue — is the person's; any other is judged.
+export function gateRouteOf(gate) {
+  if (!gate?.approval) return { route: "person", why: "no queue approval: a fixer's gate, or a run the person did not queue, is the person's" };
+  return { route: "judge", why: null };
+}
+
+// The run stages a gate with no pull request yet stands on: the flow's own checks.
+export const GATE_STAGES = ["Review", "Build & Test", "Verify"];
+
+// The checks a script can make of a gate, each failure a reason for the person:
+//   files     the change's paths, or null when they could not be read
+//   pr        the open pull request, when one exists: its checks must be green
+//   stages    otherwise the run's stages: Review, Build & Test and Verify must be done (or skipped)
+//   limits    the check-in's limits: the day's budget not reached, and the per-item cap
+//   itemSpentTokens  what the entry's runs spent so far, held to that cap when one is set
+export function gateChecksOf({ files = null, protectedPaths = [], pr = null, stages = null, limits = null, entryId = null, itemSpentTokens = null } = {}) {
+  const failures = [];
+  if (!Array.isArray(files)) failures.push("the change's files could not be read, so a protected path cannot be ruled out");
+  else {
+    const guarded = [...ALWAYS_PROTECTED, ...(protectedPaths ?? [])];
+    const hit = files.find((f) => guarded.some((g) => globMatches(g, f)));
+    if (hit) failures.push(`it touches the protected path ${hit}`);
+    const record = files.find((f) => DECISION_RECORDS.some((g) => globMatches(g, f)));
+    if (record && record !== hit) failures.push(`it touches the decision record or devbook chapter ${record}`);
+  }
+  if (pr) {
+    const checks = checksStateOf(pr.statusCheckRollup);
+    if (checks !== "green") failures.push(`its pull request's checks are ${checks}, not green`);
+  } else if (Array.isArray(stages)) {
+    for (const name of GATE_STAGES) {
+      const stage = stages.find((s) => same(s?.name, name));
+      if (!stage || !["done", "skipped"].includes(String(stage.status ?? "").toLowerCase())) failures.push(`its ${name} stage is ${stage?.status ?? "missing"}, not done`);
+    }
+  } else failures.push("neither a pull request's checks nor the run's stages could be read");
+  if (!limits?.budget) failures.push("Backlog's budget could not be read");
+  else if (limits.budget.reached) failures.push("today's token budget is spent");
+  if (entryId && (limits?.entriesAtCap ?? []).map(String).includes(String(entryId))) failures.push("the entry is at its per-item cap");
+  else if (limits?.budget && Number.isFinite(Number(limits.budget.itemCapTokens)) && limits.budget.itemCapTokens !== null) {
+    const spent = itemSpentTokens === null || itemSpentTokens === undefined ? NaN : Number(itemSpentTokens);
+    if (!Number.isFinite(spent)) failures.push("the entry's spend could not be read against its per-item cap");
+    else if (spent >= Number(limits.budget.itemCapTokens)) failures.push("the entry is at its per-item cap");
+  }
+  return failures;
+}
+
+// The judge's answer, from a fresh context: { approve, scope, evidence, reasons[], settledBy }.
+// Why it cannot carry an approval, or null.
+export function judgeRefusal(judge) {
+  if (!judge || typeof judge !== "object") return "the judge answered nothing";
+  if (judge.scope !== true) return "the judge did not find the change inside the entry's scope and acceptance criteria";
+  if (judge.evidence !== true) return "the judge did not find its evidence present: tests, QA captures, review findings closed";
+  if (judge.approve !== true) return "the judge did not approve";
+  if (!String(judge.settledBy ?? "").trim()) return 'the judge named no line that settled it: give "settledBy"';
+  return null;
+}
+
+// What the project manager does with one gate: approve it through decide_gate only when it carries
+// the person's queue approval, every scripted check passed and the judge approved; otherwise pass
+// it to the person with every reason. It never revises or declines a gate: those are the person's.
+export function gateDecisionOf({ gate, failures = [], judge = null }) {
+  const route = gateRouteOf(gate);
+  if (route.route === "person") return { decision: "person", reasons: [route.why] };
+  const reasons = [...failures];
+  const refused = judgeRefusal(judge);
+  if (refused) reasons.push(refused);
+  for (const r of judge?.reasons ?? []) if (judge?.approve !== true && String(r ?? "").trim()) reasons.push(String(r).trim());
+  if (reasons.length) return { decision: "person", reasons };
+  const by = [judge.provider, judge.model].filter(Boolean).join("/");
+  return { decision: "approve", note: `${String(judge.settledBy).trim()}${by ? ` (judged by ${by} in a fresh context)` : ""}` };
 }

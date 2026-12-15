@@ -180,7 +180,7 @@ itself.
 ## The project manager
 
 `skills/project-manager` is local ADR 0080 §2's project manager: one per repository, started as
-`/loop /backlog-herdr:project-manager <owner/name> [stall=30]` from that repository's head row in
+`/loop /backlog-herdr:project-manager <owner/name> [stall=30] [gateProvider=…] [gateModel=…]` from that repository's head row in
 the [Projects](#projects) menu, in a pinned tab in its clone folder. It queues nothing — only the
 person queues, and the orchestrator starts — and reads the repository's goals and arc42 chapters
 1, 2 and 10 only to answer. Each tick:
@@ -190,18 +190,23 @@ person queues, and the orchestrator starts — and reads the repository's goals 
 | Checks in as the `project-manager` loop kind with its repository, so Backlog shows a stalled project manager; `stop` (the person's, or the kill switch) ends the turn and the loop, `pause` skips the tick. A paused repository holds its sessions' starts, never this tick | `check_in` |
 | Answers a waiting question of one of its sessions that the entry, its plan and the chapters settle; Backlog hands the answer to the session (local ADR 0041 §3) | `list_needs_you`, `answer_question` |
 | Passes a question that crosses projects — the budget, a cap, capacity, a paused repository, another repository its machine works in — up to the orchestrator as one file in its inbox, in the shape above; next tick it answers the session with the orchestrator's answer, or notifies the person with its reason, and removes the file | `orchestrator-inbox/<id>.json`, `answer_question`, `notify` |
-| Leaves every gate (Personal Validation, approving, merging) and anything else it cannot settle to the person, on the bell (`backlog-notify`) where it already waits | — |
+| Leaves a question it cannot settle to the person, on the bell (`backlog-notify`) where it already waits | — |
+| Decides each gate Backlog holds for it for one tick (local ADR 0080 §3). A gate with no queue approval — every fixer's, any run the person did not queue — goes to the person unjudged. Any other passes the scripted checks first: no protected path (the app stand-in's always-protected list and the `protected` argument's globs) and no decision record or devbook chapter touched against the branch the run targets, its pull request's checks green or else the run's Review, Build & Test and Verify done, today's budget not spent and the entry's spend under its cap; its head commit is read again before the approval goes out. Then a judge in a fresh context — a sub-agent on `gateModel`, or `gateProvider`'s own command line, by `assets/gate-judge.md` — reads the entry, its plan, the diff and its evidence. It approves through `decide_gate` only when every check passed and the judge found it in scope, with its evidence, and approved; anything else, or a refusal from Backlog, it passes to the person with every reason. It never revises or declines a gate | `list_held_gates`, `get_run`, `git`, `gh pr list`, `decide_gate`, `notify` |
 | Watches the sessions the orchestrator started for its repository, fixers included, never a person's own: one with no transcript activity for `stall` minutes (30), or whose run passed one stage three times, is stuck. It reads the run, the entry and the plan and sends one message — a nudge, a fact from the entry or plan, a review finding to look at — to the terminal labelled `claude.session=<id>`, never `--force`, once per stuck spell. A steer never answers a gate, stops a session, changes its brief or runs a command | `list_sessions`, `list_runs`, `get_run`, `hc ls`, `hc send` |
 | Follows up a run that ended `blocked`: notifies the person once with why and a proposal to retry, split or drop; the person decides | `get_run`, `notify` |
+| Reviews, read only, each open pull request of its repository at a new head commit: its fit to its entry and plan, its readiness — checks, behind its base, conflicts, open review threads — and the open pull requests whose files it overlaps. One verdict per head commit — `ready`, `fix` or `hold`, a `ready` refused for a draft, while GitHub disagrees or while the review threads are unread — recorded against the entry `find_item` names for it as a note — held and handed back until `noted` — and the order to merge in: a stacked parent and an earlier overlapping pull request first, then ready before fix before hold. It never posts to GitHub, approves, marks ready or merges | `gh pr list`, `gh api graphql` (review threads), `gh pr view`, `gh pr diff`, `find_item`, `comment` |
 | Moves each entry whose pull request merged into the default branch or a `plan/` branch to Done, as `backlog-tools`' `close-merged` does | `list_entries`, `gh pr list`, `find_item`, `transition` |
-| Records every answer, steer, pass-up, follow-up and close, with the line of the entry, plan or chapter that settled an answer or a steer, in its digest | `digest/<owner__name>.jsonl` |
+| Records every answer, steer, pass-up, follow-up, verdict, gate passed to the person and close, with the line of the entry, plan or chapter that settled an answer or a steer, in its digest. A gate it approves, and an answer, the app records in its own digest under the grant, which the project manager's card shows | `digest/<owner__name>.jsonl`; the app's digest |
 
 `assets/pm-logic.mjs` decides — the check-in, each question's route, which session is stuck and
-whether to steer it, which words a steer may not carry, which run wants a follow-up, which merge
-closes an entry and each digest line — and `tests/project-manager.test.mjs` holds those rules and
-runs `pm-call.mjs` over a stand-in grant. `assets/pm-call.mjs` runs each step and keeps, per
+whether to steer it, which words a steer may not carry, which run wants a follow-up, a pull
+request's readiness, which verdict GitHub allows and the merge order, a gate's scripted checks and
+whether it may be approved, which merge closes an entry and each digest line — and
+`tests/project-manager.test.mjs` holds those rules and runs `pm-call.mjs` over a stand-in grant,
+`gh` and `git`. `assets/pm-call.mjs` runs each step and keeps, per
 repository in `~/.config/herdr-app/backlog/project-manager/`, the questions it routed, the
-sessions it steered and the runs it followed up, so none is acted on twice; a heartbeat on every
+sessions it steered, the runs it followed up, the head commit each verdict was for and the gates
+it decided, so none is acted on twice; a heartbeat on every
 tick (`checked-in/<owner__name>.json`), so the orchestrator leaves watching its sessions to it; and
 the digest (`digest/<owner__name>.jsonl`, read back with `pm-call.mjs digest <owner/name>`). It
 changes no file in a repository and never merges.
@@ -213,9 +218,9 @@ It calls Backlog under its repository's own **project manager** grant (`assets/p
 app makes one per registered repository and records its id in `settings.json` under
 `mcpServer.grants.projectManagers["owner/name"]`; a token, asked for through the app's headers
 helper, reaches the read tools, `list_needs_you`, `list_sessions`, `answer_question`,
-`decide_gate`, `transition` and its own `check_in`, each refused for any other repository, and
-never `start_session`. Runs (`list_runs`, `get_run`) and `notify` it reads and sends through the
-`backlog` MCP server. An app that records no grant for the repository fails the tick with why.
+`list_held_gates`, `decide_gate`, `transition` and its own `check_in`, each refused for any other
+repository, and never `start_session`. Runs (`list_runs`, `get_run`), `notify` and the verdict
+note's `comment` it reads and sends through the `backlog` MCP server. GitHub it only reads. An app that records no grant for the repository fails the tick with why.
 
 ## execute-plan
 
