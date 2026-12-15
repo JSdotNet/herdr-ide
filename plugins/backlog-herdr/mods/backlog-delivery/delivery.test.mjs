@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   agentIdsOf, awaitsValidation, claudeFoldersFrom, claudeProjectFolder, dueEntries, rereads, currentStage, duration, entryAgents, entryChildren, entryRow, followedAddress, hasContent, isManager,
   labelledSession, pickRun, planEntries, planTagOf, runView, sessionCwd, sessionKind, stageMark, stageNote, worktreeKey,
+  currentStepIndex, elapsedOf, executionChips, kindOf, pullRequestOf, pullRequestRef, recentMoves, runLine, runMark, slicesOf, statusChip, stepsOf,
 } from "./delivery.js";
 
 const SESSION = "145e7e7f-23b7-4d93-8e9d-4f195e3dcf51";
@@ -159,6 +160,7 @@ test("an entry per herdr child labelled backlog.entry, its folder the worktree",
     ["t5", "Third entry", "D:\\wt\\plan-3", SESSION, false],
     ["t8", "First", "D:\\wt\\plan-1", null, true],
   ]);
+  assert.ok(entries.every((e) => typeof e.entryId === "string" && e.entryId !== ""), "each child names the entry it runs");
   assert.deepEqual(entryChildren(all, null, new Map()), []);
 });
 
@@ -254,4 +256,95 @@ test("a run question's run is content", () => {
 
 test("Delivery's content is unknown before list_runs answers", () => {
   assert.equal(hasContent(undefined, RUN_SESSION), null);
+});
+
+// --- The Delivery tab's single run: stepper, detail and header.
+
+const ENGINE = ["Update Base", "Scope", "Plan", "Implement", "Review", "Build & Test", "Verify", "Spec Check", "Ready", "Personal Validation", "Create Pull Request", "Report Back", "Summary"];
+const flow = (statuses, over = {}) => ({
+  id: "run-2", skillId: "flow-code", title: "Rule harness", status: "in_progress", inProgress: true, changeKind: "new-functionality", approval: null,
+  startedAt: "2026-12-15T10:00:00Z", updatedAt: "2026-12-15T10:20:00Z", runContext: { kind: "feature" },
+  stages: ENGINE.map((name, i) => ({ name, status: statuses[i] ?? "pending", durationMs: statuses[i] === "done" ? 60_000 : null, doneCount: statuses[i] === "done" ? 1 : 0, execution: null })),
+  ...over,
+});
+
+test("the stepper folds Implement and Review into one loop step, in the run's order, Personal Validation a gate", () => {
+  const r = flow(["done", "done", "skipped", "in_progress", "pending"]);
+  r.stages[3].execution = { agent: "csharp-coding:coding", effort: "high", round: 2, slice: "2", mode: "fork" };
+  const steps = stepsOf(r);
+  assert.deepEqual(steps.map((s) => s.name), ["Update Base", "Scope", "Plan", "Implement ⇄ Review", "Build & Test", "Verify", "Spec Check", "Ready", "Personal Validation", "Create Pull Request", "Report Back", "Summary"]);
+  assert.deepEqual(steps.slice(0, 5).map((s) => [s.mark, s.meta]), [["done", "1m"], ["done", "1m"], ["skipped", "skipped"], ["active", "slice 2 · round 2"], ["todo", ""]]);
+  assert.deepEqual([steps[8].gate, steps[8].mark, steps[8].meta], [true, "todo", "gate"]);
+  assert.equal(currentStepIndex(steps), 3);
+  assert.deepEqual(executionChips(r.stages[3]), ["csharp-coding:coding", "effort high", "round 2", "fork"]);
+});
+
+test("the loop stays active between implement and review, and is done once both are", () => {
+  assert.equal(stepsOf(flow(["done", "done", "skipped", "done", "pending"]))[3].mark, "active");
+  assert.equal(stepsOf(flow(["done", "done", "skipped", "done", "done"]))[3].mark, "done");
+  assert.equal(stepsOf(flow(["done", "done", "skipped", "done", "done"]))[3].meta, "2m");
+});
+
+test("Personal Validation waiting on the person is the current step, marked needs", () => {
+  const r = flow(["done", "done", "skipped", "done", "done", "done", "done", "done", "done", "in_progress"]);
+  const steps = stepsOf(r);
+  assert.equal(steps[8].mark, "needs");
+  assert.equal(currentStepIndex(steps), 8);
+  assert.deepEqual(statusChip(r), { label: "Needs you", tone: "needsYou" });
+});
+
+test("a run without both loop stages keeps its stages as they are", () => {
+  const r = { stages: [{ name: "Drafting", status: "done", durationMs: 5000 }, { name: "Check Review", status: "in_progress" }, { name: "Personal Validation", status: "pending" }] };
+  assert.deepEqual(stepsOf(r).map((s) => [s.name, s.mark]), [["Drafting", "done"], ["Check Review", "active"], ["Personal Validation", "todo"]]);
+  assert.equal(currentStepIndex([]), -1);
+});
+
+test("slices come from the loop's executions, each at its highest round", () => {
+  const stagesWithRuns = [
+    { execution: { runs: [{ slice: "1", round: 1 }, { slice: "1", round: 2 }, { slice: "2", round: 1 }] } },
+    { execution: { slice: "3", round: 1 } }, { execution: null },
+  ];
+  assert.deepEqual(slicesOf(stagesWithRuns), [{ slice: "1", round: 2 }, { slice: "2", round: 1 }, { slice: "3", round: 1 }]);
+  assert.deepEqual(slicesOf([]), []);
+});
+
+test("recent moves put the stage under way first, then the stages done from the last back", () => {
+  const r = flow(["done", "done", "skipped", "in_progress"]);
+  r.stages[1].doneCount = 2;
+  assert.deepEqual(recentMoves(r), [
+    { name: "Implement", what: "under way" }, { name: "Scope", what: "done, pass 2 · 1m" }, { name: "Update Base", what: "done · 1m" },
+  ]);
+});
+
+test("the header reads elapsed time, flow · kind · branch → base, and the status chip", () => {
+  const r = flow(["done"]);
+  assert.equal(elapsedOf(r, Date.parse("2026-12-15T10:38:00Z")), "38m");
+  assert.equal(elapsedOf({ ...r, inProgress: false }, Date.now()), "20m", "an ended run stops at its last update");
+  assert.equal(elapsedOf({}, 0), "");
+  assert.equal(kindOf(r), "feature");
+  assert.equal(kindOf({ changeKind: "bug-fix" }), "bug-fix");
+  assert.equal(runLine(r, "claude/rule-harness", "plan/rules"), "flow-code · feature · claude/rule-harness → plan/rules");
+  assert.equal(runLine(r, "claude/rule-harness", null), "flow-code · feature · claude/rule-harness");
+  assert.deepEqual(statusChip(r), { label: "Running", tone: "working" });
+  assert.deepEqual(statusChip({ ...r, status: "done", inProgress: false }), { label: "Done", tone: "done" });
+  assert.deepEqual(statusChip({ ...r, status: "parked", inProgress: false }), { label: "Parked", tone: "idle" });
+  assert.equal(statusChip(null), null);
+});
+
+test("the tab title carries a live dot only while the run is under way", () => {
+  assert.deepEqual(runMark(flow([])), { live: true });
+  assert.equal(runMark({ ...flow([]), inProgress: false }), null);
+  assert.equal(runMark({ ...flow([]), status: "done" }), null);
+  assert.equal(runMark(null), null);
+});
+
+test("reads the branch's pull request from gh, the open one first, and names it", () => {
+  const out = JSON.stringify([{ number: 9, state: "CLOSED", isDraft: false, baseRefName: "main" }, { number: 12, state: "OPEN", isDraft: true, baseRefName: "plan/rules" }]);
+  assert.deepEqual(pullRequestOf(out), { number: 12, state: "OPEN", draft: true, base: "plan/rules" });
+  assert.equal(pullRequestOf("[]"), null);
+  assert.equal(pullRequestOf("not json"), null);
+  assert.deepEqual(pullRequestRef({ number: 12, state: "OPEN", draft: true }), { text: "draft #12", tone: "working" });
+  assert.deepEqual(pullRequestRef({ number: 12, state: "MERGED", draft: false }), { text: "#12 merged", tone: "done" });
+  assert.deepEqual(pullRequestRef({ number: 12, state: "OPEN", draft: false }), { text: "#12 open", tone: "working" });
+  assert.equal(pullRequestRef(null), null);
 });

@@ -1,7 +1,7 @@
 // node --test plugins/backlog-herdr/mods/backlog-area/tool-tabs.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CONTENT, toolKey, shownTabs, reported, emptyLabel, autoCollapse } from "./tool-tabs.js";
+import { CONTENT, toolKey, shownTabs, reported, emptyLabel, autoCollapse, tabMark } from "./tool-tabs.js";
 
 // The tool tabs Layout settings has on, in the stack's order (layouts/backlog.json tool-tabs).
 const ALL = ["changes", "devbook", "artifacts", "delivery"];
@@ -74,6 +74,23 @@ test("a pane reports what it has for the session it follows, once per change", (
   assert.equal(reported(content, "changes", "t1", true, 9), null, "the same answer is not written again");
   assert.deepEqual(reported(content, "changes", "t1", false, 9), { ...content, changes: { key: "t1", has: false, at: 9 } });
   assert.deepEqual(reported(content, "changes", "t2", true, 9), { ...content, changes: { key: "t2", has: true, at: 9 } });
+});
+
+test("a pane reports its tab's title mark, and a changed mark is written again", () => {
+  assert.deepEqual(reported({}, "plan", "t1", true, 5, { count: "4/9" }), { plan: { key: "t1", has: true, at: 5, mark: { count: "4/9" } } });
+  const content = { plan: { key: "t1", has: true, at: 5, mark: { count: "4/9" } } };
+  assert.equal(reported(content, "plan", "t1", true, 9, { count: "4/9" }), null);
+  assert.deepEqual(reported(content, "plan", "t1", true, 9, { count: "5/9" }).plan.mark, { count: "5/9" });
+  assert.equal("mark" in reported(content, "plan", "t1", true, 9).plan, false, "no mark drops the old one");
+  assert.deepEqual(reported({}, "delivery", "t1", true, 5, { live: true, count: "" }).delivery.mark, { live: true });
+});
+
+test("a tab's mark shows only for the key the panes follow", () => {
+  const content = { plan: { key: "t1", has: true, at: 5, mark: { count: "4/9" } }, delivery: { key: "t1", has: true, at: 5 } };
+  assert.deepEqual(tabMark(content, "plan", "t1"), { count: "4/9" });
+  assert.equal(tabMark(content, "plan", "t2"), null);
+  assert.equal(tabMark(content, "delivery", "t1"), null);
+  assert.equal(tabMark(content, "artifacts", "t1"), null);
 });
 
 test("a pane that follows nothing, or does not know yet, reports nothing", () => {

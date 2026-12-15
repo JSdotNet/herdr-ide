@@ -68,7 +68,7 @@ test("every part, rail and stack names a node of layouts/backlog.json, and the s
       assert.ok(find(find(LAYOUT, part.parent), part.id), `${part.id} sits inside ${part.parent}`);
     }
   }
-  for (const id of ["topbar", "sidebar", "backlog-shaping", "backlog-agents", "backlog-projects", "tools", "changes", "devbook", "artifacts", "delivery", "queue"]) {
+  for (const id of ["topbar", "sidebar", "backlog-shaping", "backlog-agents", "backlog-projects", "tools", "changes", "devbook", "artifacts", "plan", "delivery", "queue"]) {
     assert.ok(ids.includes(id), `${id} is listed`);
   }
 });
@@ -125,7 +125,7 @@ test("the settings round-trip through settingsText", () => {
 });
 
 test("a file turning off every tab of a group reads with the first back on", () => {
-  const s = settingsFrom({ parts: { changes: false, devbook: false, artifacts: false, delivery: false } });
+  const s = settingsFrom({ parts: { changes: false, devbook: false, artifacts: false, plan: false, delivery: false } });
   assert.equal(isOn(s, "changes"), true);
   assert.equal(isOn(s, "devbook"), false);
 });
@@ -231,7 +231,7 @@ test("hiding the active tool tab selects the first shown tab", () => {
 });
 
 test("the last shown tool tab and the last shown menu mod cannot be turned off", () => {
-  const tabs = off("changes", "devbook", "artifacts");
+  const tabs = off("changes", "devbook", "artifacts", "plan");
   assert.equal(canTurnOff(tabs, "delivery"), false);
   assert.throws(() => withPart(tabs, "delivery", false), /last/);
   assert.equal(canTurnOff(tabs, "tools"), true, "the column itself may go");

@@ -1,44 +1,60 @@
-// The Delivery tab of the tool panes (layouts/backlog.json, design artboard Delivery): the delivery
-// run of the session the menu picked (`backlog.selectedSession`), else of the focused tab's agent —
-// its stages in order, each done, waiting or to do, and a highlighted card while its Personal
-// Validation waits on the person. A plan session lists its entries instead — one row each with its
-// run's status, current stage and whether Personal Validation waits; a click opens that entry's
-// stages. A project manager runs no flow, and the tab says so.
+// Two tabs of the tool panes (layouts/backlog.json), one mod: props.view "plan" is the Plan tab,
+// anything else the Delivery tab. Both follow the session the menu picked (`backlog.selectedSession`),
+// else the focused tab's agent.
 //
-// The run comes from Backlog's delivery surface under the Herdr mods grant (./backlog.js):
-// list_runs for the terminal's worktree finds it, get_run re-reads it every few seconds so a stage
-// that moves redraws the tab. ./delivery.js picks the run and reads its stages.
+// Delivery (design artboard Delivery): the one delivery run of a task session — a header with its
+// title, flow · kind · branch → base, elapsed time and a status chip; the phase stepper in the run's
+// engine order, Implement and Review folded into one loop step and Personal Validation a dashed gate;
+// and the detail of the step it stands at: who ran it, effort and round, the slices its executions
+// name, its latest moves and Open in Backlog. A plan session or a project manager has no run of its
+// own here, so the tab reports no content and the header leaves it out.
 //
-// A plan's entries are the sub-agents its transcript holds (backlog-desktop execute-plan,
-// ~/.claude/projects/<folder>/<session>/subagents/agent-*.meta.json) and the herdr terminals under
-// it labelled backlog.entry (backlog-herdr execute-plan); each entry's run is list_runs on its
-// worktree, re-read every LIST_MS, the opened one every TICK_MS.
+// Plan (design artboard Plan): a plan session's entries from Backlog's get_plan_items, grouped into
+// waves by their dependsOn edges — name, plan/ branch → base once the entries' pull requests name
+// it, the current wave, a status chip, a segmented progress bar with its counts, a callout for each
+// entry whose Personal Validation waits on the person, and a row per entry: its state, flow and
+// stage, what it waits on and its pull request.
+//
+// The runs come from Backlog's delivery surface under the Herdr mods grant (./backlog.js): list_runs
+// for a worktree finds the run, get_run re-reads it every TICK_MS. A plan's sessions are the
+// sub-agents its transcript holds (backlog-desktop execute-plan,
+// ~/.claude/projects/<folder>/<session>/subagents/agent-*.meta.json) and the herdr terminals under it
+// labelled backlog.entry (backlog-herdr execute-plan); each one's run is list_runs on its worktree,
+// re-read every LIST_MS. A pull request is `gh pr list --head <branch>` in the worktree, every PR_MS.
+// Nothing without a source is drawn: no token counts or pull request checks.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { readFile, readdir, exists } from "fs/promises";
-import { agents, appHome, checking, exec, focused, home, panes, run, setShared, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, home, panes, props, run, settings, setShared, shared, terminals, theme, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
-import { design, fonts, message, palette } from "./backlog-theme.js";
+import { design, fonts, message, palette, state as stateColors } from "./backlog-theme.js";
 import {
-  SELECTED, agentIdsOf, claudeFoldersFrom, claudeProjectFolder, dueEntries, entryAgents, entryChildren, entryRow, followedAddress, labelledSession, pickRun,
-  planEntries, rereads, runView, sessionCwd, sessionKind, worktreeKey, hasContent,
+  SELECTED, agentIdsOf, claudeFoldersFrom, claudeProjectFolder, currentStepIndex, dueEntries, elapsedOf, entryAgents, entryChildren, executionChips,
+  followedAddress, hasContent, labelledSession, pickRun, planEntries, pullRequestOf, recentMoves, runLine, runMark, sessionCwd, sessionKind, slicesOf,
+  statusChip, stepsOf, worktreeKey,
 } from "./delivery.js";
+import { STATE_WORDS, planItemsOf, planMark, planModel, planName, planSegments } from "./plan.js";
 import { CONTENT, reported } from "./tool-tabs.js";
 
-// How often the shown run is re-read, and the worktree's run list looked at again.
+// How often the shown run is re-read, and a worktree's run list looked at again.
 const TICK_MS = 3_000;
 const LIST_MS = 15_000;
+// How often a worktree's branch and pull request, and a plan's items, are read again.
+const PR_MS = 60_000;
 // After Backlog fails to answer, it is asked again only this much later: each try may start the
 // token helper.
 const RETRY_MS = 30_000;
-// A plan's entries whose runs are listed per tick, the rest on later ticks.
+// A plan's sessions whose runs are listed per tick, the rest on later ticks; likewise pull requests.
 const ENTRY_LISTS = 3;
 // A plan whose transcript has no subagents folder (backlog-herdr's runs its entries as tabs) is
 // looked for again only this much later: the look scans every projects folder.
 const SUBAGENTS_MISS_MS = 120_000;
+// Below this width the Delivery tab stacks its stepper above the detail.
+const NARROW = 560;
 
 const failure = (e) => String(e?.message ?? e);
+const slash = (path) => String(path).replace(/\\/g, "/");
 
 // The worktree a folder sits in: a session may have moved into a subfolder.
 async function worktreeOf(cwd) {
@@ -47,7 +63,22 @@ async function worktreeOf(cwd) {
   return worktreeKey(top || cwd);
 }
 
-const slash = (path) => String(path).replace(/\\/g, "/");
+// A worktree's branch and its pull request: { branch, pr } — pr null when gh finds none or fails.
+async function branchAndPullRequest(worktree) {
+  const b = await exec("git", ["-C", worktree, "branch", "--show-current"], { timeout: 10_000 }).catch(() => null);
+  const branch = b?.code === 0 ? b.stdout.trim() || null : null;
+  if (!branch) return { branch: null, pr: null };
+  const out = await exec("gh", ["pr", "list", "--head", branch, "--state", "all", "--limit", "5", "--json", "number,state,isDraft,baseRefName"],
+    { cwd: worktree, timeout: 15_000 }).catch(() => null);
+  return { branch, pr: out?.code === 0 ? pullRequestOf(out.stdout) : null };
+}
+
+// The base branch a checkout's origin points HEAD at, without origin/: the plan's base.
+async function defaultBranch(cwd) {
+  const r = await exec("git", ["-C", cwd, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { timeout: 10_000 }).catch(() => null);
+  const ref = r?.code === 0 ? r.stdout.trim() : "";
+  return ref ? ref.replace(/^origin\//, "") : null;
+}
 
 // The Claude folders — ~/.claude and every account's — from herdr's agent settings, read again at
 // most every 30 s.
@@ -92,16 +123,23 @@ async function agentMetas(folder) {
 // The title a terminal's tab or Claude carries that names a plan, if any.
 const planTitle = (info) => [info?.tab_name, info?.title].find((x) => /:execute-plan/.test(String(x ?? ""))) ?? null;
 
+// Hands a backlog:// link to the system, which opens it in the installed app (local ADR 0043 §7):
+// the Sessions surface, where the delivery surface lists every run.
+const SESSIONS_LINK = "backlog://window/sessions";
+
 export default class DeliveryTab extends View {
   init(_props, cx) {
+    this.view = (props() ?? {}).view === "plan" ? "plan" : "run";
+    this.tab = this.view === "plan" ? "plan" : "delivery";
     this.backlog = new BacklogClient();
-    // A task: { mode: "task", address, cwd, worktree, sessionId, listedAt, runId, view }; a plan:
-    // { mode: "plan", address, tag, cwd, sessionId, subagents, metasAt, agentEntries, entries, runs, opened, key };
-    // a project manager: { mode: "manager", address }.
+    // Delivery: { mode: "task", address, cwd, worktree, sessionId, listedAt, runId, run, runs, branch, pr, prAt };
+    // Plan: { mode: "plan", address, tag, cwd, sessionId, subagents, metasAt, agentEntries, entries, runs, prs, items, itemsAt, base, key };
+    // neither: { mode: "none", address, reason }.
     this.shown = null;
     this.problem = null;
     this.busy = false;
     this.failedAt = 0;
+    this.size = null;
     if (checking()) return;
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     cx.timer.after(50, (cx) => this.tick(cx));
@@ -112,6 +150,8 @@ export default class DeliveryTab extends View {
     const agent = focused()?.agent ?? (agents().find((a) => a.focused)?.address ?? null);
     return followedAddress(shared(SELECTED), agent, live);
   }
+
+  width() { return (this.size?.width ?? 0) / (Number(settings()?.zoom) || 1); }
 
   tick(cx) {
     if (this.busy || app()?.visible === false || Date.now() - this.failedAt < RETRY_MS) return;
@@ -147,24 +187,37 @@ export default class DeliveryTab extends View {
     const tabNames = new Map(infos.map((a) => [a.address, a.tab_name]));
     const children = entryChildren(all, address, tabNames);
     const kind = sessionKind(terminal, planTitle(infos.find((a) => a.address === address)), children.length);
-    if (kind.kind === "manager") {
-      const changed = this.shown?.address !== address || this.shown.mode !== "manager";
-      if (changed) this.shown = { mode: "manager", address };
-      this.problem = null;
-      return changed;
-    }
     const cwd = sessionCwd(panes().find((p) => p.terminal === address)?.cwd ?? null, terminal);
     const sessionId = labelledSession(terminal);
-    if (kind.kind === "plan") return this.refreshPlan(address, kind.tag, cwd, sessionId, children);
+    if (this.view === "plan") {
+      if (kind.kind === "plan") return this.refreshPlan(address, kind.tag, cwd, sessionId, children);
+      return this.none(address, kind.kind === "manager"
+        ? "A project manager runs no plan here — pick one of its plan sessions."
+        : "This session runs no plan — its run is on the Delivery tab.");
+    }
+    if (kind.kind === "manager") return this.none(address, "A project manager runs no delivery flow — pick one of its sessions to see its run.");
+    if (kind.kind === "plan") return this.none(address, "A plan session runs its entries' flows — see the Plan tab, or pick an entry.");
+    return this.refreshTask(address, cwd, sessionId);
+  }
+
+  none(address, reason) {
+    const changed = this.shown?.mode !== "none" || this.shown.address !== address || this.shown.reason !== reason;
+    if (changed) this.shown = { mode: "none", address, reason };
+    this.problem = null;
+    return changed;
+  }
+
+  // A task session's run; answers whether anything shown changed.
+  async refreshTask(address, cwd, sessionId) {
     let changed = false;
     if (this.shown?.mode !== "task" || this.shown.address !== address || this.shown.cwd !== cwd || this.shown.sessionId !== sessionId) {
-      this.shown = { mode: "task", address, cwd, worktree: cwd ? await worktreeOf(cwd) : null, sessionId, listedAt: 0, runId: null, view: null };
+      this.shown = { mode: "task", address, cwd, worktree: cwd ? await worktreeOf(cwd) : null, sessionId, listedAt: 0, runId: null, run: null, runs: undefined, branch: null, pr: null, prAt: 0 };
       this.problem = null;
       changed = true;
     }
     const s = this.shown;
     if (!s.worktree) return changed;
-    const before = s.view?.key ?? null;
+    const before = JSON.stringify([s.run, s.branch, s.pr]);
     let fresh = null;
     if (s.runId && Date.now() - s.listedAt <= LIST_MS) {
       fresh = await this.backlog.call("get_run", { worktree: s.worktree, runId: s.runId });
@@ -178,17 +231,25 @@ export default class DeliveryTab extends View {
       fresh = pickRun(listed?.runs, s.sessionId);
       s.runId = fresh?.id ?? null;
     }
-    if (fresh || !s.runId) s.view = runView(fresh);
+    if (fresh || !s.runId) s.run = fresh;
+    if (this.shown !== s) return false;
+    if (Date.now() - s.prAt > PR_MS) {
+      s.prAt = Date.now();
+      const got = await branchAndPullRequest(s.worktree);
+      if (this.shown !== s) return false;
+      s.branch = got.branch;
+      s.pr = got.pr;
+    }
     const hadProblem = this.problem !== null;
     this.problem = null;
-    return changed || hadProblem || before !== (s.view?.key ?? null);
+    return changed || hadProblem || before !== JSON.stringify([s.run, s.branch, s.pr]);
   }
 
-  // A plan's entries and their runs; answers whether anything shown changed.
+  // A plan's items, sessions, their runs and pull requests; answers whether anything shown changed.
   async refreshPlan(address, tag, cwd, sessionId, children) {
     let changed = false;
     if (this.shown?.mode !== "plan" || this.shown.address !== address || this.shown.sessionId !== sessionId) {
-      this.shown = { mode: "plan", address, tag, cwd, sessionId, subagents: null, metasAt: 0, agentEntries: [], entries: [], runs: new Map(), opened: null, key: null };
+      this.shown = { mode: "plan", address, tag, cwd, sessionId, subagents: null, metasAt: 0, agentEntries: [], entries: [], runs: new Map(), prs: new Map(), items: null, itemsAt: 0, base: null, key: null };
       this.problem = null;
       changed = true;
     }
@@ -196,6 +257,14 @@ export default class DeliveryTab extends View {
     // The pick moved while Backlog or a file answered: that answer belongs to a plan no longer shown.
     const stale = () => this.shown !== s || this.address() !== address;
     s.tag = tag ?? s.tag;
+    if (s.tag && Date.now() - s.itemsAt > PR_MS) {
+      s.itemsAt = Date.now();
+      const answer = await this.backlog.call("get_plan_items", { planId: s.tag });
+      if (stale()) return false;
+      s.items = planItemsOf(answer);
+      if (cwd && !s.base) s.base = await defaultBranch(cwd);
+      if (stale()) return false;
+    }
     // s.subagents: the folder, null while unlooked-for, false after a look found none.
     const wait = s.subagents === false ? SUBAGENTS_MISS_MS : LIST_MS;
     if (sessionId && Date.now() - s.metasAt > wait) {
@@ -208,8 +277,7 @@ export default class DeliveryTab extends View {
     }
     s.entries = planEntries(s.agentEntries, children);
     for (const e of s.entries) if (!s.runs.has(e.key)) s.runs.set(e.key, { listedAt: 0, run: null });
-    const due = dueEntries(s.entries, s.runs, Date.now(), LIST_MS, ENTRY_LISTS);
-    for (const key of due) {
+    for (const key of dueEntries(s.entries, s.runs, Date.now(), LIST_MS, ENTRY_LISTS)) {
       const e = s.entries.find((x) => x.key === key);
       const listed = await this.backlog.call("list_runs", { worktree: e.worktree });
       if (stale()) return false;
@@ -217,17 +285,16 @@ export default class DeliveryTab extends View {
       r.listedAt = Date.now();
       r.run = pickRun(listed?.runs, e.sessionId ?? sessionId);
     }
-    const opened = s.entries.find((e) => e.key === s.opened);
-    const held = opened ? s.runs.get(opened.key) : null;
-    if (opened && !due.includes(opened.key) && rereads(opened, held)) {
-      const fresh = await this.backlog.call("get_run", { worktree: opened.worktree, runId: held.run.id });
+    // Pull requests: a merged one is settled; the rest are read again every PR_MS, a few per tick.
+    const duePrs = s.entries
+      .filter((e) => { const p = s.prs.get(e.key); return !(p?.pr?.state === "MERGED") && Date.now() - (p?.at ?? 0) > PR_MS; })
+      .slice(0, ENTRY_LISTS);
+    for (const e of duePrs) {
+      const got = await branchAndPullRequest(e.worktree);
       if (stale()) return false;
-      // The run is gone: keep what is shown until the list is read again.
-      if (fresh) held.run = fresh;
-      else held.listedAt = 0;
+      s.prs.set(e.key, { at: Date.now(), pr: got.pr });
     }
-    const openRun = held?.run ?? null;
-    const key = JSON.stringify([s.tag, s.entries.map((e) => entryRow(e, s.runs.get(e.key)?.run).key), s.opened, runView(openRun)?.key ?? null]);
+    const key = JSON.stringify([s.tag, s.items, s.base, s.entries.map((e) => [e.key, s.runs.get(e.key)?.run, s.prs.get(e.key)?.pr ?? null])]);
     const hadProblem = this.problem !== null;
     this.problem = null;
     const moved = key !== s.key;
@@ -235,117 +302,227 @@ export default class DeliveryTab extends View {
     return changed || hadProblem || moved;
   }
 
+  // The plan's sessions with their run and pull request, as plan.js planModel reads them.
+  sessions() {
+    const s = this.shown;
+    return s.entries.map((e) => ({ ...e, run: s.runs.get(e.key)?.run ?? null, pr: s.prs.get(e.key)?.pr ?? null }));
+  }
+
+  // The plan as drawn: from Backlog's items, else — Backlog has none for the tag — one row per
+  // session found, all in one wave.
+  model() {
+    const s = this.shown;
+    const items = s.items?.length ? s.items : s.entries.map((e) => ({ id: e.key, itemId: null, title: e.description, status: "", type: "prompt", effort: null, dependsOn: [] }));
+    const sessions = s.items?.length ? this.sessions() : this.sessions().map((e) => ({ ...e, entryId: e.key }));
+    return planModel(items, sessions);
+  }
+
   // Tells the Tool panes header whether this tab has content for the session followed
-  // (backlog.toolContent, ./tool-tabs.js): a run of its worktree that names it; none when it has no
-  // worktree; unknown until list_runs answers.
+  // (backlog.toolContent, ./tool-tabs.js) and what its title carries: the Delivery tab a run of its
+  // worktree that names it, with a live dot while it runs; the Plan tab a plan with items or
+  // sessions, with done/total. Unknown until Backlog answers.
   report() {
     const s = this.shown;
     if (!s) return;
-    // A project manager runs no flow; a plan has content once it has entries, none when its
-    // transcript was looked in and named none.
     let has;
-    if (s.mode === "manager") has = false;
-    else if (s.mode === "plan") has = s.entries.length > 0 ? true : !s.sessionId || s.metasAt > 0 ? false : null;
-    else has = !s.worktree ? false : hasContent(s.runs, s.sessionId);
-    const next = reported(shared(CONTENT), "delivery", s.address, has);
+    let mark = null;
+    if (s.mode === "none") has = false;
+    else if (s.mode === "plan") {
+      const any = (s.items?.length ?? 0) > 0 || s.entries.length > 0;
+      has = any ? true : s.items === null && (!s.sessionId || s.metasAt === 0) ? null : false;
+      if (any) mark = planMark(this.model());
+    } else {
+      has = !s.worktree ? false : hasContent(s.runs, s.sessionId);
+      mark = runMark(s.run);
+    }
+    const next = reported(shared(CONTENT), this.tab, s.address, has, Date.now(), mark);
     if (next) setShared(CONTENT, next);
   }
 
-  stage(t, stage, i, last) {
-    const look = {
-      done: { ring: t.done, fill: t.done, rail: t.done, ink: t.foreground, weight: "medium" },
-      waiting: { ring: t.blocked, fill: null, rail: t.border, ink: t.foreground, weight: "bold" },
-      todo: { ring: t.strong, fill: null, rail: t.border, ink: t.muted, weight: "normal" },
-    }[stage.mark];
-    const name = div().text_color(look.ink).child(stage.name);
-    return h_flex().id(`stage-${i}`).gap(12).items_start()
-      .child(v_flex().w(18).items_center().self_stretch()
-        .child(div().w(16).h(16).flex_none().rounded(8).border(2).border_color(look.ring).when(look.fill !== null, (el) => el.bg(look.fill)))
-        .when(!last, (el) => el.child(div().w(2).flex_1().min_h(28).bg(look.rail))))
-      .child(v_flex().flex_1().gap(2).pb(12)
-        .child(look.weight === "bold" ? name.font_bold() : look.weight === "medium" ? name.font_medium() : name)
-        .when(Boolean(stage.note), (el) => el.child(div().text_size(12).text_color(t.muted).child(stage.note))));
+  // --- drawing
+
+  chip(t, id, text, tone = null) {
+    const ink = tone ? stateColors[tone] ?? t.muted : t.muted;
+    return div().id(id).flex_none().px(7).py(1).rounded_full().border(1).border_color(tone ? ink : t.border)
+      .text_size(11).text_color(tone ? ink : t.muted).child(text);
   }
 
-  card(t, address = this.shown?.address) {
-    return h_flex().id("validation").mx(12).mb(12).p(12).gap(10).items_center().rounded(10)
-      .border(1).border_color(t.blocked).bg(t.warning)
-      .child(div().flex_1().line_height(1.4).child("Personal Validation waits on you: the draft pull request is ready to check."))
-      .child(div().id("validate").h(32).px(12).flex().items_center().rounded(8).cursor_pointer()
-        .bg(t.accent).text_color(t.accent_foreground).font_semibold()
-        .hover((s) => s.opacity(0.85))
-        .tooltip("Go to the session that asks")
-        .on_click(() => { if (address) run("agent.focus", { terminal: address }); })
-        .child("Validate"));
+  dot(color, size = 8) { return div().size(size).flex_none().rounded_full().bg(color); }
+
+  label(t, text) { return div().text_size(design.labelSize).font_semibold().text_color(t.muted).child(text.toUpperCase()); }
+
+  problemStrip(t, el) {
+    return el.when(Boolean(this.problem), (box) => box.child(message(h_flex().mx(16).mb(8), { marker: div() })
+      .child(div().flex_1().min_w(0).child(this.problem))));
   }
 
   render(_cx) {
     const t = palette(theme());
-    const root = v_flex().id("backlog-delivery").size_full().bg(t.background).font_family(fonts.base).text_size(13).text_color(t.foreground);
+    const root = v_flex().id(`backlog-${this.tab}`).size_full().bg(t.background).font_family(fonts.base).text_size(13).text_color(t.foreground)
+      .on_size_change((size, cx) => { if (Math.abs((size?.width ?? 0) - (this.size?.width ?? 0)) > 1) { this.size = size; cx.notify(); } });
     const say = (text, color = t.muted) => root.child(div().px(16).py(14).text_size(12).text_color(color).child(text));
-    if (!this.shown) return say("Pick a session in the menu, or focus a Claude tab.");
-    if (this.shown.mode === "manager") return say("A project manager runs no delivery flow — pick one of its sessions to see its run.");
+    if (!this.shown) return say(this.view === "plan" ? "Pick a plan session in the menu." : "Pick a session in the menu, or focus a Claude tab.");
+    if (this.shown.mode === "none") return say(this.shown.reason);
     if (this.shown.mode === "plan") return this.plan(t, root, say);
-    const view = this.shown.view;
-    if (!view) {
+    const r = this.shown.run;
+    if (!r) {
       if (this.problem) return root.child(message(h_flex().mx(16).my(14), { marker: div() })
         .child(div().flex_1().min_w(0).child(`Backlog: ${this.problem}`)));
       return say(this.shown.worktree ? "No delivery run in this session's worktree yet." : "This terminal has no working folder.");
     }
-    return root
-      .child(v_flex().px(16).py(14).gap(6).border_b(1).border_color(t.border)
-        .child(div().font_family(fonts.heading).font_semibold().text_size(design.headingSize).truncate().child(view.title))
-        .when(Boolean(view.sub), (el) => el.child(div().text_size(12).text_color(t.muted).child(view.sub))))
-      .child(v_flex().id("stages").flex_1().px(16).py(14).overflow_y_scrollbar()
-        .children(view.stages.map((s, i) => this.stage(t, s, i, i === view.stages.length - 1))))
-      .when(view.waits, (el) => el.child(this.card(t)))
-      .when(Boolean(this.problem), (el) => el.child(message(h_flex().mx(16).mb(8), { marker: div() })
-        .child(div().flex_1().min_w(0).child(this.problem))));
+    return this.problemStrip(t, this.runView(t, root, r));
   }
 
-  // One entry of a plan: its description, its run's status and stage, and — opened — its stages.
-  entry(t, e, i) {
+  // The run's header, stepper and detail; the stepper beside the detail, or above it when narrow.
+  runView(t, root, r) {
     const s = this.shown;
-    const run = s.runs.get(e.key)?.run ?? null;
-    const row = entryRow(e, run);
-    const open = s.opened === e.key;
-    const view = open ? runView(run) : null;
-    const line = [row.status, row.stage].filter(Boolean).join(" · ");
-    const head = h_flex().id(`entry-${i}`).px(16).py(10).gap(10).items_center().cursor_pointer()
-      .hover((el) => el.bg(t.hover))
-      .on_click((_e, cx) => { s.opened = open ? null : e.key; cx.notify(); })
-      .child(div().w(10).flex_none().text_color(t.muted).child(open ? "▾" : "▸"))
-      .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().font_medium().truncate().child(row.description))
-        .child(div().text_size(12).text_color(t.muted).truncate().child(line)))
-      .when(row.waits, (el) => el.child(div().flex_none().px(8).py(2).rounded(6).border(1).border_color(t.blocked).bg(t.warning)
-        .text_size(12).child("waits on you")));
-    return v_flex().id(`entry-box-${i}`).border_b(1).border_color(t.border)
-      .child(head)
-      .when(open && !view, (el) => el.child(div().px(42).pb(10).text_size(12).text_color(t.muted)
-        .child(run ? "This run has no stages yet." : "No delivery run in this entry's worktree yet.")))
-      .when(Boolean(view), (el) => el
-        .child(v_flex().px(16).pl(42).pt(4)
-          .when(Boolean(view.sub), (box) => box.child(div().pb(8).text_size(12).text_color(t.muted).child(view.sub)))
-          .children(view.stages.map((st, j) => this.stage(t, st, j, j === view.stages.length - 1))))
-        .when(view.waits, (box) => box.child(this.card(t, e.address ?? s.address))));
+    const chip = statusChip(r);
+    const elapsed = elapsedOf(r);
+    const steps = stepsOf(r);
+    const at = currentStepIndex(steps);
+    const narrow = this.size ? this.width() < NARROW : false;
+    const header = h_flex().id("run-head").flex_none().px(16).pt(14).pb(12).gap(12).items_start().flex_wrap().border_b(1).border_color(t.border)
+      .child(v_flex().flex_1().min_w(0).gap(4)
+        .child(div().font_family(fonts.heading).font_semibold().text_size(design.headingSize).truncate().child(r.title ?? "Delivery run"))
+        .child(div().font_family(fonts.mono).text_size(12).text_color(t.muted).truncate().child(runLine(r, s.branch, s.pr?.base ?? null))))
+      .child(h_flex().flex_none().gap(6).items_center()
+        .when(Boolean(elapsed), (el) => el.child(this.chip(t, "run-elapsed", `${elapsed} elapsed`)))
+        .when(Boolean(chip), (el) => el.child(this.chip(t, "run-status", chip.label, chip.tone))));
+    const stepper = v_flex().id("run-steps").flex_none().px(8).py(10).gap(1)
+      .when(!narrow, (el) => el.w(220).border_r(1).border_color(t.border).overflow_y_scrollbar())
+      .when(narrow, (el) => el.border_b(1).border_color(t.border))
+      .children(steps.map((step, i) => this.step(t, step, i, i === at)));
+    const detail = this.detail(t, r, steps[at] ?? null);
+    const body = narrow
+      ? v_flex().id("run-body").flex_1().min_h(0).overflow_y_scrollbar().child(stepper).child(detail)
+      : h_flex().id("run-body").flex_1().min_h(0).items_start().child(stepper).child(detail.flex_1().min_w(0).h_full().overflow_y_scrollbar());
+    return root.child(header).child(body);
   }
 
+  // One row of the stepper: its check, name and note; the current step edged in its state colour,
+  // Personal Validation a dashed square in the needs-you colour.
+  step(t, step, i, current) {
+    const tone = step.mark === "done" || step.mark === "skipped" ? stateColors.done
+      : step.mark === "needs" ? stateColors.needsYou
+        : step.mark === "active" ? stateColors.working : null;
+    const gateInk = step.gate && step.mark !== "done" && step.mark !== "skipped" ? stateColors.needsYou : null;
+    const ink = gateInk ?? (step.mark === "todo" ? t.muted : t.foreground);
+    let check = div().size(14).flex_none().flex().items_center().justify_center().text_size(10);
+    if (step.gate && (step.mark === "todo" || step.mark === "active" || step.mark === "needs")) check = check.rounded(3).border(1).border_dashed().border_color(stateColors.needsYou);
+    else if (step.mark === "done") check = check.rounded_full().bg(stateColors.done).text_color(t.background).child("✓");
+    else if (step.mark === "skipped") check = check.rounded_full().border(1).border_color(stateColors.done).text_color(stateColors.done).child("–");
+    else if (step.mark === "active") check = check.rounded_full().border(2).border_color(stateColors.working);
+    else check = check.rounded_full().border(1).border_color(t.border);
+    const name = div().flex_1().min_w(0).truncate().child(step.name);
+    return h_flex().id(`step-${i}`).h(28).px(8).gap(8).items_center().rounded(6).text_color(ink)
+      .when(current && Boolean(tone), (el) => el.bg(t.chrome).border_l(2).border_color(tone))
+      .child(check)
+      .child(current ? name.font_medium() : name)
+      .when(Boolean(step.meta), (el) => el.child(div().flex_none().font_family(fonts.mono).text_size(11)
+        .text_color(step.mark === "active" ? stateColors.working : gateInk ?? t.muted).child(step.meta)));
+  }
+
+  // The detail of the step the run stands at: its name, its execution's chips, the slices its
+  // executions name, the run's latest moves, and Open in Backlog.
+  detail(t, r, step) {
+    const box = v_flex().id("run-detail").px(16).py(14).gap(14);
+    if (!step) return box.child(div().text_size(12).text_color(t.muted).child("This run has no stages yet."));
+    const live = step.stages.find((m) => m.status === "in_progress" || m.status === "blocked") ?? step.stages[0];
+    const chips = executionChips(live);
+    const slices = slicesOf(step.stages);
+    const moves = recentMoves(r);
+    const heading = step.mark === "needs" ? `${step.name} · waiting on you`
+      : step.mark === "done" && step === stepsOf(r).at(-1) ? `${step.name} · done`
+        : step.meta && step.mark === "active" ? `${step.name} · ${step.meta}` : step.name;
+    return box
+      .child(v_flex().gap(6)
+        .child(this.label(t, "Now"))
+        .child(div().font_semibold().text_size(15).child(heading))
+        .when(chips.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6)
+          .children(chips.map((c, i) => this.chip(t, `exec-${i}`, c))))))
+      .when(step.mark === "needs", (el) => el.child(this.callout(t, "Personal Validation waits on you: the draft pull request is ready to check.", this.shown.address, "validate")))
+      .when(slices.length > 0, (el) => el.child(v_flex().gap(6)
+        .child(this.label(t, "Slices"))
+        .children(slices.map((sl, i) => h_flex().id(`slice-${i}`).gap(8).items_center()
+          .child(this.dot(stateColors.working))
+          .child(div().flex_1().min_w(0).truncate().child(`Slice ${sl.slice}`))
+          .when(Boolean(sl.round), (row) => row.child(div().text_size(12).text_color(t.muted).child(`round ${sl.round}`)))))))
+      .when(moves.length > 0, (el) => el.child(v_flex().gap(4).pt(12).border_t(1).border_color(t.border)
+        .child(this.label(t, "Recent stages"))
+        .children(moves.map((m, i) => div().id(`move-${i}`).font_family(fonts.mono).text_size(11).text_color(t.muted)
+          .child(`${m.name} · ${m.what}`)))))
+      .child(h_flex().justify_end()
+        .child(div().id("open-in-backlog").text_size(12).text_color(t.accent).cursor_pointer().hover((s) => s.opacity(0.85))
+          .tooltip("Open the Backlog app's Sessions, where this run is listed")
+          .on_click((_e, cx) => { try { cx.open_url(SESSIONS_LINK); } catch (e) { this.problem = `Not opened in Backlog: ${failure(e)}`; cx.notify(); } })
+          .child("Open in Backlog")));
+  }
+
+  // A needs-you callout with an action that focuses the session that asks.
+  callout(t, text, address, id, title = null) {
+    return h_flex().id(`callout-${id}`).p(10).gap(10).items_center().rounded(8).border(1).border_color(stateColors.needsYou).bg(t.warning)
+      .child(this.dot(stateColors.needsYou))
+      .child(div().flex_1().min_w(0).line_height(1.4)
+        .when(Boolean(title), (el) => el.child(div().font_semibold().child(title)))
+        .child(div().child(text)))
+      .when(Boolean(address), (el) => el.child(div().id(`callout-${id}-open`).flex_none().text_color(t.accent).font_medium().cursor_pointer()
+        .hover((s) => s.opacity(0.85))
+        .tooltip("Go to the session that asks")
+        .on_click(() => run("agent.focus", { terminal: address }))
+        .child("Open session")));
+  }
+
+  // The Plan tab.
   plan(t, root, say) {
     const s = this.shown;
-    if (s.entries.length === 0) {
+    const m = this.model();
+    if (m.total === 0) {
       if (this.problem) return root.child(message(h_flex().mx(16).my(14), { marker: div() })
         .child(div().flex_1().min_w(0).child(`Backlog: ${this.problem}`)));
-      return say("No entries of this plan have started yet.");
+      return say(s.tag ? "Backlog has no entries for this plan, and none of its sessions has started." : "No entries of this plan have started yet.");
     }
-    const n = s.entries.length;
-    return root
-      .child(v_flex().px(16).py(14).gap(6).border_b(1).border_color(t.border)
-        .child(div().font_family(fonts.heading).font_semibold().text_size(design.headingSize).truncate().child(`Plan ${s.tag ?? ""}`.trim()))
-        .child(div().text_size(12).text_color(t.muted).child(`${n} ${n === 1 ? "entry" : "entries"} · pick one to see its stages`)))
-      .child(v_flex().id("entries").flex_1().overflow_y_scrollbar()
-        .children(s.entries.map((e, i) => this.entry(t, e, i))))
-      .when(Boolean(this.problem), (el) => el.child(message(h_flex().mx(16).mb(8), { marker: div() })
-        .child(div().flex_1().min_w(0).child(this.problem))));
+    const name = planName(s.tag) ?? "Plan";
+    const where = m.integration ? `${m.integration}${s.base ? ` → ${s.base}` : ""}` : null;
+    const segments = planSegments(m.counts, m.total);
+    const header = h_flex().id("plan-head").gap(12).items_start().flex_wrap()
+      .child(v_flex().flex_1().min_w(0).gap(4)
+        .child(div().font_family(fonts.heading).font_semibold().text_size(design.headingSize).truncate().child(name))
+        .when(Boolean(where), (el) => el.child(div().font_family(fonts.mono).text_size(12).text_color(t.muted).truncate().child(where))))
+      .child(h_flex().flex_none().gap(6).items_center()
+        .when(m.waveCount > 1 && m.current != null, (el) => el.child(this.chip(t, "plan-wave", `Wave ${m.current} of ${m.waveCount}`)))
+        .child(this.chip(t, "plan-status", m.status.label, m.status.tone)));
+    const bar = v_flex().id("plan-progress").gap(8)
+      .child(h_flex().h(8).gap(2).rounded(4).overflow_hidden()
+        .children(segments.map((sg, i) => div().id(`seg-${i}`).h_full().flex_grow(sg.part).flex_basis(0).bg(stateColors[sg.tone]))))
+      .child(h_flex().flex_wrap().gap(14).text_size(12).text_color(t.muted)
+        .children(["done", "working", "needs", "waiting"].filter((k) => m.counts[k] > 0).map((k) => h_flex().id(`legend-${k}`).gap(6).items_center()
+          .child(this.dot(stateColors[{ done: "done", working: "working", needs: "needsYou", waiting: "idle" }[k]]))
+          .child(`${m.counts[k]} ${STATE_WORDS[k]}`))));
+    const callouts = m.needs.map((row, i) => this.callout(t,
+      `waits on Personal Validation${row.pr ? ` — ${row.pr.text} is ready to try` : ""}.`, row.address, `needs-${i}`, row.title));
+    const list = v_flex().id("plan-waves").gap(4)
+      .children(m.waves.flatMap((w) => [
+        div().id(`wave-${w.wave}`).px(10).pt(w.wave === m.waves[0].wave ? 0 : 8).child(this.label(t, m.waveCount > 1 ? w.label : "Entries")),
+        ...w.rows.map((row, i) => this.entryRow(t, row, `${w.wave}-${i}`, w.wave === m.current)),
+      ]));
+    return this.problemStrip(t, root.child(v_flex().id("plan-body").flex_1().min_h(0).overflow_y_scrollbar().p(16).gap(16)
+      .child(header).child(bar).children(callouts).child(list)));
+  }
+
+  // One entry: its state dot, title, line and pull request; a started one opens its session.
+  entryRow(t, row, id, raised) {
+    const color = stateColors[row.tone] ?? stateColors.idle;
+    const queued = row.queued;
+    return h_flex().id(`entry-${id}`).px(10).py(8).gap(10).items_start().rounded(8)
+      .when(raised && !queued, (el) => el.bg(t.chrome))
+      .when(Boolean(row.address), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Go to this entry's session")
+        .on_click(() => run("agent.focus", { terminal: row.address })))
+      .child(div().pt(5).child(this.dot(color)))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(div().truncate().text_color(queued ? t.muted : t.foreground).child(row.title))
+        .when(Boolean(row.line), (el) => el.child(div().text_size(12).text_color(t.muted).truncate().child(row.line))))
+      .child(div().flex_none().font_family(row.pr ? fonts.mono : fonts.base).text_size(12)
+        .text_color(row.pr ? stateColors[row.pr.tone] ?? t.muted : t.muted)
+        .child(row.pr ? row.pr.text : queued ? "queued" : ""));
   }
 }

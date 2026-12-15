@@ -1,0 +1,106 @@
+// node --test plugins/backlog-herdr/mods/backlog-delivery/plan.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  dependencyTitles, integrationOf, itemLine, itemState, planItemsOf, planMark, planModel, planName, planSegments, sessionOfItem, wavesOf,
+} from "./plan.js";
+
+const item = (id, title, { status = "todo", dependsOn = [], effort = null, itemId = null, type = "prompt" } = {}) =>
+  ({ id, title, status, type, effort, planItemId: itemId, dependsOn });
+const items = (...list) => planItemsOf({ entries: list });
+
+const run = (over = {}) => ({
+  id: "run-1", skillId: "flow-code", status: "in_progress", inProgress: true, approval: null,
+  stages: [{ name: "Scope", status: "done" }, { name: "Implement", status: "in_progress", execution: { slice: "2", round: 1 } }, { name: "Personal Validation", status: "pending" }],
+  ...over,
+});
+const waiting = () => run({ approval: { decision: "pending" }, stages: [{ name: "Implement", status: "done" }, { name: "Personal Validation", status: "in_progress" }] });
+
+test("reads the plan's work entries, leaving out its plan card and archived ones", () => {
+  const got = items(item("p", "The plan", { type: "plan" }), item("a", "First", { effort: 3 }), item("z", "Gone", { status: "archived" }));
+  assert.deepEqual(got.map((i) => [i.id, i.title, i.effort]), [["a", "First", 3]]);
+  assert.deepEqual(planItemsOf(null), []);
+});
+
+test("derives waves from dependsOn, by id or plan item id, ignoring outside edges and cycles", () => {
+  const list = items(
+    item("a", "A"), item("b", "B", { itemId: "slug-b" }),
+    item("c", "C", { dependsOn: ["A"] }), item("d", "D", { dependsOn: ["slug-b", "c"] }),
+    item("e", "E", { dependsOn: ["outside-guid"] }),
+    item("x", "X", { dependsOn: ["y"] }), item("y", "Y", { dependsOn: ["x"] }),
+  );
+  const w = wavesOf(list);
+  assert.deepEqual(["a", "b", "c", "d", "e"].map((id) => w.get(id)), [1, 1, 2, 3, 1]);
+  assert.ok(w.get("x") >= 1 && w.get("y") >= 1, "a cycle still gets a wave");
+  assert.deepEqual(dependencyTitles(list[3], list), ["B", "C"]);
+});
+
+test("matches an item to the herdr child labelled with its id, else the sub-agent named like it", () => {
+  const sessions = [{ key: "t5", entryId: "A-GUID", description: "tab" }, { key: "agent-1", entryId: null, description: "second entry" }];
+  assert.equal(sessionOfItem({ id: "a-guid", itemId: null, title: "x" }, sessions).key, "t5");
+  assert.equal(sessionOfItem({ id: "b", itemId: null, title: "Second entry" }, sessions).key, "agent-1");
+  assert.equal(sessionOfItem({ id: "c", itemId: null, title: "Nope" }, sessions), null);
+});
+
+test("an item is done, needs you, working or waiting from Backlog, its run and its pull request", () => {
+  assert.equal(itemState({ status: "done" }, null, null), "done");
+  assert.equal(itemState({ status: "in_progress" }, run(), { state: "MERGED" }), "done");
+  assert.equal(itemState({ status: "in_progress" }, waiting(), null), "needs");
+  assert.equal(itemState({ status: "in_progress" }, null, null), "working");
+  assert.equal(itemState({ status: "todo" }, run(), null), "working");
+  assert.equal(itemState({ status: "ready" }, null, null), "waiting");
+});
+
+test("an item's line names its flow, stage with slice and round, what it needs, and points until it runs", () => {
+  assert.equal(itemLine({ status: "in_progress", effort: 5 }, run(), ["Rule harness"]), "flow-code · Implement, slice 2, round 1 · needs Rule harness");
+  assert.equal(itemLine({ status: "todo", effort: 2 }, null, []), "2 pts");
+  assert.equal(itemLine({ status: "done", effort: 2 }, null, ["A"]), "2 pts", "a done item no longer needs anything");
+});
+
+test("the plan model groups rows by wave, counts states and names the current wave", () => {
+  const list = items(
+    item("a", "A", { status: "done" }), item("b", "B", { status: "in_progress" }),
+    item("c", "C", { status: "in_progress", dependsOn: ["a"] }), item("d", "D", { dependsOn: ["c"] }),
+  );
+  const sessions = [
+    { key: "t1", entryId: "b", address: "t1", run: waiting(), pr: { number: 12, state: "OPEN", draft: true, base: "plan/rules" } },
+    { key: "t2", entryId: "c", address: "t2", run: run(), pr: { number: 13, state: "OPEN", draft: true, base: "plan/rules" } },
+  ];
+  const m = planModel(list, sessions);
+  assert.deepEqual(m.counts, { done: 1, working: 1, needs: 1, waiting: 1 });
+  assert.equal(m.total, 4);
+  assert.equal(m.current, 1, "wave 1 still has B under way");
+  assert.equal(m.waveCount, 3);
+  assert.deepEqual(m.waves.map((w) => w.label), ["Wave 1 · running", "Wave 2 · running", "Wave 3 · waiting on wave 2"]);
+  assert.deepEqual(m.status, { label: "Needs you", tone: "needsYou" });
+  assert.deepEqual(m.needs.map((r) => [r.title, r.address, r.pr.text]), [["B", "t1", "draft #12"]]);
+  assert.equal(m.integration, "plan/rules");
+  const d = m.waves[2].rows[0];
+  assert.equal(d.queued, true);
+  assert.equal(d.pr, null);
+  assert.deepEqual(planMark(m), { count: "1/4" });
+});
+
+test("a finished plan reads Done, every wave done", () => {
+  const m = planModel(items(item("a", "A", { status: "done" }), item("b", "B", { status: "done", dependsOn: ["a"] })), []);
+  assert.deepEqual(m.status, { label: "Done", tone: "done" });
+  assert.deepEqual(m.waves.map((w) => w.label), ["Wave 1 · done", "Wave 2 · done"]);
+  assert.equal(m.current, 2);
+});
+
+test("the bar's segments are fractions in done, working, needs you, waiting order", () => {
+  assert.deepEqual(planSegments({ done: 2, working: 1, needs: 0, waiting: 1 }, 4).map((s) => [s.state, s.tone, s.part]),
+    [["done", "done", 0.5], ["working", "working", 0.25], ["waiting", "idle", 0.25]]);
+  assert.deepEqual(planSegments({}, 0), []);
+});
+
+test("the integration branch is the plan/ branch most entry pull requests target", () => {
+  assert.equal(integrationOf(["plan/a", "main", "plan/a", "plan/b", null]), "plan/a");
+  assert.equal(integrationOf(["main", null]), null);
+});
+
+test("names the plan by its tag, and marks no title for an empty plan", () => {
+  assert.equal(planName("+proven-domain-rules"), "proven-domain-rules");
+  assert.equal(planName(null), null);
+  assert.equal(planMark({ total: 0, done: 0 }), null);
+});
