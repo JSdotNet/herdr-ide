@@ -5,11 +5,11 @@
 // sends a Devbook note through the Herdr mods grant (devbook_post_note), which is where
 // handle-remarks reads it.
 //
-// The tab follows the session picked in the menu (`backlog.selectedSession`) while its terminal
-// lives, else the focused agent, as the other tool panes do; a new one clears what was shown. Its
-// folder is the pane's cwd, else the terminal's. It reads that session's devbook
-// from the Markdown in its worktree, the way the desktop app does: the chapters `git ls-files`
-// lists under .devbook/, each read from the disk and parsed by devbook-source.js. Note counts
+// The tab follows the session the other tool panes follow (./devbook.js tabAddress): the one picked
+// in the menu or Notifications (`backlog.selectedSession`), else the focused agent, else the one it
+// shows while its terminal lives; its folder is the pane's cwd, else the terminal's. It reads that
+// session's devbook from the Markdown in its worktree, the way the desktop app does: the
+// chapters `git ls-files` lists under .devbook/, each read from the disk and parsed by devbook-source.js. Note counts
 // stay the default branch's, from list_knowledge_chapters. A session with no worktree, or none
 // with a .devbook/ folder, falls back to the app: the tree from list_knowledge_chapters, a chapter
 // from read_knowledge_chapter, and "Default branch" in the footer. The repository is the
@@ -39,13 +39,13 @@
 // area chip, a C4 card's Open view and a C4 link chip open the C4 view in the pane instead
 // (./c4-open.js, ./c4-artboard.js), held in this.c4 until a chapter opens.
 
-import { mkdir, readFile } from "fs/promises";
+import { mkdir } from "fs/promises";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { agents, appHome, checking, exec, focused, home, panes, props, readTextFile, shared, spaces, terminals, theme, window as app, writeTextFile } from "herdr";
+import { agents, appHome, checking, exec, focused, home, panes, props, readTextFile, setShared, shared, spaces, terminals, theme, window as app, writeTextFile } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { badge, button as buttonStyle, chip, colors, delivery as tones, fontWeight, fonts, message, palette, statusTones } from "./backlog-theme.js";
-import { SELECTED, chapterName, followedAddress, noteBody, repositoryOfRemote, sessionKindOf, timedClient, WRITES } from "./devbook.js";
+import { SELECTED, chapterName, noteBody, repositoryOfRemote, sessionKindOf, tabAddress, timedClient, WRITES } from "./devbook.js";
 import { noteTarget } from "./note-target.js";
 import { HEADING_SIZES, notedRuns, sectionNoteCounts } from "./section-notes.js";
 import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
@@ -64,11 +64,12 @@ import { requirementBody, requirementSwitch } from "./requirement-pane.js";
 import { arc42Body, arc42Strip, arc42Switch } from "./arc42-pane.js";
 import { c4Pane } from "./c4-artboard.js";
 import { openC4Area, openC4Element } from "./c4-open.js";
-import { sessionIdOf, transcriptOf, utf8 } from "./claude-session.js";
+import { sessionIdOf, transcriptAfter, transcriptOf } from "./claude-session.js";
 import {
   RELATED_COLOUR, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, managerChapters, noteIdOf, planBranches,
-  postedNotesOf, relatedChapters, rowVerdict, sessionLine, withPostedNote,
+  postedNotesOf, relatedChapters, rowVerdict, sessionLine, withPostedNote, contentReport,
 } from "./session-list.js";
+import { CONTENT, reported } from "./tool-tabs.js";
 
 // How often the followed session is looked at, and the tree read again for new note counts.
 const TICK_MS = 2_000;
@@ -162,14 +163,18 @@ export default class DevbookTab extends View {
     cx.timer.after(50, (cx) => this.tick(cx));
   }
 
-  // The session this tab follows now: the menu's pick while its terminal lives, else the focused
-  // agent, as the other tool panes follow it. With no agent focused — the reader is in this tab,
-  // writing a note — the session followed so far is kept while it lives.
+  // The session this tab shows, followed as the other tool panes follow it (./devbook.js
+  // tabAddress): the menu's or Notifications' pick, else the focused agent, else the one shown while
+  // it lives. Another session's "This session" list is read afresh.
   address() {
     const live = new Set(terminals().map((t) => t.address));
     const agent = focused()?.agent ?? agents().find((a) => a.focused)?.address ?? null;
-    const held = this.session && live.has(this.session) ? this.session : null;
-    this.session = followedAddress(shared(SELECTED), agent ?? held, live);
+    const next = tabAddress(shared(SELECTED), agent, this.session, live);
+    if (next !== this.session) {
+      this.session = next;
+      this.related = null;
+      this.relatedAt = 0;
+    }
     return this.session;
   }
 
@@ -222,8 +227,11 @@ export default class DevbookTab extends View {
         this.problem = failure(e);
         cx.notify();
       }
+      // The session the list is read for: a switch while it is read is not reported under it.
+      const startedOn = this.session ?? null;
       try {
         if (await this.relate()) cx.notify();
+        this.report(startedOn);
       } catch (e) {
         this.backlog.forget();
         this.related = { ...(this.related ?? { rows: [], paths: new Set(), changed: new Set(), renamed: new Map() }), problem: failure(e) };
@@ -356,6 +364,16 @@ export default class DevbookTab extends View {
     this.relatedAt = 0;
   }
 
+  // Tells the Tool panes header whether this tab has content for its session
+  // (backlog.toolContent, ./tool-tabs.js): a chapter "This session" lists; none when its folder has
+  // no devbook; unknown until the list is read.
+  report(startedOn) {
+    const r = contentReport(startedOn, this.session ?? null, this.related, !this.root && !this.repository);
+    if (!r) return;
+    const next = reported(shared(CONTENT), "devbook", r.key, r.has);
+    if (next) setShared(CONTENT, next);
+  }
+
   // The related list, read on the tick after the tree is drawn, then every TREE_MS, or each tick
   // while the transcript still has a part unread; the open chapter's marks follow it. Answers
   // whether anything shown changed.
@@ -443,23 +461,16 @@ export default class DevbookTab extends View {
     if (!s.sessionId) return s;
     if (!s.file) s.file = await transcriptOf(s.sessionId, this.cwdOf(address)).catch(() => null);
     if (!s.file) return s;
-    const bytes = await readFile(s.file).catch(() => null);
-    if (bytes === null) return s;
-    if (bytes.length < s.pos) Object.assign(s, { pos: 0, facts: emptySessionFacts() });
-    const last = bytes.lastIndexOf(10) + 1;
-    let end = s.pos + CHUNK < last ? bytes.lastIndexOf(10, s.pos + CHUNK - 1) + 1 : last;
-    if (end <= s.pos) end = last;
-    if (end > s.pos) {
-      let text = null;
-      try {
-        text = utf8(bytes.subarray(s.pos, end));
-      } catch {
-        // malformed UTF-8: the part is skipped rather than read again forever
-      }
-      if (text !== null) foldSessionText(s.facts, text);
-      s.pos = end;
+    // A part that is not UTF-8 is skipped rather than read again forever (./claude-files.js).
+    let got = await transcriptAfter(s.file, s.pos, CHUNK);
+    if (got?.text === null) {
+      Object.assign(s, { pos: 0, facts: emptySessionFacts() });
+      got = await transcriptAfter(s.file, 0, CHUNK);
     }
-    s.behind = s.pos < last;
+    if (!got) return s;
+    if (got.text) foldSessionText(s.facts, got.text);
+    s.pos = got.end;
+    s.behind = got.more;
     return s;
   }
 

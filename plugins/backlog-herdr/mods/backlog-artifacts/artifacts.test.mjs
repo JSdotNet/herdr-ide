@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  absolute, emptyFacts, entryDue, fold, foldText, followedAddress, folderName, groupedView, isManager, kindOf, labelledSession, listed,
+  absolute, emptyFacts, entryDue, hasContent, fold, foldText, followedAddress, folderName, groupedView, isManager, kindOf, labelledSession, listed,
   markOf, planTagOf, previewOf, sessionKind, subagentTranscripts, subagentsFolder, transcriptSet, utf8Base64,
 } from "./artifacts.js";
 
@@ -290,4 +290,24 @@ test("an entry's transcript is read while it may grow: a finished sub-agent's no
   assert.equal(entryDue({ pos: 10, readAt: 0 }, 6_000, 5_000), true);
   assert.equal(entryDue({ pos: 10, size: 10, readAt: 0, finished: true }, 60_000, 5_000), false);
   assert.equal(entryDue({ pos: 4, size: 10, readAt: 0, finished: true }, 1_000, 5_000), true);
+});
+
+test("Artifacts follows nothing for a Notifications question with no live terminal", () => {
+  const unlinked = { terminal: null, tab: null, from: "notifications", question: "q7", evidence: [] };
+  assert.equal(followedAddress(unlinked, "t9", new Set(["t9"])), null);
+});
+
+test("Artifacts still follows focus for any other pick without a terminal", () => {
+  assert.equal(followedAddress({ terminal: null, from: "agents" }, "t9", new Set(["t9"])), "t9");
+  assert.equal(followedAddress(null, "t9", new Set(["t9"])), "t9");
+  assert.equal(followedAddress({ terminal: "t1", from: "notifications", question: "q7" }, "t9", new Set(["t1", "t9"])), "t1", "a linked question follows its terminal");
+});
+
+test("Artifacts has content once the transcript lists an artifact", () => {
+  const f = emptyFacts();
+  assert.equal(hasContent(f), false);
+  fold(f, use("a", "Artifact", { file_path: "/s/a.html" }));
+  fold(f, result("a", "Published /s/a.html at https://claude.ai/artifact/Aaaa"));
+  assert.equal(hasContent(f), true);
+  assert.equal(hasContent(null), null, "unknown before the transcript is read");
 });

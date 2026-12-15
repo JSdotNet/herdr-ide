@@ -17,13 +17,14 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { readFile, readdir, exists } from "fs/promises";
-import { agents, appHome, checking, exec, focused, home, panes, run, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, home, panes, run, setShared, shared, terminals, theme, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { design, fonts, message, palette } from "./backlog-theme.js";
 import {
   SELECTED, agentIdsOf, claudeFoldersFrom, claudeProjectFolder, dueEntries, entryAgents, entryChildren, entryRow, followedAddress, labelledSession, pickRun,
-  planEntries, rereads, runView, sessionCwd, sessionKind, worktreeKey,
+  planEntries, rereads, runView, sessionCwd, sessionKind, worktreeKey, hasContent,
 } from "./delivery.js";
+import { CONTENT, reported } from "./tool-tabs.js";
 
 // How often the shown run is re-read, and the worktree's run list looked at again.
 const TICK_MS = 3_000;
@@ -119,6 +120,7 @@ export default class DeliveryTab extends View {
       try {
         if (await this.refresh()) cx.notify();
         this.failedAt = 0;
+        this.report();
       } catch (e) {
         this.backlog.forget();
         this.failedAt = Date.now();
@@ -172,6 +174,7 @@ export default class DeliveryTab extends View {
     if (!fresh && (!s.runId || Date.now() - s.listedAt > LIST_MS)) {
       const listed = await this.backlog.call("list_runs", { worktree: s.worktree });
       s.listedAt = Date.now();
+      s.runs = Array.isArray(listed?.runs) ? listed.runs : [];
       fresh = pickRun(listed?.runs, s.sessionId);
       s.runId = fresh?.id ?? null;
     }
@@ -230,6 +233,22 @@ export default class DeliveryTab extends View {
     const moved = key !== s.key;
     s.key = key;
     return changed || hadProblem || moved;
+  }
+
+  // Tells the Tool panes header whether this tab has content for the session followed
+  // (backlog.toolContent, ./tool-tabs.js): a run of its worktree that names it; none when it has no
+  // worktree; unknown until list_runs answers.
+  report() {
+    const s = this.shown;
+    if (!s) return;
+    // A project manager runs no flow; a plan has content once it has entries, none when its
+    // transcript was looked in and named none.
+    let has;
+    if (s.mode === "manager") has = false;
+    else if (s.mode === "plan") has = s.entries.length > 0 ? true : !s.sessionId || s.metasAt > 0 ? false : null;
+    else has = !s.worktree ? false : hasContent(s.runs, s.sessionId);
+    const next = reported(shared(CONTENT), "delivery", s.address, has);
+    if (next) setShared(CONTENT, next);
   }
 
   stage(t, stage, i, last) {

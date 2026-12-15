@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   KEEP, added, baseRefOf, branchSource, choicesOf, countText, countStatus, deliveryText, followedAddress, followedSession, latestCwd, markedSent, normalisePath,
   noteOf, notesFor, partsOf, repositoryOf, requestOf, sessionCwd, sessionOf, worktreeOf,
-  MANAGER_NOTE, PLAN_BRANCH, isManager, planBaseOf, planBranchOf, planSlugOf, planSource, planTagOf, roleOf,
+  MANAGER_NOTE, PLAN_BRANCH, isManager, planBaseOf, planBranchOf, planSlugOf, planSource, planTagOf, roleOf, hasContent,
 } from "./changes.js";
 
 const terminals = [
@@ -251,4 +251,31 @@ test("a plan session's parts: Plan beside the others, shown first when nothing i
   assert.equal(partsOf({ work: 2, branch: null, base: null, plan: 4 }).preferred, "work", "uncommitted files still first");
   assert.equal(partsOf({ work: 0, branch: null, base: null, plan: 0 }).preferred, "plan", "an empty plan is still the plan's");
   assert.deepEqual(partsOf({ work: 0, branch: null, base: null, plan: null }).parts.map((p) => p.kind), ["work"], "no plan branch yet");
+});
+
+test("Changes follows nothing for a Notifications question with no live terminal", () => {
+  const unlinked = { terminal: null, tab: null, from: "notifications", question: "q7", evidence: [] };
+  assert.equal(followedAddress(unlinked, "t9", new Set(["t9"])), null);
+});
+
+test("Changes still follows focus for any other pick without a terminal", () => {
+  assert.equal(followedAddress({ terminal: null, from: "agents" }, "t9", new Set(["t9"])), "t9");
+  assert.equal(followedAddress(null, "t9", new Set(["t9"])), "t9");
+  assert.equal(followedAddress({ terminal: "t1", from: "notifications", question: "q7" }, "t9", new Set(["t1", "t9"])), "t1", "a linked question follows its terminal");
+});
+
+test("Changes reads no session for a Notifications question with no live terminal", () => {
+  const unlinked = { terminal: null, tab: null, from: "notifications", question: "q7" };
+  assert.equal(followedSession(unlinked, "t9", [{ terminal: "t9", tab: "a", cwd: "D:/w" }], [{ address: "t9", state: "idle" }]), null);
+});
+
+test("Changes has content when the checkout has uncommitted or branch files", () => {
+  assert.equal(hasContent(partsOf({ work: 2, branch: 0, base: "refs/remotes/origin/main" })), true);
+  assert.equal(hasContent(partsOf({ work: 0, branch: 3, base: "refs/remotes/origin/main" })), true);
+});
+
+test("Changes has none for a clean checkout level with its base, and unknown before it is read", () => {
+  assert.equal(hasContent(partsOf({ work: 0, branch: 0, base: "refs/remotes/origin/main" })), false);
+  assert.equal(hasContent(partsOf({ work: 0, branch: null, base: null })), false);
+  assert.equal(hasContent(null), null);
 });

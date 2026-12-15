@@ -33,7 +33,8 @@
               "children": [
                 { "id": "backlog-shaping", "type": "block", "size": { "weight": 1 }, "min": 90, "content": { "mod": "backlog-shaping" } },
                 { "id": "backlog-agents", "type": "block", "size": { "px": 166 }, "content": { "mod": "backlog-agents" } },
-                { "id": "backlog-projects", "type": "block", "size": { "weight": 2 }, "min": 120, "content": { "mod": "backlog-projects" } }
+                { "id": "backlog-projects", "type": "block", "size": { "weight": 2 }, "min": 120, "content": { "mod": "backlog-projects" } },
+                { "id": "backlog-notifications", "type": "block", "size": { "weight": 1 }, "min": 90, "content": { "mod": "backlog-notify", "props": { "role": "menu" } } }
               ]
             },
             { "id": "sidebar-footer", "type": "block", "size": { "px": 37 }, "content": { "mod": "backlog-area", "props": { "footer": true } } }
@@ -44,62 +45,64 @@
           "id": "session",
           "type": "column",
           "size": { "weight": 3 },
-          "min": 320,
+          "min": 521,
           "children": [
-            { "id": "session-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "session", "label": "Session", "scope": "session" } } },
+            { "id": "session-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "session", "label": "Session", "scope": "session", "activity": true } } },
             {
-              "id": "views",
-              "type": "stack",
-              "active": "chat",
+              "id": "session-body",
+              "type": "row",
+              "divider": { "width": 1, "color": "border" },
               "children": [
                 {
-                  "id": "chat",
-                  "title": "Chat",
-                  "type": "block",
-                  "content": { "mod": "backlog-chat", "props": { "stack": "views", "self": "chat", "other": "main" } }
-                },
-                {
-                  "id": "main",
-                  "title": "Terminal",
-                  "type": "block",
-                  "padding": 8,
-                  "content": {
-                    "tab": "active",
-                    "pane": {
-                      "gap": 8,
-                      "radius": 10,
-                      "background": "background",
-                      "lone": true,
-                      "border": { "width": 1, "color": "border" },
-                      "focus": { "width": 1, "color": "accent" },
-                      "header": { "content": { "mod": "pane" }, "height": 30, "position": "top", "reveal": "always" }
+                  "id": "views",
+                  "type": "stack",
+                  "min": 320,
+                  "active": "chat",
+                  "children": [
+                    {
+                      "id": "chat",
+                      "title": "Chat",
+                      "type": "block",
+                      "content": { "mod": "backlog-chat", "props": { "stack": "views", "self": "chat", "other": "main" } }
+                    },
+                    {
+                      "id": "main",
+                      "title": "Terminal",
+                      "type": "block",
+                      "padding": 8,
+                      "content": {
+                        "tab": "active",
+                        "pane": {
+                          "gap": 8,
+                          "radius": 10,
+                          "background": "background",
+                          "lone": true,
+                          "border": { "width": 1, "color": "border" },
+                          "focus": { "width": 1, "color": "accent" },
+                          "header": { "content": { "mod": "pane" }, "height": 30, "position": "top", "reveal": "always" }
+                        }
+                      }
+                    },
+                    {
+                      "id": "new",
+                      "title": "New session",
+                      "type": "block",
+                      "content": { "mod": "backlog-sessions", "props": { "view": "new" } }
+                    },
+                    {
+                      "id": "question",
+                      "title": "Notifications",
+                      "type": "block",
+                      "content": { "mod": "backlog-notify", "props": { "view": "question" } }
                     }
-                  }
+                  ]
                 },
-                {
-                  "id": "new",
-                  "title": "New session",
-                  "type": "block",
-                  "content": { "mod": "backlog-sessions", "props": { "view": "new" } }
-                }
+                { "id": "activity", "type": "block", "size": { "px": 232 }, "min": 200, "max": 420, "content": { "mod": "backlog-session" } }
               ]
             }
           ]
         },
         { "id": "session-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "min": 36, "max": 36, "content": { "mod": "backlog-area", "props": { "area": "session", "label": "Session", "rail": true } } },
-        {
-          "id": "session-sidebar",
-          "type": "column",
-          "size": { "px": 232 },
-          "min": 200,
-          "max": 420,
-          "background": "chrome",
-          "children": [
-            { "id": "session-sidebar-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "session-sidebar", "label": "Activity", "scope": "session", "full": false } } },
-            { "id": "session-details", "type": "block", "content": { "mod": "backlog-session" } }
-          ]
-        },
-        { "id": "session-sidebar-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "min": 36, "max": 36, "content": { "mod": "backlog-area", "props": { "area": "session-sidebar", "label": "Activity", "rail": true } } },
         {
           "id": "tools",
           "type": "column",

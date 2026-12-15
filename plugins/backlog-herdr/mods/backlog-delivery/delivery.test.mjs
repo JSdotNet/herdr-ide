@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  agentIdsOf, awaitsValidation, claudeFoldersFrom, claudeProjectFolder, dueEntries, rereads, currentStage, duration, entryAgents, entryChildren, entryRow, followedAddress, isManager,
+  agentIdsOf, awaitsValidation, claudeFoldersFrom, claudeProjectFolder, dueEntries, rereads, currentStage, duration, entryAgents, entryChildren, entryRow, followedAddress, hasContent, isManager,
   labelledSession, pickRun, planEntries, planTagOf, runView, sessionCwd, sessionKind, stageMark, stageNote, worktreeKey,
 } from "./delivery.js";
 
@@ -221,4 +221,37 @@ test("the opened entry's run is re-read only while it is found and not settled",
   assert.equal(rereads({ finished: false }, { run: { id: "r", status: "done" } }), false);
   assert.equal(rereads({ finished: true }, { run: { id: "r", status: "parked" } }), false);
   assert.equal(rereads({ finished: false }, { run: null }), false);
+});
+
+test("Delivery follows nothing for a Notifications question with no live terminal", () => {
+  const unlinked = { terminal: null, tab: null, from: "notifications", question: "q7", evidence: [] };
+  assert.equal(followedAddress(unlinked, "t9", new Set(["t9"])), null);
+});
+
+test("Delivery still follows focus for any other pick without a terminal", () => {
+  assert.equal(followedAddress({ terminal: null, from: "agents" }, "t9", new Set(["t9"])), "t9");
+  assert.equal(followedAddress(null, "t9", new Set(["t9"])), "t9");
+  assert.equal(followedAddress({ terminal: "t1", from: "notifications", question: "q7" }, "t9", new Set(["t1", "t9"])), "t1", "a linked question follows its terminal");
+});
+
+const RUN_SESSION = "11111111-1111-1111-1111-111111111111";
+
+test("Delivery has content when a run of the worktree names the session", () => {
+  const runs = [{ id: "r2", sessionIds: [] }, { id: "r1", sessionIds: [RUN_SESSION.toUpperCase()] }];
+  assert.equal(hasContent(runs, RUN_SESSION), true);
+});
+
+test("the newest run of the worktree alone is not the session's content", () => {
+  assert.equal(hasContent([{ id: "r2", sessionIds: ["22222222-2222-2222-2222-222222222222"], inProgress: true }], RUN_SESSION), false);
+  assert.equal(hasContent([{ id: "r2", sessionIds: [] }], null), false);
+  assert.equal(hasContent([], RUN_SESSION), false);
+});
+
+test("a run question's run is content", () => {
+  assert.equal(hasContent([{ id: "r2", sessionIds: [] }], RUN_SESSION, "r2"), true);
+  assert.equal(hasContent([{ id: "r2", sessionIds: [] }], RUN_SESSION, "r9"), false);
+});
+
+test("Delivery's content is unknown before list_runs answers", () => {
+  assert.equal(hasContent(undefined, RUN_SESSION), null);
 });

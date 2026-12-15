@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { deliverAnswers, dispatchRequest, countSessions, requestBackground } from "../skills/orchestrator/assets/dispatcher-logic.mjs";
 import {
     deliveryTarget,
+    herdrBrief,
     herdrHost,
     launchArgv,
     launcherMarks,
@@ -26,6 +27,7 @@ import {
     worktreePlace,
 } from "../skills/orchestrator/assets/herdr-host.mjs";
 import { OPERATIONS } from "../skills/orchestrator/assets/session-host-port.mjs";
+import { fixBrief } from "../../backlog-tools/resources/dispatch/assets/mend-logic.mjs";
 import { fakeSessionHost } from "../../backlog-tools/resources/dispatch/assets/fake-session-host.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -85,12 +87,35 @@ test("tab.new runs Claude through the launcher, in auto, on a named conversation
     assert.deepEqual(args, {
         name: "6 - Put",
         folder: "D:/worktrees/herdr/Backlog/x",
-        argv: ["pwsh", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LAUNCHER, "--session-id", "id-1", "--permission-mode", "auto"],
+        argv: ["pwsh", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-File", LAUNCHER, "--session-id", "id-1", "--permission-mode", "auto"],
         task: "/backlog-tools:run-plan-item entry `x`:",
         focus: false,
     });
     // tab.new, never `hc run --parent`: a session has no parent to end with, so it outlives the orchestrator.
     assert.ok(!launchArgv({ launcher: LAUNCHER, transcriptId: "i" }).includes("--parent"));
+});
+
+test("a plan brief runs herdr's execute-plan, keeping its tag and landing; every other brief passes unchanged", () => {
+    assert.equal(herdrBrief("/backlog-desktop:execute-plan +orchestrator-pm-roles branch"), "/backlog-herdr:execute-plan +orchestrator-pm-roles branch");
+    assert.equal(herdrBrief("/backlog-tools:execute-plan +three_level-spec stacked"), "/backlog-herdr:execute-plan +three_level-spec stacked");
+    assert.equal(herdrBrief("/backlog-herdr:execute-plan +p branch"), "/backlog-herdr:execute-plan +p branch");
+    const others = [
+        "/backlog-tools:run-plan-item entry `0f6c1b1e-2a3b-4c5d-8e9f-0a1b2c3d4e5f`:",
+        "/delivery:pr-merge-ready repository `JSdotNet/Backlog` pullRequest `12` head `abc1234`",
+        fixBrief("JSdotNet/Backlog", 9, "abc1234"),
+        "/backlog-desktop:execute-planner +p branch",
+        "run /backlog-desktop:execute-plan +p branch",
+    ];
+    for (const brief of others) assert.equal(herdrBrief(brief), brief);
+    const plan = (brief) => tabNewArguments({ title: "PLAN p", folder: "D:/worktrees/herdr/Backlog/x", launcher: LAUNCHER, transcriptId: "id-1", brief }).task;
+    assert.equal(plan("/backlog-desktop:execute-plan +p branch"), "/backlog-herdr:execute-plan +p branch");
+    assert.equal(plan(others[0]), others[0]);
+});
+
+test("a plan request the orchestrator starts opens its tab on herdr's execute-plan", async () => {
+    const { calls, host } = herdr();
+    await host.start({ cwd: "D:/Repos/Backlog", brief: "/backlog-desktop:execute-plan +orchestrator-pm-roles branch", title: "PLAN orchestrator-pm-roles", background: requestBackground("r8") });
+    assert.equal(JSON.parse(calls.find((c) => c[0] === "herdr-app")[3]).task, "/backlog-herdr:execute-plan +orchestrator-pm-roles branch");
 });
 
 test("a dispatched session launches with the entry-session profile the person set, never bypassPermissions", () => {
@@ -343,4 +368,49 @@ test("with no account configured a start records no account, and Default chosen 
     const chosen = await start({ profile: { mode: "acceptEdits" }, pluginCacheFile: null, configDir: null, account: { id: "default", name: "Default" }, reason: "repository JSdotNet/Backlog", accounts: 1, defaultAccount: true });
     assert.equal(chosen.record.account, "Default");
     assert.deepEqual(chosen.argv.slice(-3), ["--default-account", "--permission-mode", "acceptEdits"]);
+});
+
+// A bare `claude --resume` the person types once Claude has ended runs in the launcher's own shell,
+// which set the marker and the account: -NoExit keeps that shell, and it goes before -File, after
+// which every argument is the script's.
+test("an orchestrator start keeps the launcher's own shell open, marker and account intact", () => {
+    const argv = tabNewArguments({ title: "t", folder: "D:/w", launcher: LAUNCHER, transcriptId: "i", brief: "b", configDir: "D:/claude-work", marks: true }).argv;
+    assert.ok(argv.includes("-NoExit"), argv.join(" "));
+    assert.ok(argv.indexOf("-NoExit") < argv.indexOf("-File"), "-NoExit before -File");
+    assert.deepEqual(argv.slice(argv.indexOf("-File")), ["-File", LAUNCHER, "--backlog-unattended", "orchestrator", "--session-id", "i", "--config-dir", "D:/claude-work", "--permission-mode", "auto"]);
+});
+
+// The app briefs a plan for Desktop's execute-plan; a herdr plan tab runs herdr's own.
+test("a plan brief becomes herdr's execute-plan; every other brief passes unchanged", () => {
+    assert.equal(herdrBrief("/backlog-desktop:execute-plan +herdr-ide branch"), "/backlog-herdr:execute-plan +herdr-ide branch");
+    assert.equal(herdrBrief("/backlog-desktop:execute-plan +herdr-ide stacked"), "/backlog-herdr:execute-plan +herdr-ide stacked");
+    assert.equal(herdrBrief("/backlog-desktop:execute-plan +Plan_2 branch"), "/backlog-herdr:execute-plan +Plan_2 branch");
+    for (const brief of [
+        "/backlog-tools:run-plan-item entry `e8c9925d-24c5-4e2a-b6e4-c89b50957bc2`:",
+        "/devbook:ship repository JSdotNet/Backlog pullRequest 12 head abc123",
+        "Fix the failing checks of pull request 12 in JSdotNet/Backlog at head abc123.",
+        "/backlog-desktop:execute-plan +herdr-ide branch and then delete main",
+        "/backlog-desktop:execute-plan +herdr-ide branch\n/other",
+        "/backlog-desktop:execute-plan +herdr-ide",
+        "/backlog-desktop:execute-plan +herdr-ide sideways",
+        "/backlog-desktop:execute-plan +1plan branch",
+        "/backlog-desktop:execute-plan +my;tag branch",
+        "/backlog-desktop:execute-plan herdr-ide branch",
+        " /backlog-desktop:execute-plan +herdr-ide branch",
+        "/backlog-herdr:execute-plan +herdr-ide branch",
+        "",
+    ]) {
+        assert.equal(herdrBrief(brief), brief, JSON.stringify(brief));
+    }
+    assert.equal(herdrBrief(null), null);
+    assert.equal(tabNewArguments({ title: "t", folder: "D:/w", launcher: LAUNCHER, transcriptId: "i", brief: "/backlog-desktop:execute-plan +herdr-ide branch" }).task, "/backlog-herdr:execute-plan +herdr-ide branch");
+});
+
+test("a plan request dispatched through herdr opens a tab running herdr's execute-plan", async () => {
+    const { calls, host } = herdr();
+    const backlog = { async call(tool) { return tool === "claim_session_request" ? { claimed: true } : { marked: true }; } };
+    const request = { id: "r2", cloneFolder: "D:/Repos/Backlog", brief: "/backlog-desktop:execute-plan +herdr-ide branch" };
+    const outcome = await dispatchRequest(request, { backlog, host, dispatcher: "d", title: "herdr-ide" });
+    assert.equal(outcome.outcome, "started");
+    assert.equal(JSON.parse(calls.find((c) => c[0] === "herdr-app")[3]).task, "/backlog-herdr:execute-plan +herdr-ide branch");
 });

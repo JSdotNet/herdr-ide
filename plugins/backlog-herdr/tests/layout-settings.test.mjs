@@ -68,9 +68,20 @@ test("every part, rail and stack names a node of layouts/backlog.json, and the s
       assert.ok(find(find(LAYOUT, part.parent), part.id), `${part.id} sits inside ${part.parent}`);
     }
   }
-  for (const id of ["topbar", "sidebar", "backlog-shaping", "backlog-agents", "backlog-projects", "session-sidebar", "tools", "changes", "devbook", "artifacts", "delivery", "queue"]) {
+  for (const id of ["topbar", "sidebar", "backlog-shaping", "backlog-agents", "backlog-projects", "tools", "changes", "devbook", "artifacts", "delivery", "queue"]) {
     assert.ok(ids.includes(id), `${id} is listed`);
   }
+});
+
+test("the Notifications part is no switch of its own: it goes with the Menu", () => {
+  assert.equal(PARTS.some((p) => p.id === "backlog-notifications"), false);
+  assert.ok(find(LAYOUT, "backlog-notifications"), "the part is in the layout");
+});
+
+test("the Top bar's switch says that it carries the notifications", () => {
+  const topbar = PARTS.find((p) => p.id === "topbar");
+  assert.equal(topbar.note, "Turning the Top bar off also stops notifications and the menu's needs-you badges.");
+  assert.deepEqual(PARTS.filter((p) => p.note).map((p) => p.id), ["topbar"]);
 });
 
 test("the settings live under the app home's backlog folder", () => {
@@ -92,6 +103,16 @@ test("a missing, malformed or partial file reads as everything on", () => {
   assert.equal(isOn(partial, "topbar"), true);
   assert.equal(isOn(partial, "sidebar"), true, "a missing part reads as on");
   assert.ok(!("bogus" in partial.parts), "an unknown key is dropped");
+});
+
+test("a file from when Activity was a part reads cleanly, its old part dropped", () => {
+  assert.ok(!PARTS.some((p) => p.id === "session-sidebar"), "Activity is no part");
+  const stored = { parts: { topbar: true, sidebar: true, "session-sidebar": false, tools: true, queue: false } };
+  const s = settingsFrom(JSON.stringify(stored));
+  assert.ok(!("session-sidebar" in s.parts), "the retired key is dropped");
+  assert.equal(isOn(s, "queue"), false, "the rest still reads");
+  assert.doesNotMatch(settingsText(s), /session-sidebar/, "the next write leaves it out");
+  assert.deepEqual(layoutCommands(s, fresh()), [cmd("layout.hide", { id: "queue" })], "no command for the retired column");
 });
 
 test("the settings round-trip through settingsText", () => {
@@ -156,7 +177,7 @@ test("a toggle touches only the part it changed", () => {
 test("a second run against the resulting tree returns no commands", () => {
   const cases = [
     [off("queue", "topbar", "sidebar"), null],
-    [off("changes", "backlog-agents", "session-sidebar"), null],
+    [off("changes", "backlog-agents", "queue"), null],
     [off("tools", "changes"), null],
     [settingsFrom(null), "queue"],
     [off("changes"), "changes"],

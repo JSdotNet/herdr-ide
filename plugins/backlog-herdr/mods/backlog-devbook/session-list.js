@@ -234,3 +234,19 @@ export function rowVerdict(verdictsIn, path, model = null) {
 export function sessionLine(name, entryTitle) {
   return [name, entryTitle ? `entry “${entryTitle}”` : null].filter(Boolean).join(" · ");
 }
+
+// What the Devbook tab reports to the Tool panes header: { key, has } for `startedOn`, the session
+// the list was read for, when that is still the session the tab shows (`now`); null when there is
+// none or it changed meanwhile, so one session's rows are never reported under another's key. No
+// devbook in the session's folder has no content; a list not read yet is unknown.
+export function contentReport(startedOn, now, related, noDevbook) {
+  if (!startedOn || startedOn !== now) return null;
+  return { key: startedOn, has: noDevbook ? false : hasContent(related) };
+}
+
+// Whether the Devbook tab has content for the session: "This session" lists a chapter (Referenced,
+// Changed or Noted). Null before the list is read.
+export function hasContent(related) {
+  if (!related) return null;
+  return (related.rows ?? []).length > 0;
+}

@@ -5,22 +5,15 @@
 
 import { readFile, readdir, exists } from "fs/promises";
 import os from "os";
-import { appHome, exec, hc, home } from "herdr";
+import { appHome, exec, hc, home, readTextFile } from "herdr";
 import { claudeFoldersReader } from "./agent-settings.js";
+import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const claudeFoldersNow = claudeFoldersReader({ read: (path) => readFile(path, "utf8"), appHome, home: home() });
-
-// A Claude projects/ folder name for a working folder, as Claude Code makes it.
-const folderName = (cwd) => String(cwd ?? "").replace(/[^A-Za-z0-9]/g, "-");
-
-// UTF-8 bytes as a string (this runtime's Buffer can't decode, and there's no TextDecoder).
-export function utf8(bytes) {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return decodeURIComponent(escape(bin));
-}
+// Those folders' files, an account's outside home included (./claude-files.js, backlog-agents' copy).
+const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
 
 // The process tree, parent pid → [pid].
 async function children() {
@@ -45,16 +38,13 @@ export async function sessionIdOf(terminal) {
   if (got.code !== 0) return null;
   const shell = JSON.parse(got.stdout)?.pid;
   if (!Number.isFinite(shell)) return null;
-  const known = new Map();
-  for (const folder of await claudeFoldersNow()) {
-    for (const f of await readdir(`${folder}/sessions`).catch(() => [])) if (f.endsWith(".json")) known.set(Number(f.slice(0, -5)), folder);
-  }
+  const known = await sessionFolders(claudeFs, await claudeFoldersNow());
   const tree = known.has(shell) ? null : await children();
   const queue = [shell];
   while (queue.length) {
     const pid = queue.shift();
     if (known.has(pid)) {
-      const file = JSON.parse(await readFile(`${known.get(pid)}/sessions/${pid}.json`, "utf8"));
+      const file = JSON.parse(await claudeFs.readText(`${known.get(pid)}/sessions/${pid}.json`));
       return typeof file?.sessionId === "string" ? file.sessionId.toLowerCase() : null;
     }
     queue.push(...(tree?.get(pid) ?? []));
@@ -64,18 +54,9 @@ export async function sessionIdOf(terminal) {
 
 // A session's transcript file, or null before it has one.
 export async function transcriptOf(sessionId, cwd) {
-  const folders = await claudeFoldersNow();
-  if (cwd) {
-    for (const folder of folders) {
-      const guess = `${folder}/projects/${folderName(cwd)}/${sessionId}.jsonl`;
-      if (await exists(guess)) return guess;
-    }
-  }
-  for (const folder of folders) {
-    for (const dir of await readdir(`${folder}/projects`).catch(() => [])) {
-      const file = `${folder}/projects/${dir}/${sessionId}.jsonl`;
-      if (await exists(file)) return file;
-    }
-  }
-  return null;
+  return transcriptIn(claudeFs, await claudeFoldersNow(), sessionId, cwd);
 }
+
+// A transcript's whole lines after byte `pos`, at most `max` bytes of them: { text, end, more }, text
+// null when it shrank; null when it cannot be read.
+export const transcriptAfter = (file, pos, max) => claudeFs.readAfter(file, pos, max);

@@ -150,6 +150,9 @@ export function countText(n) {
 // focused tab's agent. A copy of backlog-session's (session.js), since a mod imports only its own
 // folder.
 export function followedAddress(selected, focusedAgent, liveAddresses) {
+  // A question picked in Notifications with no live terminal (backlog-notify's review.js
+  // selection()): nothing to follow, never the focused agent.
+  if (selected?.from === "notifications" && !selected.terminal) return null;
   const picked = selected?.terminal ?? null;
   if (picked && liveAddresses.has(picked)) return picked;
   return focusedAgent ?? null;
@@ -269,4 +272,11 @@ export function partsOf({ work, branch, base, plan = null }) {
   if (plan !== null && plan !== undefined) parts.push({ kind: "plan", count: plan, label: `Plan · ${plan}` });
   const preferred = work !== 0 || parts.length === 1 ? "work" : parts.some((p) => p.kind === "plan") ? "plan" : "branch";
   return { parts, preferred };
+}
+
+// Whether the Changes tab has content for the followed checkout (partsOf's answer): uncommitted
+// files, or files on the branch against its base. Null before the checkout is read.
+export function hasContent(parts) {
+  if (!parts) return null;
+  return (parts.parts ?? []).some((p) => p.count > 0);
 }

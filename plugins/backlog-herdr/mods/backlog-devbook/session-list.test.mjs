@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   REASONS, RELATED_COLOUR, changedChapters, managerChapters, planBranches, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
-  rowVerdict, sessionLine, withPostedNote,
+  rowVerdict, sessionLine, withPostedNote, hasContent, contentReport,
 } from "./session-list.js";
 import { colors, state, verdictTones } from "./backlog-theme.js";
 import { deliveryContext, verdictsOf } from "./delivery-state.js";
@@ -153,4 +153,22 @@ test("a plan's branches follow .devbook/backlog-tools.json; an unreadable one ke
   const conventions = JSON.stringify({ integrationBranch: "integration/{slug}-{ticket}", entryBranch: "feature/{ticket}/{slug}-{id}" });
   assert.deepEqual(planBranches(refs, conventions, "pm-roles"), { plan: "origin/integration/pm-roles-T-1", entries: ["origin/feature/T-9/pm-roles-42"] });
   assert.deepEqual(planBranches(refs, "{not json", "pm-roles"), { plan: "origin/plan/pm-roles", entries: ["origin/pm-roles/1"] });
+});
+
+test("Devbook has content when This session lists a chapter", () => {
+  assert.equal(hasContent({ rows: [{ path: ".devbook/arc42/01.md", reasons: ["referenced"] }] }), true);
+  assert.equal(hasContent({ rows: [] }), false);
+  assert.equal(hasContent(null), null, "unknown before the list is read");
+});
+
+test("Devbook reports the list under the session it was read for", () => {
+  assert.deepEqual(contentReport("t1", "t1", { rows: [{ path: "a.md" }] }, false), { key: "t1", has: true });
+  assert.deepEqual(contentReport("t1", "t1", { rows: [] }, false), { key: "t1", has: false });
+  assert.deepEqual(contentReport("t1", "t1", null, true), { key: "t1", has: false }, "no devbook in its folder");
+  assert.deepEqual(contentReport("t1", "t1", null, false), { key: "t1", has: null }, "not read yet");
+});
+
+test("Devbook reports nothing when its session changed while the list was read", () => {
+  assert.equal(contentReport("t1", "t2", { rows: [{ path: "a.md" }] }, false), null);
+  assert.equal(contentReport(null, null, null, false), null, "no session");
 });

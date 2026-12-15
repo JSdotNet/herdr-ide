@@ -8,6 +8,9 @@ export const SELECTED = "backlog.selectedSession";
 
 // The terminal the tab follows: the one picked in the menu while it lives, else the focused agent.
 export function followedAddress(selected, focusedAgent, liveAddresses) {
+  // A question picked in Notifications with no live terminal (backlog-notify's review.js
+  // selection()): nothing to follow, never the focused agent.
+  if (selected?.from === "notifications" && !selected.terminal) return null;
   const picked = selected?.terminal ?? null;
   if (picked && liveAddresses.has(picked)) return picked;
   return focusedAgent ?? null;
@@ -63,6 +66,15 @@ export function timedClient(client, ms, writes = WRITES, sleep = defaultSleep) {
     call: (name, args) => (writes.has(name) ? client.call(name, args) : withTimeout(client.call(name, args), ms, name, sleep)),
     forget: () => client.forget(),
   };
+}
+
+// The terminal the Devbook tab shows, as the other tool panes follow: the session picked in the menu
+// (or Notifications) while it lives, nothing for a question with no live terminal, else the focused
+// agent; with no agent focused — the person is in the tool pane itself — the session it showed
+// (`kept`) while that terminal lives.
+export function tabAddress(selected, focusedAgent, kept, liveAddresses) {
+  const held = kept && liveAddresses.has(kept) ? kept : null;
+  return followedAddress(selected, focusedAgent ?? held, liveAddresses);
 }
 
 // A GitHub remote's owner/name, from either spelling git keeps it in; null for anything else.

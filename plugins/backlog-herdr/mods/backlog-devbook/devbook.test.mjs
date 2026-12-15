@@ -1,7 +1,7 @@
 // node --test devbook.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chapterName, followedAddress, isManager, planTagOf, sessionKindOf, timedClient, withTimeout, WRITES, groupOf, noteAddress, noteBody, repositoryOfRemote, sectionAt, slugOf, treeOf } from "./devbook.js";
+import { chapterName, followedAddress, tabAddress, isManager, planTagOf, sessionKindOf, timedClient, withTimeout, WRITES, groupOf, noteAddress, noteBody, repositoryOfRemote, sectionAt, slugOf, treeOf } from "./devbook.js";
 
 test("the followed terminal: the menu's pick while it lives, else the focused agent", () => {
   const live = new Set(["t1", "t2"]);
@@ -148,4 +148,34 @@ test("withTimeout times out through the sleep it is given, needing no clearTimeo
   wake();
   await assert.rejects(pending, /list_entries did not answer in 20 s/);
   assert.equal(await withTimeout(Promise.resolve(3), 20_000, "x", () => new Promise(() => {})), 3);
+});
+
+test("Devbook follows nothing for a Notifications question with no live terminal", () => {
+  const unlinked = { terminal: null, tab: null, from: "notifications", question: "q7", evidence: [] };
+  assert.equal(followedAddress(unlinked, "t9", new Set(["t9"])), null);
+});
+
+test("Devbook still follows focus for any other pick without a terminal", () => {
+  assert.equal(followedAddress({ terminal: null, from: "agents" }, "t9", new Set(["t9"])), "t9");
+  assert.equal(followedAddress(null, "t9", new Set(["t9"])), "t9");
+  assert.equal(followedAddress({ terminal: "t1", from: "notifications", question: "q7" }, "t9", new Set(["t1", "t9"])), "t1", "a linked question follows its terminal");
+});
+
+test("the Devbook tab follows a session newly picked in the menu, not the first one it showed", () => {
+  const live = new Set(["t1", "t2"]);
+  assert.equal(tabAddress({ terminal: "t2", tab: "b", from: "agents" }, null, "t1", live), "t2");
+});
+
+test("the Devbook tab follows nothing for a Notifications question with no live terminal", () => {
+  const live = new Set(["t1", "t9"]);
+  assert.equal(tabAddress({ terminal: null, tab: null, from: "notifications", question: "q7" }, "t9", "t1", live), null);
+  assert.equal(tabAddress({ terminal: "t9", tab: "a", from: "notifications", question: "q7" }, null, "t1", live), "t9", "a linked question follows its terminal");
+});
+
+test("with nothing picked the Devbook tab follows focus, else keeps its session while it lives", () => {
+  const live = new Set(["t1", "t3"]);
+  assert.equal(tabAddress(null, "t3", "t1", live), "t3");
+  assert.equal(tabAddress(null, null, "t1", live), "t1", "focus on the tool pane itself names no agent");
+  assert.equal(tabAddress(null, null, "gone", live), null);
+  assert.equal(tabAddress({ terminal: "gone", from: "agents" }, null, "t1", live), "t1", "a pick whose terminal ended falls back as Changes does");
 });

@@ -12,6 +12,9 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Which terminal the tab follows: the menu's pick while it names a live terminal, else the
 // focused tab's agent.
 export function followedAddress(selected, focusedAgent, liveAddresses) {
+  // A question picked in Notifications with no live terminal (backlog-notify's review.js
+  // selection()): nothing to follow, never the focused agent.
+  if (selected?.from === "notifications" && !selected.terminal) return null;
   const picked = selected?.terminal ?? null;
   if (picked && liveAddresses.has(picked)) return picked;
   return focusedAgent ?? null;
@@ -247,4 +250,13 @@ export function claudeFoldersFrom(settingsText, home) {
   const under = (f) => base !== "" && f.toLowerCase().startsWith(`${base.toLowerCase()}/`);
   const all = [`${base}/.claude`, ...accounts.map((a) => (typeof a?.configDir === "string" ? slashedFolder(a.configDir) : "")).filter(under)];
   return all.filter((f, i) => all.findIndex((g) => g.toLowerCase() === f.toLowerCase()) === i);
+}
+
+// Whether the Delivery tab has content for the followed session: a run of its worktree (list_runs'
+// runs) that names the session — not merely the newest run there — or the run a question names.
+// Null before list_runs answers.
+export function hasContent(runs, sessionId, runId = null) {
+  if (!Array.isArray(runs)) return null;
+  const id = sessionId ? String(sessionId).toLowerCase() : null;
+  return runs.some((r) => (id && names(r, id)) || (runId != null && r?.id === runId));
 }

@@ -1,15 +1,26 @@
 // The needs-you logic without herdr: what the shared state holds, which questions are new, the
-// toast a question raises and the answer_question arguments a card's pick makes. main.js draws it;
-// needs-you.test.mjs holds it.
+// toast a question raises, the bell's label and the answer_question arguments a card's pick makes.
+// main.js draws it; needs-you.test.mjs holds it.
 
 // Read by the menu mods for their badges and by the answer card.
 export const SHARED = "backlog.needsYou";
-// The mod herdr opens as the answer card (mod.json's overlay) when a toast's Open is pressed.
+// The mod that lists the open questions (the Menu's Notifications part) and shows the
+// Notifications page.
 export const MOD = "backlog-notify";
 
-// The answer card's size: room for the question's evidence (its Markdown body) beside the answers.
-// Every mod that opens the card opens it at this size.
-export const CARD = Object.freeze({ width: 760, height: 680 });
+// The mod that polls Backlog, raises the toasts and opens the page: the top bar's bell, which is
+// always on screen, so its commands always arrive (herdr delivers <mod>.<command> to shown copies
+// only).
+export const TOPBAR = "backlog-topbar";
+
+// The question the Menu's part highlights and the page shows: { id, at }. The top bar's bell, a
+// toast, the palette, a row's click, and the page's Previous, Next and answer write it.
+export const PICKED = "backlog.selectedQuestion";
+
+// What opens the Notifications page once the pick is written: backlog-area's own command, which
+// expands a collapsed Session area (leaving full screen) and selects the page (buttons.js
+// NOTIFICATIONS_COMMAND). Some backlog-area copy always shows to run it.
+export const OPEN_PAGE = "backlog-area.notifications";
 
 // The origin system the card wears the sparkles glyph for: NotificationOrigins.ClaudeCode on the
 // server, as the phone's card does. Any other system keeps its name.
@@ -76,17 +87,40 @@ export function fresh(questions, seen) {
 }
 
 // The notify() call a new question makes: the design's needs-you toast. herdr's toast runs one
-// action when clicked, so clicking it is Open — the answer card, mod.json's overlay — and Later
-// is letting it go: the question stays on the bell and in backlog.needsYou.
+// action when clicked: the top bar's command notification-<id>, which opens the Notifications page
+// on that question (pickOf). Letting the toast go leaves the question on the bell and in
+// backlog.needsYou.
 export function toast(question) {
   const n = {
     title: question.title || "Backlog needs you",
     level: "warning",
-    action: { name: "mod.open", args: { name: MOD } },
+    action: { name: `${TOPBAR}.notification-${question.id}` },
   };
   if (question.summary) n.body = `${question.summary} — click to answer`;
   else n.body = "Click to answer";
   return n;
+}
+
+// The question a top bar command opens the page on: notification-<id> (a toast's click) that one;
+// notifications (the bell's click) the oldest open one, or none ({ id: null }) so the page says
+// nothing is waiting. Null for any other command. `published` is backlog.needsYou. The palette goes
+// through backlog-area's answer-notifications instead.
+export function pickOf(command, published, now = Date.now()) {
+  const name = String(command ?? "");
+  if (name === "notifications") {
+    const oldest = [...(published?.questions ?? [])]
+      .sort((a, b) => String(a.askedAt ?? "").localeCompare(String(b.askedAt ?? "")))[0];
+    return { id: oldest?.id ?? null, at: now };
+  }
+  const m = /^notification-(.+)$/.exec(name);
+  return m ? { id: m[1], at: now } : null;
+}
+
+// The bell's tooltip and accessible name, from backlog.needsYou and the last read's error.
+export function bellLabel(published, error) {
+  const count = published?.count ?? 0;
+  if (error) return `Backlog unreachable: ${error}`;
+  return count ? `Notifications, ${count} waiting on you` : "Notifications, nothing waiting on you";
 }
 
 // The answer_question arguments for a pick: `choices` the choice ids picked, `text` what was

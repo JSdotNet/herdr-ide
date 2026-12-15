@@ -1,7 +1,9 @@
 // One area of the Backlog layout (layouts/backlog.json): its header strip with full screen and
 // collapse, or, with props.rail, the 36 px rail it collapses to. props: { area, label, rail?, stack?,
-// full? } — full: false drops the full screen button (Activity, a card sized to its content;
-// the Queue). The strip names no area: what the area shows already says it, so `label` is the
+// full?, activity? } — full: false drops the full screen button (the Queue); activity: true (the
+// Session header) adds the Activity button, which shows or hides the Activity pane on the right of
+// the Session column (`layout.toggle`, ./buttons.js activityButton) and reads as active while it
+// shows. The strip names no area: what the area shows already says it, so `label` is the
 // rail's text and the buttons' tooltips. With props.footer it is instead the Menu's footer: one row,
 // Add machine with the layout settings and Settings buttons beside it.
 // Opened as an overlay it is the Backlog settings dialog, in three tabs (./buttons.js SETTINGS_TABS).
@@ -24,27 +26,33 @@
 // way out (`layout.show`), giving a fixed-width area a weight meanwhile (`layout.resize`); the session area also zooms the focused pane of a split tab
 // (`pane.zoom`). The session header switches its Chat / Terminal stack (`layout.select`).
 //
-// props.scope says what the area covers (./scope.js). "session": the Session area and its Session
-// details share an accent underline and both name the session they show. The Queue's strip
+// props.scope says what the area covers (./scope.js). "session": the Session header carries an accent
+// underline and names the session it shows, which its Activity pane shows too. The Queue's strip
 // carries the Dispatch switch, drawn from what backlog-queue publishes and handed back to it as a
 // request (DISPATCH), since only that mod talks to Backlog.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { exists as fileExists, mkdir, readFile } from "fs/promises";
+import { exists as fileExists, mkdir, readdir, readFile } from "fs/promises";
 import os from "os";
-import { agents, appHome, checking, closeOverlay, exec, home, layout, nextCommand, panes, pickFolder, focused, props, readTextFile, run, shared, setShared, spaces, theme, updates, writeTextFile } from "herdr";
+import { agents, appHome, checking, closeOverlay, exec, home, layout, nextCommand, panes, pickFolder, focused, props, readTextFile, run, shared, setShared, spaces, theme, updates, window as app, writeTextFile } from "herdr";
 import { badge, button as buttonStyle, fonts, message as messageStyle, palette, sectionHeader } from "./backlog-theme.js";
 import { PARTS, applyTo, canTurnOff, find, isOn, layoutCommands, settingsFrom, settingsPath, settingsText, withPart } from "./layout-settings.js";
 import { installedPluginFrom, stampFrom, stampPath, updateState, updateText } from "./mods-update.js";
 import {
   DEFAULT_ACCOUNT, MODES, accountUses, accountWarnings, ensurePluginCacheFile, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath,
-  settingsText as agentSettingsText, underHome, withAccount, withAgentAccount, withFolder, withProfile, withRepositoryAccount, withoutAccount,
+  settingsText as agentSettingsText, withAccount, withAgentAccount, withFolder, withProfile, withRepositoryAccount, withoutAccount,
 } from "./agent-settings.js";
+import { claudeFiles } from "./claude-files.js";
 import { SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
-import { AGENT_SETTINGS_COMMAND, NEW_SESSION_COMMAND, TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS, commandCopy, headerButtons, settingsTabFrom } from "./buttons.js";
+import { CONTENT, autoCollapse, emptyLabel, shownTabs, toolKey } from "./tool-tabs.js";
+import {
+  AGENT_SETTINGS_COMMAND, ANSWER_COMMAND, PICKED_QUESTION, answerPick, NEW_SESSION_COMMAND, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW,
+  TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS,
+  activityButton, commandCopy, headerButtons, restorableIds, settingsTabFrom,
+} from "./buttons.js";
 
-export const AREAS = ["sidebar", "session", "session-sidebar", "tools", "queue"];
+export const AREAS = ["sidebar", "session", "tools", "queue"];
 // The area shown full screen: { area, shown: [ids hidden on the way in], zoomed: pane | null }.
 const FULL = "backlog.full";
 // What backlog-queue publishes for the rail's count.
@@ -56,12 +64,33 @@ const VIEWS = { stack: "views", chat: "chat", terminal: "main" };
 // the flag holds a token of this start rather than `true`: a restart applies them again.
 const APPLIED = "backlog.layoutApplied";
 const START = `${Date.now()}-${Math.random()}`;
+// An account's Claude folder, read wherever it is (./claude-files.js, backlog-agents' copy).
+const claudeFs = claudeFiles({ fs: { readdir, readFile, exists: fileExists }, readTextFile, exec, home: home() });
 
 const rail = (area) => `${area}-rail`;
+
+// The Tool panes' stack, whose tabs the tools header draws.
+const TOOL_TABS = "tool-tabs";
+// How often the tools header checks which tabs have content (./tool-tabs.js).
+const TOOLS_TICK_MS = 1_000;
 
 const tree = () => layout();
 const exists = (id) => find(tree(), id) !== null;
 const hidden = (id) => find(tree(), id)?.hidden === true;
+
+// The Tool panes tabs to draw now: the ones Layout settings has on (`on`, not hidden) that have
+// content for what the panes follow — the picked session, a question's own evidence, or the focused
+// agent — by the reports the panes publish (./tool-tabs.js shownTabs). `select`: the tab to select
+// when the active one is not drawn.
+function toolTabsNow() {
+  const stack = find(tree(), TOOL_TABS);
+  const on = (stack?.children ?? []).filter((c) => !c.hidden && c.id).map((c) => c.id);
+  const selected = shared(SELECTED);
+  const agent = focused()?.agent ?? agents().find((a) => a.focused)?.address ?? null;
+  const key = toolKey(selected, agent);
+  const { tabs, select } = shownTabs(on, shared(CONTENT), key, stack?.active ?? null, selected?.evidence ?? []);
+  return { stack, on, selected, key, tabs, select };
+}
 
 // Opens the Backlog settings dialog on one of its tabs (./buttons.js settingsTabFrom).
 function openSettings(tab) {
@@ -73,6 +102,14 @@ function openSettings(tab) {
 export function openNewSession() {
   expand("session");
   run("layout.select", { ...NEW_SESSION_VIEW });
+}
+
+// Shows backlog-notify's Notifications page in the Session area, expanding the area first (and
+// leaving full screen). The question it shows is the one written to backlog.selectedQuestion just
+// before by whoever ran the command: the top bar's bell, a toast, the palette, a Notifications row.
+export function openNotifications() {
+  expand("session");
+  run("layout.select", { ...NOTIFICATIONS_VIEW });
 }
 
 export function collapse(area) {
@@ -112,7 +149,7 @@ function leaveFull() {
   const full = shared(FULL);
   if (!full) return;
   if (full.px !== null && full.px !== undefined) run("layout.resize", { id: full.area, px: full.px });
-  for (const id of full.shown ?? []) run("layout.show", { id });
+  for (const id of restorableIds(full.shown, exists)) run("layout.show", { id });
   if (full.zoomed && panes().find((p) => p.pane === full.zoomed)?.zoomed) run("pane.zoom", { pane: full.zoomed });
   setShared(FULL, null);
 }
@@ -207,13 +244,9 @@ const pluginCacheFile = (account = null) => ensurePluginCacheFile({
 async function accountWarningsOf(settings) {
   const out = {};
   for (const a of settings.accounts) {
-    if (!underHome(a.configDir, home())) {
-      out[a.id] = accountWarnings({ configDir: a.configDir, home: home() });
-      continue;
-    }
-    const credentials = await fileExists(`${a.configDir}/.credentials.json`).catch(() => false);
-    const claudeJson = await readFile(`${a.configDir}/.claude.json`, "utf8").catch(() => null);
-    const installedText = await readFile(`${a.configDir}/plugins/installed_plugins.json`, "utf8").catch(() => null);
+    const credentials = await claudeFs.exists(`${a.configDir}/.credentials.json`);
+    const claudeJson = await claudeFs.readText(`${a.configDir}/.claude.json`);
+    const installedText = await claudeFs.readText(`${a.configDir}/plugins/installed_plugins.json`);
     out[a.id] = accountWarnings({ credentials, claudeJson, installedText, platform: os.platform() });
   }
   return out;
@@ -255,6 +288,13 @@ export default class Area extends View {
     const p = props() ?? {};
     if (p.overlay) return this.initDialog(cx);
     if (checking()) return;
+    // The tools header keeps the active tab among the ones drawn, and collapses the area to its rail
+    // while no tab has content (Decision N1, ./tool-tabs.js autoCollapse).
+    if (p.area === "tools" && !p.rail && p.stack === TOOL_TABS) {
+      this.collapsedBy = null;
+      this.toolsKey = undefined;
+      cx.timer.every(TOOLS_TICK_MS, () => this.toolsTick());
+    }
     if (p.area === "session" && !p.rail && !p.footer && shared(APPLIED) !== START) {
       setShared(APPLIED, START);
       // A start that cannot apply them leaves the layout as herdr restored it.
@@ -271,6 +311,8 @@ export default class Area extends View {
         const mine = area ? `${area}-${isRail ? "rail" : "head"}` : null;
         if (mine && commandCopy(tree()) === mine) {
           if (command === NEW_SESSION_COMMAND) openNewSession();
+          else if (command === NOTIFICATIONS_COMMAND) openNotifications();
+          else if (command === ANSWER_COMMAND) { setShared(PICKED_QUESTION, answerPick()); openNotifications(); }
           else if (command === AGENT_SETTINGS_COMMAND) openSettings("agents");
         }
         // Full screen changes which copies show, so the first shown copy could change between two
@@ -279,6 +321,27 @@ export default class Area extends View {
         cx.notify();
       }
     });
+  }
+
+  toolsTick() {
+    if (app()?.visible === false) return;
+    const now = toolTabsNow();
+    if (!now.stack) return;
+    // Full screen, or the Tool panes off in Layout settings (the area and its rail both hidden):
+    // the rule leaves the area, and its active tab, as they are.
+    const collapsed = hidden("tools");
+    if (shared(FULL) || (collapsed && hidden(rail("tools")))) return;
+    if (now.select) run("layout.select", { stack: TOOL_TABS, child: now.select });
+    // Another session or question: an area the person held open with nothing to show is the
+    // rule's again.
+    if (now.key !== this.toolsKey) {
+      this.toolsKey = now.key;
+      if (this.collapsedBy === "held") this.collapsedBy = null;
+    }
+    const next = autoCollapse(now.on.map((id) => now.tabs.includes(id)), this.collapsedBy, collapsed);
+    this.collapsedBy = next.collapsedBy;
+    if (next.action === "collapse") collapse("tools");
+    else if (next.action === "expand") expand("tools");
   }
 
   // --- The Backlog settings dialog -------------------------------------------------------------
@@ -414,12 +477,17 @@ export default class Area extends View {
     const settings = this.dialog.settings;
     const on = isOn(settings, part.id);
     const locked = on && !canTurnOff(settings, part.id);
-    return h_flex().id(`part-${part.id}`).flex_none().h(32).px(8).gap(8).items_center()
+    const row = h_flex().id(`part-${part.id}`).flex_none().h(32).px(8).gap(8).items_center()
       .when(Boolean(part.parent), (el) => el.pl(26))
       .when(!locked, (el) => el.cursor_pointer().on_click((_e, cx) => this.toggle(cx, part.id, !on)))
       .when(locked, (el) => el.opacity(0.5).tooltip(GUARD[part.parent] ?? "This part cannot be turned off."))
       .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(part.label))
       .child(switchView(t, on));
+    // A part whose switch does more than show and hide it says so under the switch.
+    if (!part.note) return row;
+    return v_flex().id(`part-${part.id}-with-note`).flex_none()
+      .child(row)
+      .child(div().id(`part-${part.id}-note`).px(8).pb(6).text_size(11).text_color(t.muted).child(part.note));
   }
 
   // The Layout tab: one list, each column a row and its parts indented under it.
@@ -784,7 +852,7 @@ export default class Area extends View {
   render() {
     if (this.dialog) return this.renderDialog();
     const t = palette(theme());
-    const { area, label = area ?? "", rail: isRail, stack, scope, full: fullScreen, newSession, footer } = props() ?? {};
+    const { area, label = area ?? "", rail: isRail, stack, scope, full: fullScreen, newSession, activity, footer } = props() ?? {};
     if (footer) return this.footerView(t);
     if (!area) return div();
     if (isRail) return this.railView(t, area, label);
@@ -804,13 +872,16 @@ export default class Area extends View {
       .child(text);
     const view = (child, text) => tab(views, VIEWS.stack, child, text);
     const tabs = stack ? find(tree(), stack) : null;
-    const shown = (tabs?.children ?? []).filter((c) => !c.hidden && c.id);
+    // The Tool panes draw only the tabs with content (./tool-tabs.js); hiding one is not drawing it,
+    // never layout.hide, so Layout settings' own hide and show stay the person's.
+    const toolTabs = stack === TOOL_TABS ? toolTabsNow() : null;
+    const shown = (tabs?.children ?? []).filter((c) => !c.hidden && c.id && (!toolTabs || toolTabs.tabs.includes(c.id)));
+    const nothing = toolTabs && shown.length === 0 ? emptyLabel(toolTabs.selected) : null;
     const ofSession = scope === "session";
     const here = ofSession ? focused() : null;
     const tabName = here ? spaces().flatMap((s) => s.tabs ?? []).find((tb) => tb.id === here.tab)?.name ?? null : null;
     const followed = ofSession ? followedSessionName(shared(SELECTED), here?.agent, agents(), tabName, here?.tab ?? null) : null;
-    // The Session area's own header says New session while that view shows (Activity
-    // keeps naming the session it shows).
+    // The Session area's own header says New session while that view shows.
     const sessionName = area === "session" ? sessionHeaderName(views?.active, followed) : followed;
 
     return h_flex()
@@ -827,16 +898,24 @@ export default class Area extends View {
         .when(Boolean(sessionName), (el) => el.child(div().id(`scope-${area}`).min_w(0).truncate().text_size(11)
           .text_color(t.foreground).tooltip(sessionHeaderTip(area === "session" ? views?.active : null, sessionName)).child(sessionName)))
         .when(shown.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
-          .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id))))))
+          .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id)))))
+        .when(Boolean(nothing), (el) => el.child(div().id("tools-nothing").min_w(0).truncate().text_size(11).text_color(t.muted).child(nothing))))
       .when(Boolean(views), (el) => el.child(h_flex().gap(2).text_size(11)
         .child(view(VIEWS.chat, "Chat"))
         .child(view(VIEWS.terminal, "Terminal"))))
       .when(area === "queue", (el) => { const sw = this.dispatchSwitch(t); return sw ? el.child(sw) : el; })
-      .children(headerButtons({ full: fullScreen, newSession, isFull }).map((b) => this.headerButton(t, b, area, label, isFull)));
+      .children(headerButtons({ full: fullScreen, newSession, activity, isFull }).map((b) => this.headerButton(t, b, area, label, isFull)));
   }
 
   headerButton(t, kind, area, label, isFull) {
     if (kind === "new") return this.button(t, `new-session-${area}`, "new", "New session", () => openNewSession());
+    if (kind === "activity") {
+      // The pane is a node of the Session column, so this is Collapse's toggle on it: herdr keeps
+      // it shown or hidden, and its width, as it keeps every click on the layout.
+      const b = activityButton(tree());
+      return this.button(t, `activity-${area}`, "activity", b.tip, () => run(b.command.command, b.command.args), b.active ? t.foreground : undefined)
+        .when(b.active, (el) => el.bg(t.selected));
+    }
     if (kind === "full") {
       return this.button(t, `full-${area}`, isFull ? "unfull" : "full",
         `${isFull ? "Exit full screen" : "Full screen"}: ${label}`,

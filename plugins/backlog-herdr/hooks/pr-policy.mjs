@@ -3,7 +3,9 @@
 // (hooks/hooks.json): only a session that execute-plan or the orchestrator started opens a pull
 // request unattended. Those start Claude through start-claude.ps1 with --backlog-unattended
 // <plan|orchestrator>, which sets BACKLOG_UNATTENDED on the claude process; a hook inherits
-// claude's environment, in a sub-agent too, and a tool call cannot set it for claude.
+// claude's environment, in a sub-agent too, and a tool call cannot set it for claude. The
+// orchestrator runs the launcher under pwsh -NoExit, so a bare `claude --resume` the person types in
+// the launcher's shell once Claude has ended inherits the marker too.
 //
 // The policy is herdr's: it holds only a session in a herdr terminal, which herdr marks with
 // HC_TERMINAL_ID. A session outside one — Claude Desktop's, which backlog-desktop's execute-plan and

@@ -16,12 +16,14 @@ import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { readFile, readdir, exists, mkdir, unlink, rmdir } from "fs/promises";
 import os from "os";
-import { agents, appHome, checking, exec, focused, hc, home, notify, panes, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, hc, home, notify, panes, readTextFile, setShared, shared, terminals, theme, window as app } from "herdr";
 import { claudeFoldersReader } from "./agent-settings.js";
+import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import {
-  SELECTED, emptyFacts, entryDue, folderName, followedAddress, foldText, groupedView, labelledSession, markOf, previewOf,
+  SELECTED, emptyFacts, entryDue, folderName, followedAddress, foldText, groupedView, hasContent, labelledSession, markOf, previewOf,
   sessionKind, subagentTranscripts, subagentsFolder, transcriptSet,
 } from "./artifacts.js";
+import { CONTENT, reported } from "./tool-tabs.js";
 import { button as buttonStyle, design, fonts, message, palette } from "./backlog-theme.js";
 
 const MOD = "backlog-artifacts";
@@ -29,6 +31,8 @@ const CLAUDE = `${home()}/.claude`;
 // Every Claude folder a session may run under: ~/.claude, then each account's in the Backlog agent
 // settings (./agent-settings.js claudeFoldersReader, backlog-agents' copy), read again at most every 30 s.
 const claudeFoldersNow = claudeFoldersReader({ read: (path) => readFile(path, "utf8"), appHome, home: home() });
+// Those folders' files, an account's outside home included (./claude-files.js, backlog-agents' copy).
+const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
 // How often the followed session's transcript is looked at; an idle one every IDLE_MS.
 const TICK_MS = 2_000;
 const IDLE_MS = 15_000;
@@ -44,13 +48,6 @@ const CHUNK = 4 * 1024 * 1024;
 // html-preview.py's own limits: the browser gets 24 s, the helper a little more.
 const SNAPSHOT_MS = 35_000;
 const STILLS = "data/backlog-artifacts";
-
-// UTF-8 bytes as a string (this runtime's Buffer can't decode, and there's no TextDecoder).
-function utf8(bytes) {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return decodeURIComponent(escape(bin));
-}
 
 const windows = () => /^win/.test(os.platform());
 
@@ -75,16 +72,13 @@ async function sessionUnder(address) {
   const shell = JSON.parse(got.stdout)?.pid;
   if (!Number.isFinite(shell)) return null;
   // pid → the Claude folder whose sessions/ holds it.
-  const known = new Map();
-  for (const folder of await claudeFoldersNow()) {
-    for (const f of await readdir(`${folder}/sessions`).catch(() => [])) if (f.endsWith(".json")) known.set(Number(f.slice(0, -5)), folder);
-  }
+  const known = await sessionFolders(claudeFs, await claudeFoldersNow());
   const tree = known.has(shell) ? null : await children();
   const queue = [shell];
   while (queue.length) {
     const pid = queue.shift();
     if (known.has(pid)) {
-      const file = JSON.parse(await readFile(`${known.get(pid)}/sessions/${pid}.json`, "utf8"));
+      const file = JSON.parse(await claudeFs.readText(`${known.get(pid)}/sessions/${pid}.json`));
       return typeof file?.sessionId === "string" ? file.sessionId : null;
     }
     queue.push(...(tree?.get(pid) ?? []));
@@ -94,20 +88,7 @@ async function sessionUnder(address) {
 
 // A session's transcript, under whichever Claude folder it ran in.
 async function transcriptOf(sessionId, cwd) {
-  const folders = await claudeFoldersNow();
-  if (cwd) {
-    for (const folder of folders) {
-      const guess = `${folder}/projects/${folderName(cwd)}/${sessionId}.jsonl`;
-      if (await exists(guess)) return guess;
-    }
-  }
-  for (const folder of folders) {
-    for (const dir of await readdir(`${folder}/projects`).catch(() => [])) {
-      const file = `${folder}/projects/${dir}/${sessionId}.jsonl`;
-      if (await exists(file)) return file;
-    }
-  }
-  return null;
+  return transcriptIn(claudeFs, await claudeFoldersNow(), sessionId, cwd);
 }
 
 const failure = (e) => String(e?.message ?? e);
@@ -179,6 +160,7 @@ export default class Artifacts extends View {
     cx.spawn(async (cx) => {
       try {
         if (await this.refresh()) cx.notify();
+        this.report();
       } catch (e) {
         this.problem = failure(e);
         cx.notify();
@@ -260,21 +242,23 @@ export default class Artifacts extends View {
   }
 
   // Folds the next part of a transcript into its facts — at most CHUNK, ending on a whole line —
-  // for the session's own or an entry's; answers whether its artifacts changed.
+  // for the session's own or an entry's, through ./claude-files.js so an account folder outside
+  // home is read too; answers whether its artifacts changed. `read`: the whole transcript is read,
+  // so what it lists is what the tab has.
   async foldNext(source) {
     const before = JSON.stringify(source.facts.artifacts);
-    const bytes = await readFile(source.file);
-    source.size = bytes.length;
-    if (bytes.length < source.pos) Object.assign(source, { pos: 0, facts: emptyFacts({ sidechain: Boolean(source.sidechain) }) });
-    const last = bytes.lastIndexOf(10) + 1;
-    let end = source.pos + CHUNK < last ? bytes.lastIndexOf(10, source.pos + CHUNK - 1) + 1 : last;
-    if (end <= source.pos) end = last;
-    if (end > source.pos) {
-      foldText(source.facts, utf8(bytes.subarray(source.pos, end)));
-      source.pos = end;
+    let got = await claudeFs.readAfter(source.file, source.pos, CHUNK);
+    if (got?.text === null) {
+      Object.assign(source, { pos: 0, facts: emptyFacts({ sidechain: Boolean(source.sidechain) }) });
+      got = await claudeFs.readAfter(source.file, 0, CHUNK);
     }
-    // Read to its last whole line: a partial line left is not owed a read before it grows.
-    if (source.pos === last) source.size = source.pos;
+    if (!got) throw new Error(`The transcript cannot be read: ${source.file}`);
+    if (got.text) foldText(source.facts, got.text);
+    source.pos = got.end;
+    source.read = !got.more;
+    // Still catching up while more whole lines follow; read to its last whole line otherwise, so a
+    // partial line left is not owed a read before it grows (entryDue).
+    source.size = got.more ? Number.MAX_SAFE_INTEGER : source.pos;
     return before !== JSON.stringify(source.facts.artifacts);
   }
 
@@ -289,8 +273,8 @@ export default class Artifacts extends View {
       const folder = subagentsFolder(slash(s.file));
       const subagents = [];
       if (folder) {
-        for (const found of subagentTranscripts(folder, await readdir(folder).catch(() => []))) {
-          const meta = await readFile(found.meta, "utf8").then((text) => JSON.parse(text)).catch(() => null);
+        for (const found of subagentTranscripts(folder, await claudeFs.list(folder))) {
+          const meta = await claudeFs.readText(found.meta).then((text) => (text ? JSON.parse(text) : null)).catch(() => null);
           subagents.push({ ...found, meta });
         }
       }
@@ -318,6 +302,21 @@ export default class Artifacts extends View {
       changed = (await this.foldNext(e).catch(() => false)) || changed;
     }
     return changed;
+  }
+
+  // Tells the Tool panes header whether this tab has content for the session followed
+  // (backlog.toolContent, ./tool-tabs.js): an artifact its transcript lists; none with no session or
+  // no transcript; unknown until the transcript is read to its end, so a tab is not hidden over its
+  // first chunk. A plan's entries count as its own does; a project manager publishes nothing itself.
+  report() {
+    const s = this.shown;
+    if (!s) return;
+    let has;
+    if (s.kind === "manager" || !s.sessionId || !s.file) has = false;
+    else if (hasContent(s.facts) || this.groups().length > 0) has = true;
+    else has = s.read ? false : null;
+    const next = reported(shared(CONTENT), "artifacts", s.address, has);
+    if (next) setShared(CONTENT, next);
   }
 
   // Leaves the session shown: its stills are deleted.
@@ -366,7 +365,7 @@ export default class Artifacts extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        if (!(await exists(a.file))) throw new Error(`The HTML it was published from is gone: ${a.file}`);
+        if (!(await claudeFs.exists(a.file))) throw new Error(`The HTML it was published from is gone: ${a.file}`);
         const still = await takeStill(a.file);
         if (this.previews.get(a.url) !== entry) { await dropStill(still); return; }
         const old = entry.still;
