@@ -44,7 +44,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { repositoryOfOrigin } from "../../execute-plan/assets/agent-settings.mjs";
+import { claudeFolders, repositoryOfOrigin, settingsFrom, settingsPath } from "../../execute-plan/assets/agent-settings.mjs";
 import { labelsOf } from "../../execute-plan/assets/plan-children.mjs";
 import { sendOutcome } from "../../orchestrator/assets/herdr-host.mjs";
 import { limitsFrom } from "../../orchestrator/assets/orchestrator-logic.mjs";
@@ -186,8 +186,24 @@ function planChildren(repository, records) {
             repositories[child.cwd] = origin.status === 0 ? repositoryOfOrigin(origin.stdout) : null;
         }
     }
-    // A child runs under the plan's account as a rule; its transcript is looked for there, then in ~/.claude.
-    return planChildRecordsOf({ records, rows: children, labels, repositories, repository }).map((r) => ({ ...r, lastActivityAt: transcriptWrite(r) ?? transcriptWrite({ ...r, configDir: null }) }));
+    // A child runs under the account its clone chose: its transcript is looked for under the plan's
+    // account first, then ~/.claude and every account the person configured (agent-settings.json).
+    const folders = accountFolders();
+    return planChildRecordsOf({ records, rows: children, labels, repositories, repository }).map((r) => ({
+        ...r,
+        lastActivityAt: [r.configDir, ...folders].filter(Boolean).reduce((found, configDir) => found ?? transcriptWrite({ ...r, configDir }), null),
+    }));
+}
+
+// ~/.claude and each account folder herdr's agent settings name.
+function accountFolders() {
+    let text = null;
+    try {
+        text = fs.readFileSync(settingsPath(path.join(os.homedir(), ".config", "herdr-app")), "utf8");
+    } catch {
+        text = null;
+    }
+    return claudeFolders(settingsFrom(text, { home: os.homedir() }), os.homedir());
 }
 
 // A recorded session's transcript's last write: <config dir>/projects/<folder as Claude names it>/<id>.jsonl,

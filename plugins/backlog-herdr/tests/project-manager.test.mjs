@@ -17,7 +17,7 @@ import * as logic from "../skills/project-manager/assets/pm-logic.mjs";
 const {
   aboutOf, blockedOf, checkInOf, closableEntries, closingPullRequests, digestLineOf, entryHintOf, mergedSinceOf,
   passUpOf, projectManagerGrantOf, repeatedStageOf, returnedOf, routeAll, routeQuestion, sessionOf, steerRefusal, stuckOf, watchListOf,
-  planChildRecordsOf,
+  childStateOf, planChildRecordsOf,
 } = logic;
 
 const REPO = "JSdotNet/Backlog";
@@ -307,6 +307,15 @@ test("a recorded plan's herdr children in its repository are its own; another re
   assert.deepEqual(planChildRecordsOf({ records: [...planRecords, { transcriptId: CHILD, repository: REPO, kind: "entry" }], rows: planRows, labels: planLabels, repositories: planRepositories, repository: REPO }).map((c) => c.transcriptId), ["done-child"]);
   // A plan record with no terminal yet has no children to find.
   assert.deepEqual(planChildRecordsOf({ records: [{ ...planRecords[0], terminal: null }], rows: planRows, labels: planLabels, repositories: planRepositories, repository: REPO }), []);
+});
+
+test("herdr's state of a child stands in where Backlog lists none: ended, waiting on the person, or working", () => {
+  assert.deepEqual(
+    [{ state: "exited" }, { state: "live", status: "done" }, { state: "live", status: "idle" }, { state: "live", status: "blocked" }, { state: "live", status: "working" }, { state: "live" }].map(childStateOf),
+    ["finished", "finished", "finished", "waiting", null, null],
+  );
+  const blockedChild = watchListOf({ sessions: [], records: [{ transcriptId: CHILD, kind: "plan-child", plan: PLAN, state: childStateOf({ state: "live", status: "blocked" }), lastActivityAt: ago(90) }], now: NOW });
+  assert.equal(stuckOf({ session: blockedChild[0], now: NOW }), null);
 });
 
 test("a plan's children are watched, steered and followed up like its sessions; herdr's exited one long ago drops off", () => {

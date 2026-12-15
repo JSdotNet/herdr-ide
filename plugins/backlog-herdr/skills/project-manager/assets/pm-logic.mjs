@@ -162,7 +162,15 @@ export function entryHintOf(title) {
 // counting as another's — and it carries the `claude.session` label execute-plan gives it; a
 // person's own session in the clone is no plan's child and never one. `records` are the
 // orchestrator's records for this repository, `rows` `hc ls --json --all`'s terminals, `labels`
-// each child terminal's `hc get` labels by address. A child no longer live counts as finished.
+// each child terminal's `hc get` labels by address. herdr's state stands in where list_sessions
+// lists no state: a child no longer live, or whose turn ended (`done`, `idle`), counts as finished,
+// one `blocked` on a dialog as waiting on the person, any other as working.
+const CHILD_STATE_OF_STATUS = Object.freeze({ blocked: "waiting", done: "finished", idle: "finished" });
+export function childStateOf(row) {
+  if (row?.state !== "live") return "finished";
+  return CHILD_STATE_OF_STATUS[String(row.status ?? "").toLowerCase()] ?? null;
+}
+
 export function planChildRecordsOf({ records = [], rows = [], labels = {}, repositories = {}, repository }) {
   const known = new Set(records.filter((r) => r?.transcriptId).map((r) => String(r.transcriptId)));
   const plans = new Map(records.filter((r) => r?.kind === "plan" && r.terminal).map((r) => [String(r.terminal), r]));
@@ -183,7 +191,7 @@ export function planChildRecordsOf({ records = [], rows = [], labels = {}, repos
       terminal: String(row.address),
       folder: row.cwd ?? null,
       configDir: plan.configDir ?? null,
-      state: row.state === "live" ? null : "finished",
+      state: childStateOf(row),
     });
   }
   return out;
