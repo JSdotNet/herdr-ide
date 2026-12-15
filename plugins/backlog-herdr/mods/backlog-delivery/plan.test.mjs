@@ -104,3 +104,16 @@ test("names the plan by its tag, and marks no title for an empty plan", () => {
   assert.equal(planName(null), null);
   assert.equal(planMark({ total: 0, done: 0 }), null);
 });
+
+test("matches a backlog-desktop sub-agent named `<n> - <Title>`, cut to 60 characters", () => {
+  const long = "Migrate the Inbox rules onto the enforced-at checker and its harness";
+  const sessions = [{ key: "agent-1", entryId: null, description: "3 - Rule test harness" }, { key: "agent-2", entryId: null, description: `4 - ${long}`.slice(0, 60) }];
+  assert.equal(sessionOfItem({ id: "a", itemId: null, title: "Rule test harness" }, sessions).key, "agent-1");
+  assert.equal(sessionOfItem({ id: "b", itemId: null, title: long }, sessions).key, "agent-2");
+});
+
+test("a session that matches no item is still listed, not dropped", () => {
+  const m = planModel(items(item("a", "A")), [{ key: "t9", entryId: "elsewhere", description: "Stray entry", address: "t9", run: run(), pr: null }]);
+  assert.deepEqual(m.waves[0].rows.map((r) => [r.title, r.state, r.address]), [["A", "waiting", null], ["Stray entry", "working", "t9"]]);
+  assert.equal(m.total, 2);
+});

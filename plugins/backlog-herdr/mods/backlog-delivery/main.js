@@ -34,7 +34,7 @@ import {
   followedAddress, hasContent, labelledSession, pickRun, planEntries, pullRequestOf, recentMoves, runLine, runMark, sessionCwd, sessionKind, slicesOf,
   statusChip, stepsOf, worktreeKey,
 } from "./delivery.js";
-import { STATE_WORDS, planItemsOf, planMark, planModel, planName, planSegments } from "./plan.js";
+import { STATE_WORDS, planItemsOf, planMark, planModel, planName, planSegments, stateTone } from "./plan.js";
 import { CONTENT, reported } from "./tool-tabs.js";
 
 // How often the shown run is re-read, and a worktree's run list looked at again.
@@ -231,12 +231,14 @@ export default class DeliveryTab extends View {
       fresh = pickRun(listed?.runs, s.sessionId);
       s.runId = fresh?.id ?? null;
     }
+    // The pick moved while Backlog or git answered: that answer belongs to a session no longer shown.
+    const stale = () => this.shown !== s || this.address() !== address;
+    if (stale()) return false;
     if (fresh || !s.runId) s.run = fresh;
-    if (this.shown !== s) return false;
     if (Date.now() - s.prAt > PR_MS) {
       s.prAt = Date.now();
       const got = await branchAndPullRequest(s.worktree);
-      if (this.shown !== s) return false;
+      if (stale()) return false;
       s.branch = got.branch;
       s.pr = got.pr;
     }
@@ -258,9 +260,10 @@ export default class DeliveryTab extends View {
     const stale = () => this.shown !== s || this.address() !== address;
     s.tag = tag ?? s.tag;
     if (s.tag && Date.now() - s.itemsAt > PR_MS) {
-      s.itemsAt = Date.now();
+      // Stamped once Backlog answers: a failed read is tried again after RETRY_MS, not a minute.
       const answer = await this.backlog.call("get_plan_items", { planId: s.tag });
       if (stale()) return false;
+      s.itemsAt = Date.now();
       s.items = planItemsOf(answer);
       if (cwd && !s.base) s.base = await defaultBranch(cwd);
       if (stale()) return false;
@@ -392,7 +395,7 @@ export default class DeliveryTab extends View {
       .when(!narrow, (el) => el.w(220).border_r(1).border_color(t.border).overflow_y_scrollbar())
       .when(narrow, (el) => el.border_b(1).border_color(t.border))
       .children(steps.map((step, i) => this.step(t, step, i, i === at)));
-    const detail = this.detail(t, r, steps[at] ?? null);
+    const detail = this.detail(t, r, steps[at] ?? null, at === steps.length - 1);
     const body = narrow
       ? v_flex().id("run-body").flex_1().min_h(0).overflow_y_scrollbar().child(stepper).child(detail)
       : h_flex().id("run-body").flex_1().min_h(0).items_start().child(stepper).child(detail.flex_1().min_w(0).h_full().overflow_y_scrollbar());
@@ -424,7 +427,7 @@ export default class DeliveryTab extends View {
 
   // The detail of the step the run stands at: its name, its execution's chips, the slices its
   // executions name, the run's latest moves, and Open in Backlog.
-  detail(t, r, step) {
+  detail(t, r, step, last = false) {
     const box = v_flex().id("run-detail").px(16).py(14).gap(14);
     if (!step) return box.child(div().text_size(12).text_color(t.muted).child("This run has no stages yet."));
     const live = step.stages.find((m) => m.status === "in_progress" || m.status === "blocked") ?? step.stages[0];
@@ -432,7 +435,7 @@ export default class DeliveryTab extends View {
     const slices = slicesOf(step.stages);
     const moves = recentMoves(r);
     const heading = step.mark === "needs" ? `${step.name} · waiting on you`
-      : step.mark === "done" && step === stepsOf(r).at(-1) ? `${step.name} · done`
+      : step.mark === "done" && last ? `${step.name} · done`
         : step.meta && step.mark === "active" ? `${step.name} · ${step.meta}` : step.name;
     return box
       .child(v_flex().gap(6)
@@ -496,7 +499,7 @@ export default class DeliveryTab extends View {
         .children(segments.map((sg, i) => div().id(`seg-${i}`).h_full().flex_grow(sg.part).flex_basis(0).bg(stateColors[sg.tone]))))
       .child(h_flex().flex_wrap().gap(14).text_size(12).text_color(t.muted)
         .children(["done", "working", "needs", "waiting"].filter((k) => m.counts[k] > 0).map((k) => h_flex().id(`legend-${k}`).gap(6).items_center()
-          .child(this.dot(stateColors[{ done: "done", working: "working", needs: "needsYou", waiting: "idle" }[k]]))
+          .child(this.dot(stateColors[stateTone(k)]))
           .child(`${m.counts[k]} ${STATE_WORDS[k]}`))));
     const callouts = m.needs.map((row, i) => this.callout(t,
       `waits on Personal Validation${row.pr ? ` — ${row.pr.text} is ready to try` : ""}.`, row.address, `needs-${i}`, row.title));

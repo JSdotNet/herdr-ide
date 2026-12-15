@@ -58,14 +58,26 @@ export function dependencyTitles(item, items) {
   return item.dependsOn.map((ref) => byRef.get(lower(ref))).filter((d) => d && d !== item).map((d) => d.title);
 }
 
+// A sub-agent's description as backlog-desktop execute-plan names it — `<n> - <Title>`, cut to 60
+// characters — reduced to the title part, lower case.
+const describedTitle = (description) => lower(description).replace(/^\d+\s*-\s*/, "");
+
+// Whether a sub-agent's description names an item: the same title, or one cut short of the other.
+function describes(description, title) {
+  const d = describedTitle(description);
+  const t = lower(title);
+  if (!d || !t) return false;
+  return d === t || t.startsWith(d) || d.startsWith(t);
+}
+
 // The session running an item, of the plan's sessions (delivery.js planEntries): the herdr child
 // whose backlog.entry label is the item's id or plan item id, else the sub-agent whose description
-// is the item's title. Null when none has started.
+// names the item's title. Null when none has started.
 export function sessionOfItem(item, sessions) {
   const list = Array.isArray(sessions) ? sessions : [];
   const refs = new Set([lower(item.id), lower(item.itemId)].filter(Boolean));
   return list.find((s) => s.entryId && refs.has(lower(s.entryId)))
-    ?? list.find((s) => !s.entryId && lower(s.description) === lower(item.title))
+    ?? list.find((s) => !s.entryId && describes(s.description, item.title))
     ?? null;
 }
 
@@ -94,7 +106,6 @@ export function itemLine(item, run, depTitles) {
     const loop = [e?.slice != null && e.slice !== "" ? `slice ${e.slice}` : null, Number(e?.round) > 0 ? `round ${e.round}` : null].filter(Boolean).join(", ");
     parts.push(loop ? `${stage}, ${loop}` : stage);
   }
-  if (!run && item.status === "blocked") parts.push("blocked");
   if (depTitles.length && item.status !== "done") parts.push(`needs ${depTitles.join(", ")}`);
   if (!run && item.effort != null) parts.push(`${item.effort} pts`);
   return parts.join(" · ");
@@ -104,10 +115,16 @@ export function itemLine(item, run, depTitles) {
 // worktree's run and pull request: [{ ...entry, run, pr }]. Answers
 // { waves: [{ wave, label, rows }], counts, total, done, current, waveCount, status, needs, integration }.
 // A row: { id, title, state, tone, line, pr: { text, tone } | null, address, queued }.
-export function planModel(items, sessions) {
+export function planModel(planItems, sessions) {
+  // A session that matches no item (an entry filed outside the plan, a renamed one) is still shown,
+  // as a row of its own in the first wave, rather than dropped.
+  const matched = new Set(planItems.map((item) => sessionOfItem(item, sessions)).filter(Boolean));
+  const extra = (Array.isArray(sessions) ? sessions : []).filter((s) => !matched.has(s))
+    .map((s) => ({ id: `session:${s.key}`, itemId: null, title: s.description, status: "", type: "prompt", effort: null, dependsOn: [], session: s }));
+  const items = [...planItems, ...extra];
   const waves = wavesOf(items);
   const rows = items.map((item) => {
-    const s = sessionOfItem(item, sessions);
+    const s = item.session ?? sessionOfItem(item, sessions);
     const run = s?.run ?? null;
     const pr = s?.pr ?? null;
     const state = itemState(item, run, pr);

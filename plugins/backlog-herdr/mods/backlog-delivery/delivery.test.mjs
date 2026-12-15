@@ -283,6 +283,7 @@ test("the loop stays active between implement and review, and is done once both 
   assert.equal(stepsOf(flow(["done", "done", "skipped", "done", "pending"]))[3].mark, "active");
   assert.equal(stepsOf(flow(["done", "done", "skipped", "done", "done"]))[3].mark, "done");
   assert.equal(stepsOf(flow(["done", "done", "skipped", "done", "done"]))[3].meta, "2m");
+  assert.equal(stepsOf(flow(["done", "done", "skipped", "done", "pending"], { status: "cancelled", inProgress: false }))[3].mark, "todo", "a cancelled run's half loop never comes");
 });
 
 test("Personal Validation waiting on the person is the current step, marked needs", () => {

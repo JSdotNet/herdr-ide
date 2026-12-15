@@ -282,12 +282,13 @@ const ACTIVE = new Set(["in_progress", "blocked"]);
 
 // A step's mark: done, active (under way or blocked), needs (Personal Validation waiting on the
 // person), skipped, or todo.
-function stepMark(statuses, { waits = false, gate = false } = {}) {
+function stepMark(statuses, { waits = false, gate = false, over = false } = {}) {
   if (gate && waits) return "needs";
   if (statuses.every((s) => s === "skipped")) return "skipped";
   if (statuses.every((s) => DONE.has(s))) return "done";
   if (statuses.some((s) => ACTIVE.has(s))) return "active";
-  if (statuses.some((s) => DONE.has(s))) return "active";
+  // Half a loop done is under way while the run is; once it has ended, the rest never comes.
+  if (statuses.some((s) => DONE.has(s))) return over ? "todo" : "active";
   return "todo";
 }
 
@@ -305,7 +306,7 @@ export function stepsOf(run) {
     if (folds && isReview(stage)) continue;
     const members = folds && isImplement(stage) ? [stage, list.find(isReview)] : [stage];
     const gate = isValidation(stage);
-    const mark = stepMark(members.map((m) => String(m.status ?? "pending")), { waits, gate });
+    const mark = stepMark(members.map((m) => String(m.status ?? "pending")), { waits, gate, over: ended(run) });
     const name = members.length > 1 ? "Implement ⇄ Review" : String(stage.name ?? "");
     let meta = "";
     if (mark === "skipped") meta = "skipped";
