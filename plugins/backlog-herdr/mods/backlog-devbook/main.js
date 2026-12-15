@@ -5,8 +5,9 @@
 // sends a Devbook note through the Herdr mods grant (devbook_post_note), which is where
 // handle-remarks reads it.
 //
-// The tab belongs to one session: the one picked in the menu (`backlog.selectedSession`) when it
-// opens, else the focused agent, kept while its terminal lives. It reads that session's devbook
+// The tab follows the session the other tool panes follow (./devbook.js tabAddress): the one picked
+// in the menu or Notifications (`backlog.selectedSession`), else the focused agent, else the one it
+// shows while its terminal lives. It reads that session's devbook
 // from the Markdown in its worktree, the way the desktop app does: the chapters `git ls-files`
 // lists under .devbook/, each read from the disk and parsed by devbook-source.js. Note counts
 // stay the default branch's, from list_knowledge_chapters. A session with no worktree, or none
@@ -40,7 +41,7 @@ import { v_flex, h_flex, TextView, InputState, Input, TextareaState, Textarea } 
 import { agents, appHome, checking, exec, focused, home, panes, props, readTextFile, setShared, shared, terminals, theme, window as app, writeTextFile } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { badge, button as buttonStyle, chip, colors, delivery as tones, fontWeight, fonts, message, palette, statusTones } from "./backlog-theme.js";
-import { SELECTED, chapterName, followedAddress, noteBody, repositoryOfRemote } from "./devbook.js";
+import { SELECTED, chapterName, noteBody, repositoryOfRemote, tabAddress } from "./devbook.js";
 import { noteTarget } from "./note-target.js";
 import { HEADING_SIZES, notedRuns, sectionNoteCounts } from "./section-notes.js";
 import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
@@ -131,13 +132,18 @@ export default class DevbookTab extends View {
     cx.timer.after(50, (cx) => this.tick(cx));
   }
 
-  // The session this tab belongs to: the first one followed, kept while its terminal lives; a
-  // closed one hands the tab to the session followed now.
+  // The session this tab shows, followed as the other tool panes follow it (./devbook.js
+  // tabAddress): the menu's or Notifications' pick, else the focused agent, else the one shown while
+  // it lives. Another session's "This session" list is read afresh.
   address() {
     const live = new Set(terminals().map((t) => t.address));
-    if (this.session && live.has(this.session)) return this.session;
     const agent = focused()?.agent ?? agents().find((a) => a.focused)?.address ?? null;
-    this.session = followedAddress(shared(SELECTED), agent, live);
+    const next = tabAddress(shared(SELECTED), agent, this.session, live);
+    if (next !== this.session) {
+      this.session = next;
+      this.related = null;
+      this.relatedAt = 0;
+    }
     return this.session;
   }
 

@@ -16,6 +16,15 @@ export function followedAddress(selected, focusedAgent, liveAddresses) {
   return focusedAgent ?? null;
 }
 
+// The terminal the Devbook tab shows, as the other tool panes follow: the session picked in the menu
+// (or Notifications) while it lives, nothing for a question with no live terminal, else the focused
+// agent; with no agent focused — the person is in the tool pane itself — the session it showed
+// (`kept`) while that terminal lives.
+export function tabAddress(selected, focusedAgent, kept, liveAddresses) {
+  const held = kept && liveAddresses.has(kept) ? kept : null;
+  return followedAddress(selected, focusedAgent ?? held, liveAddresses);
+}
+
 // A GitHub remote's owner/name, from either spelling git keeps it in; null for anything else.
 export function repositoryOfRemote(url) {
   const m = /github\.com[:/]+([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?\s*$/i.exec(String(url ?? "").trim());

@@ -480,8 +480,10 @@ The Context section reads the main thread only; a sub-agent's request and reply 
 ## The Devbook tab
 
 `backlog-devbook` is the Devbook tab of the tool panes, the design's Devbook artboard. The tab
-belongs to one session: the one picked in the menu (`backlog.selectedSession`) when it opens, else
-the focused agent, kept while its terminal lives. It reads that session's devbook the way the
+follows the session Changes follows: the one picked in the menu or in Notifications
+(`backlog.selectedSession`) while its terminal lives, nothing for a question with no live terminal,
+else the focused agent, else the session it shows while its terminal lives (`devbook.js` `tabAddress`);
+another session's *This session* list is read afresh. It reads that session's devbook the way the
 desktop app does, from the Markdown in the session's worktree, and draws it as soon as it opens.
 Its tab is drawn while *This session* lists a chapter — Referenced, Changed or Noted
 (`session-list.js` `hasContent`) — and, for a question, when its evidence names the devbook.
