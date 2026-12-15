@@ -46,6 +46,11 @@
   line below to know this launcher takes the option:
   # accepts: --backlog-unattended
 
+  The orchestrator starts this script as pwsh -NoExit -File: when claude ends, this script's own
+  PowerShell stays as the tab's shell, with the BACKLOG_UNATTENDED and CLAUDE_CONFIG_DIR it set, so
+  a bare `claude --resume <id>` the person types there stays marked and on the same account. A start
+  whose PowerShell had -NoExit before -File keeps it in the resume command too.
+
   The report follows crates/herdr-core/src/resume/protocol.rs of herdrdev/herdr-core (0.1.23):
     ESC ] 7577 ; pid=<pid>:time=<unix seconds>:argv=<b64>,<b64>...:cwd=<b64>:mac=<hex> BEL
   where mac is the SHA-256 of "<everything before :mac>:<OSC7577_TOKEN>" in lowercase hex. The
@@ -122,6 +127,18 @@ function Get-ResumeArguments {
   }
   if (-not $continues) { $kept.Insert(0, '--continue') }
   return , $kept.ToArray()
+}
+
+function Get-ShellKeptOpen {
+  # -NoExit when this script's own PowerShell was started with it, before -File (after -File
+  # every argument is the script's), so a restored terminal keeps the shell, and the marker and
+  # account in it, the way the first start did; else nothing. PowerShell takes any prefix of
+  # -NoExit from -noe, and of -File from -f.
+  $line = [Environment]::GetCommandLineArgs()
+  for ($i = 1; $i -lt $line.Count; $i++) {
+    if ($line[$i] -match '^[-/]f(i|il|ile)?$') { return }
+    if ($line[$i] -match '^[-/]noe(x|xi|xit)?$') { return '-NoExit' }
+  }
 }
 
 function ConvertTo-Base64 {
@@ -270,8 +287,8 @@ if ($resumable) {
   $shell = (Get-Process -Id $PID).Path
   $own = if ($configDir) { @('--config-dir', $configDir) } elseif ($defaultAccount) { @('--default-account') } else { @() }
   $marker = if ($unattended) { @('--backlog-unattended', $unattended) } else { @() }
-  $resume = @($shell, '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath) + $own + $marker +
-    (Get-ResumeArguments -Arguments $claudeArguments)
+  $resume = @($shell, '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass') + @(Get-ShellKeptOpen) + @('-File', $PSCommandPath) +
+    $own + $marker + (Get-ResumeArguments -Arguments $claudeArguments)
   $argv = ($resume | ForEach-Object { ConvertTo-Base64 -Text $_ }) -join ','
   $folder = ConvertTo-Base64 -Text (Get-Location).ProviderPath
   $controls = @($resume | Where-Object { $_ -match '\p{Cc}' }).Count -gt 0

@@ -5,11 +5,12 @@
 //   Start       `git worktree add -b herdr/<name> <root>/<repo>/<name> origin/HEAD` in the clone
 //               folder (HEAD where it has no origin/HEAD), then
 //               `herdr-app do tab.new` with that folder, argv running Claude through the
-//               start-claude.ps1 launcher with --backlog-unattended orchestrator (when the
-//               launcher takes it), --session-id <a new id> and the
+//               start-claude.ps1 launcher, under `pwsh -NoExit`, with --backlog-unattended
+//               orchestrator (when the launcher takes it), --session-id <a new id> and the
 //               entry-session profile's --permission-mode (auto unless the person chose
 //               acceptEdits or dontAsk) and --settings, the account's --config-dir when it is not
-//               Default, and the brief as `task` (a plan's on herdr's execute-plan, herdrBrief)
+//               Default, and the brief as `task` — a plan's brief naming herdr's execute-plan
+//               (herdrBrief)
 //   Report id   that new id: Claude's transcript id, the one the session's link_session carries
 //   List        `hc ls --json --all`
 //   Read state  the terminal's `status` there: working → working, blocked → waiting, idle or
@@ -90,17 +91,26 @@ export function launcherMarks(text) {
 // auto when none is) and the chosen account's config folder (`configDir`, null for Default;
 // `defaultAccount` when Default was chosen on purpose). herdr wraps it in the default shell and
 // appends `task` as one more argument (docs/rehearsal.md).
+// -NoExit, before -File (after it every argument is the script's): once Claude ends, the launcher's
+// own shell stays, holding the BACKLOG_UNATTENDED and CLAUDE_CONFIG_DIR it set, so a bare
+// `claude --resume <id>` the person types in that tab stays marked and on the same account. herdr's
+// own wrapper shell is not ours to set anything in. The launcher keeps -NoExit in its resume command.
 export function launchArgv({ launcher, transcriptId, shell = "pwsh", profile = null, pluginCacheFile = null, configDir = null, defaultAccount = false, marks = false }) {
     const marker = marks ? ["--backlog-unattended", "orchestrator"] : [];
-    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, ...marker, "--session-id", transcriptId, ...profileArguments(profile, { pluginCacheFile, configDir, defaultAccount })];
+    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-File", launcher, ...marker, "--session-id", transcriptId, ...profileArguments(profile, { pluginCacheFile, configDir, defaultAccount })];
 }
 
-// The brief a herdr tab starts on. The app's plan brief names Claude Desktop's execute-plan (local
-// ADR 0038 §2 writes it `/backlog-tools:`); in herdr that skill would run the entries as its
-// Fallback sub-agents, never as children of the plan's tab, so the plan runs herdr's own, with its
-// tag and landing kept. Every other brief is the app's, unchanged.
+// The app's plan brief, exactly as SessionRequests writes it: Desktop's execute-plan, a plan tag
+// (IsPlanTag: a letter, then letters, digits, '_' or '-') and the landing.
+const DESKTOP_PLAN_BRIEF = /^\/backlog-(?:desktop|tools):execute-plan (\+[A-Za-z][\p{L}\p{Nd}_-]*) (branch|stacked)$/u;
+
+// The prompt a herdr tab runs for a brief. The app names Desktop's execute-plan, which cannot start
+// herdr tabs; a herdr plan tab runs herdr's own (local ADR 0038 §4: each host's adapter runs the
+// fixed brief with its own commands). Only the skill's qualifier changes, and only for a brief of
+// exactly that shape; every other brief — an entry, a ship, a fixer — passes unchanged.
 export function herdrBrief(brief) {
-    return String(brief ?? "").replace(/^\/backlog-(?:desktop|tools):execute-plan(?=\s|$)/, "/backlog-herdr:execute-plan");
+    const plan = typeof brief === "string" ? DESKTOP_PLAN_BRIEF.exec(brief) : null;
+    return plan ? `/backlog-herdr:execute-plan ${plan[1]} ${plan[2]}` : brief;
 }
 
 // The tab.new arguments for one start. `focus: false` keeps the person's own tab in front.

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  contextBreakdown, contextPercent, emptyFacts, entryView, fold, foldSubagentText, foldText, followedAddress, folderName, formatShare, formatTokens,
+  contextBreakdown, contextPercent, emptyFacts, entryView, fold, foldSubagentText, foldText, followedSessionAddress, followedSessionFrom, folderName, formatShare, formatTokens,
   changesFromShortstat, diffBase, shownChanges, ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow, shouldAskGitHub, taskLook, windowLabel, worktreeText,
 } from "./session.js";
 import { readFileSync } from "node:fs";
@@ -284,16 +284,43 @@ test("the entry reads its type off the metadata line and its status in words", (
   assert.equal(entryView(null), null);
 });
 
-test("small helpers: task looks, labelled session, followed terminal, folder names", () => {
+test("small helpers: task looks, labelled session, folder names", () => {
   assert.deepEqual(["completed", "in_progress", "pending"].map(taskLook), ["done", "now", "todo"]);
   assert.equal(labelledSession({ labels: { "claude.session": "146AE0AA-4bf0-4665-8660-8e857a27527e" } }), "146ae0aa-4bf0-4665-8660-8e857a27527e");
   assert.equal(labelledSession({ labels: { "claude.session": "nope" } }), null);
-  assert.equal(followedAddress({ terminal: "t2" }, "t1", new Set(["t1", "t2"])), "t2");
-  assert.equal(followedAddress({ terminal: "gone" }, "t1", new Set(["t1"])), "t1");
-  assert.equal(followedAddress(null, null, new Set()), null);
   assert.equal(folderName("D:\\worktrees\\claude\\Backlog"), "D--worktrees-claude-Backlog");
   assert.equal(worktreeText("D:\\short"), "D:\\short");
   assert.equal(worktreeText("D:\\worktrees\\claude\\Backlog\\dreamy-elion-a105bb", 20).length, 20);
+});
+
+test("the pane follows the session the Session header names: the pick, until focus leaves its tab", () => {
+  // Mirrors backlog-area's followedSessionName cases (tests/layout.test.mjs), as addresses.
+  const list = [
+    { address: "a", tab: "t1", tab_name: "Orchestrator" },
+    { address: "b", tab: "t2", tab_name: "fix the header" },
+  ];
+  assert.equal(followedSessionAddress({ terminal: "a", tab: "t1" }, "b", list, "t2"), "b", "a new session's tab, focused");
+  assert.equal(followedSessionAddress({ terminal: "a", tab: "t1" }, null, list, "t3"), null, "a focused tab with no agent yet");
+  assert.equal(followedSessionAddress({ terminal: "a", tab: "t1" }, "a", list, "t1"), "a", "still on the pick's tab");
+  assert.equal(followedSessionAddress({ terminal: "a" }, "b", list), "a", "no focused tab known: the pick holds");
+  assert.equal(followedSessionAddress({ terminal: "a" }, "b", list, "t1"), "a", "the pick holds on its own tab");
+  assert.equal(followedSessionAddress({ terminal: "gone" }, "b", list, "t1"), "b", "a gone pick: the focused agent");
+  assert.equal(followedSessionAddress(null, null, list), null);
+  assert.equal(followedSessionAddress(null, "b", null), "b", "no agent list");
+  assert.equal(followedSessionAddress(undefined, undefined, undefined, undefined), null);
+});
+
+test("the pane reads the header's inputs alone: the focused pane's agent and tab, no other agent's focus flag", () => {
+  const list = [
+    { address: "a", tab: "t1", tab_name: "Orchestrator" },
+    { address: "c", tab: "t9", tab_name: "elsewhere", focused: true },
+  ];
+  assert.equal(followedSessionFrom(null, { tab: "t3", agent: null }, list), null, "a focused tab with no agent: no session, as the header names the tab");
+  assert.equal(followedSessionFrom(null, { tab: "t1", agent: "a" }, list), "a");
+  assert.equal(followedSessionFrom({ terminal: "a" }, { tab: "t1", agent: null }, list), "a", "the pick on its own tab");
+  assert.equal(followedSessionFrom({ terminal: "a" }, { tab: "t3", agent: null }, list), null, "focus left the pick's tab");
+  assert.equal(followedSessionFrom({ terminal: "a" }, null, list), "a", "nothing focused known: the pick holds");
+  assert.equal(followedSessionFrom(undefined, undefined, undefined), null);
 });
 
 test("a pull request a sub-agent opened with gh pr create is found in its own transcript", () => {

@@ -615,12 +615,21 @@ export function labelledSession(terminal) {
   return typeof id === "string" && GUID.test(id) ? id.toLowerCase() : null;
 }
 
-// Which terminal the pane follows: the menu's pick while it names a live terminal, else the
-// focused tab's agent.
-export function followedAddress(selected, focusedAgent, liveAddresses) {
-  const picked = selected?.terminal ?? null;
-  if (picked && liveAddresses.has(picked)) return picked;
-  return focusedAgent ?? null;
+// Which agent the pane follows: the one the Session header names, by backlog-area's scope.js
+// followedSessionName rule. The menu's pick holds while it names a running agent and focus stays on
+// its tab (`focusedTab`, when known); else the focused tab's agent. Once the person moves to another
+// tab, focus leads, so the pane never shows a session the header does not name.
+export function followedSessionAddress(selected, focusedAgent, agentList, focusedTab = null) {
+  const list = agentList ?? [];
+  const picked = selected?.terminal ? list.find((a) => a.address === selected.terminal) ?? null : null;
+  const left = picked && focusedTab != null && picked.tab != null && focusedTab !== picked.tab;
+  return picked && !left ? picked.address : focusedAgent ?? null;
+}
+
+// The same, from herdr's focused() as the Session header reads it (backlog-area main.js): its
+// agent and tab alone, so the pane and the header never name different sessions.
+export function followedSessionFrom(selected, here, agentList) {
+  return followedSessionAddress(selected, here?.agent ?? null, agentList, here?.tab ?? null);
 }
 
 // A Claude projects/ folder name for a working folder, as Claude Code makes it.

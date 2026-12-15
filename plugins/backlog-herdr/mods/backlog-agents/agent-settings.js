@@ -259,7 +259,16 @@ export function repositoryOfOrigin(url) {
   return m ? `${m[1]}/${m[2]}` : null;
 }
 
-// The Claude folders a session's transcript may be under: ~/.claude, then each account's.
+// Whether a folder sits inside the home folder (never home itself), whatever its case or slashes:
+// herdr lets a mod's fs/promises read only there; claude-files.js reads anywhere else another way.
+export function underHome(folder, home) {
+  const base = slashed(home).replace(/\/$/, "");
+  const s = slashed(folder);
+  return base !== "" && s !== "" && s.toLowerCase().startsWith(`${base.toLowerCase()}/`);
+}
+
+// The Claude folders a session's transcript may be under: ~/.claude, then each account's, wherever
+// it is (the mods read one outside the home folder through claude-files.js).
 export function claudeFolders(settings, home) {
   const all = [`${slashed(home)}/.claude`, ...(settings?.accounts ?? []).map((a) => a.configDir)];
   return all.filter((f, i) => all.findIndex((g) => sameFolder(f, g)) === i);

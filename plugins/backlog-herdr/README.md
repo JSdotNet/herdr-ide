@@ -99,7 +99,7 @@ model turn.
 
 | Port operation | herdr |
 | --- | --- |
-| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `start-claude.ps1 --backlog-unattended orchestrator --session-id <new id>` with the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode auto` when none is set) and the `--config-dir` of the account chosen for the clone's `origin` repository ([Accounts](#accounts); none for Default), and the brief as `task` — a plan request's `/backlog-desktop:execute-plan` (or `/backlog-tools:`) brief as `/backlog-herdr:execute-plan`, its tag and landing kept, so the plan's entries run as children of its tab; the marker lets the session open its own pull request ([Pull requests](#pull-requests)) |
+| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `pwsh -NoExit -File start-claude.ps1 --backlog-unattended orchestrator --session-id <new id>` with the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode auto` when none is set) and the `--config-dir` of the account chosen for the clone's `origin` repository ([Accounts](#accounts); none for Default), and the brief as `task` — a plan's brief, which the app writes for `/backlog-desktop:execute-plan`, as `/backlog-herdr:execute-plan` with the same tag and landing (`herdrBrief`), every other brief unchanged; the marker lets the session open its own pull request ([Pull requests](#pull-requests)), and `-NoExit` keeps the launcher's own shell, marked and on the same account, once Claude ends |
 | Report id | that new id — Claude's transcript id, the one its `link_session` carries |
 | List | `hc ls --json --all`: the sessions started here by transcript id, and the person's own Claude terminals by address |
 | Read state | the terminal's status: `working` working, `blocked` waiting, `idle` or `done` idle; a live terminal that has not reported yet working |
@@ -424,10 +424,25 @@ line and lists the choices, held by `screen.test.mjs`.
 
 ## The Activity pane
 
-`backlog-session` is the Activity pane beside the chat, the design's SessionSidebar artboard, named as
+`backlog-session` is the Activity pane, the design's SessionSidebar artboard, named as
 Claude Desktop names its side panel: what the session
-shown in the chat is working on, as Claude Desktop shows it beside a session. It follows the
-session picked in the menu (`backlog.selectedSession`), else the focused tab's agent.
+shown in the chat is working on. It is pinned on the right of the Session area, inside its column
+under the Session header: the `activity` block beside the `views` stack in the `session-body` row,
+232 px wide to start and dragged between 200 and 420 px by the divider on its left. It has no header,
+rail or card of its own: its sections lie flat on the session's canvas, and that 1 px divider is its
+edge and its drag handle. It shows the session the Session header names: the session picked in the
+menu (`backlog.selectedSession`) while focus stays on its tab, else the focused tab's agent
+(`mods/backlog-session/session.js` `followedSessionAddress`, the rule of
+`mods/backlog-area/scope.js`).
+
+The Activity button at the right of the Session header (`backlog-area`'s `activity` header button,
+`props.activity` on `session-head`) shows and hides the pane with `layout.toggle` on its node, as
+Collapse does an area, and reads as selected while the pane shows (`activityButton`,
+`mods/backlog-area/buttons.js`). herdr keeps the pane shown or hidden, and its width, across
+restarts as it keeps every click on the layout. The pane is part of the Session column, so the
+Session area's full screen keeps it, and the button, there; another area's full screen hides it
+with its column and leaves its own state for the way back. `tests/layout.test.mjs` holds the node,
+the button and both.
 
 | Section | Shows | From |
 | --- | --- | --- |
@@ -907,6 +922,7 @@ hc run --keep --bg pwsh -NoProfile -ExecutionPolicy Bypass -File $HOME\.config\h
 | Keeps `--permission-mode`, `--settings` and `--add-dir` with their values in the resume command | a restored session runs under the profile it was started with |
 | Takes its own `--config-dir <folder>` out of Claude's arguments, sets `CLAUDE_CONFIG_DIR` to it for Claude, and puts it first in the resume command; refuses, with exit code 2, a folder that does not exist or the option without one. Its own `--default-account` (Default chosen on purpose while accounts exist) is taken out the same way, removes an inherited `CLAUDE_CONFIG_DIR`, and is kept in the resume command | herdr passes a tab no environment, so the account travels as an argument, and a restored terminal comes back under the same account, never silently under `~/.claude`. That folder's own `settings.json` is outside what the launcher checks for `bypassPermissions` |
 | Takes its own `--backlog-unattended <plan\|orchestrator>` out of Claude's arguments, sets `BACKLOG_UNATTENDED` to it in Claude's environment and keeps it in the resume command; without it clears `BACKLOG_UNATTENDED`; refuses any other value, or none, with exit code 2 | a session execute-plan or the orchestrator started, and only such a session, opens its pull request unattended ([Pull requests](#pull-requests)), after a restore too |
+| Keeps `-NoExit` in the resume command, before `-File`, when its own PowerShell was started with it there (the orchestrator's starts) | a restored orchestrator tab keeps the launcher's shell, with the marker and the account, once Claude ends, as the first start did |
 
 Telling the prompt from an option's value takes a list of Claude's value-less options: an option
 that takes several values keeps only its first in the resume command, and a prompt after a
@@ -934,6 +950,25 @@ plugin enabled in both hosts too.
 | The marker | `start-claude.ps1 --backlog-unattended plan` (execute-plan's children) or `orchestrator` (every orchestrator start: a project manager's entry, a plan the app queued, a red pull request's fixer) sets `BACKLOG_UNATTENDED` on the `claude` process. A tool call sets the environment only for its own child, never for Claude or its hooks, so a session cannot mark itself. The menu's Agents, Projects and New session starts pass none |
 | The hook | `hooks/pr-policy.mjs`, a Claude Code `PreToolUse` hook on `Bash` and `PowerShell` (`hooks/hooks.json`), in sub-agents too, acting only where herdr set `HC_TERMINAL_ID`, which it does in every terminal it runs: a command that runs `gh pr create` or its alias `gh pr new` — `gh` or `gh.exe`, bare, by path or quoted, after `cd … &&`, `;`, `\|`, `&` or an env assignment — in an unmarked session gets `permissionDecision: "ask"`, so Claude Code's own prompt, tagged with the plugin and the policy, asks the person. A marked session, and every other command, gets no answer: the normal permission flow decides |
 | The person | allows it in the prompt, or declines and the session holds at Personal Validation. A sub-agent's call, in the foreground or the background, asks the same way. In `bypassPermissions`, where no prompt shows, and `dontAsk`, where one is denied without a word, the hook reads the hook input's `permission_mode` and denies the call instead, its reason telling the session to stop at Personal Validation and ask; the person opens it with `!gh pr create …`, which is no tool call |
+
+A bare `claude --resume <id>` the person types in an orchestrator tab once Claude has ended stays
+marked: the orchestrator starts the launcher as `pwsh -NoExit -File start-claude.ps1 …`, so the
+launcher's own shell stays, with the `BACKLOG_UNATTENDED` and `CLAUDE_CONFIG_DIR` it set, and the
+resume inherits both. herdr's own `-NoExit` wrapper shell around it is not ours to mark. Three
+edges follow, all accepted:
+
+- **The leftover shell is marked.** A brand-new `claude` the person types in that shell is marked
+  too. Only the person types there, so no session gains the marker. It is the launcher's shell, so
+  it runs without the person's `$PROFILE` and with `-ExecutionPolicy Bypass`; `claude` must be on
+  `PATH` for a bare resume there.
+- **A hand resume is not restored marked.** Claude ending clears the launcher's resume
+  announcement, so once the person has resumed by hand in the leftover shell, herdr restores that
+  tab after a reboot as its own unmarked shell. That fails safe.
+- **A plan child's terminal after a restore asks.** `execute-plan`'s children run under `hc run`,
+  with no shell, and take no `-NoExit`: their terminal ends with Claude, and herdr tells the plan
+  session it exited. From the second core restore on, herdr runs the restore inside its own
+  `pwsh -NoExit`, so a bare `claude --resume` typed there after Claude has gone is unmarked and its
+  `gh pr create` asks the person. That fails safe.
 
 The hook denies only in those two modes and offers no override a session could type; its own error answers nothing and
 exits 0. It needs Node. It sees `gh pr create` only: `gh api …/pulls`, a GitHub MCP server's
@@ -980,7 +1015,7 @@ account to set up: with none added, every start launches as before. The Agents t
 name and the folder picker, renames it (Enter in its name box) and removes it; whatever chose a
 removed account falls back to its default, and the tab says which. An account is kept only with
 a kebab id, a name, the `claude` provider (the only one a launcher exists for) and an absolute
-folder other than `~/.claude`.
+folder other than `~/.claude`, anywhere on disk.
 
 | Start | Runs under, the first that is set |
 | --- | --- |
@@ -1015,7 +1050,8 @@ leaves the others as they were.
 ## The Backlog layout
 
 `layouts/backlog.json` is the whole window: the top bar above, then left to right the menu, the
-running session, its Activity pane, the tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
+running session with its Activity pane on the right ([The Activity pane](#the-activity-pane)), the
+tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
 `ctrl-shift-l` cycles back.
 
 | Area | Node id | Shows | Mod |
@@ -1023,7 +1059,7 @@ running session, its Activity pane, the tool panes and the Queue. `layout.switch
 | Top bar | `topbar` | the window's title bar: the Backlog mark, Claude's weekly limit, today's token budget, the notifications button, Stop all agents and, on Windows and Linux, the window buttons | `backlog-topbar` |
 | Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository; New session and the session menu, over a one-row footer: Add machine with the layout settings and Settings buttons beside it | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session | `backlog-chat`, the tab, and `backlog-sessions` (New session) in a `views` stack |
-| Activity | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
+| Activity, inside Session | `activity` | that session's entry, branch, pull request, tasks, context and artifacts, on the right of the `views` stack; shown and hidden by the Session header's Activity button | `backlog-session` |
 | Tool panes | `tools` | a `tool-tabs` stack, a tab each: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
@@ -1032,7 +1068,7 @@ width by `min` and `max` since herdr's `resizable` covers the whole body row, no
 The header names no area — its content already does — so `props.label` is the rail's text and the buttons'
 tooltips. Collapse toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
 Full screen hides every other area and rail (`layout.hide`) and shows them again on the way out
-(`layout.show`); The Menu, Activity and the Queue have none (`props.full: false`); the Menu's header draws New session and Collapse (`newSession`, `mods/backlog-area/buttons.js`), New session showing the Session area's `new` view. The session's full screen also zooms the focused pane of a split tab
+(`layout.show`); the Menu and the Queue have none (`props.full: false`); the Menu's header draws New session and Collapse (`newSession`, `mods/backlog-area/buttons.js`), New session showing the Session area's `new` view; the Session header draws Activity before Full screen and Collapse (`activity`). The session's full screen also zooms the focused pane of a split tab
 (`pane.zoom`); a fixed-width area is given a weight while full screen
 (`layout.resize`) and its width back after. The Queue starts open, unlike the design, so its mod
 starts polling at once and keeps the rail's count current once collapsed.
@@ -1042,9 +1078,10 @@ per child `title`, `layout.select` on click): herdr-app 0.1.20 takes a stack's `
 object naming a mod, and refuses the whole layout on the `"tabs"` shorthand. `tests/layout.test.mjs`
 holds every `header` in the layout to the fields that version accepts.
 
-`props.scope` on a header says what the area covers (`mods/backlog-area/scope.js`). The Session and
-Activity headers are `"session"`: both carry the same accent underline and name the session they
-show, the menu's pick or else the focused tab's agent, so the Activity pane reads as that session's. The
+`props.scope` on a header says what the area covers (`mods/backlog-area/scope.js`). The Session
+header is `"session"`: it carries an accent underline and names the session it shows, the menu's
+pick while focus stays on its tab or else the focused tab's agent, and its Activity pane follows
+the same session. The
 Queue's header carries the Dispatch switch: `backlog-area` draws it from what `backlog-queue`
 publishes (`backlog.queue`) and hands a click back as `backlog.queue.dispatch`, which
 `backlog-queue` carries out, since only it talks to Backlog. The tool panes' tabs sit on the left.
@@ -1086,11 +1123,10 @@ resolves it, never the repository. Settings beside it still opens herdr's own se
 | --- | --- |
 | Top bar | `topbar` |
 | Menu, and each of its parts: Shaping, Agents, Projects | `sidebar`; `backlog-shaping`, `backlog-agents`, `backlog-projects` |
-| Activity | `session-sidebar` |
 | Tool panes, and each tab: Changes, Devbook, Artifacts, Delivery | `tools`; `changes`, `devbook`, `artifacts`, `delivery` |
 | Queue | `queue` |
 
-The Session area is always on. A switch applies at once: off hides the part and its rail
+The Session area is always on, and its Activity pane is no part: the Session header's Activity button shows and hides it. A switch applies at once: off hides the part and its rail
 (`layout.hide`), on shows it again with its rail hidden (`layout.show`); a full screen is left
 first. Each start hides the parts that are off once, from the Session header, and leaves the rest
 as they are, so a collapsed area stays collapsed. The last tool tab and the last Menu part cannot

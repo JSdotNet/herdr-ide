@@ -10,7 +10,7 @@
 // question answered on the phone or in the Backlog app closes the card (./session.js).
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, TextView, TextareaState, Textarea, InputState, Input, Popover,
+import { v_flex, h_flex, TextView, TextareaState, Textarea, InputState, Input, Popover, ScrollHandle,
   SliderState, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
 import { readFile, readdir, exists, writeFile, unlink } from "fs/promises";
 import os from "os";
@@ -25,7 +25,7 @@ import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
 import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE } from "./session.js";
-import { cleanScreen, promptGone, pickMono, widestLine, modeFrom, modeName, launchMode, modeChoices, modeLabel } from "./screen.js";
+import { cleanScreen, promptGone, pickMono, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
 import { deliveryCommands, isDeliveryRun } from "./delivery-card.js";
@@ -762,6 +762,8 @@ function starting(tab) {
 
 export default class ClaudeChat extends View {
   init(_props, cx) {
+    // The screen card's scroller, pinned to its bottom when the screen changes (status()).
+    this.screenScroll = ScrollHandle.new();
     const { stack, self, other } = props() ?? {};
     if (stack && !props()?.terminal) setShared(VIEWS, { stack, self, other });
     if (props()?.settings) {
@@ -1767,7 +1769,10 @@ export default class ClaudeChat extends View {
         }
         const screen = agent.status === "blocked" ? await this.tail(address)
           : agent.status === "working" ? null : await this.boxText(address);
-        if (this.address === address) { this.screen = screen; this.screenAt = { address, at: tickAt }; }
+        if (this.address === address) {
+          if (screenChanged(this.screen, screen)) this.screenScroll.scroll_to_item(1);
+          this.screen = screen; this.screenAt = { address, at: tickAt };
+        }
       } catch (e) {
         this.problem = String(e?.message ?? e);
       } finally {
@@ -3002,11 +3007,17 @@ export default class ClaudeChat extends View {
         // Drawn as the terminal draws it: monospace, each line unwrapped and as wide as the widest
         // line, in one card that scrolls both ways (a sideways scroller nested in this one took
         // the wheel's downward turns), so its columns and box borders line up (the user's
-        // screenshot 2026-12-09).
-        .when(Boolean(this.screen), (el) => el.child(div().id("screen-card").max_h(this.cardMax()).overflow_scrollbar()
+        // screenshot 2026-12-09). It opens at its bottom, where the prompt's options are: a
+        // scroller starts at its top, so it is moved to its last child, an empty 1 px row under the
+        // screen, each time the screen changes (the tick), and its bars always show rather than
+        // only while scrolling, so a long prompt reads as one that scrolls (the user's screenshot
+        // 2026-12-15).
+        .when(Boolean(this.screen), (el) => el.child(v_flex().id("screen-card").max_h(this.cardMax()).overflow_scrollbar()
+          .mode("always").track_scroll(this.screenScroll)
           .rounded(6).bg(t.background).text_size(px(11))
           .font_family(this.mono()).text_color(t.foreground)
-          .child(div().p(8).min_w((widestLine(this.screen) + 1) * px(11) * MONO_CHAR + 16).whitespace_nowrap().child(this.screen))))
+          .child(div().flex_none().p(8).min_w((widestLine(this.screen) + 1) * px(11) * MONO_CHAR + 16).whitespace_nowrap().child(this.screen))
+          .child(div().id("screen-end").flex_none().h(1))))
         .child(h_flex().gap(6).flex_wrap()
           .children(keys.map((k) => this.button(t, `key-${k}`, label[k] ?? k, this.keys(k), k === "1")))
           .child(this.button(t, "key-enter", "Enter", this.keys("enter")))
