@@ -578,6 +578,13 @@ test("they are taken in the project manager's last merge order, the rest oldest 
     assert.equal(reportedMergeOrder({ repository: "o/other", order: [5] }, "o/r"), null, "another repository's order is none");
     assert.equal(reportedMergeOrder({ repository: "o/r", order: [] }, "o/r"), null);
     assert.equal(reportedMergeOrder(null, "o/r"), null);
+    assert.equal(reportedMergeOrder({ repository: "o/r", order: null }, "o/r"), null, "a digest with no verdict is none");
+});
+
+test("the mend reads the last merge order from Backlog's digest, never a file the project manager kept", () => {
+    const call = fs.readFileSync(path.join(HERE, "..", "skills", "orchestrator", "assets", "herdr-call.mjs"), "utf8");
+    assert.match(call, /backlog\.call\("list_digest", \{ repository, kind: "verdict", since \}\)/);
+    assert.doesNotMatch(call, /merge-order/);
 });
 
 test("each one behind gets an update fixer on a fixed brief that runs update-pr-branch; watched, fixing and gave-up get none", () => {

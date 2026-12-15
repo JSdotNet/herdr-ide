@@ -15,8 +15,9 @@ import { endpointOf, outcomeOf } from "../skills/project-manager/assets/pm-grant
 import * as logic from "../skills/project-manager/assets/pm-logic.mjs";
 
 const {
-  aboutOf, blockedOf, checkInOf, closableEntries, closingPullRequests, digestLineOf, entryHintOf, mergedSinceOf,
+  aboutOf, blockedOf, checkInOf, closableEntries, closingPullRequests, answerArgsOf, digestLineOf, DIGEST_KINDS, entryHintOf, mergedSinceOf,
   passUpOf, projectManagerGrantOf, repeatedStageOf, returnedOf, routeAll, routeQuestion, sessionOf, steerRefusal, stuckOf, watchListOf,
+  childStateOf, planChildRecordsOf,
 } = logic;
 
 const REPO = "JSdotNet/Backlog";
@@ -24,11 +25,12 @@ const MINE = "11111111-1111-4111-8111-111111111111";
 const THEIRS = "22222222-2222-4222-8222-222222222222";
 const context = { repository: REPO, sessions: new Set([MINE]), repositories: [REPO, "JSdotNet/devbook-marketplace"] };
 
-const question = (title, { session = MINE, summary = "", id = "q1", sourceContext = "sessions" } = {}) => ({
+const question = (title, { session = MINE, summary = "", id = "q1", sourceContext = "sessions", held = true } = {}) => ({
   id,
   title,
   summary,
   sourceContext,
+  held,
   subject: session ? { context: "sessions", type: "session", id: session } : null,
 });
 
@@ -37,6 +39,12 @@ test("a question its plan or chapters can settle is the project manager's to ans
   assert.equal(r.mine, true);
   assert.equal(r.route, "answer");
   assert.equal(r.session, MINE);
+});
+
+test("a question no longer held — its hold ended and Backlog published it — is the person's", () => {
+  const r = routeQuestion(question("Which folder should the new mod live in?", { held: false }), context);
+  assert.equal(r.route, "person");
+  assert.match(r.why, /hold ended/);
 });
 
 test("a question of another repository's session is left alone", () => {
@@ -271,6 +279,66 @@ test("the watch list is the sessions started for it, live or recently finished, 
   assert.deepEqual(entryHintOf("CI fix JSdotNet/Backlog#12"), { plan: null, title: null });
 });
 
+const CHILD = "33333333-3333-4333-8333-333333333333";
+const PLAN = "44444444-4444-4444-8444-444444444444";
+const planRecords = [{ transcriptId: PLAN, repository: REPO, kind: "plan", terminal: "t1", configDir: "C:/acct" }];
+const planRows = [
+  { address: "t1", parent: null, cwd: "D:/Repos/Backlog", state: "live" },
+  { address: "t2", parent: "t1", cwd: "D:/worktrees/herdr/Backlog/a-1", state: "live" },
+  { address: "t3", parent: "t1", cwd: "D:/worktrees/herdr/Other/b-2", state: "live" },
+  { address: "t4", parent: "t1", cwd: "D:/worktrees/herdr/Backlog/c-3", state: "exited" },
+  { address: "t5", parent: null, cwd: "D:/Repos/Backlog", state: "live" },
+  { address: "t6", parent: "t9", cwd: "D:/worktrees/herdr/Backlog/d-4", state: "live" },
+];
+const planLabels = {
+  t2: { "claude.session": CHILD, "backlog.entry": "e-1" },
+  t3: { "claude.session": "other-child" },
+  t4: { "claude.session": "done-child" },
+  t5: { "claude.session": "persons-own" },
+  t6: { "claude.session": "unrecorded-plans-child" },
+};
+const planRepositories = {
+  "D:/worktrees/herdr/Backlog/a-1": REPO, "D:/worktrees/herdr/Other/b-2": "JSdotNet/Other",
+  "D:/worktrees/herdr/Backlog/c-3": "jsdotnet/backlog", "D:/worktrees/herdr/Backlog/d-4": REPO,
+};
+
+test("a recorded plan's herdr children in its repository are its own; another repository's, an unrecorded plan's and a person's are not", () => {
+  const children = planChildRecordsOf({ records: planRecords, rows: planRows, labels: planLabels, repositories: planRepositories, repository: REPO });
+  assert.deepEqual(children.map((c) => [c.transcriptId, c.kind, c.plan, c.entryId, c.folder, c.configDir, c.state]), [
+    [CHILD, "plan-child", PLAN, "e-1", "D:/worktrees/herdr/Backlog/a-1", "C:/acct", null],
+    ["done-child", "plan-child", PLAN, null, "D:/worktrees/herdr/Backlog/c-3", "C:/acct", "finished"],
+  ]);
+  // Unlabelled, an unread origin, or a child the orchestrator already recorded: none added.
+  assert.deepEqual(planChildRecordsOf({ records: planRecords, rows: planRows, labels: {}, repositories: planRepositories, repository: REPO }), []);
+  assert.deepEqual(planChildRecordsOf({ records: planRecords, rows: planRows, labels: planLabels, repositories: {}, repository: REPO }), []);
+  assert.deepEqual(planChildRecordsOf({ records: [...planRecords, { transcriptId: CHILD, repository: REPO, kind: "entry" }], rows: planRows, labels: planLabels, repositories: planRepositories, repository: REPO }).map((c) => c.transcriptId), ["done-child"]);
+  // A plan record with no terminal yet has no children to find.
+  assert.deepEqual(planChildRecordsOf({ records: [{ ...planRecords[0], terminal: null }], rows: planRows, labels: planLabels, repositories: planRepositories, repository: REPO }), []);
+});
+
+test("herdr's state of a child stands in where Backlog lists none: ended, waiting on the person, or working", () => {
+  assert.deepEqual(
+    [{ state: "exited" }, { state: "live", status: "done" }, { state: "live", status: "idle" }, { state: "live", status: "blocked" }, { state: "live", status: "working" }, { state: "live" }].map(childStateOf),
+    ["finished", "finished", "finished", "waiting", null, null],
+  );
+  const blockedChild = watchListOf({ sessions: [], records: [{ transcriptId: CHILD, kind: "plan-child", plan: PLAN, state: childStateOf({ state: "live", status: "blocked" }), lastActivityAt: ago(90) }], now: NOW });
+  assert.equal(stuckOf({ session: blockedChild[0], now: NOW }), null);
+});
+
+test("a plan's children are watched, steered and followed up like its sessions; herdr's exited one long ago drops off", () => {
+  const children = planChildRecordsOf({ records: planRecords, rows: planRows, labels: planLabels, repositories: planRepositories, repository: REPO })
+    .map((c) => ({ ...c, lastActivityAt: c.transcriptId === CHILD ? ago(45) : ago(60 * 30) }));
+  const watch = watchListOf({ sessions: [], records: [...planRecords, ...children], now: NOW });
+  assert.deepEqual(watch.map((w) => [w.id, w.parent, w.entryId, w.worktree]), [[PLAN, null, null, null], [CHILD, PLAN, "e-1", "D:/worktrees/herdr/Backlog/a-1"]]);
+  const child = watch.find((w) => w.id === CHILD);
+  assert.deepEqual((({ why, parent, steer }) => ({ why, parent, steer }))(stuckOf({ session: child, now: NOW })), { why: "stalled", parent: PLAN, steer: true });
+  const blocked = blockedOf({ watched: watch, runsBySession: { [CHILD]: [{ id: "run-c", status: "blocked", stages: [{ name: "Verify", status: "blocked" }] }] } });
+  assert.deepEqual(blocked.map((b) => [b.session, b.run, b.parent]), [[CHILD, "run-c", PLAN]]);
+  // list_sessions' state wins over herdr's when Backlog lists the child.
+  const listed = watchListOf({ sessions: [{ id: CHILD, title: "orchestrator-pm-roles:20 - Watch", state: "Waiting", lastActivityAt: ago(1) }], records: children, now: NOW });
+  assert.deepEqual(listed.map((w) => [w.id, w.state, w.plan]), [[CHILD, "waiting", "orchestrator-pm-roles"]]);
+});
+
 // ── Following up (ADR 0080 §2.6) ────────────────────────────────────────────────────────────
 
 test("a run that ended blocked is followed up once", () => {
@@ -303,12 +371,24 @@ test("an entry closes on a merge into the default branch or a plan/ branch, neve
 // ── The digest (ADR 0080 §2.9) ──────────────────────────────────────────────────────────────
 
 test("every answer and steer carries the line that settled it", () => {
-  assert.throws(() => digestLineOf({ kind: "answer", repository: REPO, subject: "q1", text: "Use plugins/" }), /settledBy/);
+  assert.throws(() => answerArgsOf("q1", { text: "Use plugins/" }), /settledBy/);
+  assert.deepEqual(answerArgsOf("q1", { text: "Use plugins/", settledBy: " plan entry 4 " }), { notificationId: "q1", choiceIds: undefined, text: "Use plugins/", note: undefined, settledBy: "plan entry 4" });
   assert.throws(() => digestLineOf({ kind: "steer", repository: REPO, subject: MINE, text: "Nudge", settledBy: "  " }), /settledBy/);
-  assert.throws(() => digestLineOf({ kind: "queue", repository: REPO }), /Unknown digest kind/);
-  const line = digestLineOf({ kind: "steer", repository: REPO, subject: MINE, text: "Nudge", settledBy: "plan entry 4: 'never --force'", at: "t" });
-  assert.deepEqual(line, { at: "t", kind: "steer", repository: REPO, subject: MINE, text: "Nudge", settledBy: "plan entry 4: 'never --force'" });
-  assert.equal(digestLineOf({ kind: "follow-up", repository: REPO, subject: "run-b", text: "Retry" }).settledBy, null);
+  const line = digestLineOf({ kind: "steer", repository: REPO, subject: MINE, text: "Nudge", settledBy: "plan entry 4: 'never --force'" });
+  assert.deepEqual(line, { repository: REPO, kind: "steer", subject: MINE, decision: "Nudge", note: "plan entry 4: 'never --force'" });
+  assert.equal("note" in digestLineOf({ kind: "follow-up", repository: REPO, subject: "run-b", text: "Retry" }), false);
+});
+
+test("the digest records the tick's kinds, and only a verdict carries its pull request, head and merge order", () => {
+  // An answer and a gate approved are the app's to record, from the call itself.
+  for (const kind of ["answer", "gate-decision", "pass-up", "close", "gate", "queue"]) {
+    assert.throws(() => digestLineOf({ kind, repository: REPO }), /Unknown digest kind/, kind);
+  }
+  assert.deepEqual([...DIGEST_KINDS], ["steer", "verdict", "gate-to-person", "follow-up"]);
+  const verdict = digestLineOf({ kind: "verdict", repository: REPO, subject: "#12@abc1234", text: "ready", pullRequest: 12, head: "abc1234def", mergeOrder: [12, "9"] });
+  assert.deepEqual(verdict, { repository: REPO, kind: "verdict", subject: "#12@abc1234", decision: "ready", pullRequest: 12, head: "abc1234def", mergeOrder: [12, 9] });
+  const passed = digestLineOf({ kind: "gate-to-person", repository: REPO, subject: "r-fix:pv", text: "a fixer", pullRequest: 12, head: "x", mergeOrder: [1] });
+  assert.deepEqual(Object.keys(passed), ["repository", "kind", "subject", "decision"]);
 });
 
 // ── pm-call.mjs over a stand-in grant ───────────────────────────────────────────────────────
@@ -319,6 +399,7 @@ const [tool, json] = process.argv.slice(2);
 const args = JSON.parse(json);
 fs.appendFileSync(process.env.PM_LOG, JSON.stringify({ tool, args }) + "\\n");
 const answers = JSON.parse(fs.readFileSync(process.env.PM_ANSWERS, "utf8"));
+if (answers[tool]?.refused) { process.stderr.write(answers[tool].refused); process.exit(1); }
 process.stdout.write(JSON.stringify(answers[tool] ?? {}));
 `;
 
@@ -367,18 +448,29 @@ test("tick lists its own sessions and questions under its repository, and queues
   assert.ok(fs.existsSync(path.join(stateDir, "checked-in", "JSdotNet__Backlog.json")), "no heartbeat for the orchestrator");
 });
 
-test("an answer without its settling line is refused before it is sent; with one it lands in the digest", () => {
-  const { pm, calls, file, stateDir } = harness({ answer_question: { accepted: true } });
+test("an answer without its settling line is refused before it is sent; with one it travels with the answer to the app's digest", () => {
+  const { pm, calls, file, stateDir } = harness({ answer_question: { accepted: true }, list_digest: { from: "f", entries: [{ kind: "answer", subject: "q1" }], mergeOrder: null } });
   const bare = pm("answer", REPO, "q1", file("a.json", { text: "plugins/backlog-herdr" }));
   assert.equal(bare.status, 1);
   assert.match(bare.err, /settledBy/);
   assert.deepEqual(calls(), []);
   const ok = pm("answer", REPO, "q1", file("b.json", { text: "plugins/backlog-herdr", settledBy: "plan entry 4: 'stay in the plugin'" }));
   assert.equal(ok.status, 0, ok.err);
-  assert.deepEqual(calls().map((c) => c.tool), ["answer_question"]);
-  const digest = fs.readFileSync(path.join(stateDir, "digest", "JSdotNet__Backlog.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  assert.deepEqual(digest.map((d) => [d.kind, d.subject, d.settledBy]), [["answer", "q1", "plan entry 4: 'stay in the plugin'"]]);
-  assert.deepEqual(pm("digest", REPO).out.lines.length, 1);
+  assert.deepEqual(calls().map((c) => [c.tool, c.args.settledBy]), [["answer_question", "plan entry 4: 'stay in the plugin'"]]);
+  assert.equal(fs.existsSync(path.join(stateDir, "digest")), false, "no local digest");
+  const read = pm("digest", REPO, "--since", "2026-12-15T00:00:00Z");
+  assert.deepEqual(read.out.lines.length, 1);
+  assert.deepEqual(calls().at(-1), { tool: "list_digest", args: { repository: REPO, since: "2026-12-15T00:00:00Z" } });
+});
+
+test("an answer Backlog refuses because the question's hold ended passes it to the person, recorded in the app's digest", () => {
+  const { pm, stateDir, file, calls } = harness({ answer_question: { refused: "relay.hold_ended: The project manager's hold on this question ended; pass it on to the person." }, record_digest: { kind: "gate-to-person" } });
+  const r = pm("answer", REPO, "q1", file("a.json", { text: "plugins/backlog-herdr", settledBy: "plan entry 4" }));
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual(r.out, { questionId: "q1", to: "person", why: "its hold ended", digest: { kind: "gate-to-person" }, digestError: null });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(stateDir, "JSdotNet__Backlog.json"), "utf8")).passed.q1.to, "person");
+  assert.deepEqual(calls().filter((c) => c.tool === "record_digest").map((c) => c.args), [{ repository: REPO, kind: "gate-to-person", subject: "q1", decision: "Question passed to the person: its hold ended." }]);
+  assert.equal(fs.existsSync(path.join(stateDir, "digest")), false, "no local digest");
 });
 
 test("watch flags its stuck sessions and blocked runs; steer refuses one not stuck, not its own, or a gate answer", () => {
@@ -573,17 +665,35 @@ test("prs reviews read only: new heads with readiness, overlap and entry; one ve
     assert.ok(["pr list", "api graphql"].some((k) => args.join(" ").startsWith(k.split(" ")[0]) && args.join(" ").includes(k)), `not a read: gh ${args.join(" ")}`);
     assert.doesNotMatch(args.join(" "), /\b(comment|review|merge|ready|edit|close)\b/);
   }
-  const digest = fs.readFileSync(path.join(h.stateDir, "digest", "JSdotNet__Backlog.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  assert.deepEqual(digest.map((d) => [d.kind, d.subject]), [["verdict", "#1@h1aaaaa"]]);
-
-  // The merge order last reported is kept for the orchestrator's mend (local ADR 0038 §6).
-  const kept = JSON.parse(fs.readFileSync(path.join(h.stateDir, "merge-order", "JSdotNet__Backlog.json"), "utf8"));
-  assert.equal(kept.repository, REPO);
-  assert.deepEqual(kept.order, h.pm("prs", REPO).out.order.map((o) => o.number));
-  assert.deepEqual(kept.order, [1, 2], "the ready one first");
-  fs.rmSync(path.join(h.stateDir, "merge-order"), { recursive: true });
+  // Each verdict goes to the app's digest with its pull request, head commit and the merge order
+  // it leaves — the order the orchestrator's mend reads back (local ADR 0038 §6); nothing local.
+  const recorded = () => h.calls().filter((c) => c.tool === "record_digest").map((c) => c.args);
+  assert.deepEqual(recorded(), [{ repository: REPO, kind: "verdict", subject: "#1@h1aaaaa", decision: "Review of #1 at h1aaaaa: ready — fits its entry.", note: "AC 1", pullRequest: 1, head: v.out.head, mergeOrder: [1, 2] }]);
+  assert.deepEqual(h.pm("prs", REPO).out.order.map((o) => o.number), [1, 2], "the ready one first");
+  assert.equal(fs.existsSync(path.join(h.stateDir, "merge-order")), false, "no merge-order file");
+  assert.equal(fs.existsSync(path.join(h.stateDir, "digest")), false, "no local digest");
   assert.equal(h.pm("verdict", REPO, "2", h.file("v3.json", { verdict: "fix", reasons: ["red checks"], settledBy: "checks" })).status, 0);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(h.stateDir, "merge-order", "JSdotNet__Backlog.json"), "utf8")).order, [1, 2], "a verdict reports the order too");
+  assert.deepEqual(recorded().at(-1).mergeOrder, [1, 2], "a verdict reports the order too");
+
+  // Its note is recorded against the entry under the grant, once.
+  const noted = h.pm("noted", REPO, "1");
+  assert.equal(noted.status, 0, noted.err);
+  assert.deepEqual(h.calls().filter((c) => c.tool === "comment").map((c) => c.args), [{ id: "e1", text: v.out.note }]);
+  assert.equal(h.pm("noted", REPO, "1").out.noted, false);
+  assert.equal(h.calls().filter((c) => c.tool === "comment").length, 1);
+});
+
+test("a verdict the digest refuses is not given: the same head can be reviewed again", () => {
+  const h = withTools(harness({ find_item: { id: "e1", title: "5 - Review" } }), {
+    "pr list": [pr(1, { files: ["a.cs"] })],
+    "api graphql": { data: { repository: { pullRequests: { nodes: [{ number: 1, reviewThreads: { nodes: [] } }] } } } },
+  });
+  assert.equal(h.pm("prs", REPO).status, 0);
+  fs.writeFileSync(path.join(h.home, "fake-grant.mjs"), "if (process.argv[2] === 'record_digest') { process.stderr.write('record_digest: refused'); process.exit(1); }\n" + FAKE_GRANT);
+  const refused = h.pm("verdict", REPO, "1", h.file("v.json", { verdict: "ready", reasons: ["fits"] }));
+  assert.equal(refused.status, 1);
+  assert.match(refused.err, /refused/);
+  assert.deepEqual(h.pm("prs", REPO).out.targets.map((t) => t.number), [1]);
 });
 
 test("gates: a fixer's goes to the person unjudged; a queued one is approved through decide_gate only past every check", () => {
@@ -614,9 +724,9 @@ test("gates: a fixer's goes to the person unjudged; a queued one is approved thr
   assert.deepEqual([decided[0].args.runId, decided[0].args.gate, decided[0].args.decision], ["r-q", "pv", "approve"]);
   assert.match(decided[0].args.note, /AC 1/);
   assert.match(h.pm("decide", REPO, "r-q", h.file("j3.json", yes)).err, /decided already/);
-  // The approval is the app's digest's to record; the gate passed to the person is this one's.
-  const digest = fs.readFileSync(path.join(h.stateDir, "digest", "JSdotNet__Backlog.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  assert.deepEqual(digest.map((d) => [d.kind, d.subject]), [["gate", "r-fix:pv"]]);
+  // The approval is the app's digest's to record from decide_gate; the gate passed to the person
+  // is recorded through record_digest, under the grant.
+  assert.deepEqual(h.calls().filter((c) => c.tool === "record_digest").map((c) => [c.args.kind, c.args.subject]), [["gate-to-person", "r-fix:pv"]]);
 });
 
 test("a gate whose scripted checks fail, or whose budget was never read, is the person's whatever the judge says", () => {
@@ -694,4 +804,53 @@ test("a head that moved between facts and decide sends the gate to the person", 
   assert.equal(d.out.decision, "person");
   assert.match(d.out.reasons[0], /moved/);
   assert.equal(h.calls().some((c) => c.tool === "decide_gate"), false);
+});
+
+test("tick watches a recorded plan's herdr children in its repository, and steer reaches one by its label", () => {
+  const h = harness({
+    check_in: { command: null },
+    list_sessions: { sessions: [] },
+    list_needs_you: { questions: [question("Which folder?", { id: "qc", session: CHILD })] },
+  }, planRecords);
+  const t = withTools(h, {
+    "ls --json --all": { terminals: planRows },
+    "get t2 --json": { labels: planLabels.t2 },
+    "get t3 --json": { labels: planLabels.t3 },
+    "get t4 --json": { labels: planLabels.t4 },
+    "a-1 remote get-url origin": "https://github.com/JSdotNet/Backlog.git\n",
+    "b-2 remote get-url origin": "https://github.com/JSdotNet/Other.git\n",
+    "c-3 remote get-url origin": "git@github.com:JSdotNet/Backlog.git\n",
+    [`--label claude.session=${CHILD}`]: { terminals: [{ address: "t2", state: "live" }] },
+    "send --json t2": { delivered: true },
+  });
+  const env = { BACKLOG_HERDR_PM_HC: path.join(h.home, "fake-tool.mjs") };
+  // The child's transcript, last written an hour ago: the plan's account folder has none, ~/.claude has it.
+  const transcript = path.join(h.home, ".claude", "projects", "D--worktrees-herdr-Backlog-a-1", `${CHILD}.jsonl`);
+  fs.mkdirSync(path.dirname(transcript), { recursive: true });
+  fs.writeFileSync(transcript, "{}\n");
+  const hourAgo = new Date(Date.now() - 60 * 60_000);
+  fs.utimesSync(transcript, hourAgo, hourAgo);
+  const pm = (...args) => {
+    const r = spawnSync(process.execPath, [PM_CALL, ...args], {
+      env: { ...process.env, HOME: h.home, USERPROFILE: h.home, BACKLOG_HERDR_PM_CALL: path.join(h.home, "fake-grant.mjs"), PM_LOG: path.join(h.home, "log.jsonl"), PM_ANSWERS: path.join(h.home, "answers.json"), BACKLOG_HERDR_PM_GIT: env.BACKLOG_HERDR_PM_HC, PM_TOOL_LOG: path.join(h.home, "tool-log.jsonl"), PM_TOOL_ANSWERS: path.join(h.home, "tool-answers.json"), ...env },
+      encoding: "utf8",
+    });
+    return { status: r.status, out: r.stdout ? JSON.parse(r.stdout) : null, err: r.stderr };
+  };
+  const tick = pm("tick", REPO, "--session", "pm");
+  assert.equal(tick.status, 0, tick.err);
+  assert.deepEqual(tick.out.watch.filter((w) => w.parent).map((w) => [w.id, w.parent, w.entryId]), [[CHILD, PLAN, "e-1"]]);
+  assert.deepEqual(tick.out.questions.map((q) => [q.id, q.session]), [["qc", CHILD]]);
+  // A terminal that is no plan's child — the person's own in the clone — is never read as one.
+  assert.ok(!t.toolCalls().some((a) => a.join(" ").includes("get t5")), "a person's own terminal was read as a child");
+
+  const runs = h.file("child-runs.json", { [CHILD]: [{ id: "run-c", status: "blocked", stages: [{ name: "Verify", status: "blocked" }] }] });
+  const watched = pm("watch", REPO, runs, "--stall", "30");
+  assert.equal(watched.status, 0, watched.err);
+  assert.deepEqual(watched.out.blocked.map((b) => [b.session, b.parent]), [[CHILD, PLAN]]);
+  assert.deepEqual(watched.out.stuck.map((s) => [s.session, s.why]), [[CHILD, "stalled"]]);
+  const steered = pm("steer", REPO, CHILD, h.file("sc.json", { text: "The plan says to keep the change to pm-logic.mjs.", settledBy: "plan entry 20" }));
+  assert.equal(steered.status, 0, steered.err);
+  assert.equal(steered.out.sent, true);
+  assert.ok(t.toolCalls().some((a) => a[0] === "send" && a.includes("t2")), "the steer was not sent to the child's terminal");
 });

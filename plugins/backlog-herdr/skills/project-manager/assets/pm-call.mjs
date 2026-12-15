@@ -8,7 +8,7 @@
 //   node pm-call.mjs close <owner/name>                                 move entries whose pull request merged to Done
 //   node pm-call.mjs prs <owner/name>                                   its open pull requests with a new head, and the merge order
 //   node pm-call.mjs verdict <owner/name> <number> @file                record one verdict for a pull request's head commit
-//   node pm-call.mjs noted <owner/name> <number>                        its verdict note is recorded against the entry
+//   node pm-call.mjs noted <owner/name> <number>                        record its verdict note against the entry (comment)
 //   node pm-call.mjs gates <owner/name>                                 the gates Backlog holds for it, each routed
 //   node pm-call.mjs facts <owner/name> <run id> @file                  a held gate's scripted checks, for its judge
 //   node pm-call.mjs decide <owner/name> <run id> [@judge]              approve the gate, or pass it to the person
@@ -16,7 +16,8 @@
 //   node pm-call.mjs up <owner/name> <question id>                      pass a question up: the orchestrator's inbox
 //   node pm-call.mjs settle <owner/name> <question id>                  remove an inbox file once acted on
 //   node pm-call.mjs person <owner/name> <question id>                  leave a question to the person
-//   node pm-call.mjs digest <owner/name> [--since <iso>]                the digest's lines
+//   node pm-call.mjs digest <owner/name> [--since <iso>]                the digest's lines, today's by default
+//   node pm-call.mjs call <owner/name> <tool> [@args]                    one read, or notify, under its grant
 //
 // Backlog is reached under the repository's own project manager grant (pm-grant.mjs), which
 // reaches its repository alone and holds no start_session; herdr through `hc`, GitHub through
@@ -25,25 +26,27 @@
 // answers in place; `tick` reads the answered ones back. The decisions are pm-logic.mjs'. Each
 // command prints JSON and exits 0, or prints why on stderr and exits 1.
 //
-// Per repository, ~/.config/herdr-app/backlog/project-manager/ keeps what it routed, steered and
-// followed up (<owner__name>.json), so nothing is weighed or sent twice, its heartbeat
-// (checked-in/<owner__name>.json, which the orchestrator's liveness reads) and its digest
-// (digest/<owner__name>.jsonl): every answer and steer with the line that settled it, every review
-// verdict and every gate it passed to the person; and the merge order `prs` and `verdict` last
-// reported (merge-order/<owner__name>.json), which the orchestrator's mend takes the pull requests a
-// merge left behind in (local ADR 0038 §6). A gate it approves through decide_gate the app
-// records in its own digest, the one the project manager's card shows. Nothing here writes into a
-// repository, and nothing here writes to GitHub: `gh` is only read.
+// Every call to Backlog is under that grant; nothing here reaches the person's own backlog server.
+// The digest is the app's (record_digest, list_digest), the one the project manager's loop card
+// shows: the app records each answer, with its settledBy line, and each gate approved from the call
+// itself, and this records each steer, verdict — with its pull request, head commit and the merge
+// order then, which the orchestrator's mend reads back (local ADR 0038 §6) — gate passed to the
+// person and follow-up. Per repository, ~/.config/herdr-app/backlog/project-manager/ keeps only what
+// it routed, steered and followed up (<owner__name>.json), so nothing is weighed or sent twice, and
+// its heartbeat (checked-in/<owner__name>.json, which the orchestrator's liveness reads). Nothing
+// here writes into a repository, and nothing here writes to GitHub: `gh` is only read.
 //
 // BACKLOG_HERDR_PM_CALL, a script run as `node <script> <tool> <arguments as JSON>` that prints
-// the result, stands in for the grant in tests; BACKLOG_HERDR_PM_GH and BACKLOG_HERDR_PM_GIT,
-// scripts run as `node <script> <arguments…>`, for `gh` and `git`.
+// the result, stands in for the grant in tests; BACKLOG_HERDR_PM_GH, BACKLOG_HERDR_PM_GIT and
+// BACKLOG_HERDR_PM_HC, scripts run as `node <script> <arguments…>`, for `gh`, `git` and `hc`.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { claudeFolders, repositoryOfOrigin, settingsFrom, settingsPath } from "../../execute-plan/assets/agent-settings.mjs";
+import { labelsOf } from "../../execute-plan/assets/plan-children.mjs";
 import { sendOutcome } from "../../orchestrator/assets/herdr-host.mjs";
 import { limitsFrom } from "../../orchestrator/assets/orchestrator-logic.mjs";
 import { callAsProjectManager } from "./pm-grant.mjs";
@@ -52,6 +55,7 @@ import {
     checkInOf,
     closableEntries,
     closingPullRequests,
+    answerArgsOf,
     digestLineOf,
     filesOf,
     gateChecksOf,
@@ -65,6 +69,7 @@ import {
     verdictRefusal,
     mergedSinceOf,
     passUpOf,
+    planChildRecordsOf,
     returnedOf,
     routeAll,
     sessionOf,
@@ -78,14 +83,11 @@ const CONFIG = path.join(os.homedir(), ".config", "herdr-app", "backlog");
 const STATE_DIR = path.join(CONFIG, "project-manager");
 const INBOX = path.join(CONFIG, "orchestrator-inbox");
 const CHECKED_IN = path.join(STATE_DIR, "checked-in");
-const DIGEST = path.join(STATE_DIR, "digest");
-// The merge order last reported, one <owner__name>.json each: { repository, at, order: [numbers] }.
-const MERGE_ORDER = path.join(STATE_DIR, "merge-order");
 // What the orchestrator started, fixers included: the sessions list_sessions may not place in the clone.
 const ORCHESTRATED = path.join(CONFIG, "orchestrator-sessions.json");
 
 // `gh` and `git` may be stood in for by a script (tests); everything else runs as named.
-const STAND_IN = { gh: "BACKLOG_HERDR_PM_GH", git: "BACKLOG_HERDR_PM_GIT" };
+const STAND_IN = { gh: "BACKLOG_HERDR_PM_GH", git: "BACKLOG_HERDR_PM_GIT", hc: "BACKLOG_HERDR_PM_HC" };
 
 const run = (command, args) => {
     const fake = STAND_IN[command] ? process.env[STAND_IN[command]] : null;
@@ -126,11 +128,19 @@ function recordPassed(repository, questionId, to, why = null) {
 
 const passedOf = (state) => new Map(Object.entries(state.passed ?? {}).map(([id, v]) => [id, v.to]));
 
-function record(line) {
-    const entry = digestLineOf(line);
-    fs.mkdirSync(DIGEST, { recursive: true });
-    fs.appendFileSync(path.join(DIGEST, `${fileName(entry.repository)}.jsonl`), `${JSON.stringify(entry)}\n`);
-    return entry;
+// One step of the tick in the app's digest, under its grant: the line as recorded.
+async function record(line) {
+    return call(line.repository, "record_digest", digestLineOf(line));
+}
+
+// The same, for a step already taken that cannot be taken back: a digest that cannot be written
+// is said, never thrown, so the step is not taken twice.
+async function recordAfter(line) {
+    try {
+        return { digest: await record(line), digestError: null };
+    } catch (failure) {
+        return { digest: null, digestError: failure?.message ?? String(failure) };
+    }
 }
 
 // This project manager's heartbeat, one file per repository: the orchestrator flags a long-idle
@@ -152,6 +162,55 @@ function orchestrated(repository) {
     return (Array.isArray(records) ? records : [])
         .filter((r) => r?.transcriptId && String(r.repository ?? "").toLowerCase() === repository.toLowerCase())
         .map((r) => ({ ...r, lastActivityAt: transcriptWrite(r) }));
+}
+
+// The herdr children of its recorded plan sessions whose worktree is in this repository, each with
+// its transcript's last write: `hc ls --all` for the rows whose parent is a plan's terminal, `hc get`
+// for each child's labels, its worktree's origin for its repository. herdr not answering adds none.
+function planChildren(repository, records) {
+    if (!records.some((r) => r.kind === "plan" && r.terminal)) return [];
+    const listed = run("hc", ["ls", "--json", "--all"]);
+    let rows;
+    try {
+        rows = listed.status === 0 ? JSON.parse(listed.stdout)?.terminals : null;
+    } catch {
+        rows = null;
+    }
+    if (!Array.isArray(rows)) return [];
+    const parents = new Set(records.filter((r) => r.kind === "plan" && r.terminal).map((r) => String(r.terminal)));
+    const children = rows.filter((row) => row?.address && parents.has(String(row.parent)));
+    const labels = {};
+    const repositories = {};
+    for (const child of children) {
+        const got = run("hc", ["get", child.address, "--json"]);
+        try {
+            labels[child.address] = got.status === 0 ? labelsOf(got.stdout) : {};
+        } catch {
+            labels[child.address] = {};
+        }
+        if (child.cwd && !(child.cwd in repositories)) {
+            const origin = run("git", ["-C", child.cwd, "remote", "get-url", "origin"]);
+            repositories[child.cwd] = origin.status === 0 ? repositoryOfOrigin(origin.stdout) : null;
+        }
+    }
+    // A child runs under the account its clone chose: its transcript is looked for under the plan's
+    // account first, then ~/.claude and every account the person configured (agent-settings.json).
+    const folders = accountFolders();
+    return planChildRecordsOf({ records, rows: children, labels, repositories, repository }).map((r) => ({
+        ...r,
+        lastActivityAt: [r.configDir, ...folders].filter(Boolean).reduce((found, configDir) => found ?? transcriptWrite({ ...r, configDir }), null),
+    }));
+}
+
+// ~/.claude and each account folder herdr's agent settings name.
+function accountFolders() {
+    let text = null;
+    try {
+        text = fs.readFileSync(settingsPath(path.join(os.homedir(), ".config", "herdr-app")), "utf8");
+    } catch {
+        text = null;
+    }
+    return claudeFolders(settingsFrom(text, { home: os.homedir() }), os.homedir());
 }
 
 // A recorded session's transcript's last write: <config dir>/projects/<folder as Claude names it>/<id>.jsonl,
@@ -220,12 +279,13 @@ async function tick(repository, rest) {
     if (checkIn.pause) return { repository, checkIn };
 
     const listed = (await call(repository, "list_sessions", { repository }))?.sessions ?? [];
-    const watch = watchListOf({ sessions: listed, records: orchestrated(repository) });
+    const records = orchestrated(repository);
+    const watch = watchListOf({ sessions: listed, records: [...records, ...planChildren(repository, records)] });
     const state = readState(repository);
     state.watch = watch;
     writeState(repository, state);
 
-    // Questions are routed for every session in the clone; only `watch`, the ones it was started for, is steered.
+    // Questions are routed for every session in the clone and every plan child; only `watch`, the ones it was started for, is steered.
     const sessions = new Set(watch.map((s) => s.id));
     for (const s of listed) sessions.add(String(s.id));
     const hints = new Map(watch.map((s) => [s.id, { plan: s.plan, title: s.entryTitle }]));
@@ -254,7 +314,8 @@ async function tick(repository, rest) {
         // What the orchestrator answered of the questions passed up: act on each, then settle it.
         returned: returnedOf(readInbox(), repository),
         // The sessions to read runs for (list_runs on each worktree), then hand to `watch`.
-        watch: watch.map(({ id, title, worktree, state: s, lastActivityAt, fixer, plan, entryTitle }) => ({ id, title, worktree, state: s, lastActivityAt, fixer, plan, entryTitle })),
+        // A plan's child carries `parent`, its plan session, and `entryId`, the entry its label names.
+        watch: watch.map(({ id, title, worktree, state: s, lastActivityAt, fixer, parent, entryId, plan, entryTitle }) => ({ id, title, worktree, state: s, lastActivityAt, fixer, parent, entryId, plan, entryTitle })),
     };
 }
 
@@ -275,7 +336,7 @@ function watch(repository, rest) {
 
 // One steer to one of its own stuck sessions: `hc send` to the live terminal labelled
 // claude.session=<id>, never --force, so a person's unfinished draft and a blocked program hold it.
-function steer(repository, sessionId, spec) {
+async function steer(repository, sessionId, spec) {
     const { text, settledBy } = readFileArg(spec);
     const state = readState(repository);
     const stuck = state.stuck?.[sessionId];
@@ -297,17 +358,20 @@ function steer(repository, sessionId, spec) {
     if (!sent.delivered) return { session: sessionId, sent: false, reason: sent.reason };
     state.steered[sessionId] = { why: stuck.why, stage: stuck.stage ?? null, passes: stuck.passes ?? null, at: new Date().toISOString() };
     writeState(repository, state);
-    const line = record({ kind: "steer", repository, subject: sessionId, text: String(text).trim(), settledBy });
-    return { session: sessionId, sent: true, why: stuck.why, digest: line };
+    // Sent: it is not sent again for this stuck spell, whether or not the digest takes its line.
+    const recorded = await recordAfter({ kind: "steer", repository, subject: sessionId, text: String(text).trim(), settledBy });
+    return { session: sessionId, sent: true, why: stuck.why, ...recorded };
 }
 
-// A blocked run followed up: the person was notified with a proposal; recorded so it is not again.
-function followed(repository, runId, spec) {
+// A blocked run followed up: the person was notified with a proposal; recorded in the digest first,
+// so a follow-up the digest refused is followed up again rather than lost.
+async function followed(repository, runId, spec) {
     const { text = "", settledBy = "" } = spec ? readFileArg(spec) : {};
+    const digest = await record({ kind: "follow-up", repository, subject: runId, text, settledBy });
     const state = readState(repository);
     state.followed[runId] = { at: new Date().toISOString() };
     writeState(repository, state);
-    return { run: runId, followed: true, digest: record({ kind: "follow-up", repository, subject: runId, text, settledBy }) };
+    return { run: runId, followed: true, digest };
 }
 
 // close-merged for its own repository: each entry whose pull request merged into the default
@@ -346,7 +410,6 @@ async function close(repository) {
         if (status === "done") {
             moved.push({ entry: entry.id, title: entry.title ?? null, pr: pr.number, base: pr.baseRefName });
             open.delete(String(entry.id));
-            record({ kind: "close", repository, subject: entry.id, text: `Done: #${pr.number} merged into ${pr.baseRefName}.` });
         } else {
             refused.push({ entry: entry.id, pr: pr.number, status: answer?.status ?? null, refusal: answer?.refusal ?? null, nextStatuses: answer?.nextStatuses ?? [] });
         }
@@ -373,14 +436,6 @@ function openThreadsOf(repository) {
     } catch {
         return null;
     }
-}
-
-// The merge order as reported, kept for the orchestrator's mend; the order is returned as it is.
-function reportOrder(repository, order) {
-    fs.mkdirSync(MERGE_ORDER, { recursive: true });
-    const held = { repository, at: new Date().toISOString(), order: order.map((o) => o.number) };
-    fs.writeFileSync(path.join(MERGE_ORDER, `${fileName(repository)}.json`), JSON.stringify(held, null, 2));
-    return order;
 }
 
 const orderRows = (kept) => kept.map((p) => ({ number: p.number, headRefName: p.headRefName, baseRefName: p.baseRefName, files: p.files.map((f) => ({ path: f })) }));
@@ -437,12 +492,14 @@ async function prs(repository) {
     writeState(repository, state);
     // Verdict notes not yet recorded against their entry: record each, then `noted`.
     const unposted = Object.entries(state.notes).map(([number, n]) => ({ number: Number(number), ...n }));
-    return { repository, targets, unposted, order: reportOrder(repository, mergeOrderOf(orderRows(state.prs), state.verdicts)) };
+    return { repository, targets, unposted, order: mergeOrderOf(orderRows(state.prs), state.verdicts) };
 }
 
-// One verdict for one pull request's head commit, at most one per head. Its note is what the model
-// records against the entry in Backlog; nothing goes to GitHub.
-function verdict(repository, number, spec) {
+// One verdict for one pull request's head commit, at most one per head, recorded in the app's
+// digest with the merge order it leaves — the order the orchestrator's mend reads back — before it
+// counts as given: a verdict the digest refused is given again. Its note is recorded against the
+// entry with `noted`; nothing goes to GitHub.
+async function verdict(repository, number, spec) {
     const given = readFileArg(spec);
     const state = readState(repository);
     const pr = state.prs.find((p) => String(p.number) === String(number));
@@ -451,23 +508,36 @@ function verdict(repository, number, spec) {
     const refused = verdictRefusal(given, pr.readiness, pr.threadsRead);
     if (refused) throw new Error(`Not recorded: ${refused}.`);
     const note = verdictNoteOf({ number: pr.number, head: pr.head, verdict: given.verdict, reasons: given.reasons });
+    const order = mergeOrderOf(orderRows(state.prs), { ...state.verdicts, [String(number)]: given.verdict });
+    const digest = await record({
+        kind: "verdict",
+        repository,
+        subject: `#${pr.number}@${pr.head.slice(0, 7)}`,
+        text: note,
+        settledBy: given.settledBy ?? "",
+        pullRequest: pr.number,
+        head: pr.head,
+        mergeOrder: order.map((o) => o.number),
+    });
     state.reviewed[String(number)] = pr.head;
     state.verdicts[String(number)] = given.verdict;
     // Held until `noted`: a note whose comment failed comes back in the next `prs`. Only the entry
     // find_item named for this repository's pull request is ever written to.
     if (pr.entry) state.notes[String(number)] = { head: pr.head, note, entry: pr.entry };
     writeState(repository, state);
-    const line = record({ kind: "verdict", repository, subject: `#${pr.number}@${pr.head.slice(0, 7)}`, text: note, settledBy: given.settledBy ?? "" });
-    return { number: pr.number, head: pr.head, verdict: given.verdict, note, entry: pr.entry, digest: line, order: reportOrder(repository, mergeOrderOf(orderRows(state.prs), state.verdicts)) };
+    return { number: pr.number, head: pr.head, verdict: given.verdict, note, entry: pr.entry, digest, order };
 }
 
-// A verdict note recorded against its entry: no longer handed back as unposted.
-function noted(repository, number) {
+// A verdict note recorded against its entry, under its grant (comment, which reaches an entry of
+// its repository alone): no longer handed back as unposted. One with no note held records nothing.
+async function noted(repository, number) {
+    const held = readState(repository).notes[String(number)];
+    if (!held) return { number: Number(number), noted: false };
+    await call(repository, "comment", { id: String(held.entry.id), text: held.note });
     const state = readState(repository);
-    const had = Boolean(state.notes[String(number)]);
     delete state.notes[String(number)];
     writeState(repository, state);
-    return { number: Number(number), noted: had };
+    return { number: Number(number), noted: true, entry: held.entry };
 }
 
 const gateKey = (gate) => `${gate.runId}:${gate.gate}`;
@@ -592,8 +662,9 @@ async function decide(repository, runId, spec) {
     }
     state.gates[key] = { decision: "person", reasons: outcome.reasons, at: new Date().toISOString() };
     writeState(repository, state);
-    const line = record({ kind: "gate", repository, subject: key, text: `To the person: ${outcome.reasons.join("; ")}`, settledBy: judge?.settledBy ?? "" });
-    return { runId: gate.runId, gate: gate.gate, decision: "person", reasons: outcome.reasons, digest: line };
+    // The gate is the person's whatever the digest says: a line it refused is reported, never retried.
+    const recorded = await recordAfter({ kind: "gate-to-person", repository, subject: key, text: outcome.reasons.join("; "), settledBy: judge?.settledBy ?? "" });
+    return { runId: gate.runId, gate: gate.gate, decision: "person", reasons: outcome.reasons, ...recorded };
 }
 
 // The orchestrator's inbox, as herdr-call.mjs' fileInbox names it: one <id>.json per question.
@@ -621,7 +692,6 @@ async function up(repository, questionId) {
     fs.mkdirSync(INBOX, { recursive: true });
     fs.writeFileSync(inboxFile(passed.id), JSON.stringify(passed, null, 2));
     recordPassed(repository, questionId, "orchestrator", passed.about ?? null);
-    record({ kind: "pass-up", repository, subject: questionId, text: passed.question, settledBy: passed.about ? `crosses projects: ${passed.about}` : "crosses projects" });
     return { questionId, to: "orchestrator", file: inboxFile(passed.id), about: passed.about ?? null };
 }
 
@@ -640,17 +710,29 @@ function settle(repository, questionId) {
     return { questionId, settled: true };
 }
 
-function digest(repository, rest) {
-    const file = path.join(DIGEST, `${fileName(repository)}.jsonl`);
-    if (!fs.existsSync(file)) return { repository, lines: [] };
-    const since = Date.parse(optionOf(rest, "since", "") ?? "");
-    const lines = fs.readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
-    return { repository, lines: Number.isFinite(since) ? lines.filter((l) => Date.parse(l.at) >= since) : lines };
+// The app's digest of its repository, read under its grant: today's, in the person's local time,
+// or from --since on.
+async function digest(repository, rest) {
+    const since = optionOf(rest, "since", null);
+    const answer = await call(repository, "list_digest", since ? { repository, since } : { repository });
+    return { repository, from: answer?.from ?? null, lines: answer?.entries ?? [], mergeOrder: answer?.mergeOrder ?? null };
+}
+
+// The reads and the notification its tick makes beside the commands above, each under its grant,
+// which holds every one to its own repository. Nothing here starts, stops or edits.
+const CALLABLE = new Set([
+    "read_item", "find_item", "get_plan_items", "list_entries", "list_goals",
+    "list_knowledge_chapters", "read_knowledge_chapter", "list_runs", "get_run", "notify",
+]);
+
+async function passThrough(repository, tool, spec) {
+    if (!CALLABLE.has(tool)) throw new Error(`call reaches ${[...CALLABLE].join(", ")}; '${tool}' is a command of its own or not the project manager's.`);
+    return call(repository, tool, spec ? readFileArg(spec) : {});
 }
 
 async function main([command, repository, ...rest]) {
     if (!command || !repository || !/^[^/\s]+\/[^/\s]+$/.test(repository)) {
-        throw new Error("Usage: node pm-call.mjs <tick|watch|steer|followed|close|prs|verdict|noted|gates|facts|decide|answer|up|settle|person|digest> <owner/name> [...]");
+        throw new Error("Usage: node pm-call.mjs <tick|watch|steer|followed|close|prs|verdict|noted|gates|facts|decide|answer|up|settle|person|digest|call> <owner/name> [...]");
     }
     switch (command) {
         case "tick":
@@ -676,12 +758,20 @@ async function main([command, repository, ...rest]) {
         case "decide":
             return decide(repository, rest[0], rest[1]);
         case "answer": {
-            const parsed = readFileArg(rest[1]);
-            // Checked before the call, so an answer never leaves without its line in the digest.
-            const line = digestLineOf({ kind: "answer", repository, subject: rest[0], text: parsed.text ?? (parsed.choiceIds ?? []).join(", "), settledBy: parsed.settledBy });
-            const answered = await call(repository, "answer_question", { notificationId: rest[0], choiceIds: parsed.choiceIds ?? undefined, text: parsed.text ?? undefined, note: parsed.note ?? undefined });
+            // Its settling line is checked before the call and travels with it: the app records the
+            // answer, with that line, in its digest from the call itself.
+            let answered;
+            try {
+                answered = await call(repository, "answer_question", answerArgsOf(rest[0], readFileArg(rest[1])));
+            } catch (failure) {
+                // Its one-tick hold ended (local ADR 0080 §3): the question is the person's now, and
+                // the digest says it was passed on.
+                if (!/relay\.hold_ended/.test(failure?.message ?? "")) throw failure;
+                recordPassed(repository, rest[0], "person", "its hold ended");
+                const recorded = await recordAfter({ kind: "gate-to-person", repository, subject: rest[0], text: "Question passed to the person: its hold ended." });
+                return { questionId: rest[0], to: "person", why: "its hold ended", ...recorded };
+            }
             recordPassed(repository, rest[0], "answered");
-            record(line);
             return answered;
         }
         case "up":
@@ -693,6 +783,8 @@ async function main([command, repository, ...rest]) {
             return { questionId: rest[0], to: "person" };
         case "digest":
             return digest(repository, rest);
+        case "call":
+            return passThrough(repository, rest[0], rest[1]);
         default:
             throw new Error(`Unknown command ${command}.`);
     }

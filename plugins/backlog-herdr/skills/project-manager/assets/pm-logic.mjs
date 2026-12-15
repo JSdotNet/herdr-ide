@@ -34,7 +34,8 @@ export function otherRepositoriesIn(text, repository, repositories = []) {
 
 // Where one waiting question goes:
 //   mine: false        not one of this repository's sessions — leave it alone
-//   route "person"     a gate, or already passed to the person
+//   route "person"     a gate, already passed to the person, or no longer held for this project
+//                      manager: its one-tick hold ended and Backlog published it (local ADR 0080 §3)
 //   route "orchestrator" it crosses projects, or names another repository
 //   route "answer"     the project manager answers it from the entry, its plan and chapters 1, 2
 //                      and 10 — or, when they do not settle it, passes it to the person
@@ -45,6 +46,7 @@ export function routeQuestion(question, { repository, sessions = new Set(), pass
   if (!session || !sessions.has(session)) return { mine: false, route: null, session };
   const earlier = passed.get(String(question.id));
   if (earlier) return { mine: true, route: earlier, session, already: true };
+  if (question?.held !== true) return { mine: true, route: "person", session, why: "its hold ended: it is the person's" };
   if (question?.sourceContext && !same(question.sourceContext, "sessions")) {
     return { mine: true, route: "person", session, why: "asked by another context" };
   }
@@ -155,11 +157,54 @@ export function entryHintOf(title) {
   return m ? { plan: m[1], title: m[2] } : { plan: null, title: null };
 }
 
+// The herdr children of the plan sessions the orchestrator recorded for this repository, as records
+// the watch list takes: the entry sessions an execute-plan run starts under its tab (`hc run --bg`),
+// which the orchestrator never records itself. A child is one of this repository's only when its
+// worktree is — `repositories` maps a child's cwd to the owner/name its origin names, an unread one
+// counting as another's — and it carries the `claude.session` label execute-plan gives it; a
+// person's own session in the clone is no plan's child and never one. `records` are the
+// orchestrator's records for this repository, `rows` `hc ls --json --all`'s terminals, `labels`
+// each child terminal's `hc get` labels by address. herdr's state stands in where list_sessions
+// lists no state: a child no longer live, or whose turn ended (`done`, `idle`), counts as finished,
+// one `blocked` on a dialog as waiting on the person, any other as working.
+const CHILD_STATE_OF_STATUS = Object.freeze({ blocked: "waiting", done: "finished", idle: "finished" });
+export function childStateOf(row) {
+  if (row?.state !== "live") return "finished";
+  return CHILD_STATE_OF_STATUS[String(row.status ?? "").toLowerCase()] ?? null;
+}
+
+export function planChildRecordsOf({ records = [], rows = [], labels = {}, repositories = {}, repository }) {
+  const known = new Set(records.filter((r) => r?.transcriptId).map((r) => String(r.transcriptId)));
+  const plans = new Map(records.filter((r) => r?.kind === "plan" && r.terminal).map((r) => [String(r.terminal), r]));
+  const out = [];
+  for (const row of rows ?? []) {
+    const plan = row?.parent ? plans.get(String(row.parent)) : null;
+    if (!plan || !row.address) continue;
+    const transcriptId = labels[row.address]?.["claude.session"];
+    if (!transcriptId || known.has(String(transcriptId))) continue;
+    if (!same(repositories[row.cwd], repository)) continue;
+    known.add(String(transcriptId));
+    out.push({
+      transcriptId: String(transcriptId),
+      repository,
+      kind: "plan-child",
+      plan: String(plan.transcriptId),
+      entryId: labels[row.address]?.["backlog.entry"] ?? null,
+      terminal: String(row.address),
+      folder: row.cwd ?? null,
+      configDir: plan.configDir ?? null,
+      state: childStateOf(row),
+    });
+  }
+  return out;
+}
+
 // The sessions a tick watches — its own: those the orchestrator started for this repository, fixers
-// included, never a person's own session in the clone — still live, or finished within
+// included, and the herdr children of its plan sessions whose worktree is in this repository
+// (planChildRecordsOf), never a person's own session in the clone — still live, or finished within
 // FOLLOW_UP_HOURS, whose run may have ended blocked. `records` are the orchestrator's records for
-// this repository; `sessions` the list_sessions rows that give a record's state and last activity,
-// else its transcript's last write.
+// this repository and those children; `sessions` the list_sessions rows that give a record's state
+// and last activity, else its record's: herdr's state and its transcript's last write.
 export function watchListOf({ sessions = [], records = [], now = Date.now() }) {
   const listed = new Map(sessions.filter((s) => s?.id).map((s) => [String(s.id), s]));
   const rows = new Map();
@@ -171,9 +216,11 @@ export function watchListOf({ sessions = [], records = [], now = Date.now() }) {
       id,
       title: s?.title ?? r.title ?? null,
       worktree: s?.workingFolder ?? r.folder ?? null,
-      state: stateWord(s) || null,
+      state: stateWord(s) || (r.state ? String(r.state).toLowerCase() : null),
       lastActivityAt: s?.lastActivityAt ?? r.lastActivityAt ?? null,
       fixer: r.kind === "fixer",
+      parent: r.kind === "plan-child" ? r.plan ?? null : null,
+      entryId: r.entryId ?? null,
     });
   }
   return [...rows.values()]
@@ -211,7 +258,7 @@ export function repeatedStageOf(run) {
 export function stuckOf({ session, runs = [], now = Date.now(), stallMinutes = STALL_MINUTES, steered = null }) {
   const state = stateWord(session);
   if (state === "finished" || state === "waiting") return null;
-  const base = { session: session.id, title: session.title ?? null, worktree: session.worktree ?? null, fixer: Boolean(session.fixer) };
+  const base = { session: session.id, title: session.title ?? null, worktree: session.worktree ?? null, fixer: Boolean(session.fixer), parent: session.parent ?? null };
   const run = liveRunOf(runs);
   const repeated = run ? repeatedStageOf(run) : null;
   if (repeated) {
@@ -232,7 +279,7 @@ export function blockedOf({ watched = [], runsBySession = {}, followed = new Set
     for (const run of runsBySession[s.id] ?? []) {
       if (String(run?.status ?? "").toLowerCase() !== "blocked" || !run.id || followed.has(String(run.id))) continue;
       const stage = (run.stages ?? []).find((x) => x?.status === "blocked")?.name ?? null;
-      out.push({ session: s.id, title: s.title ?? null, run: String(run.id), runTitle: run.title ?? null, stage, worktree: run.worktree ?? s.worktree ?? null, fixer: Boolean(s.fixer) });
+      out.push({ session: s.id, title: s.title ?? null, run: String(run.id), runTitle: run.title ?? null, stage, worktree: run.worktree ?? s.worktree ?? null, fixer: Boolean(s.fixer), parent: s.parent ?? null });
     }
   }
   return out;
@@ -281,20 +328,45 @@ export function closingPullRequests(prs, defaultBranch) {
 
 // ── The digest (ADR 0080 §2.9) ──────────────────────────────────────────────────────────────
 
-// A gate it approves is recorded by the app in its own digest, from the decide_gate call (local
-// ADR 0080 §2.9); a gate it passes to the person, and each review verdict, are recorded here.
-export const DIGEST_KINDS = new Set(["answer", "steer", "follow-up", "pass-up", "close", "verdict", "gate"]);
+// The digest is the app's, one per machine, the one the project manager's loop card shows (local
+// ADR 0080 §2.9). An answer and a gate it approves the app records from the answer_question and
+// decide_gate call itself; the rest of the tick — these kinds — it records through record_digest.
+export const DIGEST_KINDS = new Set(["steer", "verdict", "gate-to-person", "follow-up"]);
 
-// One digest line: what it decided, about which question, session, run or entry, the words it
-// sent, and the line of the entry, plan or chapter that settled it — required for an answer and a
-// steer, the decisions the person reads the digest to check.
-export function digestLineOf({ kind, repository, subject = null, text = "", settledBy = "", at = new Date().toISOString() }) {
-  if (!DIGEST_KINDS.has(kind)) throw new Error(`Unknown digest kind ${kind}.`);
+// The line of the entry, plan or chapter that settled an answer or a steer: required, so the
+// person can check the decisions the digest records.
+export function settledByOf(kind, settledBy) {
   const settled = String(settledBy ?? "").trim();
-  if ((kind === "answer" || kind === "steer") && !settled) {
-    throw new Error(`An ${kind} records the line that settled it: give "settledBy".`);
+  if (!settled) throw new Error(`An ${kind} records the line that settled it: give "settledBy".`);
+  return settled;
+}
+
+// The answer_question arguments for an answer, its settling line among them: the app keeps that
+// line in its digest beside the answer, and never sends it to the waiting session.
+export function answerArgsOf(questionId, { choiceIds, text, note, settledBy } = {}) {
+  return {
+    notificationId: String(questionId),
+    choiceIds: choiceIds ?? undefined,
+    text: text ?? undefined,
+    note: note ?? undefined,
+    settledBy: settledByOf("answer", settledBy),
+  };
+}
+
+// The record_digest arguments for one step of the tick: what it did, about which session, pull
+// request, gate or run, the words it sent, and what settled it — required for a steer. A verdict
+// carries its pull request, head commit and the merge order then; no other kind carries them.
+export function digestLineOf({ kind, repository, subject = null, text = "", settledBy = "", pullRequest = null, head = null, mergeOrder = null }) {
+  if (!DIGEST_KINDS.has(kind)) throw new Error(`Unknown digest kind ${kind}.`);
+  const settled = kind === "steer" ? settledByOf(kind, settledBy) : String(settledBy ?? "").trim();
+  const line = { repository, kind, subject: String(subject ?? "").trim() || "-", decision: String(text ?? "").trim() || "-" };
+  if (settled) line.note = settled;
+  if (kind === "verdict") {
+    line.pullRequest = Number(pullRequest);
+    line.head = String(head ?? "");
+    if (Array.isArray(mergeOrder)) line.mergeOrder = mergeOrder.map(Number).filter(Number.isInteger);
   }
-  return { at, kind, repository, subject: subject === null ? null : String(subject), text: String(text ?? ""), settledBy: settled || null };
+  return line;
 }
 
 // ── Reviewing its pull requests (ADR 0080 §2.7) ─────────────────────────────────────────────
