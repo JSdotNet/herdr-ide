@@ -39,7 +39,7 @@ import { PARTS, applyTo, canTurnOff, find, isOn, layoutCommands, settingsFrom, s
 import { installedPluginFrom, stampFrom, stampPath, updateState, updateText } from "./mods-update.js";
 import {
   DEFAULT_ACCOUNT, MODES, accountUses, accountWarnings, ensurePluginCacheFile, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath,
-  settingsText as agentSettingsText, withAccount, withAgentAccount, withFolder, withProfile, withRepositoryAccount, withoutAccount,
+  settingsText as agentSettingsText, underHome, withAccount, withAgentAccount, withFolder, withProfile, withRepositoryAccount, withoutAccount,
 } from "./agent-settings.js";
 import { SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
 import { AGENT_SETTINGS_COMMAND, NEW_SESSION_COMMAND, TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS, commandCopy, headerButtons, settingsTabFrom } from "./buttons.js";
@@ -202,10 +202,15 @@ const pluginCacheFile = (account = null) => ensurePluginCacheFile({
 
 // What each account's folder lacks to run the agents: a login (.credentials.json, or an
 // oauthAccount in its .claude.json; unchecked on macOS, whose keychain is not read), the
-// backlog-herdr plugin. By id.
+// backlog-herdr plugin. By id. A folder outside the home folder is not read at all — herdr would
+// refuse it with a message — and is warned about for that alone.
 async function accountWarningsOf(settings) {
   const out = {};
   for (const a of settings.accounts) {
+    if (!underHome(a.configDir, home())) {
+      out[a.id] = accountWarnings({ configDir: a.configDir, home: home() });
+      continue;
+    }
     const credentials = await fileExists(`${a.configDir}/.credentials.json`).catch(() => false);
     const claudeJson = await readFile(`${a.configDir}/.claude.json`, "utf8").catch(() => null);
     const installedText = await readFile(`${a.configDir}/plugins/installed_plugins.json`, "utf8").catch(() => null);

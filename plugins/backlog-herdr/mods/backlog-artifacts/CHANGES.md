@@ -18,6 +18,7 @@ web view — and puts it under the design's Artifacts tab.
 | `artifacts.js`, `artifacts.test.mjs`, `mod.json` | New: the transcript fold and its tests, and the mod's manifest. |
 | `main.js`, `backlog-theme.js` | Restyled in Backlog's look from `backlog-theme.js` (`../../theme/`), copied here: colours from its `palette()`, the pane on Backlog's background as the design's Artifacts artboard draws it, the picked artifact's title in Poppins, words in Inter, and its buttons from the theme's `button`. |
 | `main.js`, `agent-settings.js` | A session's `sessions/<pid>.json` and transcript are looked for under every Claude account the Backlog agent settings list as well as `~/.claude` (`agent-settings.js`, a byte copy of `backlog-agents`'s). |
+| `agent-settings.js` | An account folder outside the home folder is no longer looked in: herdr lets a mod read only under home and showed its refusal for every read there. Such an account's sessions are not found here; the Agents tab warns that its folder is outside the home folder. |
 
 `edit.js`, `diff.js`, `remote.js`, `shortcut.js`, `fieldkeys.js`, `preview.js`, the original
 `main.js` and `tabs.test.mjs` are not carried: the tab edits nothing, previews no remote file and
