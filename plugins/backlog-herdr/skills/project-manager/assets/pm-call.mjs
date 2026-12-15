@@ -30,6 +30,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MANAGER_CALL = path.join(HERE, "..", "..", "orchestrator", "assets", "manager-call.mjs");
 const STATE_DIR = path.join(os.homedir(), ".config", "herdr-app", "backlog", "project-manager");
 const INBOX = path.join(os.homedir(), ".config", "herdr-app", "backlog", "orchestrator-inbox");
+const CHECKED_IN = path.join(STATE_DIR, "checked-in");
 // Dependencies outside the repository's own list are read one by one, at most this many a tick.
 const MAX_READS = 20;
 
@@ -72,7 +73,15 @@ function recordPassed(repository, questionId, to, why = null) {
     fs.writeFileSync(file, JSON.stringify(held, null, 2));
 }
 
+// This project manager's heartbeat, one file per repository: the orchestrator flags a long-idle
+// session only for a repository whose project manager has not ticked lately (local ADR 0080 §1).
+function heartbeat(repository) {
+    fs.mkdirSync(CHECKED_IN, { recursive: true });
+    fs.writeFileSync(path.join(CHECKED_IN, `${String(repository).replace(/[^\w.-]+/g, "__")}.json`), JSON.stringify({ repository, at: new Date().toISOString() }));
+}
+
 function tick(repository) {
+    heartbeat(repository);
     const requestsAnswer = call("list_session_requests", {});
     const holds = holdsOf(requestsAnswer, repository);
     if (holds.stop) return { repository, holds };

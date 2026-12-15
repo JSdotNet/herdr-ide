@@ -158,9 +158,14 @@ paused repositories again from `list_session_requests`.
 | An entry past its cap | That request answers `held`, `all: false`; the next is looked at. A plan request or a fixer has no cap |
 | Repository paused | Its requests and fixers answer `held`; other repositories' start |
 | A session dispatched | Reported against its request with the transcript id — what Backlog's count of failed sessions in a row reads — and recorded with the request's repository |
+| Sessions at once | `sessions`, 10 by default, counts entries, plans, fixers and the working child sessions of the plans it started — the `hc ls` rows whose `parent` is a plan's terminal (`herdr-call.mjs count`'s `children`) — so a wide plan holds single entries back |
+| Plans at once | `plans`, 2 by default, passed as `--plans <n>`: a plan request answers `held` with `hold: "plans"`, `all: false`, while that many plan sessions it started run; an entry request still starts |
+| A red default branch | `herdr-call.mjs red <folder> [max]`, per mend folder before the queue, reads the head of the default branch's check runs and statuses. Red — one settled red, none running — is kept in `orchestrator-red.json` (two hours at most), and every later start of that repository answers `held` with `hold: "red-branch"`, its bot pull requests' fixers too, until a read finds it green. The branch's own fixer, `CI fix <owner/name>@<branch> <commit>`, starts ahead of the queue on a fixed brief from the repository, the branch and the commit alone; at most two per commit, held only by Backlog's kill switch, budget and pause |
+| A usage limit | `herdr-call.mjs resume [max]` reads the transcript of each session it started (`<config dir>/projects/<folder>/<id>.jsonl`). One that ends on Claude Code's usage-limit message waits until the reset it names — a unix time, or an hour in a named zone — else five hours; then it is relaunched in a new tab on its worktree through `start-claude.ps1 --resume <id>`, its account and marker kept, or, while Claude still runs in its tab, sent one fixed line to carry on. A resume is a start under Backlog's kill switch, budget and pause, and the session counts as no failed one |
+| Liveness | `herdr-call.mjs idle [minutes]` lists the running sessions with no transcript activity for 30 minutes that wait on no question, in a repository whose project manager has not ticked in 40 minutes (its heartbeat in `~/.config/herdr-app/backlog/project-manager/checked-in/`); the skill `notify`s the person once per idle spell and never stops one |
 | A question passed up | Answered in its inbox file (below) |
-| Merged or closed work | `herdr-call.mjs cleanup` (below) removes what the session left behind; the kill switch holds it |
-| Each tick | `herdr-call.mjs report`: a few lines, the turn's last message in the orchestrator's own tab |
+| Merged or closed work | `herdr-call.mjs cleanup` ([Clean up](#clean-up)) removes what the session left behind; the kill switch holds it, and the report names each worktree it skipped |
+| Each tick | `herdr-call.mjs report`: a few lines, the turn's last message in the orchestrator's own tab — the limits with a budget forecast from the day's spend rate (when it runs out at this pace, or how much of it the day spends), a red branch, the queue and its holds, answers, resumes and the next reset, fixers, questions, idle sessions and sessions ended in a row |
 
 **Passing a question up.** A project manager writes one file per question to
 `~/.config/herdr-app/backlog/orchestrator-inbox/<id>.json`:
@@ -191,7 +196,9 @@ then:
 `assets/pm-logic.mjs` decides — the next entry and each question's route — and
 `tests/project-manager.test.mjs` holds the routing; `assets/pm-call.mjs` runs each step and keeps,
 per repository, the questions it has routed on in
-`~/.config/herdr-app/backlog/project-manager/`, so none is weighed twice. It changes no file in a
+`~/.config/herdr-app/backlog/project-manager/`, so none is weighed twice, and writes a heartbeat
+there on every tick (`checked-in/<owner__name>.json`), so the orchestrator leaves watching its
+sessions to it. It changes no file in a
 repository and never merges.
 
 It runs under its repository's account, else the long-running agents' ([Accounts](#accounts)), so a

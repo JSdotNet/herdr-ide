@@ -14,18 +14,32 @@ import {
     aboutOf,
     cleanUpEnded,
     cleanupLine,
+    backlogHoldOf,
+    branchFixerFor,
+    budgetForecast,
+    DEFAULTS,
     dispatchedSessions,
     dispatchWithinLimits,
     endedByRepository,
     fixerHoldOf,
     holdOf,
+    idleOf,
     limitsFrom,
+    managersCheckedIn,
     mayDeliver,
     memoryInbox,
+    planHoldOf,
+    planLoad,
+    redBranchOf,
+    resetOf,
+    RESUME_MESSAGE,
+    resumeDecision,
     routeInbox,
     routeQuestion,
+    startBranchFixer,
     startFixerWithinLimits,
     tickReport,
+    usageLimitOf,
     withStartAccount,
 } from "../skills/orchestrator/assets/orchestrator-logic.mjs";
 import { fakeSessionHost } from "../../backlog-tools/resources/dispatch/assets/fake-session-host.mjs";
@@ -427,4 +441,214 @@ test("the tick report says what was cleaned up and names each worktree skipped a
     const report = tickReport({ limits: limitsFrom({ checkIn: checkIn() }), cleaned });
     assert.match(report, /\nClean up: removed 1 .*skipped 1: b-2 \(uncommitted changes\)$/);
     assert.doesNotMatch(tickReport({ limits: limitsFrom({ checkIn: checkIn() }) }), /Clean up/);
+});
+
+// ── Plans, and a plan's children counted toward sessions (ADR 0080 §4) ─────────────────────
+
+test("the defaults are ten sessions, two plans and thirty idle minutes", () => {
+    assert.deepEqual({ ...DEFAULTS }, { sessions: 10, plans: 2, idleMinutes: 30 });
+});
+
+test("a plan request waits while the plans limit is reached; an entry request still starts", async () => {
+    const plan = request("p1", { kind: "plan", entryId: null });
+    assert.equal(planHoldOf(plan, { plans: 2, running: 1 }), null);
+    assert.equal(planHoldOf(plan, { plans: 2, running: 2 }).hold, "plans");
+    assert.equal(planHoldOf(request("r1"), { plans: 0, running: 5 }), null);
+
+    const backlog = fakeBacklog();
+    const host = fakeSessionHost();
+    const held = await dispatchWithinLimits(plan, { backlog, host, dispatcher: "d", title: "+plan", limits: null, plans: { plans: 2, running: 2 } });
+    assert.equal(held.outcome, "held");
+    assert.equal(held.hold, "plans");
+    assert.equal(held.all, false);
+    assert.equal(claims(backlog).length, 0);
+    const started = await dispatchWithinLimits(request("r1"), { backlog, host, dispatcher: "d", title: "x", limits: null, plans: { plans: 2, running: 2 } });
+    assert.equal(started.outcome, "started");
+});
+
+test("planLoad counts the plan sessions still running and their working children, never another tab's", () => {
+    const records = memoryRecords([
+        { transcriptId: "p1", kind: "plan", terminal: "t1", startedAt: 0 },
+        { transcriptId: "p2", kind: "plan", terminal: "t2", startedAt: 0 },
+        { transcriptId: "e1", kind: "entry", terminal: "t3", startedAt: 0 },
+    ]);
+    const rows = [
+        { address: "t1", state: "live", agent: "claude-code", status: "working" },
+        { address: "t2", state: "finished", agent: "claude-code" },
+        { address: "t3", state: "live", agent: "claude-code", status: "working" },
+        { address: "c1", parent: "t1", state: "live", agent: "claude-code", status: "working" },
+        { address: "c2", parent: "t1", state: "live", agent: "claude-code", status: "idle" },
+        { address: "c3", parent: "t1", state: "finished", agent: "claude-code" },
+        { address: "c4", parent: "t2", state: "live", agent: "claude-code", status: "working" },
+        { address: "c5", parent: "t3", state: "live", agent: "claude-code", status: "working" },
+    ];
+    assert.deepEqual(planLoad({ records, rows, now: 1 }), { plans: 1, children: 1 });
+});
+
+// ── A red default branch comes first (ADR 0080 §1) ──────────────────────────────────────────
+
+test("a default branch is red when a check settled red and none still runs", () => {
+    const failed = { status: "completed", conclusion: "failure" };
+    const passed = { status: "completed", conclusion: "success" };
+    assert.equal(redBranchOf({ repository: "o/r", branch: "main", head: "abcdef123", checks: [passed, failed] }).red, true);
+    assert.equal(redBranchOf({ repository: "o/r", branch: "main", head: "abcdef123", checks: [failed, { status: "in_progress", conclusion: null }] }).red, false);
+    assert.equal(redBranchOf({ repository: "o/r", branch: "main", head: "abcdef123", checks: [passed, { state: "success" }] }).red, false);
+    assert.equal(redBranchOf({ repository: "o/r", branch: "main", head: "abcdef123", checks: [{ state: "failure" }] }).red, true);
+    assert.equal(redBranchOf({ repository: "o/r", branch: "main", head: "abcdef123", checks: [] }).head, "abcdef1");
+});
+
+test("a red default branch holds every new start of its repository, fixers included; other repositories start", () => {
+    const limits = limitsFrom({ checkIn: checkIn(), red: [{ repository: "JSdotNet/Backlog", branch: "main", head: "abc1234", red: true }, { repository: "JSdotNet/Green", red: false }] });
+    assert.equal(holdOf(request("r1"), limits).hold, "red-branch");
+    assert.equal(holdOf(request("r2", { kind: "plan", entryId: null }), limits).hold, "red-branch");
+    assert.equal(fixerHoldOf("JSdotNet/Backlog", limits).hold, "red-branch");
+    assert.equal(holdOf(request("r3", { repository: "JSdotNet/Green" }), limits), null);
+    // Backlog's own holds still come first, and never hold the branch's own fixer for its redness.
+    assert.equal(backlogHoldOf("JSdotNet/Backlog", limits), null);
+    assert.equal(holdOf(request("r1"), limitsFrom({ checkIn: checkIn({ reached: true }), red: [{ repository: "JSdotNet/Backlog", red: true }] })).hold, "budget");
+});
+
+test("a red branch without checks-in still holds: the red reading alone makes limits", () => {
+    const limits = limitsFrom({ red: [{ repository: "o/r", branch: "main", red: true }] });
+    assert.equal(holdOf(request("r1", { repository: "o/r" }), limits).hold, "red-branch");
+});
+
+test("the red branch's fixer starts on a fixed brief, once a commit, and gives up after two", async () => {
+    const red = redBranchOf({ repository: "o/r", branch: "main", head: "abcdef123", checks: [{ status: "completed", conclusion: "failure" }] });
+    const fixer = branchFixerFor(red, []);
+    assert.equal(fixer.title, "CI fix o/r@main abcdef1");
+    assert.match(fixer.brief, /^The default branch main of o\/r fails its checks at commit abcdef1\./);
+    assert.doesNotMatch(fixer.brief, /undefined/);
+    assert.equal(branchFixerFor(red, [{ id: "s", name: fixer.title, archived: false }]).skip, "fixing");
+    assert.equal(branchFixerFor(red, [{ id: "s", name: fixer.title, archived: true }, { id: "t", name: fixer.title, archived: true }]).skip, "gave-up");
+    assert.equal(branchFixerFor({ ...red, red: false }, []), null);
+
+    const host = fakeSessionHost();
+    const started = await startBranchFixer(fixer, { host, folder: "D:/Repos/r", limits: limitsFrom({ checkIn: checkIn(), red: [red] }) });
+    assert.equal(started.outcome, "started");
+    const held = await startBranchFixer(fixer, { host: fakeSessionHost(), folder: "D:/Repos/r", limits: limitsFrom({ checkIn: checkIn({ killSwitch: true }) }) });
+    assert.equal(held.outcome, "held");
+    assert.equal(held.hold, "kill-switch");
+});
+
+// ── A session stopped on a usage limit resumes (ADR 0080 §1) ───────────────────────────────
+
+const AT = Date.parse("2026-12-15T10:00:00Z");
+const said = (text, { error = true, at = AT } = {}) => JSON.stringify({ type: "assistant", timestamp: new Date(at).toISOString(), isApiErrorMessage: error, message: { role: "assistant", content: [{ type: "text", text }] } });
+const user = (at = AT) => JSON.stringify({ type: "user", timestamp: new Date(at).toISOString(), message: { role: "user", content: "go on" } });
+
+test("a transcript ending on the usage-limit error is a stop; anything after it, or a plain answer, is not", () => {
+    const limit = usageLimitOf([user(AT - 1000), said("Claude AI usage limit reached|1765810800"), JSON.stringify({ type: "system", subtype: "x" })]);
+    assert.equal(limit.at, AT);
+    assert.equal(limit.resetsAt, 1765810800 * 1000);
+    assert.equal(usageLimitOf([said("Claude AI usage limit reached|1765810800"), user(AT + 1000)]), null);
+    assert.equal(usageLimitOf([said("The usage limit reached a new high.", { error: false })]), null);
+    assert.equal(usageLimitOf([said("API Error: 500 Internal Server Error")]), null);
+    assert.ok(usageLimitOf([said("You've hit your limit · resets 3pm (UTC)")]));
+    assert.equal(usageLimitOf(["not json", ""]), null);
+});
+
+test("the reset is read from the message: unix time, an hour in a named zone, a date, else five hours on", () => {
+    assert.equal(resetOf("Claude AI usage limit reached|1765810800", AT), 1765810800000);
+    assert.equal(resetOf("You've hit your limit · resets 3pm (UTC)", AT), Date.parse("2026-12-15T15:00:00Z"));
+    assert.equal(resetOf("5-hour limit reached ∙ resets 9:30am (UTC)", AT), Date.parse("2026-12-16T09:30:00Z"));
+    assert.equal(resetOf("You've hit your limit · resets 3pm (Europe/Amsterdam)", AT), Date.parse("2026-12-15T14:00:00Z"));
+    assert.equal(resetOf("Weekly limit reached ∙ resets Dec 18, 2pm (UTC)", AT), Date.parse("2026-12-18T14:00:00Z"));
+    assert.equal(resetOf("Claude usage limit reached.", AT), AT + 5 * 60 * 60 * 1000);
+});
+
+test("a stopped session waits for its reset, then is sent the fixed message while Claude runs, else relaunched", () => {
+    const limit = { at: AT, resetsAt: AT + 60_000 };
+    const record = { transcriptId: "s1", terminal: "t1", startedAt: 0 };
+    const live = { address: "t1", state: "live", agent: "claude-code", status: "idle" };
+    assert.equal(resumeDecision({ record, limit: null, row: live, now: AT }), null);
+    assert.deepEqual(resumeDecision({ record, limit, row: live, now: AT }), { action: "wait", resetsAt: AT + 60_000 });
+    assert.deepEqual(resumeDecision({ record, limit, row: live, now: AT + 60_000 }), { action: "send" });
+    assert.deepEqual(resumeDecision({ record, limit, row: { ...live, state: "finished" }, now: AT + 60_000 }), { action: "relaunch" });
+    assert.deepEqual(resumeDecision({ record, limit, row: null, now: AT + 60_000 }), { action: "relaunch" });
+    assert.deepEqual(resumeDecision({ record: { ...record, resumedFrom: AT }, limit, row: null, now: AT + 60_000 }), { action: "done" });
+    assert.doesNotMatch(RESUME_MESSAGE, /\$\{/);
+});
+
+test("a session stopped on a usage limit is no failed session: it neither counts as ended nor resets the count", async () => {
+    const records = memoryRecords([
+        { transcriptId: "a", requestId: "r1", repository: "o/r", startedAt: 1 },
+        { transcriptId: "b", requestId: "r2", repository: "o/r", startedAt: 2, usageLimit: { at: 1, resetsAt: 2 } },
+    ]);
+    const sessions = await dispatchedSessions({ host: fakeSessionHost(), records });
+    assert.equal(sessions.find((s) => s.transcriptId === "b").state, "limited");
+    assert.deepEqual(endedByRepository(sessions), [{ repository: "o/r", endedInRow: 1, running: 0 }]);
+});
+
+test("a resume is held by Backlog's kill switch, budget and pause, like any start", () => {
+    assert.equal(backlogHoldOf("o/r", limitsFrom({ checkIn: checkIn({ killSwitch: true }) })).hold, "kill-switch");
+    assert.equal(backlogHoldOf("o/r", limitsFrom({ checkIn: checkIn({ reached: true }) })).hold, "budget");
+    assert.equal(backlogHoldOf("o/r", limitsFrom({ checkIn: checkIn({ paused: ["o/r"] }) })).hold, "paused");
+    assert.equal(backlogHoldOf("o/r", limitsFrom({ checkIn: checkIn({ atCap: [ENTRY] }) })), null);
+});
+
+// ── Liveness (ADR 0080 §1) ──────────────────────────────────────────────────────────────────
+
+test("a project manager counts as checked in for forty minutes after its last tick", () => {
+    const now = AT;
+    const fresh = managersCheckedIn([{ repository: "JSdotNet/Backlog", at: new Date(now - 39 * 60_000).toISOString() }, { repository: "o/old", at: new Date(now - 41 * 60_000).toISOString() }, { repository: "o/bad", at: "x" }], now);
+    assert.deepEqual([...fresh], ["jsdotnet/backlog"]);
+});
+
+test("a session quiet for thirty minutes is flagged once a spell where no project manager runs, never one waiting or limited", () => {
+    const record = { transcriptId: "s1", title: "6 - Put", repository: "o/r", terminal: "t1", startedAt: 0 };
+    const row = { address: "t1", state: "live", agent: "claude-code", status: "working" };
+    const quiet = AT - 31 * 60_000;
+    const flagged = idleOf({ record, row, lastActivity: quiet, now: AT });
+    assert.deepEqual(flagged, { transcriptId: "s1", title: "6 - Put", repository: "o/r", fixer: false, idleMinutes: 31, notify: true });
+    assert.equal(idleOf({ record, row, lastActivity: AT - 29 * 60_000, now: AT }), null);
+    assert.equal(idleOf({ record, row, lastActivity: quiet, now: AT, managers: new Set(["o/r"]) }), null);
+    assert.equal(idleOf({ record, row: { ...row, status: "blocked" }, lastActivity: quiet, now: AT }), null);
+    assert.equal(idleOf({ record: { ...record, usageLimit: { at: 1, resetsAt: 2 } }, row, lastActivity: quiet, now: AT }), null);
+    assert.equal(idleOf({ record, row: { ...row, state: "finished" }, lastActivity: quiet, now: AT }), null);
+    // Flagged already this spell: still reported, not notified again; active since, a new spell is.
+    assert.equal(idleOf({ record: { ...record, idleFlaggedAt: quiet + 1 }, row, lastActivity: quiet, now: AT }).notify, false);
+    assert.equal(idleOf({ record: { ...record, idleFlaggedAt: quiet - 1 }, row, lastActivity: quiet, now: AT }).notify, true);
+});
+
+// ── Budget forecast (ADR 0080 §1) ───────────────────────────────────────────────────────────
+
+test("the budget forecast says when today's pace reaches the budget, or how much of it the day spends", () => {
+    const budget = (spent) => ({ day: "2026-12-15", dailyTokens: 1_000_000, spentTodayTokens: spent, reached: false });
+    // 600,000 in ten hours: 60,000 an hour, the remaining 400,000 in under seven hours.
+    assert.deepEqual(budgetForecast(budget(600_000), AT), { reachAt: "2026-12-15T16:40:00.000Z", line: "at today's pace the budget runs out around 16:40 UTC" });
+    assert.deepEqual(budgetForecast(budget(100_000), AT), { reachAt: null, line: "at today's pace about 24% of it is spent by midnight UTC" });
+    assert.equal(budgetForecast(budget(0), AT), null);
+    assert.equal(budgetForecast({ ...budget(1_000_000), reached: true }, AT), null);
+    assert.equal(budgetForecast({ ...budget(5), day: "2026-12-14" }, AT), null);
+    assert.equal(budgetForecast(budget(5), Date.parse("2026-12-15T00:05:00Z")), null);
+});
+
+test("the tick report carries the forecast, the red branches, the resumes and the idle sessions", () => {
+    const limits = limitsFrom({ checkIn: { limits: { killSwitch: false, budget: { day: "2026-12-15", dailyTokens: 1_000_000, spentTodayTokens: 600_000, leftTodayTokens: 400_000, reached: false } } } });
+    const report = tickReport({
+        at: "10:00 UTC",
+        now: AT,
+        limits,
+        red: [{ repository: "o/r", branch: "main", red: true, outcome: "started" }, { repository: "o/g", red: false, outcome: "green" }],
+        dispatched: [{ id: "p1", outcome: "held", hold: "plans" }],
+        resumed: [{ outcome: "relaunched" }, { outcome: "wait", resetsAt: "2026-12-15T15:00:00.000Z" }],
+        idle: [{ transcriptId: "s1", title: "6 - Put", idleMinutes: 31 }],
+    });
+    assert.equal(
+        report,
+        [
+            "Orchestrator 10:00 UTC — budget 600,000 tokens of 1,000,000 tokens, at today's pace the budget runs out around 16:40 UTC; no repository paused",
+            "Red default branch: o/r@main (fixer started); their other starts held",
+            "Queue: started 0; held 1 (plans)",
+            "Usage limit: resumed 1, 1 waiting (first reset 15:00 UTC)",
+            "Idle, no project manager: 6 - Put 31 min",
+        ].join("\n"),
+    );
+});
+
+test("SKILL.md runs the new steps: plans, red branch first, resume, liveness and the forecast", () => {
+    for (const phrase of ["plans=2", "sessions=10", "herdr-call.mjs red", "herdr-call.mjs resume", "herdr-call.mjs idle", "start-claude.ps1", "notify", "children", "--plans"]) {
+        assert.ok(SKILL.includes(phrase), `SKILL.md never names ${phrase}`);
+    }
 });
