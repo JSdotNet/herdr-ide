@@ -479,7 +479,7 @@ export default class DeliveryTab extends View {
   plan(t, root, say) {
     const s = this.shown;
     const m = this.model();
-    if (m.total === 0) {
+    if (m.total === 0 && m.others.length === 0) {
       if (this.problem) return root.child(message(h_flex().mx(16).my(14), { marker: div() })
         .child(div().flex_1().min_w(0).child(`Backlog: ${this.problem}`)));
       return say(s.tag ? "Backlog has no entries for this plan, and none of its sessions has started." : "No entries of this plan have started yet.");
@@ -507,7 +507,10 @@ export default class DeliveryTab extends View {
       .children(m.waves.flatMap((w) => [
         div().id(`wave-${w.wave}`).px(10).pt(w.wave === m.waves[0].wave ? 0 : 8).child(this.label(t, m.waveCount > 1 ? w.label : "Entries")),
         ...w.rows.map((row, i) => this.entryRow(t, row, `${w.wave}-${i}`, w.wave === m.current)),
-      ]));
+      ]))
+      .when(m.others.length > 0, (el) => el
+        .child(div().id("wave-others").px(10).pt(8).child(this.label(t, "Other sessions")))
+        .children(m.others.map((row, i) => this.entryRow(t, row, `other-${i}`, false))));
     return this.problemStrip(t, root.child(v_flex().id("plan-body").flex_1().min_h(0).overflow_y_scrollbar().p(16).gap(16)
       .child(header).child(bar).children(callouts).child(list)));
   }

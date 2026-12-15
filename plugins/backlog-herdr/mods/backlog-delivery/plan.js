@@ -58,28 +58,40 @@ export function dependencyTitles(item, items) {
   return item.dependsOn.map((ref) => byRef.get(lower(ref))).filter((d) => d && d !== item).map((d) => d.title);
 }
 
-// A sub-agent's description as backlog-desktop execute-plan names it — `<n> - <Title>`, cut to 60
-// characters — reduced to the title part, lower case.
-const describedTitle = (description) => lower(description).replace(/^\d+\s*-\s*/, "");
+// backlog-desktop execute-plan names each entry's sub-agent `<n> - <Title>`, cut to 60 characters.
+const CUT = 60;
+const NUMBERED = /^\d+ - /;
 
-// Whether a sub-agent's description names an item: the same title, or one cut short of the other.
-function describes(description, title) {
-  const d = describedTitle(description);
-  const t = lower(title);
-  if (!d || !t) return false;
-  return d === t || t.startsWith(d) || d.startsWith(t);
-}
+// A sub-agent's description reduced to its title part, lower case, a cut's ellipsis dropped.
+const describedTitle = (description) => lower(description).replace(NUMBERED, "").replace(/(…|\.\.\.)$/, "").trim();
 
-// The session running an item, of the plan's sessions (delivery.js planEntries): the herdr child
-// whose backlog.entry label is the item's id or plan item id, else the sub-agent whose description
-// names the item's title. Null when none has started.
-export function sessionOfItem(item, sessions) {
+// Whether a description was cut short: it reaches the cut, or ends in an ellipsis.
+const isCut = (description) => String(description ?? "").trim().length >= CUT || /(…|\.\.\.)$/.test(String(description ?? "").trim());
+
+// Each item's session, one to one, of the plan's sessions (delivery.js planEntries), in three
+// passes so a closer match always wins: the herdr child whose backlog.entry label is the item's id
+// or plan item id; then the sub-agent whose description names exactly the item's title; then a cut
+// description the item's title starts with. A session claimed once is offered to no later item.
+// Answers Map(item id -> session).
+export function assignSessions(items, sessions) {
   const list = Array.isArray(sessions) ? sessions : [];
-  const refs = new Set([lower(item.id), lower(item.itemId)].filter(Boolean));
-  return list.find((s) => s.entryId && refs.has(lower(s.entryId)))
-    ?? list.find((s) => !s.entryId && describes(s.description, item.title))
-    ?? null;
+  const out = new Map();
+  const claimed = new Set();
+  const pass = (fits) => {
+    for (const item of items) {
+      if (out.has(item.id)) continue;
+      const s = list.find((x) => !claimed.has(x) && fits(item, x));
+      if (s) { out.set(item.id, s); claimed.add(s); }
+    }
+  };
+  pass((item, s) => Boolean(s.entryId) && [lower(item.id), lower(item.itemId)].filter(Boolean).includes(lower(s.entryId)));
+  pass((item, s) => !s.entryId && (lower(s.description) === lower(item.title) || describedTitle(s.description) === lower(item.title)));
+  pass((item, s) => !s.entryId && isCut(s.description) && describedTitle(s.description) !== "" && lower(item.title).startsWith(describedTitle(s.description)));
+  return out;
 }
+
+// The session running one item, of the plan's sessions; null when none has started.
+export const sessionOfItem = (item, sessions) => assignSessions([item], sessions).get(item.id) ?? null;
 
 // An item's state, as the bar and its dot colour it: done (Done in Backlog, or its pull request
 // merged), needs (its Personal Validation waits on the person), working (its run or entry is under
@@ -113,27 +125,27 @@ export function itemLine(item, run, depTitles) {
 
 // The plan as the tab draws it. `items` from planItemsOf; `sessions` the plan's sessions with their
 // worktree's run and pull request: [{ ...entry, run, pr }]. Answers
-// { waves: [{ wave, label, rows }], counts, total, done, current, waveCount, status, needs, integration }.
+// { waves: [{ wave, label, rows }], others, counts, total, done, current, waveCount, status, needs, integration }.
 // A row: { id, title, state, tone, line, pr: { text, tone } | null, address, queued }.
-export function planModel(planItems, sessions) {
-  // A session that matches no item (an entry filed outside the plan, a renamed one) is still shown,
-  // as a row of its own in the first wave, rather than dropped.
-  const matched = new Set(planItems.map((item) => sessionOfItem(item, sessions)).filter(Boolean));
-  const extra = (Array.isArray(sessions) ? sessions : []).filter((s) => !matched.has(s))
-    .map((s) => ({ id: `session:${s.key}`, itemId: null, title: s.description, status: "", type: "prompt", effort: null, dependsOn: [], session: s }));
-  const items = [...planItems, ...extra];
+export function planModel(items, sessions) {
   const waves = wavesOf(items);
-  const rows = items.map((item) => {
-    const s = item.session ?? sessionOfItem(item, sessions);
+  const assigned = assignSessions(items, sessions);
+  const rowOf = (item, s, wave) => {
     const run = s?.run ?? null;
     const pr = s?.pr ?? null;
     const state = itemState(item, run, pr);
     return {
-      id: item.id, title: item.title, wave: waves.get(item.id) ?? 1, state, tone: stateTone(state),
+      id: item.id, title: item.title, wave, state, tone: stateTone(state),
       line: itemLine(item, run, dependencyTitles(item, items)), pr: pullRequestRef(pr), address: s?.address ?? null,
       queued: !s && state === "waiting", prNumber: pr?.number ?? null, base: pr?.base ?? null,
     };
-  });
+  };
+  const rows = items.map((item) => rowOf(item, assigned.get(item.id) ?? null, waves.get(item.id) ?? 1));
+  // A session that matches no item (an archived entry's, a retried worktree, one filed outside the
+  // plan) is still listed, apart from the plan's rows: it counts toward no total, wave or status.
+  const used = new Set(assigned.values());
+  const others = (Array.isArray(sessions) ? sessions : []).filter((s) => !used.has(s))
+    .map((s) => rowOf({ id: `session:${s.key}`, title: s.description, status: "", effort: null, dependsOn: [] }, s, null));
   const counts = { done: 0, working: 0, needs: 0, waiting: 0 };
   for (const r of rows) counts[r.state] += 1;
   const numbers = [...new Set(rows.map((r) => r.wave))].sort((a, b) => a - b);
@@ -152,7 +164,7 @@ export function planModel(planItems, sessions) {
       : total > 0 && counts.done === total ? { label: "Done", tone: "done" }
         : { label: "Waiting", tone: "idle" };
   return {
-    waves: groups, counts, total, done: counts.done, current, waveCount: numbers.length, status,
+    waves: groups, others, counts, total, done: counts.done, current, waveCount: numbers.length, status,
     needs: rows.filter((r) => r.state === "needs"), integration: integrationOf(rows.map((r) => r.base)),
   };
 }

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  dependencyTitles, integrationOf, itemLine, itemState, planItemsOf, planMark, planModel, planName, planSegments, sessionOfItem, wavesOf,
+  assignSessions, dependencyTitles, integrationOf, itemLine, itemState, planItemsOf, planMark, planModel, planName, planSegments, sessionOfItem, wavesOf,
 } from "./plan.js";
 
 const item = (id, title, { status = "todo", dependsOn = [], effort = null, itemId = null, type = "prompt" } = {}) =>
@@ -112,8 +112,22 @@ test("matches a backlog-desktop sub-agent named `<n> - <Title>`, cut to 60 chara
   assert.equal(sessionOfItem({ id: "b", itemId: null, title: long }, sessions).key, "agent-2");
 });
 
-test("a session that matches no item is still listed, not dropped", () => {
+test("a session that matches no item is listed apart, counted nowhere", () => {
   const m = planModel(items(item("a", "A")), [{ key: "t9", entryId: "elsewhere", description: "Stray entry", address: "t9", run: run(), pr: null }]);
-  assert.deepEqual(m.waves[0].rows.map((r) => [r.title, r.state, r.address]), [["A", "waiting", null], ["Stray entry", "working", "t9"]]);
-  assert.equal(m.total, 2);
+  assert.deepEqual(m.waves[0].rows.map((r) => r.title), ["A"]);
+  assert.deepEqual(m.others.map((r) => [r.title, r.state, r.address]), [["Stray entry", "working", "t9"]]);
+  assert.equal(m.total, 1);
+  assert.deepEqual(m.status, { label: "Waiting", tone: "idle" });
+});
+
+test("a session goes to one item only, an exact title before a prefix, a prefix only for a cut name", () => {
+  const list = items(item("a", "Inbox"), item("b", "Inbox rules"));
+  const sessions = [{ key: "a1", entryId: null, description: "1 - Inbox" }, { key: "a2", entryId: null, description: "2 - Inbox rules" }];
+  const got = assignSessions(list, sessions);
+  assert.equal(got.get("a").key, "a1");
+  assert.equal(got.get("b").key, "a2");
+  const one = assignSessions(items(item("x", "Plan tab marks and more"), item("y", "Plan tab marks")), [{ key: "s", entryId: null, description: "2 - Plan tab marks" }]);
+  assert.equal(one.get("y").key, "s");
+  assert.equal(one.has("x"), false, "an uncut name is no prefix of a longer title");
+  assert.equal(sessionOfItem({ id: "q", itemId: null, title: "2024 - Q1 cleanup" }, [{ key: "k", entryId: null, description: "2024 - Q1 cleanup" }]).key, "k", "a title's own number is kept");
 });
