@@ -584,11 +584,14 @@ export default class Projects extends View {
       .when(used < 1, (el) => el.child(div().h(4).flex_basis(0).flex_grow(1 - used)));
   }
 
+  // A plan card rests on the hover surface, the same colour as selected, so the picked one is
+  // outlined in the brand colour; the others keep a border in their own background, so none shifts.
   plan(t, row, selected) {
     const key = `plan:${row.address}`;
     const open = !this.folded.has(key);
     const known = row.plan.tag ? this.plans.get(row.plan.tag) : null;
     const progress = progressOf({ entries: known?.entries ?? null, sessions: row.plan.sessions });
+    const picked = row.address === selected;
     const head = v_flex()
       .id(`plan-${row.address}`)
       .gap(6)
@@ -596,7 +599,9 @@ export default class Projects extends View {
       .pl(28)
       .pr(8)
       .rounded(6)
-      .bg(row.address === selected ? t.selected : t.hover)
+      .bg(t.hover)
+      .border(1)
+      .border_color(picked ? colors.primary : t.hover)
       .child(h_flex().gap(8).items_center()
         .child(div().id(`fold-${row.address}`).on_click((_e, cx) => { cx.stop_propagation(); this.fold(key); cx.notify(); }).child(this.chevron(t, open, t.foreground)))
         .child(this.dot(t, row))
