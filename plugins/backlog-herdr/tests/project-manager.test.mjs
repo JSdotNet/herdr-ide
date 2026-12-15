@@ -17,6 +17,7 @@ import * as logic from "../skills/project-manager/assets/pm-logic.mjs";
 const {
   aboutOf, blockedOf, checkInOf, closableEntries, closingPullRequests, digestLineOf, entryHintOf, mergedSinceOf,
   passUpOf, projectManagerGrantOf, repeatedStageOf, returnedOf, routeAll, routeQuestion, sessionOf, steerRefusal, stuckOf, watchListOf,
+  planChildRecordsOf,
 } = logic;
 
 const REPO = "JSdotNet/Backlog";
@@ -269,6 +270,57 @@ test("the watch list is the sessions started for it, live or recently finished, 
   assert.deepEqual([watch[0].plan, watch[0].entryTitle, watch[0].title], ["orchestrator-pm-roles", "4 - Rework the tick", "orchestrator-pm-roles:4 - Rework the tick"]);
   assert.deepEqual(entryHintOf("orchestrator-pm-roles:4 - Rework the tick"), { plan: "orchestrator-pm-roles", title: "4 - Rework the tick" });
   assert.deepEqual(entryHintOf("CI fix JSdotNet/Backlog#12"), { plan: null, title: null });
+});
+
+const CHILD = "33333333-3333-4333-8333-333333333333";
+const PLAN = "44444444-4444-4444-8444-444444444444";
+const planRecords = [{ transcriptId: PLAN, repository: REPO, kind: "plan", terminal: "t1", configDir: "C:/acct" }];
+const planRows = [
+  { address: "t1", parent: null, cwd: "D:/Repos/Backlog", state: "live" },
+  { address: "t2", parent: "t1", cwd: "D:/worktrees/herdr/Backlog/a-1", state: "live" },
+  { address: "t3", parent: "t1", cwd: "D:/worktrees/herdr/Other/b-2", state: "live" },
+  { address: "t4", parent: "t1", cwd: "D:/worktrees/herdr/Backlog/c-3", state: "exited" },
+  { address: "t5", parent: null, cwd: "D:/Repos/Backlog", state: "live" },
+  { address: "t6", parent: "t9", cwd: "D:/worktrees/herdr/Backlog/d-4", state: "live" },
+];
+const planLabels = {
+  t2: { "claude.session": CHILD, "backlog.entry": "e-1" },
+  t3: { "claude.session": "other-child" },
+  t4: { "claude.session": "done-child" },
+  t5: { "claude.session": "persons-own" },
+  t6: { "claude.session": "unrecorded-plans-child" },
+};
+const planRepositories = {
+  "D:/worktrees/herdr/Backlog/a-1": REPO, "D:/worktrees/herdr/Other/b-2": "JSdotNet/Other",
+  "D:/worktrees/herdr/Backlog/c-3": "jsdotnet/backlog", "D:/worktrees/herdr/Backlog/d-4": REPO,
+};
+
+test("a recorded plan's herdr children in its repository are its own; another repository's, an unrecorded plan's and a person's are not", () => {
+  const children = planChildRecordsOf({ records: planRecords, rows: planRows, labels: planLabels, repositories: planRepositories, repository: REPO });
+  assert.deepEqual(children.map((c) => [c.transcriptId, c.kind, c.plan, c.entryId, c.folder, c.configDir, c.state]), [
+    [CHILD, "plan-child", PLAN, "e-1", "D:/worktrees/herdr/Backlog/a-1", "C:/acct", null],
+    ["done-child", "plan-child", PLAN, null, "D:/worktrees/herdr/Backlog/c-3", "C:/acct", "finished"],
+  ]);
+  // Unlabelled, an unread origin, or a child the orchestrator already recorded: none added.
+  assert.deepEqual(planChildRecordsOf({ records: planRecords, rows: planRows, labels: {}, repositories: planRepositories, repository: REPO }), []);
+  assert.deepEqual(planChildRecordsOf({ records: planRecords, rows: planRows, labels: planLabels, repositories: {}, repository: REPO }), []);
+  assert.deepEqual(planChildRecordsOf({ records: [...planRecords, { transcriptId: CHILD, repository: REPO, kind: "entry" }], rows: planRows, labels: planLabels, repositories: planRepositories, repository: REPO }).map((c) => c.transcriptId), ["done-child"]);
+  // A plan record with no terminal yet has no children to find.
+  assert.deepEqual(planChildRecordsOf({ records: [{ ...planRecords[0], terminal: null }], rows: planRows, labels: planLabels, repositories: planRepositories, repository: REPO }), []);
+});
+
+test("a plan's children are watched, steered and followed up like its sessions; herdr's exited one long ago drops off", () => {
+  const children = planChildRecordsOf({ records: planRecords, rows: planRows, labels: planLabels, repositories: planRepositories, repository: REPO })
+    .map((c) => ({ ...c, lastActivityAt: c.transcriptId === CHILD ? ago(45) : ago(60 * 30) }));
+  const watch = watchListOf({ sessions: [], records: [...planRecords, ...children], now: NOW });
+  assert.deepEqual(watch.map((w) => [w.id, w.parent, w.entryId, w.worktree]), [[PLAN, null, null, null], [CHILD, PLAN, "e-1", "D:/worktrees/herdr/Backlog/a-1"]]);
+  const child = watch.find((w) => w.id === CHILD);
+  assert.deepEqual((({ why, parent, steer }) => ({ why, parent, steer }))(stuckOf({ session: child, now: NOW })), { why: "stalled", parent: PLAN, steer: true });
+  const blocked = blockedOf({ watched: watch, runsBySession: { [CHILD]: [{ id: "run-c", status: "blocked", stages: [{ name: "Verify", status: "blocked" }] }] } });
+  assert.deepEqual(blocked.map((b) => [b.session, b.run, b.parent]), [[CHILD, "run-c", PLAN]]);
+  // list_sessions' state wins over herdr's when Backlog lists the child.
+  const listed = watchListOf({ sessions: [{ id: CHILD, title: "orchestrator-pm-roles:20 - Watch", state: "Waiting", lastActivityAt: ago(1) }], records: children, now: NOW });
+  assert.deepEqual(listed.map((w) => [w.id, w.state, w.plan]), [[CHILD, "waiting", "orchestrator-pm-roles"]]);
 });
 
 // ── Following up (ADR 0080 §2.6) ────────────────────────────────────────────────────────────
@@ -694,4 +746,53 @@ test("a head that moved between facts and decide sends the gate to the person", 
   assert.equal(d.out.decision, "person");
   assert.match(d.out.reasons[0], /moved/);
   assert.equal(h.calls().some((c) => c.tool === "decide_gate"), false);
+});
+
+test("tick watches a recorded plan's herdr children in its repository, and steer reaches one by its label", () => {
+  const h = harness({
+    check_in: { command: null },
+    list_sessions: { sessions: [] },
+    list_needs_you: { questions: [question("Which folder?", { id: "qc", session: CHILD })] },
+  }, planRecords);
+  const t = withTools(h, {
+    "ls --json --all": { terminals: planRows },
+    "get t2 --json": { labels: planLabels.t2 },
+    "get t3 --json": { labels: planLabels.t3 },
+    "get t4 --json": { labels: planLabels.t4 },
+    "a-1 remote get-url origin": "https://github.com/JSdotNet/Backlog.git\n",
+    "b-2 remote get-url origin": "https://github.com/JSdotNet/Other.git\n",
+    "c-3 remote get-url origin": "git@github.com:JSdotNet/Backlog.git\n",
+    [`--label claude.session=${CHILD}`]: { terminals: [{ address: "t2", state: "live" }] },
+    "send --json t2": { delivered: true },
+  });
+  const env = { BACKLOG_HERDR_PM_HC: path.join(h.home, "fake-tool.mjs") };
+  // The child's transcript, last written an hour ago: the plan's account folder has none, ~/.claude has it.
+  const transcript = path.join(h.home, ".claude", "projects", "D--worktrees-herdr-Backlog-a-1", `${CHILD}.jsonl`);
+  fs.mkdirSync(path.dirname(transcript), { recursive: true });
+  fs.writeFileSync(transcript, "{}\n");
+  const hourAgo = new Date(Date.now() - 60 * 60_000);
+  fs.utimesSync(transcript, hourAgo, hourAgo);
+  const pm = (...args) => {
+    const r = spawnSync(process.execPath, [PM_CALL, ...args], {
+      env: { ...process.env, HOME: h.home, USERPROFILE: h.home, BACKLOG_HERDR_PM_CALL: path.join(h.home, "fake-grant.mjs"), PM_LOG: path.join(h.home, "log.jsonl"), PM_ANSWERS: path.join(h.home, "answers.json"), BACKLOG_HERDR_PM_GIT: env.BACKLOG_HERDR_PM_HC, PM_TOOL_LOG: path.join(h.home, "tool-log.jsonl"), PM_TOOL_ANSWERS: path.join(h.home, "tool-answers.json"), ...env },
+      encoding: "utf8",
+    });
+    return { status: r.status, out: r.stdout ? JSON.parse(r.stdout) : null, err: r.stderr };
+  };
+  const tick = pm("tick", REPO, "--session", "pm");
+  assert.equal(tick.status, 0, tick.err);
+  assert.deepEqual(tick.out.watch.filter((w) => w.parent).map((w) => [w.id, w.parent, w.entryId]), [[CHILD, PLAN, "e-1"]]);
+  assert.deepEqual(tick.out.questions.map((q) => [q.id, q.session]), [["qc", CHILD]]);
+  // A terminal that is no plan's child — the person's own in the clone — is never read as one.
+  assert.ok(!t.toolCalls().some((a) => a.join(" ").includes("get t5")), "a person's own terminal was read as a child");
+
+  const runs = h.file("child-runs.json", { [CHILD]: [{ id: "run-c", status: "blocked", stages: [{ name: "Verify", status: "blocked" }] }] });
+  const watched = pm("watch", REPO, runs, "--stall", "30");
+  assert.equal(watched.status, 0, watched.err);
+  assert.deepEqual(watched.out.blocked.map((b) => [b.session, b.parent]), [[CHILD, PLAN]]);
+  assert.deepEqual(watched.out.stuck.map((s) => [s.session, s.why]), [[CHILD, "stalled"]]);
+  const steered = pm("steer", REPO, CHILD, h.file("sc.json", { text: "The plan says to keep the change to pm-logic.mjs.", settledBy: "plan entry 20" }));
+  assert.equal(steered.status, 0, steered.err);
+  assert.equal(steered.out.sent, true);
+  assert.ok(t.toolCalls().some((a) => a[0] === "send" && a.includes("t2")), "the steer was not sent to the child's terminal");
 });

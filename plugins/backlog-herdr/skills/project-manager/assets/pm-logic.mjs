@@ -155,11 +155,46 @@ export function entryHintOf(title) {
   return m ? { plan: m[1], title: m[2] } : { plan: null, title: null };
 }
 
+// The herdr children of the plan sessions the orchestrator recorded for this repository, as records
+// the watch list takes: the entry sessions an execute-plan run starts under its tab (`hc run --bg`),
+// which the orchestrator never records itself. A child is one of this repository's only when its
+// worktree is — `repositories` maps a child's cwd to the owner/name its origin names, an unread one
+// counting as another's — and it carries the `claude.session` label execute-plan gives it; a
+// person's own session in the clone is no plan's child and never one. `records` are the
+// orchestrator's records for this repository, `rows` `hc ls --json --all`'s terminals, `labels`
+// each child terminal's `hc get` labels by address. A child no longer live counts as finished.
+export function planChildRecordsOf({ records = [], rows = [], labels = {}, repositories = {}, repository }) {
+  const known = new Set(records.filter((r) => r?.transcriptId).map((r) => String(r.transcriptId)));
+  const plans = new Map(records.filter((r) => r?.kind === "plan" && r.terminal).map((r) => [String(r.terminal), r]));
+  const out = [];
+  for (const row of rows ?? []) {
+    const plan = row?.parent ? plans.get(String(row.parent)) : null;
+    if (!plan || !row.address) continue;
+    const transcriptId = labels[row.address]?.["claude.session"];
+    if (!transcriptId || known.has(String(transcriptId))) continue;
+    if (!same(repositories[row.cwd], repository)) continue;
+    known.add(String(transcriptId));
+    out.push({
+      transcriptId: String(transcriptId),
+      repository,
+      kind: "plan-child",
+      plan: String(plan.transcriptId),
+      entryId: labels[row.address]?.["backlog.entry"] ?? null,
+      terminal: String(row.address),
+      folder: row.cwd ?? null,
+      configDir: plan.configDir ?? null,
+      state: row.state === "live" ? null : "finished",
+    });
+  }
+  return out;
+}
+
 // The sessions a tick watches — its own: those the orchestrator started for this repository, fixers
-// included, never a person's own session in the clone — still live, or finished within
+// included, and the herdr children of its plan sessions whose worktree is in this repository
+// (planChildRecordsOf), never a person's own session in the clone — still live, or finished within
 // FOLLOW_UP_HOURS, whose run may have ended blocked. `records` are the orchestrator's records for
-// this repository; `sessions` the list_sessions rows that give a record's state and last activity,
-// else its transcript's last write.
+// this repository and those children; `sessions` the list_sessions rows that give a record's state
+// and last activity, else its record's: herdr's state and its transcript's last write.
 export function watchListOf({ sessions = [], records = [], now = Date.now() }) {
   const listed = new Map(sessions.filter((s) => s?.id).map((s) => [String(s.id), s]));
   const rows = new Map();
@@ -171,9 +206,11 @@ export function watchListOf({ sessions = [], records = [], now = Date.now() }) {
       id,
       title: s?.title ?? r.title ?? null,
       worktree: s?.workingFolder ?? r.folder ?? null,
-      state: stateWord(s) || null,
+      state: stateWord(s) || (r.state ? String(r.state).toLowerCase() : null),
       lastActivityAt: s?.lastActivityAt ?? r.lastActivityAt ?? null,
       fixer: r.kind === "fixer",
+      parent: r.kind === "plan-child" ? r.plan ?? null : null,
+      entryId: r.entryId ?? null,
     });
   }
   return [...rows.values()]
@@ -211,7 +248,7 @@ export function repeatedStageOf(run) {
 export function stuckOf({ session, runs = [], now = Date.now(), stallMinutes = STALL_MINUTES, steered = null }) {
   const state = stateWord(session);
   if (state === "finished" || state === "waiting") return null;
-  const base = { session: session.id, title: session.title ?? null, worktree: session.worktree ?? null, fixer: Boolean(session.fixer) };
+  const base = { session: session.id, title: session.title ?? null, worktree: session.worktree ?? null, fixer: Boolean(session.fixer), parent: session.parent ?? null };
   const run = liveRunOf(runs);
   const repeated = run ? repeatedStageOf(run) : null;
   if (repeated) {
@@ -232,7 +269,7 @@ export function blockedOf({ watched = [], runsBySession = {}, followed = new Set
     for (const run of runsBySession[s.id] ?? []) {
       if (String(run?.status ?? "").toLowerCase() !== "blocked" || !run.id || followed.has(String(run.id))) continue;
       const stage = (run.stages ?? []).find((x) => x?.status === "blocked")?.name ?? null;
-      out.push({ session: s.id, title: s.title ?? null, run: String(run.id), runTitle: run.title ?? null, stage, worktree: run.worktree ?? s.worktree ?? null, fixer: Boolean(s.fixer) });
+      out.push({ session: s.id, title: s.title ?? null, run: String(run.id), runTitle: run.title ?? null, stage, worktree: run.worktree ?? s.worktree ?? null, fixer: Boolean(s.fixer), parent: s.parent ?? null });
     }
   }
   return out;
