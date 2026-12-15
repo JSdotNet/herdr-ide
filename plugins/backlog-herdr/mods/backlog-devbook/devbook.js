@@ -89,15 +89,19 @@ export function slugOf(headingLine) {
   return slug;
 }
 
-// The slug of the last heading at or before `offset` in the chapter's Markdown, ATX or setext,
-// outside code fences; null before the first heading.
-export function sectionAt(markdown, offset) {
+// The chapter's headings a note can be addressed to, ATX or setext, outside code fences, in order:
+// [{ level, text, slug, at }], `at` the offset of the line that makes it a heading (a setext
+// heading's underline). A heading whose slug is empty is left out.
+export function sectionHeadings(markdown) {
+  const out = [];
   let at = 0;
   let fence = null; // { ch, len } of the open fence
-  let slug = null;
   let previous = ""; // the line before, when it is paragraph text a setext underline makes a heading
-  for (const line of String(markdown).split("\n")) {
-    if (at > offset) break;
+  const add = (level, line) => {
+    const slug = slugOf(line);
+    if (slug) out.push({ level, text: String(line).trim().replace(/^#+/, "").trim(), slug, at });
+  };
+  for (const line of String(markdown ?? "").split("\n")) {
     const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
     if (fence !== null) {
       // A closing fence is the opener's character, at least as long, and nothing after it.
@@ -107,17 +111,31 @@ export function sectionAt(markdown, offset) {
       fence = { ch: f[1][0], len: f[1].length };
       previous = "";
     } else if (/^\s{0,3}#{1,6}(\s|$)/.test(line)) {
-      slug = slugOf(line) || slug;
+      add(/^\s*(#+)/.exec(line)[1].length, line);
       previous = "";
     } else if (previous && /^\s{0,3}(=+|-+)\s*$/.test(line)) {
-      slug = slugOf(previous) || slug;
+      add(line.trim()[0] === "=" ? 1 : 2, previous);
       previous = "";
     } else {
       previous = line.trim() ? line : "";
     }
     at += line.length + 1;
   }
-  return slug;
+  return out;
+}
+
+// The index in sectionHeadings of the last heading at or before `offset`; -1 before the first.
+export function sectionIndexAt(headings, offset) {
+  let index = -1;
+  for (let i = 0; i < headings.length && headings[i].at <= offset; i++) index = i;
+  return index;
+}
+
+// The slug of the last heading at or before `offset` in the chapter's Markdown; null before the
+// first heading.
+export function sectionAt(markdown, offset) {
+  const headings = sectionHeadings(markdown);
+  return headings[sectionIndexAt(headings, offset)]?.slug ?? null;
 }
 
 // The address a note on a selection goes to: the chapter, at the section the selection starts in.
