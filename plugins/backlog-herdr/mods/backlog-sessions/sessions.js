@@ -6,6 +6,7 @@
 // A mod reaches no sibling's files once installed, so what this shares with backlog-projects
 // (repositoryOf, cloneFolderOf, newTranscriptId) and backlog-shaping (its prefix rule) is copied.
 
+import { randomUUID } from "crypto";
 import { folderName } from "./attachments.js";
 
 // The labels the menu column reads: a long-running agent (backlog-agents, and a repository's
@@ -27,12 +28,12 @@ export const RECENT_LIMIT = 8;
 // Where a new worktree goes without BACKLOG_HERDR_WORKTREES: the orchestrator's root.
 export const DEFAULT_ROOT = "D:/worktrees/herdr";
 
-// The start settings, as Claude's CLI takes them (`claude --help`). acceptEdits is every herdr
-// start's mode, so it is the view's default too; a model or effort left at Default adds no flag.
+// The start settings, as Claude's CLI takes them (`claude --help`). Auto is every herdr start's
+// default mode, so it is the view's default too; a model or effort left at Default adds no flag.
 // bypassPermissions is not one: start-claude.ps1 refuses it, as it refuses every launch that asks for it.
 // Listed from the most permission to the least: dontAsk denies every tool not pre-approved.
 export const PERMISSION_MODES = ["auto", "acceptEdits", "manual", "plan", "dontAsk"];
-export const DEFAULT_PERMISSION_MODE = "acceptEdits";
+export const DEFAULT_PERMISSION_MODE = "auto";
 // The aliases backlog-chat lists.
 export const MODELS = ["opus", "fable", "sonnet", "haiku"];
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
@@ -240,11 +241,12 @@ function addedFolder(p) {
 }
 
 // The tab.new arguments a New session runs: a tab in the folder, focused, running Claude through
-// the start-claude.ps1 launcher on a conversation named up front, so a reboot resumes it, with
+// the start-claude.ps1 launcher on a conversation named up front, so a reboot resumes it, with the
+// picked account's `--config-dir` (`--default-account` for Default picked while accounts exist),
 // `--permission-mode` and, when set, `--model`, `--effort` and one `--add-dir` per added folder. A
 // name or a first message only when given. Throws on a value Claude would not take, rather than
 // passing it on.
-export function startArguments({ folder, name, permissionMode, model, effort, task, launcher, transcriptId, addDirs, shell = "pwsh" }) {
+export function startArguments({ folder, name, permissionMode, model, effort, task, launcher, transcriptId, addDirs, configDir = null, defaultAccount = false, shell = "pwsh" }) {
   const at = slashed(folder);
   if (!at) throw new Error("Choose a folder to start in.");
   if (!launcher) throw new Error("No launcher is known to start Claude with.");
@@ -253,7 +255,10 @@ export function startArguments({ folder, name, permissionMode, model, effort, ta
   if (!PERMISSION_MODES.includes(mode)) throw new Error(`Unknown permission mode: ${mode}`);
   const m = pick(model, MODELS, "model");
   const e = pick(effort, EFFORTS, "effort");
-  const argv = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, "--session-id", transcriptId, "--permission-mode", mode];
+  const argv = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, "--session-id", transcriptId];
+  if (configDir) argv.push("--config-dir", configDir);
+  else if (defaultAccount) argv.push("--default-account");
+  argv.push("--permission-mode", mode);
   if (m) argv.push("--model", m);
   if (e) argv.push("--effort", e);
   for (const dir of addDirs ?? []) argv.push("--add-dir", addedFolder(dir));
@@ -291,8 +296,9 @@ export function attachmentFolders({ spaces = [], terminals = [], pending = [], d
   return new Set(ids.filter((id) => typeof id === "string" && id).map(safe).filter(Boolean));
 }
 
-// A random version-4 UUID, the shape Claude's --session-id takes.
-export function newTranscriptId(random = Math.random) {
+// A random version-4 UUID (crypto.randomUUID; `random` only for a test), the shape Claude's --session-id takes.
+export function newTranscriptId(random = null) {
+  if (!random) return randomUUID();
   const hex = Array.from({ length: 32 }, () => Math.floor(random() * 16).toString(16));
   hex[12] = "4";
   hex[16] = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
@@ -376,14 +382,14 @@ export function sessionNameFrom(message) {
 
 // The branch a worktree gets: `claude/` and the first message's first words, lower case, joined by
 // dashes (any Shaping prefix left off); else `claude/session-<4 hex>`. Always a name git takes.
-export function branchFrom(message, random = Math.random) {
+export function branchFrom(message, random = null) {
   const line = firstLine(message);
   const m = PREFIX.exec(line);
   const slug = words(m ? line.slice(m[0].length) : line, BRANCH_WORDS)
     .normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "")
     .slice(0, BRANCH_MAX).replace(/-+$/, "");
   if (slug) return `claude/${slug}`;
-  const hex = Array.from({ length: 4 }, () => Math.floor(random() * 16).toString(16)).join("");
+  const hex = random ? Array.from({ length: 4 }, () => Math.floor(random() * 16).toString(16)).join("") : randomUUID().slice(0, 4);
   return `claude/session-${hex}`;
 }
 

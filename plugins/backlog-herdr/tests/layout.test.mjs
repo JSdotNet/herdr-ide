@@ -6,7 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NEW_SESSION, followedSessionName, sessionHeaderName, sessionHeaderTip } from "../mods/backlog-area/scope.js";
-import { NEW_SESSION_COMMAND, NEW_SESSION_VIEW, commandCopy, headerButtons, viewAfterPick } from "../mods/backlog-area/buttons.js";
+import { NEW_SESSION_COMMAND, NEW_SESSION_VIEW, TOOLS_FULL_COMMAND, commandCopy, headerButtons, viewAfterPick } from "../mods/backlog-area/buttons.js";
+import { FULL as DIAGRAM_FULL, TOOLS_FULL } from "../mods/backlog-devbook/diagram.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const layout = JSON.parse(fs.readFileSync(path.join(ROOT, "layouts", "backlog.json"), "utf8"));
@@ -96,6 +97,23 @@ test("the Menu's footer is backlog-area's one row, not workspace-chrome's two", 
   assert.equal(footer?.content?.mod, "backlog-area");
   assert.equal(footer.content.props?.footer, true);
   assert.ok(footer.size.px < 69, "one row is shorter than the two it replaces");
+});
+
+// The body row is resizable, and herdr's `resizable` covers a whole row, never one boundary, so a
+// rail's width is pinned by its own `min` and `max`: without them a collapsed area's rail drags wide.
+test("every area's collapsed rail is pinned at its width, so it cannot be dragged wider", () => {
+  const body = find(layout, "body");
+  const rails = body.children.filter((c) => c.id.endsWith("-rail"));
+  assert.deepEqual(
+    rails.map((r) => r.id),
+    ["sidebar-rail", "session-rail", "session-sidebar-rail", "tools-rail", "queue-rail"],
+    "one rail per area column",
+  );
+  for (const r of rails) {
+    assert.equal(typeof r.size?.px, "number", `${r.id} has a fixed width`);
+    assert.equal(r.min, r.size.px, `${r.id} cannot be dragged narrower`);
+    assert.equal(r.max, r.size.px, `${r.id} cannot be dragged wider`);
+  }
 });
 
 test("the tool panes header switches the tool-tabs stack", () => {
@@ -210,4 +228,10 @@ test("the top bar is the window's title bar: no system bar, dragged by the bar",
   assert.equal(layout.children[0], topbar, "the top bar is the window's first row");
   assert.ok(topbar.size.px >= 44, "tall enough for 44 px window buttons");
   assert.ok(layout.traffic_lights[1] <= topbar.size.px, "the traffic lights sit in the top bar");
+});
+
+test("the Devbook tab's Open full size is backlog-area's tools-full command, read against its full-screen state", () => {
+  assert.equal(TOOLS_FULL, `backlog-area.${TOOLS_FULL_COMMAND}`);
+  assert.equal(DIAGRAM_FULL, "backlog.full");
+  assert.match(fs.readFileSync(path.join(ROOT, "mods", "backlog-area", "main.js"), "utf8"), /const FULL = "backlog\.full"/);
 });

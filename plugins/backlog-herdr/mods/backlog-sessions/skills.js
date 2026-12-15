@@ -108,8 +108,9 @@ async function skillRoots(fs, installPath) {
 // { plugins: [{ name, skills: [{ name: "plugin:skill", description }] }], skills: [{ name, description }] }
 // for `folder` (null reads the user's alone). Plugin skill names are namespaced as the slash menu
 // fills them; personal and project skills keep their bare names. Both lists are sorted by name.
-export async function discoverSkills({ home, folder = null, fs }) {
-  const claude = `${slashed(home)}/.claude`;
+// `claude` is the Claude folder the session runs in (an account's CLAUDE_CONFIG_DIR); ~/.claude by default.
+export async function discoverSkills({ home, folder = null, fs, claude: given = null }) {
+  const claude = given ? slashed(given) : `${slashed(home)}/.claude`;
   const project = folder ? `${slashed(folder)}/.claude` : null;
   const [installed, userSettings, projectSettings, localSettings] = await Promise.all([
     readJson(fs, `${claude}/plugins/installed_plugins.json`),

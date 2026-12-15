@@ -32,6 +32,22 @@ export function claudeWeek(stdout, published, now = Date.now()) {
   return { pct: Math.max(0, Math.min(100, Math.round(best.pct))), resets: best.resets, at: best.at };
 }
 
+// The other Claude accounts' weeks from the limits step's stdout (`limits.accounts`, by id: { name,
+// week: { pct } }), as one short line — "Work 70%, Spare 12%" — or null when no other account has a
+// reading. The meter itself stays the Default account's (~/.claude).
+export function accountsLine(stdout) {
+  let accounts = null;
+  try {
+    accounts = JSON.parse(stdout ?? "")?.limits?.accounts ?? null;
+  } catch {
+    return null;
+  }
+  const parts = Object.values(accounts && typeof accounts === "object" ? accounts : {})
+    .filter((a) => typeof a?.week?.pct === "number")
+    .map((a) => `${a.name} ${Math.max(0, Math.min(100, Math.round(a.week.pct)))}%`);
+  return parts.length ? parts.join(", ") : null;
+}
+
 // "ok", "tight" or "over": the meter's colour.
 export function level(pct) {
   return pct >= OVER ? "over" : pct >= TIGHT ? "tight" : "ok";
@@ -46,11 +62,15 @@ export function until(at, now = Date.now()) {
   return `${m} min`;
 }
 
-// The meter's tooltip.
-export function weekTip(week, now = Date.now()) {
-  if (!week) return "No reading of Claude's weekly limit yet — open Agent Usage";
+// The meter's tooltip; with other accounts (accountsLine) it names the reading as Default's and
+// adds theirs on a line of its own.
+export function weekTip(week, now = Date.now(), others = null) {
+  if (!week) return `No reading of Claude's weekly limit yet — open Agent Usage${others ? `
+Other accounts: ${others}` : ""}`;
   const reset = week.resets ? `, resets in ${until(week.resets, now)}` : "";
-  return `Claude's weekly limit: ${week.pct}% used${reset} — open Agent Usage`;
+  if (!others) return `Claude's weekly limit: ${week.pct}% used${reset} — open Agent Usage`;
+  return `Default's weekly limit: ${week.pct}% used${reset} — open Agent Usage
+Other accounts: ${others}`;
 }
 
 // The bell's tooltip and accessible name, from backlog.needsYou and the last read's error.

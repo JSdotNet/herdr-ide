@@ -29,6 +29,11 @@ export const NEW_SESSION_COMMAND = "new-session";
 export const SETTINGS_TABS = Object.freeze(["layout", "agents", "mods"]);
 export const SETTINGS_TAB = "backlog.settingsTab";
 export const AGENT_SETTINGS_COMMAND = "agent-settings";
+
+// The Devbook tab's Open full size (`backlog-area.tools-full`, backlog-devbook's diagram-view.js):
+// the Tool panes full screen, or back out of it, exactly as that area strip's own button does. Only
+// the tools-head copy runs it, not commandCopy's: going full screen changes which copy is first.
+export const TOOLS_FULL_COMMAND = "tools-full";
 const ASK_MS = 10_000;
 
 // The tab the dialog opens on: the one asked for within the last ASK_MS, else Layout.
