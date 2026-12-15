@@ -34,7 +34,8 @@ export function otherRepositoriesIn(text, repository, repositories = []) {
 
 // Where one waiting question goes:
 //   mine: false        not one of this repository's sessions — leave it alone
-//   route "person"     a gate, or already passed to the person
+//   route "person"     a gate, already passed to the person, or no longer held for this project
+//                      manager: its one-tick hold ended and Backlog published it (local ADR 0080 §3)
 //   route "orchestrator" it crosses projects, or names another repository
 //   route "answer"     the project manager answers it from the entry, its plan and chapters 1, 2
 //                      and 10 — or, when they do not settle it, passes it to the person
@@ -45,6 +46,7 @@ export function routeQuestion(question, { repository, sessions = new Set(), pass
   if (!session || !sessions.has(session)) return { mine: false, route: null, session };
   const earlier = passed.get(String(question.id));
   if (earlier) return { mine: true, route: earlier, session, already: true };
+  if (question?.held !== true) return { mine: true, route: "person", session, why: "its hold ended: it is the person's" };
   if (question?.sourceContext && !same(question.sourceContext, "sessions")) {
     return { mine: true, route: "person", session, why: "asked by another context" };
   }

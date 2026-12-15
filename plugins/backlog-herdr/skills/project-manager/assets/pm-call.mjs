@@ -706,7 +706,17 @@ async function main([command, repository, ...rest]) {
         case "answer": {
             // Its settling line is checked before the call and travels with it: the app records the
             // answer, with that line, in its digest from the call itself.
-            const answered = await call(repository, "answer_question", answerArgsOf(rest[0], readFileArg(rest[1])));
+            let answered;
+            try {
+                answered = await call(repository, "answer_question", answerArgsOf(rest[0], readFileArg(rest[1])));
+            } catch (failure) {
+                // Its one-tick hold ended (local ADR 0080 §3): the question is the person's now, and
+                // the digest says it was passed on.
+                if (!/relay\.hold_ended/.test(failure?.message ?? "")) throw failure;
+                recordPassed(repository, rest[0], "person", "its hold ended");
+                const recorded = await recordAfter({ kind: "gate-to-person", repository, subject: rest[0], text: "Question passed to the person: its hold ended." });
+                return { questionId: rest[0], to: "person", why: "its hold ended", ...recorded };
+            }
             recordPassed(repository, rest[0], "answered");
             return answered;
         }

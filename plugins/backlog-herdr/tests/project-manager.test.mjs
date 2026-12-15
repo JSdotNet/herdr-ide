@@ -24,11 +24,12 @@ const MINE = "11111111-1111-4111-8111-111111111111";
 const THEIRS = "22222222-2222-4222-8222-222222222222";
 const context = { repository: REPO, sessions: new Set([MINE]), repositories: [REPO, "JSdotNet/devbook-marketplace"] };
 
-const question = (title, { session = MINE, summary = "", id = "q1", sourceContext = "sessions" } = {}) => ({
+const question = (title, { session = MINE, summary = "", id = "q1", sourceContext = "sessions", held = true } = {}) => ({
   id,
   title,
   summary,
   sourceContext,
+  held,
   subject: session ? { context: "sessions", type: "session", id: session } : null,
 });
 
@@ -37,6 +38,12 @@ test("a question its plan or chapters can settle is the project manager's to ans
   assert.equal(r.mine, true);
   assert.equal(r.route, "answer");
   assert.equal(r.session, MINE);
+});
+
+test("a question no longer held — its hold ended and Backlog published it — is the person's", () => {
+  const r = routeQuestion(question("Which folder should the new mod live in?", { held: false }), context);
+  assert.equal(r.route, "person");
+  assert.match(r.why, /hold ended/);
 });
 
 test("a question of another repository's session is left alone", () => {
@@ -331,6 +338,7 @@ const [tool, json] = process.argv.slice(2);
 const args = JSON.parse(json);
 fs.appendFileSync(process.env.PM_LOG, JSON.stringify({ tool, args }) + "\\n");
 const answers = JSON.parse(fs.readFileSync(process.env.PM_ANSWERS, "utf8"));
+if (answers[tool]?.refused) { process.stderr.write(answers[tool].refused); process.exit(1); }
 process.stdout.write(JSON.stringify(answers[tool] ?? {}));
 `;
 
@@ -392,6 +400,16 @@ test("an answer without its settling line is refused before it is sent; with one
   const read = pm("digest", REPO, "--since", "2026-12-15T00:00:00Z");
   assert.deepEqual(read.out.lines.length, 1);
   assert.deepEqual(calls().at(-1), { tool: "list_digest", args: { repository: REPO, since: "2026-12-15T00:00:00Z" } });
+});
+
+test("an answer Backlog refuses because the question's hold ended passes it to the person, recorded in the app's digest", () => {
+  const { pm, stateDir, file, calls } = harness({ answer_question: { refused: "relay.hold_ended: The project manager's hold on this question ended; pass it on to the person." }, record_digest: { kind: "gate-to-person" } });
+  const r = pm("answer", REPO, "q1", file("a.json", { text: "plugins/backlog-herdr", settledBy: "plan entry 4" }));
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual(r.out, { questionId: "q1", to: "person", why: "its hold ended", digest: { kind: "gate-to-person" }, digestError: null });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(stateDir, "JSdotNet__Backlog.json"), "utf8")).passed.q1.to, "person");
+  assert.deepEqual(calls().filter((c) => c.tool === "record_digest").map((c) => c.args), [{ repository: REPO, kind: "gate-to-person", subject: "q1", decision: "Question passed to the person: its hold ended." }]);
+  assert.equal(fs.existsSync(path.join(stateDir, "digest")), false, "no local digest");
 });
 
 test("watch flags its stuck sessions and blocked runs; steer refuses one not stuck, not its own, or a gate answer", () => {
