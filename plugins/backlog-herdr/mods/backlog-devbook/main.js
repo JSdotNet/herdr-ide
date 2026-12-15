@@ -37,7 +37,7 @@
 import { mkdir, readFile } from "fs/promises";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { agents, appHome, checking, exec, focused, home, panes, props, readTextFile, shared, terminals, theme, window as app, writeTextFile } from "herdr";
+import { agents, appHome, checking, exec, focused, home, panes, props, readTextFile, setShared, shared, terminals, theme, window as app, writeTextFile } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { badge, button as buttonStyle, chip, colors, delivery as tones, fontWeight, fonts, message, palette, statusTones } from "./backlog-theme.js";
 import { SELECTED, chapterName, followedAddress, noteBody, repositoryOfRemote } from "./devbook.js";
@@ -62,8 +62,9 @@ import { openC4Area, openC4Element } from "./c4-open.js";
 import { sessionIdOf, transcriptOf, utf8 } from "./claude-session.js";
 import {
   RELATED_COLOUR, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
-  rowVerdict, sessionLine, withPostedNote,
+  rowVerdict, sessionLine, withPostedNote, contentReport,
 } from "./session-list.js";
+import { CONTENT, reported } from "./tool-tabs.js";
 
 // How often the followed session is looked at, and the tree read again for new note counts.
 const TICK_MS = 2_000;
@@ -170,8 +171,11 @@ export default class DevbookTab extends View {
         this.problem = failure(e);
         cx.notify();
       }
+      // The session the list is read for: a switch while it is read is not reported under it.
+      const startedOn = this.session ?? null;
       try {
         if (await this.relate()) cx.notify();
+        this.report(startedOn);
       } catch (e) {
         this.backlog.forget();
         this.related = { ...(this.related ?? { rows: [], paths: new Set(), changed: new Set(), renamed: new Map() }), problem: failure(e) };
@@ -292,6 +296,16 @@ export default class DevbookTab extends View {
     this.countsProblem = problem;
     this.local = local;
     this.relatedAt = 0;
+  }
+
+  // Tells the Tool panes header whether this tab has content for its session
+  // (backlog.toolContent, ./tool-tabs.js): a chapter "This session" lists; none when its folder has
+  // no devbook; unknown until the list is read.
+  report(startedOn) {
+    const r = contentReport(startedOn, this.session ?? null, this.related, !this.root && !this.repository);
+    if (!r) return;
+    const next = reported(shared(CONTENT), "devbook", r.key, r.has);
+    if (next) setShared(CONTENT, next);
   }
 
   // The related list, read on the tick after the tree is drawn, then every TREE_MS, or each tick

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NEW_SESSION, followedSessionName, sessionHeaderName, sessionHeaderTip } from "../mods/backlog-area/scope.js";
-import { NEW_SESSION_COMMAND, NEW_SESSION_VIEW, TOOLS_FULL_COMMAND, commandCopy, headerButtons, viewAfterPick } from "../mods/backlog-area/buttons.js";
+import { ANSWER_COMMAND, NEW_SESSION_COMMAND, NEW_SESSION_VIEW, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW, PICKED_QUESTION, answerPick, TOOLS_FULL_COMMAND, commandCopy, headerButtons, viewAfterPick } from "../mods/backlog-area/buttons.js";
 import { FULL as DIAGRAM_FULL, TOOLS_FULL } from "../mods/backlog-devbook/diagram.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -204,6 +204,73 @@ test("picking a session while New session shows turns the Session area to its ch
   assert.equal(viewAfterPick(null), null);
 });
 
+test("the Menu's fourth part lists what Backlog is waiting on", () => {
+  const lists = find(layout, "sidebar-lists");
+  assert.deepEqual(lists.children.map((c) => c.id), ["backlog-shaping", "backlog-agents", "backlog-projects", "backlog-notifications"]);
+  const part = find(layout, "backlog-notifications");
+  assert.equal(part.type, "block");
+  assert.equal(part.content?.mod, "backlog-notify");
+  assert.deepEqual(part.content.props, { role: "menu" });
+});
+
+test("the Notifications page is a view of the Session area, opened by backlog-area's command", () => {
+  assert.deepEqual(NOTIFICATIONS_VIEW, { stack: "views", child: "question" });
+  assert.equal(NOTIFICATIONS_COMMAND, "notifications");
+  const stack = find(layout, NOTIFICATIONS_VIEW.stack);
+  assert.deepEqual(stack.children.map((c) => c.id), ["chat", "main", "new", "question"]);
+  const page = stack.children.find((c) => c.id === NOTIFICATIONS_VIEW.child);
+  assert.equal(page.type, "block");
+  assert.equal(page.title, "Notifications");
+  assert.equal(page.content?.mod, "backlog-notify");
+  assert.equal(page.content.props?.view, "question");
+  assert.equal(stack.active, "chat", "the Session area still opens on the chat");
+});
+
+test("every node id in the layout is unique", () => {
+  const ids = [];
+  const walk = (node) => { if (node?.id) ids.push(node.id); for (const c of node?.children ?? []) walk(c); };
+  walk(layout);
+  assert.equal(new Set(ids).size, ids.length, ids.filter((id, i) => ids.indexOf(id) !== i).join(", "));
+});
+
+test("the dialog is retired: backlog-notify opens no overlay and offers no palette entry", () => {
+  const notify = JSON.parse(fs.readFileSync(path.join(ROOT, "mods", "backlog-notify", "mod.json"), "utf8"));
+  assert.equal(notify.overlay, undefined);
+  assert.equal(notify.palette, undefined);
+});
+
+test("the palette's Answer what Backlog is waiting on is backlog-area's command, so it works with the top bar off", () => {
+  const topbar = JSON.parse(fs.readFileSync(path.join(ROOT, "mods", "backlog-topbar", "mod.json"), "utf8"));
+  assert.equal(topbar.palette, undefined);
+  assert.equal(topbar.overlay, undefined);
+  const area = JSON.parse(fs.readFileSync(path.join(ROOT, "mods", "backlog-area", "mod.json"), "utf8"));
+  const entry = area.palette?.find((e) => e.title === "Answer what Backlog is waiting on");
+  assert.equal(entry?.command, `backlog-area.${ANSWER_COMMAND}`);
+  assert.equal(entry.args, undefined, "a mod command takes no arguments");
+  assert.equal(entry.group, "Backlog");
+});
+
+test("the palette's pick names no question, so the page opens on the first open one", () => {
+  assert.equal(ANSWER_COMMAND, "answer-notifications");
+  assert.equal(PICKED_QUESTION, "backlog.selectedQuestion");
+  assert.deepEqual(answerPick(7), { id: null, at: 7 });
+});
+
+test("the top bar is still the top bar's mod alone", () => {
+  assert.equal(find(layout, "topbar")?.content?.mod, "backlog-topbar");
+});
+
+test("picking a session while the Notifications page shows turns the Session area to its chat", () => {
+  const shown = structuredClone(layout);
+  find(shown, "views").active = "question";
+  assert.deepEqual(viewAfterPick(shown), { stack: "views", child: "chat" });
+});
+
+test("the Session header names Notifications while the page shows", () => {
+  assert.equal(sessionHeaderName("question", "PLAN herdr-ide"), "Notifications");
+  assert.equal(sessionHeaderTip("question", "Notifications"), "Answering what Backlog is waiting on");
+});
+
 test("the Session header's tip says what it shows", () => {
   assert.equal(sessionHeaderTip("new", "New session"), "Starting a new session");
   assert.equal(sessionHeaderTip("chat", "PLAN herdr-ide"), "Shows the session PLAN herdr-ide");
@@ -234,4 +301,23 @@ test("the Devbook tab's Open full size is backlog-area's tools-full command, rea
   assert.equal(TOOLS_FULL, `backlog-area.${TOOLS_FULL_COMMAND}`);
   assert.equal(DIAGRAM_FULL, "backlog.full");
   assert.match(fs.readFileSync(path.join(ROOT, "mods", "backlog-area", "main.js"), "utf8"), /const FULL = "backlog\.full"/);
+});
+
+test("the Activity header names no session for a Notifications question with no live terminal", () => {
+  const list = [{ address: "b", tab: "t2", tab_name: "fix" }];
+  assert.equal(followedSessionName({ terminal: null, tab: null, from: "notifications", question: "q7" }, "b", list, "fix", "t2"), null);
+  assert.equal(followedSessionName({ terminal: null, from: "agents" }, "b", list, "fix", "t2"), "fix", "other null picks follow focus");
+});
+
+test("each menu mod leaves the same views for the chat as backlog-area does", () => {
+  // Mods import only from their own folder, so each menu mod names the list beside its showPicked.
+  for (const view of ["new", "question"]) {
+    const shown = structuredClone(layout);
+    find(shown, "views").active = view;
+    assert.deepEqual(viewAfterPick(shown), { stack: "views", child: "chat" }, view);
+  }
+  for (const mod of ["backlog-shaping", "backlog-agents", "backlog-projects"]) {
+    const source = fs.readFileSync(path.join(ROOT, "mods", mod, "main.js"), "utf8");
+    assert.match(source, /const LEFT_ON_PICK = \["new", "question"\];/, mod);
+  }
 });

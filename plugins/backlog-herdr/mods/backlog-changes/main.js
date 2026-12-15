@@ -40,8 +40,9 @@ import ChangeNote from "./change-note.js";
 import { fonts, message, palette } from "./backlog-theme.js";
 import {
   SELECTED, NOTES, repositoryOf, choicesOf, notesFor, markedSent, deliveryText, countText,
-  followedSession, worktreeOf, latestCwd, sessionCwd, baseRefOf, branchSource, countStatus, partsOf,
+  followedSession, worktreeOf, latestCwd, sessionCwd, baseRefOf, branchSource, countStatus, partsOf, hasContent,
 } from "./changes.js";
+import { CONTENT, reported } from "./tool-tabs.js";
 
 const MOD = "backlog-changes";
 // The pane's name: a mod pane's own title is its folder's name.
@@ -196,6 +197,7 @@ export default class GitDiff extends View {
       this.followed = key; this.located = 0; this.part = null; this.parts = null; this.shownPart = null;
       this.session = session; this.sessionError = null;
     }
+    this.report();
     if (!session || this.locating || Date.now() - (this.located ?? 0) < LOCATE) return;
     this.locating = true; this.located = Date.now();
     cx.spawn(async (cx) => {
@@ -203,8 +205,19 @@ export default class GitDiff extends View {
       try { await this.locate(session, key, cx); }
       catch (e) { if (this.followed === key) { this.session = { ...this.session, ...session }; this.sessionError = String(e?.message ?? e); } }
       this.locating = false;
+      this.report();
       cx.notify();
     });
+  }
+
+  // Tells the Tool panes header whether this tab has content for the session followed
+  // (backlog.toolContent, ./tool-tabs.js): files uncommitted or on the branch; none when its folder
+  // is no checkout; unknown until the checkout is read.
+  report() {
+    const key = this.session?.terminal ?? null;
+    const has = this.parts ? hasContent(this.parts) : this.sessionError ? false : null;
+    const next = reported(shared(CONTENT), "changes", key, has);
+    if (next) setShared(CONTENT, next);
   }
 
   // The followed session's checkout now — the git top level of its current folder — its

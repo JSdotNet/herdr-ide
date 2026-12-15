@@ -157,7 +157,7 @@ then:
 | Queues the first ready prompt entry of the repository, in rank order, that no open request holds and whose dependencies are all done; the orchestrator starts it | `list_entries`, `read_item` for a dependency elsewhere, `start_session` |
 | Answers a waiting question of one of its sessions that the entry, its plan and the chapters settle; Backlog hands the answer to the session (local ADR 0041 §3) | `list_needs_you`, `answer_question` |
 | Passes a question that crosses projects — the budget, a cap, capacity, a paused repository, another repository Backlog knows — up to the orchestrator as one file in its inbox, in the shape above; next tick it answers the session with the orchestrator's answer, or notifies the person with its reason, and removes the file | `orchestrator-inbox/<id>.json`, `answer_question`, `notify` |
-| Leaves every gate (Personal Validation, approving, merging) and anything else it cannot settle to the person, on the bell (`backlog-notify`) where it already waits | — |
+| Leaves every gate (Personal Validation, approving, merging) and anything else it cannot settle to the person, on the top bar's bell (`backlog-topbar`) and in Notifications (`backlog-notify`) where it already waits | — |
 
 `assets/pm-logic.mjs` decides — the next entry and each question's route — and
 `tests/project-manager.test.mjs` holds the routing; `assets/pm-call.mjs` runs each step and keeps,
@@ -268,7 +268,9 @@ Apache-2.0 project) and says in `CHANGES.md` where it came from and what changed
 
 `backlog-changes` is the first tab of the tool panes: Power Tools Git Diff, following the menu's
 selected session (`backlog.selectedSession`), else the focused tab's agent, instead of the focused
-pane; while neither names another, the session shown stays. It runs git at the top level of the
+pane; while neither names another, the session shown stays. Its tab is drawn while the checkout has
+uncommitted files or files on its branch against the base (`changes.js` `hasContent`); see
+[the Backlog layout](#the-backlog-layout). It runs git at the top level of the
 folder the session works in now, so a session that moved into a flow's worktree is followed there:
 
 | Folder | From |
@@ -323,7 +325,7 @@ another tab, then the focused tab's Claude, as the original does.
 | Chat / Terminal | the switch between the chat and the tab's terminals | the layout's `views` stack, unchanged |
 | Question for you | the first open question Backlog holds for the session, with its choices and, when it takes them, words | `list_needs_you`, subject `sessions/session/<transcript id>` |
 
-The card answers through `answer_question`, as the bell's card does, so Backlog hands the answer
+The card answers through `answer_question`, as the Notifications page does, so Backlog hands the answer
 to the session's waiting hook (local ADR 0041) and a question answered on the phone or in the
 Backlog app drops off the card on the next read. The chat reads Backlog about every 5 seconds while it
 shows, and not at all while the bell's `backlog.needsYou` lists nothing for the session.
@@ -424,7 +426,8 @@ line and lists the choices, held by `screen.test.mjs`.
 `backlog-session` is the Activity pane beside the chat, the design's SessionSidebar artboard, named as
 Claude Desktop names its side panel: what the session
 shown in the chat is working on, as Claude Desktop shows it beside a session. It follows the
-session picked in the menu (`backlog.selectedSession`), else the focused tab's agent.
+session picked in the menu (`backlog.selectedSession`), else the focused tab's agent; a question
+picked in Notifications with no live terminal leaves it following nothing.
 
 | Section | Shows | From |
 | --- | --- | --- |
@@ -480,6 +483,8 @@ The Context section reads the main thread only; a sub-agent's request and reply 
 belongs to one session: the one picked in the menu (`backlog.selectedSession`) when it opens, else
 the focused agent, kept while its terminal lives. It reads that session's devbook the way the
 desktop app does, from the Markdown in the session's worktree, and draws it as soon as it opens.
+Its tab is drawn while *This session* lists a chapter — Referenced, Changed or Noted
+(`session-list.js` `hasContent`) — and, for a question, when its evidence names the devbook.
 
 | Part | Shows | Through |
 | --- | --- | --- |
@@ -852,7 +857,9 @@ the worktree and draws it, and `c4-open.js` holds the three ways in.
 the session published, each a claude.ai artifact link with its title and type, and a preview of the
 one picked. herdr shows no web page, so the preview is what Power Tools File Editor's HTML preview
 gives a mod instead. It follows the session picked in the menu (`backlog.selectedSession`), else
-the focused tab's agent, and reads its transcript as `backlog-session` does.
+the focused tab's agent, and reads its transcript as `backlog-session` does. Its tab is drawn while
+the transcript lists an artifact (`artifacts.js` `hasContent`), judged once the transcript is read to
+its end.
 
 | Artifact | Found in the transcript as | Preview |
 | --- | --- | --- |
@@ -870,7 +877,9 @@ a time. `mods/backlog-artifacts/artifacts.js` folds the transcript, held by `art
 
 `backlog-delivery` is the Delivery tab of the tool panes, the design's Delivery artboard: the
 delivery run of the session picked in the menu (`backlog.selectedSession`), else of the focused
-tab's agent, as Backlog's delivery surface records it.
+tab's agent, as Backlog's delivery surface records it. Its tab is drawn while `list_runs` for the
+worktree has a run naming the session — not merely the newest run there — or the pick is a run
+question (`delivery.js` `hasContent`).
 
 | Shows | From |
 | --- | --- |
@@ -1015,11 +1024,11 @@ running session, its Activity pane, the tool panes and the Queue. `layout.switch
 
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
-| Top bar | `topbar` | the window's title bar: the Backlog mark, Claude's weekly limit, today's token budget, the notifications button, Stop all agents and, on Windows and Linux, the window buttons | `backlog-topbar` |
-| Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository; New session and the session menu, over a one-row footer: Add machine with the layout settings and Settings buttons beside it | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
-| Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session | `backlog-chat`, the tab, and `backlog-sessions` (New session) in a `views` stack |
+| Top bar | `topbar` | the window's title bar: the Backlog mark, Claude's weekly limit, today's token budget, the notifications bell — the [needs-you](#needs-you) poll — Stop all agents and, on Windows and Linux, the window buttons | `backlog-topbar` |
+| Menu | `sidebar` | shaping sessions, the long-running agents, the sessions by repository, then the open questions (Notifications); New session and the session menu, over a one-row footer: Add machine with the layout settings and Settings buttons beside it | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-notify` (`props.role: "menu"`), `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
+| Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session, or the Notifications page | `backlog-chat`, the tab, `backlog-sessions` (New session) and `backlog-notify` (`props.view: "question"`) in a `views` stack: `chat`, `main`, `new`, `question` |
 | Activity | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
-| Tool panes | `tools` | a `tool-tabs` stack, a tab each: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` |
+| Tool panes | `tools` | a `tool-tabs` stack, a tab each — drawn only while it has content: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
 Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`, pinned at that
@@ -1036,6 +1045,24 @@ The tool panes' header draws the `tool-tabs` tabs itself (`backlog-area` with `p
 per child `title`, `layout.select` on click): herdr-app 0.1.20 takes a stack's `header` only as an
 object naming a mod, and refuses the whole layout on the `"tabs"` shorthand. `tests/layout.test.mjs`
 holds every `header` in the layout to the fields that version accepts.
+
+It draws only the tabs that have content for what the panes follow, for a session picked in the menu
+and for a question picked in Notifications alike. Each pane says whether it has content for the
+terminal it follows in herdr shared state `backlog.toolContent` (`{ [tab]: { key, has, at } }`), and
+the header draws a tab when Layout settings has it on and its pane said yes for the current key: the
+picked terminal, `q:<question id>` for a question with no live terminal, else the focused agent. A
+tab whose pane has not said yet for that key is drawn, so a pane that has not loaded is never hidden
+for good; for a question with no live terminal the panes follow nothing, and only the tabs its own
+evidence supports are drawn — Delivery for a run question, Devbook when it names the devbook. A tab
+is hidden by not drawing it, never by `layout.hide`, so it never fights Layout settings; when the
+active tab is not drawn, the first drawn one is selected. With no tab to draw the header says
+*Nothing to show for this session* (or *… for this question*), and the Tool panes collapse to their
+rail on their own, coming back once a tab has content. The rule reopens only a collapse it made: a
+collapse the person made stays, and an area the person opens with nothing to show stays open until
+content comes and goes, or another session or question is picked. It leaves the area alone while an
+area is full screen or the Tool panes are off. `mods/backlog-area/tool-tabs.js` holds the rules —
+byte copies in each pane and in `backlog-notify` (`tests/shared-copies.test.mjs`) — and
+`tool-tabs.test.mjs` their tests.
 
 `props.scope` on a header says what the area covers (`mods/backlog-area/scope.js`). The Session and
 Activity headers are `"session"`: both carry the same accent underline and name the session they
@@ -1080,7 +1107,7 @@ resolves it, never the repository. Settings beside it still opens herdr's own se
 | Part | Node ids |
 | --- | --- |
 | Top bar | `topbar` |
-| Menu, and each of its parts: Shaping, Agents, Projects | `sidebar`; `backlog-shaping`, `backlog-agents`, `backlog-projects` |
+| Menu, and each of its parts: Shaping, Agents, Projects (Notifications goes with the Menu) | `sidebar`; `backlog-shaping`, `backlog-agents`, `backlog-projects` |
 | Activity | `session-sidebar` |
 | Tool panes, and each tab: Changes, Devbook, Artifacts, Delivery | `tools`; `changes`, `devbook`, `artifacts`, `delivery` |
 | Queue | `queue` |
@@ -1092,7 +1119,10 @@ as they are, so a collapsed area stays collapsed. The last tool tab and the last
 be turned off — turn off the column instead — and hiding the shown tab selects the first tab left.
 A part inside a column that is off keeps its own switch for when the column comes back. With the
 Menu off, the palette's **Backlog layout settings** is the way back. With the top bar off the
-window has no title bar to drag and, on Windows and Linux, no window buttons. `mods/backlog-area/layout-settings.js`
+window has no title bar to drag and, on Windows and Linux, no window buttons; the switch says that
+it also stops notifications and the menu's needs-you badges, since the top bar's bell is the
+[needs-you](#needs-you) poll. The palette's **Answer what Backlog is waiting on** still opens the
+Notifications page. The Menu's Notifications part has no switch of its own: it goes with the Menu. `mods/backlog-area/layout-settings.js`
 holds the rules, held by `tests/layout-settings.test.mjs` against the layout's own ids.
 
 #### Mods update
@@ -1194,39 +1224,63 @@ sets the kill switch through `set_kill_switch`: the orchestrator and every proje
 at their next check-in, and running sessions finish their turn. While it is on the button reads
 Release agents and clears it.
 
-The notifications button is the needs-you bell below: it shows the count `backlog.needsYou` holds,
-and a click opens `backlog-notify`'s answer card on the first waiting question, Previous and Next
-stepping through the others. The top bar runs that bell's poll itself, from byte copies of `backlog-notify`'s
-`needs-you.js` and `backlog-queue`'s `backlog.js` (`tests/shared-copies.test.mjs` holds them), so
-`backlog-notify` serves only as the card in this layout; its `{ "role": "bell" }` stays for a
-layout without the top bar.
+The notifications button is the [needs-you](#needs-you) bell: it polls Backlog, raises the toasts
+and shows the count `backlog.needsYou` holds, from byte copies of `backlog-notify`'s `needs-you.js` and
+`backlog-queue`'s `backlog.js` (`tests/shared-copies.test.mjs` holds them). A click opens the
+Notifications page in the Session area on the oldest open question.
 
 ## Needs you
 
-The bell — the top bar's notifications button, or `backlog-notify` with props `{ "role": "bell" }`
-— reads `list_needs_you` every 5 seconds: every question
-Backlog holds open for the person — a Claude session's through the question relay (local ADR
-0041), a delivery run's gate, a long-running agent's `ask`. It raises a herdr notification through
-`notify()` for each new one and shows the count on the bell. herdr's toast runs one action when
-clicked: the click is Open, which opens the answer card (`mod.open backlog-notify`); Later is
-letting the toast go, the question staying on the bell. The card (760 by 680) is the phone's card: on top the
-phone's pager row — Previous, *n / total* with a dot per question, Next — then its meta line — the
-kind and severity as glyphs, where the question came from and its age — then the whole title, the
-summary and the question's Markdown body, the evidence the asker gave, scrolling above the answers.
-It answers through `answer_question`, as this desktop, so the phone app and the Backlog app see the same question
-answered; its Later closes it and leaves the question open.
+The top bar's bell reads `list_needs_you` every 5 seconds while the window is visible, backing off to
+30 seconds after a failure: every question Backlog holds open for the person — a Claude session's
+through the question relay (local ADR 0041), a delivery run's gate, a long-running agent's `ask`. It
+raises a herdr notification through `notify()` for each new one and shows the count on the bell.
+With the top bar off nothing polls: the chat's question card reads Backlog itself only while `backlog.needsYou` was never published; turned off mid-session, the last list stays until the next restart.
 
-A delivery run's Personal Validation question (subject `sessions/run/<runId>`) names its run, not
-its session, so beside Later the card offers **Changes**, **Delivery**, **Artifacts** — and
-**Devbook** when the evidence names the devbook — to review the run in the layout's tool panes.
-Each finds the run's terminal by asking `get_run` in every live terminal's worktree and matching
-the run's `sessionIds` to the terminal's `claude.session` label (the only terminal there when none
-matches), sets `backlog.selectedSession` to it, shows the session's chat view, expands the Tool
-panes area if it is collapsed, selects that tab and closes the card. The question stays open, as
-Later leaves it. With no live terminal for the run the card says so and stays.
-`mods/backlog-notify/review.js` holds the logic, `review.test.mjs` its tests.
+The questions are listed in the Menu's fourth part, **4 · NOTIFICATIONS** (`backlog-notify`, props
+`{ "role": "menu" }`): the bell's count and tooltip in its header, then one row per open question,
+oldest first, with a needs-you dot, its title and its age, the picked one highlighted; with none,
+*Nothing waiting on you.* It polls nothing itself.
 
-The bell publishes what waits in herdr's shared state, for the menu mods' badges:
+A question is answered on the **Notifications page**, the Session area's `question` view
+(`backlog-notify`, props `{ "view": "question" }`), the phone's card filling the area: on top the
+pager — Previous, *n / total* with a dot per question, Next — then the meta line — the kind and
+severity as glyphs, where the question came from and its age — then the whole title, the summary and
+the question's Markdown body, the evidence the asker gave, scrolling above the answers. It answers
+through `answer_question`, as this desktop, so the phone app and the Backlog app see the same
+question answered, then moves to the next open question; with none left it says *Nothing is waiting
+on you* and stays. It reads `list_needs_you` for the full questions only while it shows. The Session
+header names it *Notifications*; picking a session in the menu, Chat or Terminal, or New session
+leaves it.
+
+Everything that opens the page writes the question to show to `backlog.selectedQuestion`
+(`{ id, at }`) and runs `backlog-area.notifications`, which expands a collapsed Session area — leaving
+full screen — and selects the page:
+
+| From | Question |
+| --- | --- |
+| A row of the Notifications part | that one |
+| The bell | the oldest open one |
+| A toast's click (`backlog-topbar.notification-<id>`) | the one it raised |
+| The palette's **Answer what Backlog is waiting on** (`backlog-area.answer-notifications`) | the first open one; it works with the top bar off |
+
+Previous, Next and an answer move the pick, so the highlighted row is always the question shown; a
+pick no longer open settles on the question shown. herdr delivers a `<mod>.<command>` to shown copies
+only, which is why the toasts go to the top bar, always on screen while it is on.
+
+The question shown sets the session the Activity pane and the tool panes follow
+(`backlog.selectedSession`, `from: "notifications"`, with the question's `id` and its `evidence`): a
+session's question (subject `sessions/session/<transcript id>`) the terminal labelled
+`claude.session=<id>`; a delivery run's (subject `sessions/run/<runId>`) the terminal found by asking
+`get_run` in every live terminal's worktree and matching the run's `sessionIds` (the only terminal
+there when none matches). A question with no live terminal selects `terminal: null`, which every
+pane reads as nothing to follow — never the focused agent — until the page is left. A run question
+also offers **Changes**, **Delivery**, **Artifacts** and, when its evidence names the devbook, **Devbook** — only those the Tool panes draw:
+each expands the Tool panes and selects that tab, and the page stays. `mods/backlog-notify/` holds
+the logic in `needs-you.js`, `notifications.js` and `review.js`, each with its tests.
+
+The bell publishes what waits in herdr's shared state, for the menu mods' badges and the
+Notifications part:
 
 ```js
 shared("backlog.needsYou") // { count, sessions: [transcript id], questions: [{ id, title, session, askedAt }], error }
@@ -1239,11 +1293,13 @@ them.
 
 ## The menu column
 
-The menu column is three mods stacked, each installed, updated and restyled on its own: Shaping,
-Agents and Projects. They replace herdr's shipped sidebar (its `spaces` and `agents` lists) and
-share only the session selected in the menu, as herdr shared state `backlog.selectedSession`
-(`{ terminal, tab, from }`), and the rows marked unread, as `backlog.unread`; every key they share
-starts `backlog.`. A fourth, `backlog-sessions`, draws in none of them: it is the [New
+The menu column is four mods stacked, each installed, updated and restyled on its own: Shaping,
+Agents, Projects and [Notifications](#needs-you). They replace herdr's shipped sidebar (its `spaces`
+and `agents` lists) and share the session selected in the menu, as herdr shared state
+`backlog.selectedSession` (`{ terminal, tab, from }`; a pick from Notifications adds `question` and
+`evidence`, and may have `terminal: null`), the question picked, as `backlog.selectedQuestion`
+(`{ id, at }`), and the rows marked unread, as `backlog.unread`; the tool panes report their content
+as `backlog.toolContent`. Every key they share starts `backlog.`. A fifth, `backlog-sessions`, draws in none of them: it is the [New
 session](#new-session) view the Menu header's + shows in the Session area, and the [session
 menu](#the-session-menu) they open.
 

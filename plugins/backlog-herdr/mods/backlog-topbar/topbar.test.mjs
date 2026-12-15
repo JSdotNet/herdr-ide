@@ -1,7 +1,7 @@
 // node --test plugins/backlog-herdr/mods/backlog-topbar/topbar.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accountsLine, claudeWeek, level, until, weekTip, bellLabel, tokens, budgetDay, budgetTip, stopButton, windowButtons, brandInset } from "./topbar.js";
+import { accountsLine, claudeWeek, level, until, weekTip, tokens, budgetDay, budgetTip, stopButton, windowButtons, brandInset } from "./topbar.js";
 
 const NOW = Date.UTC(2026, 11, 4, 12);
 const HOUR = 3_600_000;
@@ -51,13 +51,6 @@ test("the meter's tooltip says the reading, its reset and where it leads", () =>
   assert.equal(weekTip({ pct: 62, resets: NOW + 52 * HOUR }, NOW), "Claude's weekly limit: 62% used, resets in 2 d 4 h — open Agent Usage");
   assert.equal(weekTip({ pct: 0, resets: null }, NOW), "Claude's weekly limit: 0% used — open Agent Usage");
   assert.equal(weekTip(null, NOW), "No reading of Claude's weekly limit yet — open Agent Usage");
-});
-
-test("the bell's label counts what waits, or says Backlog cannot be read", () => {
-  assert.equal(bellLabel({ count: 2 }, null), "Notifications, 2 waiting on you");
-  assert.equal(bellLabel({ count: 0 }, null), "Notifications, nothing waiting on you");
-  assert.equal(bellLabel(undefined, null), "Notifications, nothing waiting on you");
-  assert.equal(bellLabel({ count: 2 }, "refused"), "Backlog unreachable: refused");
 });
 
 test("token counts read as M, k or the number", () => {

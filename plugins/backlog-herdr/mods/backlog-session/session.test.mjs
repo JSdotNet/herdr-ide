@@ -413,3 +413,14 @@ test("the checkout's own diff wins; a checkout level with its base shows the pul
   assert.deepEqual(shownChanges({ files: 0, additions: 0, deletions: 0 }, null), { files: 0, additions: 0, deletions: 0, from: "checkout" });
   assert.equal(shownChanges(null, { number: 7, additions: null, deletions: null }), null);
 });
+
+test("Activity follows nothing for a Notifications question with no live terminal", () => {
+  const unlinked = { terminal: null, tab: null, from: "notifications", question: "q7", evidence: [] };
+  assert.equal(followedAddress(unlinked, "t9", new Set(["t9"])), null);
+});
+
+test("Activity still follows focus for any other pick without a terminal", () => {
+  assert.equal(followedAddress({ terminal: null, from: "agents" }, "t9", new Set(["t9"])), "t9");
+  assert.equal(followedAddress(null, "t9", new Set(["t9"])), "t9");
+  assert.equal(followedAddress({ terminal: "t1", from: "notifications", question: "q7" }, "t9", new Set(["t1", "t9"])), "t1", "a linked question follows its terminal");
+});

@@ -18,6 +18,21 @@ export function headerButtons({ full = true, newSession = false, isFull = false 
 // (layouts/backlog.json). The palette's "New session" (this mod's mod.json) shows it too.
 export const NEW_SESSION_VIEW = Object.freeze({ stack: "views", child: "new" });
 
+// The Notifications page: backlog-notify's view, a child of the Session area's stack. The top bar's
+// bell, a toast's click, the palette and a row of the Menu's Notifications part write the picked
+// question (backlog.selectedQuestion) and then run backlog-area's own command
+// (`backlog-area.notifications`), which expands a collapsed Session area — leaving full screen —
+// and shows the page, as New session does: some backlog-area copy always shows to run it.
+export const NOTIFICATIONS_VIEW = Object.freeze({ stack: "views", child: "question" });
+export const NOTIFICATIONS_COMMAND = "notifications";
+
+// The palette's "Answer what Backlog is waiting on" (this mod's mod.json): backlog-area's own
+// command, so it works with the top bar off. It writes a pick naming no question, which the page
+// shows as the first open one (backlog-notify's notifications.js currentOf) and settles on.
+export const ANSWER_COMMAND = "answer-notifications";
+export const PICKED_QUESTION = "backlog.selectedQuestion";
+export const answerPick = (now = Date.now()) => ({ id: null, at: now });
+
 // The palette's New session: backlog-area's own command (`backlog-area.new-session`), so it
 // expands a collapsed Session area as the Menu header's + does.
 export const NEW_SESSION_COMMAND = "new-session";
@@ -72,9 +87,14 @@ export function commandCopy(tree) {
   return COPIES.find((id) => shownIn(tree, id) === true) ?? null;
 }
 
-// A session picked in the menu while the Session area shows New session: the chat, where the
-// picked session is. Null when another view shows (a Terminal picked by hand stays).
+// The views a session picked in the menu leaves for the chat: New session and the Notifications
+// page (backlog-notify's view "question"), neither of which shows the picked session.
+const LEFT_ON_PICK = [NEW_SESSION_VIEW.child, NOTIFICATIONS_VIEW.child];
+
+// A session picked in the menu while the Session area shows New session or the Notifications page:
+// the chat, where the picked session is. Null when another view shows (a Terminal picked by hand
+// stays).
 export function viewAfterPick(tree) {
   const stack = findNode(tree, NEW_SESSION_VIEW.stack);
-  return stack?.active === NEW_SESSION_VIEW.child ? { stack: NEW_SESSION_VIEW.stack, child: "chat" } : null;
+  return LEFT_ON_PICK.includes(stack?.active) ? { stack: NEW_SESSION_VIEW.stack, child: "chat" } : null;
 }

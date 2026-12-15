@@ -1,7 +1,7 @@
 // node --test plugins/backlog-herdr/mods/backlog-delivery/delivery.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { awaitsValidation, duration, followedAddress, labelledSession, pickRun, runView, stageMark, stageNote, worktreeKey } from "./delivery.js";
+import { awaitsValidation, duration, followedAddress, hasContent, labelledSession, pickRun, runView, stageMark, stageNote, worktreeKey } from "./delivery.js";
 
 const SESSION = "145e7e7f-23b7-4d93-8e9d-4f195e3dcf51";
 const stages = (...pairs) => pairs.map(([name, status]) => ({ name, status, durationMs: null, doneCount: status === "done" ? 1 : 0 }));
@@ -92,4 +92,37 @@ test("notes say how a stage went", () => {
   assert.equal(stageNote({ name: "Build", status: "in_progress" }, false), "running");
   assert.equal(stageNote({ name: "Scope", status: "pending", doneCount: 0 }, false), "");
   assert.deepEqual([0, 42_000, 60_000, 3_725_000].map(duration), ["", "42s", "1m", "1h 2m"]);
+});
+
+test("Delivery follows nothing for a Notifications question with no live terminal", () => {
+  const unlinked = { terminal: null, tab: null, from: "notifications", question: "q7", evidence: [] };
+  assert.equal(followedAddress(unlinked, "t9", new Set(["t9"])), null);
+});
+
+test("Delivery still follows focus for any other pick without a terminal", () => {
+  assert.equal(followedAddress({ terminal: null, from: "agents" }, "t9", new Set(["t9"])), "t9");
+  assert.equal(followedAddress(null, "t9", new Set(["t9"])), "t9");
+  assert.equal(followedAddress({ terminal: "t1", from: "notifications", question: "q7" }, "t9", new Set(["t1", "t9"])), "t1", "a linked question follows its terminal");
+});
+
+const RUN_SESSION = "11111111-1111-1111-1111-111111111111";
+
+test("Delivery has content when a run of the worktree names the session", () => {
+  const runs = [{ id: "r2", sessionIds: [] }, { id: "r1", sessionIds: [RUN_SESSION.toUpperCase()] }];
+  assert.equal(hasContent(runs, RUN_SESSION), true);
+});
+
+test("the newest run of the worktree alone is not the session's content", () => {
+  assert.equal(hasContent([{ id: "r2", sessionIds: ["22222222-2222-2222-2222-222222222222"], inProgress: true }], RUN_SESSION), false);
+  assert.equal(hasContent([{ id: "r2", sessionIds: [] }], null), false);
+  assert.equal(hasContent([], RUN_SESSION), false);
+});
+
+test("a run question's run is content", () => {
+  assert.equal(hasContent([{ id: "r2", sessionIds: [] }], RUN_SESSION, "r2"), true);
+  assert.equal(hasContent([{ id: "r2", sessionIds: [] }], RUN_SESSION, "r9"), false);
+});
+
+test("Delivery's content is unknown before list_runs answers", () => {
+  assert.equal(hasContent(undefined, RUN_SESSION), null);
 });

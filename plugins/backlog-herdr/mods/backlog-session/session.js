@@ -618,6 +618,9 @@ export function labelledSession(terminal) {
 // Which terminal the pane follows: the menu's pick while it names a live terminal, else the
 // focused tab's agent.
 export function followedAddress(selected, focusedAgent, liveAddresses) {
+  // A question picked in Notifications with no live terminal (backlog-notify's review.js
+  // selection()): nothing to follow, never the focused agent.
+  if (selected?.from === "notifications" && !selected.terminal) return null;
   const picked = selected?.terminal ?? null;
   if (picked && liveAddresses.has(picked)) return picked;
   return focusedAgent ?? null;

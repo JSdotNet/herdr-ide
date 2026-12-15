@@ -267,6 +267,9 @@ export function labelledSession(terminal) {
 // Which terminal the tab follows: the menu's pick while it names a live terminal, else the
 // focused tab's agent.
 export function followedAddress(selected, focusedAgent, liveAddresses) {
+  // A question picked in Notifications with no live terminal (backlog-notify's review.js
+  // selection()): nothing to follow, never the focused agent.
+  if (selected?.from === "notifications" && !selected.terminal) return null;
   const picked = selected?.terminal ?? null;
   if (picked && liveAddresses.has(picked)) return picked;
   return focusedAgent ?? null;
@@ -274,3 +277,9 @@ export function followedAddress(selected, focusedAgent, liveAddresses) {
 
 // A Claude projects/ folder name for a working folder, as Claude Code makes it.
 export const folderName = (cwd) => String(cwd ?? "").replace(/[^A-Za-z0-9]/g, "-");
+
+// Whether the Artifacts tab has content: the transcript lists an artifact. Null before it is read.
+export function hasContent(facts) {
+  if (!facts) return null;
+  return listed(facts).length > 0;
+}

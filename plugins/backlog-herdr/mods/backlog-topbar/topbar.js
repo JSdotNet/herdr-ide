@@ -73,13 +73,6 @@ Other accounts: ${others}` : ""}`;
 Other accounts: ${others}`;
 }
 
-// The bell's tooltip and accessible name, from backlog.needsYou and the last read's error.
-export function bellLabel(published, error) {
-  const count = published?.count ?? 0;
-  if (error) return `Backlog unreachable: ${error}`;
-  return count ? `Notifications, ${count} waiting on you` : "Notifications, nothing waiting on you";
-}
-
 // get_agent_limits (local ADR 0080 §4, §6), as the daily budget meter and the Stop all agents
 // button read it: { killSwitch, killSwitchSetAt, budget: { day, dailyTokens, spentTodayTokens,
 // leftTodayTokens, reached, itemCapTokens }, pausedRepositories, entriesAtCap }.

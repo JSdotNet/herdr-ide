@@ -95,3 +95,14 @@ test("a note's address and body", () => {
   assert.equal(noteBody("A dispatcher works", " Say who. "), "> A dispatcher works\n\nSay who.");
   assert.equal(noteBody("two\nlines", "x"), "> two\n> lines\n\nx");
 });
+
+test("Devbook follows nothing for a Notifications question with no live terminal", () => {
+  const unlinked = { terminal: null, tab: null, from: "notifications", question: "q7", evidence: [] };
+  assert.equal(followedAddress(unlinked, "t9", new Set(["t9"])), null);
+});
+
+test("Devbook still follows focus for any other pick without a terminal", () => {
+  assert.equal(followedAddress({ terminal: null, from: "agents" }, "t9", new Set(["t9"])), "t9");
+  assert.equal(followedAddress(null, "t9", new Set(["t9"])), "t9");
+  assert.equal(followedAddress({ terminal: "t1", from: "notifications", question: "q7" }, "t9", new Set(["t1", "t9"])), "t1", "a linked question follows its terminal");
+});
