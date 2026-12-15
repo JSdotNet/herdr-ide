@@ -1,17 +1,43 @@
 // The buttons an area header draws, left to right, from its props (layouts/backlog.json). Pure, so
 // the tests load it without herdr.
 //
-// "new": New session (props.newSession), which shows backlog-sessions' New session view. "full": full screen,
-// or its way out while the area is full screen; props.full false leaves it off (the Menu, whose
-// column is the way to every session and is never wanted alone). "collapse": to the rail, while
-// the area is not full screen.
-export function headerButtons({ full = true, newSession = false, isFull = false } = {}) {
-  if (isFull) return ["full"];
+// "new": New session (props.newSession), which shows backlog-sessions' New session view.
+// "activity": shows or hides the Activity pane (props.activity, the Session header only), which stays
+// while the area is full screen. "full": full screen, or its way out while the area is full screen;
+// props.full false leaves it off (the Menu, whose column is the way to every session and is never
+// wanted alone). "collapse": to the rail, while the area is not full screen.
+export function headerButtons({ full = true, newSession = false, activity = false, isFull = false } = {}) {
+  const pop = activity === true ? ["activity"] : [];
+  if (isFull) return [...pop, "full"];
   return [
     ...(newSession ? ["new"] : []),
+    ...pop,
     ...(full === false ? [] : ["full"]),
     "collapse",
   ];
+}
+
+// The Activity pane: backlog-session's block on the right of the Session column's views
+// (layouts/backlog.json), a node of that column, so the Session area's full screen keeps it. Its
+// header button toggles the node as Collapse toggles an area (`layout.toggle`), so herdr keeps it
+// shown or hidden, and its width, across restarts as it does every click on the layout.
+export const ACTIVITY_PANE = "activity";
+
+// The Activity button for the layout as it is (herdr's layout()): active while the pane shows, and
+// the command its click runs, the same toggle either way.
+export function activityButton(tree) {
+  const active = shownIn(tree, ACTIVITY_PANE) === true;
+  return {
+    active,
+    tip: active ? "Hide Activity" : "Show Activity",
+    command: { command: "layout.toggle", args: { id: ACTIVITY_PANE } },
+  };
+}
+
+// The ids leaving full screen shows again: those it hid that the layout still has. A full-screen
+// state saved by an older layout may name a node since removed (the Activity column of the body row).
+export function restorableIds(shown, exists) {
+  return (shown ?? []).filter((id) => exists(id));
 }
 
 // The view New session selects: backlog-sessions' screen, a child of the Session area's stack
@@ -79,7 +105,7 @@ function shownIn(tree, id, path = []) {
   return null;
 }
 
-const COPIES = ["sidebar", "session", "session-sidebar", "tools", "queue"].flatMap((a) => [`${a}-head`, `${a}-rail`]);
+const COPIES = ["sidebar", "session", "tools", "queue"].flatMap((a) => [`${a}-head`, `${a}-rail`]);
 
 // The one backlog-area copy that runs a mod command: the first header or rail shown, in the
 // areas' order. Every shown copy hears the command; the others leave it, so it runs once.

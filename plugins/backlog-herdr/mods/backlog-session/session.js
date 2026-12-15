@@ -615,15 +615,34 @@ export function labelledSession(terminal) {
   return typeof id === "string" && GUID.test(id) ? id.toLowerCase() : null;
 }
 
-// Which terminal the pane follows: the menu's pick while it names a live terminal, else the
-// focused tab's agent.
-export function followedAddress(selected, focusedAgent, liveAddresses) {
+// Which agent the pane follows: the one the Session header names, by backlog-area's scope.js
+// followedSessionName rule. The menu's pick holds while it names a running agent and focus stays on
+// its tab (`focusedTab`, when known); else the focused tab's agent. Once the person moves to another
+// tab, focus leads, so the pane never shows a session the header does not name. On the Notifications
+// page (`onPage`) a question linked to a running agent holds over focus: the page links it without
+// focusing its tab, and the header names the page there, not a session.
+export function followedSessionAddress(selected, focusedAgent, agentList, focusedTab = null, onPage = false) {
   // A question picked in Notifications with no live terminal (backlog-notify's review.js
   // selection()): nothing to follow, never the focused agent.
   if (selected?.from === "notifications" && !selected.terminal) return null;
-  const picked = selected?.terminal ?? null;
-  if (picked && liveAddresses.has(picked)) return picked;
-  return focusedAgent ?? null;
+  const list = agentList ?? [];
+  const picked = selected?.terminal ? list.find((a) => a.address === selected.terminal) ?? null : null;
+  const held = onPage && selected?.from === "notifications";
+  const left = !held && picked && focusedTab != null && picked.tab != null && focusedTab !== picked.tab;
+  return picked && !left ? picked.address : focusedAgent ?? null;
+}
+
+// The same, from herdr's focused() as the Session header reads it (backlog-area main.js): its
+// agent and tab alone, so the pane and the header never name different sessions.
+export function followedSessionFrom(selected, here, agentList, onPage = false) {
+  return followedSessionAddress(selected, here?.agent ?? null, agentList, here?.tab ?? null, onPage);
+}
+
+// Whether the Session area's `views` stack shows the Notifications page (backlog-notify's view
+// "question", layouts/backlog.json), from herdr's layout() tree.
+export function onNotificationsPage(tree) {
+  const find = (node) => (node?.id === "views" ? node : (node?.children ?? []).map(find).find(Boolean));
+  return find(tree)?.active === "question";
 }
 
 // A Claude projects/ folder name for a working folder, as Claude Code makes it.

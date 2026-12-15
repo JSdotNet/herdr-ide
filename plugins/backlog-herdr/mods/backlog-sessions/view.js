@@ -51,10 +51,11 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Popover, ScrollHandle, Textarea, TextareaState } from "gpui-base";
-import { readdir, rmdir, unlink } from "fs/promises";
+import { exists, readdir, readFile, rmdir, unlink } from "fs/promises";
 import { appHome, checking, exec, home, layout, machines, pickFiles, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
 import { fonts, palette } from "./backlog-theme.js";
 import { BacklogClient } from "./backlog.js";
+import { claudeFiles } from "./claude-files.js";
 import { ROOT_FOLDER, attachmentsFrom, clipboardResult, clipboardScript, composeMessage, sweep, withAttachments, withoutAttachment } from "./attachments.js";
 import COMMANDS from "./commands.js";
 import { fileRef, insertAt, matchSlash, pluginRows, pluginSkills, plusMenu, sameSlash, slashAt } from "./composer.js";
@@ -64,7 +65,7 @@ import {
   addPendingStart, branchFrom, cloneFolderOf, launchChoiceFrom, launchChoiceText, defaultFolder, effortLabel, folderChoices, modeDescription, modeLabel, modelLabel, newTranscriptId,
   projectChoices, rememberFolder, repositoryOf, sessionNameFrom, slashed, spaceAfter, startArguments, worktreePlan, worktreeRoot,
 } from "./sessions.js";
-import { DEFAULT_ACCOUNT, accountFor, defaultChosen, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath, underHome } from "./agent-settings.js";
+import { DEFAULT_ACCOUNT, accountFor, defaultChosen, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath } from "./agent-settings.js";
 
 // This mod's recent starts.
 const RECENT = "recent";
@@ -89,10 +90,12 @@ const NOTE_MS = 6_000;
 const MENU = "backlog_sessions_menu_";
 const MENU_ROWS = 8;
 const MENU_ROW = 28;
-// The disk skills.js reads, through herdr: a missing file or folder reads as nothing.
+// The disk skills.js reads, through herdr: a missing file or folder reads as nothing, and an
+// account's folder or a repository outside home is read too (./claude-files.js, backlog-agents' copy).
+const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
 const DISK = {
-  readText: (path) => readTextFile(path),
-  readdir: (path) => readdir(path).catch(() => []),
+  readText: (path) => claudeFs.readText(path),
+  readdir: (path) => claudeFs.list(path),
 };
 
 function readLaunch() {
@@ -262,14 +265,12 @@ export default class NewSessionView {
   }
 
   // The skills found for a folder are the Claude folder's of the account a start there runs under:
-  // keyed by both, so a change of account reads them again. None for an account whose folder is
-  // outside the home folder: herdr refuses a mod's read there, so its skills are not offered.
+  // keyed by both, so a change of account reads them again.
   skillsKey(folder) {
     const key = keyOf(folder);
     if (!key) return null;
     const chosen = this.choices().find((c) => keyOf(c.folder) === key);
     const claude = this.account(chosen).configDir ?? `${slashed(home())}/.claude`;
-    if (!underHome(claude, home())) return null;
     return { key: `${key}|${keyOf(claude)}`, claude };
   }
 

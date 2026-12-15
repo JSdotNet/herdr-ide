@@ -2,8 +2,8 @@
 // load it without herdr.
 //
 // "session": the area shows one session — the one the menu picked (`backlog.selectedSession`)
-// while its terminal is live and focus stays on its tab, else the focused tab's agent, as
-// backlog-session follows it.
+// while its terminal is live and focus stays on its tab, else the focused tab's agent. Its Activity
+// pane (backlog-session, session.js followedSessionAddress) follows the same rule.
 export const SELECTED = "backlog.selectedSession";
 
 // The tab name of the session a "session" area shows: the followed agent's, else the focused

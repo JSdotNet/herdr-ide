@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  contextBreakdown, contextPercent, emptyFacts, entryView, fold, foldSubagentText, foldText, followedAddress, folderName, formatShare, formatTokens,
+  contextBreakdown, contextPercent, emptyFacts, entryView, fold, foldSubagentText, foldText, followedSessionAddress, followedSessionFrom, folderName, onNotificationsPage, formatShare, formatTokens,
   changesFromShortstat, diffBase, shownChanges, ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow, shouldAskGitHub, taskLook, windowLabel, worktreeText,
 } from "./session.js";
 import { readFileSync } from "node:fs";
@@ -284,16 +284,43 @@ test("the entry reads its type off the metadata line and its status in words", (
   assert.equal(entryView(null), null);
 });
 
-test("small helpers: task looks, labelled session, followed terminal, folder names", () => {
+test("small helpers: task looks, labelled session, folder names", () => {
   assert.deepEqual(["completed", "in_progress", "pending"].map(taskLook), ["done", "now", "todo"]);
   assert.equal(labelledSession({ labels: { "claude.session": "146AE0AA-4bf0-4665-8660-8e857a27527e" } }), "146ae0aa-4bf0-4665-8660-8e857a27527e");
   assert.equal(labelledSession({ labels: { "claude.session": "nope" } }), null);
-  assert.equal(followedAddress({ terminal: "t2" }, "t1", new Set(["t1", "t2"])), "t2");
-  assert.equal(followedAddress({ terminal: "gone" }, "t1", new Set(["t1"])), "t1");
-  assert.equal(followedAddress(null, null, new Set()), null);
   assert.equal(folderName("D:\\worktrees\\claude\\Backlog"), "D--worktrees-claude-Backlog");
   assert.equal(worktreeText("D:\\short"), "D:\\short");
   assert.equal(worktreeText("D:\\worktrees\\claude\\Backlog\\dreamy-elion-a105bb", 20).length, 20);
+});
+
+test("the pane follows the session the Session header names: the pick, until focus leaves its tab", () => {
+  // Mirrors backlog-area's followedSessionName cases (tests/layout.test.mjs), as addresses.
+  const list = [
+    { address: "a", tab: "t1", tab_name: "Orchestrator" },
+    { address: "b", tab: "t2", tab_name: "fix the header" },
+  ];
+  assert.equal(followedSessionAddress({ terminal: "a", tab: "t1" }, "b", list, "t2"), "b", "a new session's tab, focused");
+  assert.equal(followedSessionAddress({ terminal: "a", tab: "t1" }, null, list, "t3"), null, "a focused tab with no agent yet");
+  assert.equal(followedSessionAddress({ terminal: "a", tab: "t1" }, "a", list, "t1"), "a", "still on the pick's tab");
+  assert.equal(followedSessionAddress({ terminal: "a" }, "b", list), "a", "no focused tab known: the pick holds");
+  assert.equal(followedSessionAddress({ terminal: "a" }, "b", list, "t1"), "a", "the pick holds on its own tab");
+  assert.equal(followedSessionAddress({ terminal: "gone" }, "b", list, "t1"), "b", "a gone pick: the focused agent");
+  assert.equal(followedSessionAddress(null, null, list), null);
+  assert.equal(followedSessionAddress(null, "b", null), "b", "no agent list");
+  assert.equal(followedSessionAddress(undefined, undefined, undefined, undefined), null);
+});
+
+test("the pane reads the header's inputs alone: the focused pane's agent and tab, no other agent's focus flag", () => {
+  const list = [
+    { address: "a", tab: "t1", tab_name: "Orchestrator" },
+    { address: "c", tab: "t9", tab_name: "elsewhere", focused: true },
+  ];
+  assert.equal(followedSessionFrom(null, { tab: "t3", agent: null }, list), null, "a focused tab with no agent: no session, as the header names the tab");
+  assert.equal(followedSessionFrom(null, { tab: "t1", agent: "a" }, list), "a");
+  assert.equal(followedSessionFrom({ terminal: "a" }, { tab: "t1", agent: null }, list), "a", "the pick on its own tab");
+  assert.equal(followedSessionFrom({ terminal: "a" }, { tab: "t3", agent: null }, list), null, "focus left the pick's tab");
+  assert.equal(followedSessionFrom({ terminal: "a" }, null, list), "a", "nothing focused known: the pick holds");
+  assert.equal(followedSessionFrom(undefined, undefined, undefined), null);
 });
 
 test("a pull request a sub-agent opened with gh pr create is found in its own transcript", () => {
@@ -416,11 +443,33 @@ test("the checkout's own diff wins; a checkout level with its base shows the pul
 
 test("Activity follows nothing for a Notifications question with no live terminal", () => {
   const unlinked = { terminal: null, tab: null, from: "notifications", question: "q7", evidence: [] };
-  assert.equal(followedAddress(unlinked, "t9", new Set(["t9"])), null);
+  const list = [{ address: "t9", tab: "tab9" }];
+  assert.equal(followedSessionAddress(unlinked, "t9", list, "tab9"), null);
+  assert.equal(followedSessionFrom(unlinked, { tab: "tab9", agent: "t9" }, list), null, "as the pane reads it");
 });
 
 test("Activity still follows focus for any other pick without a terminal", () => {
-  assert.equal(followedAddress({ terminal: null, from: "agents" }, "t9", new Set(["t9"])), "t9");
-  assert.equal(followedAddress(null, "t9", new Set(["t9"])), "t9");
-  assert.equal(followedAddress({ terminal: "t1", from: "notifications", question: "q7" }, "t9", new Set(["t1", "t9"])), "t1", "a linked question follows its terminal");
+  const list = [{ address: "t1", tab: "tab1" }, { address: "t9", tab: "tab9" }];
+  assert.equal(followedSessionAddress({ terminal: null, from: "agents" }, "t9", list, "tab9"), "t9");
+  assert.equal(followedSessionAddress(null, "t9", list, "tab9"), "t9");
+  assert.equal(followedSessionFrom({ terminal: "t1", from: "notifications", question: "q7" }, { tab: "tab1", agent: null }, list), "t1", "a linked question follows its terminal");
+});
+
+test("on the Notifications page a linked question holds over focus on another tab", () => {
+  // The page links a question to its terminal without focusing its tab, and the Session header
+  // names the page there, so the pane shows the question's session; off the page focus leads again.
+  const list = [{ address: "t1", tab: "tab1" }, { address: "t9", tab: "tab9" }];
+  const linked = { terminal: "t1", tab: "tab1", from: "notifications", question: "q7" };
+  const here = { tab: "tab9", agent: "t9" };
+  assert.equal(followedSessionFrom(linked, here, list, true), "t1");
+  assert.equal(followedSessionFrom(linked, here, list, false), "t9", "off the page");
+  assert.equal(followedSessionFrom(linked, here, list), "t9", "the page not known");
+  assert.equal(followedSessionFrom({ terminal: "t1", tab: "tab1", from: "agents" }, here, list, true), "t9", "a menu pick keeps the tab rule");
+  assert.equal(followedSessionFrom({ ...linked, terminal: "gone" }, here, list, true), "t9", "a terminal no longer running");
+});
+
+test("the Activity pane reads whether the Notifications page shows", () => {
+  assert.equal(onNotificationsPage({ id: "root", children: [{ id: "views", type: "stack", active: "question" }] }), true);
+  assert.equal(onNotificationsPage({ id: "root", children: [{ id: "views", type: "stack", active: "chat" }] }), false);
+  assert.equal(onNotificationsPage(null), false);
 });

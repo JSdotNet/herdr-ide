@@ -332,3 +332,63 @@ test("--config-dir and --backlog-unattended work together: both leave claude's a
   assert.match(marked.stdout, /unattended=\[orchestrator\]/);
   assert.doesNotMatch(marked.stdout, /arg=--default-account|arg=--backlog-unattended/);
 });
+
+// The orchestrator starts the launcher as `pwsh -NoExit -File start-claude.ps1 …`: once claude ends
+// the launcher's own shell stays, holding the marker and the account it set, so a bare
+// `claude --resume <id>` the person types there is still marked and on the same account. A
+// stand-in claude for this platform — a .cmd on Windows, a shell script elsewhere — exits at once,
+// and the shell left behind reads commands from stdin, `exit` last so it never waits.
+function launchNoExit(args, { pwshOptions = ["-NoExit"], token = "", env = {}, commands = [] } = {}) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-"));
+  if (process.platform === "win32") fs.writeFileSync(path.join(folder, "claude.cmd"), "@exit /b 0\r\n");
+  else fs.writeFileSync(path.join(folder, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  try {
+    const all = { ...process.env, ...env, PATH: `${folder}${path.delimiter}${path.dirname(PWSH)}`, OSC7577_TOKEN: token };
+    const input = [...commands, "exit", ""].join("\n");
+    return spawnSync(PWSH, ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", ...pwshOptions, "-File", LAUNCHER, ...args], { encoding: "utf8", env: all, input, timeout: 60_000 });
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+}
+const SHOW = 'Write-Output "left: MARK=[$($env:BACKLOG_UNATTENDED)] CONFIG=[$($env:CLAUDE_CONFIG_DIR)]"';
+
+test("under -NoExit the shell the launcher leaves keeps the marker and the account for a bare resume", { skip }, () => {
+  const account = fs.mkdtempSync(path.join(os.tmpdir(), "claude-account-"));
+  try {
+    const ran = launchNoExit(["--backlog-unattended", "orchestrator", "--config-dir", account, "--permission-mode", "auto", "task"], { env: { BACKLOG_UNATTENDED: "", CLAUDE_CONFIG_DIR: "" }, commands: [SHOW] });
+    assert.equal(ran.status, 0, ran.stderr);
+    assert.ok(ran.stdout.includes(`left: MARK=[orchestrator] CONFIG=[${account}]`), ran.stdout);
+  } finally {
+    fs.rmSync(account, { recursive: true, force: true });
+  }
+});
+
+test("under -NoExit an unmarked start leaves an unmarked shell, even inside a marked one", { skip }, () => {
+  const ran = launchNoExit(["--permission-mode", "auto", "task"], { env: { BACKLOG_UNATTENDED: "plan", CLAUDE_CONFIG_DIR: "" }, commands: [SHOW] });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.ok(ran.stdout.includes("left: MARK=[] CONFIG=[]"), ran.stdout);
+});
+
+// The resume command a restore runs: argv after the OSC 7577 report's `argv=`, decoded.
+function resumeArgv(stdout) {
+  const report = /\x1b\]7577;[^\x07]*argv=([^:]+):cwd=/.exec(stdout);
+  assert.ok(report, stdout);
+  return report[1].split(",").map((b) => Buffer.from(b, "base64").toString("utf8"));
+}
+
+test("the resume command keeps -NoExit before -File when the launcher's own start had it, and only then", { skip }, () => {
+  const kept = resumeArgv(launchNoExit(["--backlog-unattended", "orchestrator", "--permission-mode", "auto", "task"], { token: "tok" }).stdout);
+  assert.ok(kept.includes("-NoExit"), kept.join(" "));
+  assert.ok(kept.indexOf("-NoExit") < kept.indexOf("-File"), "-NoExit before -File");
+  assert.deepEqual(kept.slice(kept.indexOf("-File") + 2, kept.indexOf("-File") + 4), ["--backlog-unattended", "orchestrator"]);
+  assert.ok(kept.includes("--resume") && !kept.includes("task"));
+
+  const short = resumeArgv(launchNoExit(["--permission-mode", "auto", "task"], { pwshOptions: ["-noe"], token: "tok" }).stdout);
+  assert.ok(short.indexOf("-NoExit") >= 0 && short.indexOf("-NoExit") < short.indexOf("-File"), short.join(" "));
+
+  const plain = resumeArgv(launchNoExit(["--backlog-unattended", "plan", "--permission-mode", "auto", "task"], { pwshOptions: [], token: "tok" }).stdout);
+  assert.ok(!plain.some((a) => /^-noe/i.test(a)), plain.join(" "));
+  assert.deepEqual(plain.slice(1, plain.indexOf("-File")), ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass"]);
+  assert.deepEqual(kept.slice(1, kept.indexOf("-File")), ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit"]);
+  assert.deepEqual(plain.slice(plain.indexOf("-File") + 2, plain.indexOf("-File") + 4), ["--backlog-unattended", "plan"]);
+});

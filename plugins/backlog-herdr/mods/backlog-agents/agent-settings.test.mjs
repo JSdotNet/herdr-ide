@@ -380,16 +380,16 @@ test("a folder is under the home folder when it sits inside it, whatever its cas
   assert.equal(underHome(null, HOME), false);
 });
 
-test("the Claude folders a transcript may be under: ~/.claude, then every account's under the home folder", () => {
+test("the Claude folders a transcript may be under: ~/.claude, then every account's", () => {
   assert.deepEqual(claudeFolders(settingsFrom(null), "C:\\Users\\you"), ["C:/Users/you/.claude"]);
   assert.deepEqual(claudeFolders(withHomeWork(), HOME), ["C:/Users/you/.claude", "C:/Users/you/.claude-work"]);
   assert.deepEqual(claudeFolders(null, HOME), ["C:/Users/you/.claude"]);
 });
 
-test("an account folder outside the home folder is no Claude folder: herdr refuses a mod's read there", () => {
-  assert.deepEqual(claudeFolders(withWork(), HOME), ["C:/Users/you/.claude"]);
+test("an account folder outside the home folder is a Claude folder too: claude-files.js reads it", () => {
+  assert.deepEqual(claudeFolders(withWork(), HOME), ["C:/Users/you/.claude", "D:/claude-work"]);
   const both = settingsFrom({ accounts: [WORK, HOME_WORK] }, { home: HOME });
-  assert.deepEqual(claudeFolders(both, HOME), ["C:/Users/you/.claude", "C:/Users/you/.claude-work"]);
+  assert.deepEqual(claudeFolders(both, HOME), ["C:/Users/you/.claude", "D:/claude-work", "C:/Users/you/.claude-work"]);
 });
 
 test("an account's folder is warned about when it has no login or no backlog-herdr plugin", () => {
@@ -398,14 +398,6 @@ test("an account's folder is warned about when it has no login or no backlog-her
   assert.deepEqual(accountWarnings({ credentials: false, installedText: installed }), ["no login (.credentials.json)"]);
   assert.deepEqual(accountWarnings({ credentials: true, installedText: null }), ["no backlog-herdr plugin installed"]);
   assert.deepEqual(accountWarnings({ credentials: true, installedText: "{not json" }), ["no backlog-herdr plugin installed"]);
-});
-
-test("an account folder outside the home folder is warned about once, for herdr reads only under home", () => {
-  const warning = "outside your home folder: herdr lets mods read only under C:/Users/you; move it there";
-  assert.deepEqual(accountWarnings({ configDir: "D:/claude-work", home: "C:\\Users\\you\\" }), [warning]);
-  assert.deepEqual(accountWarnings({ credentials: false, installedText: null, configDir: "D:/claude-work", home: HOME }), [warning]);
-  const installed = JSON.stringify({ plugins: { "backlog-herdr@jsdotnet-backlog": [] } });
-  assert.deepEqual(accountWarnings({ credentials: true, installedText: installed, configDir: HOME_WORK.configDir, home: HOME }), []);
 });
 
 test("a folder is logged in when its .claude.json names an oauthAccount, whatever holds the credentials", () => {
