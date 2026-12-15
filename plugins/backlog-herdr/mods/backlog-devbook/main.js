@@ -5,8 +5,9 @@
 // sends a Devbook note through the Herdr mods grant (devbook_post_note), which is where
 // handle-remarks reads it.
 //
-// The tab belongs to one session: the one picked in the menu (`backlog.selectedSession`) when it
-// opens, else the focused agent, kept while its terminal lives. It reads that session's devbook
+// The tab follows the session picked in the menu (`backlog.selectedSession`) while its terminal
+// lives, else the focused agent, as the other tool panes do; a new one clears what was shown. Its
+// folder is the pane's cwd, else the terminal's. It reads that session's devbook
 // from the Markdown in its worktree, the way the desktop app does: the chapters `git ls-files`
 // lists under .devbook/, each read from the disk and parsed by devbook-source.js. Note counts
 // stay the default branch's, from list_knowledge_chapters. A session with no worktree, or none
@@ -20,6 +21,10 @@
 // with read_item), those its worktree changes against the default branch, and those an open note
 // it posted is on — through devbook_post_note in its transcript, or from this tab, which records
 // each note it posts in <appHome>/backlog/devbook-session-notes.json and passes the session's id.
+// A plan session (execute-plan) counts as changed what its integration branch changes since it
+// left the default branch and what each open entry branch changes against it, on the remote; a
+// project manager reads the default branch's tree from the app, its list arc42 chapters 1, 2
+// and 10. Every Backlog call fails after CALL_MS, so a hung one never leaves the tab reading.
 //
 // The reading pane frames every chapter the same way (./reading-header.js, design artboards Adr
 // and Arc42): its path in mono, kind tag and title, a chip row — status, sync verdict, the
@@ -37,10 +42,10 @@
 import { mkdir, readFile } from "fs/promises";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { agents, appHome, checking, exec, focused, home, panes, props, readTextFile, shared, terminals, theme, window as app, writeTextFile } from "herdr";
+import { agents, appHome, checking, exec, focused, home, panes, props, readTextFile, shared, spaces, terminals, theme, window as app, writeTextFile } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { badge, button as buttonStyle, chip, colors, delivery as tones, fontWeight, fonts, message, palette, statusTones } from "./backlog-theme.js";
-import { SELECTED, chapterName, followedAddress, noteBody, repositoryOfRemote } from "./devbook.js";
+import { SELECTED, chapterName, followedAddress, noteBody, repositoryOfRemote, sessionKindOf, timedClient, WRITES } from "./devbook.js";
 import { noteTarget } from "./note-target.js";
 import { HEADING_SIZES, notedRuns, sectionNoteCounts } from "./section-notes.js";
 import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
@@ -61,8 +66,8 @@ import { c4Pane } from "./c4-artboard.js";
 import { openC4Area, openC4Element } from "./c4-open.js";
 import { sessionIdOf, transcriptOf, utf8 } from "./claude-session.js";
 import {
-  RELATED_COLOUR, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
-  rowVerdict, sessionLine, withPostedNote,
+  RELATED_COLOUR, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, managerChapters, noteIdOf, planBranches,
+  postedNotesOf, relatedChapters, rowVerdict, sessionLine, withPostedNote,
 } from "./session-list.js";
 
 // How often the followed session is looked at, and the tree read again for new note counts.
@@ -72,6 +77,8 @@ const REMOTE_MS = 60_000;
 // How often the in-progress entries are listed again for the Building state: list_entries answers
 // every entry of the repository, so not on every tree read.
 const ENTRIES_MS = 300_000;
+// How long a Backlog call may take before it counts as failed.
+const CALL_MS = 20_000;
 
 // How many chapter files are read at once.
 const READS = 16;
@@ -86,6 +93,25 @@ const CHUNK = 4 * 1024 * 1024;
 const failure = (e) => String(e?.message ?? e);
 const baseName = (path) => String(path ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "";
 
+// herdr stops a script turn that runs too long, and a stopped read never settles, so long
+// synchronous work runs in slices of at most SLICE_MS, handing the turn back between them.
+const SLICE_MS = 25;
+// A read still busy after this long was stopped mid-way; the next tick starts again.
+const STUCK_MS = 120_000;
+
+async function inSlices(items, work, cx) {
+  const out = [];
+  let since = Date.now();
+  for (const item of items) {
+    if (cx && Date.now() - since > SLICE_MS) {
+      await cx.sleep(0);
+      since = Date.now();
+    }
+    out.push(work(item));
+  }
+  return out;
+}
+
 async function inBatches(items, size, read) {
   const out = [];
   for (let i = 0; i < items.length; i += size) out.push(...(await Promise.all(items.slice(i, i + size).map(read))));
@@ -94,9 +120,15 @@ async function inBatches(items, size, read) {
 
 export default class DevbookTab extends View {
   init(_props, cx) {
-    this.backlog = new BacklogClient(props()?.build ?? null);
+    // Reads time out after CALL_MS; a write such as devbook_post_note is never cut off (WRITES).
+    // Timed with the latest tick's cx.sleep; a call made before the first tick is not timed.
+    this.sleep = null;
+    this.backlog = timedClient(new BacklogClient(props()?.build ?? null), CALL_MS, WRITES, (ms) => (this.sleep ? this.sleep(ms) : new Promise(() => {})));
     this.places = new Map(); // cwd → { root: the worktree or null, repository: owner/name or null, at }
-    this.session = null; // the terminal address of the session this tab belongs to
+    this.session = null; // the terminal address of the session this tab follows
+    this.kind = { kind: "task", slug: null }; // what that session is: sessionKindOf's
+    this.followed = null; // the session and kind the shown state belongs to
+    this.cwd = null; // that session's folder, null while none is known
     this.root = null; // that session's worktree
     this.repository = null;
     this.source = null; // "worktree" when the tree is read from this.root's Markdown, "default" from the app
@@ -130,21 +162,39 @@ export default class DevbookTab extends View {
     cx.timer.after(50, (cx) => this.tick(cx));
   }
 
-  // The session this tab belongs to: the first one followed, kept while its terminal lives; a
-  // closed one hands the tab to the session followed now.
+  // The session this tab follows now: the menu's pick while its terminal lives, else the focused
+  // agent, as the other tool panes follow it. With no agent focused — the reader is in this tab,
+  // writing a note — the session followed so far is kept while it lives.
   address() {
     const live = new Set(terminals().map((t) => t.address));
-    if (this.session && live.has(this.session)) return this.session;
     const agent = focused()?.agent ?? agents().find((a) => a.focused)?.address ?? null;
-    this.session = followedAddress(shared(SELECTED), agent, live);
+    const held = this.session && live.has(this.session) ? this.session : null;
+    this.session = followedAddress(shared(SELECTED), agent ?? held, live);
     return this.session;
+  }
+
+  // What the followed session is: a project manager, a plan session with its slug, or a task. Its
+  // tab's name is the agent's, else that of the tab its herdr.tab label names, as Changes reads it.
+  kindOf(address) {
+    if (!address) return { kind: "task", slug: null };
+    const agent = agents().find((a) => a.address === address);
+    const terminal = terminals().find((t) => t.address === address) ?? null;
+    const tabId = agent?.tab ?? terminal?.labels?.["herdr.tab"] ?? null;
+    const tab = tabId ? spaces().flatMap((s) => s.tabs ?? []).find((t) => t.id === tabId)?.name ?? null : null;
+    return sessionKindOf(terminal, [agent?.tab_name, tab, agent?.title]);
+  }
+
+  // A session's folder: its pane's cwd, else the one its terminal reports; null when neither does.
+  cwdOf(address) {
+    if (!address) return null;
+    return panes().find((p) => p.terminal === address)?.cwd ?? terminals().find((t) => t.address === address)?.cwd ?? null;
   }
 
   // The session's worktree and its repository, asked of git once per folder; a folder without
   // either is asked again after a minute, so a remote added or a slow git later is seen.
   async placeNow() {
-    const address = this.address();
-    const cwd = address ? panes().find((p) => p.terminal === address)?.cwd ?? null : null;
+    const cwd = this.cwdOf(this.session);
+    this.cwd = cwd;
     if (!cwd) return { root: null, repository: null };
     const known = this.places.get(cwd);
     if (!known || ((!known.repository || !known.root) && Date.now() - known.at > REMOTE_MS)) {
@@ -160,11 +210,13 @@ export default class DevbookTab extends View {
   }
 
   tick(cx) {
-    if (this.busy || app()?.visible === false) return;
-    this.busy = true;
+    if (app()?.visible === false) return;
+    if (this.busy && Date.now() - this.busy < STUCK_MS) return;
+    this.busy = Date.now();
     cx.spawn(async (cx) => {
+      this.sleep = (ms) => cx.sleep(ms);
       try {
-        if (await this.refresh()) cx.notify();
+        if (await this.refresh(cx)) cx.notify();
       } catch (e) {
         this.backlog.forget();
         this.problem = failure(e);
@@ -183,28 +235,37 @@ export default class DevbookTab extends View {
   }
 
   // Answers whether anything shown changed.
-  async refresh() {
+  async refresh(cx) {
+    const address = this.address();
+    const kind = this.kindOf(address);
+    const followed = `${address ?? ""}|${kind.kind}|${kind.slug ?? ""}`;
+    if (followed !== this.followed) {
+      // Another session: what the last one showed is cleared below, as a new root clears it.
+      Object.assign(this, { followed, kind, root: undefined, repository: undefined });
+      this.treeSeq++;
+    }
     const { root, repository } = await this.placeNow();
     if (root !== this.root || repository !== this.repository) {
       Object.assign(this, { root, repository, c4: null, source: null, countsProblem: null, chapters: null, local: null, related: null, delivery: new Map(), verdicts: null, treeAt: 0, open: null, selection: null, said: null, problem: null, modelState: null });
       if (!root && !repository) return true;
     }
     if ((!root && !repository) || Date.now() - this.treeAt < TREE_MS) return false;
-    await this.readTree();
+    await this.readTree(cx);
     return true;
   }
 
   // The worktree's chapters, parsed; null when it has no worktree or no chapter under .devbook/.
-  async readWorktree(root) {
+  async readWorktree(root, cx) {
     if (!root) return null;
     const out = await exec("git", ["-C", root, "-c", "core.quotePath=false", "ls-files", "--cached", "--others", "--exclude-standard", "--", ".devbook"], { timeout: 20_000 }).catch(() => null);
     const paths = out?.code === 0 ? chapterPaths(out.stdout) : [];
     if (paths.length === 0) return null;
     const read = await inBatches(paths, READS, async (path) => {
       const markdown = await readTextFile(`${root}/${path}`).catch(() => null);
-      return markdown === null ? null : { chapter: chapterOf(path, markdown), markdown };
+      return markdown === null ? null : { path, markdown };
     });
-    const files = read.filter(Boolean);
+    // Parsed in slices: a whole devbook parsed in one turn is more than herdr lets a turn run.
+    const files = await inSlices(read.filter(Boolean), ({ path, markdown }) => ({ chapter: chapterOf(path, markdown), markdown }), cx);
     return files.length ? files : null;
   }
 
@@ -259,7 +320,7 @@ export default class DevbookTab extends View {
 
   // Each read is numbered, so a slow answer never replaces a newer one. The worktree's Markdown
   // first; the app's listing for the note counts, and for the whole tree when there is none.
-  async readTree() {
+  async readTree(cx) {
     const { root, repository } = this;
     const seq = ++this.treeSeq;
     this.treeAt = Date.now();
@@ -267,13 +328,14 @@ export default class DevbookTab extends View {
     const listing = repository
       ? this.backlog.call("list_knowledge_chapters", { repository }).then((answer) => ({ answer }), (error) => ({ error }))
       : Promise.resolve({ answer: null });
-    const files = await this.readWorktree(root);
+    // A project manager works from the default branch: the app's tree, never its checkout's.
+    const files = this.kind.kind === "manager" ? null : await this.readWorktree(root, cx);
     const local = files?.map((f) => f.chapter) ?? null;
     let delivery = new Map();
     let verdicts = null;
     if (files) {
       const context = await this.deliveryContextOf(root, repository);
-      delivery = new Map(files.map((f) => [f.chapter.path, chapterDelivery(f.chapter.path, f.markdown, context)]));
+      delivery = new Map(await inSlices(files, (f) => [f.chapter.path, chapterDelivery(f.chapter.path, f.markdown, context)], cx));
       verdicts = context.verdictsIn;
     }
     const { answer: notes = null, error } = await listing;
@@ -379,7 +441,7 @@ export default class DevbookTab extends View {
       if (id !== s.sessionId) Object.assign(s, { sessionId: id, file: null, pos: 0, facts: emptySessionFacts() });
     }
     if (!s.sessionId) return s;
-    if (!s.file) s.file = await transcriptOf(s.sessionId, panes().find((p) => p.terminal === address)?.cwd ?? null).catch(() => null);
+    if (!s.file) s.file = await transcriptOf(s.sessionId, this.cwdOf(address)).catch(() => null);
     if (!s.file) return s;
     const bytes = await readFile(s.file).catch(() => null);
     if (bytes === null) return s;
@@ -403,10 +465,11 @@ export default class DevbookTab extends View {
 
   // The chapters related to the session, each with its reasons.
   async readRelated() {
-    const { root, repository } = this;
-    const s = await this.readSession();
+    const { root, repository, kind } = this;
     const name = agents().find((a) => a.address === this.session)?.title || (root ? baseName(root) : null);
     const paths = (this.chapters?.contexts ?? []).flatMap((f) => (f.chapters ?? []).map((c) => c.path));
+    if (kind.kind === "manager") return this.rowsOf({ kind, name, rows: managerChapters(paths) });
+    const s = await this.readSession();
     const problems = [];
     let entryTitle = null;
     let references = [];
@@ -422,7 +485,7 @@ export default class DevbookTab extends View {
         problems.push(failure(e));
       }
     }
-    const { base, changed, renamed } = await this.readChanged(root);
+    const { base, changed, renamed } = kind.kind === "plan" ? await this.readPlanChanged(root, kind.slug) : await this.readChanged(root);
     let noted = [];
     if (s?.sessionId && repository) {
       try {
@@ -432,18 +495,51 @@ export default class DevbookTab extends View {
         problems.push(failure(e));
       }
     }
-    const models = new Map((this.local ?? []).map((c) => [c.path, c]));
     // A note posted to a renamed chapter's default-branch path counts for its worktree path.
     const renamedTo = new Map([...renamed].map(([path, was]) => [was, path]));
     noted = noted.map((p) => renamedTo.get(String(p).split("#")[0]) ?? p);
-    const rows = relatedChapters({ references, changed, noted, paths }).map((r) => {
+    const rows = relatedChapters({ references, changed, noted, paths });
+    return this.rowsOf({ kind, name, rows, sessionId: s?.sessionId ?? null, entryTitle, entry, changed, renamed, base, problem: problems[0] ?? null });
+  }
+
+  // The related list's state from its rows ([{ path, reasons }]), each row named and given its kind.
+  rowsOf({ kind, name, rows, sessionId = null, entryTitle = null, entry = null, changed = [], renamed = new Map(), base = null, problem = null }) {
+    const models = new Map((this.local ?? []).map((c) => [c.path, c]));
+    const named = rows.map((r) => {
       const model = models.get(r.path) ?? { path: r.path, folder: r.path.split("/")[1] ?? null, meta: null };
       return { ...r, name: chapterName(r.path), kind: kindOf(model) };
     });
     return {
-      sessionId: s?.sessionId ?? null, name, entryTitle, entry, rows, paths: new Set(rows.map((r) => r.path)),
-      changed: new Set(changed), renamed, base, problem: problems[0] ?? null,
+      session: kind.kind, sessionId, name, entryTitle, entry, rows: named, paths: new Set(named.map((r) => r.path)),
+      changed: new Set(changed), renamed, base, problem,
     };
+  }
+
+  // A plan's changed chapters, on the remote: what its integration branch changes since it left the
+  // default branch, and what each open entry branch changes against the integration branch. The
+  // branch names follow the checkout's .devbook/backlog-tools.json; the merge base and renames are
+  // the integration branch's.
+  async readPlanChanged(root, slug) {
+    const none = { base: null, changed: [], renamed: new Map() };
+    if (!root || !slug) return none;
+    const git = (args) => exec("git", ["-C", root, "-c", "core.quotePath=false", ...args], { timeout: 20_000 }).catch(() => null);
+    const [refs, conventions] = await Promise.all([
+      git(["for-each-ref", "--format=%(refname:short)", "refs/remotes/origin"]),
+      readTextFile(`${root}/.devbook/backlog-tools.json`).catch(() => null),
+    ]);
+    const { plan, entries } = planBranches(refs?.code === 0 ? refs.stdout : "", conventions, slug);
+    if (!plan) return none;
+    const head = await git(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+    const target = head?.code === 0 && head.stdout.trim() ? head.stdout.trim() : "origin/main";
+    const merged = await git(["merge-base", plan, target]);
+    const base = merged?.code === 0 ? merged.stdout.trim() || null : null;
+    const [diff, ...entryDiffs] = await Promise.all([
+      base ? git(["diff", "--name-status", "-M", base, plan, "--", ".devbook"]) : null,
+      ...entries.map((e) => git(["diff", "--name-only", `${plan}...${e}`, "--", ".devbook"])),
+    ]);
+    const { paths, renamed } = diffChanges(diff?.code === 0 ? diff.stdout : "");
+    const fromEntries = entryDiffs.map((d) => (d?.code === 0 ? d.stdout : ""));
+    return { base, changed: changedChapters(paths.join("\n"), ...fromEntries), renamed };
   }
 
   // The chapter files the worktree changes against where it left the default branch, committed or
@@ -646,7 +742,11 @@ export default class DevbookTab extends View {
   tree(t, nav) {
     const list = v_flex().id("devbook-tree").gap(1).p(6).max_h(420).overflow_y_scrollbar()
       .border_b(1).border_color(t.border);
-    if (!this.chapters) return list.child(div().px(6).text_size(12).text_color(t.muted).child(this.problem ? `Backlog: ${this.problem}` : "Reading the devbook…"));
+    if (!this.chapters) {
+      // Read and answered with nothing: the app listed no devbook for the repository.
+      const waiting = this.source ? "Backlog lists no devbook for this repository." : "Reading the devbook…";
+      return list.child(div().px(6).text_size(12).text_color(t.muted).child(this.problem ? `Backlog: ${this.problem}` : waiting));
+    }
     if (this.problem) list.child(div().px(6).text_size(12).text_color(t.muted).child(`Backlog: ${this.problem}`));
     else if (this.countsProblem) list.child(div().px(6).text_size(12).text_color(t.muted).child(`Note counts unavailable — Backlog: ${this.countsProblem}`));
     const query = this.search.value().trim();
@@ -720,6 +820,8 @@ export default class DevbookTab extends View {
     if (!r) return quiet(this.problem && !this.chapters ? `Backlog: ${this.problem}` : "Reading what relates to this session…");
     if (r.problem && !r.rows?.length) return quiet(`Backlog: ${r.problem}`);
     if (r.problem && r.rows?.length) section.child(div().px(8).text_size(12).text_color(t.muted).child(`Backlog: ${r.problem} — Referenced and Noted may be missing.`));
+    if (!r.rows.length && r.session === "manager") return quiet("This repository's devbook has no arc42 chapter 1, 2 or 10 for the project manager to read.");
+    if (!r.rows.length && r.session === "plan") return quiet("Nothing in the devbook changes on the plan's branch or its entries' yet.");
     if (!r.rows.length) return quiet(r.sessionId ? "Nothing in the devbook relates to this session yet." : "No Claude session found in this terminal: only its changes count.");
     const rows = v_flex().id("devbook-session-rows").gap(1).max_h(168).overflow_y_scrollbar();
     const models = new Map((this.local ?? []).map((c) => [c.path, c]));
@@ -947,7 +1049,9 @@ export default class DevbookTab extends View {
     const root = v_flex().id("backlog-devbook").size_full().bg(t.background).font_family(fonts.base).text_size(13).text_color(t.foreground);
     if (!this.repository && !this.root) {
       return root.p(14).child(div().text_size(12).text_color(t.muted)
-        .child(this.session ? "This session's folder is no git worktree, so it has no devbook." : "Pick a session in the menu, or focus a Claude tab."));
+        .child(!this.session ? "Pick a session in the menu, or focus a Claude tab."
+          : !this.cwd ? "No folder known for this session yet."
+            : "This session's folder is no git worktree, so it has no devbook."));
     }
     if (!this.repository && this.source === "default") {
       return root.p(14).child(div().text_size(12).text_color(t.muted)

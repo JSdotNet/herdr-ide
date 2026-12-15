@@ -289,6 +289,14 @@ The committed part shows by default when nothing is uncommitted, and is left out
 branch itself and on a detached HEAD; a part the person picked stays picked while the same session
 is followed. Nothing followed leaves the pane empty. Commits, stage and revert are upstream's.
 
+A plan session — its tab titled `<tag>:execute-plan`, or its command running `execute-plan +<tag>`
+— does its work in its entries, so its own checkout is no guide. It gets a third part, preferred
+while nothing is uncommitted: **Plan · N**, what `origin/plan/<slug>` (the `integrationBranch` in
+`.devbook/backlog-tools.json` when it sets one) committed since its merge base with `origin/HEAD`,
+else `origin/main`; it appears once that branch exists on `origin`. A project manager
+(`backlog.agent=project-manager`) changes no files, and the pane says so instead of showing the
+clone's diff.
+
 A click on a line of the uncommitted diff opens a note editor: the line, the side when a split
 row has two, and the note. **Save note** posts it to the listener's `POST /change-notes` under the
 Herdr mods grant, which keeps it as a Backlog note on that file and line — `chapterPath` the
@@ -477,9 +485,20 @@ The Context section reads the main thread only; a sub-agent's request and reply 
 ## The Devbook tab
 
 `backlog-devbook` is the Devbook tab of the tool panes, the design's Devbook artboard. The tab
-belongs to one session: the one picked in the menu (`backlog.selectedSession`) when it opens, else
-the focused agent, kept while its terminal lives. It reads that session's devbook the way the
-desktop app does, from the Markdown in the session's worktree, and draws it as soon as it opens.
+follows the session picked in the menu (`backlog.selectedSession`), else the focused agent; with
+neither — the person writing a note in the tab — the session shown stays while its terminal lives.
+It reads that session's devbook the way the desktop app does, from the Markdown in the session's
+worktree (its pane's folder, else its terminal's), and draws it as soon as it opens. With no folder
+known it says so rather than waiting, and every Backlog read gives up after 20 seconds (timed with
+`cx.sleep`: herdr has no `setTimeout`), so one that hangs never stops the next read. Parsing the
+chapters and their delivery states runs in slices of 25 ms: herdr stops a script turn that runs
+too long, and a whole devbook in one turn is more than that; a read still busy after two minutes
+was stopped, and the next tick starts again.
+
+For a plan session, "This session" lists the `.devbook` files `origin/plan/<slug>` changed since its
+merge base with the default branch, and those each entry branch on `origin` (`<slug>/<id>`) changed
+against the plan branch. For a project manager, the tree is the default branch's and "This session"
+lists arc42 chapters 1, 2 and 10, the ones it reads.
 
 | Part | Shows | Through |
 | --- | --- | --- |
@@ -860,6 +879,14 @@ the focused tab's agent, and reads its transcript as `backlog-session` does.
 | An artifact made from a type | an `Artifact` publish with `type_url`, its type named by the session's quickstart | none: Open in browser |
 | A Claude Doc | a publish from the Docs type, or a Claude Docs connector result naming the doc's `frame` | its Markdown, once the session exported it with `format: "markdown"` |
 
+A plan session lists its own artifacts and each entry's, grouped by entry with the plan's first:
+a `backlog-desktop` entry's sub-agent transcript (`subagents/agent-<id>.jsonl`, named by its
+`.meta.json` description; a nested helper or one with no worktree is no entry) and a
+`backlog-herdr` entry's child terminal — `parent` the plan, labelled `backlog.entry` — by its
+`claude.session`, at most
+three entry transcripts read a tick; a link an earlier group lists is not repeated. A project
+manager's tab says it publishes nothing itself.
+
 Open in browser opens the claude.ai page of every artifact. The last one published comes first.
 A still lives in its own folder under the app's `data/backlog-artifacts/` until the tab leaves the
 session or the conversation; the next start removes any an earlier run left. One still is taken at
@@ -877,6 +904,14 @@ tab's agent, as Backlog's delivery surface records it.
 | The run's flow and title, its kind, repository and status | `list_runs` for the terminal's worktree (`git rev-parse --show-toplevel` of its folder, a drive path spelled with backslashes as the surface files it) under the Herdr mods grant: the newest run naming the terminal's `claude.session`, else the newest still open, else the newest |
 | Its stages in order: done (done or skipped), waiting (under way or blocked) and to do, each with how it went | `get_run`, read again every 3 seconds while the window shows, so a stage that moves redraws the tab; the run list is read again every 15 seconds |
 | A highlighted card while Personal Validation waits on the person; its **Validate** focuses the session's terminal | its stage under way or blocked, or a pending decision recorded, with no approval or rejection yet and the run not done or cancelled |
+
+A plan session runs no flow itself: the tab lists its entries instead, one row each with its run's
+status, the stage it is at and whether Personal Validation waits, and a click opens that entry's
+stages. Its entries are the plan transcript's sub-agents that worked in a worktree
+(`subagents/agent-<id>.meta.json`, `backlog-desktop`'s `execute-plan`) and the herdr terminals
+whose `parent` is the plan and that carry `backlog.entry` (`backlog-herdr`'s); each entry's run is
+`list_runs` for its worktree. A project manager runs no flow either, and the tab says to pick one
+of its sessions. A session whose pane has no folder is read at its terminal's.
 
 A delivery run's sub-agent card in the chat opens this tab ([The chat](#the-chat)).
 `mods/backlog-delivery/delivery.js` picks the run and reads its stages, held by `delivery.test.mjs`.

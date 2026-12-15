@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  absolute, emptyFacts, fold, foldText, followedAddress, folderName, kindOf, labelledSession, listed, markOf, previewOf, utf8Base64,
+  absolute, emptyFacts, entryDue, fold, foldText, followedAddress, folderName, groupedView, isManager, kindOf, labelledSession, listed,
+  markOf, planTagOf, previewOf, sessionKind, subagentTranscripts, subagentsFolder, transcriptSet, utf8Base64,
 } from "./artifacts.js";
 
 const use = (id, name, input) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
@@ -178,4 +179,115 @@ test("the followed terminal, its labelled session and its projects folder", () =
   assert.equal(labelledSession({ labels: { "claude.session": "B3512967-75B5-44DE-8AA6-31D79B413DD3" } }), "b3512967-75b5-44de-8aa6-31d79b413dd3");
   assert.equal(labelledSession({ labels: { "claude.session": "nope" } }), null);
   assert.equal(folderName("D:\\worktrees\\claude\\Backlog"), "D--worktrees-claude-Backlog");
+});
+
+const PLAN = "a15c6d46-00f9-4f54-96d3-2c6c80941107";
+const CHILD = "b3512967-75b5-44de-8aa6-31d79b413dd3";
+const publish = (f, id, url, title) => {
+  fold(f, use(id, "Artifact", { file_path: `/s/${id}.html` }));
+  fold(f, result(id, `Published at ${url}`, { url, title }));
+};
+
+test("a plan, a project manager and a task session are told apart", () => {
+  const desktop = { address: "t22", argv: ["pwsh", "-Command", "& 'start-claude.ps1' '/backlog-desktop:execute-plan +orchestrator-pm-roles branch'"] };
+  assert.equal(planTagOf(desktop), "+orchestrator-pm-roles");
+  assert.equal(planTagOf({ address: "t3" }, "+agent-factory:execute-plan"), "+agent-factory");
+  assert.equal(sessionKind(desktop, null, [desktop]), "plan");
+  const manager = { address: "t20", labels: { "backlog.agent": "project-manager" } };
+  assert.equal(isManager(manager), true);
+  assert.equal(sessionKind(manager, null, [manager]), "manager");
+  // A herdr plan is known by its child sessions even before its tab is titled.
+  const parent = { address: "t5" };
+  const child = { address: "t6", parent: "t5", state: "live", labels: { "backlog.entry": "e1" } };
+  assert.equal(sessionKind(parent, null, [parent, child]), "plan");
+  // A plan whose entries all finished stays a plan, its groups kept.
+  assert.equal(sessionKind(parent, null, [parent, { ...child, state: "exited" }]), "plan");
+  // A task with a dev server it started under `hc run --bg` stays a task.
+  const task = { address: "t8" };
+  const server = { address: "t9", parent: "t8", state: "live", cwd: "D:/w/task" };
+  assert.equal(sessionKind(task, "Fix the band", [task, server]), "task");
+  assert.deepEqual(transcriptSet({ terminal: task, kind: "plan", sessionId: PLAN, terminals: [task, server] }).map((s) => s.key), ["own"]);
+  assert.equal(sessionKind(child, "Fix the band", [parent, child]), "task");
+  assert.equal(sessionKind({ address: "t7" }, "Fix the band", [parent, child]), "task");
+});
+
+test("a desktop plan's entry transcripts are its sub-agents, beside each a .meta.json", () => {
+  const plan = `C:/Users/me/.claude/projects/D--w-plan/${PLAN}.jsonl`;
+  assert.equal(subagentsFolder(plan), `C:/Users/me/.claude/projects/D--w-plan/${PLAN}/subagents`);
+  assert.equal(subagentsFolder(null), null);
+  const dir = subagentsFolder(plan);
+  assert.deepEqual(subagentTranscripts(dir, ["agent-a1.meta.json", "agent-a1.jsonl", "model-calls", "agent-b2.jsonl", "notes.txt"]), [
+    { id: "a1", file: `${dir}/agent-a1.jsonl`, meta: `${dir}/agent-a1.meta.json` },
+    { id: "b2", file: `${dir}/agent-b2.jsonl`, meta: `${dir}/agent-b2.meta.json` },
+  ]);
+});
+
+test("the transcript set: a task session's own alone; a plan's own first, then each entry's", () => {
+  const plan = { address: "t22", cwd: "D:/w/plan" };
+  assert.deepEqual(transcriptSet({ terminal: plan, kind: "task", sessionId: PLAN }), [
+    { key: "own", label: null, own: true, sessionId: PLAN, sidechain: false },
+  ]);
+  const subagents = [
+    { id: "b2", file: "/s/agent-b2.jsonl", meta: { worktreePath: "D:/w/b2", description: "10 - Write the README", finished: false } },
+    { id: "a1", file: "/s/agent-a1.jsonl", meta: { worktreePath: "D:/w/a1", description: "2 - Amend the records", finished: true } },
+    { id: "c3", file: "/s/agent-c3.jsonl", meta: { worktreePath: "D:/w/c3" } },
+    // Not entries: no meta, no worktree (an Explore agent), a reviewer an entry spawned.
+    { id: "d4", file: "/s/agent-d4.jsonl", meta: null },
+    { id: "e5", file: "/s/agent-e5.jsonl", meta: { description: "Explore the mods" } },
+    { id: "f6", file: "/s/agent-f6.jsonl", meta: { worktreePath: "D:/w/f6", description: "Review slice", parentAgentId: "a1", spawnDepth: 2 } },
+    { id: "g7", file: "/s/agent-g7.jsonl", meta: { worktreePath: "D:/w/g7", description: "Nested", spawnDepth: 2 } },
+  ];
+  const child = { address: "t30", parent: "t22", state: "live", cwd: "D:/w/e1", created_ms: 2, title: "Entry one", labels: { "claude.session": CHILD.toUpperCase(), "backlog.entry": "e1" } };
+  const older = { address: "t31", parent: "t22", state: "live", cwd: "D:/w/e2", created_ms: 1, labels: { "backlog.entry": "e2" } };
+  const stranger = { address: "t40", parent: "t9", labels: { "claude.session": CHILD, "backlog.entry": "e9" } };
+  const server = { address: "t41", parent: "t22", state: "live", cwd: "D:/w/plan" };
+  const done = { address: "t32", parent: "t22", state: "exited", cwd: "D:/w/e3", created_ms: 3, labels: { "backlog.entry": "e3" } };
+  const set = transcriptSet({ terminal: plan, kind: "plan", sessionId: PLAN, subagents, terminals: [plan, child, older, stranger, server, done] });
+  assert.deepEqual(set.map((s) => [s.key, s.label]), [
+    ["own", "Plan"], ["agent-a1", "2 - Amend the records"], ["agent-b2", "10 - Write the README"], ["agent-c3", "Entry c3"],
+    ["terminal-t31", "e2"], ["terminal-t30", "Entry one"], ["terminal-t32", "e3"],
+  ]);
+  assert.deepEqual(set[1], { key: "agent-a1", label: "2 - Amend the records", own: false, file: "/s/agent-a1.jsonl", sidechain: true, finished: true });
+  assert.deepEqual(set[5], { key: "terminal-t30", label: "Entry one", own: false, address: "t30", sessionId: CHILD, cwd: "D:/w/e1", sidechain: false, finished: false });
+  assert.equal(set[4].sessionId, null);
+  // A child that is no longer live is finished: its transcript is not read again once read to its end.
+  assert.equal(set[6].finished, true);
+});
+
+test("a sub-agent transcript, every line a sidechain, is folded only by facts made for one", () => {
+  const url = "https://claude.ai/artifact/Side";
+  const lines = [use("a", "Artifact", { file_path: "/s/a.html" }), result("a", `Published at ${url}`, { url, title: "Side" })]
+    .map((l) => JSON.stringify({ ...l, isSidechain: true })).join("\n");
+  assert.deepEqual(foldText(emptyFacts(), lines).artifacts, []);
+  assert.deepEqual(foldText(emptyFacts({ sidechain: true }), lines).artifacts.map((a) => a.title), ["Side"]);
+});
+
+test("the grouped view: the plan first, each entry after, empty groups left out, a url listed once", () => {
+  const own = emptyFacts(), first = emptyFacts({ sidechain: true }), quiet = emptyFacts({ sidechain: true }), second = emptyFacts();
+  publish(own, "p", "https://claude.ai/artifact/Plan", "Plan view");
+  publish(first, "a", "https://claude.ai/artifact/A", "A");
+  publish(first, "b", "https://claude.ai/artifact/B", "B");
+  publish(second, "c", "https://claude.ai/artifact/Plan", "Plan view again");
+  publish(second, "d", "https://claude.ai/artifact/D", "D");
+  const sources = [
+    { key: "own", label: "Plan", own: true }, { key: "agent-a", label: "1 - First" }, { key: "agent-q", label: "2 - Quiet" }, { key: "terminal-t3", label: "3 - Second" },
+  ];
+  const facts = { own, "agent-a": first, "agent-q": quiet, "terminal-t3": second };
+  const groups = groupedView(sources, (key) => facts[key]);
+  assert.deepEqual(groups.map((g) => [g.label, g.artifacts.map((a) => a.title)]), [
+    ["Plan", ["Plan view"]], ["1 - First", ["B", "A"]], ["3 - Second", ["D"]],
+  ]);
+  assert.deepEqual(groups.flatMap((g) => g.artifacts.map((a) => a.uid)), ["1", "agent-a-2", "agent-a-1", "terminal-t3-2"]);
+  // A task session's one group keeps the list and ids it always had.
+  const task = groupedView([{ key: "own", label: null, own: true }], () => own);
+  assert.deepEqual(task, [{ key: "own", label: null, own: true, artifacts: listed(own).map((a) => ({ ...a, uid: String(a.at) })) }]);
+  assert.deepEqual(groupedView(sources, () => undefined), []);
+});
+
+test("an entry's transcript is read while it may grow: a finished sub-agent's not again once read to its end", () => {
+  assert.equal(entryDue({ pos: 0 }, 1_000, 5_000), true);
+  assert.equal(entryDue({ pos: 10, readAt: 0 }, 1_000, 5_000), false);
+  assert.equal(entryDue({ pos: 10, readAt: 0 }, 6_000, 5_000), true);
+  assert.equal(entryDue({ pos: 10, size: 10, readAt: 0, finished: true }, 60_000, 5_000), false);
+  assert.equal(entryDue({ pos: 4, size: 10, readAt: 0, finished: true }, 1_000, 5_000), true);
 });

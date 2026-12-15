@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   KEEP, added, baseRefOf, branchSource, choicesOf, countText, countStatus, deliveryText, followedAddress, followedSession, latestCwd, markedSent, normalisePath,
   noteOf, notesFor, partsOf, repositoryOf, requestOf, sessionCwd, sessionOf, worktreeOf,
+  MANAGER_NOTE, PLAN_BRANCH, isManager, planBaseOf, planBranchOf, planSlugOf, planSource, planTagOf, roleOf,
 } from "./changes.js";
 
 const terminals = [
@@ -18,7 +19,7 @@ const panes = [
 test("the selected session is its terminal, the folder its pane shows and the labels it carries", () => {
   assert.deepEqual(sessionOf({ terminal: "t7", tab: "tab-2", from: "projects" }, panes, terminals), {
     terminal: "t7", tab: "tab-2", cwd: "D:/worktrees/herdr/Backlog/entry-16",
-    claudeSession: "0b7c-transcript", entry: "aa0235cc-a197-474c-99f9-b7a7b9b0eb8d",
+    claudeSession: "0b7c-transcript", entry: "aa0235cc-a197-474c-99f9-b7a7b9b0eb8d", role: "task", plan: null,
   });
 });
 
@@ -174,4 +175,80 @@ test("the parts: uncommitted and the branch against its base, each counted; the 
   });
   assert.equal(partsOf({ work: 0, branch: 5, base }).preferred, "branch", "all committed: the committed diff");
   assert.deepEqual(partsOf({ work: 0, branch: null, base: null }), { parts: [{ kind: "work", count: 0, label: "Uncommitted · 0" }], preferred: "work" }, "on the base: uncommitted only");
+});
+
+test("a plan session's tag: its tab titled <tag>:execute-plan, or execute-plan +<tag> in its launch argv", () => {
+  assert.equal(planTagOf({ name: "+fix-x:execute-plan" }), "+fix-x");
+  assert.equal(planTagOf({}, "fix-x:execute-plan"), "+fix-x", "the title passed wins over the name");
+  assert.equal(planTagOf({ argv: ["pwsh", "-Command", "'/backlog-desktop:execute-plan +orchestrator-pm-roles branch'"] }), "+orchestrator-pm-roles", "backlog-desktop's form");
+  assert.equal(planTagOf({ argv: ["claude", "/backlog-herdr:execute-plan +p2"] }), "+p2", "backlog-herdr's form");
+  assert.equal(planTagOf({ name: "a task", argv: ["claude"] }), null);
+  assert.equal(planTagOf(null), null);
+  assert.equal(planSlugOf("+fix-x"), "fix-x");
+  assert.equal(planSlugOf(null), null);
+});
+
+test("a project manager carries backlog.agent=project-manager; a plan and a task are told apart by the tag", () => {
+  const manager = { labels: { "backlog.agent": "project-manager" } };
+  assert.equal(isManager(manager), true);
+  assert.equal(isManager({ labels: { "backlog.agent": "orchestrator" } }), false);
+  assert.equal(roleOf(manager), "manager");
+  assert.equal(roleOf({ argv: ["/backlog-desktop:execute-plan +p"] }), "plan");
+  assert.equal(roleOf({ labels: {} }), "task");
+  assert.equal(roleOf(null), "task");
+  assert.equal(MANAGER_NOTE, "A project manager changes no files");
+});
+
+test("the session says which it is: a plan's slug from its tab title or argv, a manager's role", () => {
+  const rows = [
+    { address: "t22", cwd: "D:/w/plan", argv: ["pwsh", "/backlog-desktop:execute-plan +orchestrator-pm-roles branch"], labels: { "claude.session": "a15c" } },
+    { address: "t20", cwd: "D:/Repos/Backlog", labels: { "backlog.agent": "project-manager" } },
+  ];
+  const plan = sessionOf({ terminal: "t22" }, [], rows);
+  assert.equal(plan.role, "plan");
+  assert.equal(plan.plan, "orchestrator-pm-roles");
+  assert.equal(sessionOf({ terminal: "t20" }, [], rows).role, "manager");
+  assert.equal(sessionOf({ terminal: "t20" }, [], rows).plan, null);
+  assert.equal(sessionOf({ terminal: "t22" }, [], [{ address: "t22" }], () => "p9:execute-plan").plan, "p9", "the tab's title, when given");
+  assert.equal(followedSession({ terminal: "t22" }, null, [], rows, () => null).plan, "orchestrator-pm-roles");
+});
+
+test("the plan's branch: plan/{slug} on origin, or the repository's integrationBranch pattern", () => {
+  assert.equal(PLAN_BRANCH, "plan/{slug}");
+  assert.equal(planBranchOf("fix-x"), "refs/remotes/origin/plan/fix-x");
+  assert.equal(planBranchOf("fix-x", { integrationBranch: "integration/{slug}-work" }), "refs/remotes/origin/integration/fix-x-work");
+  assert.equal(planBranchOf("fix-x", { integrationBranch: "" }), "refs/remotes/origin/plan/fix-x", "an empty key is the default");
+  assert.equal(planBranchOf("fix-x", { integrationBranch: 7 }), "refs/remotes/origin/plan/fix-x", "a key that is not text is the default");
+  assert.equal(planBranchOf("fix-x", { integrationBranch: "{ticket}/{slug}" }), null, "a ticket the pane cannot know");
+  assert.equal(planBranchOf("fix-x", { integrationBranch: "plan/latest" }), null, "a pattern without {slug}");
+  assert.equal(planBranchOf(null), null);
+});
+
+test("the plan's base: origin's HEAD, else origin/main, never a pull request's", () => {
+  assert.equal(planBaseOf({ originHead: "refs/remotes/origin/develop", exists: () => true }), "refs/remotes/origin/develop");
+  assert.equal(planBaseOf({ originHead: null }), "refs/remotes/origin/main");
+  assert.equal(planBaseOf({ originHead: "refs/remotes/origin/gone", exists: (r) => r !== "refs/remotes/origin/gone" }), "refs/remotes/origin/main");
+  assert.equal(planBaseOf({ originHead: null, exists: () => false }), null);
+});
+
+test("the plan part's source compares the plan branch with its base, the branch kind the pane already draws", () => {
+  assert.deepEqual(planSource({ branch: "refs/remotes/origin/plan/x", base: "refs/remotes/origin/main" }),
+    { kind: "branch", branch: "refs/remotes/origin/plan/x", base: "refs/remotes/origin/main" });
+  assert.equal(planSource({ branch: null, base: "refs/remotes/origin/main" }), null);
+  assert.equal(planSource({ branch: "refs/remotes/origin/plan/x", base: null }), null);
+  assert.equal(planSource({ branch: "refs/remotes/origin/main", base: "refs/remotes/origin/main" }), null, "the base itself");
+});
+
+test("a plan session's parts: Plan beside the others, shown first when nothing is uncommitted", () => {
+  const base = "refs/remotes/origin/main";
+  const parts = partsOf({ work: 0, branch: null, base: null, plan: 4 });
+  assert.deepEqual(parts, {
+    parts: [{ kind: "work", count: 0, label: "Uncommitted · 0" }, { kind: "plan", count: 4, label: "Plan · 4" }],
+    preferred: "plan",
+  });
+  assert.equal(partsOf({ work: 0, branch: 3, base, plan: 4 }).preferred, "plan", "the plan over the checkout's own branch");
+  assert.deepEqual(partsOf({ work: 0, branch: 3, base, plan: 4 }).parts.map((p) => p.kind), ["work", "branch", "plan"]);
+  assert.equal(partsOf({ work: 2, branch: null, base: null, plan: 4 }).preferred, "work", "uncommitted files still first");
+  assert.equal(partsOf({ work: 0, branch: null, base: null, plan: 0 }).preferred, "plan", "an empty plan is still the plan's");
+  assert.deepEqual(partsOf({ work: 0, branch: null, base: null, plan: null }).parts.map((p) => p.kind), ["work"], "no plan branch yet");
 });

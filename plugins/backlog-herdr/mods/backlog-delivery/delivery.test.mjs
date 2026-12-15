@@ -1,7 +1,10 @@
 // node --test plugins/backlog-herdr/mods/backlog-delivery/delivery.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { awaitsValidation, duration, followedAddress, labelledSession, pickRun, runView, stageMark, stageNote, worktreeKey } from "./delivery.js";
+import {
+  agentIdsOf, awaitsValidation, claudeFoldersFrom, claudeProjectFolder, dueEntries, rereads, currentStage, duration, entryAgents, entryChildren, entryRow, followedAddress, isManager,
+  labelledSession, pickRun, planEntries, planTagOf, runView, sessionCwd, sessionKind, stageMark, stageNote, worktreeKey,
+} from "./delivery.js";
 
 const SESSION = "145e7e7f-23b7-4d93-8e9d-4f195e3dcf51";
 const stages = (...pairs) => pairs.map(([name, status]) => ({ name, status, durationMs: null, doneCount: status === "done" ? 1 : 0 }));
@@ -92,4 +95,130 @@ test("notes say how a stage went", () => {
   assert.equal(stageNote({ name: "Build", status: "in_progress" }, false), "running");
   assert.equal(stageNote({ name: "Scope", status: "pending", doneCount: 0 }, false), "");
   assert.deepEqual([0, 42_000, 60_000, 3_725_000].map(duration), ["", "42s", "1m", "1h 2m"]);
+});
+
+const PLAN_ARGV = ["pwsh", "-Command", "& 'start-claude.ps1' '--session-id' 'a15c' '/backlog-desktop:execute-plan +orchestrator-pm-roles branch'"];
+
+test("recognises a plan by its tab title or its launch argv, both execute-plan forms", () => {
+  assert.equal(planTagOf({ name: null }, "+my-plan:execute-plan"), "+my-plan");
+  assert.equal(planTagOf({ argv: PLAN_ARGV }, "Some title"), "+orchestrator-pm-roles");
+  assert.equal(planTagOf({ argv: ["claude", "/backlog-herdr:execute-plan +p1"] }), "+p1");
+  assert.equal(planTagOf({ argv: ["claude", "fix the bug"] }, "a task"), null);
+});
+
+test("names a session a project manager, a plan or a task", () => {
+  const pm = { labels: { "backlog.agent": "project-manager" }, argv: [] };
+  assert.equal(isManager(pm), true);
+  assert.deepEqual(sessionKind(pm, null, 0), { kind: "manager" });
+  assert.deepEqual(sessionKind({ argv: PLAN_ARGV }, null, 0), { kind: "plan", tag: "+orchestrator-pm-roles" });
+  // A session with entry children heads a plan even when neither title nor argv says so.
+  assert.deepEqual(sessionKind({ argv: [] }, "plain", 2), { kind: "plan", tag: null });
+  assert.deepEqual(sessionKind({ argv: [] }, "plain", 0), { kind: "task" });
+  assert.deepEqual(sessionKind(undefined, null, 0), { kind: "task" });
+});
+
+test("a task session without a pane folder falls back to its terminal's folder", () => {
+  assert.equal(sessionCwd("D:/a", { cwd: "D:/b" }), "D:/a");
+  assert.equal(sessionCwd(null, { cwd: "D:/b" }), "D:/b");
+  assert.equal(sessionCwd(undefined, undefined), null);
+});
+
+test("spells a folder the way Claude names its projects folder", () => {
+  assert.equal(claudeProjectFolder("D:/worktrees/herdr/Backlog/orchestrator-pm-roles-a15c6d46"), "D--worktrees-herdr-Backlog-orchestrator-pm-roles-a15c6d46");
+  assert.equal(claudeProjectFolder("D:\\Repos\\Backlog\\"), "D--Repos-Backlog");
+  assert.equal(claudeProjectFolder(null), null);
+});
+
+test("reads the sub-agent ids from a subagents folder's meta files", () => {
+  assert.deepEqual(agentIdsOf(["agent-a18.jsonl", "agent-a18.meta.json", "agent-b2.meta.json", "notes.txt"]), ["a18", "b2"]);
+  assert.deepEqual(agentIdsOf(undefined), []);
+});
+
+const meta = (description, extra = {}) => ({ worktreePath: `D:\\Repos\\Backlog\\.claude\\worktrees\\agent-${description[0]}`, description, finished: false, spawnDepth: 1, ...extra });
+
+test("an entry per top-level sub-agent with a worktree; its own helpers are not entries", () => {
+  const entries = entryAgents([
+    { id: "a1", meta: meta("1 - Amend the decision records", { finished: true }) },
+    { id: "a7", meta: meta("7 - Clean up worktrees") },
+    { id: "r1", meta: { inheritedWorktreePath: "D:\\x", description: "Review clean-up diff", parentAgentId: "a7", spawnDepth: 2 } },
+    { id: "bad", meta: null },
+  ]);
+  assert.deepEqual(entries.map((e) => [e.key, e.description, e.finished]), [["agent-a1", "1 - Amend the decision records", true], ["agent-a7", "7 - Clean up worktrees", false]]);
+  assert.equal(entries[0].worktree, "D:\\Repos\\Backlog\\.claude\\worktrees\\agent-1");
+});
+
+test("an entry per herdr child labelled backlog.entry, its folder the worktree", () => {
+  const all = [
+    { address: "t5", parent: "t1", cwd: "D:/wt/plan-3", state: "live", labels: { "backlog.entry": "3", "claude.session": SESSION } },
+    { address: "t6", parent: "t1", cwd: "D:/wt/other", state: "live", labels: {} },
+    { address: "t7", parent: "t2", cwd: "D:/wt/x", state: "live", labels: { "backlog.entry": "1" } },
+    { address: "t8", parent: "t1", cwd: "D:/wt/plan-1", state: "exited", name: "First", labels: { "backlog.entry": "1" } },
+  ];
+  const entries = entryChildren(all, "t1", new Map([["t5", "Third entry"]]));
+  assert.deepEqual(entries.map((e) => [e.key, e.description, e.worktree, e.sessionId, e.finished]), [
+    ["t5", "Third entry", "D:\\wt\\plan-3", SESSION, false],
+    ["t8", "First", "D:\\wt\\plan-1", null, true],
+  ]);
+  assert.deepEqual(entryChildren(all, null, new Map()), []);
+});
+
+test("merges both entry sources, one row per worktree, in entry order", () => {
+  const agentsFound = [{ key: "agent-b", description: "10 - Last", worktree: "D:\\b", finished: false }, { key: "agent-a", description: "2 - Second", worktree: "D:\\a", finished: true }];
+  const children = [{ key: "t5", description: "Second (tab)", worktree: "d:\\A", finished: false, sessionId: SESSION, address: "t5" }, { key: "t6", description: "1 - First", worktree: "D:\\c", finished: false }];
+  const merged = planEntries(agentsFound, children);
+  assert.deepEqual(merged.map((e) => e.key), ["t6", "t5", "agent-b"]);
+  assert.equal(merged[1].sessionId, SESSION);
+});
+
+test("the current stage is the one under way, the one waiting on you, or the next to do", () => {
+  const run = (status, ...pairs) => ({ status, stages: stages(...pairs) });
+  assert.equal(currentStage(run("in_progress", ["Scope", "done"], ["Implement", "in_progress"], ["Verify", "pending"])), "Implement");
+  assert.equal(currentStage(parked()), "Personal Validation");
+  assert.equal(currentStage(run("in_progress", ["Scope", "done"], ["Plan", "skipped"], ["Implement", "pending"])), "Implement");
+  assert.equal(currentStage(run("done", ["Scope", "done"], ["Summary", "done"])), null);
+  assert.equal(currentStage(null), null);
+});
+
+test("an entry row reads its run's status, stage and whether validation waits", () => {
+  const entry = { key: "agent-a", description: "2 - Second", worktree: "D:\\a", finished: false };
+  const row = entryRow(entry, parked());
+  assert.deepEqual({ ...row, key: undefined }, { key: undefined, entry: "agent-a", description: "2 - Second", status: "parked", stage: "Personal Validation", waits: true });
+  assert.equal(entryRow(entry, null).status, "no run yet");
+  assert.equal(entryRow({ ...entry, finished: true }, null).status, "finished, no run");
+  assert.notEqual(entryRow(entry, null).key, row.key);
+});
+
+test("lists at most a few due entries a tick, the longest unlisted first, never a settled one", () => {
+  const e = (key, finished = false) => ({ key, finished });
+  const entries = [e("a"), e("b"), e("c"), e("d"), e("done"), e("gone", true), e("fresh")];
+  const runs = new Map([
+    ["a", { listedAt: 500, run: null }], ["b", { listedAt: 100, run: { status: "in_progress" } }],
+    ["done", { listedAt: 0, run: { status: "done" } }], ["gone", { listedAt: 0, run: { status: "parked" } }],
+    ["fresh", { listedAt: 99_000, run: null }],
+  ]);
+  // c and d were never listed; done ended and gone finished with its run found, so neither is listed again.
+  assert.deepEqual(dueEntries(entries, runs, 100_000, 15_000, 3), ["c", "d", "b"]);
+  assert.deepEqual(dueEntries(entries, runs, 100_000, 15_000, 10), ["c", "d", "b", "a"]);
+  // A finished entry with no run found yet is still looked for.
+  assert.deepEqual(dueEntries([e("x", true)], new Map(), 100_000, 15_000, 3), ["x"]);
+  // ...but once one list found none, it settles: a finished entry starts no run later.
+  assert.deepEqual(dueEntries([e("x", true)], new Map([["x", { listedAt: 1, run: null }]]), 100_000, 15_000, 3), []);
+  assert.deepEqual(dueEntries(undefined, new Map(), 1, 15_000, 3), []);
+});
+
+test("reads the Claude folders: ~/.claude and every account folder under home, once each", () => {
+  const settings = JSON.stringify({ accounts: [
+    { id: "work", configDir: "C:\\Users\\me\\.claude-work" }, { id: "away", configDir: "E:/elsewhere" },
+    { id: "dup", configDir: "C:/Users/me/.claude-work/" }, { id: "bad" },
+  ] });
+  assert.deepEqual(claudeFoldersFrom(settings, "C:\\Users\\me"), ["C:/Users/me/.claude", "C:/Users/me/.claude-work"]);
+  assert.deepEqual(claudeFoldersFrom("not json", "C:/Users/me"), ["C:/Users/me/.claude"]);
+  assert.deepEqual(claudeFoldersFrom(null, "/home/me/"), ["/home/me/.claude"]);
+});
+
+test("the opened entry's run is re-read only while it is found and not settled", () => {
+  assert.equal(rereads({ finished: false }, { run: { id: "r", status: "in_progress" } }), true);
+  assert.equal(rereads({ finished: false }, { run: { id: "r", status: "done" } }), false);
+  assert.equal(rereads({ finished: true }, { run: { id: "r", status: "parked" } }), false);
+  assert.equal(rereads({ finished: false }, { run: null }), false);
 });

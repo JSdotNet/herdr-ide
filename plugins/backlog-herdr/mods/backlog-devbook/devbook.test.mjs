@@ -1,7 +1,7 @@
 // node --test devbook.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chapterName, followedAddress, groupOf, noteAddress, noteBody, repositoryOfRemote, sectionAt, slugOf, treeOf } from "./devbook.js";
+import { chapterName, followedAddress, isManager, planTagOf, sessionKindOf, timedClient, withTimeout, WRITES, groupOf, noteAddress, noteBody, repositoryOfRemote, sectionAt, slugOf, treeOf } from "./devbook.js";
 
 test("the followed terminal: the menu's pick while it lives, else the focused agent", () => {
   const live = new Set(["t1", "t2"]);
@@ -94,4 +94,58 @@ test("a note's address and body", () => {
   assert.equal(noteAddress(".devbook/arc42/adr/0038.md", chapter, null), ".devbook/arc42/adr/0038.md");
   assert.equal(noteBody("A dispatcher works", " Say who. "), "> A dispatcher works\n\nSay who.");
   assert.equal(noteBody("two\nlines", "x"), "> two\n> lines\n\nx");
+});
+
+test("a plan session: its tab named <tag>:execute-plan, or execute-plan +<tag> in its argv", () => {
+  assert.equal(planTagOf({ name: "+pm-roles:execute-plan" }), "+pm-roles");
+  assert.equal(planTagOf(null, "pm-roles:execute-plan"), "+pm-roles");
+  assert.equal(planTagOf({ argv: ["pwsh", "-Command", "& 'claude' '/backlog-desktop:execute-plan +orchestrator-pm-roles branch'"] }, "Orchestrator plan"), "+orchestrator-pm-roles");
+  assert.equal(planTagOf({ argv: ["claude", "/backlog-tools:run-plan-item"] }, "goofy-newton"), null);
+});
+
+test("a project manager by its backlog.agent label alone", () => {
+  assert.equal(isManager({ labels: { "backlog.agent": "project-manager" } }), true);
+  assert.equal(isManager({ labels: { "backlog.agent": "orchestrator" } }), false);
+  assert.equal(isManager({ name: "project-manager" }), false);
+});
+
+test("the kind of session the tab follows: manager, plan with its slug, else task", () => {
+  assert.deepEqual(sessionKindOf({ labels: { "backlog.agent": "project-manager" } }), { kind: "manager", slug: null });
+  assert.deepEqual(sessionKindOf({ argv: ["x /backlog-herdr:execute-plan +my-plan"] }, ["Some title"]), { kind: "plan", slug: "my-plan" });
+  assert.deepEqual(sessionKindOf({ argv: [] }, [null, "my-plan:execute-plan"]), { kind: "plan", slug: "my-plan" });
+  assert.deepEqual(sessionKindOf({ argv: ["claude"] }, ["goofy-newton"]), { kind: "task", slug: null });
+  assert.deepEqual(sessionKindOf(null), { kind: "task", slug: null });
+});
+
+test("a call that does not answer in time fails, so the tab is never left waiting", async () => {
+  assert.equal(await withTimeout(Promise.resolve(7), 50, "x"), 7);
+  await assert.rejects(withTimeout(new Promise(() => {}), 10, "list_entries"), /list_entries.*did not answer/);
+  await assert.rejects(withTimeout(Promise.reject(new Error("down")), 50, "x"), /down/);
+});
+
+test("the timed client: every call timed, forget passed through", async () => {
+  let forgot = 0;
+  const client = timedClient({ call: (name, args) => (name === "hang" ? new Promise(() => {}) : Promise.resolve({ name, args })), forget: () => { forgot++; } }, 10);
+  assert.deepEqual(await client.call("read_item", { id: "a" }), { name: "read_item", args: { id: "a" } });
+  await assert.rejects(client.call("hang", {}), /hang did not answer/);
+  client.forget();
+  assert.equal(forgot, 1);
+});
+
+test("a write is never timed: a slow note that lands is not reported failed and posted twice", async () => {
+  let answer = null;
+  const client = timedClient({ call: (name) => new Promise((resolve) => setTimeout(() => resolve({ name }), 30)), forget: () => {} }, 5);
+  answer = await client.call("devbook_post_note", {});
+  assert.deepEqual(answer, { name: "devbook_post_note" });
+  await assert.rejects(client.call("devbook_list_notes", {}), /did not answer/);
+  assert.ok(WRITES.has("devbook_post_note") && WRITES.has("devbook_resolve_note"));
+});
+
+test("withTimeout times out through the sleep it is given, needing no clearTimeout", async () => {
+  let wake;
+  const sleep = () => new Promise((resolve) => { wake = resolve; });
+  const pending = withTimeout(new Promise(() => {}), 20_000, "list_entries", sleep);
+  wake();
+  await assert.rejects(pending, /list_entries did not answer in 20 s/);
+  assert.equal(await withTimeout(Promise.resolve(3), 20_000, "x", () => new Promise(() => {})), 3);
 });

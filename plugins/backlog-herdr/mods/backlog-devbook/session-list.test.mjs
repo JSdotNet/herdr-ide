@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  REASONS, RELATED_COLOUR, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
+  REASONS, RELATED_COLOUR, changedChapters, managerChapters, planBranches, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
   rowVerdict, sessionLine, withPostedNote,
 } from "./session-list.js";
 import { colors, state, verdictTones } from "./backlog-theme.js";
@@ -131,4 +131,26 @@ test("the reason chips and the related mark take their colours from the theme", 
   assert.equal(REASONS.changed.colour, state.working);
   assert.equal(REASONS.noted.colour, state.needsYou);
   assert.equal(RELATED_COLOUR, state.working);
+});
+
+test("a project manager's chapters: arc42 1, 2 and 10, read by the project manager", () => {
+  const paths = [".devbook/arc42/01-introduction-and-goals.md", ".devbook/arc42/02-constraints.md", ".devbook/arc42/05-building-block-view.md",
+    ".devbook/arc42/10-quality-requirements.md", ".devbook/arc42/adr/0010-x.md", ".devbook/domain/01-x.md"];
+  const rows = managerChapters(paths);
+  assert.deepEqual(rows.map((r) => r.path), [".devbook/arc42/01-introduction-and-goals.md", ".devbook/arc42/02-constraints.md", ".devbook/arc42/10-quality-requirements.md"]);
+  assert.deepEqual(rows[0].reasons.map((r) => r.label), ["read by the project manager"]);
+  assert.equal(REASONS.read.colour, state.idle);
+});
+
+test("a plan's branches on the remote: its integration branch and each open entry branch", () => {
+  const refs = ["origin", "origin/HEAD", "origin/main", "origin/plan/pm-roles", "origin/pm-roles/3f2a", "origin/pm-roles/b7", "origin/pm-roles-old/1", "origin/plan/other", "origin/other/1"].join("\n");
+  assert.deepEqual(planBranches(refs, null, "pm-roles"), { plan: "origin/plan/pm-roles", entries: ["origin/pm-roles/3f2a", "origin/pm-roles/b7"] });
+  assert.deepEqual(planBranches("origin/main", null, "pm-roles"), { plan: null, entries: [] });
+});
+
+test("a plan's branches follow .devbook/backlog-tools.json; an unreadable one keeps the defaults", () => {
+  const refs = "origin/integration/pm-roles-T-1\norigin/feature/T-9/pm-roles-42\norigin/plan/pm-roles\norigin/pm-roles/1";
+  const conventions = JSON.stringify({ integrationBranch: "integration/{slug}-{ticket}", entryBranch: "feature/{ticket}/{slug}-{id}" });
+  assert.deepEqual(planBranches(refs, conventions, "pm-roles"), { plan: "origin/integration/pm-roles-T-1", entries: ["origin/feature/T-9/pm-roles-42"] });
+  assert.deepEqual(planBranches(refs, "{not json", "pm-roles"), { plan: "origin/plan/pm-roles", entries: ["origin/pm-roles/1"] });
 });

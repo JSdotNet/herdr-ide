@@ -8,7 +8,9 @@
 // - every artifact: Open in browser, the claude.ai page itself.
 // It follows the session picked in the menu (`backlog.selectedSession`), else the focused tab's
 // agent, and reads that session's Claude Code transcript a new part at a time (./artifacts.js folds
-// it). Derived from Power Tools File Editor; CHANGES.md says what was taken and what changed.
+// it). A plan session also reads each entry's transcript — a backlog-desktop entry's sub-agent, a
+// backlog-herdr entry's child terminal — and lists the artifacts grouped by entry, the plan's own
+// first; a project manager publishes nothing itself, and says so. Derived from Power Tools File Editor; CHANGES.md says what was taken and what changed.
 
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
@@ -17,7 +19,8 @@ import os from "os";
 import { agents, appHome, checking, exec, focused, hc, home, notify, panes, shared, terminals, theme, window as app } from "herdr";
 import { claudeFoldersReader } from "./agent-settings.js";
 import {
-  SELECTED, emptyFacts, folderName, followedAddress, foldText, labelledSession, listed, markOf, previewOf,
+  SELECTED, emptyFacts, entryDue, folderName, followedAddress, foldText, groupedView, labelledSession, markOf, previewOf,
+  sessionKind, subagentTranscripts, subagentsFolder, transcriptSet,
 } from "./artifacts.js";
 import { button as buttonStyle, design, fonts, message, palette } from "./backlog-theme.js";
 
@@ -31,6 +34,11 @@ const TICK_MS = 2_000;
 const IDLE_MS = 15_000;
 // A terminal's session is looked up again this often: /clear starts a new transcript.
 const LOCATE_MS = 60_000;
+// A plan's entries are looked for again this often; an entry's transcript that may still grow is
+// read again this often.
+const ENTRIES_MS = 10_000;
+const ENTRY_MS = 5_000;
+const ENTRY_READS = 3;
 // At most this much of a transcript is decoded per tick; a long one catches up over a few ticks.
 const CHUNK = 4 * 1024 * 1024;
 // html-preview.py's own limits: the browser gets 24 s, the helper a little more.
@@ -192,18 +200,39 @@ export default class Artifacts extends View {
     let changed = false;
     if (this.shown?.address !== address) {
       this.forget();
-      this.shown = { address, sessionId: null, locatedAt: 0, file: null, pos: 0, facts: emptyFacts() };
+      this.shown = { address, kind: null, sessionId: null, locatedAt: 0, file: null, pos: 0, facts: emptyFacts(), entries: [], entriesAt: 0 };
       changed = true;
     }
     const s = this.shown;
+    const all = terminals();
+    const terminal = all.find((t) => t.address === address);
+    const agent = agents().find((a) => a.address === address);
+    const kind = sessionKind(terminal, agent?.tab_name ?? null, all);
+    if (kind !== s.kind) {
+      // A session that became a plan (its first entry started) or stopped being one: its entries go.
+      if (s.kind !== null) this.dropPreviews();
+      Object.assign(s, { kind, entries: [], entriesAt: 0 });
+      changed = true;
+    }
+    if (kind === "manager") {
+      this.problem = null;
+      return changed;
+    }
+    changed = (await this.readOwn(s, address, terminal, agent)) || changed;
+    if (kind === "plan" && s.sessionId && s.file) changed = (await this.readEntries(s, terminal, all)) || changed;
+    return changed;
+  }
+
+  // Reads the followed session's own transcript on; answers whether anything shown changed.
+  async readOwn(s, address, terminal, agent) {
+    let changed = false;
     if (!s.sessionId || Date.now() - s.locatedAt > LOCATE_MS) {
-      const terminal = terminals().find((t) => t.address === address);
       const id = labelledSession(terminal) ?? (await sessionUnder(address).catch(() => null));
       s.locatedAt = Date.now();
       if (id !== s.sessionId) {
         // Another conversation in the same terminal (/clear): the last one's stills go.
         this.dropPreviews();
-        Object.assign(s, { sessionId: id, file: null, pos: 0, facts: emptyFacts() });
+        Object.assign(s, { sessionId: id, file: null, pos: 0, facts: emptyFacts(), entries: [], entriesAt: 0 });
         changed = true;
       }
       if (!id) {
@@ -221,23 +250,74 @@ export default class Artifacts extends View {
       }
     }
     // An idle session whose herdr state has not changed is read only every IDLE_MS.
-    const agent = agents().find((a) => a.address === address);
     const stamp = `${agent?.status ?? "?"}:${agent?.since ?? ""}`;
     if (s.pos > 0 && agent?.status !== "working" && stamp === s.stamp && Date.now() - s.readAt < IDLE_MS) return changed;
     s.stamp = stamp;
     s.readAt = Date.now();
-    const before = JSON.stringify(s.facts.artifacts);
-    const bytes = await readFile(s.file);
-    if (bytes.length < s.pos) Object.assign(s, { pos: 0, facts: emptyFacts() });
-    const last = bytes.lastIndexOf(10) + 1;
-    let end = s.pos + CHUNK < last ? bytes.lastIndexOf(10, s.pos + CHUNK - 1) + 1 : last;
-    if (end <= s.pos) end = last;
-    if (end > s.pos) {
-      foldText(s.facts, utf8(bytes.subarray(s.pos, end)));
-      s.pos = end;
-    }
+    const moved = await this.foldNext(s);
     this.problem = null;
-    return changed || before !== JSON.stringify(s.facts.artifacts);
+    return changed || moved;
+  }
+
+  // Folds the next part of a transcript into its facts — at most CHUNK, ending on a whole line —
+  // for the session's own or an entry's; answers whether its artifacts changed.
+  async foldNext(source) {
+    const before = JSON.stringify(source.facts.artifacts);
+    const bytes = await readFile(source.file);
+    source.size = bytes.length;
+    if (bytes.length < source.pos) Object.assign(source, { pos: 0, facts: emptyFacts({ sidechain: Boolean(source.sidechain) }) });
+    const last = bytes.lastIndexOf(10) + 1;
+    let end = source.pos + CHUNK < last ? bytes.lastIndexOf(10, source.pos + CHUNK - 1) + 1 : last;
+    if (end <= source.pos) end = last;
+    if (end > source.pos) {
+      foldText(source.facts, utf8(bytes.subarray(source.pos, end)));
+      source.pos = end;
+    }
+    // Read to its last whole line: a partial line left is not owed a read before it grows.
+    if (source.pos === last) source.size = source.pos;
+    return before !== JSON.stringify(source.facts.artifacts);
+  }
+
+  // Looks for a plan's entries every ENTRIES_MS — its sub-agents' transcripts beside its own, the
+  // terminals herdr started for it — and reads each one's transcript on; answers whether anything
+  // shown changed.
+  async readEntries(s, terminal, all) {
+    let changed = false;
+    const now = Date.now();
+    if (now - s.entriesAt > ENTRIES_MS) {
+      s.entriesAt = now;
+      const folder = subagentsFolder(slash(s.file));
+      const subagents = [];
+      if (folder) {
+        for (const found of subagentTranscripts(folder, await readdir(folder).catch(() => []))) {
+          const meta = await readFile(found.meta, "utf8").then((text) => JSON.parse(text)).catch(() => null);
+          subagents.push({ ...found, meta });
+        }
+      }
+      const set = transcriptSet({ terminal, kind: "plan", sessionId: s.sessionId, subagents, terminals: all }).filter((x) => !x.own);
+      const was = new Map(s.entries.map((e) => [e.key, e]));
+      const before = s.entries.map((e) => `${e.key}:${e.label}`).join("|");
+      s.entries = set.map((x) => {
+        const e = was.get(x.key);
+        // An entry terminal now on another conversation (/clear) is read anew.
+        if (!e || (x.address && x.sessionId !== e.sessionId)) return { ...x, file: x.file ?? null, pos: 0, facts: emptyFacts({ sidechain: x.sidechain }) };
+        return Object.assign(e, { label: x.label, finished: x.finished });
+      });
+      for (const e of s.entries) {
+        if (!e.file && e.sessionId) e.file = await transcriptOf(e.sessionId, e.cwd).catch(() => null);
+      }
+      if (before !== s.entries.map((e) => `${e.key}:${e.label}`).join("|")) changed = true;
+    }
+    // At most ENTRY_READS a tick, the longest unread first, so a plan's first look catches up over a
+    // few ticks and no entry waits on the others.
+    const due = s.entries.filter((e) => e.file && entryDue(e, now, ENTRY_MS))
+      .sort((x, y) => (x.readAt ?? 0) - (y.readAt ?? 0)).slice(0, ENTRY_READS);
+    for (const e of due) {
+      e.readAt = now;
+      // An entry whose transcript went away is left as last read.
+      changed = (await this.foldNext(e).catch(() => false)) || changed;
+    }
+    return changed;
   }
 
   // Leaves the session shown: its stills are deleted.
@@ -253,8 +333,18 @@ export default class Artifacts extends View {
     this.picked = null;
   }
 
+  // The artifacts shown, one group per transcript: a task session's own alone, a plan's own then
+  // each entry's (./artifacts.js groupedView).
+  groups() {
+    const s = this.shown;
+    if (!s || s.kind === "manager") return [];
+    const entries = new Map(s.entries.map((e) => [e.key, e]));
+    const sources = [{ key: "own", label: s.kind === "plan" ? "Plan" : null, own: true }, ...s.entries];
+    return groupedView(sources, (key) => (key === "own" ? s.facts : entries.get(key)?.facts));
+  }
+
   items() {
-    return this.shown ? listed(this.shown.facts) : [];
+    return this.groups().flatMap((g) => g.artifacts);
   }
 
   current() {
@@ -307,7 +397,7 @@ export default class Artifacts extends View {
   }
 
   row(t, a, on) {
-    return h_flex().id(`artifact-${a.at}`).h(40).px(8).gap(10).items_center().rounded(6).cursor_pointer()
+    return h_flex().id(`artifact-${a.uid}`).h(40).px(8).gap(10).items_center().rounded(6).cursor_pointer()
       .when(on, (el) => el.bg(t.hover))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
       .tooltip(a.url)
@@ -328,7 +418,7 @@ export default class Artifacts extends View {
     const frame = v_flex().id("artifact-preview").flex_1().min_h(0).rounded(8).border(1).border_color(t.border).bg(t.chrome);
     if (kind === "markdown") {
       return frame.overflow_y_scrollbar().p(12)
-        .child(TextView.markdown(`artifact-md-${a.at}`, a.markdown).raw_html(false).selectable(true));
+        .child(TextView.markdown(`artifact-md-${a.uid}`, a.markdown).raw_html(false).selectable(true));
     }
     if (kind === "doc") return frame.child(this.note(t, "A Claude Doc. Its Markdown shows here once the session exports it as Markdown; until then, open it in the browser."));
     if (kind === "link") return frame.child(this.note(t, `${a.kind === "Artifact" ? "This artifact" : `A ${a.kind}`} has no local HTML to take a picture of, and herdr shows no web page: open it in the browser.`));
@@ -352,9 +442,15 @@ export default class Artifacts extends View {
     const footer = div().px(14).py(10).border_t(1).border_color(t.border).text_size(12).text_color(t.muted)
       .child("Extends Power Tools File Editor · no web view in herdr");
     if (!this.shown) return root.child(v_flex().flex_1().child(this.note(t, "Pick a session in the menu, or focus a Claude tab."))).child(footer);
-    const items = this.items();
+    if (this.shown.kind === "manager") {
+      return root.child(v_flex().flex_1().child(this.note(t, "A project manager publishes no artifact itself: the sessions it queues publish theirs. Pick one of them in the menu to see what it published."))).child(footer);
+    }
+    const groups = this.groups();
+    const items = groups.flatMap((g) => g.artifacts);
     if (items.length === 0) {
-      const said = this.problem ?? "This session has published no artifact yet.";
+      const said = this.problem ?? (this.shown.kind === "plan"
+        ? "This plan and its entries have published no artifact yet."
+        : "This session has published no artifact yet.");
       return root.child(v_flex().flex_1().child(this.note(t, said))).child(footer);
     }
     const a = this.current();
@@ -362,7 +458,11 @@ export default class Artifacts extends View {
     const p = this.previews.get(a.url);
     return root
       .child(v_flex().id("artifact-list").flex_none().max_h(200).p(8).overflow_y_scrollbar()
-        .children(items.map((item) => this.row(t, item, item.url === a.url))))
+        .children(groups.flatMap((g) => [
+          // A plan's list names whose each run of rows is: the plan's own, then each entry's.
+          ...(g.label ? [div().id(`artifact-group-${g.key}`).px(8).pt(6).pb(2).truncate().text_size(11).font_semibold().text_color(t.muted).child(g.label)] : []),
+          ...g.artifacts.map((item) => this.row(t, item, item.url === a.url)),
+        ])))
       .child(v_flex().flex_1().min_h(0).mx(8).gap(10)
         .child(h_flex().gap(8).items_center()
           .child(div().flex_1().min_w(0).truncate().font_family(fonts.heading).font_semibold().text_size(design.titleSize).child(a.title))

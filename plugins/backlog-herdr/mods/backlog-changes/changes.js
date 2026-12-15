@@ -13,10 +13,41 @@ export const KEEP = 200;
 
 const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
 
+// What the pane says instead of a diff for a project manager, which only reads and dispatches.
+export const MANAGER_NOTE = "A project manager changes no files";
+// The integration branch a plan lands on when `.devbook/backlog-tools.json` names no other
+// (plugins/backlog-tools/resources/repository-conventions.md, integrationBranch).
+export const PLAN_BRANCH = "plan/{slug}";
+
+// The plan tag a plan session runs, with its `+`: execute-plan titles its tab `<tag>:execute-plan`;
+// a session the orchestrator started carries `execute-plan +<tag>` in its launch argv, for
+// backlog-desktop's skill and backlog-herdr's alike. A copy of backlog-projects' (projects.js),
+// since a mod imports only its own folder.
+export function planTagOf(terminal, title = null) {
+  const named = /^\+?([A-Za-z0-9][\w.-]*):execute-plan(?![\w-])/.exec(String(title ?? terminal?.name ?? "").trim());
+  if (named) return `+${named[1]}`;
+  const argv = Array.isArray(terminal?.argv) ? terminal.argv.join(" ") : "";
+  const m = /execute-plan\s+(\+[A-Za-z0-9][\w.-]*)/.exec(argv);
+  return m ? m[1] : null;
+}
+
+// Whether a terminal is a repository's project manager. A copy of backlog-projects' (projects.js).
+export const isManager = (t) => labelsOf(t)["backlog.agent"] === "project-manager";
+
+// The plan's slug: its tag without the `+`.
+export const planSlugOf = (tag) => (tag ? String(tag).replace(/^\+/, "") || null : null);
+
+// Which kind of session a terminal runs: "manager", "plan" or "task".
+export function roleOf(terminal, title = null) {
+  if (isManager(terminal)) return "manager";
+  return planTagOf(terminal, title) ? "plan" : "task";
+}
+
 // The session the selection names: its terminal, its folder (the live cwd of the pane that shows
-// it, else what herdr's terminal row says), and the Claude transcript and Backlog entry its labels
-// carry. Null when nothing is selected or the terminal is gone.
-export function sessionOf(selected, panes, terminals) {
+// it, else what herdr's terminal row says), the Claude transcript and Backlog entry its labels
+// carry, its role, and a plan's slug. `titleOf(terminal)` gives its tab's title, where a plan's
+// tag may be. Null when nothing is selected or the terminal is gone.
+export function sessionOf(selected, panes, terminals, titleOf = null) {
   const address = selected?.terminal;
   if (!address) return null;
   const terminal = (terminals ?? []).find((t) => t?.address === address) ?? null;
@@ -24,12 +55,15 @@ export function sessionOf(selected, panes, terminals) {
   const cwd = pane?.cwd ?? terminal?.cwd ?? null;
   if (!terminal && !pane) return null;
   const labels = labelsOf(terminal);
+  const title = terminal && typeof titleOf === "function" ? titleOf(terminal) ?? null : null;
   return {
     terminal: address,
     tab: selected.tab ?? pane?.tab ?? null,
     cwd,
     claudeSession: labels["claude.session"] ?? null,
     entry: labels["backlog.entry"] ?? null,
+    role: roleOf(terminal, title),
+    plan: planSlugOf(planTagOf(terminal, title)),
   };
 }
 
@@ -123,11 +157,11 @@ export function followedAddress(selected, focusedAgent, liveAddresses) {
 
 // The session the pane follows (followedAddress), as sessionOf reads it; the pick's tab only when
 // the pick is what is followed.
-export function followedSession(selected, focusedAgent, panes, terminals) {
+export function followedSession(selected, focusedAgent, panes, terminals, titleOf = null) {
   const live = new Set((terminals ?? []).filter((t) => t?.state !== "dead" && t?.state !== "exited").map((t) => t?.address));
   const address = followedAddress(selected, focusedAgent, live);
   if (!address) return null;
-  return sessionOf({ terminal: address, tab: selected?.terminal === address ? selected.tab ?? null : null }, panes, terminals);
+  return sessionOf({ terminal: address, tab: selected?.terminal === address ? selected.tab ?? null : null }, panes, terminals, titleOf);
 }
 
 // A folder as Windows writes it: Git Bash's `/d/x` is `D:/x`, backslashes are forward slashes,
@@ -184,6 +218,31 @@ export function branchSource({ head, base }) {
   return { kind: "branch", branch: `refs/heads/${head}`, base };
 }
 
+// The plan's integration branch on origin: the repository's `integrationBranch` pattern from
+// `.devbook/backlog-tools.json` (`config`, parsed), else PLAN_BRANCH, with its slug in. Null with no
+// slug, or a pattern the pane cannot fill — one without {slug}, or with a {ticket} it cannot know.
+export function planBranchOf(slug, config = null) {
+  if (!slug) return null;
+  const set = config?.integrationBranch;
+  const pattern = typeof set === "string" && set.trim() ? set.trim() : PLAN_BRANCH;
+  if (!pattern.includes("{slug}")) return null;
+  const name = pattern.split("{slug}").join(slug);
+  return /[{}]/.test(name) ? null : `refs/remotes/origin/${name}`;
+}
+
+// The ref a plan's branch is compared with: origin's HEAD, else origin/main — the first that
+// `exists`. A pull request's base is the checkout's, not the plan's.
+export function planBaseOf({ originHead = null, exists = () => true } = {}) {
+  return baseRefOf({ originHead, exists });
+}
+
+// The plan part's source: the plan's branch against its base, from their merge base — the branch
+// source the pane already draws. None without either, or when the branch is the base.
+export function planSource({ branch, base }) {
+  if (!branch || !base || branch === base) return null;
+  return { kind: "branch", branch, base };
+}
+
 // The files `git status --porcelain=v1 -z --no-renames` lists: one entry each; a rename or copy
 // (should one still be listed) carries its old name as an extra field, not counted.
 export function countStatus(stdout) {
@@ -198,13 +257,16 @@ export function countStatus(stdout) {
   return n;
 }
 
-// The parts the pane switches between, each with its file count: what is not committed, and the
-// branch against its base when it has one (`branch` null: on the base or detached). The
-// uncommitted part shows first unless it is empty and there is a branch part.
-export function partsOf({ work, branch, base }) {
+// The parts the pane switches between, each with its file count: what is not committed, the
+// branch against its base when it has one (`branch` null: on the base or detached), and a plan
+// session's plan branch (`plan` null: not a plan, or its branch not on origin yet). The
+// uncommitted part shows first unless it is empty; then the plan's, else the branch's.
+export function partsOf({ work, branch, base, plan = null }) {
   const parts = [{ kind: "work", count: work, label: `Uncommitted · ${work}` }];
   if (branch !== null && branch !== undefined && base) {
     parts.push({ kind: "branch", count: branch, label: `Branch vs ${base.replace(/^refs\/remotes\//, "")} · ${branch}` });
   }
-  return { parts, preferred: work === 0 && parts.length > 1 ? "branch" : "work" };
+  if (plan !== null && plan !== undefined) parts.push({ kind: "plan", count: plan, label: `Plan · ${plan}` });
+  const preferred = work !== 0 || parts.length === 1 ? "work" : parts.some((p) => p.kind === "plan") ? "plan" : "branch";
+  return { parts, preferred };
 }

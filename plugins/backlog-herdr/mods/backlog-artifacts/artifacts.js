@@ -15,9 +15,11 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const ARTIFACT_URL = /https:\/\/claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9-]+/;
 const HTML_FILE = /\.html?$/i;
 
-// A transcript's facts before any line is read.
-export function emptyFacts() {
+// A transcript's facts before any line is read. A sub-agent's transcript marks every line a
+// sidechain, so its facts are made with `sidechain` to fold them; a session's own skips them.
+export function emptyFacts({ sidechain = false } = {}) {
   return {
+    sidechain,
     // { url, title, kind, file, doc, markdown, at } in the order first published; `file` is the
     // local HTML a page was published from, `doc` the Claude Docs container id, `markdown` the
     // doc's last Markdown export.
@@ -193,7 +195,7 @@ function onDocs(facts, name, input, text, result) {
 // Folds one transcript line (parsed JSON) into the facts. Lines that are not JSON objects, or
 // carry nothing the tab shows, change nothing.
 export function fold(facts, line) {
-  if (!line || typeof line !== "object" || line.isSidechain) return facts;
+  if (!line || typeof line !== "object" || (line.isSidechain && !facts.sidechain)) return facts;
   // The folder the session started in, against which a relative file_path is read.
   if (facts.cwd === null && typeof line.cwd === "string" && line.cwd) facts.cwd = line.cwd;
   const content = line.message?.content;
@@ -274,3 +276,104 @@ export function followedAddress(selected, focusedAgent, liveAddresses) {
 
 // A Claude projects/ folder name for a working folder, as Claude Code makes it.
 export const folderName = (cwd) => String(cwd ?? "").replace(/[^A-Za-z0-9]/g, "-");
+
+// The plan tag a plan session runs, with its `+`: execute-plan titles its tab `<tag>:execute-plan`;
+// a session started for a plan carries `execute-plan +<tag>` in its launch argv. A copy of
+// backlog-projects/projects.js planTagOf, which this mod cannot import.
+export function planTagOf(terminal, title = null) {
+  const named = /^\+?([A-Za-z0-9][\w.-]*):execute-plan(?![\w-])/.exec(String(title ?? terminal?.name ?? "").trim());
+  if (named) return `+${named[1]}`;
+  const argv = Array.isArray(terminal?.argv) ? terminal.argv.join(" ") : "";
+  const m = /execute-plan\s+(\+[A-Za-z0-9][\w.-]*)/.exec(argv);
+  return m ? m[1] : null;
+}
+
+const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
+
+// Whether a terminal is a repository's project manager. A copy of backlog-projects/projects.js isManager.
+export const isManager = (t) => labelsOf(t)["backlog.agent"] === "project-manager";
+
+// The terminals herdr started for a plan's entries (backlog-herdr execute-plan): its children
+// labelled backlog.entry, as backlog-delivery's entryChildren reads them. Any other child — a dev
+// server a task started under `hc run --bg` — is no entry.
+const entryTerminals = (terminals, address) =>
+  (terminals ?? []).filter((t) => address && t?.parent === address && labelsOf(t)["backlog.entry"]);
+
+// The sub-agents that are a plan's entries, as backlog-delivery's entryAgents reads them: top-level
+// ones given a worktree. An Explore agent, or a reviewer an entry spawned, is none.
+const isEntryAgent = (meta) =>
+  typeof meta?.worktreePath === "string" && Boolean(meta.worktreePath) && !meta.parentAgentId && (meta.spawnDepth ?? 1) <= 1;
+
+// What the followed session is: a project manager, a plan — titled or launched as one, or with
+// entry sessions of its own, live or finished — or a task session.
+export function sessionKind(terminal, title, terminals) {
+  if (isManager(terminal)) return "manager";
+  if (planTagOf(terminal, title)) return "plan";
+  return entryTerminals(terminals, terminal?.address).length > 0 ? "plan" : "task";
+}
+
+// Where a session's sub-agents keep their transcripts: subagents/ in the folder named after its own.
+export function subagentsFolder(transcript) {
+  if (!transcript || !/\.jsonl$/.test(transcript)) return null;
+  return `${String(transcript).replace(/\.jsonl$/, "")}/subagents`;
+}
+
+// The sub-agent transcripts among a subagents/ folder's names, each with its .meta.json beside it.
+export function subagentTranscripts(folder, names) {
+  const found = [];
+  for (const name of names ?? []) {
+    const m = /^agent-([\w-]+)\.jsonl$/.exec(name);
+    if (m) found.push({ id: m[1], file: `${folder}/${name}`, meta: `${folder}/agent-${m[1]}.meta.json` });
+  }
+  return found;
+}
+
+const byLabel = (a, b) => a.label.localeCompare(b.label, undefined, { numeric: true });
+
+// The transcripts a session's artifacts are folded from. A task session: its own. A plan: its own,
+// then each entry's — a backlog-desktop entry's sub-agent transcript (`subagents`: { id, file, meta },
+// meta the parsed .meta.json, named by its description), then a backlog-herdr entry's child
+// terminal's own session, oldest first, finished once the terminal is no longer live.
+export function transcriptSet({ terminal, kind, sessionId, subagents = [], terminals = [] }) {
+  const own = { key: "own", label: kind === "plan" ? "Plan" : null, own: true, sessionId, sidechain: false };
+  if (kind !== "plan") return [own];
+  const agents = subagents.filter((s) => isEntryAgent(s.meta)).map((s) => ({
+    key: `agent-${s.id}`,
+    label: typeof s.meta?.description === "string" && s.meta.description.trim() ? s.meta.description.trim() : `Entry ${s.id}`,
+    own: false, file: s.file, sidechain: true, finished: s.meta?.finished === true,
+  })).sort(byLabel);
+  const children = entryTerminals(terminals, terminal?.address)
+    .slice().sort((a, b) => (a.created_ms ?? 0) - (b.created_ms ?? 0))
+    .map((t) => ({
+      key: `terminal-${t.address}`,
+      label: String(t.title || t.name || t.labels?.["backlog.entry"] || t.address),
+      own: false, address: t.address, sessionId: labelledSession(t), cwd: t.cwd ?? null, sidechain: false, finished: t.state !== "live",
+    }));
+  return [own, ...agents, ...children];
+}
+
+// Whether an entry's transcript is read this tick: unread or still catching up, at once; one that
+// may still grow every quietMs; a finished sub-agent's never again once read to its end.
+export function entryDue(entry, now, quietMs) {
+  if (!entry.pos) return true;
+  if (Number.isFinite(entry.size) && entry.pos < entry.size) return true;
+  if (entry.finished) return false;
+  return now - (entry.readAt ?? 0) >= quietMs;
+}
+
+// The list as the tab shows it, one group per transcript in the set's order, each listed() with a
+// `uid` unique across groups — the session's own keeps its artifact's `at` — leaving out a group
+// with nothing published and a url an earlier group lists.
+export function groupedView(sources, factsOf) {
+  const seen = new Set();
+  const groups = [];
+  for (const source of sources) {
+    const facts = factsOf(source.key);
+    if (!facts) continue;
+    const artifacts = listed(facts).filter((a) => !seen.has(a.url))
+      .map((a) => ({ ...a, uid: source.own ? String(a.at) : `${source.key}-${a.at}` }));
+    for (const a of artifacts) seen.add(a.url);
+    if (artifacts.length > 0) groups.push({ key: source.key, label: source.label, own: Boolean(source.own), artifacts });
+  }
+  return groups;
+}
