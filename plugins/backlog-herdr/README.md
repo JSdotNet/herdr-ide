@@ -99,7 +99,7 @@ model turn.
 
 | Port operation | herdr |
 | --- | --- |
-| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `start-claude.ps1 --backlog-unattended orchestrator --session-id <new id>` with the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode auto` when none is set) and the `--config-dir` of the account chosen for the clone's `origin` repository ([Accounts](#accounts); none for Default), and the brief as `task`; the marker lets the session open its own pull request ([Pull requests](#pull-requests)) |
+| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `pwsh -NoExit -File start-claude.ps1 --backlog-unattended orchestrator --session-id <new id>` with the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode auto` when none is set) and the `--config-dir` of the account chosen for the clone's `origin` repository ([Accounts](#accounts); none for Default), and the brief as `task` — a plan's brief, which the app writes for `/backlog-desktop:execute-plan`, as `/backlog-herdr:execute-plan` with the same tag and landing (`herdrBrief`), every other brief unchanged; the marker lets the session open its own pull request ([Pull requests](#pull-requests)), and `-NoExit` keeps the launcher's own shell, marked and on the same account, once Claude ends |
 | Report id | that new id — Claude's transcript id, the one its `link_session` carries |
 | List | `hc ls --json --all`: the sessions started here by transcript id, and the person's own Claude terminals by address |
 | Read state | the terminal's status: `working` working, `blocked` waiting, `idle` or `done` idle; a live terminal that has not reported yet working |
@@ -904,6 +904,7 @@ hc run --keep --bg pwsh -NoProfile -ExecutionPolicy Bypass -File $HOME\.config\h
 | Keeps `--permission-mode`, `--settings` and `--add-dir` with their values in the resume command | a restored session runs under the profile it was started with |
 | Takes its own `--config-dir <folder>` out of Claude's arguments, sets `CLAUDE_CONFIG_DIR` to it for Claude, and puts it first in the resume command; refuses, with exit code 2, a folder that does not exist or the option without one. Its own `--default-account` (Default chosen on purpose while accounts exist) is taken out the same way, removes an inherited `CLAUDE_CONFIG_DIR`, and is kept in the resume command | herdr passes a tab no environment, so the account travels as an argument, and a restored terminal comes back under the same account, never silently under `~/.claude`. That folder's own `settings.json` is outside what the launcher checks for `bypassPermissions` |
 | Takes its own `--backlog-unattended <plan\|orchestrator>` out of Claude's arguments, sets `BACKLOG_UNATTENDED` to it in Claude's environment and keeps it in the resume command; without it clears `BACKLOG_UNATTENDED`; refuses any other value, or none, with exit code 2 | a session execute-plan or the orchestrator started, and only such a session, opens its pull request unattended ([Pull requests](#pull-requests)), after a restore too |
+| Keeps `-NoExit` in the resume command, before `-File`, when its own PowerShell was started with it there (the orchestrator's starts) | a restored orchestrator tab keeps the launcher's shell, with the marker and the account, once Claude ends, as the first start did |
 
 Telling the prompt from an option's value takes a list of Claude's value-less options: an option
 that takes several values keeps only its first in the resume command, and a prompt after a
@@ -931,6 +932,25 @@ plugin enabled in both hosts too.
 | The marker | `start-claude.ps1 --backlog-unattended plan` (execute-plan's children) or `orchestrator` (every orchestrator start: a project manager's entry, a plan the app queued, a red pull request's fixer) sets `BACKLOG_UNATTENDED` on the `claude` process. A tool call sets the environment only for its own child, never for Claude or its hooks, so a session cannot mark itself. The menu's Agents, Projects and New session starts pass none |
 | The hook | `hooks/pr-policy.mjs`, a Claude Code `PreToolUse` hook on `Bash` and `PowerShell` (`hooks/hooks.json`), in sub-agents too, acting only where herdr set `HC_TERMINAL_ID`, which it does in every terminal it runs: a command that runs `gh pr create` or its alias `gh pr new` — `gh` or `gh.exe`, bare, by path or quoted, after `cd … &&`, `;`, `\|`, `&` or an env assignment — in an unmarked session gets `permissionDecision: "ask"`, so Claude Code's own prompt, tagged with the plugin and the policy, asks the person. A marked session, and every other command, gets no answer: the normal permission flow decides |
 | The person | allows it in the prompt, or declines and the session holds at Personal Validation. A sub-agent's call, in the foreground or the background, asks the same way. In `bypassPermissions`, where no prompt shows, and `dontAsk`, where one is denied without a word, the hook reads the hook input's `permission_mode` and denies the call instead, its reason telling the session to stop at Personal Validation and ask; the person opens it with `!gh pr create …`, which is no tool call |
+
+A bare `claude --resume <id>` the person types in an orchestrator tab once Claude has ended stays
+marked: the orchestrator starts the launcher as `pwsh -NoExit -File start-claude.ps1 …`, so the
+launcher's own shell stays, with the `BACKLOG_UNATTENDED` and `CLAUDE_CONFIG_DIR` it set, and the
+resume inherits both. herdr's own `-NoExit` wrapper shell around it is not ours to mark. Three
+edges follow, all accepted:
+
+- **The leftover shell is marked.** A brand-new `claude` the person types in that shell is marked
+  too. Only the person types there, so no session gains the marker. It is the launcher's shell, so
+  it runs without the person's `$PROFILE` and with `-ExecutionPolicy Bypass`; `claude` must be on
+  `PATH` for a bare resume there.
+- **A hand resume is not restored marked.** Claude ending clears the launcher's resume
+  announcement, so once the person has resumed by hand in the leftover shell, herdr restores that
+  tab after a reboot as its own unmarked shell. That fails safe.
+- **A plan child's terminal after a restore asks.** `execute-plan`'s children run under `hc run`,
+  with no shell, and take no `-NoExit`: their terminal ends with Claude, and herdr tells the plan
+  session it exited. From the second core restore on, herdr runs the restore inside its own
+  `pwsh -NoExit`, so a bare `claude --resume` typed there after Claude has gone is unmarked and its
+  `gh pr create` asks the person. That fails safe.
 
 The hook denies only in those two modes and offers no override a session could type; its own error answers nothing and
 exits 0. It needs Node. It sees `gh pr create` only: `gh api …/pulls`, a GitHub MCP server's

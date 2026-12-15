@@ -244,3 +244,10 @@ test("with no account configured a child's start says nothing of accounts; Defau
     assert.equal(chosen.started.account, "Default");
     assert.deepEqual(chosen.ran.slice(-5), ["id-4", "--default-account", "--permission-mode", "auto", "brief"]);
 });
+
+// A child runs under `hc run`, with no shell around it: its terminal ends with Claude, so herdr
+// tells the plan session it exited. -NoExit would keep a shell there and swallow that note.
+test("a child's launcher shell is not kept open, so its exit still reaches the plan session", () => {
+    const args = runArguments({ name: "n", folder: "D:/w", space: null, tab: "tb2", entryId: ENTRY, transcriptId: "id-1", launcher: LAUNCHER, brief: "brief", marks: true });
+    assert.ok(!args.some((a) => /^[-/]noe/i.test(a)), args.join(" "));
+});
