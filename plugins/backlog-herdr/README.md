@@ -930,28 +930,49 @@ a time. `mods/backlog-artifacts/artifacts.js` folds the transcript, held by `art
 
 ## The Delivery tab
 
-`backlog-delivery` is the Delivery tab of the tool panes, the design's Delivery artboard: the
-delivery run of the session picked in the menu (`backlog.selectedSession`), else of the focused
-tab's agent, as Backlog's delivery surface records it. Its tab is drawn while `list_runs` for the
-worktree has a run naming the session — not merely the newest run there — or the pick is a run
-question (`delivery.js` `hasContent`).
+`backlog-delivery` is the Delivery tab of the tool panes, the design's Delivery artboard: the one
+delivery run of the task session picked in the menu (`backlog.selectedSession`), else of the
+focused tab's agent, as Backlog's delivery surface records it. Its tab is drawn while `list_runs`
+for the worktree has a run naming the session — not merely the newest run there — or the pick is a
+run question (`delivery.js` `hasContent`), and its title carries a working dot while that run is in
+progress.
 
 | Shows | From |
 | --- | --- |
-| The run's flow and title, its kind, repository and status | `list_runs` for the terminal's worktree (`git rev-parse --show-toplevel` of its folder, a drive path spelled with backslashes as the surface files it) under the Herdr mods grant: the newest run naming the terminal's `claude.session`, else the newest still open, else the newest |
-| Its stages in order: done (done or skipped), waiting (under way or blocked) and to do, each with how it went | `get_run`, read again every 3 seconds while the window shows, so a stage that moves redraws the tab; the run list is read again every 15 seconds |
-| A highlighted card while Personal Validation waits on the person; its **Validate** focuses the session's terminal | its stage under way or blocked, or a pending decision recorded, with no approval or rejection yet and the run not done or cancelled |
+| A header: the run's title, flow · kind · branch → base, time elapsed and a status chip (Running, Needs you, Blocked, Parked, Done) | `list_runs` for the terminal's worktree (`git rev-parse --show-toplevel` of its folder, a drive path spelled with backslashes as the surface files it) under the Herdr mods grant: the newest run naming the terminal's `claude.session`, else the newest still open, else the newest; the kind from the run context, else the change kind; the branch from `git branch --show-current` and its base from the branch's pull request (`gh pr list --head`), every minute |
+| A phase stepper in the run's engine order — Update Base, Scope, Plan, Implement ⇄ Review (Implement and Review folded into one loop step with its slice and round), Build & Test, Verify, Spec Check, Ready, Personal Validation (a dashed gate in the needs-you colour), Create Pull Request, Report Back, Summary — each done, skipped, under way or to do, with the time a finished step took | `get_run`, read again every 3 seconds while the window shows, so a stage that moves redraws the tab; the run list is read again every 15 seconds |
+| The detail of the step the run stands at: who ran it, model, effort, round and mode as chips; the slices its executions name; the run's latest moves; and **Open in Backlog** (`backlog://window/sessions`) | each stage's recorded `execution` (`agent` or `skill`, `model`, `effort`, `round`, `mode`, `slice`, `runs`); nothing the run did not record is drawn |
+| A callout while Personal Validation waits on the person; its **Open session** focuses the session's terminal | its stage under way or blocked, or a pending decision recorded, with no approval or rejection yet and the run not done or cancelled |
 
-A plan session runs no flow itself: the tab lists its entries instead, one row each with its run's
-status, the stage it is at and whether Personal Validation waits, and a click opens that entry's
-stages. Its entries are the plan transcript's sub-agents that worked in a worktree
-(`subagents/agent-<id>.meta.json`, `backlog-desktop`'s `execute-plan`) and the herdr terminals
-whose `parent` is the plan and that carry `backlog.entry` (`backlog-herdr`'s); each entry's run is
-`list_runs` for its worktree. A project manager runs no flow either, and the tab says to pick one
-of its sessions. A session whose pane has no folder is read at its terminal's.
+Below 560 px the stepper stacks above the detail, so the tab reads at the tool column's 280 px
+minimum. A plan session runs no flow itself, so this tab has no content for it — its entries are
+[the Plan tab](#the-plan-tab)'s — and a project manager runs none either. A session whose pane has
+no folder is read at its terminal's. Token counts and a pull request's checks have no source under
+the Herdr mods grant and are not drawn.
 
 A delivery run's sub-agent card in the chat opens this tab ([The chat](#the-chat)).
-`mods/backlog-delivery/delivery.js` picks the run and reads its stages, held by `delivery.test.mjs`.
+`mods/backlog-delivery/delivery.js` picks the run, folds its stages into the stepper and reads the
+header and detail, held by `delivery.test.mjs`.
+
+## The Plan tab
+
+The same mod with `props.view: "plan"` is the Plan tab, the design's Plan artboard: the plan a plan
+session runs, drawn only for a plan session (its title or launch names `execute-plan`, or herdr
+entry sessions hang under it). Its title carries done/total, e.g. *4/9*.
+
+| Shows | From |
+| --- | --- |
+| A header: the plan's name, its `plan/` branch → base when the entries' pull requests target one, the current wave of all, and a status chip (Running, Needs you, Waiting, Done) | `get_plan_items` for the plan's `+tag` under the Herdr mods grant, every minute; the base from the plan checkout's `origin/HEAD` |
+| A segmented progress bar and its counts — done or merged, working, needs you, waiting — in the state colours | each entry's Backlog status, its run (`list_runs` on its session's worktree) and its pull request |
+| A callout per entry whose Personal Validation waits on the person, naming its draft pull request; **Open session** focuses that entry's session | the entry's run |
+| The entries in waves — an entry waits for the latest wave it depends on, plus one — each with its state dot, title, flow · stage (with slice and round) · what it needs, points while nothing runs it, and its pull request (`draft #n`, `#n open`, `#n merged`) or *queued* | `dependsOn` resolved against the plan's own entries by id or plan item id (an edge outside the plan does not count); the session from the herdr terminal whose `backlog.entry` label is the entry's id, else the plan transcript's sub-agent named `<n> - <Title>` for it — an exact title first, a name cut to 60 characters only as a prefix, each session given to one entry — and a session that matches no entry listed under *Other sessions*, counted in no total; the pull request from `gh pr list --head <branch>` in that worktree, every minute until merged |
+
+A plan's sessions are the plan transcript's sub-agents that worked in a worktree
+(`subagents/agent-<id>.meta.json`, `backlog-desktop`'s `execute-plan`) and the herdr terminals
+whose `parent` is the plan and that carry `backlog.entry` (`backlog-herdr`'s). While Backlog has no
+entries for the tag, the tab lists those sessions in one group. A row of a started entry focuses its
+session on click. Token counts and pull request checks are not drawn: nothing answers them under
+the grant. `mods/backlog-delivery/plan.js` builds the waves and rows, held by `plan.test.mjs`.
 
 ## Claude after a reboot
 
@@ -1115,7 +1136,7 @@ tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
 | Menu | `sidebar` | shaping sessions, the long-running agents, the sessions by repository, then the open questions (Notifications); New session and the session menu, over a one-row footer: Add machine with the layout settings and Settings buttons beside it | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-notify` (`props.role: "menu"`), `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session, or the Notifications page | `backlog-chat`, the tab, `backlog-sessions` (New session) and `backlog-notify` (`props.view: "question"`) in a `views` stack: `chat`, `main`, `new`, `question` |
 | Activity, inside Session | `activity` | that session's entry, branch, pull request, tasks, context and artifacts, on the right of the `views` stack; shown and hidden by the Session header's Activity button | `backlog-session` |
-| Tool panes | `tools` | a `tool-tabs` stack, a tab each — drawn only while it has content: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` |
+| Tool panes | `tools` | a `tool-tabs` stack, a tab each — drawn only while it has content: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Plan, a plan session's entries in waves; Delivery, a task session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` (`props.view: "plan"`); `backlog-delivery` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
 Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`, pinned at that
@@ -1135,7 +1156,7 @@ holds every `header` in the layout to the fields that version accepts.
 
 It draws only the tabs that have content for what the panes follow, for a session picked in the menu
 and for a question picked in Notifications alike. Each pane says whether it has content for the
-terminal it follows in herdr shared state `backlog.toolContent` (`{ [tab]: { key, has, at } }`), and
+terminal it follows in herdr shared state `backlog.toolContent` (`{ [tab]: { key, has, at, mark } }`), and
 the header draws a tab when Layout settings has it on and its pane said yes for the current key: the
 picked terminal, `q:<question id>` for a question with no live terminal, else the focused agent. A
 tab whose pane has not said yet for that key is drawn, so a pane that has not loaded is never hidden
@@ -1147,7 +1168,10 @@ active tab is not drawn, the first drawn one is selected. With no tab to draw th
 rail on their own, coming back once a tab has content. The rule reopens only a collapse it made: a
 collapse the person made stays, and an area the person opens with nothing to show stays open until
 content comes and goes, or another session or question is picked. It leaves the area alone while an
-area is full screen or the Tool panes are off. `mods/backlog-area/tool-tabs.js` holds the rules —
+area is full screen or the Tool panes are off. A pane may also report a `mark` for its tab's title —
+`{ count }` a count chip (the Plan tab's done/total), `{ live: true }` a working dot (the Delivery
+tab's run in progress) — which the header draws beside the title while the report is for the current
+key (`tabMark`). `mods/backlog-area/tool-tabs.js` holds the rules —
 byte copies in each pane and in `backlog-notify` (`tests/shared-copies.test.mjs`) — and
 `tool-tabs.test.mjs` their tests.
 
@@ -1196,7 +1220,7 @@ resolves it, never the repository. Settings beside it still opens herdr's own se
 | --- | --- |
 | Top bar | `topbar` |
 | Menu, and each of its parts: Shaping, Agents, Projects (Notifications goes with the Menu) | `sidebar`; `backlog-shaping`, `backlog-agents`, `backlog-projects` |
-| Tool panes, and each tab: Changes, Devbook, Artifacts, Delivery | `tools`; `changes`, `devbook`, `artifacts`, `delivery` |
+| Tool panes, and each tab: Changes, Devbook, Artifacts, Plan, Delivery | `tools`; `changes`, `devbook`, `artifacts`, `plan`, `delivery` |
 | Queue | `queue` |
 
 The Session area is always on, and its Activity pane is no part: the Session header's Activity button shows and hides it. A switch applies at once: off hides the part and its rail

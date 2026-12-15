@@ -45,7 +45,7 @@ import {
 } from "./agent-settings.js";
 import { claudeFiles } from "./claude-files.js";
 import { SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
-import { CONTENT, autoCollapse, emptyLabel, shownTabs, toolKey } from "./tool-tabs.js";
+import { CONTENT, autoCollapse, emptyLabel, shownTabs, tabMark, toolKey } from "./tool-tabs.js";
 import {
   AGENT_SETTINGS_COMMAND, ANSWER_COMMAND, PICKED_QUESTION, answerPick, NEW_SESSION_COMMAND, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW,
   TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS,
@@ -860,16 +860,22 @@ export default class Area extends View {
     const full = shared(FULL);
     const isFull = full?.area === area;
     const views = area === "session" ? find(tree(), VIEWS.stack) : null;
-    const tab = (node, id, child, text) => div()
+    // A tool tab's title may carry its pane's mark (./tool-tabs.js tabMark): a count chip, a live dot.
+    const tab = (node, id, child, text, mark = null) => h_flex()
       .id(`view-${id}-${child}`)
       .px(8)
+      .gap(5)
+      .items_center()
       .rounded(5)
       .cursor_pointer()
       .text_color(node?.active === child ? t.foreground : t.muted)
       .when(node?.active === child, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("layout.select", { stack: id, child }))
-      .child(text);
+      .child(text)
+      .when(Boolean(mark?.count), (el) => el.child(div().id(`view-${id}-${child}-count`).px(5).rounded_full().border(1).border_color(t.border)
+        .text_size(10).text_color(t.muted).child(mark.count)))
+      .when(mark?.live === true, (el) => el.child(div().id(`view-${id}-${child}-live`).size(6).rounded_full().bg(t.working)));
     const view = (child, text) => tab(views, VIEWS.stack, child, text);
     const tabs = stack ? find(tree(), stack) : null;
     // The Tool panes draw only the tabs with content (./tool-tabs.js); hiding one is not drawing it,
@@ -898,7 +904,7 @@ export default class Area extends View {
         .when(Boolean(sessionName), (el) => el.child(div().id(`scope-${area}`).min_w(0).truncate().text_size(11)
           .text_color(t.foreground).tooltip(sessionHeaderTip(area === "session" ? views?.active : null, sessionName)).child(sessionName)))
         .when(shown.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
-          .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id)))))
+          .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id, toolTabs ? tabMark(shared(CONTENT), c.id, toolTabs.key) : null)))))
         .when(Boolean(nothing), (el) => el.child(div().id("tools-nothing").min_w(0).truncate().text_size(11).text_color(t.muted).child(nothing))))
       .when(Boolean(views), (el) => el.child(h_flex().gap(2).text_size(11)
         .child(view(VIEWS.chat, "Chat"))
