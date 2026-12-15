@@ -15,7 +15,7 @@ import { endpointOf, outcomeOf } from "../skills/project-manager/assets/pm-grant
 import * as logic from "../skills/project-manager/assets/pm-logic.mjs";
 
 const {
-  aboutOf, blockedOf, checkInOf, closableEntries, closingPullRequests, digestLineOf, entryHintOf, mergedSinceOf,
+  aboutOf, blockedOf, checkInOf, closableEntries, closingPullRequests, answerArgsOf, digestLineOf, DIGEST_KINDS, entryHintOf, mergedSinceOf,
   passUpOf, projectManagerGrantOf, repeatedStageOf, returnedOf, routeAll, routeQuestion, sessionOf, steerRefusal, stuckOf, watchListOf,
 } = logic;
 
@@ -303,12 +303,24 @@ test("an entry closes on a merge into the default branch or a plan/ branch, neve
 // ── The digest (ADR 0080 §2.9) ──────────────────────────────────────────────────────────────
 
 test("every answer and steer carries the line that settled it", () => {
-  assert.throws(() => digestLineOf({ kind: "answer", repository: REPO, subject: "q1", text: "Use plugins/" }), /settledBy/);
+  assert.throws(() => answerArgsOf("q1", { text: "Use plugins/" }), /settledBy/);
+  assert.deepEqual(answerArgsOf("q1", { text: "Use plugins/", settledBy: " plan entry 4 " }), { notificationId: "q1", choiceIds: undefined, text: "Use plugins/", note: undefined, settledBy: "plan entry 4" });
   assert.throws(() => digestLineOf({ kind: "steer", repository: REPO, subject: MINE, text: "Nudge", settledBy: "  " }), /settledBy/);
-  assert.throws(() => digestLineOf({ kind: "queue", repository: REPO }), /Unknown digest kind/);
-  const line = digestLineOf({ kind: "steer", repository: REPO, subject: MINE, text: "Nudge", settledBy: "plan entry 4: 'never --force'", at: "t" });
-  assert.deepEqual(line, { at: "t", kind: "steer", repository: REPO, subject: MINE, text: "Nudge", settledBy: "plan entry 4: 'never --force'" });
-  assert.equal(digestLineOf({ kind: "follow-up", repository: REPO, subject: "run-b", text: "Retry" }).settledBy, null);
+  const line = digestLineOf({ kind: "steer", repository: REPO, subject: MINE, text: "Nudge", settledBy: "plan entry 4: 'never --force'" });
+  assert.deepEqual(line, { repository: REPO, kind: "steer", subject: MINE, decision: "Nudge", note: "plan entry 4: 'never --force'" });
+  assert.equal("note" in digestLineOf({ kind: "follow-up", repository: REPO, subject: "run-b", text: "Retry" }), false);
+});
+
+test("the digest records the tick's kinds, and only a verdict carries its pull request, head and merge order", () => {
+  // An answer and a gate approved are the app's to record, from the call itself.
+  for (const kind of ["answer", "gate-decision", "pass-up", "close", "gate", "queue"]) {
+    assert.throws(() => digestLineOf({ kind, repository: REPO }), /Unknown digest kind/, kind);
+  }
+  assert.deepEqual([...DIGEST_KINDS], ["steer", "verdict", "gate-to-person", "follow-up"]);
+  const verdict = digestLineOf({ kind: "verdict", repository: REPO, subject: "#12@abc1234", text: "ready", pullRequest: 12, head: "abc1234def", mergeOrder: [12, "9"] });
+  assert.deepEqual(verdict, { repository: REPO, kind: "verdict", subject: "#12@abc1234", decision: "ready", pullRequest: 12, head: "abc1234def", mergeOrder: [12, 9] });
+  const passed = digestLineOf({ kind: "gate-to-person", repository: REPO, subject: "r-fix:pv", text: "a fixer", pullRequest: 12, head: "x", mergeOrder: [1] });
+  assert.deepEqual(Object.keys(passed), ["repository", "kind", "subject", "decision"]);
 });
 
 // ── pm-call.mjs over a stand-in grant ───────────────────────────────────────────────────────
@@ -367,18 +379,19 @@ test("tick lists its own sessions and questions under its repository, and queues
   assert.ok(fs.existsSync(path.join(stateDir, "checked-in", "JSdotNet__Backlog.json")), "no heartbeat for the orchestrator");
 });
 
-test("an answer without its settling line is refused before it is sent; with one it lands in the digest", () => {
-  const { pm, calls, file, stateDir } = harness({ answer_question: { accepted: true } });
+test("an answer without its settling line is refused before it is sent; with one it travels with the answer to the app's digest", () => {
+  const { pm, calls, file, stateDir } = harness({ answer_question: { accepted: true }, list_digest: { from: "f", entries: [{ kind: "answer", subject: "q1" }], mergeOrder: null } });
   const bare = pm("answer", REPO, "q1", file("a.json", { text: "plugins/backlog-herdr" }));
   assert.equal(bare.status, 1);
   assert.match(bare.err, /settledBy/);
   assert.deepEqual(calls(), []);
   const ok = pm("answer", REPO, "q1", file("b.json", { text: "plugins/backlog-herdr", settledBy: "plan entry 4: 'stay in the plugin'" }));
   assert.equal(ok.status, 0, ok.err);
-  assert.deepEqual(calls().map((c) => c.tool), ["answer_question"]);
-  const digest = fs.readFileSync(path.join(stateDir, "digest", "JSdotNet__Backlog.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  assert.deepEqual(digest.map((d) => [d.kind, d.subject, d.settledBy]), [["answer", "q1", "plan entry 4: 'stay in the plugin'"]]);
-  assert.deepEqual(pm("digest", REPO).out.lines.length, 1);
+  assert.deepEqual(calls().map((c) => [c.tool, c.args.settledBy]), [["answer_question", "plan entry 4: 'stay in the plugin'"]]);
+  assert.equal(fs.existsSync(path.join(stateDir, "digest")), false, "no local digest");
+  const read = pm("digest", REPO, "--since", "2026-12-15T00:00:00Z");
+  assert.deepEqual(read.out.lines.length, 1);
+  assert.deepEqual(calls().at(-1), { tool: "list_digest", args: { repository: REPO, since: "2026-12-15T00:00:00Z" } });
 });
 
 test("watch flags its stuck sessions and blocked runs; steer refuses one not stuck, not its own, or a gate answer", () => {
@@ -573,17 +586,35 @@ test("prs reviews read only: new heads with readiness, overlap and entry; one ve
     assert.ok(["pr list", "api graphql"].some((k) => args.join(" ").startsWith(k.split(" ")[0]) && args.join(" ").includes(k)), `not a read: gh ${args.join(" ")}`);
     assert.doesNotMatch(args.join(" "), /\b(comment|review|merge|ready|edit|close)\b/);
   }
-  const digest = fs.readFileSync(path.join(h.stateDir, "digest", "JSdotNet__Backlog.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  assert.deepEqual(digest.map((d) => [d.kind, d.subject]), [["verdict", "#1@h1aaaaa"]]);
-
-  // The merge order last reported is kept for the orchestrator's mend (local ADR 0038 §6).
-  const kept = JSON.parse(fs.readFileSync(path.join(h.stateDir, "merge-order", "JSdotNet__Backlog.json"), "utf8"));
-  assert.equal(kept.repository, REPO);
-  assert.deepEqual(kept.order, h.pm("prs", REPO).out.order.map((o) => o.number));
-  assert.deepEqual(kept.order, [1, 2], "the ready one first");
-  fs.rmSync(path.join(h.stateDir, "merge-order"), { recursive: true });
+  // Each verdict goes to the app's digest with its pull request, head commit and the merge order
+  // it leaves — the order the orchestrator's mend reads back (local ADR 0038 §6); nothing local.
+  const recorded = () => h.calls().filter((c) => c.tool === "record_digest").map((c) => c.args);
+  assert.deepEqual(recorded(), [{ repository: REPO, kind: "verdict", subject: "#1@h1aaaaa", decision: "Review of #1 at h1aaaaa: ready — fits its entry.", note: "AC 1", pullRequest: 1, head: v.out.head, mergeOrder: [1, 2] }]);
+  assert.deepEqual(h.pm("prs", REPO).out.order.map((o) => o.number), [1, 2], "the ready one first");
+  assert.equal(fs.existsSync(path.join(h.stateDir, "merge-order")), false, "no merge-order file");
+  assert.equal(fs.existsSync(path.join(h.stateDir, "digest")), false, "no local digest");
   assert.equal(h.pm("verdict", REPO, "2", h.file("v3.json", { verdict: "fix", reasons: ["red checks"], settledBy: "checks" })).status, 0);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(h.stateDir, "merge-order", "JSdotNet__Backlog.json"), "utf8")).order, [1, 2], "a verdict reports the order too");
+  assert.deepEqual(recorded().at(-1).mergeOrder, [1, 2], "a verdict reports the order too");
+
+  // Its note is recorded against the entry under the grant, once.
+  const noted = h.pm("noted", REPO, "1");
+  assert.equal(noted.status, 0, noted.err);
+  assert.deepEqual(h.calls().filter((c) => c.tool === "comment").map((c) => c.args), [{ id: "e1", text: v.out.note }]);
+  assert.equal(h.pm("noted", REPO, "1").out.noted, false);
+  assert.equal(h.calls().filter((c) => c.tool === "comment").length, 1);
+});
+
+test("a verdict the digest refuses is not given: the same head can be reviewed again", () => {
+  const h = withTools(harness({ find_item: { id: "e1", title: "5 - Review" } }), {
+    "pr list": [pr(1, { files: ["a.cs"] })],
+    "api graphql": { data: { repository: { pullRequests: { nodes: [{ number: 1, reviewThreads: { nodes: [] } }] } } } },
+  });
+  assert.equal(h.pm("prs", REPO).status, 0);
+  fs.writeFileSync(path.join(h.home, "fake-grant.mjs"), "if (process.argv[2] === 'record_digest') { process.stderr.write('record_digest: refused'); process.exit(1); }\n" + FAKE_GRANT);
+  const refused = h.pm("verdict", REPO, "1", h.file("v.json", { verdict: "ready", reasons: ["fits"] }));
+  assert.equal(refused.status, 1);
+  assert.match(refused.err, /refused/);
+  assert.deepEqual(h.pm("prs", REPO).out.targets.map((t) => t.number), [1]);
 });
 
 test("gates: a fixer's goes to the person unjudged; a queued one is approved through decide_gate only past every check", () => {
@@ -614,9 +645,9 @@ test("gates: a fixer's goes to the person unjudged; a queued one is approved thr
   assert.deepEqual([decided[0].args.runId, decided[0].args.gate, decided[0].args.decision], ["r-q", "pv", "approve"]);
   assert.match(decided[0].args.note, /AC 1/);
   assert.match(h.pm("decide", REPO, "r-q", h.file("j3.json", yes)).err, /decided already/);
-  // The approval is the app's digest's to record; the gate passed to the person is this one's.
-  const digest = fs.readFileSync(path.join(h.stateDir, "digest", "JSdotNet__Backlog.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  assert.deepEqual(digest.map((d) => [d.kind, d.subject]), [["gate", "r-fix:pv"]]);
+  // The approval is the app's digest's to record from decide_gate; the gate passed to the person
+  // is recorded through record_digest, under the grant.
+  assert.deepEqual(h.calls().filter((c) => c.tool === "record_digest").map((c) => [c.args.kind, c.args.subject]), [["gate-to-person", "r-fix:pv"]]);
 });
 
 test("a gate whose scripted checks fail, or whose budget was never read, is the person's whatever the judge says", () => {

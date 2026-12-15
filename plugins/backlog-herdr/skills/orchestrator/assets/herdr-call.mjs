@@ -37,7 +37,8 @@
 // agent-settings.json under herdr's app home is the person's: a start reads its entry-session profile
 // and the account the clone's repository runs under; dispatch and mend answer that account and why.
 // mend takes the pull requests a merge left behind in the merge order the repository's project
-// manager last reported, which its pm-call.mjs keeps in project-manager/merge-order/<owner__name>.json.
+// manager last reported, read from Backlog's digest (list_digest), where its pm-call.mjs records
+// each verdict with the merge order then.
 
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -86,8 +87,8 @@ const TICK = path.join(CONFIG, "backlog", "orchestrator-tick.jsonl");
 const RED = path.join(CONFIG, "backlog", "orchestrator-red.json");
 // Each project manager's last tick, one <owner__name>.json each, written by its pm-call.mjs.
 const MANAGERS = path.join(CONFIG, "backlog", "project-manager", "checked-in");
-// The merge order each project manager last reported, one <owner__name>.json each, by its pm-call.mjs.
-const MERGE_ORDERS = path.join(CONFIG, "backlog", "project-manager", "merge-order");
+// How far back the merge order a project manager last reported is read from Backlog's digest.
+const MERGE_ORDER_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 // A red reading older than this is not trusted to hold starts: mend may have been turned off.
 const RED_FRESH_MS = 2 * 60 * 60 * 1000;
 // Sessions started longer ago than this are no longer read for a usage limit.
@@ -294,13 +295,15 @@ function heartbeats() {
     return beats;
 }
 
-// The merge order <repository>'s project manager last reported, or null when it reported none.
-function mergeOrderOf(repository) {
-    const file = path.join(MERGE_ORDERS, `${String(repository).replace(/[^\w.-]+/g, "__")}.json`);
+// The merge order <repository>'s project manager last reported: the one its newest verdict of the
+// last week carried in Backlog's digest (list_digest), or null when it reported none.
+async function mergeOrderOf(repository) {
     try {
-        return reportedMergeOrder(JSON.parse(fs.readFileSync(file, "utf8")), repository);
+        const since = new Date(Date.now() - MERGE_ORDER_WINDOW_MS).toISOString();
+        const read = await backlog.call("list_digest", { repository, kind: "verdict", since });
+        return reportedMergeOrder({ repository, order: read?.mergeOrder ?? null }, repository);
     } catch {
-        // None reported, or half written: oldest first.
+        // No digest to read: oldest first.
         return null;
     }
 }
@@ -530,7 +533,7 @@ async function step(command, rest, given, plans = DEFAULTS.plans) {
                 const baseHead = gh(folder, ["api", `repos/${repo.nameWithOwner}/commits/${branch}`, "--jq", "{sha: .sha}"]).sha;
                 const open = gh(folder, ["pr", "list", "--state", "open", "--base", branch, "--limit", "100", "--json", BEHIND_FIELDS]);
                 const listed = await host.list();
-                updaters = updatersFor({ repository: repo.nameWithOwner, branch, baseHead, pullRequests: open, sessions: listed, records: records.all(), watched: await workingBranches(listed), order: mergeOrderOf(repo.nameWithOwner) });
+                updaters = updatersFor({ repository: repo.nameWithOwner, branch, baseHead, pullRequests: open, sessions: listed, records: records.all(), watched: await workingBranches(listed), order: await mergeOrderOf(repo.nameWithOwner) });
             } catch (failure) {
                 outcomes.push({ folder, update: true, outcome: "error", reason: failure?.message ?? String(failure) });
             }
