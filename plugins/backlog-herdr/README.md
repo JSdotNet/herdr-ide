@@ -235,6 +235,7 @@ as a **child** of that tab's terminal, so the plan session owns its entry sessio
 | Wait | `hc wait --children any`, which answers on a child's news — a turn ended, it blocked, failed or exited — instead of polling; herdr also types a note into the plan session when a child blocks, fails or exits |
 | Read, steer | `hc read`, `hc send` (never `--force`: a blocked child waits on the person) |
 | Stop | no `--outlive-parent`: ending the plan session ends every child still running |
+| Gates | `assets/children-call.mjs manager <owner/name>` at each dispatch reads the repository's project manager heartbeat; ticked in the last 40 minutes, the child's brief has it wait on each gate through `wait_gate`, which the project manager approves inside the queued work or passes to the person, and carry on to its pull request (local ADR 0080 §3); otherwise it parks at its first gate and lands a draft, as Claude Desktop's `execute-plan` always does |
 
 The brief, the landing modes and the handoff are `backlog-tools/resources/execute-plan/assets/`'s,
 byte for byte, held by `tests/shared-copies.test.mjs`; `tests/plan-children.test.mjs` drives the

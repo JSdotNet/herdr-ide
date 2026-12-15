@@ -13,6 +13,8 @@ import {
     entryOfFolder,
     labelsOf,
     launcherMarks,
+    managerOf,
+    MANAGER_FRESH_MINUTES,
     planChildren,
     runArguments,
     worktreeFolder,
@@ -243,4 +245,40 @@ test("with no account configured a child's start says nothing of accounts; Defau
     const chosen = await start({ profile: { mode: "auto" }, pluginCacheFile: null, configDir: null, account: { id: "default", name: "Default" }, reason: "entry sessions' account", accounts: 1, defaultAccount: true });
     assert.equal(chosen.started.account, "Default");
     assert.deepEqual(chosen.ran.slice(-5), ["id-4", "--default-account", "--permission-mode", "auto", "brief"]);
+});
+
+// Gates through the project manager (local ADR 0080 §3): checked in while its heartbeat is fresh.
+const NOW = Date.parse("2026-12-15T12:00:00Z");
+const minutesAgo = (m) => new Date(NOW - m * 60_000).toISOString();
+
+test("a project manager is checked in while its last heartbeat for the repository is under 40 minutes old", () => {
+    assert.equal(MANAGER_FRESH_MINUTES, 40);
+    const beats = [
+        { repository: "JSdotNet/Backlog", at: minutesAgo(90) },
+        { repository: "jsdotnet/backlog", at: minutesAgo(12) },
+        { repository: "JSdotNet/Other", at: minutesAgo(1) },
+    ];
+    assert.deepEqual(managerOf(beats, "JSdotNet/Backlog", NOW), { repository: "JSdotNet/Backlog", checkedIn: true, at: minutesAgo(12) });
+    assert.equal(managerOf([{ repository: "JSdotNet/Backlog", at: minutesAgo(40) }], "JSdotNet/Backlog", NOW).checkedIn, true);
+    assert.equal(managerOf([{ repository: "JSdotNet/Backlog", at: minutesAgo(41) }], "JSdotNet/Backlog", NOW).checkedIn, false);
+});
+
+test("no heartbeat, another repository's, or an unreadable one leaves the entry to park as before", () => {
+    assert.deepEqual(managerOf([], "JSdotNet/Backlog", NOW), { repository: "JSdotNet/Backlog", checkedIn: false, at: null });
+    assert.equal(managerOf(null, "JSdotNet/Backlog", NOW).checkedIn, false);
+    assert.equal(managerOf([{ repository: "JSdotNet/Other", at: minutesAgo(1) }], "JSdotNet/Backlog", NOW).checkedIn, false);
+    assert.equal(managerOf([{ repository: "JSdotNet/Backlog", at: "not a date" }, {}], "JSdotNet/Backlog", NOW).checkedIn, false);
+    assert.equal(managerOf([{ repository: "JSdotNet/Backlog", at: minutesAgo(1) }], "", NOW).checkedIn, false);
+});
+
+test("the skill reads the project manager at each dispatch and swaps the brief's gate step only when one is checked in", () => {
+    assert.match(SKILL, /children-call\.mjs manager <its repository>/);
+    assert.match(SKILL, /\*\*Gates with a project manager\*\* when `checkedIn` is true, as written otherwise/);
+    const brief = fs.readFileSync(path.join(HERE, "..", "skills", "execute-plan", "assets", "item-brief.md"), "utf8");
+    const [header, body] = brief.split(/^---$/m);
+    assert.match(header, /\*\*Gates with a project manager\*\*/);
+    assert.match(header, /call `wait_gate`/);
+    assert.match(header, /never park/);
+    assert.doesNotMatch(body, /wait_gate/, "the brief Claude Desktop sends keeps today's park-and-draft step");
+    assert.match(body, /park with `approval: pending`/);
 });

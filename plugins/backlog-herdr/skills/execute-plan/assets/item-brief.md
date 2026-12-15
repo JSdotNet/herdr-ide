@@ -28,6 +28,30 @@ message is its return, its completion wakes the orchestrator, and its worktree i
 `list_events` never show it, its flow's usage is counted in the orchestrator's session, and
 the host has no row to open or archive.
 
+**Gates with a project manager** (local ADR 0080 §3; `backlog-herdr`'s `execute-plan` only —
+Claude Desktop's sends step 3 below as written). When a project manager is checked in for the
+entry's repository at dispatch, the brief's step 3 is replaced, word for word, by:
+
+> 3. **Gates.** A project manager is checked in for `<repository>`. At every gate the repository
+>    declares — Personal Validation and, when `.devbook/config.json` lists it, `create-pr` —
+>    record `approval: pending`, then call `wait_gate` on the flow's run and gate and wait:
+>    Backlog holds the gate for the project manager first, which approves it inside the work the
+>    person queued or passes it to the person. `{ pending: true }` → call it again; never park,
+>    never decide the gate yourself, and never land a stand-in draft while it waits. A run Backlog
+>    holds no gate for — no sequencer run, or `wait_gate` refused — parks instead: park with
+>    `approval: pending`, never self-approved, land the change as the draft that stands in for
+>    every gate, and finish the flow's run as `parked`.
+>    - `approve` → record the decision with its `by`, and carry on through the flow to the pull
+>      request, still opened as a draft as step 4 says — `execute-plan` takes it out of draft when
+>      it lands it, so the flow's Ready leaves it in draft — its body naming each gate's decision
+>      and who gave it. Step 5's `comment` gives that decision instead of `pending`. Finish the
+>      flow's run as `done`.
+>    - `revise` → do what its note asks through the flow's own loop, then wait on the gate again.
+>    - `decline` → finish the flow's run as `blocked` and return
+>      `blocked <gate>: declined — <its note>`, `<gate>` the gate's step id.
+
+With none checked in, step 3 stays as written: the entry parks and lands its draft.
+
 ---
 
 You run one entry of the Backlog plan `<tag>`: `<n> - <Title>` (id `<id>`) in `<repository>`,

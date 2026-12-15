@@ -16,6 +16,9 @@
 // `plan`, the marker that lets it open its pull request unattended (hooks/pr-policy.mjs).
 
 import { profileArguments } from "./agent-settings.mjs";
+import { MANAGER_FRESH_MINUTES, managersCheckedIn } from "../../orchestrator/assets/orchestrator-logic.mjs";
+
+export { MANAGER_FRESH_MINUTES };
 
 export const WORKTREE_ROOT = "D:/worktrees/herdr";
 
@@ -72,6 +75,20 @@ export function entryOfFolder(cwd) {
 // question, which fails safe. children-call.mjs reads the installed launcher.
 export function launcherMarks(text) {
     return /^\s*# accepts: --backlog-unattended\s*$/m.test(String(text ?? ""));
+}
+
+// Whether a project manager is checked in for `repository`, from the heartbeats its pm-call.mjs
+// writes ({ repository, at } each), by the orchestrator's own liveness rule (managersCheckedIn,
+// MANAGER_FRESH_MINUTES): { repository, checkedIn, at }, `at` its last tick or null. Decides an
+// entry's gates at dispatch: checked in, the entry waits on its gate through `wait_gate`; not, it
+// parks and lands its draft as before (item-brief.md **Gates with a project manager**).
+export function managerOf(heartbeats, repository, now = Date.now(), freshMinutes = MANAGER_FRESH_MINUTES) {
+    const key = String(repository ?? "").trim().toLowerCase();
+    const mine = (heartbeats ?? []).filter((beat) => key && String(beat?.repository ?? "").trim().toLowerCase() === key);
+    const times = mine.map((beat) => Date.parse(beat?.at ?? "")).filter(Number.isFinite);
+    const at = times.length ? Math.max(...times) : null;
+    const checkedIn = Boolean(key) && managersCheckedIn(mine, now, freshMinutes).has(key);
+    return { repository: repository ?? null, checkedIn, at: at === null ? null : new Date(at).toISOString() };
 }
 
 // The argv the child runs: the launcher, marked `plan` when it takes the marker (`marks`), on a

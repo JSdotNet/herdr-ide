@@ -125,10 +125,11 @@ Suits a chain.
 
 ## Gates
 
-Nobody answers a gate, so every entry *parks* at its first one with `approval: pending`, never
-self-approved, and lands as a draft pull request whose body is the review handoff — the draft
-stands in for every gate, as the delivery engine's own `draft-pr-contract.md` has it. Personal
-Validation moves onto the drafts.
+Where no project manager answers — always in Claude Desktop's `execute-plan`, and in herdr's with
+none checked in for the entry's repository — nobody answers a gate, so the entry *parks* at its
+first one with `approval: pending`, never self-approved, and lands as a draft pull request whose
+body is the review handoff — the draft stands in for every gate, as the delivery engine's own
+`draft-pr-contract.md` has it. Personal Validation moves onto the drafts.
 
 - **Branch**: entries merge into `<integration>` per above; the closing draft is the person's one
   gate.
@@ -138,6 +139,22 @@ Validation moves onto the drafts.
   red after one `delivery:fix-pr-checks` pass, gets
   `set_blocked` with the reason and a `comment`; nothing outside its downstream waits on it. A
   resumed run re-checks every blocked entry and clears the block when the cause is gone.
+
+**With a project manager checked in** (local ADR 0080 §3; `backlog-herdr`'s `execute-plan` only,
+read at each dispatch — Claude Desktop's parks every entry as above). An entry of a repository
+whose project manager is checked in when it starts gets the brief's step 3 from **Gates with a
+project manager** in `item-brief.md`: at each gate it calls `wait_gate` and waits, instead of
+parking. Backlog holds the gate for that project manager first; it approves inside the work the
+person queued, or passes the gate to the person, and the session waits on whichever answers. Once
+the gate is decided the session carries on through its flow and returns `pr <url>` like any other
+entry, so it lands as above — merged into `<integration>` in branch mode, stacked on in stacked
+mode — and its dependents start as soon as it has. A `decline` returns `blocked` and stops only
+its dependents. A gate may reach the person directly — the project manager's heartbeat is local,
+and Backlog holds a gate only for one it saw check in — and an entry whose project manager stops
+while it waits keeps waiting: either way the gate reaches the person as ADR 0041 routes it, in
+`list_needs_you` and the bell, and `hc wait` reads the child as working, not blocked, until it
+is answered. A run Backlog holds no gate for parks as above. The closing draft is still the
+person's gate in branch mode, and the person still merges bottom-up in stacked mode.
 
 ## Manual entries
 
