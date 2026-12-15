@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 import { memoryRecords } from "../skills/orchestrator/assets/herdr-host.mjs";
 import {
     aboutOf,
+    cleanUpEnded,
+    cleanupLine,
     dispatchedSessions,
     dispatchWithinLimits,
     endedByRepository,
@@ -351,4 +353,78 @@ test("SKILL.md runs each rule: the limits file, route, report, and the kill swit
     for (const phrase of ["--limits", "herdr-call.mjs route", "herdr-call.mjs report", "orchestrator-inbox", "kill switch", "budget", "cap", "paused"]) {
         assert.ok(SKILL.includes(phrase), `SKILL.md never names ${phrase}`);
     }
+});
+
+// ── Clean up after merged or closed work ───────────────────────────────────────────────────
+
+// Four sessions started here, as the record holds them: one merged and ended, one closed and ended
+// with uncommitted changes, one merged but still running, one ended with its pull request open.
+async function cleanupScene() {
+    const host = fakeSessionHost();
+    const ids = [];
+    for (const title of ["merged", "closed", "running", "open"]) ids.push(await host.sessionId(await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title })));
+    const records = memoryRecords(ids.map((id, i) => ({ transcriptId: id, requestId: `r${i}`, title: ["merged", "closed", "running", "open"][i], cwd: "D:/Repos/Backlog", folder: `D:/worktrees/herdr/Backlog/w-${i}`, repository: "JSdotNet/Backlog" })));
+    host.gone(ids[0]);
+    host.gone(ids[1]);
+    host.gone(ids[3]);
+    host.dirty.add(ids[1]);
+    const states = { 0: "MERGED", 1: "CLOSED", 2: "MERGED", 3: "OPEN" };
+    const asked = [];
+    const pullRequestOf = async (record) => {
+        asked.push(record.title);
+        const i = ids.indexOf(record.transcriptId);
+        return { number: 100 + i, state: states[i] };
+    };
+    return { host, ids, records, pullRequestOf, asked };
+}
+
+test("Clean up takes each session whose tab ended and whose pull request merged or closed, and no other", async () => {
+    const { host, ids, records, pullRequestOf, asked } = await cleanupScene();
+    const { stopped, outcomes } = await cleanUpEnded({ host, records, pullRequestOf });
+    assert.equal(stopped, false);
+    assert.deepEqual(asked, ["merged", "closed", "open"], "a running session's pull request is not even looked up");
+    assert.deepEqual(outcomes.map((o) => [o.title, o.pr.state, o.outcome, o.reason ?? null]), [
+        ["merged", "MERGED", "cleaned", null],
+        ["closed", "CLOSED", "skipped", "uncommitted changes"],
+    ]);
+    assert.deepEqual(host.calls.filter((c) => c.operation === "cleanUp").map((c) => c.args.id), [ids[0], ids[1]]);
+});
+
+test("a session already cleaned up, or with no pull request, is passed over in silence", async () => {
+    const { host, records, pullRequestOf, ids } = await cleanupScene();
+    records.put({ transcriptId: ids[0], cleanedAt: 1 });
+    const none = async (record) => (record.transcriptId === ids[1] ? null : pullRequestOf(record));
+    const { outcomes } = await cleanUpEnded({ host, records, pullRequestOf: none });
+    assert.deepEqual(outcomes, []);
+});
+
+test("the kill switch holds Clean up, and a host without it cleans nothing", async () => {
+    const { host, records, pullRequestOf } = await cleanupScene();
+    assert.deepEqual(await cleanUpEnded({ host, records, pullRequestOf, limits: limitsFrom({ checkIn: checkIn({ killSwitch: true }) }) }), { stopped: true, outcomes: [] });
+    assert.ok(!host.calls.some((c) => c.operation === "cleanUp"));
+    const { cleanUp, ...withoutCleanUp } = host;
+    void cleanUp;
+    assert.deepEqual(await cleanUpEnded({ host: withoutCleanUp, records, pullRequestOf }), { stopped: false, outcomes: [] });
+});
+
+test("a pull request lookup that fails is said for that session, and the rest go on", async () => {
+    const { host, records, ids, pullRequestOf } = await cleanupScene();
+    const flaky = async (record) => {
+        if (record.transcriptId === ids[0]) throw new Error("gh pr list: HTTP 502");
+        return pullRequestOf(record);
+    };
+    const { outcomes } = await cleanUpEnded({ host, records, pullRequestOf: flaky });
+    assert.deepEqual(outcomes.map((o) => [o.title, o.outcome]), [["merged", "error"], ["closed", "skipped"]]);
+});
+
+test("the tick report says what was cleaned up and names each worktree skipped and why", () => {
+    const cleaned = [
+        { outcome: "cleaned", folder: "D:/worktrees/herdr/Backlog/a-1", removed: { projects: 1, containers: 3, volumes: 2, networks: 1, worktree: true, tab: true } },
+        { outcome: "skipped", folder: "D:/worktrees/herdr/Backlog/b-2", reason: "uncommitted changes" },
+    ];
+    assert.equal(cleanupLine(cleaned), "Clean up: removed 1 (1 compose projects, 3 containers, 2 volumes, 1 networks); skipped 1: b-2 (uncommitted changes)");
+    assert.equal(cleanupLine([]), null);
+    const report = tickReport({ limits: limitsFrom({ checkIn: checkIn() }), cleaned });
+    assert.match(report, /\nClean up: removed 1 .*skipped 1: b-2 \(uncommitted changes\)$/);
+    assert.doesNotMatch(tickReport({ limits: limitsFrom({ checkIn: checkIn() }) }), /Clean up/);
 });

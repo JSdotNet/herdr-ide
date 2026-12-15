@@ -13,7 +13,7 @@
 // first means a held request is never claimed, and a fixer, which no claim covers, never starts.
 
 import { dispatchRequest, mendBackground } from "./dispatcher-logic.mjs";
-import { sessionHost } from "./session-host-port.mjs";
+import { canCleanUp, sessionHost } from "./session-host-port.mjs";
 
 // The holds, in the order the app's AgentLimitsReading.HoldOf checks them.
 export const HOLDS = Object.freeze(["kill-switch", "paused", "budget", "cap"]);
@@ -151,6 +151,68 @@ export function endedByRepository(sessions) {
     return [...byRepository.values()].map(({ counting, ...row }) => row);
 }
 
+// ── Clean up (ADR 0080 §1) ──────────────────────────────────────────────────────────────────
+//
+// After merged or closed work, the orchestrator removes what each session it started left behind:
+// its worktree, its tab, and the Docker containers, volumes and networks — a devcontainer and an
+// Aspire --isolated run's included — labelled with that worktree. A session qualifies once its
+// tab ended (the host lists it archived) and its pull request merged or closed; the host's
+// cleanUp then skips a worktree with uncommitted changes, which the report names. The kill switch
+// holds it like every other step.
+
+export const FINISHED_PR_STATES = Object.freeze(["MERGED", "CLOSED"]);
+
+// Cleans up every session in `records` this orchestrator started — a request's or a fixer's — that
+// is not yet cleaned, whose tab ended and whose pull request `pullRequestOf(record)` answers
+// { number, state } MERGED or CLOSED. One outcome per session it acted on or skipped for a reason
+// the person should hear: { transcriptId, title, folder, pr, outcome, reason?, removed? }. A
+// session still running, or whose pull request is open or not found, is passed over in silence.
+export async function cleanUpEnded({ host, records, limits = null, pullRequestOf }) {
+    sessionHost(host);
+    if (limits?.killSwitch) return { stopped: true, outcomes: [] };
+    if (!canCleanUp(host)) return { stopped: false, outcomes: [] };
+    const listed = await host.list();
+    const outcomes = [];
+    for (const record of records.all().filter((r) => r.folder && !r.cleanedAt)) {
+        const row = listed.find((s) => s.id === record.transcriptId);
+        if (row && !row.archived) continue;
+        let pr = null;
+        try {
+            pr = await pullRequestOf(record);
+        } catch (failure) {
+            outcomes.push({ transcriptId: record.transcriptId, title: record.title ?? "", folder: record.folder, pr: null, outcome: "error", reason: failure?.message ?? String(failure) });
+            continue;
+        }
+        if (!pr || !FINISHED_PR_STATES.includes(String(pr.state ?? "").toUpperCase())) continue;
+        let answer;
+        try {
+            answer = await host.cleanUp(record.transcriptId);
+        } catch (failure) {
+            answer = { outcome: "error", reason: failure?.message ?? String(failure) };
+        }
+        outcomes.push({ transcriptId: record.transcriptId, title: record.title ?? "", folder: record.folder, pr: { number: pr.number ?? null, state: String(pr.state).toUpperCase() }, ...answer });
+    }
+    return { stopped: false, outcomes };
+}
+
+// The tick report's clean-up line, or null when nothing was cleaned or skipped: how many were
+// cleaned up and what they freed, and each worktree left behind and why — uncommitted changes
+// above all, which only the person resolves.
+export function cleanupLine(outcomes) {
+    const all = outcomes ?? [];
+    if (!all.length) return null;
+    const cleaned = all.filter((o) => o.outcome === "cleaned");
+    const sum = (key) => cleaned.reduce((n, o) => n + (o.removed?.[key] ?? 0), 0);
+    const parts = [`removed ${cleaned.length}`];
+    const freed = [["projects", "compose projects"], ["containers", "containers"], ["volumes", "volumes"], ["networks", "networks"]].filter(([key]) => sum(key) > 0).map(([key, word]) => `${sum(key)} ${word}`);
+    if (freed.length) parts[0] += ` (${freed.join(", ")})`;
+    const left = all.filter((o) => o.outcome !== "cleaned");
+    if (left.length) parts.push(`skipped ${left.length}: ${left.map((o) => `${folderOf(o.folder)} (${o.reason ?? o.outcome})`).join(", ")}`);
+    return `Clean up: ${parts.join("; ")}`;
+}
+
+const folderOf = (folder) => String(folder ?? "").replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || String(folder ?? "");
+
 // ── Routing (ADR 0080 §1, §3) ───────────────────────────────────────────────────────────────
 //
 // A project manager passes up a question that crosses projects by writing one JSON file to the
@@ -261,8 +323,8 @@ const count = (list, outcome) => (list ?? []).filter((o) => o.outcome === outcom
 // One tick's short report, posted as the last message of the turn in the orchestrator's own tab:
 // a line on the limits, then one line per step that did something. `tick` holds what the turn's
 // commands answered: dispatch outcomes, deliver outcomes, mend outcomes, routed questions, the
-// dispatched sessions' reading, and the queue's hold when one stopped it.
-export function tickReport({ at = null, limits = null, dispatched = [], delivered = [], mended = [], routed = [], sessions = [], queueHeld = null } = {}) {
+// clean-up outcomes, the dispatched sessions' reading, and the queue's hold when one stopped it.
+export function tickReport({ at = null, limits = null, dispatched = [], delivered = [], mended = [], routed = [], sessions = [], cleaned = [], queueHeld = null } = {}) {
     const lines = [];
     const budget = limits?.budget;
     const budgetPart = budget?.dailyTokens
@@ -288,6 +350,8 @@ export function tickReport({ at = null, limits = null, dispatched = [], delivere
         const toPerson = routed.filter((r) => r.to === "person").length;
         lines.push(`Questions: ${routed.length - toPerson} answered from Backlog's limits, ${toPerson} to the person`);
     }
+    const cleanup = cleanupLine(cleaned);
+    if (cleanup) lines.push(cleanup);
     const ended = endedByRepository(sessions).filter((r) => r.endedInRow > 0);
     if (ended.length) lines.push(`Ended: ${ended.map((r) => `${r.repository} ${r.endedInRow}`).join(", ")}`);
     // Each account the started sessions run under, with why it was chosen and how many.

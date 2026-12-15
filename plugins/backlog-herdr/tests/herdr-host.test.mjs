@@ -15,7 +15,9 @@ import {
     herdrHost,
     launchArgv,
     launcherMarks,
+    launcherTakesWorktree,
     memoryRecords,
+    removeWorktreeDocker,
     requestOf,
     samePath,
     shellOnly,
@@ -23,9 +25,10 @@ import {
     stateOf,
     tabNewArguments,
     terminalsOf,
+    worktreeLabelValues,
     worktreePlace,
 } from "../skills/orchestrator/assets/herdr-host.mjs";
-import { OPERATIONS } from "../skills/orchestrator/assets/session-host-port.mjs";
+import { canCleanUp, OPERATIONS, WORKTREE_ENV, WORKTREE_LABEL } from "../skills/orchestrator/assets/session-host-port.mjs";
 import { fakeSessionHost } from "../../backlog-tools/resources/dispatch/assets/fake-session-host.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -343,4 +346,207 @@ test("with no account configured a start records no account, and Default chosen 
     const chosen = await start({ profile: { mode: "acceptEdits" }, pluginCacheFile: null, configDir: null, account: { id: "default", name: "Default" }, reason: "repository JSdotNet/Backlog", accounts: 1, defaultAccount: true });
     assert.equal(chosen.record.account, "Default");
     assert.deepEqual(chosen.argv.slice(-3), ["--default-account", "--permission-mode", "acceptEdits"]);
+});
+
+// ── Clean Up ────────────────────────────────────────────────────────────────────────────────
+
+const LAUNCHER_FILE = path.join(HERE, "..", "scripts", "start-claude.ps1");
+
+test("a start hands the launcher its worktree as --backlog-worktree, when the launcher takes it", async () => {
+    assert.deepEqual(launchArgv({ launcher: LAUNCHER, transcriptId: "i", marks: true, worktree: "D:/w/x" }).slice(-10),
+        ["-File", LAUNCHER, "--backlog-unattended", "orchestrator", "--backlog-worktree", "D:/w/x", "--session-id", "i", "--permission-mode", "auto"]);
+    assert.ok(!launchArgv({ launcher: LAUNCHER, transcriptId: "i" }).includes("--backlog-worktree"));
+    assert.equal(launcherTakesWorktree(fs.readFileSync(LAUNCHER_FILE, "utf8")), true, "the shipped launcher declares it");
+    assert.equal(launcherTakesWorktree("# accepts: --backlog-unattended"), false);
+    for (const labelWorktree of [true, false]) {
+        const calls = [];
+        const run = async (command, args) => {
+            calls.push([command, ...args]);
+            if (args[0] === "ls") return { status: 0, stdout: JSON.stringify({ terminals: [] }), stderr: "" };
+            return { status: 0, stdout: "", stderr: "" };
+        };
+        const host = herdrHost({ run, records: memoryRecords(), newId: () => "abcdef12-0000", launcher: LAUNCHER, labelWorktree });
+        await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "T" });
+        const argv = JSON.parse(calls.find((c) => c[0] === "herdr-app")[3]).argv;
+        assert.equal(argv.includes("--backlog-worktree"), labelWorktree);
+        if (labelWorktree) assert.equal(argv[argv.indexOf("--backlog-worktree") + 1], "D:/worktrees/herdr/Backlog/t-abcdef12");
+    }
+});
+
+test("the port names the worktree label and its variable, and Clean Up is optional", () => {
+    assert.equal(WORKTREE_ENV, "BACKLOG_WORKTREE");
+    assert.equal(WORKTREE_LABEL, "backlog.worktree");
+    assert.ok(!OPERATIONS.includes("cleanUp"), "a host without Clean Up still dispatches");
+    assert.equal(canCleanUp(fakeSessionHost()), true);
+    assert.equal(canCleanUp({}), false);
+    assert.deepEqual(worktreeLabelValues("D:\\w\\x\\"), ["D:/w/x", "D:\\w\\x"]);
+});
+
+// A Docker engine held in memory: containers, volumes and networks with their labels, answering the
+// filters and the removals removeWorktreeDocker asks for, and recording every call.
+function dockerEngine({ containers = [], volumes = [], networks = [], status = 0 } = {}) {
+    const calls = [];
+    const state = { containers: [...containers], volumes: [...volumes], networks: [...networks] };
+    const matches = (labels, filter) => {
+        const [key, value] = filter.replace(/^label=/, "").split(/=(.*)/s);
+        return labels?.[key] === value;
+    };
+    const filtered = (list, args) => {
+        const filters = args.flatMap((a, i) => (args[i - 1] === "--filter" ? [a] : []));
+        return list.filter((r) => filters.every((f) => matches(r.labels, f)));
+    };
+    const call = async (command, args) => {
+        calls.push([command, ...args]);
+        if (status) return { status, stdout: "", stderr: "error during connect: the engine is not running" };
+        const [verb, sub] = args;
+        if (verb === "ps") {
+            const rows = filtered(state.containers, args);
+            const formatted = args.includes("--format") ? rows.map((r) => `${r.id}\t${r.labels["com.docker.compose.project"] ?? ""}`) : rows.map((r) => r.id);
+            return { status: 0, stdout: formatted.join("\n"), stderr: "" };
+        }
+        if (verb === "compose" && args.includes("down")) {
+            const project = args[args.indexOf("-p") + 1];
+            const gone = (r) => r.labels["com.docker.compose.project"] === project;
+            state.containers = state.containers.filter((r) => !gone(r));
+            state.volumes = state.volumes.filter((r) => !gone(r));
+            state.networks = state.networks.filter((r) => !gone(r));
+            return { status: 0, stdout: "", stderr: "" };
+        }
+        if (verb === "rm") {
+            state.containers = state.containers.filter((r) => !args.includes(r.id));
+            return { status: 0, stdout: "", stderr: "" };
+        }
+        if ((verb === "volume" || verb === "network") && sub === "ls") return { status: 0, stdout: filtered(state[`${verb}s`], args).map((r) => r.id).join("\n"), stderr: "" };
+        if ((verb === "volume" || verb === "network") && sub === "rm") {
+            state[`${verb}s`] = state[`${verb}s`].filter((r) => !args.includes(r.id));
+            return { status: 0, stdout: "", stderr: "" };
+        }
+        return { status: 2, stdout: "", stderr: `unexpected docker ${args.join(" ")}` };
+    };
+    return { calls, state, call };
+}
+
+const FOLDER = "D:/worktrees/herdr/Backlog/x-1";
+const owned = (extra = {}) => ({ [WORKTREE_LABEL]: FOLDER, ...extra });
+
+test("Docker clean-up removes what the worktree's label names, a wholly labelled compose project with down -v, and nothing else", async () => {
+    const engine = dockerEngine({
+        containers: [
+            { id: "c1", labels: owned({ "com.docker.compose.project": "x1" }) },
+            { id: "c2", labels: owned({ "com.docker.compose.project": "x1" }) },
+            { id: "c3", labels: owned() }, // a devcontainer or an Aspire emulator: no compose project
+            { id: "c4", labels: owned({ "com.docker.compose.project": "shared" }) },
+            { id: "c5", labels: { "com.docker.compose.project": "shared" } }, // not this worktree's
+            { id: "c6", labels: { [WORKTREE_LABEL]: "D:/worktrees/herdr/Backlog/other" } },
+            { id: "c7", labels: { [WORKTREE_LABEL]: "D:\\worktrees\\herdr\\Backlog\\x-1" } }, // Windows spelling
+        ],
+        volumes: [{ id: "v1", labels: owned() }, { id: "v2", labels: {} }],
+        networks: [{ id: "n1", labels: owned() }, { id: "n2", labels: { [WORKTREE_LABEL]: "D:/elsewhere" } }],
+    });
+    const answer = await removeWorktreeDocker({ call: engine.call, folder: FOLDER });
+    assert.equal(answer.available, true);
+    assert.deepEqual(answer.failed, []);
+    assert.deepEqual(answer.removed, { projects: 1, containers: 5, volumes: 1, networks: 1 });
+    assert.deepEqual(engine.state.containers.map((c) => c.id), ["c5", "c6"]);
+    assert.deepEqual(engine.state.volumes.map((v) => v.id), ["v2"]);
+    assert.deepEqual(engine.state.networks.map((n) => n.id), ["n2"]);
+    assert.ok(engine.calls.some((c) => c.join(" ") === "docker compose -p x1 down -v"));
+    assert.ok(!engine.calls.some((c) => c.join(" ").includes("-p shared")), "a project with a container of another owner is not taken down");
+    assert.ok(!engine.calls.some((c) => c.includes("prune") || c.includes("system")), "never docker system prune");
+});
+
+test("with no docker there is nothing to remove; an engine that is down is said", async () => {
+    const missing = await removeWorktreeDocker({ call: async () => ({ status: 127, stdout: "", stderr: "spawnSync docker ENOENT" }), folder: FOLDER });
+    assert.deepEqual([missing.available, missing.installed], [false, false]);
+    const down = await removeWorktreeDocker({ call: dockerEngine({ status: 1 }).call, folder: FOLDER });
+    assert.deepEqual([down.available, down.installed], [false, true]);
+    assert.match(down.reason, /not running/);
+});
+
+// herdr, git and docker for Clean Up: one recorded session in FOLDER, its tab `tab-7`.
+function cleanupStand({ live = false, shell = false, dirty = false, worktreeListed = true, removeFails = false, dockerDown = false, listFails = false, containers = [] } = {}) {
+    const calls = [];
+    const terminals = [{ address: "t30", agent: shell ? "pwsh.exe" : "claude-code", cwd: FOLDER, state: live || shell ? "live" : "finished", status: shell ? undefined : "idle", labels: { "herdr.tab": "tab-7" } }];
+    const engine = dockerEngine({ containers, status: dockerDown ? 1 : 0 });
+    const run = async (command, args) => {
+        calls.push([command, ...args]);
+        if (command === "docker") return engine.call(command, args);
+        if (command === "git" && args.includes("list")) return listFails ? { status: 128, stdout: "", stderr: "fatal: not a git repository" } : { status: 0, stdout: worktreeListed ? `worktree D:/Repos/Backlog\nHEAD a\n\nworktree ${FOLDER}\nHEAD b\n` : "worktree D:/Repos/Backlog\n", stderr: "" };
+        if (command === "git" && args.includes("status")) return { status: 0, stdout: dirty ? " M src/x.cs\n" : "", stderr: "" };
+        if (command === "git" && args.includes("remove")) return removeFails ? { status: 128, stdout: "", stderr: "fatal: cannot remove a locked working tree" } : { status: 0, stdout: "", stderr: "" };
+        if (command === "hc" && args[0] === "ls") return { status: 0, stdout: JSON.stringify({ terminals }), stderr: "" };
+        return { status: 0, stdout: "{\"ok\":true}", stderr: "" };
+    };
+    const records = memoryRecords([{ transcriptId: "s1", requestId: "r1", title: "T", cwd: "D:/Repos/Backlog", folder: FOLDER, branch: "herdr/x-1", terminal: "t30", startedAt: 0 }]);
+    const host = herdrHost({ run, records, newId: () => "n", launcher: LAUNCHER, now: () => 500_000 });
+    return { calls, records, host, engine };
+}
+
+test("Clean Up removes the worktree's Docker resources, then the worktree, then closes its tab, and records it", async () => {
+    const { calls, records, host, engine } = cleanupStand({ containers: [{ id: "c1", labels: owned() }] });
+    const answer = await host.cleanUp("s1");
+    assert.equal(answer.outcome, "cleaned", answer.reason);
+    assert.deepEqual(answer.removed, { projects: 0, containers: 1, volumes: 0, networks: 0, worktree: true, tab: true });
+    assert.deepEqual(engine.state.containers, []);
+    const remove = calls.find((c) => c[0] === "git" && c.includes("remove"));
+    assert.deepEqual(remove, ["git", "-C", "D:/Repos/Backlog", "worktree", "remove", FOLDER], "never --force");
+    assert.ok(calls.findIndex((c) => c[0] === "docker") < calls.indexOf(remove), "Docker before the worktree");
+    const close = calls.find((c) => c[0] === "herdr-app");
+    assert.deepEqual(close.slice(0, 3), ["herdr-app", "do", "tab.close"]);
+    assert.deepEqual(JSON.parse(close[3]), { id: "tab-7", confirmed: true });
+    assert.equal(records.all()[0].cleanedAt, 500_000);
+    assert.deepEqual(await host.cleanUp("s1"), { outcome: "skipped", reason: "already cleaned up" });
+});
+
+test("Clean Up skips a worktree with uncommitted changes and touches nothing of it", async () => {
+    const { calls, records, host } = cleanupStand({ dirty: true, containers: [{ id: "c1", labels: owned() }] });
+    assert.deepEqual(await host.cleanUp("s1"), { outcome: "skipped", reason: "uncommitted changes" });
+    assert.ok(!calls.some((c) => c[0] === "docker" || c.includes("remove") || c[0] === "herdr-app"));
+    assert.equal(records.all()[0].cleanedAt, undefined);
+});
+
+test("Clean Up leaves a session whose tab still runs Claude, and closes a tab back to a bare shell", async () => {
+    const running = cleanupStand({ live: true });
+    assert.deepEqual(await running.host.cleanUp("s1"), { outcome: "skipped", reason: "its tab is still running" });
+    assert.ok(!running.calls.some((c) => c[0] === "git" || c[0] === "docker"));
+    const shell = cleanupStand({ shell: true });
+    assert.equal((await shell.host.cleanUp("s1")).outcome, "cleaned");
+    assert.ok(shell.calls.some((c) => c[0] === "herdr-app" && c[2] === "tab.close"));
+});
+
+test("Clean Up keeps everything while Docker's engine is down, and a worktree git will not remove is said and retried", async () => {
+    const down = cleanupStand({ dockerDown: true });
+    const answer = await down.host.cleanUp("s1");
+    assert.equal(answer.outcome, "skipped");
+    assert.match(answer.reason, /Docker is not reachable/);
+    assert.ok(!down.calls.some((c) => c.includes("remove") || c[0] === "herdr-app"));
+    const locked = cleanupStand({ removeFails: true });
+    const partial = await locked.host.cleanUp("s1");
+    assert.equal(partial.outcome, "partial");
+    assert.match(partial.reason, /locked working tree/);
+    assert.equal(locked.records.all()[0].cleanedAt, undefined, "tried again next tick");
+    assert.ok(!locked.calls.some((c) => c[0] === "herdr-app"), "the tab stays while the worktree does");
+});
+
+test("Clean Up skips when git cannot list the worktrees, so a worktree it cannot check is never forgotten", async () => {
+    const { calls, records, host } = cleanupStand({ listFails: true });
+    const answer = await host.cleanUp("s1");
+    assert.equal(answer.outcome, "skipped");
+    assert.match(answer.reason, /git worktree list failed/);
+    assert.ok(!calls.some((c) => c[0] === "docker" || c[0] === "herdr-app"));
+    assert.equal(records.all()[0].cleanedAt, undefined);
+});
+
+test("Clean Up of a worktree already gone prunes it and still closes the tab; a session not started here is left", async () => {
+    const { calls, host } = cleanupStand({ worktreeListed: false });
+    assert.equal((await host.cleanUp("s1")).outcome, "cleaned");
+    assert.ok(calls.some((c) => c[0] === "git" && c.includes("prune")));
+    assert.ok(!calls.some((c) => c[0] === "git" && c.includes("status")));
+    assert.deepEqual(await host.cleanUp("t6"), { outcome: "skipped", reason: "not started by this orchestrator" });
+});
+
+test("SKILL.md runs Clean Up as a step, by label, never prune", () => {
+    for (const name of ["**Clean up**", "herdr-call.mjs cleanup", "backlog.worktree=<its worktree>", "docker compose -p <project> down -v", "never `docker system prune`", "uncommitted changes", "BACKLOG_WORKTREE", "git worktree remove"]) {
+        assert.ok(SKILL.includes(name), `SKILL.md never names ${name}`);
+    }
 });

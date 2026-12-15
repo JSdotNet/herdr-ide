@@ -46,6 +46,15 @@
   line below to know this launcher takes the option:
   # accepts: --backlog-unattended
 
+  --backlog-worktree <folder> is the launcher's own option as well: the orchestrator passes the
+  worktree it started the session in. The launcher takes it out of claude's arguments, sets
+  BACKLOG_WORKTREE to it in claude's environment — the path the session's compose, devcontainer and
+  Aspire runs label their containers, volumes and networks with (backlog.worktree=<folder>), so the
+  orchestrator's Clean Up removes only what this worktree owns — and keeps it in the resume command.
+  Without it, BACKLOG_WORKTREE is cleared, so a labelled shell passes no worktree on. The option
+  without a folder is refused with exit code 2. The orchestrator reads the line below:
+  # accepts: --backlog-worktree
+
   The report follows crates/herdr-core/src/resume/protocol.rs of herdrdev/herdr-core (0.1.23):
     ESC ] 7577 ; pid=<pid>:time=<unix seconds>:argv=<b64>,<b64>...:cwd=<b64>:mac=<hex> BEL
   where mac is the SHA-256 of "<everything before :mac>:<OSC7577_TOKEN>" in lowercase hex. The
@@ -227,6 +236,25 @@ for ($i = 0; $i -lt $claudeArguments.Count; $i++) {
 }
 $claudeArguments = $ownArguments.ToArray()
 
+# --backlog-worktree <folder>, the launcher's own option (see above), taken out the same way.
+$worktree = $null
+$ownArguments = New-Object System.Collections.Generic.List[string]
+$positional = $false
+for ($i = 0; $i -lt $claudeArguments.Count; $i++) {
+  $argument = $claudeArguments[$i]
+  if ($positional -or -not ($argument -eq '--backlog-worktree' -or $argument -like '--backlog-worktree=*')) {
+    if ($argument -eq '--') { $positional = $true }
+    $ownArguments.Add($argument)
+    continue
+  }
+  $value = if ($argument -ne '--backlog-worktree') { $argument.Substring('--backlog-worktree='.Length) }
+    elseif ($i + 1 -lt $claudeArguments.Count) { $i++; $claudeArguments[$i] }
+    else { $null }
+  if ([string]::IsNullOrWhiteSpace([string]$value)) { Stop-Refused '--backlog-worktree: it names no folder.' }
+  $worktree = [string]$value
+}
+$claudeArguments = $ownArguments.ToArray()
+
 for ($i = 0; $i -lt $claudeArguments.Count; $i++) {
   $argument = $claudeArguments[$i]
   $next = if ($i + 1 -lt $claudeArguments.Count) { $claudeArguments[$i + 1] } else { $null }
@@ -270,6 +298,7 @@ if ($resumable) {
   $shell = (Get-Process -Id $PID).Path
   $own = if ($configDir) { @('--config-dir', $configDir) } elseif ($defaultAccount) { @('--default-account') } else { @() }
   $marker = if ($unattended) { @('--backlog-unattended', $unattended) } else { @() }
+  if ($worktree) { $marker += @('--backlog-worktree', $worktree) }
   $resume = @($shell, '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath) + $own + $marker +
     (Get-ResumeArguments -Arguments $claudeArguments)
   $argv = ($resume | ForEach-Object { ConvertTo-Base64 -Text $_ }) -join ','
@@ -289,6 +318,10 @@ elseif ($defaultAccount) { Remove-Item -Path Env:CLAUDE_CONFIG_DIR -ErrorAction 
 # The marker reaches claude, and every hook it runs, only from here.
 if ($unattended) { $env:BACKLOG_UNATTENDED = $unattended }
 else { Remove-Item -Path Env:BACKLOG_UNATTENDED -ErrorAction SilentlyContinue }
+
+# The worktree that owns what the session's Docker runs create, likewise only from here.
+if ($worktree) { $env:BACKLOG_WORKTREE = $worktree }
+else { Remove-Item -Path Env:BACKLOG_WORKTREE -ErrorAction SilentlyContinue }
 
 & $claude.Source @claudeArguments
 $code = $LASTEXITCODE

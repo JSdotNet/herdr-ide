@@ -99,11 +99,12 @@ model turn.
 
 | Port operation | herdr |
 | --- | --- |
-| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `start-claude.ps1 --backlog-unattended orchestrator --session-id <new id>` with the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode auto` when none is set) and the `--config-dir` of the account chosen for the clone's `origin` repository ([Accounts](#accounts); none for Default), and the brief as `task`; the marker lets the session open its own pull request ([Pull requests](#pull-requests)) |
+| Start | `git worktree add -b herdr/<name> D:/worktrees/herdr/<repo>/<name>` in the clone folder, then `herdr-app do tab.new` with that folder, `argv` running `start-claude.ps1 --backlog-unattended orchestrator --backlog-worktree <folder> --session-id <new id>` with the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode auto` when none is set) and the `--config-dir` of the account chosen for the clone's `origin` repository ([Accounts](#accounts); none for Default), and the brief as `task`; the marker lets the session open its own pull request ([Pull requests](#pull-requests)) |
 | Report id | that new id — Claude's transcript id, the one its `link_session` carries |
 | List | `hc ls --json --all`: the sessions started here by transcript id, and the person's own Claude terminals by address |
 | Read state | the terminal's status: `working` working, `blocked` waiting, `idle` or `done` idle; a live terminal that has not reported yet working |
 | Deliver | `hc send`, which waits for a person's unfinished draft and refuses a blocked program |
+| Clean Up (optional) | once the session's tab ended and its worktree holds no uncommitted change: the Docker resources labelled `backlog.worktree=<worktree>` — `docker compose -p <project> down -v` for a compose project all of whose containers carry the label, then `docker rm -f`, `docker volume rm` and `docker network rm` for what still carries it, never `docker system prune` — then `git worktree remove` (never forced) and `herdr-app do tab.close` on the terminal's `herdr.tab` (`terminal.kill` where it has none) |
 
 A `tab.new` terminal has no parent, so stopping the orchestrator never stops a session it
 started — the `--outlive-parent` semantics, without the flag only `hc run` takes. Each start is
@@ -114,6 +115,33 @@ also records the account it runs under and why; `dispatch` and `mend` answer bot
 `accountReason`, and the tick report adds an `Accounts:` line. With none, all three read as before. `BACKLOG_HERDR_WORKTREES` moves the
 worktree root. Run it or `dispatch-sessions` on a machine, never both: they claim under one
 dispatcher name.
+
+### Clean up
+
+Each tick `herdr-call.mjs cleanup` looks at every session the orchestrator started — a request's or
+a fixer's — that it has not cleaned up yet. One whose tab ended (its terminal gone, finished or back
+to a bare shell) and whose pull request merged or closed — the newest `gh pr list --head` finds on
+the branch its worktree has checked out, else on its `herdr/` branch — goes through the port's
+optional Clean Up above; a session still running, or whose pull request is open or missing, is
+passed over. The record keeps `cleanedAt` once all of it went; anything that failed is said and
+tried again next tick.
+
+Ownership is by label. Every start passes the worktree to the launcher as `--backlog-worktree
+<folder>` ([Claude after a reboot](#claude-after-a-reboot)), which sets `BACKLOG_WORKTREE` in the session's
+environment; whatever the session's runs create carries `backlog.worktree=<folder>`, and Clean Up
+removes that and nothing else:
+
+| Run | How it carries the label |
+| --- | --- |
+| This repository's AppHost (`aspire start --isolated` included) | `WithWorktreeLabel()` adds `--label backlog.worktree=<folder>` to the Cosmos DB and Azurite emulator containers when `BACKLOG_WORKTREE` is set |
+| A compose file | `labels: { backlog.worktree: "${BACKLOG_WORKTREE}" }` on each service, volume and network |
+| A devcontainer | `"runArgs": ["--label", "backlog.worktree=${localEnv:BACKLOG_WORKTREE}"]` in `devcontainer.json` |
+
+It skips, and the tick report names, a worktree with uncommitted changes (`git status
+--porcelain`): nothing of it is removed until the person commits or discards them. While Docker's
+engine is down it skips every worktree, since its resources cannot be read; with no `docker` on
+the machine there is nothing to remove. An older launcher, without the `# accepts:
+--backlog-worktree` line, is passed no worktree: its sessions' resources carry no label and stay.
 
 ### Inside Backlog's limits
 
@@ -131,6 +159,7 @@ paused repositories again from `list_session_requests`.
 | Repository paused | Its requests and fixers answer `held`; other repositories' start |
 | A session dispatched | Reported against its request with the transcript id — what Backlog's count of failed sessions in a row reads — and recorded with the request's repository |
 | A question passed up | Answered in its inbox file (below) |
+| Merged or closed work | `herdr-call.mjs cleanup` (below) removes what the session left behind; the kill switch holds it |
 | Each tick | `herdr-call.mjs report`: a few lines, the turn's last message in the orchestrator's own tab |
 
 **Passing a question up.** A project manager writes one file per question to
@@ -903,6 +932,7 @@ hc run --keep --bg pwsh -NoProfile -ExecutionPolicy Bypass -File $HOME\.config\h
 | Refuses, with exit code 2, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, a `--permission-mode` of `bypassPermissions` (either spelling, any case), and a `--settings` value, inline JSON or a file, whose `permissions.defaultMode` is `bypassPermissions` once parsed as JSON (a `\u`-escaped spelling included); a `--settings` value it cannot check (unreadable, not JSON, or a `--settings=<path>` PowerShell splits at the drive colon) is refused too. A prompt or any other argument may name `bypassPermissions` | no launch it is handed asks Claude Code for `bypassPermissions`; settings Claude Code loads from elsewhere (the person's own settings files) are outside what it checks |
 | Keeps `--permission-mode`, `--settings` and `--add-dir` with their values in the resume command | a restored session runs under the profile it was started with |
 | Takes its own `--config-dir <folder>` out of Claude's arguments, sets `CLAUDE_CONFIG_DIR` to it for Claude, and puts it first in the resume command; refuses, with exit code 2, a folder that does not exist or the option without one. Its own `--default-account` (Default chosen on purpose while accounts exist) is taken out the same way, removes an inherited `CLAUDE_CONFIG_DIR`, and is kept in the resume command | herdr passes a tab no environment, so the account travels as an argument, and a restored terminal comes back under the same account, never silently under `~/.claude`. That folder's own `settings.json` is outside what the launcher checks for `bypassPermissions` |
+| Takes its own `--backlog-worktree <folder>` out of Claude's arguments, sets `BACKLOG_WORKTREE` to it in Claude's environment and keeps it in the resume command; without it clears `BACKLOG_WORKTREE`; refuses the option without a folder with exit code 2 | the orchestrator's sessions label their Docker resources with their worktree, so its [Clean up](#clean-up) removes only those, after a restore too |
 | Takes its own `--backlog-unattended <plan\|orchestrator>` out of Claude's arguments, sets `BACKLOG_UNATTENDED` to it in Claude's environment and keeps it in the resume command; without it clears `BACKLOG_UNATTENDED`; refuses any other value, or none, with exit code 2 | a session execute-plan or the orchestrator started, and only such a session, opens its pull request unattended ([Pull requests](#pull-requests)), after a restore too |
 
 Telling the prompt from an option's value takes a list of Claude's value-less options: an option

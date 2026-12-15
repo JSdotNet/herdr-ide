@@ -16,6 +16,14 @@
 //               done → idle; a live terminal that has not reported yet is working (hc's own rule)
 //   Deliver     `hc send <terminal> <message>`, which waits for a person's unfinished draft and
 //               refuses a blocked program
+//   Clean Up    once the session's tab ended (its terminal gone, finished or back to a bare shell)
+//               and its worktree holds no uncommitted change (`git status --porcelain`): the
+//               Docker resources labelled backlog.worktree=<worktree> — `docker compose -p <project>
+//               down -v` for a compose project all of whose containers carry the label, then
+//               `docker rm -f`, `docker volume rm` and `docker network rm` for what is left with
+//               it, never `docker system prune` — then `git worktree remove <worktree>` (never
+//               forced) and `herdr-app do tab.close` on the terminal's `herdr.tab`
+//               (`terminal.kill` where it has none); the record keeps `cleanedAt`
 //
 // A tab.new terminal has no parent, so stopping the orchestrator never stops a session it
 // started: the `--outlive-parent` semantics hold without the flag, which only `hc run` takes.
@@ -34,7 +42,7 @@
 // `orchestrator`, the marker that lets it open its pull request unattended (hooks/pr-policy.mjs).
 
 import { profileArguments } from "./agent-settings.mjs";
-import { portSession, sessionHost } from "./session-host-port.mjs";
+import { portSession, sessionHost, WORKTREE_LABEL } from "./session-host-port.mjs";
 
 export const WORKTREE_ROOT = "D:/worktrees/herdr";
 export const BRANCH_PREFIX = "herdr/";
@@ -85,19 +93,30 @@ export function launcherMarks(text) {
     return /^\s*# accepts: --backlog-unattended\s*$/m.test(String(text ?? ""));
 }
 
+// Whether a launcher's text declares it takes --backlog-worktree (start-claude.ps1's
+// "# accepts: --backlog-worktree" line), which sets BACKLOG_WORKTREE for claude. An older launcher
+// is passed none, as with the marker: its session's resources then carry no label, and Clean Up
+// leaves them.
+export function launcherTakesWorktree(text) {
+    return /^\s*# accepts: --backlog-worktree\s*$/m.test(String(text ?? ""));
+}
+
 // The argv tab.new runs: the launcher, marked `orchestrator` when it takes the marker (`marks`), on
 // a conversation named up front, under the entry-session profile the person set (agent-settings.mjs;
 // auto when none is) and the chosen account's config folder (`configDir`, null for Default;
 // `defaultAccount` when Default was chosen on purpose). herdr wraps it in the default shell and
 // appends `task` as one more argument (docs/rehearsal.md).
-export function launchArgv({ launcher, transcriptId, shell = "pwsh", profile = null, pluginCacheFile = null, configDir = null, defaultAccount = false, marks = false }) {
+// `worktree`, when given, is the worktree's folder, passed as --backlog-worktree so the session's
+// compose, devcontainer and Aspire runs label what they create with it.
+export function launchArgv({ launcher, transcriptId, shell = "pwsh", profile = null, pluginCacheFile = null, configDir = null, defaultAccount = false, marks = false, worktree = null }) {
     const marker = marks ? ["--backlog-unattended", "orchestrator"] : [];
-    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, ...marker, "--session-id", transcriptId, ...profileArguments(profile, { pluginCacheFile, configDir, defaultAccount })];
+    const owner = worktree ? ["--backlog-worktree", worktree] : [];
+    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, ...marker, ...owner, "--session-id", transcriptId, ...profileArguments(profile, { pluginCacheFile, configDir, defaultAccount })];
 }
 
 // The tab.new arguments for one start. `focus: false` keeps the person's own tab in front.
-export function tabNewArguments({ title, folder, launcher, transcriptId, brief, shell, profile, pluginCacheFile, configDir, defaultAccount, marks = false }) {
-    return { name: String(title ?? ""), folder, argv: launchArgv({ launcher, transcriptId, shell, profile, pluginCacheFile, configDir, defaultAccount, marks }), task: brief, focus: false };
+export function tabNewArguments({ title, folder, launcher, transcriptId, brief, shell, profile, pluginCacheFile, configDir, defaultAccount, marks = false, labelWorktree = false }) {
+    return { name: String(title ?? ""), folder, argv: launchArgv({ launcher, transcriptId, shell, profile, pluginCacheFile, configDir, defaultAccount, marks, worktree: labelWorktree ? folder : null }), task: brief, focus: false };
 }
 
 // `hc ls --json` read: the terminals, live and finished. Throws on output that is not herdr's.
@@ -140,6 +159,80 @@ export function sendOutcome({ status, stdout, stderr }) {
     return { delivered: false, reason };
 }
 
+// ── Clean Up ────────────────────────────────────────────────────────────────────────────────
+
+// The label values a worktree's resources may carry: the folder as recorded (forward slashes) and
+// as Windows writes it, since BACKLOG_WORKTREE reaches a tool in either spelling.
+export function worktreeLabelValues(folder) {
+    const forward = String(folder ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+    if (!forward) return [];
+    return [...new Set([forward, forward.replace(/\//g, "\\")])];
+}
+
+const lines = (text) => String(text ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+// Removes the Docker resources one worktree owns — those labelled backlog.worktree=<folder> — and
+// nothing else. A compose project goes with `docker compose -p <project> down -v` only when every
+// container in it carries the label; whatever still carries it after that goes one by one. Never
+// `docker system prune`. `call(command, args)` answers { status, stdout, stderr }. Answers what
+// it removed, `available: false` when docker cannot be asked — `installed: false` when there is no
+// docker at all, else its engine is not running — and `failed` with each command that did not
+// succeed.
+export async function removeWorktreeDocker({ call, folder }) {
+    const removed = { projects: 0, containers: 0, volumes: 0, networks: 0 };
+    const failed = [];
+    const values = worktreeLabelValues(folder);
+    // One filter call per spelling: docker ANDs repeated label filters.
+    const labelled = async (args) => {
+        const ids = new Set();
+        for (const v of values) {
+            const answer = await call("docker", [...args, "--filter", `label=${WORKTREE_LABEL}=${v}`]);
+            if (answer.status !== 0) return { ok: false, answer, ids: [] };
+            for (const line of lines(answer.stdout)) ids.add(line);
+        }
+        return { ok: true, ids: [...ids] };
+    };
+    const first = await labelled(["ps", "-a", "--no-trunc", "--format", "{{.ID}}\t{{.Label \"com.docker.compose.project\"}}"]);
+    // 127: no docker on this machine, so nothing it could own. Any other failure: its engine is down.
+    if (!first.ok) return { available: false, installed: first.answer.status !== 127, reason: (first.answer.stderr || first.answer.stdout || `docker exited ${first.answer.status}`).trim(), removed, failed };
+    const containers = first.ids.map((line) => {
+        const [id, project = ""] = line.split("\t");
+        return { id: id.trim(), project: project.trim() };
+    });
+    const owned = new Set(containers.map((c) => c.id));
+    for (const project of [...new Set(containers.map((c) => c.project).filter(Boolean))]) {
+        const all = await call("docker", ["ps", "-a", "-q", "--no-trunc", "--filter", `label=com.docker.compose.project=${project}`]);
+        if (all.status !== 0 || !lines(all.stdout).every((id) => owned.has(id))) continue;
+        const down = await call("docker", ["compose", "-p", project, "down", "-v"]);
+        if (down.status === 0) removed.projects += 1;
+        else failed.push(`docker compose -p ${project} down -v`);
+    }
+    // What compose took went with its project; what still carries the label goes by id.
+    const rest = await labelled(["ps", "-a", "-q", "--no-trunc"]);
+    if (!rest.ok) failed.push("docker ps");
+    else {
+        removed.containers = containers.length - rest.ids.length;
+        if (rest.ids.length) {
+            // -v: a container's anonymous volumes are its own and go with it.
+            const rm = await call("docker", ["rm", "-f", "-v", ...rest.ids]);
+            if (rm.status === 0) removed.containers += rest.ids.length;
+            else failed.push("docker rm");
+        }
+    }
+    for (const [kind, key] of [["volume", "volumes"], ["network", "networks"]]) {
+        const found = await labelled([kind, "ls", "-q"]);
+        if (!found.ok) {
+            failed.push(`docker ${kind} ls`);
+            continue;
+        }
+        if (!found.ids.length) continue;
+        const rm = await call("docker", [kind, "rm", ...found.ids]);
+        if (rm.status === 0) removed[key] = found.ids.length;
+        else failed.push(`docker ${kind} rm`);
+    }
+    return { available: true, removed, failed };
+}
+
 // A record store held in memory, for tests; herdr-call.mjs keeps one in a file.
 export function memoryRecords(initial = []) {
     const held = initial.map((r) => ({ ...r }));
@@ -154,7 +247,7 @@ export function memoryRecords(initial = []) {
 }
 
 // The port over herdr.
-export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT, shell = "pwsh", launch = async () => ({ profile: null, pluginCacheFile: null }), sleep = async () => {}, now = () => Date.now(), findTries = 10, findDelayMs = 500, marks = false }) {
+export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT, shell = "pwsh", launch = async () => ({ profile: null, pluginCacheFile: null }), sleep = async () => {}, now = () => Date.now(), findTries = 10, findDelayMs = 500, marks = false, labelWorktree = false }) {
     const call = async (command, args) => {
         const answer = await run(command, args);
         return { status: answer?.status ?? 1, stdout: String(answer?.stdout ?? ""), stderr: String(answer?.stderr ?? "") };
@@ -202,7 +295,7 @@ export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT,
             // The person's entry-session profile and the clone's account, read now and only for a
             // start (agent-settings.mjs).
             const { profile, pluginCacheFile, configDir = null, defaultAccount = false, account = null, reason = null, accounts = 0 } = await launch({ cwd });
-            const tab = await call("herdr-app", ["do", "tab.new", JSON.stringify(tabNewArguments({ title, folder, launcher, transcriptId, brief, shell, profile, pluginCacheFile, configDir, defaultAccount, marks }))]);
+            const tab = await call("herdr-app", ["do", "tab.new", JSON.stringify(tabNewArguments({ title, folder, launcher, transcriptId, brief, shell, profile, pluginCacheFile, configDir, defaultAccount, marks, labelWorktree }))]);
             if (tab.status !== 0) {
                 // Nothing runs in the worktree: take it and its branch back, so a retry starts clean.
                 await call("git", ["-C", cwd, "worktree", "remove", "--force", folder]);
@@ -259,6 +352,62 @@ export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT,
             const { row } = await resolve(id);
             if (!row || row.state !== "live") return { delivered: false, reason: `No live terminal runs session ${id}.` };
             return sendOutcome(await call("hc", ["send", "--json", row.address, message]));
+        },
+        // Clean Up: only a session started here, only once its tab ended, never a worktree with
+        // uncommitted changes. Docker first, while the label's folder is still named in the record;
+        // a worktree git refuses to remove stays, with git's reason, and nothing else is touched
+        // after it, so the next tick tries again.
+        async cleanUp(id) {
+            const record = recordOf(id);
+            if (!record?.folder) return { outcome: "skipped", reason: "not started by this orchestrator" };
+            if (record.cleanedAt) return { outcome: "skipped", reason: "already cleaned up" };
+            const row = rowOf(record, await terminals());
+            if (row && row.state === "live" && !shellOnly(row, record, now())) return { outcome: "skipped", reason: "its tab is still running" };
+            const listed = await call("git", ["-C", record.cwd, "worktree", "list", "--porcelain"]);
+            if (listed.status !== 0) return { outcome: "skipped", reason: `git worktree list failed: ${(listed.stderr || listed.stdout).trim()}` };
+            const present = listed.status === 0 && lines(listed.stdout).some((l) => l.startsWith("worktree ") && samePath(l.slice("worktree ".length), record.folder));
+            if (present) {
+                const status = await call("git", ["-C", record.folder, "status", "--porcelain"]);
+                if (status.status !== 0) return { outcome: "skipped", reason: `git status failed: ${(status.stderr || status.stdout).trim()}` };
+                if (lines(status.stdout).length) return { outcome: "skipped", reason: "uncommitted changes" };
+            }
+            const docker = await removeWorktreeDocker({ call, folder: record.folder });
+            // An engine that is down may still hold the worktree's resources: keep everything, so
+            // the label's folder is not forgotten, and try again next tick.
+            if (!docker.available && docker.installed) return { outcome: "skipped", reason: `Docker is not reachable: ${docker.reason}` };
+            const failed = [...docker.failed];
+            if (present) {
+                const removed = await call("git", ["-C", record.cwd, "worktree", "remove", record.folder]);
+                if (removed.status !== 0) return { outcome: "partial", reason: `git worktree remove: ${(removed.stderr || removed.stdout).trim()}`, docker };
+            } else {
+                await call("git", ["-C", record.cwd, "worktree", "prune"]);
+            }
+            let tab = false;
+            if (row) {
+                let tabId = row.labels?.["herdr.tab"] ?? null;
+                if (!tabId) {
+                    const got = await call("hc", ["get", row.address]);
+                    try {
+                        tabId = got.status === 0 ? JSON.parse(got.stdout)?.labels?.["herdr.tab"] ?? null : null;
+                    } catch {
+                        tabId = null;
+                    }
+                }
+                const closed = tabId
+                    ? await call("herdr-app", ["do", "tab.close", JSON.stringify({ id: tabId, confirmed: true })])
+                    : row.state === "live"
+                      ? await call("herdr-app", ["do", "terminal.kill", JSON.stringify({ terminal: row.address })])
+                      : { status: 0 };
+                tab = closed.status === 0;
+                if (!tab) failed.push(tabId ? "herdr-app do tab.close" : "herdr-app do terminal.kill");
+            }
+            const cleaned = failed.length === 0;
+            if (cleaned) records.put({ transcriptId: record.transcriptId, cleanedAt: now() });
+            return {
+                outcome: cleaned ? "cleaned" : "partial",
+                ...(failed.length ? { reason: `failed: ${failed.join(", ")}` } : {}),
+                removed: { ...docker.removed, worktree: present, tab },
+            };
         },
     });
 }

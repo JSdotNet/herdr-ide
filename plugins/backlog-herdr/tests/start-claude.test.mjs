@@ -176,7 +176,7 @@ test("an agent restarted with --resume keeps resuming that conversation and drop
 // herdr terminal's OSC7577_TOKEN when `token` is set.
 function launchStandIn(args, { token = "", env = {} } = {}) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-"));
-  fs.writeFileSync(path.join(folder, "claude.cmd"), "@echo unattended=[%BACKLOG_UNATTENDED%]\r\n@for %%a in (%*) do @echo arg=%%~a\r\n@exit /b 0\r\n");
+  fs.writeFileSync(path.join(folder, "claude.cmd"), "@echo unattended=[%BACKLOG_UNATTENDED%]\r\n@echo worktree=[%BACKLOG_WORKTREE%]\r\n@for %%a in (%*) do @echo arg=%%~a\r\n@exit /b 0\r\n");
   try {
     const all = { ...process.env, ...env, PATH: `${folder}${path.delimiter}${path.dirname(PWSH)}`, OSC7577_TOKEN: token };
     return spawnSync(PWSH, ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LAUNCHER, ...args], { encoding: "utf8", env: all, timeout: 60_000 });
@@ -331,4 +331,41 @@ test("--config-dir and --backlog-unattended work together: both leave claude's a
   assert.equal(marked.status, 0, marked.stderr);
   assert.match(marked.stdout, /unattended=\[orchestrator\]/);
   assert.doesNotMatch(marked.stdout, /arg=--default-account|arg=--backlog-unattended/);
+});
+
+test("--backlog-worktree sets BACKLOG_WORKTREE for claude and never reaches its arguments", { skip: windowsOnly }, () => {
+  const ran = launchStandIn(["--backlog-unattended", "orchestrator", "--backlog-worktree", "D:/worktrees/herdr/Backlog/x-1", "--permission-mode", "auto", "task"]);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.match(ran.stdout, /worktree=\[D:\/worktrees\/herdr\/Backlog\/x-1\]/);
+  assert.doesNotMatch(ran.stdout, /arg=--backlog-worktree|arg=D:\/worktrees/);
+  assert.match(ran.stdout, /unattended=\[orchestrator\]/);
+});
+
+test("without --backlog-worktree claude gets no worktree, even from a labelled shell", { skip: windowsOnly }, () => {
+  const ran = launchStandIn(["task"], { env: { BACKLOG_WORKTREE: "D:/elsewhere" } });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.match(ran.stdout, /worktree=\[%BACKLOG_WORKTREE%\]|worktree=\[\]/);
+});
+
+test("--backlog-worktree without a folder is refused", { skip }, () => {
+  for (const args of [["--backlog-worktree"], ["--backlog-worktree="]]) {
+    const ran = launch(args);
+    assert.equal(ran.status, 2, `${args.join(" ")}: ${ran.stderr}`);
+    assert.match(ran.stderr, /--backlog-worktree/);
+  }
+  assert.equal(launch(["--backlog-worktree=D:/w"]).status, 127, "a folder gets past the checks");
+});
+
+test("the resume command keeps --backlog-worktree, so a restored session labels with the same worktree", { skip: windowsOnly }, () => {
+  const ran = launchStandIn(["--backlog-unattended", "orchestrator", "--backlog-worktree", "D:/w/x", "the task"], { token: "test-token" });
+  assert.equal(ran.status, 0, ran.stderr);
+  const report = /\x1b\]7577;pid=\d+:time=\d+:argv=([^:]+):cwd=/.exec(ran.stdout);
+  assert.ok(report, "an OSC 7577 resume report");
+  const argv = report[1].split(",").map((b) => Buffer.from(b, "base64").toString("utf8"));
+  const at = argv.findIndex((a) => a.endsWith("start-claude.ps1"));
+  assert.deepEqual(argv.slice(at + 1, at + 5), ["--backlog-unattended", "orchestrator", "--backlog-worktree", "D:/w/x"]);
+});
+
+test("the launcher declares --backlog-worktree, the line the orchestrator reads before passing it", () => {
+  assert.match(fs.readFileSync(LAUNCHER, "utf8"), /^\s*# accepts: --backlog-worktree\s*$/m);
 });
