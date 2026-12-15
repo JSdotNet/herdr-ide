@@ -284,7 +284,7 @@ export default class Area extends View {
     this.dialog = { text: null, settings: settingsFrom(null), loaded: false, busy: false, error: null };
     this.agentSettings = { text: null, settings: agentSettingsFrom(null), loaded: false, busy: false, error: null, note: null, warnings: {} };
     // The Agents tab's boxes: a new account's name, a repository to choose an account for, and one
-    // per account to rename it (by id, made as drawn).
+    // per account to rename it (by id, made by syncAccountNames, never as drawn).
     this.newAccount = InputState.new({ placeholder: "Account name, e.g. Work" });
     this.newRepository = InputState.new({ placeholder: "owner/name" });
     this.accountNames = new Map();
@@ -300,6 +300,7 @@ export default class Area extends View {
     this.newRepository.on("submit", (_e, cx) => { if (cx) this.addRepository(cx); });
     cx.spawn(async (cx) => {
       Object.assign(this.agentSettings, await loadAgentSettings(), { loaded: true });
+      this.syncAccountNames({ reset: true });
       this.agentSettings.warnings = await accountWarningsOf(this.agentSettings.settings).catch(() => ({}));
       cx.notify();
     });
@@ -448,6 +449,7 @@ export default class Area extends View {
         d.text = await saveAgentSettings(d.text, next);
         d.settings = next;
         d.note = note;
+        this.syncAccountNames();
         onKept?.();
         if (next.agents.pluginCache || next.entries.pluginCache) {
           for (const account of [null, ...next.accounts]) {
@@ -457,6 +459,7 @@ export default class Area extends View {
         if (JSON.stringify(next.accounts) !== accountsBefore) d.warnings = await accountWarningsOf(next).catch(() => ({}));
       } catch (e) {
         Object.assign(d, await loadAgentSettings());
+        this.syncAccountNames({ reset: true });
         d.error = `Not kept: ${message(e)}. The settings were read again; try once more.`;
       }
       d.busy = false;
@@ -504,7 +507,6 @@ export default class Area extends View {
   removeAccount(cx, account) {
     const uses = accountUses(this.agentSettings.settings, account.id);
     const note = uses.length > 0 ? `${account.name} removed: ${uses.join(", ")} now use their default account (Default unless another is set).` : null;
-    this.accountNames.delete(account.id);
     this.changeAgents(cx, (s) => withoutAccount(s, account.id), note);
   }
 
@@ -516,15 +518,23 @@ export default class Area extends View {
     this.changeAgents(cx, (s) => withRepositoryAccount(s, name, first.id), null, () => this.newRepository.set_value(""));
   }
 
-  // The box an account is renamed in; Enter keeps the name.
-  nameInput(account) {
-    let state = this.accountNames.get(account.id);
-    if (!state) {
-      state = InputState.new({ placeholder: "Name", value: account.name });
+  // One rename box per account, Enter keeping the name. herdr refuses InputState.new during render,
+  // so the boxes are made here, once the accounts are read and after each save or re-read, and the
+  // render only looks them up. A box keeps what is typed in it; a re-read resets it to the stored name.
+  syncAccountNames({ reset = false } = {}) {
+    const accounts = this.agentSettings.settings.accounts;
+    const ids = new Set(accounts.map((a) => a.id));
+    for (const id of [...this.accountNames.keys()]) if (!ids.has(id)) this.accountNames.delete(id);
+    for (const account of accounts) {
+      const kept = this.accountNames.get(account.id);
+      if (kept) {
+        if (reset && kept.value() !== account.name) kept.set_value(account.name);
+        continue;
+      }
+      const state = InputState.new({ placeholder: "Name", value: account.name });
       state.on("submit", (_e, cx) => { if (cx) this.changeAgents(cx, (s) => withAccount(s, { id: account.id, name: state.value() }, { home: home() })); });
       this.accountNames.set(account.id, state);
     }
-    return state;
   }
 
   // A segmented choice: `options` as [value, label], the current one selected.
@@ -549,7 +559,9 @@ export default class Area extends View {
     const warnings = this.agentSettings.warnings?.[account.id] ?? [];
     return v_flex().flex_none()
       .child(h_flex().id(`account-${account.id}`).flex_none().h(32).px(8).gap(8).items_center()
-        .child(div().w(140).flex_none().child(this.inputBox(t, this.nameInput(account))))
+        .child(div().w(140).flex_none().child(this.accountNames.has(account.id)
+          ? this.inputBox(t, this.accountNames.get(account.id))
+          : div().truncate().child(account.name)))
         .child(div().flex_1().min_w(0).truncate().text_size(12).child(account.configDir))
         .child(buttonStyle(div().id(`remove-account-${account.id}`)).flex_none().h(24).text_size(11)
           .on_click((_e, cx) => this.removeAccount(cx, account))
