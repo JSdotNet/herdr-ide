@@ -23,7 +23,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { exists, mkdir } from "fs/promises";
 import { agents, appHome, checking, hc, home, layout, nextCommand, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile } from "herdr";
 import { AGENTS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, resumeIdOf, startArguments, startable, stateOf, stopCommand, terminalOf, tickText, transcriptPath, unlabelledIn } from "./agents.js";
-import { accountFor, ensurePluginCacheFile, settingsFrom, settingsPath, settingsText, withFolder } from "./agent-settings.js";
+import { accountFor, ensurePluginCacheFile, settingsFrom, settingsPath, settingsText, underHome, withFolder } from "./agent-settings.js";
 import { badge, button, fonts, message as messageStyle, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
@@ -274,8 +274,10 @@ export default class Agents extends View {
         args = startArguments(agent, { ...given(), settings });
       }
       // The account it starts under keeps the transcript: --resume finds none in another's folder.
+      // One outside the home folder is not looked in — herdr refuses the read — so it starts afresh.
       const { account } = accountFor(agent.key, settings);
-      if (resumeId && (await exists(transcriptPath(account.configDir ?? `${home()}/.claude`, args.folder, resumeId)).catch(() => false))) {
+      const claude = account.configDir ?? `${home()}/.claude`;
+      if (resumeId && underHome(claude, home()) && (await exists(transcriptPath(claude, args.folder, resumeId)).catch(() => false))) {
         start.transcriptId = resumeId;
         start.resume = true;
         args = startArguments(agent, { ...given(), settings });
