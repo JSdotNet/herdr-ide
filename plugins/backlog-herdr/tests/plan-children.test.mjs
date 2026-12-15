@@ -200,6 +200,14 @@ test("the skill waits on hc, never polls, and never answers a child's dialog", (
     assert.match(SKILL, /^disable-model-invocation: true$/m);
 });
 
+test("the skill starts an entry only as a child, never in this session or as a sub-agent, and stops when none can start", () => {
+    assert.match(SKILL, /an entry starts only through `children-call\.mjs start`/);
+    assert.match(SKILL, /\*\*Fallback\*\*[^\n]*does not apply in herdr/);
+    assert.match(SKILL, /run an entry in this session or as a sub-agent/);
+    assert.match(SKILL, /A failed start blocks the entry with its error/);
+    assert.match(SKILL, /no child can start[^\n]*stop the run and tell the person/);
+});
+
 const REAL_LAUNCHER = fs.readFileSync(path.join(HERE, "..", "scripts", "start-claude.ps1"), "utf8");
 
 test("a child of a plan is marked unattended for the launcher, before the profile and the brief", () => {
@@ -281,4 +289,11 @@ test("the skill reads the project manager at each dispatch and swaps the brief's
     assert.match(header, /never park/);
     assert.doesNotMatch(body, /wait_gate/, "the brief Claude Desktop sends keeps today's park-and-draft step");
     assert.match(body, /park with `approval: pending`/);
+});
+
+// A child runs under `hc run`, with no shell around it: its terminal ends with Claude, so herdr
+// tells the plan session it exited. -NoExit would keep a shell there and swallow that note.
+test("a child's launcher shell is not kept open, so its exit still reaches the plan session", () => {
+    const args = runArguments({ name: "n", folder: "D:/w", space: null, tab: "tb2", entryId: ENTRY, transcriptId: "id-1", launcher: LAUNCHER, brief: "brief", marks: true });
+    assert.ok(!args.some((a) => /^[-/]noe/i.test(a)), args.join(" "));
 });

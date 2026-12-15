@@ -1,7 +1,8 @@
 // node --test plugins/backlog-herdr/mods/backlog-notify/needs-you.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SHARED, MOD, CARD, metaOf, ageOf, sessionOf, publish, unreachable, without, fresh, toast, answerArgs } from "./needs-you.js";
+import * as needsYou from "./needs-you.js";
+import { SHARED, MOD, TOPBAR, PICKED, OPEN_PAGE, metaOf, ageOf, sessionOf, publish, unreachable, without, fresh, toast, answerArgs, bellLabel, pickOf } from "./needs-you.js";
 
 // As list_needs_you answers them, newest first.
 const relay = {
@@ -62,12 +63,12 @@ test("each question is raised once, oldest first, and a settled one is forgotten
   assert.deepEqual([...seen], ["q1"]);
 });
 
-test("the toast's click opens the answer card", () => {
+test("the toast's click asks the top bar to open the Notifications page on that question", () => {
   const n = toast(relay);
   assert.equal(n.title, relay.title);
   assert.equal(n.level, "warning");
   assert.match(n.body, /permission mode.*click to answer/);
-  assert.deepEqual(n.action, { name: "mod.open", args: { name: "backlog-notify" } });
+  assert.deepEqual(n.action, { name: "backlog-topbar.notification-q2" });
   assert.equal(toast({ id: "x", title: "" }).title, "Backlog needs you");
 });
 
@@ -88,8 +89,12 @@ test("what the question would refuse is refused before it is sent", () => {
   assert.match(answerArgs({ id: "x" }, { text: "hi" }).error, /answer it in Backlog/);
 });
 
-test("the card opens big enough for the evidence", () => {
-  assert.ok(CARD.width >= 700 && CARD.height >= 600);
+test("the dialog is retired: nothing opens the answer card at a size", () => {
+  assert.equal(needsYou.CARD, undefined);
+});
+
+test("the page opens through backlog-area's own command", () => {
+  assert.equal(OPEN_PAGE, "backlog-area.notifications");
 });
 
 test("the meta line reads as the phone's: severity, origin and age", () => {
@@ -113,4 +118,36 @@ test("an age in the phone's short words", () => {
   assert.equal(ageOf(at, after(3 * 3_600_000)), "3h");
   assert.equal(ageOf(at, after(50 * 3_600_000)), "2d");
   assert.equal(ageOf("not a date", after(0)), "just now");
+});
+
+test("the top bar's commands and the picked question's shared key", () => {
+  assert.equal(TOPBAR, "backlog-topbar");
+  assert.equal(PICKED, "backlog.selectedQuestion");
+});
+
+test("a toast's command picks its own question", () => {
+  assert.deepEqual(pickOf("notification-q7", publish([relay, gate]), 5), { id: "q7", at: 5 });
+});
+
+test("the bell and the palette pick the oldest open question", () => {
+  // list_needs_you answers newest first; the page pages oldest first.
+  assert.deepEqual(pickOf("notifications", publish([sameSession, relay, gate]), 5), { id: "q1", at: 5 });
+});
+
+test("with nothing open the bell still opens the page, on nothing", () => {
+  assert.deepEqual(pickOf("notifications", publish([]), 5), { id: null, at: 5 });
+  assert.deepEqual(pickOf("notifications", undefined, 5), { id: null, at: 5 });
+});
+
+test("any other command is not the top bar's to open the page with", () => {
+  assert.equal(pickOf("notification-", publish([relay]), 5), null);
+  assert.equal(pickOf("focus", publish([relay]), 5), null);
+  assert.equal(pickOf(undefined, publish([relay]), 5), null);
+});
+
+test("the bell's tooltip says what waits, or that Backlog is unreachable", () => {
+  assert.equal(bellLabel({ count: 2 }, null), "Notifications, 2 waiting on you");
+  assert.equal(bellLabel({ count: 0 }, null), "Notifications, nothing waiting on you");
+  assert.equal(bellLabel(undefined, null), "Notifications, nothing waiting on you");
+  assert.equal(bellLabel({ count: 2 }, "refused"), "Backlog unreachable: refused");
 });

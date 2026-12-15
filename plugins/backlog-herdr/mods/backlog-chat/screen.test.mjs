@@ -1,7 +1,7 @@
 // node --test plugins/backlog-herdr/mods/backlog-chat/screen.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanScreen, promptGone, pickMono, MONO_FACES, widestLine, modeFrom, modeName, launchMode, modeChoices, modeLabel } from "./screen.js";
+import { cleanScreen, promptGone, pickMono, MONO_FACES, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel } from "./screen.js";
 
 // Terminal t1d, 2026-12-08: Claude died on a permission prompt, pwsh drew its prompt over the
 // box, and the mouse and focus reports Claude had turned on were typed into it.
@@ -163,4 +163,16 @@ test("the chip's mode names are New session's", async () => {
   const sessions = await import("../backlog-sessions/sessions.js");
   for (const mode of sessions.PERMISSION_MODES) assert.equal(modeLabel(mode), sessions.modeLabel(mode));
   assert.equal(modeLabel(null), "Mode");
+});
+
+// The user's screenshot 2026-12-15: a long `gh pr create` prompt opened at its top and the card
+// ended at "Do you want to proceed?", its options below the fold. The card is pinned to its
+// bottom each time the screen changes, and only then, so a re-read of the same prompt leaves
+// a reader who scrolled up where they are.
+test("the screen card is pinned to its bottom when the screen changes, and only then", () => {
+  assert.equal(screenChanged(null, ASKING), true);
+  assert.equal(screenChanged(LEFT, ASKING), true);
+  assert.equal(screenChanged(ASKING, ASKING), false);
+  assert.equal(screenChanged(ASKING, null), false);
+  assert.equal(screenChanged(ASKING, ""), false);
 });

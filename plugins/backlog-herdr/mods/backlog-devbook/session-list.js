@@ -14,6 +14,7 @@ export const REASONS = Object.freeze({
   referenced: Object.freeze({ key: "referenced", label: "Referenced", colour: colors.primary }),
   changed: Object.freeze({ key: "changed", label: "Changed", colour: state.working }),
   noted: Object.freeze({ key: "noted", label: "Noted", colour: state.needsYou }),
+  read: Object.freeze({ key: "read", label: "read by the project manager", colour: state.idle }),
 });
 const ORDER = [REASONS.referenced, REASONS.changed, REASONS.noted];
 
@@ -182,6 +183,43 @@ export function relatedChapters({ references = [], changed = [], noted = [], pat
   return paths.filter((p) => reasons.has(p)).map((path) => ({ path, reasons: ORDER.filter((r) => reasons.get(path).has(r)) }));
 }
 
+// A project manager's list: the arc42 chapters 1, 2 and 10 it reads, in the tree's order.
+export function managerChapters(paths = []) {
+  return paths.filter((p) => /(^|\/)arc42\/(01|02|10)-[^/]+$/i.test(String(p))).map((path) => ({ path, reasons: [REASONS.read] }));
+}
+
+// The default branch patterns of .devbook/backlog-tools.json (backlog-tools'
+// repository-conventions.md): integrationBranch and entryBranch.
+const BRANCHES = Object.freeze({ integrationBranch: "plan/{slug}", entryBranch: "{slug}/{id}" });
+
+// A branch pattern as a regular expression over a remote branch: {slug} the plan's, {id} and
+// {ticket} any.
+function branchPattern(pattern, slug) {
+  const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const body = String(pattern).split(/(\{slug\}|\{id\}|\{ticket\})/).map((part) =>
+    part === "{slug}" ? escape(slug) : part === "{id}" ? ".+" : part === "{ticket}" ? "[^/]+" : escape(part)).join("");
+  return new RegExp(`^origin/${body}$`);
+}
+
+// A plan's branches among the remote's (`git for-each-ref --format=%(refname:short)
+// refs/remotes/origin`): its integration branch, null when not pushed, and each entry branch still
+// open there. `conventions` is .devbook/backlog-tools.json's text; a key absent or unreadable keeps
+// its default.
+export function planBranches(refs, conventions, slug) {
+  let config = {};
+  try {
+    const parsed = JSON.parse(String(conventions ?? ""));
+    if (parsed && typeof parsed === "object") config = parsed;
+  } catch {
+    // no file, or not JSON: the defaults
+  }
+  const pick = (key) => (typeof config[key] === "string" && config[key].includes("{slug}") ? config[key] : BRANCHES[key]);
+  const names = String(refs ?? "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith("origin/") && l !== "origin/HEAD");
+  const plan = names.filter((n) => branchPattern(pick("integrationBranch"), slug).test(n)).sort()[0] ?? null;
+  const entry = branchPattern(pick("entryBranch"), slug);
+  return { plan, entries: names.filter((n) => n !== plan && entry.test(n)).sort() };
+}
+
 // The sync verdict a row's dot shows — the one the reading header's badge shows for the chapter:
 // its file's own, else the most serious of its sections' (reading-header.js's chapterVerdict).
 // `verdictsIn` is deliveryContext's, `model` the chapter's (for its title's anchor), null when the
@@ -195,4 +233,20 @@ export function rowVerdict(verdictsIn, path, model = null) {
 // The header's line: the session's name and its entry's title, either left out when unknown.
 export function sessionLine(name, entryTitle) {
   return [name, entryTitle ? `entry “${entryTitle}”` : null].filter(Boolean).join(" · ");
+}
+
+// What the Devbook tab reports to the Tool panes header: { key, has } for `startedOn`, the session
+// the list was read for, when that is still the session the tab shows (`now`); null when there is
+// none or it changed meanwhile, so one session's rows are never reported under another's key. No
+// devbook in the session's folder has no content; a list not read yet is unknown.
+export function contentReport(startedOn, now, related, noDevbook) {
+  if (!startedOn || startedOn !== now) return null;
+  return { key: startedOn, has: noDevbook ? false : hasContent(related) };
+}
+
+// Whether the Devbook tab has content for the session: "This session" lists a chapter (Referenced,
+// Changed or Noted). Null before the list is read.
+export function hasContent(related) {
+  if (!related) return null;
+  return (related.rows ?? []).length > 0;
 }

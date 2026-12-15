@@ -6,11 +6,15 @@
 //   backlog-usage, the poll its own glance makes) every TICK_MS while the window is visible, and
 //   takes the dialog's published reading when that is newer (./topbar.js). A click opens the
 //   Agent Usage dialog.
-// - The bell is the needs-you poller backlog-notify's bell role was: it reads list_needs_you every
-//   POLL_MS under the Herdr mods grant (./backlog.js), publishes backlog.needsYou for the menu
-//   mods' badges and the chat (./needs-you.js, backlog-notify's own, byte for byte), raises a herdr
-//   notification for each new question and shows the count. A click opens backlog-notify's answer
-//   card, the waiting questions one after another.
+// - The bell is the needs-you poller: it reads list_needs_you every POLL_MS under the Herdr mods
+//   grant (./backlog.js), publishes backlog.needsYou for the menu mods' badges, the Menu's
+//   Notifications part and the chat (./needs-you.js, backlog-notify's own, byte for byte), raises a
+//   herdr notification for each new question and shows the count. Its click and a toast's click
+//   (notification-<id>) pick the question (pickOf: the toast's own, else the oldest open one) and
+//   open backlog-notify's Notifications page in the Session area. The bar is always on screen while
+//   it is on, so a toast's command arrives (herdr delivers <mod>.<command> to shown copies only).
+//   The palette's "Answer what Backlog is waiting on" is backlog-area's, so it works with the bar
+//   off too.
 // - The budget meter and Stop all agents read get_agent_limits every LIMITS_MS under the same
 //   grant (local ADR 0080 §4, §6). The meter is today's uncached spend over the daily budget set
 //   in Backlog's Settings, Agent limits; a click opens Agent Usage. Stop all agents sets the kill
@@ -23,11 +27,11 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, props, shared, setShared, notify, checking, openOverlay, exec, appHome, run, window as app } from "herdr";
+import { theme, props, shared, setShared, notify, checking, nextCommand, exec, appHome, run, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { badge, fonts, palette } from "./backlog-theme.js";
-import { SHARED, MOD, CARD, publish, unreachable, fresh, toast } from "./needs-you.js";
-import { USAGE_SHARED, USAGE_MOD, accountsLine, claudeWeek, level, weekTip, bellLabel, budgetDay, budgetTip, stopButton, windowButtons, brandInset } from "./topbar.js";
+import { SHARED, PICKED, OPEN_PAGE, publish, unreachable, fresh, toast, bellLabel, pickOf } from "./needs-you.js";
+import { USAGE_SHARED, USAGE_MOD, accountsLine, claudeWeek, level, weekTip, budgetDay, budgetTip, stopButton, windowButtons, brandInset } from "./topbar.js";
 
 const POLL_MS = 5_000;
 // The limits change slowly (a run's tokens, a setting): read every 30 s, and at once after a click.
@@ -81,6 +85,14 @@ export default class TopBar extends View {
     cx.timer.every(TICK_MS, (cx) => {
       if (app()?.visible === false) return;
       this.readWeek(cx);
+    });
+    // A toast's click (notification-<id>) opens the page on its question.
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const command = await nextCommand();
+        this.openPage(command);
+        cx.notify();
+      }
     });
   }
 
@@ -168,8 +180,13 @@ export default class TopBar extends View {
     cx.notify();
   }
 
-  openCards() {
-    openOverlay({ mod: MOD, kind: "dialog", width: CARD.width, height: CARD.height, props: { build: props()?.build } });
+  // Picks the question `command` names (pickOf) and shows the Notifications page on it; a command
+  // that is not the top bar's is left alone.
+  openPage(command) {
+    const pick = pickOf(command, shared(SHARED));
+    if (!pick) return;
+    setShared(PICKED, pick);
+    run(OPEN_PAGE);
   }
 
   // --- Drawing ---------------------------------------------------------------------------------
@@ -246,7 +263,7 @@ export default class TopBar extends View {
 
   // The notifications button, as the design draws it: a bell with the count of backlog.needsYou.
   bell(t) {
-    // What is published, so an answer given on the card shows at once and an unreachable Backlog
+    // What is published, so an answer given on the page shows at once and an unreachable Backlog
     // keeps the last count.
     const published = shared(SHARED);
     const count = published?.count ?? 0;
@@ -267,7 +284,7 @@ export default class TopBar extends View {
       .text_color(this.error ? t.dim : t.foreground)
       .hover((s) => s.bg(t.hover))
       .tooltip(bellLabel(published, this.error))
-      .on_click((_e, cx) => { cx.stop_propagation(); this.openCards(); })
+      .on_click((_e, cx) => { cx.stop_propagation(); this.openPage("notifications"); })
       .child(svg("mods/backlog-topbar/bell.svg").size(16))
       .when(count > 0, (el) => el.child(badge(div())
         .absolute()

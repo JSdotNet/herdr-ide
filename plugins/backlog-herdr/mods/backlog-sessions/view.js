@@ -51,10 +51,11 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Popover, ScrollHandle, Textarea, TextareaState } from "gpui-base";
-import { readdir, rmdir, unlink } from "fs/promises";
+import { exists, readdir, readFile, rmdir, unlink } from "fs/promises";
 import { appHome, checking, exec, home, layout, machines, pickFiles, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
 import { fonts, palette } from "./backlog-theme.js";
 import { BacklogClient } from "./backlog.js";
+import { claudeFiles } from "./claude-files.js";
 import { ROOT_FOLDER, attachmentsFrom, clipboardResult, clipboardScript, composeMessage, sweep, withAttachments, withoutAttachment } from "./attachments.js";
 import COMMANDS from "./commands.js";
 import { fileRef, insertAt, matchSlash, pluginRows, pluginSkills, plusMenu, sameSlash, slashAt } from "./composer.js";
@@ -89,10 +90,12 @@ const NOTE_MS = 6_000;
 const MENU = "backlog_sessions_menu_";
 const MENU_ROWS = 8;
 const MENU_ROW = 28;
-// The disk skills.js reads, through herdr: a missing file or folder reads as nothing.
+// The disk skills.js reads, through herdr: a missing file or folder reads as nothing, and an
+// account's folder or a repository outside home is read too (./claude-files.js, backlog-agents' copy).
+const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
 const DISK = {
-  readText: (path) => readTextFile(path),
-  readdir: (path) => readdir(path).catch(() => []),
+  readText: (path) => claudeFs.readText(path),
+  readdir: (path) => claudeFs.list(path),
 };
 
 function readLaunch() {

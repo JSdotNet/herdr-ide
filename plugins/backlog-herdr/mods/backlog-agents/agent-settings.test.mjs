@@ -31,6 +31,7 @@ import {
   profileArguments,
   settingsFrom,
   settingsText,
+  underHome,
   withFolder,
   withProfile,
 } from "./agent-settings.js";
@@ -364,10 +365,31 @@ test("with no account stored every launch is today's: no --config-dir, today's p
   assert.deepEqual(profileArguments(got.profile, { pluginCacheFile: got.pluginCacheFile, configDir: got.configDir }), ["--permission-mode", "auto", "--settings", "D:/herdr/backlog/plugin-cache-read.json"]);
 });
 
+// An account whose folder is under the home folder, the only place herdr lets a mod read.
+const HOME_WORK = { id: "home-work", name: "Home work", provider: "claude", configDir: "C:/Users/you/.claude-work" };
+const withHomeWork = () => settingsFrom({ accounts: [HOME_WORK] }, { home: HOME });
+
+test("a folder is under the home folder when it sits inside it, whatever its case or slashes; home itself is not", () => {
+  assert.equal(underHome("C:/Users/you/.claude-work", HOME), true);
+  assert.equal(underHome("c:\\users\\YOU\\.claude-work\\", "C:\\Users\\you\\"), true);
+  assert.equal(underHome("C:/Users/you", HOME), false);
+  assert.equal(underHome("C:/Users/your-other", HOME), false);
+  assert.equal(underHome("D:/claude-work", HOME), false);
+  assert.equal(underHome("/home/me/.claude-work", "/home/me"), true);
+  assert.equal(underHome("D:/claude-work", null), false);
+  assert.equal(underHome(null, HOME), false);
+});
+
 test("the Claude folders a transcript may be under: ~/.claude, then every account's", () => {
   assert.deepEqual(claudeFolders(settingsFrom(null), "C:\\Users\\you"), ["C:/Users/you/.claude"]);
-  assert.deepEqual(claudeFolders(withWork(), HOME), ["C:/Users/you/.claude", "D:/claude-work"]);
+  assert.deepEqual(claudeFolders(withHomeWork(), HOME), ["C:/Users/you/.claude", "C:/Users/you/.claude-work"]);
   assert.deepEqual(claudeFolders(null, HOME), ["C:/Users/you/.claude"]);
+});
+
+test("an account folder outside the home folder is a Claude folder too: claude-files.js reads it", () => {
+  assert.deepEqual(claudeFolders(withWork(), HOME), ["C:/Users/you/.claude", "D:/claude-work"]);
+  const both = settingsFrom({ accounts: [WORK, HOME_WORK] }, { home: HOME });
+  assert.deepEqual(claudeFolders(both, HOME), ["C:/Users/you/.claude", "D:/claude-work", "C:/Users/you/.claude-work"]);
 });
 
 test("an account's folder is warned about when it has no login or no backlog-herdr plugin", () => {
@@ -430,15 +452,15 @@ test("the Claude folders reader reads the settings at most once a window, then a
   let clock = 1_000;
   const folders = claudeFoldersReader({ appHome: "D:/herdr", home: HOME, read: async (p) => (reads++, p === settingsPath("D:/herdr") ? text : null), now: () => clock, ttl: 30_000 });
   assert.deepEqual(await folders(), ["C:/Users/you/.claude"]);
-  text = settingsText(withWork());
+  text = settingsText(withHomeWork());
   clock += 29_000;
   assert.deepEqual(await folders(), ["C:/Users/you/.claude"]);
   assert.equal(reads, 1);
   clock += 2_000;
-  assert.deepEqual(await folders(), ["C:/Users/you/.claude", "D:/claude-work"]);
+  assert.deepEqual(await folders(), ["C:/Users/you/.claude", "C:/Users/you/.claude-work"]);
   assert.equal(reads, 2);
-  const lazy = claudeFoldersReader({ appHome: () => "D:/herdr", home: HOME, read: async (p) => (p === settingsPath("D:/herdr") ? settingsText(withWork()) : null) });
-  assert.deepEqual(await lazy(), ["C:/Users/you/.claude", "D:/claude-work"]);
+  const lazy = claudeFoldersReader({ appHome: () => "D:/herdr", home: HOME, read: async (p) => (p === settingsPath("D:/herdr") ? settingsText(withHomeWork()) : null) });
+  assert.deepEqual(await lazy(), ["C:/Users/you/.claude", "C:/Users/you/.claude-work"]);
   const failing = claudeFoldersReader({ appHome: "D:/herdr", home: HOME, read: async () => { throw new Error("EACCES"); } });
   assert.deepEqual(await failing(), ["C:/Users/you/.claude"]);
 });

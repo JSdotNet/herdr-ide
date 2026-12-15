@@ -6,7 +6,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NEW_SESSION, followedSessionName, sessionHeaderName, sessionHeaderTip } from "../mods/backlog-area/scope.js";
-import { NEW_SESSION_COMMAND, NEW_SESSION_VIEW, TOOLS_FULL_COMMAND, commandCopy, headerButtons, viewAfterPick } from "../mods/backlog-area/buttons.js";
+import {
+  ACTIVITY_PANE, ANSWER_COMMAND, NEW_SESSION_COMMAND, NEW_SESSION_VIEW, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW, PICKED_QUESTION, TOOLS_FULL_COMMAND,
+  activityButton, answerPick, commandCopy, restorableIds, headerButtons, viewAfterPick,
+} from "../mods/backlog-area/buttons.js";
 import { FULL as DIAGRAM_FULL, TOOLS_FULL } from "../mods/backlog-devbook/diagram.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -50,22 +53,76 @@ test("every header is an object herdr-app 0.1.20 accepts", () => {
   }
 });
 
-test("the session's two headers are scoped to it, and no other header is", () => {
+test("the Session header is scoped to its session, and no other header is", () => {
   const scopeOf = (id) => find(layout, id)?.content?.props?.scope;
   assert.equal(scopeOf("session-head"), "session");
-  assert.equal(scopeOf("session-sidebar-head"), "session");
-  assert.equal(find(layout, "session-sidebar-head").content.props.full, false, "Activity has no full screen");
   assert.equal(find(layout, "queue-head").content.props.full, false, "the Queue has no full screen");
   for (const id of ["sidebar-head", "tools-head", "queue-head"]) assert.equal(scopeOf(id), undefined, `${id} has no scope`);
 });
 
-test("the session details column reads Activity, its ids and mod unchanged", () => {
-  for (const id of ["session-sidebar-head", "session-sidebar-rail"]) {
-    assert.equal(find(layout, id).content.props.label, "Activity", `${id} reads Activity`);
-    assert.equal(find(layout, id).content.props.area, "session-sidebar", `${id} still toggles the session-sidebar area`);
+test("Activity is a pane pinned right of the session's views, inside the Session column", () => {
+  for (const id of ["session-sidebar", "session-sidebar-head", "session-details", "session-sidebar-rail"]) {
+    assert.equal(find(layout, id), null, `${id} is gone`);
   }
-  for (const id of ["session-sidebar", "session-details"]) assert.ok(find(layout, id), `${id} keeps its id`);
-  assert.equal(find(layout, "session-details").content.mod, "backlog-session");
+  const session = find(layout, "session");
+  assert.deepEqual(session.children.map((c) => c.id), ["session-head", "session-body"], "the header over one row");
+  const row = find(layout, "session-body");
+  assert.equal(row.type, "row");
+  assert.deepEqual(row.children.map((c) => c.id), ["views", ACTIVITY_PANE], "the views, then Activity on the right");
+  assert.notEqual(row.resizable, false, "the boundary between them drags");
+  assert.deepEqual(row.divider, { width: 1, color: "border" }, "a 1 px rule is the separation and the drag handle");
+  assert.equal(find(layout, "views").size?.px, undefined, "the views take what Activity leaves");
+  const pane = find(layout, ACTIVITY_PANE);
+  assert.equal(ACTIVITY_PANE, "activity");
+  assert.equal(pane.type, "block");
+  assert.equal(pane.content?.mod, "backlog-session");
+  assert.deepEqual(pane.size, { px: 232 });
+  assert.equal(pane.min, 200);
+  assert.equal(pane.max, 420);
+  assert.notEqual(pane.hidden, true, "it starts shown");
+  for (const key of ["radius", "border", "shadow", "padding", "header"]) assert.equal(pane[key], undefined, `no ${key}: it sits flat on the session's canvas`);
+  assert.ok(pane.background === undefined || pane.background === "canvas", "no gray behind it");
+  const mods = [];
+  const walk = (n) => { if (!n || typeof n !== "object") return; if (n.content?.mod) mods.push(n.content.mod); (n.children ?? []).forEach(walk); };
+  walk(layout);
+  assert.equal(mods.filter((m) => m === "backlog-session").length, 1, "one Activity copy");
+  const head = find(layout, "session-head").content.props;
+  assert.equal(head.activity, true, "the Session header asks for the Activity button");
+  assert.equal(head.scope, "session");
+  for (const id of ["sidebar-head", "tools-head", "queue-head"]) {
+    assert.equal(find(layout, id).content.props.activity, undefined, `${id} has no Activity button`);
+  }
+});
+
+test("the Activity button shows the pane's state and toggles its node", () => {
+  const on = activityButton(layout);
+  assert.equal(on.active, true, "shown: the button is active");
+  assert.deepEqual(on.command, { command: "layout.toggle", args: { id: "activity" } });
+  assert.equal(on.tip, "Hide Activity");
+  const hidden = structuredClone(layout);
+  find(hidden, ACTIVITY_PANE).hidden = true;
+  const off = activityButton(hidden);
+  assert.equal(off.active, false, "hidden: the button is not active");
+  assert.deepEqual(off.command, { command: "layout.toggle", args: { id: "activity" } }, "the same toggle shows it again");
+  assert.equal(off.tip, "Show Activity");
+  const gone = structuredClone(layout);
+  find(gone, "session-body").children.pop();
+  assert.equal(activityButton(gone).active, false, "a layout without the pane: inactive");
+  assert.equal(activityButton(null).active, false);
+});
+
+test("the Session area's full screen keeps Activity: it is inside the session column", () => {
+  // Full screen hides every other area and rail (body children); the pane is no body child.
+  const body = find(layout, "body");
+  assert.ok(!body.children.some((c) => c.id === ACTIVITY_PANE), "not an area of the body row");
+  assert.ok(find(find(layout, "session"), ACTIVITY_PANE), "a node of the session column");
+  const full = structuredClone(layout);
+  for (const c of find(full, "body").children) if (c.id !== "session") c.hidden = true;
+  assert.equal(activityButton(full).active, true, "still shown, and the button still toggles it");
+  const toolsFull = structuredClone(layout);
+  for (const c of find(toolsFull, "body").children) if (c.id !== "tools") c.hidden = true;
+  assert.equal(activityButton(toolsFull).active, false, "another area full screen hides it with its column");
+  assert.equal(find(toolsFull, ACTIVITY_PANE).hidden, undefined, "its own state stays for the way back");
 });
 
 test("a session-scoped header names the menu's live pick, else the focused agent's tab", () => {
@@ -106,7 +163,7 @@ test("every area's collapsed rail is pinned at its width, so it cannot be dragge
   const rails = body.children.filter((c) => c.id.endsWith("-rail"));
   assert.deepEqual(
     rails.map((r) => r.id),
-    ["sidebar-rail", "session-rail", "session-sidebar-rail", "tools-rail", "queue-rail"],
+    ["sidebar-rail", "session-rail", "tools-rail", "queue-rail"],
     "one rail per area column",
   );
   for (const r of rails) {
@@ -126,25 +183,24 @@ test("the tool panes header switches the tool-tabs stack", () => {
   assert.equal(head.content.props?.stack, "tool-tabs");
 });
 
-test("the Menu header has no full screen and starts a new session; Activity and the Queue have no full screen; the other areas keep it", () => {
+test("the Menu header has no full screen and starts a new session; the Queue has no full screen; the Session header toggles Activity", () => {
   const propsOf = (id) => find(layout, id)?.content?.props ?? {};
   const sidebar = propsOf("sidebar-head");
   assert.equal(sidebar.full, false, "sidebar-head turns full screen off");
   assert.equal(sidebar.newSession, true, "sidebar-head draws New session");
   assert.deepEqual(headerButtons(sidebar), ["new", "collapse"]);
-  // Activity, a card sized to its content, and the Queue: no full screen either, and no New session.
-  for (const id of ["session-sidebar-head", "queue-head"]) {
-    const p = propsOf(id);
-    assert.equal(p.full, false, `${id} turns full screen off`);
-    assert.equal(p.newSession, undefined, `${id} starts no session`);
-    assert.deepEqual(headerButtons(p), ["collapse"], id);
-  }
+  // The Queue: no full screen, and no New session.
+  const queue = propsOf("queue-head");
+  assert.equal(queue.full, false, "queue-head turns full screen off");
+  assert.equal(queue.newSession, undefined, "queue-head starts no session");
+  assert.deepEqual(headerButtons(queue), ["collapse"]);
   for (const id of ["session-head", "tools-head"]) {
     const p = propsOf(id);
     assert.equal(p.full, undefined, `${id} keeps full screen`);
     assert.equal(p.newSession, undefined, `${id} starts no session`);
-    assert.deepEqual(headerButtons(p), ["full", "collapse"], id);
   }
+  assert.deepEqual(headerButtons(propsOf("session-head")), ["activity", "full", "collapse"]);
+  assert.deepEqual(headerButtons(propsOf("tools-head")), ["full", "collapse"]);
 });
 
 test("header buttons: full screen unless turned off, collapse unless full, New session first when asked", () => {
@@ -155,6 +211,22 @@ test("header buttons: full screen unless turned off, collapse unless full, New s
   assert.deepEqual(headerButtons({ area: "tools", newSession: true }), ["new", "full", "collapse"]);
   assert.deepEqual(headerButtons({ area: "tools", newSession: true, isFull: true }), ["full"]);
   assert.deepEqual(headerButtons(undefined), ["full", "collapse"]);
+});
+
+test("header buttons: Activity before full screen when asked", () => {
+  assert.deepEqual(headerButtons({ area: "session", activity: true }), ["activity", "full", "collapse"]);
+  assert.deepEqual(headerButtons({ area: "session", activity: true, isFull: true }), ["activity", "full"], "Activity stays reachable full screen");
+  assert.deepEqual(headerButtons({ area: "session", activity: true, newSession: true }), ["new", "activity", "full", "collapse"]);
+  assert.deepEqual(headerButtons({ area: "session", activity: false }), ["full", "collapse"]);
+  assert.deepEqual(headerButtons({ area: "tools", activity: "yes" }), ["full", "collapse"], "only true asks for it");
+});
+
+test("leaving full screen shows again only the ids the layout still has", () => {
+  const has = (id) => find(layout, id) !== null;
+  assert.equal(has("session-sidebar"), false, "the Activity column is gone");
+  assert.deepEqual(restorableIds(["sidebar", "session-sidebar", "session-sidebar-rail", "tools"], has), ["sidebar", "tools"], "a state saved while Activity was a column of the body row");
+  assert.deepEqual(restorableIds(undefined, has), []);
+  assert.deepEqual(restorableIds(["sidebar"], () => false), []);
 });
 
 test("New session is a view of the Session area's stack, which the Menu header's + and the palette select", () => {
@@ -188,7 +260,7 @@ test("one shown backlog-area copy takes the palette's command: the first header 
   assert.equal(commandCopy(collapsed), "sidebar-rail");
   // Another area full screen: everything else hidden, its header alone shown.
   const full = structuredClone(layout);
-  for (const id of ["sidebar", "session", "session-sidebar", "queue", "sidebar-rail", "session-rail", "session-sidebar-rail", "tools-rail", "queue-rail"]) find(full, id).hidden = true;
+  for (const id of ["sidebar", "session", "queue", "sidebar-rail", "session-rail", "tools-rail", "queue-rail"]) find(full, id).hidden = true;
   assert.equal(commandCopy(full), "tools-head");
   assert.equal(commandCopy(null), null);
 });
@@ -202,6 +274,73 @@ test("picking a session while New session shows turns the Session area to its ch
   find(terminal, "views").active = "main";
   assert.equal(viewAfterPick(terminal), null, "the Terminal picked by hand stays");
   assert.equal(viewAfterPick(null), null);
+});
+
+test("the Menu's fourth part lists what Backlog is waiting on", () => {
+  const lists = find(layout, "sidebar-lists");
+  assert.deepEqual(lists.children.map((c) => c.id), ["backlog-shaping", "backlog-agents", "backlog-projects", "backlog-notifications"]);
+  const part = find(layout, "backlog-notifications");
+  assert.equal(part.type, "block");
+  assert.equal(part.content?.mod, "backlog-notify");
+  assert.deepEqual(part.content.props, { role: "menu" });
+});
+
+test("the Notifications page is a view of the Session area, opened by backlog-area's command", () => {
+  assert.deepEqual(NOTIFICATIONS_VIEW, { stack: "views", child: "question" });
+  assert.equal(NOTIFICATIONS_COMMAND, "notifications");
+  const stack = find(layout, NOTIFICATIONS_VIEW.stack);
+  assert.deepEqual(stack.children.map((c) => c.id), ["chat", "main", "new", "question"]);
+  const page = stack.children.find((c) => c.id === NOTIFICATIONS_VIEW.child);
+  assert.equal(page.type, "block");
+  assert.equal(page.title, "Notifications");
+  assert.equal(page.content?.mod, "backlog-notify");
+  assert.equal(page.content.props?.view, "question");
+  assert.equal(stack.active, "chat", "the Session area still opens on the chat");
+});
+
+test("every node id in the layout is unique", () => {
+  const ids = [];
+  const walk = (node) => { if (node?.id) ids.push(node.id); for (const c of node?.children ?? []) walk(c); };
+  walk(layout);
+  assert.equal(new Set(ids).size, ids.length, ids.filter((id, i) => ids.indexOf(id) !== i).join(", "));
+});
+
+test("the dialog is retired: backlog-notify opens no overlay and offers no palette entry", () => {
+  const notify = JSON.parse(fs.readFileSync(path.join(ROOT, "mods", "backlog-notify", "mod.json"), "utf8"));
+  assert.equal(notify.overlay, undefined);
+  assert.equal(notify.palette, undefined);
+});
+
+test("the palette's Answer what Backlog is waiting on is backlog-area's command, so it works with the top bar off", () => {
+  const topbar = JSON.parse(fs.readFileSync(path.join(ROOT, "mods", "backlog-topbar", "mod.json"), "utf8"));
+  assert.equal(topbar.palette, undefined);
+  assert.equal(topbar.overlay, undefined);
+  const area = JSON.parse(fs.readFileSync(path.join(ROOT, "mods", "backlog-area", "mod.json"), "utf8"));
+  const entry = area.palette?.find((e) => e.title === "Answer what Backlog is waiting on");
+  assert.equal(entry?.command, `backlog-area.${ANSWER_COMMAND}`);
+  assert.equal(entry.args, undefined, "a mod command takes no arguments");
+  assert.equal(entry.group, "Backlog");
+});
+
+test("the palette's pick names no question, so the page opens on the first open one", () => {
+  assert.equal(ANSWER_COMMAND, "answer-notifications");
+  assert.equal(PICKED_QUESTION, "backlog.selectedQuestion");
+  assert.deepEqual(answerPick(7), { id: null, at: 7 });
+});
+
+test("the top bar is still the top bar's mod alone", () => {
+  assert.equal(find(layout, "topbar")?.content?.mod, "backlog-topbar");
+});
+
+test("picking a session while the Notifications page shows turns the Session area to its chat", () => {
+  const shown = structuredClone(layout);
+  find(shown, "views").active = "question";
+  assert.deepEqual(viewAfterPick(shown), { stack: "views", child: "chat" });
+});
+
+test("the Session header names Notifications while the page shows", () => {
+  assert.equal(sessionHeaderName("question", "PLAN herdr-ide"), "Notifications");
+  assert.equal(sessionHeaderTip("question", "Notifications"), "Answering what Backlog is waiting on");
 });
 
 test("the Session header's tip says what it shows", () => {
@@ -234,4 +373,23 @@ test("the Devbook tab's Open full size is backlog-area's tools-full command, rea
   assert.equal(TOOLS_FULL, `backlog-area.${TOOLS_FULL_COMMAND}`);
   assert.equal(DIAGRAM_FULL, "backlog.full");
   assert.match(fs.readFileSync(path.join(ROOT, "mods", "backlog-area", "main.js"), "utf8"), /const FULL = "backlog\.full"/);
+});
+
+test("the Activity header names no session for a Notifications question with no live terminal", () => {
+  const list = [{ address: "b", tab: "t2", tab_name: "fix" }];
+  assert.equal(followedSessionName({ terminal: null, tab: null, from: "notifications", question: "q7" }, "b", list, "fix", "t2"), null);
+  assert.equal(followedSessionName({ terminal: null, from: "agents" }, "b", list, "fix", "t2"), "fix", "other null picks follow focus");
+});
+
+test("each menu mod leaves the same views for the chat as backlog-area does", () => {
+  // Mods import only from their own folder, so each menu mod names the list beside its showPicked.
+  for (const view of ["new", "question"]) {
+    const shown = structuredClone(layout);
+    find(shown, "views").active = view;
+    assert.deepEqual(viewAfterPick(shown), { stack: "views", child: "chat" }, view);
+  }
+  for (const mod of ["backlog-shaping", "backlog-agents", "backlog-projects"]) {
+    const source = fs.readFileSync(path.join(ROOT, "mods", mod, "main.js"), "utf8");
+    assert.match(source, /const LEFT_ON_PICK = \["new", "question"\];/, mod);
+  }
 });

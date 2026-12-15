@@ -8,9 +8,73 @@ export const SELECTED = "backlog.selectedSession";
 
 // The terminal the tab follows: the one picked in the menu while it lives, else the focused agent.
 export function followedAddress(selected, focusedAgent, liveAddresses) {
+  // A question picked in Notifications with no live terminal (backlog-notify's review.js
+  // selection()): nothing to follow, never the focused agent.
+  if (selected?.from === "notifications" && !selected.terminal) return null;
   const picked = selected?.terminal ?? null;
   if (picked && liveAddresses.has(picked)) return picked;
   return focusedAgent ?? null;
+}
+
+// The plan tag a plan session runs, with its `+`: execute-plan titles its tab `<tag>:execute-plan`;
+// a session the orchestrator started carries `execute-plan +<tag>` in its launch argv. A copy of
+// backlog-projects/projects.js's planTagOf: a mod imports only its own folder.
+export function planTagOf(terminal, title = null) {
+  const named = /^\+?([A-Za-z0-9][\w.-]*):execute-plan(?![\w-])/.exec(String(title ?? terminal?.name ?? "").trim());
+  if (named) return `+${named[1]}`;
+  const argv = Array.isArray(terminal?.argv) ? terminal.argv.join(" ") : "";
+  const m = /execute-plan\s+(\+[A-Za-z0-9][\w.-]*)/.exec(argv);
+  return m ? m[1] : null;
+}
+
+// Whether a terminal is a repository's project manager: its backlog.agent label says so. A copy of
+// backlog-projects/projects.js's isManager.
+export const isManager = (t) => ((t && typeof t.labels === "object" && t.labels) || {})["backlog.agent"] === "project-manager";
+
+// What kind of session the tab follows: { kind: "manager" | "plan" | "task", slug }, the plan's
+// slug its tag without the `+`. `titles` are the names its tab or agent shows, each tried in turn.
+export function sessionKindOf(terminal, titles = []) {
+  if (isManager(terminal)) return { kind: "manager", slug: null };
+  for (const title of [...titles.filter(Boolean), null]) {
+    const tag = planTagOf(terminal, title);
+    if (tag) return { kind: "plan", slug: tag.slice(1) };
+  }
+  return { kind: "task", slug: null };
+}
+
+// A Backlog call that has not answered after `ms` fails, so a hung request never holds the tab.
+// `sleep(ms)` resolves after ms: herdr has no setTimeout or clearTimeout, so the tab passes its
+// cx.sleep; the sleep left running once the call answers ends on its own and changes nothing.
+export function withTimeout(promise, ms, name, sleep = defaultSleep) {
+  const late = sleep(ms).then(() => {
+    throw new Error(`Backlog: ${name} did not answer in ${Math.round(ms / 1000)} s.`);
+  });
+  late.catch(() => {});
+  return Promise.race([promise, late]);
+}
+
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// The Backlog calls that change something: never timed, since one that lands after its timeout
+// would be reported failed and made again.
+export const WRITES = new Set(["devbook_post_note", "devbook_resolve_note", "link_session"]);
+
+// The client the tab and its views call Backlog through: each read timed by withTimeout, a write
+// (WRITES) left to answer when it answers.
+export function timedClient(client, ms, writes = WRITES, sleep = defaultSleep) {
+  return {
+    call: (name, args) => (writes.has(name) ? client.call(name, args) : withTimeout(client.call(name, args), ms, name, sleep)),
+    forget: () => client.forget(),
+  };
+}
+
+// The terminal the Devbook tab shows, as the other tool panes follow: the session picked in the menu
+// (or Notifications) while it lives, nothing for a question with no live terminal, else the focused
+// agent; with no agent focused — the person is in the tool pane itself — the session it showed
+// (`kept`) while that terminal lives.
+export function tabAddress(selected, focusedAgent, kept, liveAddresses) {
+  const held = kept && liveAddresses.has(kept) ? kept : null;
+  return followedAddress(selected, focusedAgent ?? held, liveAddresses);
 }
 
 // A GitHub remote's owner/name, from either spelling git keeps it in; null for anything else.

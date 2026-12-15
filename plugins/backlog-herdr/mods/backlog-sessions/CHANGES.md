@@ -19,3 +19,5 @@ code, not Herdr Zoo's.
 
 `agent-settings.js`, a byte copy of `../backlog-agents/agent-settings.js`, is Backlog's own as well:
 the Account chip starts a session under one of the Claude accounts it lists (`--config-dir`).
+An account whose folder is outside the home folder is read through `claude-files.js`: herdr lets a
+mod's `fs/promises` read only under home.

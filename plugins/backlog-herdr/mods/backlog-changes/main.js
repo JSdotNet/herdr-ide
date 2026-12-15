@@ -3,7 +3,8 @@
 // in the checkout that session works in now — its transcript's latest cwd, else its
 // ~/.claude/sessions file's, else its pane's — and switches between what it has not committed and
 // its branch against its base (the pull request's, else origin's HEAD, else origin/main), each with
-// its file count. A click on an uncommitted line leaves a note there that Backlog keeps as an
+// its file count; a plan session also its plan's integration branch on origin, and a project
+// manager none, saying so. A click on an uncommitted line leaves a note there that Backlog keeps as an
 // annotation (change-note.js, POST /change-notes); Send to session tells the session to read it
 // with list_annotations. Everything below is the original's.
 //
@@ -41,7 +42,9 @@ import { fonts, message, palette } from "./backlog-theme.js";
 import {
   SELECTED, NOTES, repositoryOf, choicesOf, notesFor, markedSent, deliveryText, countText,
   followedSession, worktreeOf, latestCwd, sessionCwd, baseRefOf, branchSource, countStatus, partsOf,
+  MANAGER_NOTE, planBranchOf, planBaseOf, planSource, hasContent,
 } from "./changes.js";
+import { CONTENT, reported } from "./tool-tabs.js";
 
 const MOD = "backlog-changes";
 // The pane's name: a mod pane's own title is its folder's name.
@@ -188,14 +191,19 @@ export default class GitDiff extends View {
     const rows = terminals();
     const agent = focused()?.agent ?? agents().find((a) => a.focused)?.address ?? null;
     const kept = this.session?.terminal && rows.some((t) => t.address === this.session.terminal) ? this.session.terminal : null;
-    const session = followedSession(shared(SELECTED), agent ?? kept, panes(), rows);
+    const session = followedSession(shared(SELECTED), agent ?? kept, panes(), rows, this.titleOf());
     const key = session ? JSON.stringify([session.terminal, session.tab ?? null]) : null;
     if (key !== this.followed) {
       // Another session: the last one's diff goes, unless this is the first look after a restart.
-      if (this.followed !== undefined) { this.req = null; this.groups = []; this.cur = null; this.doc = null; this.reviewKey = null; this.range = null; }
+      // A project manager's goes even then: it has none of its own.
+      if (this.followed !== undefined || session?.role === "manager") { this.req = null; this.groups = []; this.cur = null; this.doc = null; this.reviewKey = null; this.range = null; }
       this.followed = key; this.located = 0; this.part = null; this.parts = null; this.shownPart = null;
-      this.session = session; this.sessionError = null;
+      this.session = session; this.sessionError = session?.role === "manager" ? MANAGER_NOTE : null;
     }
+    // A project manager only reads and dispatches: its clone's diff is not its work.
+    if (session?.role === "manager") this.sessionError = MANAGER_NOTE;
+    this.report();
+    if (session?.role === "manager") return;
     if (!session || this.locating || Date.now() - (this.located ?? 0) < LOCATE) return;
     this.locating = true; this.located = Date.now();
     cx.spawn(async (cx) => {
@@ -203,8 +211,27 @@ export default class GitDiff extends View {
       try { await this.locate(session, key, cx); }
       catch (e) { if (this.followed === key) { this.session = { ...this.session, ...session }; this.sessionError = String(e?.message ?? e); } }
       this.locating = false;
+      this.report();
       cx.notify();
     });
+  }
+
+  // The title of a terminal's tab, where execute-plan writes `<tag>:execute-plan`: the agent's
+  // reported tab name, else the name of the tab its herdr.tab label names.
+  titleOf() {
+    const reported = new Map(agents().map((a) => [a.address, a]));
+    const tabs = new Map(spaces().flatMap((s) => s.tabs ?? []).map((t) => [t.id, t]));
+    return (t) => reported.get(t.address)?.tab_name ?? tabs.get(reported.get(t.address)?.tab ?? t.labels?.["herdr.tab"])?.name ?? null;
+  }
+
+  // Tells the Tool panes header whether this tab has content for the session followed
+  // (backlog.toolContent, ./tool-tabs.js): files uncommitted or on the branch; none when its folder
+  // is no checkout; unknown until the checkout is read.
+  report() {
+    const key = this.session?.terminal ?? null;
+    const has = this.parts ? hasContent(this.parts) : this.sessionError ? false : null;
+    const next = reported(shared(CONTENT), "changes", key, has);
+    if (next) setShared(CONTENT, next);
   }
 
   // The followed session's checkout now — the git top level of its current folder — its
@@ -222,7 +249,7 @@ export default class GitDiff extends View {
       const remote = await exec("git", ["remote", "get-url", "origin"], { cwd: root });
       repository = remote.code === 0 ? repositoryOf(remote.stdout) : null;
     }
-    const parts = await this.partsFor(root);
+    const parts = await this.partsFor(root, session.plan);
     if (this.followed !== key) return;
     this.session = { ...session, root, repository };
     this.sessionError = null;
@@ -230,15 +257,17 @@ export default class GitDiff extends View {
     this.showPart(this.part && parts.parts.some((p) => p.kind === this.part) ? this.part : parts.preferred, moved, cx);
   }
 
-  // Shows one part of the followed session: "work" or "branch". `again`: take it even when it is
-  // the part shown, the checkout having moved.
+  // Shows one part of the followed session: "work", "branch" or a plan's "plan". `again`: take it
+  // even when it is the part shown, the checkout having moved.
   showPart(kind, again, cx) {
     const root = this.session?.root, parts = this.parts;
     if (!root || !parts) return;
-    const source = kind === "branch" && parts.source ? parts.source : { kind: "work" };
-    const same = !again && this.req?.root === root && this.shownPart === source.kind
+    const picked = kind === "branch" ? parts.source : kind === "plan" ? parts.planSource : null;
+    const source = picked ?? { kind: "work" };
+    const part = picked ? kind : "work";
+    const same = !again && this.req?.root === root && this.shownPart === part
       && (source.kind === "work" || (this.req.source.branch === source.branch && this.req.source.base === source.base));
-    this.shownPart = source.kind;
+    this.shownPart = part;
     if (!same) this.take({ root, on: null, source }, cx);
   }
 
@@ -249,8 +278,10 @@ export default class GitDiff extends View {
   }
 
   // The parts of a checkout: its uncommitted files, counted, and its branch against its base from
-  // their merge base, counted, unless it is on the base or detached.
-  async partsFor(root) {
+  // their merge base, counted, unless it is on the base or detached. For a plan session (`plan`,
+  // its slug) also the plan's integration branch on origin against origin's HEAD, else origin/main,
+  // from their merge base, counted, once that branch exists.
+  async partsFor(root, plan = null) {
     const git = (args) => exec("git", [...READ, ...args], { cwd: root });
     const [status, head, originHead] = await Promise.all([
       git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]),
@@ -272,7 +303,26 @@ export default class GitDiff extends View {
       const names = fork.code === 0 ? await git([...DIFF, "--name-only", "-z", fork.stdout.trim(), "HEAD", "--"]) : null;
       if (names?.code === 0) branch = names.stdout.split("\0").filter(Boolean).length;
     }
-    return { ...partsOf({ work, branch, base: branch === null ? null : base }), source: branch === null ? null : source };
+    const planned = plan ? await this.planPart(git, root, plan, planBaseOf({ originHead: origin, exists: (ref) => ok.has(ref) })) : null;
+    return {
+      ...partsOf({ work, branch, base: branch === null ? null : base, plan: planned?.count ?? null }),
+      source: branch === null ? null : source,
+      planSource: planned?.source ?? null,
+    };
+  }
+
+  // A plan's part: its integration branch — named by the checkout's .devbook/backlog-tools.json
+  // when that overrides plan/{slug} — against `base`, counted; null until the branch is on origin.
+  async planPart(git, root, slug, base) {
+    let config = null;
+    try { config = JSON.parse(await readFile(`${root}/.devbook/backlog-tools.json`, "utf8")); } catch { config = null; }
+    const source = planSource({ branch: planBranchOf(slug, config), base });
+    if (!source) return null;
+    const tip = await git(["rev-parse", "-q", "--verify", "--end-of-options", `${source.branch}^{commit}`]);
+    if (tip.code !== 0) return null;
+    const fork = await git(["merge-base", base, source.branch]);
+    const names = fork.code === 0 ? await git([...DIFF, "--name-only", "-z", fork.stdout.trim(), source.branch, "--"]) : null;
+    return names?.code === 0 ? { source, count: names.stdout.split("\0").filter(Boolean).length } : null;
   }
 
   // The base branch of the pull request whose head is `branch`, through gh in the checkout, asked
@@ -822,7 +872,7 @@ export default class GitDiff extends View {
       this.whole = !this.whole;
       cx.spawn(async (cx) => { await this.open(cx, false); cx.notify(); });
     } else if (name === "edit") this.edit();
-    else if (name === "part-work" || name === "part-branch") this.pickPart(name.slice(5), cx);
+    else if (name === "part-work" || name === "part-branch" || name === "part-plan") this.pickPart(name.slice(5), cx);
   }
 
   pickFile() {

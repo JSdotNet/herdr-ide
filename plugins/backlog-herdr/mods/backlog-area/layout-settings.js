@@ -14,12 +14,14 @@
 // - The session area is never a part.
 
 export const PARTS = Object.freeze([
-  { id: "topbar", label: "Top bar", group: "Window" },
+  // The top bar's bell polls Backlog for what waits on the person, raises the toasts and feeds the
+  // menu's needs-you badges and the Notifications part (needs-you.js), so its switch says so. The
+  // palette's Answer what Backlog is waiting on is backlog-area's, and opens the page either way.
+  { id: "topbar", label: "Top bar", group: "Window", note: "Turning the Top bar off also stops notifications and the menu's needs-you badges." },
   { id: "sidebar", label: "Menu", group: "Menu", rail: "sidebar-rail" },
   { id: "backlog-shaping", label: "Shaping", group: "Menu", parent: "sidebar" },
   { id: "backlog-agents", label: "Agents", group: "Menu", parent: "sidebar" },
   { id: "backlog-projects", label: "Projects", group: "Menu", parent: "sidebar" },
-  { id: "session-sidebar", label: "Activity", group: "Session", rail: "session-sidebar-rail" },
   { id: "tools", label: "Tool panes", group: "Tool panes", rail: "tools-rail" },
   { id: "changes", label: "Changes", group: "Tool panes", parent: "tools", stack: "tool-tabs" },
   { id: "devbook", label: "Devbook", group: "Tool panes", parent: "tools", stack: "tool-tabs" },

@@ -1,22 +1,63 @@
 // The buttons an area header draws, left to right, from its props (layouts/backlog.json). Pure, so
 // the tests load it without herdr.
 //
-// "new": New session (props.newSession), which shows backlog-sessions' New session view. "full": full screen,
-// or its way out while the area is full screen; props.full false leaves it off (the Menu, whose
-// column is the way to every session and is never wanted alone). "collapse": to the rail, while
-// the area is not full screen.
-export function headerButtons({ full = true, newSession = false, isFull = false } = {}) {
-  if (isFull) return ["full"];
+// "new": New session (props.newSession), which shows backlog-sessions' New session view.
+// "activity": shows or hides the Activity pane (props.activity, the Session header only), which stays
+// while the area is full screen. "full": full screen, or its way out while the area is full screen;
+// props.full false leaves it off (the Menu, whose column is the way to every session and is never
+// wanted alone). "collapse": to the rail, while the area is not full screen.
+export function headerButtons({ full = true, newSession = false, activity = false, isFull = false } = {}) {
+  const pop = activity === true ? ["activity"] : [];
+  if (isFull) return [...pop, "full"];
   return [
     ...(newSession ? ["new"] : []),
+    ...pop,
     ...(full === false ? [] : ["full"]),
     "collapse",
   ];
 }
 
+// The Activity pane: backlog-session's block on the right of the Session column's views
+// (layouts/backlog.json), a node of that column, so the Session area's full screen keeps it. Its
+// header button toggles the node as Collapse toggles an area (`layout.toggle`), so herdr keeps it
+// shown or hidden, and its width, across restarts as it does every click on the layout.
+export const ACTIVITY_PANE = "activity";
+
+// The Activity button for the layout as it is (herdr's layout()): active while the pane shows, and
+// the command its click runs, the same toggle either way.
+export function activityButton(tree) {
+  const active = shownIn(tree, ACTIVITY_PANE) === true;
+  return {
+    active,
+    tip: active ? "Hide Activity" : "Show Activity",
+    command: { command: "layout.toggle", args: { id: ACTIVITY_PANE } },
+  };
+}
+
+// The ids leaving full screen shows again: those it hid that the layout still has. A full-screen
+// state saved by an older layout may name a node since removed (the Activity column of the body row).
+export function restorableIds(shown, exists) {
+  return (shown ?? []).filter((id) => exists(id));
+}
+
 // The view New session selects: backlog-sessions' screen, a child of the Session area's stack
 // (layouts/backlog.json). The palette's "New session" (this mod's mod.json) shows it too.
 export const NEW_SESSION_VIEW = Object.freeze({ stack: "views", child: "new" });
+
+// The Notifications page: backlog-notify's view, a child of the Session area's stack. The top bar's
+// bell, a toast's click, the palette and a row of the Menu's Notifications part write the picked
+// question (backlog.selectedQuestion) and then run backlog-area's own command
+// (`backlog-area.notifications`), which expands a collapsed Session area — leaving full screen —
+// and shows the page, as New session does: some backlog-area copy always shows to run it.
+export const NOTIFICATIONS_VIEW = Object.freeze({ stack: "views", child: "question" });
+export const NOTIFICATIONS_COMMAND = "notifications";
+
+// The palette's "Answer what Backlog is waiting on" (this mod's mod.json): backlog-area's own
+// command, so it works with the top bar off. It writes a pick naming no question, which the page
+// shows as the first open one (backlog-notify's notifications.js currentOf) and settles on.
+export const ANSWER_COMMAND = "answer-notifications";
+export const PICKED_QUESTION = "backlog.selectedQuestion";
+export const answerPick = (now = Date.now()) => ({ id: null, at: now });
 
 // The palette's New session: backlog-area's own command (`backlog-area.new-session`), so it
 // expands a collapsed Session area as the Menu header's + does.
@@ -64,7 +105,7 @@ function shownIn(tree, id, path = []) {
   return null;
 }
 
-const COPIES = ["sidebar", "session", "session-sidebar", "tools", "queue"].flatMap((a) => [`${a}-head`, `${a}-rail`]);
+const COPIES = ["sidebar", "session", "tools", "queue"].flatMap((a) => [`${a}-head`, `${a}-rail`]);
 
 // The one backlog-area copy that runs a mod command: the first header or rail shown, in the
 // areas' order. Every shown copy hears the command; the others leave it, so it runs once.
@@ -72,9 +113,14 @@ export function commandCopy(tree) {
   return COPIES.find((id) => shownIn(tree, id) === true) ?? null;
 }
 
-// A session picked in the menu while the Session area shows New session: the chat, where the
-// picked session is. Null when another view shows (a Terminal picked by hand stays).
+// The views a session picked in the menu leaves for the chat: New session and the Notifications
+// page (backlog-notify's view "question"), neither of which shows the picked session.
+const LEFT_ON_PICK = [NEW_SESSION_VIEW.child, NOTIFICATIONS_VIEW.child];
+
+// A session picked in the menu while the Session area shows New session or the Notifications page:
+// the chat, where the picked session is. Null when another view shows (a Terminal picked by hand
+// stays).
 export function viewAfterPick(tree) {
   const stack = findNode(tree, NEW_SESSION_VIEW.stack);
-  return stack?.active === NEW_SESSION_VIEW.child ? { stack: NEW_SESSION_VIEW.stack, child: "chat" } : null;
+  return LEFT_ON_PICK.includes(stack?.active) ? { stack: NEW_SESSION_VIEW.stack, child: "chat" } : null;
 }

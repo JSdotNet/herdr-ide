@@ -1,8 +1,8 @@
 // Review in panes, without herdr: a delivery run's Personal Validation question (subject
 // sessions/run/<runId>, ValidationQuestions.cs) names its run, not its session. These find the
-// session the run belongs to among the live terminals, and the layout steps that show its evidence
-// in the Backlog layout's tool panes. main.js reads Backlog and runs the steps; review.test.mjs
-// holds this.
+// session the run belongs to among the live terminals, the selection the Notifications page makes,
+// and the layout steps that show its evidence in the Backlog layout's tool panes. main.js reads
+// Backlog and runs the steps; review.test.mjs holds this.
 
 // The session the tool panes follow (backlog-delivery's delivery.js SELECTED).
 export const SELECTED = "backlog.selectedSession";
@@ -69,11 +69,12 @@ export function terminalOf(run, terminals) {
   return terminals?.length === 1 ? terminals[0] : null;
 }
 
-// The herdr commands that show the selected session's evidence on `child`'s tab: the session's
-// chat view, the Tool panes area expanded (its rail hidden, as backlog-area's expand does), then
-// the tab. `hidden(id)` answers whether a layout node is hidden; `exists(id)` whether it is there.
+// The herdr commands that show the selected session's evidence on `child`'s tab, beside the
+// Notifications page, which stays: the Tool panes area expanded (its rail hidden, as backlog-area's
+// expand does), then the tab. `hidden(id)` answers whether a layout node is hidden; `exists(id)`
+// whether it is there.
 export function reviewSteps(child, hidden, exists = () => true) {
-  const steps = [{ command: "layout.select", args: { stack: "views", child: "chat" } }];
+  const steps = [];
   if (exists("tools") && hidden("tools")) steps.push({ command: "layout.toggle", args: { id: "tools" } });
   if (exists("tools-rail") && !hidden("tools-rail")) steps.push({ command: "layout.toggle", args: { id: "tools-rail" } });
   steps.push({ command: "layout.select", args: { stack: "tool-tabs", child } });
@@ -91,7 +92,13 @@ export function findNode(node, id) {
   return null;
 }
 
-// What backlog.selectedSession holds once the card picked `terminal`.
-export function selection(terminal) {
-  return { terminal: terminal.address, tab: terminal.tab ?? null, from: "needs-you" };
+// What backlog.selectedSession holds once the card picked `terminal`. Picked from Notifications
+// (`from` "notifications") it also names the `question` and the tool tabs its own `evidence`
+// supports (notifications.js evidenceOf), which the Tool panes header reads; a question with no
+// live terminal selects a null terminal, which every pane reads as nothing to follow rather than
+// the focused agent.
+export function selection(terminal, from = "needs-you", question = null, evidence = null) {
+  const picked = { terminal: terminal?.address ?? null, tab: terminal?.tab ?? null, from };
+  if (question == null) return picked;
+  return evidence == null ? { ...picked, question } : { ...picked, question, evidence };
 }

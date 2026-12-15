@@ -70,14 +70,24 @@ for (const copy of [
   });
 }
 
+// Every mod that reads a Claude folder reads it through the Agents mod's claude-files.js, so an
+// account's folder outside home is read and an unreadable one degrades only itself: the Agents row's
+// resume, the settings dialog's Agents tab, New session's skills, the chat, Activity, artifacts and Devbook.
+for (const mod of ["backlog-area", "backlog-sessions", "backlog-chat", "backlog-session", "backlog-artifacts", "backlog-devbook"]) {
+  test(`mods/${mod}/claude-files.js is mods/backlog-agents/claude-files.js, unchanged`, () => {
+    const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "claude-files.js"), "utf8").replace(/\r\n/g, "\n");
+    assert.equal(read(mod), read("backlog-agents"), `edit mods/backlog-agents/claude-files.js and copy it to mods/${mod}/claude-files.js`);
+  });
+}
+
 // The Queue draws a plan request's progress as the Projects menu draws a plan's.
 test("mods/backlog-queue/progress.js is mods/backlog-projects/progress.js, unchanged", () => {
   const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "progress.js"), "utf8").replace(/\r\n/g, "\n");
   assert.equal(read("backlog-queue"), read("backlog-projects"), "edit mods/backlog-projects/progress.js and copy it to mods/backlog-queue/progress.js");
 });
 
-// The chat's question card answers as the bell's card does, and the top bar runs the bell's poll,
-// each from its own copy of the bell's logic.
+// The chat's question card answers as the Notifications page does, and the top bar runs the bell's
+// poll and opens the page, each from its own copy of the needs-you logic.
 for (const mod of ["backlog-chat", "backlog-topbar"]) {
   test(`mods/${mod}/needs-you.js is mods/backlog-notify/needs-you.js, unchanged`, () => {
     const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "needs-you.js"), "utf8").replace(/\r\n/g, "\n");
@@ -123,3 +133,13 @@ test("execute-plan's assets folder holds every shared plan asset and its child-s
   const held = fs.readdirSync(path.join(ROOT, PLAN_OWN_FOLDER)).sort();
   assert.deepEqual(held, [...planAssets, ...PLAN_OWN].sort());
 });
+
+// The Tool panes header decides which tabs show (tool-tabs.js, held by its own tests); each pane
+// reports its content, and the Notifications page offers its review buttons, by the same rules from
+// its own copy.
+for (const mod of ["backlog-notify", "backlog-changes", "backlog-delivery", "backlog-artifacts", "backlog-devbook"]) {
+  test(`mods/${mod}/tool-tabs.js is mods/backlog-area/tool-tabs.js, unchanged`, () => {
+    const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "tool-tabs.js"), "utf8").replace(/\r\n/g, "\n");
+    assert.equal(read(mod), read("backlog-area"), `edit mods/backlog-area/tool-tabs.js and copy it to mods/${mod}/tool-tabs.js`);
+  });
+}
