@@ -118,6 +118,8 @@ test("a session that matches no item is listed apart, counted nowhere", () => {
   assert.deepEqual(m.others.map((r) => [r.title, r.state, r.address]), [["Stray entry", "working", "t9"]]);
   assert.equal(m.total, 1);
   assert.deepEqual(m.status, { label: "Waiting", tone: "idle" });
+  const asks = planModel(items(item("a", "A")), [{ key: "t9", entryId: "elsewhere", description: "Stray entry", address: "t9", run: waiting(), pr: null }]);
+  assert.deepEqual(asks.needs.map((r) => r.address), ["t9"], "a wait on the person is still called out");
 });
 
 test("a session goes to one item only, an exact title before a prefix, a prefix only for a cut name", () => {

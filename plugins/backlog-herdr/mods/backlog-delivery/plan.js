@@ -165,7 +165,8 @@ export function planModel(items, sessions) {
         : { label: "Waiting", tone: "idle" };
   return {
     waves: groups, others, counts, total, done: counts.done, current, waveCount: numbers.length, status,
-    needs: rows.filter((r) => r.state === "needs"), integration: integrationOf(rows.map((r) => r.base)),
+    // A wait on the person is called out wherever its session is listed, Other sessions included.
+    needs: [...rows, ...others].filter((r) => r.state === "needs"), integration: integrationOf(rows.map((r) => r.base)),
   };
 }
 
