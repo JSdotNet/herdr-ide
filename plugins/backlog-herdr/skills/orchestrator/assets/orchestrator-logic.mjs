@@ -356,8 +356,9 @@ export function behindPullRequests(pullRequests, branch) {
     return held;
 }
 
-// The merge order a repository's project manager last reported, as pm-call.mjs keeps it
-// ({ repository, at, order: [numbers] }): its numbers, or null when it reported none for it.
+// The merge order a repository's project manager last reported, as Backlog's digest answers it
+// ({ repository, order: [numbers] }, the newest verdict's): its numbers, or null when it reported
+// none for it.
 export function reportedMergeOrder(reported, repository) {
     if (!reported || !sameRepository(reported.repository, repository) || !Array.isArray(reported.order)) return null;
     const order = reported.order.map(Number).filter(Number.isInteger);

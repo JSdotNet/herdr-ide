@@ -34,7 +34,8 @@ export function otherRepositoriesIn(text, repository, repositories = []) {
 
 // Where one waiting question goes:
 //   mine: false        not one of this repository's sessions — leave it alone
-//   route "person"     a gate, or already passed to the person
+//   route "person"     a gate, already passed to the person, or no longer held for this project
+//                      manager: its one-tick hold ended and Backlog published it (local ADR 0080 §3)
 //   route "orchestrator" it crosses projects, or names another repository
 //   route "answer"     the project manager answers it from the entry, its plan and chapters 1, 2
 //                      and 10 — or, when they do not settle it, passes it to the person
@@ -45,6 +46,7 @@ export function routeQuestion(question, { repository, sessions = new Set(), pass
   if (!session || !sessions.has(session)) return { mine: false, route: null, session };
   const earlier = passed.get(String(question.id));
   if (earlier) return { mine: true, route: earlier, session, already: true };
+  if (question?.held !== true) return { mine: true, route: "person", session, why: "its hold ended: it is the person's" };
   if (question?.sourceContext && !same(question.sourceContext, "sessions")) {
     return { mine: true, route: "person", session, why: "asked by another context" };
   }
@@ -326,20 +328,45 @@ export function closingPullRequests(prs, defaultBranch) {
 
 // ── The digest (ADR 0080 §2.9) ──────────────────────────────────────────────────────────────
 
-// A gate it approves is recorded by the app in its own digest, from the decide_gate call (local
-// ADR 0080 §2.9); a gate it passes to the person, and each review verdict, are recorded here.
-export const DIGEST_KINDS = new Set(["answer", "steer", "follow-up", "pass-up", "close", "verdict", "gate"]);
+// The digest is the app's, one per machine, the one the project manager's loop card shows (local
+// ADR 0080 §2.9). An answer and a gate it approves the app records from the answer_question and
+// decide_gate call itself; the rest of the tick — these kinds — it records through record_digest.
+export const DIGEST_KINDS = new Set(["steer", "verdict", "gate-to-person", "follow-up"]);
 
-// One digest line: what it decided, about which question, session, run or entry, the words it
-// sent, and the line of the entry, plan or chapter that settled it — required for an answer and a
-// steer, the decisions the person reads the digest to check.
-export function digestLineOf({ kind, repository, subject = null, text = "", settledBy = "", at = new Date().toISOString() }) {
-  if (!DIGEST_KINDS.has(kind)) throw new Error(`Unknown digest kind ${kind}.`);
+// The line of the entry, plan or chapter that settled an answer or a steer: required, so the
+// person can check the decisions the digest records.
+export function settledByOf(kind, settledBy) {
   const settled = String(settledBy ?? "").trim();
-  if ((kind === "answer" || kind === "steer") && !settled) {
-    throw new Error(`An ${kind} records the line that settled it: give "settledBy".`);
+  if (!settled) throw new Error(`An ${kind} records the line that settled it: give "settledBy".`);
+  return settled;
+}
+
+// The answer_question arguments for an answer, its settling line among them: the app keeps that
+// line in its digest beside the answer, and never sends it to the waiting session.
+export function answerArgsOf(questionId, { choiceIds, text, note, settledBy } = {}) {
+  return {
+    notificationId: String(questionId),
+    choiceIds: choiceIds ?? undefined,
+    text: text ?? undefined,
+    note: note ?? undefined,
+    settledBy: settledByOf("answer", settledBy),
+  };
+}
+
+// The record_digest arguments for one step of the tick: what it did, about which session, pull
+// request, gate or run, the words it sent, and what settled it — required for a steer. A verdict
+// carries its pull request, head commit and the merge order then; no other kind carries them.
+export function digestLineOf({ kind, repository, subject = null, text = "", settledBy = "", pullRequest = null, head = null, mergeOrder = null }) {
+  if (!DIGEST_KINDS.has(kind)) throw new Error(`Unknown digest kind ${kind}.`);
+  const settled = kind === "steer" ? settledByOf(kind, settledBy) : String(settledBy ?? "").trim();
+  const line = { repository, kind, subject: String(subject ?? "").trim() || "-", decision: String(text ?? "").trim() || "-" };
+  if (settled) line.note = settled;
+  if (kind === "verdict") {
+    line.pullRequest = Number(pullRequest);
+    line.head = String(head ?? "");
+    if (Array.isArray(mergeOrder)) line.mergeOrder = mergeOrder.map(Number).filter(Number.isInteger);
   }
-  return { at, kind, repository, subject: subject === null ? null : String(subject), text: String(text ?? ""), settledBy: settled || null };
+  return line;
 }
 
 // ── Reviewing its pull requests (ADR 0080 §2.7) ─────────────────────────────────────────────
