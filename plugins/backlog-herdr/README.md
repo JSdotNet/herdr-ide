@@ -421,10 +421,25 @@ line and lists the choices, held by `screen.test.mjs`.
 
 ## The Activity pane
 
-`backlog-session` is the Activity pane beside the chat, the design's SessionSidebar artboard, named as
+`backlog-session` is the Activity pane, the design's SessionSidebar artboard, named as
 Claude Desktop names its side panel: what the session
-shown in the chat is working on, as Claude Desktop shows it beside a session. It follows the
-session picked in the menu (`backlog.selectedSession`), else the focused tab's agent.
+shown in the chat is working on. It is pinned on the right of the Session area, inside its column
+under the Session header: the `activity` block beside the `views` stack in the `session-body` row,
+232 px wide to start and dragged between 200 and 420 px by the divider on its left. It has no header,
+rail or card of its own: its sections lie flat on the session's canvas, and that 1 px divider is its
+edge and its drag handle. It shows the session the Session header names: the session picked in the
+menu (`backlog.selectedSession`) while focus stays on its tab, else the focused tab's agent
+(`mods/backlog-session/session.js` `followedSessionAddress`, the rule of
+`mods/backlog-area/scope.js`).
+
+The Activity button at the right of the Session header (`backlog-area`'s `activity` header button,
+`props.activity` on `session-head`) shows and hides the pane with `layout.toggle` on its node, as
+Collapse does an area, and reads as selected while the pane shows (`activityButton`,
+`mods/backlog-area/buttons.js`). herdr keeps the pane shown or hidden, and its width, across
+restarts as it keeps every click on the layout. The pane is part of the Session column, so the
+Session area's full screen keeps it, and the button, there; another area's full screen hides it
+with its column and leaves its own state for the way back. `tests/layout.test.mjs` holds the node,
+the button and both.
 
 | Section | Shows | From |
 | --- | --- | --- |
@@ -1007,7 +1022,8 @@ folder as well as `~/.claude`, and Agent Usage counts each account's sessions.
 ## The Backlog layout
 
 `layouts/backlog.json` is the whole window: the top bar above, then left to right the menu, the
-running session, its Activity pane, the tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
+running session with its Activity pane on the right ([The Activity pane](#the-activity-pane)), the
+tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
 `ctrl-shift-l` cycles back.
 
 | Area | Node id | Shows | Mod |
@@ -1015,7 +1031,7 @@ running session, its Activity pane, the tool panes and the Queue. `layout.switch
 | Top bar | `topbar` | the window's title bar: the Backlog mark, Claude's weekly limit, today's token budget, the notifications button, Stop all agents and, on Windows and Linux, the window buttons | `backlog-topbar` |
 | Menu | `sidebar` | shaping sessions, the long-running agents, then the sessions by repository; New session and the session menu, over a one-row footer: Add machine with the layout settings and Settings buttons beside it | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session | `backlog-chat`, the tab, and `backlog-sessions` (New session) in a `views` stack |
-| Activity | `session-sidebar` | that session's entry, branch, pull request, tasks, context and artifacts | `backlog-session` |
+| Activity, inside Session | `activity` | that session's entry, branch, pull request, tasks, context and artifacts, on the right of the `views` stack; shown and hidden by the Session header's Activity button | `backlog-session` |
 | Tool panes | `tools` | a `tool-tabs` stack, a tab each: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
@@ -1024,7 +1040,7 @@ width by `min` and `max` since herdr's `resizable` covers the whole body row, no
 The header names no area — its content already does — so `props.label` is the rail's text and the buttons'
 tooltips. Collapse toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
 Full screen hides every other area and rail (`layout.hide`) and shows them again on the way out
-(`layout.show`); The Menu, Activity and the Queue have none (`props.full: false`); the Menu's header draws New session and Collapse (`newSession`, `mods/backlog-area/buttons.js`), New session showing the Session area's `new` view. The session's full screen also zooms the focused pane of a split tab
+(`layout.show`); the Menu and the Queue have none (`props.full: false`); the Menu's header draws New session and Collapse (`newSession`, `mods/backlog-area/buttons.js`), New session showing the Session area's `new` view; the Session header draws Activity before Full screen and Collapse (`activity`). The session's full screen also zooms the focused pane of a split tab
 (`pane.zoom`); a fixed-width area is given a weight while full screen
 (`layout.resize`) and its width back after. The Queue starts open, unlike the design, so its mod
 starts polling at once and keeps the rail's count current once collapsed.
@@ -1034,9 +1050,10 @@ per child `title`, `layout.select` on click): herdr-app 0.1.20 takes a stack's `
 object naming a mod, and refuses the whole layout on the `"tabs"` shorthand. `tests/layout.test.mjs`
 holds every `header` in the layout to the fields that version accepts.
 
-`props.scope` on a header says what the area covers (`mods/backlog-area/scope.js`). The Session and
-Activity headers are `"session"`: both carry the same accent underline and name the session they
-show, the menu's pick or else the focused tab's agent, so the Activity pane reads as that session's. The
+`props.scope` on a header says what the area covers (`mods/backlog-area/scope.js`). The Session
+header is `"session"`: it carries an accent underline and names the session it shows, the menu's
+pick while focus stays on its tab or else the focused tab's agent, and its Activity pane follows
+the same session. The
 Queue's header carries the Dispatch switch: `backlog-area` draws it from what `backlog-queue`
 publishes (`backlog.queue`) and hands a click back as `backlog.queue.dispatch`, which
 `backlog-queue` carries out, since only it talks to Backlog. The tool panes' tabs sit on the left.
@@ -1078,11 +1095,10 @@ resolves it, never the repository. Settings beside it still opens herdr's own se
 | --- | --- |
 | Top bar | `topbar` |
 | Menu, and each of its parts: Shaping, Agents, Projects | `sidebar`; `backlog-shaping`, `backlog-agents`, `backlog-projects` |
-| Activity | `session-sidebar` |
 | Tool panes, and each tab: Changes, Devbook, Artifacts, Delivery | `tools`; `changes`, `devbook`, `artifacts`, `delivery` |
 | Queue | `queue` |
 
-The Session area is always on. A switch applies at once: off hides the part and its rail
+The Session area is always on, and its Activity pane is no part: the Session header's Activity button shows and hides it. A switch applies at once: off hides the part and its rail
 (`layout.hide`), on shows it again with its rail hidden (`layout.show`); a full screen is left
 first. Each start hides the parts that are off once, from the Session header, and leaves the rest
 as they are, so a collapsed area stays collapsed. The last tool tab and the last Menu part cannot

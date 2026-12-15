@@ -1,7 +1,9 @@
 // One area of the Backlog layout (layouts/backlog.json): its header strip with full screen and
 // collapse, or, with props.rail, the 36 px rail it collapses to. props: { area, label, rail?, stack?,
-// full? } — full: false drops the full screen button (Activity, a card sized to its content;
-// the Queue). The strip names no area: what the area shows already says it, so `label` is the
+// full?, activity? } — full: false drops the full screen button (the Queue); activity: true (the
+// Session header) adds the Activity button, which shows or hides the Activity pane on the right of
+// the Session column (`layout.toggle`, ./buttons.js activityButton) and reads as active while it
+// shows. The strip names no area: what the area shows already says it, so `label` is the
 // rail's text and the buttons' tooltips. With props.footer it is instead the Menu's footer: one row,
 // Add machine with the layout settings and Settings buttons beside it.
 // Opened as an overlay it is the Backlog settings dialog, in three tabs (./buttons.js SETTINGS_TABS).
@@ -24,8 +26,8 @@
 // way out (`layout.show`), giving a fixed-width area a weight meanwhile (`layout.resize`); the session area also zooms the focused pane of a split tab
 // (`pane.zoom`). The session header switches its Chat / Terminal stack (`layout.select`).
 //
-// props.scope says what the area covers (./scope.js). "session": the Session area and its Session
-// details share an accent underline and both name the session they show. The Queue's strip
+// props.scope says what the area covers (./scope.js). "session": the Session header carries an accent
+// underline and names the session it shows, which its Activity pane shows too. The Queue's strip
 // carries the Dispatch switch, drawn from what backlog-queue publishes and handed back to it as a
 // request (DISPATCH), since only that mod talks to Backlog.
 
@@ -42,9 +44,12 @@ import {
   settingsText as agentSettingsText, withAccount, withAgentAccount, withFolder, withProfile, withRepositoryAccount, withoutAccount,
 } from "./agent-settings.js";
 import { SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
-import { AGENT_SETTINGS_COMMAND, NEW_SESSION_COMMAND, TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS, commandCopy, headerButtons, settingsTabFrom } from "./buttons.js";
+import {
+  AGENT_SETTINGS_COMMAND, NEW_SESSION_COMMAND, TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS,
+  activityButton, commandCopy, headerButtons, restorableIds, settingsTabFrom,
+} from "./buttons.js";
 
-export const AREAS = ["sidebar", "session", "session-sidebar", "tools", "queue"];
+export const AREAS = ["sidebar", "session", "tools", "queue"];
 // The area shown full screen: { area, shown: [ids hidden on the way in], zoomed: pane | null }.
 const FULL = "backlog.full";
 // What backlog-queue publishes for the rail's count.
@@ -112,7 +117,7 @@ function leaveFull() {
   const full = shared(FULL);
   if (!full) return;
   if (full.px !== null && full.px !== undefined) run("layout.resize", { id: full.area, px: full.px });
-  for (const id of full.shown ?? []) run("layout.show", { id });
+  for (const id of restorableIds(full.shown, exists)) run("layout.show", { id });
   if (full.zoomed && panes().find((p) => p.pane === full.zoomed)?.zoomed) run("pane.zoom", { pane: full.zoomed });
   setShared(FULL, null);
 }
@@ -767,7 +772,7 @@ export default class Area extends View {
   render() {
     if (this.dialog) return this.renderDialog();
     const t = palette(theme());
-    const { area, label = area ?? "", rail: isRail, stack, scope, full: fullScreen, newSession, footer } = props() ?? {};
+    const { area, label = area ?? "", rail: isRail, stack, scope, full: fullScreen, newSession, activity, footer } = props() ?? {};
     if (footer) return this.footerView(t);
     if (!area) return div();
     if (isRail) return this.railView(t, area, label);
@@ -792,8 +797,7 @@ export default class Area extends View {
     const here = ofSession ? focused() : null;
     const tabName = here ? spaces().flatMap((s) => s.tabs ?? []).find((tb) => tb.id === here.tab)?.name ?? null : null;
     const followed = ofSession ? followedSessionName(shared(SELECTED), here?.agent, agents(), tabName, here?.tab ?? null) : null;
-    // The Session area's own header says New session while that view shows (Activity
-    // keeps naming the session it shows).
+    // The Session area's own header says New session while that view shows.
     const sessionName = area === "session" ? sessionHeaderName(views?.active, followed) : followed;
 
     return h_flex()
@@ -815,11 +819,18 @@ export default class Area extends View {
         .child(view(VIEWS.chat, "Chat"))
         .child(view(VIEWS.terminal, "Terminal"))))
       .when(area === "queue", (el) => { const sw = this.dispatchSwitch(t); return sw ? el.child(sw) : el; })
-      .children(headerButtons({ full: fullScreen, newSession, isFull }).map((b) => this.headerButton(t, b, area, label, isFull)));
+      .children(headerButtons({ full: fullScreen, newSession, activity, isFull }).map((b) => this.headerButton(t, b, area, label, isFull)));
   }
 
   headerButton(t, kind, area, label, isFull) {
     if (kind === "new") return this.button(t, `new-session-${area}`, "new", "New session", () => openNewSession());
+    if (kind === "activity") {
+      // The pane is a node of the Session column, so this is Collapse's toggle on it: herdr keeps
+      // it shown or hidden, and its width, as it keeps every click on the layout.
+      const b = activityButton(tree());
+      return this.button(t, `activity-${area}`, "activity", b.tip, () => run(b.command.command, b.command.args), b.active ? t.foreground : undefined)
+        .when(b.active, (el) => el.bg(t.selected));
+    }
     if (kind === "full") {
       return this.button(t, `full-${area}`, isFull ? "unfull" : "full",
         `${isFull ? "Exit full screen" : "Full screen"}: ${label}`,

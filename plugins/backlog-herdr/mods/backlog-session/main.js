@@ -1,8 +1,11 @@
-// The Activity pane (layouts/backlog.json, design artboard SessionSidebar): beside the chat, the
-// facts of the session shown there — its Backlog entry with type and status, its branch and
-// worktree, its pull request, its task list, what its context holds, and the artifacts it
-// published. It follows the session picked in the menu (`backlog.selectedSession`), else the
-// focused tab's agent.
+// The Activity pane (design artboard SessionSidebar): the `activity` block pinned on the right of
+// the Session column's views (layouts/backlog.json), shown and hidden by the Activity button at the
+// right of the Session header (backlog-area), the facts of the session that header names — its
+// Backlog entry with type and status, its branch and worktree, its pull request, its task list,
+// what its context holds, and the artifacts it published. It follows the header's rule
+// (./session.js followedSessionAddress): the session picked in the menu (`backlog.selectedSession`)
+// while focus stays on its tab, else the focused tab's agent. It sits flat on the session's canvas;
+// the layout's divider on its left is its edge and its drag handle.
 //
 // The task list, context, artifacts, branch and worktree come from the session's Claude Code
 // transcript (~/.claude/projects/<folder>/<session>.jsonl), read a new part at a time
@@ -29,7 +32,7 @@ import { claudeFoldersReader } from "./agent-settings.js";
 import { BacklogClient } from "./backlog.js";
 import { design, fonts, message, palette } from "./backlog-theme.js";
 import {
-  SELECTED, contextBreakdown, emptyFacts, entryView, folderName, followedAddress, foldSubagentText, foldText, formatShare, formatTokens,
+  SELECTED, contextBreakdown, emptyFacts, entryView, folderName, followedSessionFrom, foldSubagentText, foldText, formatShare, formatTokens,
   COUNT_CHANGES_MS, changesFromShortstat, diffBase, ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow,
   shouldAskGitHub, shownChanges, taskLook, windowLabel, worktreeText,
 } from "./session.js";
@@ -189,10 +192,7 @@ export default class SessionSidebar extends View {
   }
 
   address() {
-    const live = new Set(terminals().map((t) => t.address));
-    const f = focused();
-    const agent = f?.agent ?? (agents().find((a) => a.focused)?.address ?? null);
-    return followedAddress(shared(SELECTED), agent, live);
+    return followedSessionFrom(shared(SELECTED), focused(), agents());
   }
 
   tick(cx) {
@@ -438,7 +438,7 @@ export default class SessionSidebar extends View {
       .hover((s) => s.bg(t.raised))
       .child(this.icon(t, iconName))
       .child(body)
-      .when(note !== null, (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(note)));
+      .when(note !== null, (el) => el.child(div().flex_shrink().min_w(0).max_w(120).truncate().text_size(12).text_color(t.muted).child(note)));
   }
 
   // A small button that copies `text` and shows a tick for a moment.
@@ -544,7 +544,8 @@ export default class SessionSidebar extends View {
     const opened = this.shown?.opened;
     const fresh = opened?.number === pr.number && Date.now() - opened.at < OPENED_MS;
     const look = prLook(pr);
-    const body = h_flex().gap(6).items_center()
+    // Clipped, so a narrow row shortens the repository rather than drawing the chip over it.
+    const body = h_flex().gap(6).items_center().overflow_hidden()
       .child(this.link(t, "session-pr-link", fresh ? `Pull request #${pr.number} opened` : `Pull request #${pr.number}`, pr.url).min_w(0))
       .when(look !== null, (el) => el.child(div().id("session-pr-state").flex_none().px(6).rounded(4).text_size(11)
         .border(1).border_color(t[look.tone] ?? t.muted).text_color(t[look.tone] ?? t.muted)
@@ -662,11 +663,11 @@ export default class SessionSidebar extends View {
 
   render(_cx) {
     const t = palette(theme());
-    const root = v_flex().id("backlog-session").size_full().p(8)
+    // The pane belongs to the session, so it takes the session's canvas, not the chrome gray the
+    // layout keeps for what lies outside a session, and draws no card: its sections lie flat.
+    const root = v_flex().id("backlog-session").size_full()
       .bg(t.background).font_family(fonts.base).text_size(13).text_color(t.foreground).overflow_y_scrollbar();
-    // A card sized to what it holds, not the column's height.
-    const card = v_flex().w_full().flex_none().py(8).px(4).rounded(design.cardRadius)
-      .border(1).border_color(t.border).bg(t.chrome);
+    const card = v_flex().w_full().flex_none().py(8).px(4);
     if (!this.shown) return root.child(card.child(this.muted(t, "Pick a session in the menu, or focus a Claude tab.")));
     if (this.problem && !this.shown.file) return root.child(card.child(this.said(this.problem, this.problemTone)));
     const facts = this.shown.facts;
