@@ -679,7 +679,15 @@ async function main([command, repository, ...rest]) {
             const parsed = readFileArg(rest[1]);
             // Checked before the call, so an answer never leaves without its line in the digest.
             const line = digestLineOf({ kind: "answer", repository, subject: rest[0], text: parsed.text ?? (parsed.choiceIds ?? []).join(", "), settledBy: parsed.settledBy });
-            const answered = await call(repository, "answer_question", { notificationId: rest[0], choiceIds: parsed.choiceIds ?? undefined, text: parsed.text ?? undefined, note: parsed.note ?? undefined });
+            let answered;
+            try {
+                answered = await call(repository, "answer_question", { notificationId: rest[0], choiceIds: parsed.choiceIds ?? undefined, text: parsed.text ?? undefined, note: parsed.note ?? undefined });
+            } catch (failure) {
+                // Its one-tick hold ended (local ADR 0080 §3): the question is the person's now.
+                if (!/relay\.hold_ended/.test(failure?.message ?? "")) throw failure;
+                recordPassed(repository, rest[0], "person", "its hold ended");
+                return { questionId: rest[0], to: "person", why: "its hold ended" };
+            }
             recordPassed(repository, rest[0], "answered");
             record(line);
             return answered;
