@@ -1463,8 +1463,8 @@ interval.
 ### Projects
 
 `backlog-projects` is part 3, below Agents: one folding group per repository, each headed by its
-project-manager row, then the sessions working there, ordered as Shaping orders them: needs you,
-working, idle, done.
+project-manager row, then the sessions working there, ordered by their delivery state: needs you,
+running, parked, idle, landed, ended.
 
 The head row is the repository's [project manager](#the-project-manager): the live terminal
 labelled `backlog.agent=project-manager`, its group found from its folder. It shows a clipboard
@@ -1486,16 +1486,43 @@ Agents, and a group with only a project manager still shows.
 | Row | Is | Shows |
 | --- | --- | --- |
 | Repository | every session whose folder is in a clone or one of its worktrees, named by the clone's folder (two clones with one folder name share a group) | its name and how many live sessions; folded, a needs-you badge |
-| Session | a live terminal that reports an agent status or carries `claude.session`, not a long-running agent: one labelled `backlog.agent`, or whose launch argv runs `/loop` of an Agents skill (a label cleared or not yet written) | its herdr state, its tab's name, the provider, the needs-you badge |
-| Plan | the terminal execute-plan starts its entry sessions under (their `parent`, labelled `backlog.entry`), or one whose tab execute-plan titled `<tag>:execute-plan` or whose launch argv runs `execute-plan +<tag>` | its most urgent session's state, `done / total`, and a bar marked as the plan-based task list marks it: done green, in a session yellow, ready teal |
-| Sub-session | one of the plan's entry sessions, live or finished | its state; a finished one dimmed |
+| Session | a live terminal that reports an agent status or carries `claude.session`, not a long-running agent: one labelled `backlog.agent`, or whose launch argv runs `/loop` of an Agents skill (a label cleared or not yet written) | its delivery state's dot, the reason as its tooltip, its tab's name, the provider, the needs-you badge |
+| Plan | the terminal execute-plan starts its entry sessions under (their `parent`, labelled `backlog.entry`), or one whose tab execute-plan titled `<tag>:execute-plan` or whose launch argv runs `execute-plan +<tag>` | its plan state's dot, `done / total`, and a bar marked as the plan-based task list marks it: done green, in a session yellow, ready teal |
+| Sub-session | one of the plan's entry sessions, live or finished | its delivery state's dot, its entry's status read from the plan's `get_plan_items` answer by its `backlog.entry` label; a finished one dimmed |
+
+A row's state, first match wins (`projects.js` `deliveryStateOf`; the reason is the dot's tooltip):
+
+| State | Dot | When | Reason |
+| --- | --- | --- | --- |
+| Ended | dim | the terminal finished | — |
+| Needs you | orange, with the ringed badge | herdr reports it blocked, `backlog.needsYou` lists its session, its run waits at Personal Validation, or its run is blocked or an open run has a blocked stage | the gate's stage name, *Question waiting* or *Blocked* |
+| Running | the working colour | its turn is under way | — |
+| Landed | green | its turn ended, and its entry is Done, its pull request merged, or its run is done with no pull request still open | *PR #n merged*, *Entry done* or *Run done* |
+| Parked | yellow (the brand colour) | its turn ended on an open or draft pull request (a finished run's too), an entry in progress, or a run still open or parked | *PR #n draft*, *PR #n open*, the run's current stage or *Entry in progress* |
+| Idle | the idle colour | its turn ended, with none of those | — |
+
+A session's run is its own: for one labelled `claude.session`, the newest run of its worktree whose
+`sessionIds` name it; for an unlabelled one, only its worktree's open run, so an old finished run of
+a shared clone never marks a fresh session landed. A plan row needs you when its own row or any
+sub-session does; is landed when `get_plan_items` answered and every entry not archived is done — the
+sign-off entry is Done only once the closing pull request merged, so a finished run alone never
+lands a plan; is ended when every one of its sessions ended; else running while any of them
+runs, else parked. The group's needs-you count includes the rows waiting at a gate.
 
 A row reads herdr's live data. Its repository is the one `git rev-parse --git-common-dir` names
 for its folder, read once per folder; until git answers, a worktree folder under
 `…/worktrees/<host>/<repo>/` or `<clone>/.claude/worktrees/` names it. A plan's bar counts its
 entries from `get_plan_items` under the Herdr mods grant every 30 seconds while the window is
 visible (archived entries left out) once the plan's tag is known; without it, or without Backlog,
-it counts the sub-sessions, a finished terminal as done. A click opens
+it counts the sub-sessions, a finished terminal as done. A row's delivery facts are one batched
+poll a tick (every 5 seconds while the window is visible): `list_runs` under the same grant for at
+most four of the listed rows' worktrees (`git rev-parse --show-toplevel`, keyed as the delivery
+surface keys runs), the longest unread first, each again after 30 seconds; and `gh pr view --json
+number,state,isDraft` in the worktree of a row whose turn ended, at most every two minutes per
+worktree — `gh` missing or failing means no pull request known. While Backlog does not answer
+(the same two-minute back-off as the plan read) or has not answered for a worktree yet, a row
+reads as herdr says alone: blocked or asked needs you, working, idle, a turn ended unseen green
+(done), a finished terminal ended; a plan row takes its most urgent session's state. A click opens
 the session's tab (`agent.focus`, else `tab.select`) and selects it in the menu
 (`backlog.selectedSession`); the chevron folds a group or a plan, kept across window restarts.
 A New session start not claimed yet (`backlog.pendingStarts`) lists in its folder's group as its

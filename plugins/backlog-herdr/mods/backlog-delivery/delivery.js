@@ -3,11 +3,15 @@
 // Personal Validation waits on the person. main.js reads Backlog and draws; delivery.test.mjs holds
 // this.
 
+// How a run is read — which run is a session's, whether its Personal Validation waits — lives in
+// ./run-state.js, which the Projects menu carries a copy of; re-exported here for this mod's view.
+import { awaitsValidation, hasEnded as ended, isValidation, labelledSession, namesSession as names, worktreeKey } from "./run-state.js";
+
+export { awaitsValidation, labelledSession, pickRun, worktreeKey } from "./run-state.js";
+
 // The session selected in the menu, shared by Shaping, Agents and Projects:
 // { terminal, tab, from }.
 export const SELECTED = "backlog.selectedSession";
-
-const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Which terminal the tab follows: the menu's pick while it names a live terminal, else the
 // focused tab's agent.
@@ -18,51 +22,6 @@ export function followedAddress(selected, focusedAgent, liveAddresses) {
   const picked = selected?.terminal ?? null;
   if (picked && liveAddresses.has(picked)) return picked;
   return focusedAgent ?? null;
-}
-
-// The Claude session a terminal runs, from the label backlog-agents puts on the terminals it starts.
-export function labelledSession(terminal) {
-  const id = terminal?.labels?.["claude.session"];
-  return typeof id === "string" && GUID.test(id) ? id.toLowerCase() : null;
-}
-
-// A worktree path as the delivery surface files runs under it: a Windows drive path with
-// backslashes (list_runs finds nothing for D:/a/b, git's spelling of D:\a\b).
-export function worktreeKey(path) {
-  const p = String(path ?? "").trim().replace(/[\\/]+$/, "");
-  return /^[A-Za-z]:[\\/]/.test(p) ? p.replace(/\//g, "\\") : p;
-}
-
-const open = (run) => run?.inProgress === true;
-const names = (run, sessionId) => (run?.sessionIds ?? []).some((id) => String(id).toLowerCase() === sessionId);
-
-// The run to show of a worktree's runs (newest first, as list_runs answers): the newest one that
-// names the session, else the newest still open, else the newest.
-export function pickRun(runs, sessionId) {
-  const list = Array.isArray(runs) ? runs : [];
-  if (sessionId) {
-    const own = list.filter((r) => names(r, sessionId));
-    if (own.length) return own.find(open) ?? own[0];
-  }
-  return list.find(open) ?? list[0] ?? null;
-}
-
-const isValidation = (stage) => /personal\s*validation/i.test(String(stage?.name ?? ""));
-const decided = (run) => ["approved", "rejected"].includes(String(run?.approval?.decision ?? "").toLowerCase());
-const approved = (run) => String(run?.approval?.decision ?? "").toLowerCase() === "approved";
-const ended = (run) => ["done", "cancelled"].includes(String(run?.status ?? "").toLowerCase());
-
-// Whether Personal Validation waits on the person: its stage is under way or parked, or the run
-// recorded a pending decision before it — and nobody has decided, and the run has not ended. A
-// Revise is recorded as rejected, so a stage under way again after one still waits.
-export function awaitsValidation(run) {
-  if (!run || ended(run)) return false;
-  const stage = (run.stages ?? []).find(isValidation);
-  if (!stage) return false;
-  if (stage.status === "in_progress" && !approved(run)) return true;
-  if (decided(run)) return false;
-  if (stage.status === "blocked") return true;
-  return String(run.approval?.decision ?? "").toLowerCase() === "pending" && stage.status !== "skipped";
 }
 
 // done | waiting | todo, the mark a stage's status draws.
