@@ -64,7 +64,7 @@ import {
   addPendingStart, branchFrom, cloneFolderOf, launchChoiceFrom, launchChoiceText, defaultFolder, effortLabel, folderChoices, modeDescription, modeLabel, modelLabel, newTranscriptId,
   projectChoices, rememberFolder, repositoryOf, sessionNameFrom, slashed, spaceAfter, startArguments, worktreePlan, worktreeRoot,
 } from "./sessions.js";
-import { DEFAULT_ACCOUNT, accountFor, defaultChosen, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath } from "./agent-settings.js";
+import { DEFAULT_ACCOUNT, accountFor, defaultChosen, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath, underHome } from "./agent-settings.js";
 
 // This mod's recent starts.
 const RECENT = "recent";
@@ -262,12 +262,14 @@ export default class NewSessionView {
   }
 
   // The skills found for a folder are the Claude folder's of the account a start there runs under:
-  // keyed by both, so a change of account reads them again.
+  // keyed by both, so a change of account reads them again. None for an account whose folder is
+  // outside the home folder: herdr refuses a mod's read there, so its skills are not offered.
   skillsKey(folder) {
     const key = keyOf(folder);
     if (!key) return null;
     const chosen = this.choices().find((c) => keyOf(c.folder) === key);
     const claude = this.account(chosen).configDir ?? `${slashed(home())}/.claude`;
+    if (!underHome(claude, home())) return null;
     return { key: `${key}|${keyOf(claude)}`, claude };
   }
 

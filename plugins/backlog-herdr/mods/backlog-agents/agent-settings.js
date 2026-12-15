@@ -5,7 +5,8 @@
 // Stored in <herdr app home>/backlog/agent-settings.json, which the Agents tab of the Backlog settings
 // dialog (backlog-area) writes:
 //   { folders:       { <agent key>: <absolute folder> },
-//     accounts:      [{ id, name, provider, configDir }],   Claude config folders (CLAUDE_CONFIG_DIR)
+//     accounts:      [{ id, name, provider, configDir }],   Claude config folders (CLAUDE_CONFIG_DIR),
+//                                                           under home: mods read nowhere else
 //     agentAccounts: { <agent key>: <account id> },          a long-running agent's own account
 //     repositories:  { "<owner/name>": <account id> },       a repository's project manager and entries
 //     agents:  { mode, pluginCache, account },  the long-running agents and the project managers
@@ -259,9 +260,21 @@ export function repositoryOfOrigin(url) {
   return m ? `${m[1]}/${m[2]}` : null;
 }
 
-// The Claude folders a session's transcript may be under: ~/.claude, then each account's.
+// Whether a folder sits inside the home folder (never home itself), whatever its case or slashes:
+// herdr lets a mod's fs/promises read only there, and refuses, with a message the person sees,
+// every read anywhere else.
+export function underHome(folder, home) {
+  const base = slashed(home).replace(/\/$/, "");
+  const s = slashed(folder);
+  return base !== "" && s !== "" && s.toLowerCase().startsWith(`${base.toLowerCase()}/`);
+}
+
+// The Claude folders a session's transcript may be under: ~/.claude, then each account's under the
+// home folder. An account folder outside it is left out, so no mod reads there (accountWarnings
+// tells the person to move it).
 export function claudeFolders(settings, home) {
-  const all = [`${slashed(home)}/.claude`, ...(settings?.accounts ?? []).map((a) => a.configDir)];
+  const accounts = (settings?.accounts ?? []).map((a) => a.configDir).filter((f) => underHome(f, home));
+  const all = [`${slashed(home)}/.claude`, ...accounts];
   return all.filter((f, i) => all.findIndex((g) => sameFolder(f, g)) === i);
 }
 
@@ -287,8 +300,11 @@ export function claudeFoldersReader({ read, appHome, home, now = () => Date.now(
 // plugin in its plugins/installed_plugins.json (`installedText`, null when absent). A login is
 // `.credentials.json` (`credentials`) or an `oauthAccount` in the folder's `.claude.json`
 // (`claudeJson`, its text). macOS keeps the credentials in the keychain, which is not read: there a
-// folder with neither is said to be unchecked, never logged out.
-export function accountWarnings({ credentials, claudeJson = null, installedText, platform = null }) {
+// folder with neither is said to be unchecked, never logged out. A folder (`configDir`) outside the
+// home folder (`home`) is warned about for that alone: the mods may not read it, so nothing else
+// about it is known.
+export function accountWarnings({ credentials, claudeJson = null, installedText, platform = null, configDir = null, home = null }) {
+  if (configDir && home && !underHome(configDir, home)) return [outsideHomeWarning(home)];
   const warnings = [];
   let oauth = false;
   try {
@@ -306,6 +322,9 @@ export function accountWarnings({ credentials, claudeJson = null, installedText,
   if (!Object.keys(objectOr(plugins)).some((name) => name.startsWith("backlog-herdr@"))) warnings.push("no backlog-herdr plugin installed");
   return warnings;
 }
+
+// The one warning an account folder outside the home folder gets.
+export const outsideHomeWarning = (home) => `outside your home folder: herdr lets mods read only under ${slashed(home)}; move it there`;
 
 // The flags a profile adds to Claude's command line, always in this order: the account's config
 // folder (the launcher's own --config-dir) when it is not Default, or the launcher's own
