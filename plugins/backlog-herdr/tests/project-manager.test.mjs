@@ -575,6 +575,15 @@ test("prs reviews read only: new heads with readiness, overlap and entry; one ve
   }
   const digest = fs.readFileSync(path.join(h.stateDir, "digest", "JSdotNet__Backlog.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.deepEqual(digest.map((d) => [d.kind, d.subject]), [["verdict", "#1@h1aaaaa"]]);
+
+  // The merge order last reported is kept for the orchestrator's mend (local ADR 0038 §6).
+  const kept = JSON.parse(fs.readFileSync(path.join(h.stateDir, "merge-order", "JSdotNet__Backlog.json"), "utf8"));
+  assert.equal(kept.repository, REPO);
+  assert.deepEqual(kept.order, h.pm("prs", REPO).out.order.map((o) => o.number));
+  assert.deepEqual(kept.order, [1, 2], "the ready one first");
+  fs.rmSync(path.join(h.stateDir, "merge-order"), { recursive: true });
+  assert.equal(h.pm("verdict", REPO, "2", h.file("v3.json", { verdict: "fix", reasons: ["red checks"], settledBy: "checks" })).status, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(h.stateDir, "merge-order", "JSdotNet__Backlog.json"), "utf8")).order, [1, 2], "a verdict reports the order too");
 });
 
 test("gates: a fixer's goes to the person unjudged; a queued one is approved through decide_gate only past every check", () => {

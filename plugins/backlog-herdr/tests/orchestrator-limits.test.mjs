@@ -15,6 +15,7 @@ import {
     cleanUpEnded,
     cleanupLine,
     backlogHoldOf,
+    behindPullRequests,
     branchFixerFor,
     budgetForecast,
     DEFAULTS,
@@ -24,6 +25,8 @@ import {
     fixerHoldOf,
     holdOf,
     idleOf,
+    inMergeOrder,
+    isUpdater,
     limitsFrom,
     managersCheckedIn,
     mayDeliver,
@@ -31,6 +34,7 @@ import {
     planHoldOf,
     planLoad,
     redBranchOf,
+    reportedMergeOrder,
     resetOf,
     RESUME_MESSAGE,
     resumeDecision,
@@ -38,7 +42,10 @@ import {
     routeQuestion,
     startBranchFixer,
     startFixerWithinLimits,
+    startUpdater,
     tickReport,
+    updatersFor,
+    updatersWorking,
     usageLimitOf,
     withStartAccount,
 } from "../skills/orchestrator/assets/orchestrator-logic.mjs";
@@ -529,6 +536,103 @@ test("the red branch's fixer starts on a fixed brief, once a commit, and gives u
     const held = await startBranchFixer(fixer, { host: fakeSessionHost(), folder: "D:/Repos/r", limits: limitsFrom({ checkIn: checkIn({ killSwitch: true }) }) });
     assert.equal(held.outcome, "held");
     assert.equal(held.hold, "kill-switch");
+});
+
+// ── Pull requests a merge left behind (ADR 0038 §6) ────────────────────────────────────────
+
+const open = (number, { base = "main", state = "BEHIND", mergeable = "MERGEABLE", fork = false, createdAt = `2026-12-${String(number).padStart(2, "0")}T00:00:00Z`, branch = `b${number}` } = {}) => ({
+    number,
+    isCrossRepository: fork,
+    baseRefName: base,
+    headRefName: branch,
+    headRefOid: `head${number}abcdef`,
+    mergeStateStatus: state,
+    mergeable,
+    createdAt,
+});
+
+test("a pull request a merge left behind is one on the default branch, the repository's own, behind it or in conflict", () => {
+    const prs = [
+        open(1),
+        open(2, { state: "DIRTY", mergeable: "CONFLICTING" }),
+        open(3, { state: "CLEAN" }),
+        open(4, { fork: true }),
+        open(5, { base: "plan/x" }),
+        open(6, { state: "UNKNOWN", mergeable: "UNKNOWN" }),
+        open(7, { state: "BLOCKED", mergeable: "CONFLICTING" }),
+    ];
+    assert.deepEqual(behindPullRequests(prs, "main").map((p) => [p.number, p.why]), [[1, "behind"], [2, "conflicting"], [7, "conflicting"]]);
+    assert.equal(behindPullRequests(prs, "main")[0].head, "head1ab");
+});
+
+test("they are taken in the project manager's last merge order, the rest oldest first", () => {
+    const prs = [open(9, { createdAt: "2026-12-01T00:00:00Z" }), open(3, { createdAt: "2026-12-05T00:00:00Z" }), open(5, { createdAt: "2026-12-03T00:00:00Z" }), open(7, { createdAt: "2026-12-02T00:00:00Z" })];
+    assert.deepEqual(inMergeOrder(prs, null).map((p) => p.number), [9, 7, 5, 3], "none reported: oldest first");
+    assert.deepEqual(inMergeOrder(prs, [5, 3]).map((p) => p.number), [5, 3, 9, 7], "reported first, the rest oldest first");
+    assert.deepEqual(inMergeOrder(prs, [42, 3]).map((p) => p.number), [3, 9, 7, 5], "a number no longer open changes nothing");
+    assert.deepEqual(inMergeOrder([{ number: 8 }, open(6, { createdAt: "2026-12-01T00:00:00Z" }), { number: 2 }], null).map((p) => p.number), [6, 2, 8], "no creation time: last, by number");
+    assert.deepEqual(reportedMergeOrder({ repository: "O/R", at: "x", order: [5, 3] }, "o/r"), [5, 3]);
+    assert.equal(reportedMergeOrder({ repository: "o/other", order: [5] }, "o/r"), null, "another repository's order is none");
+    assert.equal(reportedMergeOrder({ repository: "o/r", order: [] }, "o/r"), null);
+    assert.equal(reportedMergeOrder(null, "o/r"), null);
+});
+
+test("each one behind gets an update fixer on a fixed brief that runs update-pr-branch; watched, fixing and gave-up get none", () => {
+    const prs = [open(1, { branch: "mine" }), open(2), open(3), open(4), open(5)];
+    const sessions = [
+        { id: "a", name: "Update o/r#3", archived: false },
+        { id: "b", name: "Session on four", prNumber: 4, archived: false },
+    ];
+    const records = [
+        { transcriptId: "x", repository: "o/r", kind: "fixer", pullRequest: 5, baseHead: "base123" },
+        { transcriptId: "y", repository: "o/r", kind: "fixer", pullRequest: 5, baseHead: "base123" },
+        { transcriptId: "z", repository: "o/r", kind: "fixer", pullRequest: 2, baseHead: "older00" },
+    ];
+    const fixers = updatersFor({ repository: "o/r", branch: "main", baseHead: "base1234567", pullRequests: prs, sessions, records, watched: new Set(["mine"]), order: null });
+    assert.deepEqual(fixers.map((f) => [f.number, f.skip ?? "start"]), [[1, "watched"], [2, "start"], [3, "fixing"], [4, "watched"], [5, "gave-up"]]);
+    const two = fixers[1];
+    assert.equal(two.title, "Update o/r#2");
+    assert.equal(two.baseHead, "base123");
+    assert.ok(isUpdater(two.title));
+    assert.ok(!isUpdater("Update the devbook"), "an entry titled Update is no fixer");
+    assert.match(two.brief, /^Pull request o\/r#2 fell behind its base branch/);
+    assert.match(two.brief, /delivery:update-pr-branch/);
+    assert.match(two.brief, /stop at Personal Validation for the person/);
+    assert.match(two.brief, /never merge/);
+    assert.doesNotMatch(two.brief, /b2|undefined/, "the branch name never reaches the brief");
+    const ciFixing = updatersFor({ repository: "o/r", branch: "main", baseHead: "h", pullRequests: [open(6)], sessions: [{ id: "c", name: "CI fix o/r#6", archived: false }] });
+    assert.equal(ciFixing[0].skip, "fixing", "a red pull request's fixer still open holds it: one session pushes to a branch at a time");
+    assert.match(two.brief, /never check that branch out here/);
+    const later = updatersFor({ repository: "o/r", branch: "main", baseHead: "newhead", pullRequests: [open(5)], sessions: [], records });
+    assert.equal(later[0].skip, undefined, "a later merge gives it fixers again");
+});
+
+test("an update fixer is held by the fixers' limits, a red default branch included, and counts among the fixers", async () => {
+    const [fixer] = updatersFor({ repository: "o/r", branch: "main", baseHead: "h", pullRequests: [open(2)], sessions: [] });
+    const host = fakeSessionHost({ sessions: [{ id: "w", name: "4 - Some entry", state: "working" }] });
+    const started = await startUpdater(fixer, { host, folder: "D:/Repos/r", limits: limitsFrom({ checkIn: checkIn() }) });
+    assert.deepEqual([started.outcome, started.update, started.number], ["started", true, 2]);
+    assert.equal(host.calls.find((c) => c.operation === "start").args.title, "Update o/r#2");
+    assert.equal(await updatersWorking(host), 1, "the working update fixer counts; the entry session does not");
+    for (const limits of [checkIn({ killSwitch: true }), checkIn({ reached: true }), checkIn({ paused: ["o/r"] })]) {
+        const held = await startUpdater(fixer, { host: fakeSessionHost(), folder: "D:/Repos/r", limits: limitsFrom({ checkIn: limits }) });
+        assert.equal(held.outcome, "held");
+    }
+    const red = redBranchOf({ repository: "o/r", branch: "main", head: "abc", checks: [{ status: "completed", conclusion: "failure" }] });
+    const redHeld = await startUpdater(fixer, { host: fakeSessionHost(), folder: "D:/Repos/r", limits: limitsFrom({ checkIn: checkIn(), red: [red] }) });
+    assert.equal(redHeld.hold, "red-branch");
+});
+
+test("the tick report says the update fixers apart from the red pull requests' fixers", () => {
+    const report = tickReport({ mended: [{ outcome: "started" }, { outcome: "started", update: true }, { outcome: "no-room", update: true }, { outcome: "held", update: true }] });
+    assert.match(report, /Fixers: started 1/);
+    assert.match(report, /Behind after a merge: update fixers started 1, held 1, no room 1/);
+});
+
+test("SKILL.md runs the update fixers in mend: update-pr-branch, the merge order, counted as fixers", () => {
+    for (const phrase of ["delivery:update-pr-branch", "Update <owner/name>#<number>", "merge order", "oldest first", "`fixers`", "to the person"]) {
+        assert.ok(SKILL.includes(phrase), `SKILL.md never names ${phrase}`);
+    }
 });
 
 // ── A session stopped on a usage limit resumes (ADR 0080 §1) ───────────────────────────────
