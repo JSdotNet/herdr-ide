@@ -29,7 +29,9 @@
 // followed up (<owner__name>.json), so nothing is weighed or sent twice, its heartbeat
 // (checked-in/<owner__name>.json, which the orchestrator's liveness reads) and its digest
 // (digest/<owner__name>.jsonl): every answer and steer with the line that settled it, every review
-// verdict and every gate it passed to the person. A gate it approves through decide_gate the app
+// verdict and every gate it passed to the person; and the merge order `prs` and `verdict` last
+// reported (merge-order/<owner__name>.json), which the orchestrator's mend takes the pull requests a
+// merge left behind in (local ADR 0038 §6). A gate it approves through decide_gate the app
 // records in its own digest, the one the project manager's card shows. Nothing here writes into a
 // repository, and nothing here writes to GitHub: `gh` is only read.
 //
@@ -77,6 +79,8 @@ const STATE_DIR = path.join(CONFIG, "project-manager");
 const INBOX = path.join(CONFIG, "orchestrator-inbox");
 const CHECKED_IN = path.join(STATE_DIR, "checked-in");
 const DIGEST = path.join(STATE_DIR, "digest");
+// The merge order last reported, one <owner__name>.json each: { repository, at, order: [numbers] }.
+const MERGE_ORDER = path.join(STATE_DIR, "merge-order");
 // What the orchestrator started, fixers included: the sessions list_sessions may not place in the clone.
 const ORCHESTRATED = path.join(CONFIG, "orchestrator-sessions.json");
 
@@ -371,6 +375,14 @@ function openThreadsOf(repository) {
     }
 }
 
+// The merge order as reported, kept for the orchestrator's mend; the order is returned as it is.
+function reportOrder(repository, order) {
+    fs.mkdirSync(MERGE_ORDER, { recursive: true });
+    const held = { repository, at: new Date().toISOString(), order: order.map((o) => o.number) };
+    fs.writeFileSync(path.join(MERGE_ORDER, `${fileName(repository)}.json`), JSON.stringify(held, null, 2));
+    return order;
+}
+
 const orderRows = (kept) => kept.map((p) => ({ number: p.number, headRefName: p.headRefName, baseRefName: p.baseRefName, files: p.files.map((f) => ({ path: f })) }));
 
 // Review, read only (ADR 0080 §2.7): its open pull requests whose head commit has no verdict yet,
@@ -425,7 +437,7 @@ async function prs(repository) {
     writeState(repository, state);
     // Verdict notes not yet recorded against their entry: record each, then `noted`.
     const unposted = Object.entries(state.notes).map(([number, n]) => ({ number: Number(number), ...n }));
-    return { repository, targets, unposted, order: mergeOrderOf(orderRows(state.prs), state.verdicts) };
+    return { repository, targets, unposted, order: reportOrder(repository, mergeOrderOf(orderRows(state.prs), state.verdicts)) };
 }
 
 // One verdict for one pull request's head commit, at most one per head. Its note is what the model
@@ -446,7 +458,7 @@ function verdict(repository, number, spec) {
     if (pr.entry) state.notes[String(number)] = { head: pr.head, note, entry: pr.entry };
     writeState(repository, state);
     const line = record({ kind: "verdict", repository, subject: `#${pr.number}@${pr.head.slice(0, 7)}`, text: note, settledBy: given.settledBy ?? "" });
-    return { number: pr.number, head: pr.head, verdict: given.verdict, note, entry: pr.entry, digest: line, order: mergeOrderOf(orderRows(state.prs), state.verdicts) };
+    return { number: pr.number, head: pr.head, verdict: given.verdict, note, entry: pr.entry, digest: line, order: reportOrder(repository, mergeOrderOf(orderRows(state.prs), state.verdicts)) };
 }
 
 // A verdict note recorded against its entry: no longer handed back as unposted.

@@ -8,7 +8,8 @@
 //   node herdr-call.mjs red <clone folder> [max]      read its default branch; red → its fixer first (ADR 0080 §1)
 //   node herdr-call.mjs dispatch <id> <title|@file>   claim, start and report one request (ADR 0038)
 //   node herdr-call.mjs resume [max]                  resume the sessions whose usage limit reset (ADR 0080 §1)
-//   node herdr-call.mjs mend <clone folder> [max]     start a fixer per red bot pull request (ADR 0038 §6)
+//   node herdr-call.mjs mend <clone folder> [max]     start a fixer per red bot pull request, then an update
+//                                                     fixer per pull request a merge left behind (ADR 0038 §6)
 //   node herdr-call.mjs idle [minutes]                the sessions idle that long where no project manager runs
 //   node herdr-call.mjs route                         answer the questions project managers passed up
 //   node herdr-call.mjs cleanup                       remove what merged or closed sessions left behind
@@ -35,6 +36,8 @@
 // place, and orchestrator-tick.jsonl what this tick's commands answered, until `report` reads it.
 // agent-settings.json under herdr's app home is the person's: a start reads its entry-session profile
 // and the account the clone's repository runs under; dispatch and mend answer that account and why.
+// mend takes the pull requests a merge left behind in the merge order the repository's project
+// manager last reported, which its pm-call.mjs keeps in project-manager/merge-order/<owner__name>.json.
 
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -48,6 +51,7 @@ import { countSessions, deliverAnswers, releaseHeld } from "./dispatcher-logic.m
 import { deliveryTarget, herdrHost, launcherMarks, launcherTakesWorktree, terminalsOf } from "./herdr-host.mjs";
 import {
     backlogHoldOf,
+    BEHIND_FIELDS,
     branchFixerFor,
     cleanUpEnded,
     DEFAULTS,
@@ -59,12 +63,16 @@ import {
     mayDeliver,
     planLoad,
     redBranchOf,
+    reportedMergeOrder,
     RESUME_MESSAGE,
     resumeDecision,
     routeInbox,
     startBranchFixer,
     startFixerWithinLimits,
+    startUpdater,
     tickReport,
+    updatersFor,
+    updatersWorking,
     usageLimitOf,
     withStartAccount,
 } from "./orchestrator-logic.mjs";
@@ -78,6 +86,8 @@ const TICK = path.join(CONFIG, "backlog", "orchestrator-tick.jsonl");
 const RED = path.join(CONFIG, "backlog", "orchestrator-red.json");
 // Each project manager's last tick, one <owner__name>.json each, written by its pm-call.mjs.
 const MANAGERS = path.join(CONFIG, "backlog", "project-manager", "checked-in");
+// The merge order each project manager last reported, one <owner__name>.json each, by its pm-call.mjs.
+const MERGE_ORDERS = path.join(CONFIG, "backlog", "project-manager", "merge-order");
 // A red reading older than this is not trusted to hold starts: mend may have been turned off.
 const RED_FRESH_MS = 2 * 60 * 60 * 1000;
 // Sessions started longer ago than this are no longer read for a usage limit.
@@ -196,6 +206,12 @@ const record = (transcriptId, request) => records.put({ transcriptId, requestId:
 const pullRequestOf = (record) => {
     const repository = record.repository ?? repositoryOf(record.cwd);
     if (!repository) return null;
+    // An update fixer pushes to a pull request it did not open, from a branch of its own: that one.
+    if (Number.isInteger(record.pullRequest)) {
+        const viewed = run("gh", ["pr", "view", String(record.pullRequest), "-R", repository, "--json", "number,state"]);
+        if (viewed.status !== 0) throw new Error(`gh pr view: ${viewed.stderr.trim() || `exit ${viewed.status}`}`);
+        return JSON.parse(viewed.stdout);
+    }
     const current = run("git", ["-C", record.folder, "branch", "--show-current"]);
     const branches = [...new Set([current.status === 0 ? current.stdout.trim() : "", record.branch ?? ""].filter(Boolean))];
     for (const branch of branches) {
@@ -278,6 +294,45 @@ function heartbeats() {
     return beats;
 }
 
+// The merge order <repository>'s project manager last reported, or null when it reported none.
+function mergeOrderOf(repository) {
+    const file = path.join(MERGE_ORDERS, `${String(repository).replace(/[^\w.-]+/g, "__")}.json`);
+    try {
+        return reportedMergeOrder(JSON.parse(fs.readFileSync(file, "utf8")), repository);
+    } catch {
+        // None reported, or half written: oldest first.
+        return null;
+    }
+}
+
+// The branches the working sessions the port lists have checked out — this orchestrator's, by their
+// worktree, and the person's own Claude terminals, by their folder: a pull request on one of them is
+// watched, that session keeps it level.
+async function workingBranches(listed) {
+    const branches = new Set();
+    let rows = [];
+    try {
+        rows = terminals();
+    } catch {
+        // No terminal list: the person's own sessions are not read this time.
+    }
+    for (const row of listed.filter((r) => !r.archived)) {
+        const record = records.all().find((r) => r.transcriptId === row.id);
+        const folder = record?.folder ?? rows.find((t) => t.address === row.id)?.cwd;
+        if (!folder) continue;
+        let state = null;
+        try {
+            state = await host.state(row.id);
+        } catch {
+            continue;
+        }
+        if (state !== "working") continue;
+        const current = run("git", ["-C", folder, "branch", "--show-current"]);
+        if (current.status === 0 && current.stdout.trim()) branches.add(current.stdout.trim());
+    }
+    return branches;
+}
+
 // The arguments with `--limits <file>` and `--plans <n>` taken out, what that file holds (or null)
 // and the plans limit.
 function optionsOf(argv) {
@@ -337,8 +392,10 @@ async function step(command, rest, given, plans = DEFAULTS.plans) {
         }
         case "count": {
             // A plan's children are no request started here, yet they count toward `sessions`.
+            // An update fixer is no request either: it counts among the fixers, as a red pull request's does.
             const counted = await countSessions({ host, own });
-            return { ...counted, ...planLoad({ records, rows: terminals() }) };
+            const updaters = await updatersWorking(host);
+            return { working: Math.max(0, counted.working - updaters), fixers: counted.fixers + updaters, ...planLoad({ records, rows: terminals() }) };
         }
         case "red": {
             const [folder, max = "1"] = rest;
@@ -461,6 +518,36 @@ async function step(command, rest, given, plans = DEFAULTS.plans) {
                     outcomes.push(outcome);
                 } catch (failure) {
                     outcomes.push({ repository: line.repository, number: line.number, outcome: "error", reason: failure?.message ?? String(failure) });
+                }
+            }
+            // Then the pull requests a merge into the default branch left behind, in the project
+            // manager's merge order, with the room the red ones left.
+            // A read that fails is said once; the red pull requests' outcomes above still report.
+            let updaters = [];
+            try {
+                const repo = gh(folder, ["repo", "view", "--json", "nameWithOwner,defaultBranchRef"]);
+                const branch = repo.defaultBranchRef?.name ?? "main";
+                const baseHead = gh(folder, ["api", `repos/${repo.nameWithOwner}/commits/${branch}`, "--jq", "{sha: .sha}"]).sha;
+                const open = gh(folder, ["pr", "list", "--state", "open", "--base", branch, "--limit", "100", "--json", BEHIND_FIELDS]);
+                const listed = await host.list();
+                updaters = updatersFor({ repository: repo.nameWithOwner, branch, baseHead, pullRequests: open, sessions: listed, records: records.all(), watched: await workingBranches(listed), order: mergeOrderOf(repo.nameWithOwner) });
+            } catch (failure) {
+                outcomes.push({ folder, update: true, outcome: "error", reason: failure?.message ?? String(failure) });
+            }
+            for (const fixer of updaters) {
+                if (fixer.skip || started >= Number(max)) {
+                    outcomes.push({ repository: fixer.repository, number: fixer.number, update: true, outcome: fixer.skip ?? "no-room" });
+                    continue;
+                }
+                try {
+                    const outcome = withStartAccount(await startUpdater(fixer, { host, folder, limits }), records);
+                    if (outcome.outcome === "started") {
+                        started += 1;
+                        records.put({ transcriptId: outcome.sessionId, repository: fixer.repository, kind: "fixer", pullRequest: fixer.number, baseHead: fixer.baseHead });
+                    }
+                    outcomes.push(outcome);
+                } catch (failure) {
+                    outcomes.push({ repository: fixer.repository, number: fixer.number, update: true, outcome: "error", reason: failure?.message ?? String(failure) });
                 }
             }
             return { outcomes };
