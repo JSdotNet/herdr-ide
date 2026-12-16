@@ -51,6 +51,23 @@ test("an item is done, needs you, working or waiting from Backlog, its run and i
   assert.equal(itemState({ status: "ready" }, null, null), "waiting");
 });
 
+test("a parked Personal Validation on a draft into the plan branch is the run's to land, not the person's", () => {
+  const draft = (base, over = {}) => ({ number: 2630, state: "OPEN", draft: true, base, ...over });
+  assert.equal(itemState({ status: "in_progress" }, waiting(), draft("plan/code-comments")), "working", "branch mode: execute-plan merges it once its checks pass");
+  assert.equal(itemState({ status: "in_progress" }, waiting(), draft("herdr-ide/e8c9925d")), "needs", "stacked mode: the person merges bottom-up");
+  assert.equal(itemState({ status: "in_progress" }, waiting(), draft("main")), "needs", "a draft into the base is the person's");
+  assert.equal(itemState({ status: "in_progress" }, waiting(), draft("plan/code-comments", { draft: false })), "needs", "out of draft, nothing the run does is left");
+  assert.equal(itemState({ status: "in_progress", blocked: true }, waiting(), draft("plan/code-comments")), "needs", "execute-plan blocked it: red checks it could not fix");
+  assert.equal(planItemsOf({ entries: [{ id: "a", title: "A", status: "in_progress", blockedSince: "2026-12-16" }] })[0].blocked, true);
+  const model = planModel(
+    [{ id: "a", itemId: null, title: "1 - A", status: "in_progress", dependsOn: [] }],
+    [{ key: "t1", entryId: "a", run: waiting(), pr: draft("plan/code-comments") }],
+  );
+  assert.equal(model.counts.needs, 0);
+  assert.equal(model.status.label, "Running");
+  assert.deepEqual(model.needs, []);
+});
+
 test("an item's line names its flow, stage with slice and round, what it needs, and points until it runs", () => {
   assert.equal(itemLine({ status: "in_progress", effort: 5 }, run(), ["Rule harness"]), "flow-code · Implement, slice 2, round 1 · needs Rule harness");
   assert.equal(itemLine({ status: "todo", effort: 2 }, null, []), "2 pts");
@@ -63,7 +80,7 @@ test("the plan model groups rows by wave, counts states and names the current wa
     item("c", "C", { status: "in_progress", dependsOn: ["a"] }), item("d", "D", { dependsOn: ["c"] }),
   );
   const sessions = [
-    { key: "t1", entryId: "b", address: "t1", run: waiting(), pr: { number: 12, state: "OPEN", draft: true, base: "plan/rules" } },
+    { key: "t1", entryId: "b", address: "t1", run: waiting(), pr: { number: 12, state: "OPEN", draft: true, base: "rules/a" } },
     { key: "t2", entryId: "c", address: "t2", run: run(), pr: { number: 13, state: "OPEN", draft: true, base: "plan/rules" } },
   ];
   const m = planModel(list, sessions);

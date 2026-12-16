@@ -4,11 +4,12 @@
 // delivery run and pull request. main.js reads and draws; plan.test.mjs holds this.
 
 import { awaitsValidation, currentStage, pullRequestRef } from "./delivery.js";
+import { landsOnPlanBranch } from "./run-state.js";
 
 const lower = (v) => String(v ?? "").trim().toLowerCase();
 
 // The plan's work entries, in rank order: its `plan` entry (the plan's own card) and archived ones
-// left out. Each: { id, itemId, title, status, type, effort, dependsOn }.
+// left out. Each: { id, itemId, title, status, type, effort, dependsOn, blocked }.
 export function planItemsOf(answer) {
   const list = Array.isArray(answer?.entries) ? answer.entries : Array.isArray(answer) ? answer : [];
   return list
@@ -17,6 +18,7 @@ export function planItemsOf(answer) {
       id: String(e.id ?? ""), itemId: e.planItemId ? String(e.planItemId) : null, title: String(e.title ?? ""),
       status: lower(e.status), type: lower(e.type), effort: Number.isFinite(Number(e.effort)) && e.effort != null ? Number(e.effort) : null,
       dependsOn: (Array.isArray(e.dependsOn) ? e.dependsOn : []).map(String),
+      blocked: Boolean(e.blockedSince),
     }));
 }
 
@@ -95,11 +97,14 @@ export const sessionOfItem = (item, sessions) => assignSessions([item], sessions
 
 // An item's state, as the bar and its dot colour it: done (Done in Backlog, or its pull request
 // merged), needs (its Personal Validation waits on the person), working (its run or entry is under
-// way), or waiting (everything else: queued, ready, blocked on another entry).
+// way, or its parked draft is the run's to land: run-state.js landsOnPlanBranch — unless execute-plan
+// blocked the entry, red checks it could not fix), or waiting
+// (everything else: queued, ready, blocked on another entry).
 export function itemState(item, run, pr) {
   if (item.status === "done" || pr?.state === "MERGED") return "done";
-  if (awaitsValidation(run)) return "needs";
-  if (run?.inProgress === true || item.status === "in_progress") return "working";
+  const lands = landsOnPlanBranch(pr);
+  if (awaitsValidation(run) && (!lands || item.blocked === true)) return "needs";
+  if (lands || run?.inProgress === true || item.status === "in_progress") return "working";
   return "waiting";
 }
 

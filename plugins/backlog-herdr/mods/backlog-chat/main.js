@@ -30,7 +30,9 @@ import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows
 import { discoverSkills } from "./skills.js";
 import { deliveryCommands, isDeliveryRun } from "./delivery-card.js";
 import { queuePick, cancelPick, queuedFor, statusOf, idleSince, canApply, nextPick, prune, queuedLabel, QUEUED_FOOTER, QUEUED_TOOLTIP } from "./deferred-picks.js";
-import { attachmentsFrom, clipboardResult, clipboardScript, composeMessage, containerTarget, dockerCopyArgs, withAttachments, withoutAttachment } from "./attachments.js";
+import { ANNOTATED, annotatedFor, attachmentsFrom, clipboardResult, clipboardScript, composeMessage, containerTarget, dockerCopyArgs, viewerRequestId, nameOf, withAttachments, withReplacedAttachment, withoutAttachment } from "./attachments.js";
+import ImageViewer from "./image-viewer.js";
+import { hostPath, imagePathsIn, imagePathsOfTool } from "./image-view.js";
 
 // Backlog's open questions are read at most this often while the chat shows; after a failure (the
 // app closed, the grant revoked) it backs off. Titles change rarely.
@@ -762,6 +764,13 @@ function starting(tab) {
 
 export default class ClaudeChat extends View {
   init(_props, cx) {
+    // The image viewer, a dialog of this mod the chips and the transcript's image links open
+    // (./image-viewer.js); New session opens it too.
+    if (props()?.imageViewer) {
+      this.viewer = new ImageViewer();
+      this.viewer.init(props(), cx);
+      return;
+    }
     // The screen card's scroller, pinned to its bottom when the screen changes (status()).
     this.screenScroll = ScrollHandle.new();
     const { stack, self, other } = props() ?? {};
@@ -829,6 +838,9 @@ export default class ClaudeChat extends View {
     // The files the next message attaches, by agent address (./attachments.js): dropped on the chat,
     // copied in Explorer and pasted, or a clipboard image saved as a PNG (see pasteOther).
     this.attached = new Map();
+    // The viewers this view opened, by request id: { address, where, from } — `from` the chip's
+    // image an annotated copy replaces, null when it attaches as a new one (see takeAnnotated).
+    this.viewing = new Map();
     this.box = TextareaState.new({ placeholder: "Message Claude…  (Enter sends, Shift+Enter: new line)" });
     this.box.set_auto_grow(1, 8);
     this.keyboard = cx.focus_handle();
@@ -909,7 +921,14 @@ export default class ClaudeChat extends View {
     this.bqText.on("change", (_e, cx) => { if (this.bqProblem) { this.bqProblem = null; cx.notify(); } });
     this.bqText.on("submit", (_e, cx) => this.answerBacklog(cx));
     cx.timer.every(2000, (cx) => this.tick(cx));
+    // A viewer's save is taken within half a second; nothing is read while none is open.
+    cx.timer.every(500, (cx) => this.takeAnnotated(cx));
     this.tick(cx);
+  }
+
+  // The dialog's copy of the image goes when the viewer closes.
+  async close(_cx) {
+    await this.viewer?.close();
   }
 
   // Each agent's chat is kept, so going back to one shows it at once; the tick then catches up.
@@ -2447,13 +2466,81 @@ export default class ClaudeChat extends View {
     cx.notify();
   }
 
-  // An attachment over the box: its kind, its name (the path on hover) and ×.
+  // Opens the image viewer (./image-viewer.js) on `path`: from a chip already drawing, its save
+  // taking the chip's place; from the transcript view-only, its Annotate's save attaching as a new
+  // image. Drawing needs Windows (the save is PowerShell's) and the tab, whose folder under
+  // %TEMP%\backlog-herdr the annotated copy goes in, as a paste does.
+  openImage(path, { chip = false } = {}) {
+    const address = this.address;
+    if (!address || !path) return;
+    const windows = /^win/.test(os.platform());
+    const tab = agents().find((a) => a.address === address)?.tab ?? null;
+    const request = viewerRequestId();
+    this.viewing.set(request, { address, where: this.where, from: chip ? path : null });
+    openOverlay({ mod: "backlog-chat", kind: "dialog", modal: true, width: 0.85, height: 0.85, props: { imageViewer: {
+      path: hostPath(path, windows), folder: tab, request, mode: chip ? "annotate" : "view", canAnnotate: windows && tab != null,
+    } } });
+  }
+
+  // A viewer's save for one this view opened: the annotated copy takes its chip's place (a saved
+  // paste it replaces is deleted, a file of the person's own never touched), or attaches as a new
+  // image when it came from the transcript or the chip went with a send meanwhile. A dev container
+  // gets its own copy, as any attachment does (attach).
+  takeAnnotated(cx) {
+    if (!this.viewing.size) return;
+    const got = annotatedFor(shared(ANNOTATED), this.viewing);
+    if (!got) return;
+    const { address, where, from } = this.viewing.get(got.id);
+    this.viewing.delete(got.id);
+    setShared(ANNOTATED, null);
+    const [copy] = attachmentsFrom([got.to], { saved: true });
+    if (!copy) return;
+    const windows = /^win/.test(os.platform());
+    const list = this.attachedTo(address);
+    const left = from ? withoutAttachment(list, from, { windows }) : list;
+    const old = left.length < list.length ? list.find((a) => !left.includes(a)) : null;
+    if (old?.saved) cx.spawn(async () => { await unlink(old.path).catch(() => {}); });
+    if (old && !where?.container) {
+      this.attached.set(address, withReplacedAttachment(list, from, copy, { windows }));
+      return cx.notify();
+    }
+    if (left.length) this.attached.set(address, left); else this.attached.delete(address);
+    cx.spawn(async (cx) => { await this.attach(address, where, [copy], cx); });
+  }
+
+  // The image paths a row names, found once per text (a tool's result arrives later).
+  imagesOf(item) {
+    const from = item.kind === "tool" ? item.result : item.text;
+    if (!item.images || item.imagesFrom !== from) {
+      item.images = item.kind === "tool" ? imagePathsOfTool(item) : imagePathsIn(item.text);
+      item.imagesFrom = from;
+    }
+    return item.images;
+  }
+
+  // A row's images as links under it, each opening the viewer.
+  imageLinks(t, paths, key) {
+    return h_flex().flex_wrap().gap(6).pt(4).children(paths.slice(0, 12).map((path, k) => h_flex().id(`image-${key}-${k}`).max_w(280).gap(4)
+      .px(6).py(1).items_center().rounded(5).bg(t.raised).text_size(px(11.5)).text_color(t.muted).cursor_pointer()
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(`${path}\nOpen in the image viewer`)
+      .on_click((_e, cx) => { cx.stop_propagation(); this.openImage(path); })
+      .child(div().flex_none().child("🖼"))
+      .child(div().min_w(0).truncate().child(nameOf(path)))));
+  }
+
+  // An attachment over the box: its kind, its name (the path on hover) and ×. An image's kind and
+  // name open it in the image viewer, drawing (openImage).
   attachmentChip(t, address, a, i) {
+    const image = a.kind === "image";
+    const where = a.target ? `${a.path} → ${a.target}` : a.path;
     return h_flex().id(`attachment-${i}`).flex_none().max_w(260).gap(6).pl(8).pr(4).py(2).items_center().rounded(6)
       .bg(t.raised).text_color(t.foreground)
-      .tooltip(a.target ? `${a.path} → ${a.target}` : a.path)
-      .child(div().flex_none().text_color(t.muted).child(a.kind === "image" ? "🖼" : "📄"))
-      .child(div().min_w(0).truncate().child(a.name))
+      .tooltip(image ? `${where}\nClick to view it or draw on it` : where)
+      .child(h_flex().id(`attachment-open-${i}`).min_w(0).gap(6).items_center()
+        .when(image, (el) => el.cursor_pointer().hover((s) => s.opacity(0.8)).on_click(() => this.openImage(a.path, { chip: true })))
+        .child(div().flex_none().text_color(t.muted).child(image ? "🖼" : "📄"))
+        .child(div().min_w(0).truncate().child(a.name)))
       .child(div().id(`attachment-x-${i}`).flex_none().px(4).rounded(4).text_color(t.dim).cursor_pointer()
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .tooltip("Remove")
@@ -2539,6 +2626,7 @@ export default class ClaudeChat extends View {
     if (item.kind === "user") {
       // Full width on the left: a box like the VS Code extension's, tinted with the accent, or a bar.
       const mine = chatLook().mine;
+      const images = this.imagesOf(item);
       return div().w_full().px(12).py(8).text_color(t.foreground)
         .on_mouse_down("right", (e) => this.ctxHit(e, item))
         .when(mine === "box", (el) => el.rounded(8).bg(t.surface).border(1).border_color(t.border))
@@ -2554,7 +2642,9 @@ export default class ClaudeChat extends View {
             .text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
             .tooltip("Fork from here: a copy of the conversation up to just before this message, in a new tab")
             .on_click((_e, cx) => { const agent = this.agentNow; cx.spawn(async (cx) => { await this.fork(agent, item.before, cx); }); })
-            .child(svg("mods/workspace-chrome/git-branch.svg").size(13)))));
+            .child(svg("mods/workspace-chrome/git-branch.svg").size(13))))
+        // The images it attached, each a link to the viewer.
+        .when(images.length > 0, (el) => el.child(this.imageLinks(t, images, `me-${i}`))));
     }
     if (item.kind === "claude") {
       const marked = (md) => this.markIn(i) ? markMarkdown(md, this.marks.re, this.markIn(i)) : md;
@@ -2944,6 +3034,7 @@ export default class ClaudeChat extends View {
     // From render (agents() per row was a host call for each of up to PAGE rows).
     const working = pending && this.agentWorking;
     const diff = diffOf(item);
+    const images = this.imagesOf(item);
     const mark = pending
       ? (working ? svg("mods/workspace-chrome/spinner.svg").size(11).text_color(t.working).spin(900) : div().size(7).rounded(4).bg(t.dim))
       : div().size(7).rounded(4).bg(item.error ? t.blocked : t.done);
@@ -2958,6 +3049,8 @@ export default class ClaudeChat extends View {
           .when(diff.add > 0, (el) => el.child(div().flex_none().text_size(px(11)).text_color(t.ansi2).child(`+${diff.add}`)))
           .when(diff.del > 0, (el) => el.child(div().flex_none().text_size(px(11)).text_color(t.ansi1).child(`−${diff.del}`))))
         .child(div().flex_none().text_size(px(10)).text_color(t.dim).child(open ? "▾" : "▸")))
+      // The images it read, wrote or printed, each a link to the viewer.
+      .when(images.length > 0, (el) => el.child(div().pl(26).child(this.imageLinks(t, images, `tool-${i}`))))
       .when(open && Boolean(diff), (el) => el.child(this.diffView(t, item, diff)))
       .when(open && !diff, (el) => el.child(v_flex().ml(26).mt(2).mb(4).p(8).gap(6).rounded(6).bg(t.surface)
         .border(1).border_color(t.border).font_family(this.mono()).text_size(px(11))
@@ -3487,6 +3580,7 @@ export default class ClaudeChat extends View {
   }
 
   render(cx) {
+    if (this.viewer) return this.viewer.render(cx);
     if (props()?.settings) return this.settingsMenu(palette(theme()));
     const t = chatTheme();
     const agent = this.target();

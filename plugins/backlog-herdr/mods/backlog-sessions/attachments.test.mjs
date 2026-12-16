@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   ROOT_FOLDER, attachmentLine, attachmentsFrom, clipboardResult, clipboardScript, composeMessage, containerTarget,
   dockerCopyArgs, folderName, isImagePath, nameOf, psQuote, sweep, withAttachments, withoutAttachment,
+  ANNOTATED, annotatedFor, annotatedStem, annotateScript, viewerRequestId, withReplacedAttachment,
 } from "./attachments.js";
 
 test("an image is told by its extension, any case; anything else is a file", () => {
@@ -107,4 +108,59 @@ test("the sweep removes a folder only once it was stale twice", () => {
   assert.deepEqual(second, { remove: ["gone"], suspects: ["new-stale"] });
   // A folder kept again is no longer suspected.
   assert.deepEqual(sweep(["gone"], new Set(["gone"]), ["gone"]), { remove: [], suspects: [] });
+});
+
+test("an annotated copy takes its image's place; added at the end once the image is gone", () => {
+  const list = attachmentsFrom(["C:\\t\\paste-1.png", "D:/b.md"], { saved: true });
+  const copy = attachmentsFrom(["C:\\t\\paste-1-annotated.png"], { saved: true })[0];
+  assert.deepEqual(withReplacedAttachment(list, "c:/T/paste-1.png", copy).map((a) => a.path), ["C:\\t\\paste-1-annotated.png", "D:/b.md"]);
+  assert.deepEqual(withReplacedAttachment(list, "C:/gone.png", copy).map((a) => a.path), ["C:\\t\\paste-1.png", "D:/b.md", "C:\\t\\paste-1-annotated.png"]);
+  // Already there: once.
+  assert.equal(withReplacedAttachment([...list, copy], "C:\\t\\paste-1.png", copy).length, 2);
+  assert.deepEqual(withReplacedAttachment(null, "C:/x.png", copy), [copy]);
+});
+
+test("the viewer's answer is taken only by the view that opened it", () => {
+  const pending = new Set(["r1"]);
+  const answer = { id: "r1", from: "C:/a.png", to: "C:/t/a-annotated.png" };
+  assert.equal(annotatedFor(answer, pending), answer);
+  assert.equal(annotatedFor({ ...answer, id: "r2" }, pending), null);
+  assert.equal(annotatedFor({ ...answer, to: "" }, pending), null);
+  assert.equal(annotatedFor({ ...answer, to: "C:/a\nb.png" }, pending), null);
+  assert.equal(annotatedFor(null, pending), null);
+  assert.equal(ANNOTATED, "backlog-chat.annotated");
+  assert.notEqual(viewerRequestId(1, 0.1), viewerRequestId(1, 0.2));
+});
+
+test("an annotated copy is named after its image, an earlier annotation's suffix dropped", () => {
+  assert.equal(annotatedStem("C:\\t\\paste-1.png"), "paste-1");
+  assert.equal(annotatedStem("C:/t/paste-1-annotated-3.png"), "paste-1");
+  assert.equal(annotatedStem("D:/my shot (2).JPG"), "my_shot__2_");
+  assert.equal(annotatedStem("C:/t/.png"), "image");
+});
+
+test("the annotate script burns numbers-only strokes into the next free <stem>-annotated[-n].png", () => {
+  const script = annotateScript({
+    source: "C:\\Users\\me\\it's\\paste-1.png", folder: "tab-7",
+    strokes: [{ color: "#ff3b30", width: 8, points: [[1, 2], [30.25, 40.04]] }, { color: "#0a84ff", width: 6, points: [[5, 5]] }],
+  });
+  assert.ok(script.includes(`Join-Path $env:TEMP '${ROOT_FOLDER}\\tab-7'`));
+  assert.ok(script.includes("[Drawing.Image]::FromFile('C:\\Users\\me\\it''s\\paste-1.png')"));
+  assert.ok(script.includes("'paste-1-annotated.png'"));
+  assert.ok(script.includes("Test-Path -LiteralPath $p"));
+  assert.ok(script.includes("Stroke '#ff3b30' 8 @(1,2,30.3,40)"));
+  assert.ok(script.includes("Stroke '#0a84ff' 6 @(5,5)"));
+  assert.match(script, /ImageFormat\]::Png/);
+  assert.match(script, /"image`t\$p"/);
+  // The folder is a folder name, never a command.
+  assert.ok(annotateScript({ source: "C:/a.png", folder: "x'; rm", strokes: [{ color: "#000000", width: 1, points: [[0, 0]] }] }).includes("'backlog-herdr\\x___rm'"));
+});
+
+test("the annotate script refuses what is no stroke, colour or image", () => {
+  const ok = { color: "#ff0000", width: 4, points: [[1, 1]] };
+  assert.throws(() => annotateScript({ source: "C:/a.png", folder: "t", strokes: [] }), /Nothing drawn/);
+  assert.throws(() => annotateScript({ source: "C:/a.png", folder: "t", strokes: [{ ...ok, color: "red'); rm" }] }), /colour/);
+  assert.throws(() => annotateScript({ source: "C:/a.png", folder: "t", strokes: [{ ...ok, points: [["1; rm", 2]] }] }), /number/);
+  assert.throws(() => annotateScript({ source: "", folder: "t", strokes: [ok] }), /No image/);
+  assert.throws(() => annotateScript({ source: "C:/a\n.png", folder: "t", strokes: [ok] }), /No image/);
 });
