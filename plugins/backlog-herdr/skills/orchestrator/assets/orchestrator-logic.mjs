@@ -287,6 +287,28 @@ export function planLoad({ records, rows, now = Date.now() }) {
     return { plans, children };
 }
 
+// The room left under `sessions` (ADR 0080 §4): `sessions` less the working sessions, the working
+// fixers and the plans' working children. `capacity` is the check-in answer's: when it counted the
+// working sessions, that figure plus `startsSince`, the starts made since it, stands for the host's
+// `working`; `hasRoom: false` leaves none. Never below zero.
+export function roomLeft({ sessions = DEFAULTS.sessions, capacity = null, working = 0, fixers = 0, children = 0, startsSince = 0 } = {}) {
+    if (capacity?.hasRoom === false) return 0;
+    const counted = Number.isFinite(capacity?.workingSessions);
+    const busy = (counted ? capacity.workingSessions + startsSince : working) + fixers + children;
+    return Math.max(0, sessions - busy);
+}
+
+// The sessions this tick started that the check-in's count predates: each dispatch that holds a
+// claim and each resume. A fixer is counted among the working fixers instead, never also here.
+export function startsThisTick(log) {
+    let starts = 0;
+    for (const { command, result } of log ?? []) {
+        if (command === "dispatch" && ["started", "double", "unreported", "refused"].includes(result?.outcome)) starts += 1;
+        if (command === "resume") starts += (result?.outcomes ?? []).filter((o) => o.outcome === "relaunched" || o.outcome === "sent").length;
+    }
+    return starts;
+}
+
 // ── A red default branch comes first (ADR 0080 §1, ADR 0038 §6) ────────────────────────────
 
 // A default branch's head read from its check runs and commit statuses, as GitHub's REST API answers

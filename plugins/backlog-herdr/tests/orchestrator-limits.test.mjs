@@ -40,10 +40,12 @@ import {
     resetOf,
     RESUME_MESSAGE,
     resumeDecision,
+    roomLeft,
     routeInbox,
     routeQuestion,
     startBranchFixer,
     startFixerWithinLimits,
+    startsThisTick,
     startUpdater,
     tickReport,
     updatersFor,
@@ -510,6 +512,42 @@ test("planLoad counts the plan sessions still running and their working children
         { address: "c5", parent: "t3", state: "live", agent: "claude-code", status: "working" },
     ];
     assert.deepEqual(planLoad({ records, rows, now: 1 }), { plans: 1, children: 1 });
+});
+
+// ── The room left is code, not prose (ADR 0080 §4) ─────────────────────────────────────────
+
+test("roomLeft subtracts a plan's working children from sessions, down to zero and never below", () => {
+    assert.equal(roomLeft({ sessions: 10, working: 3, fixers: 1, children: 0 }), 6, "no children: sessions less working and fixers");
+    assert.equal(roomLeft({ sessions: 10, working: 3, fixers: 1, children: 4 }), 2, "children count toward sessions");
+    assert.equal(roomLeft({ sessions: 10, working: 3, fixers: 1, children: 6 }), 0, "children fill the room down to zero");
+    assert.equal(roomLeft({ sessions: 10, working: 3, fixers: 1, children: 9 }), 0, "never below zero");
+    assert.equal(roomLeft({ working: 0 }), DEFAULTS.sessions, "sessions defaults to the orchestrator's");
+});
+
+test("roomLeft takes the check-in's working sessions and the starts since it, and holds on hasRoom: false", () => {
+    const capacity = { hasRoom: true, workingSessions: 4 };
+    assert.equal(roomLeft({ sessions: 10, capacity, working: 99, fixers: 1, children: 2, startsSince: 1 }), 2, "the app's figure, not the host's, plus this tick's starts");
+    assert.equal(roomLeft({ sessions: 10, capacity: { hasRoom: false, workingSessions: 0 }, children: 0 }), 0);
+    assert.equal(roomLeft({ sessions: 10, capacity: { hasRoom: true }, working: 5, children: 1 }), 4, "no workingSessions: the host's count");
+});
+
+test("startsThisTick counts the dispatches and resumes the tick log holds, never a fixer", () => {
+    const log = [
+        { command: "dispatch", result: { id: "a", outcome: "started" } },
+        { command: "dispatch", result: { id: "b", outcome: "held" } },
+        { command: "dispatch", result: { id: "c", outcome: "unreported" } },
+        { command: "resume", result: { outcomes: [{ outcome: "relaunched" }, { outcome: "wait" }, { outcome: "sent" }] } },
+        { command: "mend", result: { outcomes: [{ outcome: "started" }] } },
+        { command: "red", result: { outcome: "started" } },
+    ];
+    assert.equal(startsThisTick(log), 4);
+    assert.equal(startsThisTick([]), 0);
+});
+
+test("SKILL.md takes the room left from herdr-call.mjs, never works it out", () => {
+    assert.ok(SKILL.includes("herdr-call.mjs --sessions <sessions> room"), "SKILL.md never names the room command");
+    assert.ok(!/\*\*Room left\*\*: `sessions` minus/.test(SKILL), "SKILL.md still works the room out in prose");
+    for (const step of ["red <folder>", "resume", "mend <folder>"]) assert.ok(!SKILL.includes(`${step} <room left>`), `SKILL.md still passes ${step} a room it worked out`);
 });
 
 // ── A red default branch comes first (ADR 0080 §1) ──────────────────────────────────────────

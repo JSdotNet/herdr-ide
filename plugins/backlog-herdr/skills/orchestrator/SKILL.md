@@ -12,7 +12,7 @@ You dispatch, deliver, route and report; every brief and answer is the app's or 
 - Act on sessions only through `node assets/herdr-call.mjs <command>`, the session-host port's herdr adapter (`assets/herdr-host.mjs`): **Start** `git worktree add` and `herdr-app do tab.new`, **Report id** the transcript id, **List** and **Read state** `hc ls --json`, **Deliver** `hc send`.
 - Each command prints JSON, or exits non-zero with why. Answers other than `started`, `delivered` or `routed`: `backlog-tools/resources/dispatch/answers.md`; how a launch, resume, mend or clean-up works: `resources/herdr-host.md`.
 - Arguments [defaults]: `sessions` [10] working — entries, plans, fixers and a plan's `children` alike; `plans` [2] plan sessions running; `usage` [80] plan %; `cpu` [80] average % over 30 s; `memory` [4] free GB; `mend` [this checkout] clone folders, comma-separated, or `off`.
-- **Room left**: `sessions` minus step 1's `capacity` `workingSessions` and starts since (no `capacity`: `herdr-call.mjs count`'s `working`), minus `count`'s `fixers` and `children`. None on `hasRoom: false`.
+- **Room left** is `herdr-call.mjs --sessions <sessions> room`'s `room`: `sessions` less the working sessions (step 1's `capacity` `workingSessions` plus this tick's starts, else the host's), the working fixers and the plans' working `children`; none on `hasRoom: false`. `dispatch`, `red`, `resume` and `mend` work it out themselves: pass `--sessions <sessions>` before each, and never a room of your own.
 - With no `capacity`, room needs `powershell -NoProfile -ExecutionPolicy Bypass -File assets/capacity.ps1 -MaxCpu <cpu> -MinFreeGb <memory>` to print `"fits":true`. Paths are from this folder.
 - The kill switch, the budget, a cap and a repository's pause are the person's to lift (ADR 0080 §4–§6). Run as this machine's only dispatcher: `dispatch-sessions` claims under the same name.
 - Start, send and remove only through `herdr-call.mjs`. Never merge a pull request, edit a file, or stop a session you started or flagged idle.
@@ -27,12 +27,12 @@ You dispatch, deliver, route and report; every brief and answer is the app's or 
 3. **Restart.** First unpaused turn only: `herdr-call.mjs release`.
 4. **Deliver.** `herdr-call.mjs deliver` (ADR 0041 §3). `stopped` → the kill switch went on: step 13.
 5. **Route** (ADR 0080 §3). `herdr-call.mjs route` answers in place each question in `~/.config/herdr-app/backlog/orchestrator-inbox/`. Never answer one yourself, edit its file, or send to a session: its project manager steers its own.
-6. **Red default branch first** (ADR 0080 §1), unless `mend` is `off`: per `mend` folder `herdr-call.mjs red <folder> <room left>`. Say a red branch once.
+6. **Red default branch first** (ADR 0080 §1), unless `mend` is `off`: per `mend` folder `herdr-call.mjs red <folder>`. Say a red branch once.
 7. **Queue.** `list_session_requests` `state: requested` through `node assets/manager-call.mjs`, in the order listed, never reordered. Empty → step 9; `paused: true` → step 12. A Monitor line other than `delivery`, `request`, `ready` → say it once, step 13.
-8. **Dispatch** each listed, first to last, while room is left: write `title` — the entry's `read_item` title or the plan's `+tag`, <60 chars — to a scratch file.
+8. **Dispatch** each listed, first to last, until one answers `no-room`: write `title` — the entry's `read_item` title or the plan's `+tag`, <60 chars — to a scratch file.
    - `herdr-call.mjs --plans <plans> dispatch <id> @<file>` checks the limits, claims, starts and records it; three failed in a row pause its repository (ADR 0080 §5).
-9. **Resume** (ADR 0080 §1): `herdr-call.mjs resume <room left>` relaunches, through `start-claude.ps1`, a session stopped on a usage limit once it resets — no failed session.
-10. **Mend** (ADR 0038 §6), queue empty and room left: per `mend` folder `herdr-call.mjs mend <folder> <room left>`, a fixer per red bot pull request, then:
+9. **Resume** (ADR 0080 §1): `herdr-call.mjs resume` relaunches, through `start-claude.ps1`, a session stopped on a usage limit once it resets — no failed session.
+10. **Mend** (ADR 0038 §6), queue empty and room left: per `mend` folder `herdr-call.mjs mend <folder>`, a fixer per red bot pull request, then:
     - an **update fixer** `Update <owner/name>#<number>`, briefed to run `delivery:update-pr-branch`, per pull request a merge left behind or in conflict, in the project manager's last merge order, the rest oldest first;
     - update fixers count among `count`'s `fixers`, and their gates go to the person.
 11. **Liveness** (ADR 0080 §1): `herdr-call.mjs idle`. Per row with `notify: true`, `notify` the person through `backlog`: `title` `<repository> · <session title> · Idle <n> min`, `severity` `warning`. Never stop, steer or send to it: where a project manager runs, watching it is its.
