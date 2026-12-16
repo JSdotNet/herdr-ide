@@ -60,13 +60,14 @@ export function filtersOf(doc, picked = {}) {
 }
 
 // The rows, groups and states the mode draws. `picked`: { project, person } as chosen; `folded`:
-// { <repository>: true } for a group folded shut.
-export function viewOf(doc, picked = {}, folded = {}, now = Date.now()) {
+// { <repository>: true } for a group folded shut; `failed`: a read ended with no document (no node,
+// the script not installed or stopped), so with nothing kept the mode says GitHub was not read.
+export function viewOf(doc, picked = {}, folded = {}, now = Date.now(), failed = false) {
   const filters = filtersOf(doc, picked);
   const projects = projectsOf(doc);
   const total = projects.reduce((n, p) => n + (p.rows ?? []).length, 0);
   const base = { filters, groups: [], count: 0, message: null, failure: null };
-  if (!doc) return { ...base, message: READING };
+  if (!doc) return failed ? { ...base, failure: FAILURE } : { ...base, message: READING };
   if (total === 0 && (doc.error || (projects.length > 0 && projects.every((p) => p.error)))) return { ...base, failure: FAILURE };
   const groups = [];
   for (const p of projects) {

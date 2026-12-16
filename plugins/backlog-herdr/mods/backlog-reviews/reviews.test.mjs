@@ -71,6 +71,14 @@ test("a request beats an earlier review, and a changed head beats an approval", 
   assert.equal(placeOf(rebased, "me-work", false).since, NOW - 10 * HOUR, "a rebase's old dates never put the change before the review");
 });
 
+test("a review whose commit is gone counts a newer head commit as a change", () => {
+  const pr = webshop().repository.pullRequests.nodes.find((p) => p.number === 401);
+  const gone = { ...pr, reviews: { nodes: [{ author: { login: "me-work" }, state: "APPROVED", submittedAt: new Date(NOW - 20 * HOUR).toISOString(), commit: null }] } };
+  assert.equal(placeOf(gone, "me-work", false).place, PLACES.APPROVED, "nothing committed since");
+  const newer = { ...gone, commits: { nodes: [{ commit: { oid: "x", committedDate: new Date(NOW - HOUR).toISOString() } }] } };
+  assert.deepEqual(placeOf(newer, "me-work", false), { place: PLACES.CHANGED, since: NOW - HOUR });
+});
+
 test("drafts, bots and every account gh is signed in with are left out", () => {
   const numbers = rowsFrom(webshop(), SIGNED_IN).map((r) => r.number);
   for (const n of [402, 403, 404, 406, 407]) assert.ok(!numbers.includes(n), `#${n} is left out`);
@@ -120,6 +128,18 @@ test("a repository that cannot be read keeps its last rows and says so; the othe
   assert.equal(view.groups[0].error, PROJECT_FAILURE);
   assert.equal(view.groups[0].rows.length, 6);
   assert.equal(view.groups[1].error, null);
+});
+
+test("a GraphQL error beside the repository's answer still lists it", async () => {
+  const gh = fakeGh({ answers: ANSWERS });
+  const partial = { ...gh, runGh: async (repository, args) => {
+    const r = await gh.runGh(repository, args);
+    const json = JSON.parse(r.stdout);
+    json.errors = [{ type: "FORBIDDEN", message: "Resource not accessible by integration" }];
+    return { ok: false, code: 1, stdout: JSON.stringify(json), stderr: "gh: Resource not accessible", error: "gh api graphql failed" };
+  } };
+  const doc = await collect({ repositories: REPOS, kept: keptFrom(null), now: NOW }, partial);
+  assert.deepEqual(doc.projects.map((p) => [p.error, p.rows.length]), [[null, 6], [null, 1]]);
 });
 
 test("an unknown repository is a failure of its own, with GitHub's reason", async () => {
@@ -210,6 +230,7 @@ test("nothing to review says so and hides the filters; nothing read yet says it 
   assert.equal(view.message, NO_REVIEWS);
   assert.equal(view.filters.shown, false);
   assert.equal(viewOf(null).message, READING);
+  assert.equal(viewOf(null, {}, {}, NOW, true).failure, FAILURE, "a read that gave nothing, with nothing kept");
 });
 
 test("the poll reads every 2 minutes, and again on opening a list older than 30 seconds", () => {

@@ -1617,13 +1617,13 @@ icon per mode with its count under it; an icon opens the Menu in that mode.
 `mods/backlog-area/menu-modes.js` holds the rules, held by `menu-modes.test.mjs` and, against the
 layout, `tests/layout.test.mjs`.
 
-The lists are four mods, each installed, updated and restyled on its own: Shaping,
-Agents, Projects and [Notifications](#needs-you). They replace herdr's shipped sidebar (its `spaces`
+The lists are five mods, each installed, updated and restyled on its own: Shaping,
+Agents, Projects, [Reviews](#reviews) and [Notifications](#needs-you). They replace herdr's shipped sidebar (its `spaces`
 and `agents` lists) and share the session selected in the menu, as herdr shared state
 `backlog.selectedSession` (`{ terminal, tab, from }`; a pick from Notifications adds `question` and
 `evidence`, and may have `terminal: null`), the question picked, as `backlog.selectedQuestion`
 (`{ id, at }`), and the rows marked unread, as `backlog.unread`; the tool panes report their content
-as `backlog.toolContent`. Every key they share starts `backlog.`. A fifth, `backlog-sessions`, draws in none of them: it is the [New
+as `backlog.toolContent`. Every key they share starts `backlog.`. A sixth, `backlog-sessions`, draws in none of them: it is the [New
 session](#new-session) view the Menu header's + shows in the Session area, and the [session
 menu](#the-session-menu) they open.
 

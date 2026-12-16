@@ -47,6 +47,7 @@ export default class Reviews extends View {
     this.folded = {};
     this.drop = null;
     this.reading = null;
+    this.failed = false;
     this.wasShown = false;
     if (checking()) return;
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
@@ -70,6 +71,9 @@ export default class Reviews extends View {
       try {
         const doc = await readReviews({ exec, appHome: appHome(), client: this.client, only });
         if (doc) setShared(REVIEWS, doc);
+        this.failed = doc === null;
+      } catch {
+        this.failed = true;
       } finally {
         this.reading = null;
         cx.notify();
@@ -133,7 +137,7 @@ export default class Reviews extends View {
   render() {
     const t = palette(theme());
     const doc = shared(REVIEWS) ?? null;
-    const view = viewOf(doc, this.picked, this.folded, Date.now());
+    const view = viewOf(doc, this.picked, this.folded, Date.now(), this.failed);
     const f = view.filters;
     return v_flex()
       .id("backlog-reviews")

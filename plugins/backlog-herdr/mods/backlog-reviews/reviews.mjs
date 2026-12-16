@@ -38,6 +38,7 @@ import { fileURLToPath } from "node:url";
 import { accountsFromStatus, isRepository, runGh } from "./github-accounts.mjs";
 
 export const REVIEWS_FILE = "backlog/reviews.json";
+export const GH_CALL_MS = 30_000;
 export const VERSION = 1;
 export const PLACES = Object.freeze({ ASKED: 1, CHANGED: 2, OPEN: 3, AUTHOR: 4, APPROVED: 5 });
 // What waits on the person: the switcher's, the rail's and each group's count.
@@ -96,8 +97,10 @@ export function placeOf(pr, viewer, requested) {
   if (!last) return { place: PLACES.OPEN, since: created };
   const reviewed = time(last.submittedAt);
   const head = pr.headRefOid ?? pr.commits?.nodes?.[0]?.commit?.oid ?? null;
-  if (head && last.commit?.oid && head !== last.commit.oid) {
-    const committed = time(pr.commits?.nodes?.[0]?.commit?.committedDate);
+  const committed = time(pr.commits?.nodes?.[0]?.commit?.committedDate);
+  // The reviewed commit may be gone after a force-push: then a newer head commit is the change.
+  const moved = last.commit?.oid ? head !== null && head !== last.commit.oid : committed !== null && committed > reviewed;
+  if (moved) {
     // A rebase keeps old commit dates: the change is never older than the review it follows.
     return { place: PLACES.CHANGED, since: Math.max(committed ?? reviewed, reviewed) };
   }
@@ -187,7 +190,10 @@ export async function collect({ repositories, kept, only = null, now = Date.now(
       continue;
     }
     const r = await deps.runGh(repository, queryArgs(repository)).catch((e) => ({ ok: false, error: String(e?.message ?? e) }));
-    const { data, error } = r.ok ? answerOf(r.stdout) : { data: null, error: r.error ?? firstLine(r.stderr) };
+    // gh exits 1 when GraphQL reports any error, also beside a repository it did answer (a field the
+    // token may not read): the answer is used whenever it holds the repository.
+    const parsed = answerOf(r.stdout);
+    const { data, error } = parsed.data ? parsed : { data: null, error: r.ok ? parsed.error : (r.error ?? firstLine(r.stderr)) };
     if (data) {
       answered++;
       projects.push({ repository, alias, readAt: now, error: null, rows: rowsFrom(data, logins) });
@@ -238,14 +244,15 @@ async function main() {
   const appHome = slashed(args["app-home"] ?? process.env.HERDR_APP_HOME ?? `${os.homedir()}/.config/herdr-app`);
   const file = reviewsPath(appHome);
   const kept = keptFrom(await fs.readFile(file, "utf8").catch(() => null));
-  const run = (command, list) => new Promise((resolve) => {
-    execFile(command, list, { windowsHide: true, timeout: 30_000 }, (error, stdout, stderr) => {
+  // Every gh call is given GH_CALL_MS, so one that stalls fails its repository and no other.
+  const run = (command, list, { env } = {}) => new Promise((resolve) => {
+    execFile(command, list, { env: env ?? process.env, windowsHide: true, timeout: GH_CALL_MS, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
       resolve({ code: error ? (typeof error.code === "number" ? error.code : null) : 0, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") });
     });
   });
   const doc = await collect(
     { repositories: args.repositories, kept, only: args.only ?? null, now: args.now ?? Date.now() },
-    { run, runGh: (repository, list) => runGh(repository, list, { appHome }) },
+    { run, runGh: (repository, list) => runGh(repository, list, { appHome, run }) },
   );
   const text = `${JSON.stringify(doc)}\n`;
   // Written whole and then renamed, so a reader never sees half a document.

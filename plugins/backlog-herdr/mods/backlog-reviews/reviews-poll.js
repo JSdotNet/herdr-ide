@@ -9,8 +9,8 @@ export const REVIEWS = "backlog.reviews";
 export const REVIEWS_MOD = "backlog-reviews";
 export const POLL_MS = 120_000;
 export const STALE_MS = 30_000;
-// One gh call per repository, each up to 30 s, and the account tokens before them.
-export const READ_TIMEOUT_MS = 180_000;
+// One gh call per repository and its account's token, each given up after 30 s by the script.
+export const READ_TIMEOUT_MS = 600_000;
 
 const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 const isRepository = (value) => typeof value === "string" && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value.trim());
