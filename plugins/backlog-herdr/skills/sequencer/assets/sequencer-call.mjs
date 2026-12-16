@@ -31,21 +31,23 @@ export const timeoutOf = (operation) => (operation === "wait_gate" ? 90_000 : 30
 
 const unavailable = (reason) => ({ code: 0, stdout: JSON.stringify({ unavailable: true, reason }) });
 
-// The tool's answer as Backlog wrote it — { stdout } — or its refusal — { error }.
+// The tool's answer as Backlog wrote it — { stdout } — its refusal — { error } — or, for a body
+// that is no JSON-RPC answer at all (not Backlog on that port), { unavailable } with why.
 export function answerOf(body) {
     let message;
     try {
         message = parseRpc(body);
     } catch {
-        return { error: "Backlog answered something that is not JSON-RPC." };
+        message = null;
     }
-    if (message?.error) return { error: message.error.message ?? JSON.stringify(message.error) };
-    const result = message?.result;
-    if (!result) return { error: "Backlog answered no result." };
+    if (!message || (!message.error && !message.result)) return { unavailable: "The listener answered something that is not a JSON-RPC answer." };
+    if (message.error) return { error: message.error.message ?? JSON.stringify(message.error) };
+    const result = message.result;
     const text = (result.content || []).find((part) => part?.type === "text")?.text;
     if (result.isError) return { error: text || "The tool reported an error." };
     if (typeof text === "string") return { stdout: text };
-    return { stdout: JSON.stringify(result.structuredContent ?? null) };
+    if (result.structuredContent && typeof result.structuredContent === "object") return { stdout: JSON.stringify(result.structuredContent) };
+    return { error: "The tool answered nothing." };
 }
 
 const originOf = (cwd) => {
@@ -65,10 +67,12 @@ export async function relay(operation, args, { env = process.env, cwd = process.
         return unavailable(`No project manager checked in for ${repository}${manager.at ? ` since ${manager.at}` : ""}: start /loop /backlog-herdr:project-manager in herdr.`);
     }
     const target = await readEndpoint("delivery", "/mcp", env);
-    const { header, error } = await authorization(target, "Backlog delivery", { env });
+    // No escape-hatch token: without the delivery grant there is no provider.
+    const { header, error } = await authorization({ ...target, token: null }, "Backlog delivery", { env });
     if (!header) return unavailable(error);
 
     let response;
+    let body;
     try {
         response = await fetch(target.url, {
             method: "POST",
@@ -76,13 +80,14 @@ export async function relay(operation, args, { env = process.env, cwd = process.
             body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: operation, arguments: sent } }),
             signal: AbortSignal.timeout(timeoutOf(operation)),
         });
+        body = await response.text();
     } catch (failure) {
         return unavailable(`Backlog did not answer at ${target.url}: ${failure?.message ?? failure}`);
     }
-    const body = await response.text();
     if (response.status === 401 || response.status === 403) return unavailable(`Backlog refused the Backlog delivery grant (${response.status}): it is revoked or lacks factory:sequence.`);
     if (response.status < 200 || response.status >= 300) return unavailable(`Backlog answered ${response.status} at ${target.url}.`);
     const answer = answerOf(body);
+    if ("unavailable" in answer) return unavailable(`${answer.unavailable} (${target.url})`);
     return "error" in answer ? { code: 1, stderr: `${operation}: ${answer.error}` } : { code: 0, stdout: answer.stdout };
 }
 

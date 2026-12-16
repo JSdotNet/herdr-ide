@@ -38,8 +38,13 @@ async function backlog(reply = () => ({ status: 200, body: rpc({ ok: true }) }),
         req.on("end", () => {
             const message = JSON.parse(body);
             requests.push({ authorization: req.headers.authorization, message });
-            const { status, body: out, type = "application/json" } = reply(message);
+            const { status, body: out, type = "application/json", drop = false } = reply(message);
             res.writeHead(status, { "content-type": type });
+            if (drop) {
+                res.write("event: message\n");
+                res.socket.destroy();
+                return;
+            }
             res.end(out);
         });
     });
@@ -91,10 +96,11 @@ test("no heartbeat, or one older than 40 minutes, is unavailable without calling
     }
 });
 
-test("no grant recorded is unavailable", async () => {
+test("no grant recorded is unavailable, even with the BACKLOG_MCP_TOKEN escape hatch set", async () => {
     const b = await backlog(undefined, { grant: null });
     try {
-        const out = await relay("next_step", { runId: "r1", repository: REPO }, { env: b.env, heartbeats: fresh, now: NOW });
+        const out = await relay("next_step", { runId: "r1", repository: REPO }, { env: { ...b.env, BACKLOG_MCP_TOKEN: "dev" }, heartbeats: fresh, now: NOW });
+        assert.equal(b.requests.length, 0);
         assert.equal(out.code, 0);
         assert.match(JSON.parse(out.stdout).reason, /No Backlog delivery grant/);
     } finally {
@@ -111,6 +117,19 @@ test("Backlog not listening is unavailable", async () => {
         assert.match(JSON.parse(out.stdout).reason, /did not answer/);
     } finally {
         await b.close();
+    }
+});
+
+test("an answer dropped after its headers, or a listener that is not JSON-RPC, is unavailable", async () => {
+    for (const reply of [() => ({ status: 200, type: "text/event-stream", drop: true }), () => ({ status: 200, type: "text/html", body: "<html>hello</html>" })]) {
+        const b = await backlog(reply);
+        try {
+            const out = await relay("wait_gate", { runId: "r1", gate: "personal-validation", repository: REPO }, { env: b.env, heartbeats: fresh, now: NOW });
+            assert.equal(out.code, 0);
+            assert.equal(JSON.parse(out.stdout).unavailable, true);
+        } finally {
+            await b.close();
+        }
     }
 });
 
@@ -185,6 +204,7 @@ test("the repository comes from the checkout's origin when the arguments name no
         assert.deepEqual(b.requests[0].message.params.arguments, { commit: "abc123", repository: REPO });
     } finally {
         await b.close();
+        fs.rmSync(checkout, { recursive: true, force: true });
     }
 });
 
@@ -206,10 +226,14 @@ test("the command line prints the answer and exits as the relay says", () => {
     const file = path.join(home, "args.json");
     fs.writeFileSync(file, text({ runId: "r1", repository: REPO }));
     const env = { ...process.env, HOME: home, USERPROFILE: home };
-    const ok = spawnSync(process.execPath, [SCRIPT, "next_step", `@${file}`], { env, encoding: "utf8" });
-    assert.equal(ok.status, 0);
-    assert.equal(JSON.parse(ok.stdout).unavailable, true);
-    const bad = spawnSync(process.execPath, [SCRIPT, "advance", `@${file}`], { env, encoding: "utf8" });
-    assert.equal(bad.status, 2);
-    assert.match(bad.stderr, /usage/);
+    try {
+        const ok = spawnSync(process.execPath, [SCRIPT, "next_step", `@${file}`], { env, encoding: "utf8" });
+        assert.equal(ok.status, 0);
+        assert.equal(JSON.parse(ok.stdout).unavailable, true);
+        const bad = spawnSync(process.execPath, [SCRIPT, "advance", `@${file}`], { env, encoding: "utf8" });
+        assert.equal(bad.status, 2);
+        assert.match(bad.stderr, /usage/);
+    } finally {
+        fs.rmSync(home, { recursive: true, force: true });
+    }
 });

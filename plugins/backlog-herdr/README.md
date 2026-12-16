@@ -270,8 +270,8 @@ of the same name and arguments to the app's loopback listener under its "Backlog
 | Case | Answer |
 | --- | --- |
 | No project manager heartbeat for the repository in the last 40 minutes (`managerOf`, read through `skills/execute-plan/assets/manager-heartbeats.mjs`) | `{ "unavailable": true, "reason" }`, exit 0 |
-| No delivery grant in `settings.json`, or no headers helper | unavailable |
-| Backlog not listening, timed out, or answering 401, 403 or any other non-2xx status | unavailable |
+| No delivery grant in `settings.json` (`BACKLOG_MCP_TOKEN` is not a fallback here), or no headers helper | unavailable |
+| Backlog not listening, dropping the answer, timed out, answering 401, 403 or any other non-2xx status, or a listener that answers no JSON-RPC | unavailable |
 | A JSON-RPC error or a tool result marked `isError` | the tool's error on stderr, exit 1 — never unavailable |
 
 On unavailable the runner walks `.devbook/factory.json` with its local sequencer and holds every
