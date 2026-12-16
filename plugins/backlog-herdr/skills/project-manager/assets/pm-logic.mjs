@@ -8,6 +8,7 @@
 // writes the answers and the steers itself.
 
 import { aboutOf as orchestratorAboutOf } from "../../orchestrator/assets/orchestrator-logic.mjs";
+import { canCleanUp, sessionHost } from "../../orchestrator/assets/session-host-port.mjs";
 
 const same = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
@@ -557,4 +558,94 @@ export function gateDecisionOf({ gate, failures = [], judge = null }) {
   if (reasons.length) return { decision: "person", reasons };
   const by = [judge.provider, judge.model].filter(Boolean).join("/");
   return { decision: "approve", note: `${String(judge.settledBy).trim()}${by ? ` (judged by ${by} in a fresh context)` : ""}` };
+}
+
+// ── Release (ADR 0080 §2 item 9) ────────────────────────────────────────────────────────────
+//
+// After merged or closed work, the project manager releases what each of its repository's sessions
+// the orchestrator started used: its worktree and disk, its tab, the Docker containers — their
+// anonymous volumes with them —, volumes and networks labelled with that worktree, the Aspire
+// network its containers used and its devcontainer. A session qualifies once its tab ended and
+// its pull request merged or closed; the host's cleanUp skips a worktree with uncommitted changes
+// and everything while Docker's engine is down. Another repository's session is never looked at.
+// The kill switch holds it like every other step.
+
+export const FINISHED_PR_STATES = Object.freeze(["MERGED", "CLOSED"]);
+
+// Releases every session in `records` of `repository` — a request's or a fixer's — not yet
+// released, whose tab ended and whose pull request `pullRequestOf(record)` answers { number, state }
+// MERGED or CLOSED. One outcome per session it acted on or skipped for a reason the person should
+// hear: { transcriptId, title, folder, pr, outcome, reason?, removed?, unlabelled? }. A session
+// still running, or whose pull request is open or not found, is passed over in silence.
+export async function releaseEnded({ host, records, repository, limits = null, pullRequestOf }) {
+  sessionHost(host);
+  if (limits?.killSwitch) return { stopped: true, outcomes: [] };
+  if (!canCleanUp(host)) return { stopped: false, outcomes: [] };
+  const listed = await host.list();
+  const outcomes = [];
+  for (const record of records.all().filter((r) => r.folder && !r.cleanedAt && same(r.repository, repository))) {
+    const row = listed.find((s) => s.id === record.transcriptId);
+    if (row && !row.archived) continue;
+    let pr = null;
+    try {
+      pr = await pullRequestOf(record);
+    } catch (failure) {
+      outcomes.push({ transcriptId: record.transcriptId, title: record.title ?? "", folder: record.folder, pr: null, outcome: "error", reason: failure?.message ?? String(failure) });
+      continue;
+    }
+    if (!pr || !FINISHED_PR_STATES.includes(String(pr.state ?? "").toUpperCase())) continue;
+    let answer;
+    try {
+      answer = await host.cleanUp(record.transcriptId);
+    } catch (failure) {
+      answer = { outcome: "error", reason: failure?.message ?? String(failure) };
+    }
+    outcomes.push({ transcriptId: record.transcriptId, title: record.title ?? "", folder: record.folder, pr: { number: pr.number ?? null, state: String(pr.state).toUpperCase() }, ...answer });
+  }
+  return { stopped: false, outcomes };
+}
+
+const folderOf = (folder) => String(folder ?? "").replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || String(folder ?? "");
+
+// The report's release line, or null when nothing was released or skipped: how many were released
+// and what they freed, each worktree left behind and why — uncommitted changes above all, which
+// only the person resolves — and, as a warning, each unlabelled container left inside a worktree.
+export function releaseLine(outcomes) {
+  const all = outcomes ?? [];
+  if (!all.length) return null;
+  const cleaned = all.filter((o) => o.outcome === "cleaned");
+  const sum = (key) => cleaned.reduce((n, o) => n + (o.removed?.[key] ?? 0), 0);
+  const parts = [`removed ${cleaned.length}`];
+  const freed = [["projects", "compose projects"], ["containers", "containers"], ["volumes", "volumes"], ["networks", "networks"]].filter(([key]) => sum(key) > 0).map(([key, word]) => `${sum(key)} ${word}`);
+  if (freed.length) parts[0] += ` (${freed.join(", ")})`;
+  const left = all.filter((o) => o.outcome !== "cleaned");
+  if (left.length) parts.push(`skipped ${left.length}: ${left.map((o) => `${folderOf(o.folder)} (${o.reason ?? o.outcome})`).join(", ")}`);
+  const unlabelled = all.flatMap((o) => (o.unlabelled ?? []).map((u) => `${u.name || u.id} (${folderOf(o.folder)}, ${u.via})`));
+  if (unlabelled.length) parts.push(`warning, unlabelled containers left inside a worktree: ${unlabelled.join(", ")}`);
+  return `Release: ${parts.join("; ")}`;
+}
+
+// The pull request a recorded session opened, for Release: an update fixer's is the one it was
+// started on — it pushes to a pull request it did not open, from a branch of its own; any other
+// session's is the newest on the branch its worktree has checked out — a session switches off its
+// herdr/ branch to its own — else on the herdr/ branch it started on. `run(command, args)` answers
+// { status, stdout, stderr }; `repositoryOf(cwd)` the owner/name of a clone. { number, state } as gh
+// answers it (OPEN, MERGED, CLOSED), or null when it opened none.
+export async function pullRequestOfRecord(record, { run, repositoryOf }) {
+  const repository = record.repository ?? repositoryOf(record.cwd);
+  if (!repository) return null;
+  if (record.kind === "fixer" && Number.isInteger(record.pullRequest)) {
+    const viewed = await run("gh", ["pr", "view", String(record.pullRequest), "-R", repository, "--json", "number,state"]);
+    if (viewed.status !== 0) throw new Error(`gh pr view: ${viewed.stderr.trim() || `exit ${viewed.status}`}`);
+    return JSON.parse(viewed.stdout);
+  }
+  const current = await run("git", ["-C", record.folder, "branch", "--show-current"]);
+  const branches = [...new Set([current.status === 0 ? current.stdout.trim() : "", record.branch ?? ""].filter(Boolean))];
+  for (const branch of branches) {
+    const found = await run("gh", ["pr", "list", "-R", repository, "--head", branch, "--state", "all", "--limit", "1", "--json", "number,state"]);
+    if (found.status !== 0) throw new Error(`gh pr list: ${found.stderr.trim() || `exit ${found.status}`}`);
+    const pr = JSON.parse(found.stdout || "[]")[0];
+    if (pr) return pr;
+  }
+  return null;
 }

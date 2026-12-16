@@ -13,6 +13,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { endpointOf, outcomeOf } from "../skills/project-manager/assets/pm-grant.mjs";
 import * as logic from "../skills/project-manager/assets/pm-logic.mjs";
+import { memoryRecords } from "../skills/orchestrator/assets/herdr-host.mjs";
+import { fakeSessionHost } from "../../backlog-tools/resources/dispatch/assets/fake-session-host.mjs";
 
 const {
   aboutOf, blockedOf, checkInOf, closableEntries, closingPullRequests, answerArgsOf, digestLineOf, DIGEST_KINDS, entryHintOf, mergedSinceOf,
@@ -635,7 +637,7 @@ function withTools(h, toolAnswers) {
   const env = {
     ...process.env, HOME: h.home, USERPROFILE: h.home, BACKLOG_HERDR_PM_CALL: path.join(h.home, "fake-grant.mjs"),
     PM_LOG: path.join(h.home, "log.jsonl"), PM_ANSWERS: path.join(h.home, "answers.json"),
-    BACKLOG_HERDR_PM_GH: tool, BACKLOG_HERDR_PM_GIT: tool, PM_TOOL_LOG: path.join(h.home, "tool-log.jsonl"), PM_TOOL_ANSWERS: path.join(h.home, "tool-answers.json"),
+    BACKLOG_HERDR_PM_GH: tool, BACKLOG_HERDR_PM_GIT: tool, BACKLOG_HERDR_PM_HC: tool, BACKLOG_HERDR_PM_DOCKER: tool, BACKLOG_HERDR_PM_HERDR_APP: tool, PM_TOOL_LOG: path.join(h.home, "tool-log.jsonl"), PM_TOOL_ANSWERS: path.join(h.home, "tool-answers.json"),
   };
   const pm = (...args) => {
     const r = spawnSync(process.execPath, [PM_CALL, ...args], { env, encoding: "utf8" });
@@ -853,4 +855,169 @@ test("tick watches a recorded plan's herdr children in its repository, and steer
   assert.equal(steered.status, 0, steered.err);
   assert.equal(steered.out.sent, true);
   assert.ok(t.toolCalls().some((a) => a[0] === "send" && a.includes("t2")), "the steer was not sent to the child's terminal");
+});
+
+// ── Release what its finished sessions used (ADR 0080 §2 item 9) ───────────────────────────
+
+const OTHER = "JSdotNet/devbook-marketplace";
+
+// Five sessions the orchestrator started, as its record holds them: in this repository one merged
+// and ended, one closed and ended with uncommitted changes, one merged but still running, one ended
+// with its pull request open; and one of another repository, merged and ended.
+async function releaseScene() {
+  const host = fakeSessionHost();
+  const titles = ["merged", "closed", "running", "open", "theirs"];
+  const ids = [];
+  for (const title of titles) ids.push(await host.sessionId(await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title })));
+  const records = memoryRecords(ids.map((id, i) => ({ transcriptId: id, requestId: `r${i}`, title: titles[i], cwd: "D:/Repos/Backlog", folder: `D:/worktrees/herdr/Backlog/w-${i}`, repository: i === 4 ? OTHER : REPO })));
+  for (const i of [0, 1, 3, 4]) host.gone(ids[i]);
+  host.dirty.add(ids[1]);
+  const states = { 0: "MERGED", 1: "CLOSED", 2: "MERGED", 3: "OPEN", 4: "MERGED" };
+  const asked = [];
+  const pullRequestOf = async (record) => {
+    asked.push(record.title);
+    const i = ids.indexOf(record.transcriptId);
+    return { number: 100 + i, state: states[i] };
+  };
+  return { host, ids, records, pullRequestOf, asked };
+}
+
+test("Release takes each of its repository's sessions whose tab ended and whose pull request merged or closed, and no other", async () => {
+  const { host, ids, records, pullRequestOf, asked } = await releaseScene();
+  const { stopped, outcomes } = await logic.releaseEnded({ host, records, repository: REPO.toLowerCase(), pullRequestOf });
+  assert.equal(stopped, false);
+  assert.deepEqual(asked, ["merged", "closed", "open"], "a running session's or another repository's pull request is not even looked up");
+  assert.deepEqual(outcomes.map((o) => [o.title, o.pr.state, o.outcome, o.reason ?? null]), [
+    ["merged", "MERGED", "cleaned", null],
+    ["closed", "CLOSED", "skipped", "uncommitted changes"],
+  ]);
+  assert.deepEqual(host.calls.filter((c) => c.operation === "cleanUp").map((c) => c.args.id), [ids[0], ids[1]]);
+});
+
+test("a session already released, or with no pull request, is passed over in silence", async () => {
+  const { host, records, pullRequestOf, ids } = await releaseScene();
+  records.put({ transcriptId: ids[0], cleanedAt: 1 });
+  const none = async (record) => (record.transcriptId === ids[1] ? null : pullRequestOf(record));
+  assert.deepEqual((await logic.releaseEnded({ host, records, repository: REPO, pullRequestOf: none })).outcomes, []);
+});
+
+test("the kill switch holds Release, and a host without Clean Up releases nothing", async () => {
+  const { host, records, pullRequestOf } = await releaseScene();
+  assert.deepEqual(await logic.releaseEnded({ host, records, repository: REPO, pullRequestOf, limits: { killSwitch: true } }), { stopped: true, outcomes: [] });
+  assert.ok(!host.calls.some((c) => c.operation === "cleanUp"));
+  const { cleanUp, ...withoutCleanUp } = host;
+  void cleanUp;
+  assert.deepEqual(await logic.releaseEnded({ host: withoutCleanUp, records, repository: REPO, pullRequestOf }), { stopped: false, outcomes: [] });
+});
+
+test("a pull request lookup that fails is said for that session, and the rest go on", async () => {
+  const { host, records, ids, pullRequestOf } = await releaseScene();
+  const flaky = async (record) => {
+    if (record.transcriptId === ids[0]) throw new Error("gh pr list: HTTP 502");
+    return pullRequestOf(record);
+  };
+  const { outcomes } = await logic.releaseEnded({ host, records, repository: REPO, pullRequestOf: flaky });
+  assert.deepEqual(outcomes.map((o) => [o.title, o.outcome]), [["merged", "error"], ["closed", "skipped"]]);
+});
+
+test("the release line says what was released, each worktree skipped and why, and warns of unlabelled containers", () => {
+  const outcomes = [
+    { outcome: "cleaned", folder: "D:/worktrees/herdr/Backlog/a-1", removed: { projects: 1, containers: 3, volumes: 2, networks: 1, worktree: true, tab: true }, unlabelled: [{ id: "c9", name: "a1-db-1", via: "compose", path: "D:/worktrees/herdr/Backlog/a-1" }] },
+    { outcome: "skipped", folder: "D:/worktrees/herdr/Backlog/b-2", reason: "uncommitted changes" },
+  ];
+  assert.equal(
+    logic.releaseLine(outcomes),
+    "Release: removed 1 (1 compose projects, 3 containers, 2 volumes, 1 networks); skipped 1: b-2 (uncommitted changes); warning, unlabelled containers left inside a worktree: a1-db-1 (a-1, compose)",
+  );
+  assert.equal(logic.releaseLine([]), null);
+});
+
+// git and gh as Release's lookup calls them: `branch` the worktree's current branch, `byBranch`
+// the newest pull request gh lists per head branch, `byNumber` what gh pr view answers.
+function lookup({ branch = "", byBranch = {}, byNumber = {} } = {}) {
+  const calls = [];
+  const run = async (command, args) => {
+    calls.push([command, ...args]);
+    if (command === "git") return { status: 0, stdout: `${branch}\n`, stderr: "" };
+    if (args[1] === "view") return { status: 0, stdout: JSON.stringify(byNumber[args[2]] ?? null), stderr: "" };
+    const head = args[args.indexOf("--head") + 1];
+    return { status: 0, stdout: JSON.stringify(byBranch[head] ? [byBranch[head]] : []), stderr: "" };
+  };
+  return { run, calls, repositoryOf: () => "o/r" };
+}
+
+test("Release looks up an update fixer's own pull request by number, and any other session's by the branch its worktree has checked out", async () => {
+  const fixer = lookup({ byNumber: { 12: { number: 12, state: "MERGED" } } });
+  assert.deepEqual(await logic.pullRequestOfRecord({ repository: "o/r", kind: "fixer", pullRequest: 12, folder: "w/f" }, fixer), { number: 12, state: "MERGED" });
+  assert.deepEqual(fixer.calls.map((c) => c.slice(0, 3)), [["gh", "pr", "view"]]);
+  const watching = lookup({ branch: "herdr/mine", byBranch: { "herdr/mine": { number: 30, state: "OPEN" } }, byNumber: { 12: { number: 12, state: "MERGED" } } });
+  const record = { repository: "o/r", folder: "w/s", branch: "herdr/start", watchedPullRequest: 12, pullRequest: 12 };
+  assert.deepEqual(await logic.pullRequestOfRecord(record, watching), { number: 30, state: "OPEN" }, "a dispatched session's recorded number is what it watched, not the pull request it opened");
+  assert.ok(!watching.calls.some((c) => c[2] === "view"));
+  const started = lookup({ branch: "", byBranch: { "herdr/start": { number: 31, state: "CLOSED" } } });
+  assert.deepEqual(await logic.pullRequestOfRecord({ cwd: "D:/Repos/r", folder: "w/s", branch: "herdr/start" }, started), { number: 31, state: "CLOSED" }, "else the herdr/ branch it started on");
+  assert.equal(await logic.pullRequestOfRecord({ cwd: "D:/Repos/r", folder: "w/s" }, lookup()), null);
+});
+
+// pm-call.mjs release: the orchestrator's record of two sessions in this repository — one merged
+// and ended, one ended with uncommitted changes — and one of another repository's, merged and ended.
+function releaseHarness({ limits = { budget: { reached: false } } } = {}) {
+  const records = [
+    { transcriptId: "s-a", repository: REPO, title: "A", cwd: "D:/Repos/Backlog", folder: "D:/w/a", branch: "herdr/a", terminal: "ta", startedAt: 0 },
+    { transcriptId: "s-b", repository: REPO, title: "B", cwd: "D:/Repos/Backlog", folder: "D:/w/b", branch: "herdr/b", terminal: "tb", startedAt: 0 },
+    { transcriptId: "s-o", repository: OTHER, title: "O", cwd: "D:/Repos/Other", folder: "D:/w/o", branch: "herdr/o", terminal: "to", startedAt: 0 },
+  ];
+  const h = withTools(harness({ check_in: { command: null, limits }, list_sessions: { sessions: [] }, list_needs_you: { questions: [] } }, records), {
+    "ls --json --all": { terminals: ["ta", "tb", "to"].map((address) => ({ address, agent: "claude-code", state: "finished", labels: { "herdr.tab": `tab-${address}` } })) },
+    "worktree list --porcelain": "worktree D:/Repos/Backlog\n\nworktree D:/w/a\n\nworktree D:/w/b\n\nworktree D:/w/o\n",
+    "D:/w/b status --porcelain": " M src/x.cs\n",
+    "status --porcelain": "",
+    "branch --show-current": "herdr/x\n",
+    "pr list": [{ number: 7, state: "MERGED" }],
+    "worktree remove": "",
+    "devcontainer.local_folder": "c9\tvsc-a\t\tD:/w/a\t\n",
+    "ps -a": "",
+    "volume ls": "",
+    "network ls": "",
+    "tab.close": { ok: true },
+  });
+  const orchestratorFile = path.join(h.home, ".config", "herdr-app", "backlog", "orchestrator-sessions.json");
+  return { ...h, orchestratorFile };
+}
+
+test("release takes its own repository's finished sessions through Clean Up, keeps what it released in its own state, and never writes the orchestrator's record", () => {
+  const h = releaseHarness();
+  const before = fs.readFileSync(h.orchestratorFile, "utf8");
+  assert.equal(h.pm("tick", REPO, "--session", "pm").status, 0);
+  const r = h.pm("release", REPO);
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual(r.out.outcomes.map((o) => [o.transcriptId, o.outcome, o.reason ?? null]), [["s-a", "cleaned", null], ["s-b", "skipped", "uncommitted changes"]]);
+  assert.deepEqual(r.out.outcomes[0].unlabelled, [{ id: "c9", name: "vsc-a", via: "devcontainer", path: "D:/w/a" }]);
+  assert.match(r.out.line, /^Release: removed 1; skipped 1: b \(uncommitted changes\); warning, unlabelled containers left inside a worktree: vsc-a \(a, devcontainer\)$/);
+  assert.equal(fs.readFileSync(h.orchestratorFile, "utf8"), before, "the orchestrator's record is never written");
+  const state = JSON.parse(fs.readFileSync(path.join(h.stateDir, "JSdotNet__Backlog.json"), "utf8"));
+  assert.deepEqual(Object.keys(state.released), ["s-a"]);
+  assert.ok(state.released["s-a"].cleanedAt);
+  const calls = h.toolCalls().map((a) => a.join(" "));
+  assert.ok(calls.some((c) => c.includes("worktree remove D:/w/a")));
+  assert.ok(!calls.some((c) => c.includes("D:/w/o")), "another repository's session is never touched");
+  assert.ok(!calls.some((c) => c.includes("system")), "never docker system prune");
+  assert.ok(calls.some((c) => c.includes("tab.close") && c.includes("tab-ta")));
+  // Released once: the next release passes it over.
+  const again = h.pm("release", REPO);
+  assert.deepEqual(again.out.outcomes.map((o) => o.transcriptId), ["s-b"]);
+});
+
+test("release does nothing while the kill switch is on", () => {
+  const h = releaseHarness({ limits: { killSwitch: true } });
+  assert.equal(h.pm("tick", REPO, "--session", "pm").status, 0);
+  const r = h.pm("release", REPO);
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual([r.out.stopped, r.out.outcomes], [true, []]);
+  assert.ok(!h.toolCalls().some((a) => a.join(" ").includes("worktree remove") || a.join(" ").includes("tab.close")));
+});
+
+test("SKILL.md releases as a step and reports it", () => {
+  const text = fs.readFileSync(path.join(SKILL, "SKILL.md"), "utf8");
+  for (const phrase of ["**Release**", "pm-call.mjs release", "released"]) assert.ok(text.includes(phrase), `SKILL.md never names ${phrase}`);
 });

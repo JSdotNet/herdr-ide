@@ -6,6 +6,7 @@
 //   node pm-call.mjs steer <owner/name> <session id> @file              send a steer to its terminal (hc send)
 //   node pm-call.mjs followed <owner/name> <run id> @file               record a blocked run's follow-up
 //   node pm-call.mjs close <owner/name>                                 move entries whose pull request merged to Done
+//   node pm-call.mjs release <owner/name>                               release what its finished sessions used
 //   node pm-call.mjs prs <owner/name>                                   its open pull requests with a new head, and the merge order
 //   node pm-call.mjs verdict <owner/name> <number> @file                record one verdict for a pull request's head commit
 //   node pm-call.mjs noted <owner/name> <number>                        record its verdict note against the entry (comment)
@@ -31,14 +32,19 @@
 // shows: the app records each answer, with its settledBy line, and each gate approved from the call
 // itself, and this records each steer, verdict — with its pull request, head commit and the merge
 // order then, which the orchestrator's mend reads back (local ADR 0038 §6) — gate passed to the
-// person and follow-up. Per repository, ~/.config/herdr-app/backlog/project-manager/ keeps only what
-// it routed, steered and followed up (<owner__name>.json), so nothing is weighed or sent twice, and
-// its heartbeat (checked-in/<owner__name>.json, which the orchestrator's liveness reads). Nothing
-// here writes into a repository, and nothing here writes to GitHub: `gh` is only read.
+// person and follow-up. Per repository, ~/.config/herdr-app/backlog/project-manager/<owner__name>.json
+// keeps what it routed, steered and followed up, so nothing is weighed or sent twice, the limits its
+// last check-in read, and the sessions it released (`released`, by transcript id); beside it, its
+// heartbeat (checked-in/<owner__name>.json, which the orchestrator's liveness reads). It reads the
+// orchestrator's orchestrator-sessions.json to find its repository's sessions and never writes it.
+// Release (local ADR 0080 §2 item 9) runs herdr-host.mjs' cleanUp — `git worktree remove`,
+// `docker` and `herdr-app do tab.close` — on its own repository's finished sessions; beyond that,
+// nothing here writes into a repository, and nothing here writes to GitHub: `gh` is only read.
 //
 // BACKLOG_HERDR_PM_CALL, a script run as `node <script> <tool> <arguments as JSON>` that prints
-// the result, stands in for the grant in tests; BACKLOG_HERDR_PM_GH, BACKLOG_HERDR_PM_GIT and
-// BACKLOG_HERDR_PM_HC, scripts run as `node <script> <arguments…>`, for `gh`, `git` and `hc`.
+// the result, stands in for the grant in tests; BACKLOG_HERDR_PM_GH, BACKLOG_HERDR_PM_GIT,
+// BACKLOG_HERDR_PM_HC, BACKLOG_HERDR_PM_DOCKER and BACKLOG_HERDR_PM_HERDR_APP, scripts run as
+// `node <script> <arguments…>`, for `gh`, `git`, `hc`, `docker` and `herdr-app`.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -47,7 +53,7 @@ import path from "node:path";
 
 import { claudeFolders, repositoryOfOrigin, settingsFrom, settingsPath } from "../../execute-plan/assets/agent-settings.mjs";
 import { labelsOf } from "../../execute-plan/assets/plan-children.mjs";
-import { sendOutcome } from "../../orchestrator/assets/herdr-host.mjs";
+import { herdrHost, sendOutcome } from "../../orchestrator/assets/herdr-host.mjs";
 import { limitsFrom } from "../../orchestrator/assets/orchestrator-logic.mjs";
 import { callAsProjectManager } from "./pm-grant.mjs";
 import {
@@ -70,6 +76,9 @@ import {
     mergedSinceOf,
     passUpOf,
     planChildRecordsOf,
+    pullRequestOfRecord,
+    releaseEnded,
+    releaseLine,
     returnedOf,
     routeAll,
     sessionOf,
@@ -86,14 +95,16 @@ const CHECKED_IN = path.join(STATE_DIR, "checked-in");
 // What the orchestrator started, fixers included: the sessions list_sessions may not place in the clone.
 const ORCHESTRATED = path.join(CONFIG, "orchestrator-sessions.json");
 
-// `gh` and `git` may be stood in for by a script (tests); everything else runs as named.
-const STAND_IN = { gh: "BACKLOG_HERDR_PM_GH", git: "BACKLOG_HERDR_PM_GIT", hc: "BACKLOG_HERDR_PM_HC" };
+// `gh`, `git`, `hc`, `docker` and `herdr-app` may be stood in for by a script (tests).
+const STAND_IN = { gh: "BACKLOG_HERDR_PM_GH", git: "BACKLOG_HERDR_PM_GIT", hc: "BACKLOG_HERDR_PM_HC", docker: "BACKLOG_HERDR_PM_DOCKER", "herdr-app": "BACKLOG_HERDR_PM_HERDR_APP" };
 
 const run = (command, args) => {
     const fake = STAND_IN[command] ? process.env[STAND_IN[command]] : null;
     if (fake) [command, args] = [process.execPath, [fake, ...args]];
     const answer = spawnSync(command, args, { encoding: "utf8", windowsHide: true, timeout: 120_000 });
-    if (answer.error) return { status: 127, stdout: "", stderr: answer.error.message };
+    // 127 only for a program that is not there; a timeout or any other spawn failure is 124, so
+    // Release never reads a docker that hangs as no docker at all.
+    if (answer.error) return { status: answer.error.code === "ENOENT" ? 127 : 124, stdout: "", stderr: answer.error.message };
     return { status: answer.status ?? 1, stdout: answer.stdout ?? "", stderr: answer.stderr ?? "" };
 };
 
@@ -162,6 +173,41 @@ function orchestrated(repository) {
     return (Array.isArray(records) ? records : [])
         .filter((r) => r?.transcriptId && String(r.repository ?? "").toLowerCase() === repository.toLowerCase())
         .map((r) => ({ ...r, lastActivityAt: transcriptWrite(r) }));
+}
+
+// The orchestrator's records of this repository's sessions, read only: herdr-host.mjs' cleanUp
+// runs over them, and each write it makes — the terminal it found, the session released — goes to
+// this project manager's own state (`released`, `terminals`), never to orchestrator-sessions.json.
+function releaseRecords(repository) {
+    const recorded = () => {
+        if (!fs.existsSync(ORCHESTRATED)) return [];
+        const held = JSON.parse(fs.readFileSync(ORCHESTRATED, "utf8"));
+        return (Array.isArray(held) ? held : []).filter((r) => r?.transcriptId && String(r.repository ?? "").toLowerCase() === repository.toLowerCase());
+    };
+    return {
+        all() {
+            const { released = {}, terminals = {} } = readState(repository);
+            return recorded().map((r) => ({ ...r, terminal: r.terminal ?? terminals[r.transcriptId] ?? null, ...(released[r.transcriptId]?.cleanedAt ? { cleanedAt: released[r.transcriptId].cleanedAt } : {}) }));
+        },
+        put({ transcriptId, terminal, cleanedAt }) {
+            const state = readState(repository);
+            if (terminal) state.terminals = { ...(state.terminals ?? {}), [transcriptId]: terminal };
+            if (cleanedAt) state.released = { ...(state.released ?? {}), [transcriptId]: { cleanedAt, at: new Date().toISOString() } };
+            writeState(repository, state);
+        },
+    };
+}
+
+// Release (local ADR 0080 §2 item 9): each of its repository's sessions whose pull request merged or
+// closed and whose tab ended, through herdr-host.mjs' cleanUp. Nothing while the kill switch is on,
+// nor while the last check-in's limits are unread.
+async function release(repository) {
+    const { limits } = readState(repository);
+    if (!limits) return { repository, stopped: false, held: "the limits are unread: run tick first", outcomes: [], line: null };
+    const records = releaseRecords(repository);
+    const host = herdrHost({ run, records, newId: () => { throw new Error("Release starts no session."); }, launcher: "" });
+    const answer = await releaseEnded({ host, records, repository, limits, pullRequestOf: (record) => pullRequestOfRecord(record, { run, repositoryOf: () => repository }) });
+    return { repository, ...answer, line: releaseLine(answer.outcomes) };
 }
 
 // The herdr children of its recorded plan sessions whose worktree is in this repository, each with
@@ -732,7 +778,7 @@ async function passThrough(repository, tool, spec) {
 
 async function main([command, repository, ...rest]) {
     if (!command || !repository || !/^[^/\s]+\/[^/\s]+$/.test(repository)) {
-        throw new Error("Usage: node pm-call.mjs <tick|watch|steer|followed|close|prs|verdict|noted|gates|facts|decide|answer|up|settle|person|digest|call> <owner/name> [...]");
+        throw new Error("Usage: node pm-call.mjs <tick|watch|steer|followed|close|release|prs|verdict|noted|gates|facts|decide|answer|up|settle|person|digest|call> <owner/name> [...]");
     }
     switch (command) {
         case "tick":
@@ -745,6 +791,8 @@ async function main([command, repository, ...rest]) {
             return followed(repository, rest[0], rest[1]);
         case "close":
             return close(repository);
+        case "release":
+            return release(repository);
         case "prs":
             return prs(repository);
         case "verdict":

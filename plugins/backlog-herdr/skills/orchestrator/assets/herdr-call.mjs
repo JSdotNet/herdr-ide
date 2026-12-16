@@ -13,14 +13,13 @@
 //                                                     fixer per pull request a merge left behind (ADR 0038 §6)
 //   node herdr-call.mjs idle [minutes]                the sessions idle that long where no project manager runs
 //   node herdr-call.mjs route                         answer the questions project managers passed up
-//   node herdr-call.mjs cleanup                       remove what merged or closed sessions left behind
 //   node herdr-call.mjs sessions                      the requests' sessions started here, running or ended
 //   node herdr-call.mjs report                        the tick's short report, from what the commands did
 //   node herdr-call.mjs list | state <id>             the port's List and Read state, to look
 //
 // `--limits <file>` before the command gives it the check-in answer (or its `limits`) as JSON: the
 // day's budget, the entries at their cap, the paused repositories and the kill switch (local ADR
-// 0080). deliver, dispatch, mend, route, cleanup and report read it, and each reads the kill switch and the
+// 0080). deliver, dispatch, mend, route and report read it, and each reads the kill switch and the
 // paused repositories again from list_session_requests. Without it, only those two hold.
 // `--plans <n>` before the command is the plans limit dispatch holds a plan request at (2).
 // `--sessions <n>` before the command is the sessions limit (10): dispatch, red, resume and mend
@@ -58,7 +57,6 @@ import {
     backlogHoldOf,
     BEHIND_FIELDS,
     branchFixerFor,
-    cleanUpEnded,
     DEFAULTS,
     dispatchedSessions,
     dispatchWithinLimits,
@@ -68,7 +66,6 @@ import {
     managersCheckedIn,
     mayDeliver,
     planLoad,
-    pullRequestOfRecord,
     recordWatchedPullRequests,
     redBranchOf,
     reportedMergeOrder,
@@ -109,7 +106,7 @@ const ROOT = process.env.BACKLOG_HERDR_WORKTREES ?? "D:/worktrees/herdr";
 const run = (command, args) => {
     const answer = spawnSync(command, args, { encoding: "utf8", windowsHide: true, timeout: 120_000 });
     // 127 only for a program that is not there; a timeout or any other spawn failure is 124, so
-    // Clean Up never reads a docker that hangs as no docker at all.
+    // no step reads a program that hangs as no program at all.
     if (answer.error) return { status: answer.error.code === "ENOENT" ? 127 : 124, stdout: "", stderr: answer.error.message };
     return { status: answer.status ?? 1, stdout: answer.stdout ?? "", stderr: answer.stderr ?? "" };
 };
@@ -213,9 +210,6 @@ const dispatcher = dispatcherName(os.hostname());
 const own = (row) => row.requestId !== null || records.all().some((r) => r.transcriptId === row.id);
 // A dispatched session, recorded against its request, that request's repository and its kind.
 const record = (transcriptId, request) => records.put({ transcriptId, requestId: request.id, repository: request.repository, kind: request.kind ?? null });
-
-// The pull request a recorded session opened, for Clean Up (orchestrator-logic.mjs).
-const pullRequestOf = (record) => pullRequestOfRecord(record, { run, repositoryOf });
 
 // herdr's terminals, live and finished.
 const terminals = () => {
@@ -399,7 +393,7 @@ async function main(argv) {
     const { args, given, plans, sessions } = optionsOf(argv);
     const [command, ...rest] = args;
     const result = await step(command, rest, given, plans, sessions);
-    if (["deliver", "dispatch", "mend", "route", "cleanup", "sessions", "red", "resume", "idle"].includes(command)) tickLog.add(command, result);
+    if (["deliver", "dispatch", "mend", "route", "sessions", "red", "resume", "idle"].includes(command)) tickLog.add(command, result);
     return result;
 }
 
@@ -605,8 +599,6 @@ async function step(command, rest, given, plans = DEFAULTS.plans, sessions = DEF
         }
         case "route":
             return routeInbox({ inbox: fileInbox(INBOX), limits: await currentLimits(given), capacity: given?.capacity ?? null });
-        case "cleanup":
-            return cleanUpEnded({ host, records, limits: await currentLimits(given), pullRequestOf });
         case "sessions":
             return { sessions: await dispatchedSessions({ host, records }) };
         case "report": {
@@ -619,7 +611,6 @@ async function step(command, rest, given, plans = DEFAULTS.plans, sessions = DEF
                 delivered: of("deliver").flatMap((r) => r.outcomes ?? []),
                 mended: of("mend").flatMap((r) => r.outcomes ?? []),
                 routed: of("route").flatMap((r) => r.routed ?? []),
-                cleaned: of("cleanup").flatMap((r) => r.outcomes ?? []),
                 sessions: of("sessions").at(-1)?.sessions ?? (await dispatchedSessions({ host, records })),
                 red: of("red"),
                 resumed: of("resume").flatMap((r) => r.outcomes ?? []),
@@ -632,7 +623,7 @@ async function step(command, rest, given, plans = DEFAULTS.plans, sessions = DEF
         case "state":
             return { id: rest[0], state: await host.state(rest[0]) };
         default:
-            throw new Error("usage: herdr-call.mjs [--limits <file>] [--plans <n>] [--sessions <n>] release | deliver | count | room | red <clone folder> [max] | dispatch <request id> <title>|@<file> | resume [max] | mend <clone folder> [max] | idle [minutes] | route | cleanup | sessions | report | list | state <id>");
+            throw new Error("usage: herdr-call.mjs [--limits <file>] [--plans <n>] [--sessions <n>] release | deliver | count | room | red <clone folder> [max] | dispatch <request id> <title>|@<file> | resume [max] | mend <clone folder> [max] | idle [minutes] | route | sessions | report | list | state <id>");
     }
 }
 

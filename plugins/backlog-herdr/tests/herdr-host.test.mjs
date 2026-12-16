@@ -28,6 +28,7 @@ import {
     stateOf,
     tabNewArguments,
     terminalsOf,
+    unlabelledInside,
     worktreeLabelValues,
     worktreePlace,
 } from "../skills/orchestrator/assets/herdr-host.mjs";
@@ -501,23 +502,31 @@ test("the port names the worktree label and its variable, and Clean Up is option
 function dockerEngine({ containers = [], volumes = [], networks = [], status = 0 } = {}) {
     const calls = [];
     const state = { containers: [...containers], volumes: [...volumes], networks: [...networks] };
-    const matches = (labels, filter) => {
+    const matches = (row, filter) => {
+        if (filter.startsWith("network=")) return (row.networks ?? []).includes(filter.slice("network=".length));
         const [key, value] = filter.replace(/^label=/, "").split(/=(.*)/s);
-        return labels?.[key] === value;
+        return row.labels?.[key] === value;
     };
     const filtered = (list, args) => {
         const filters = args.flatMap((a, i) => (args[i - 1] === "--filter" ? [a] : []));
-        return list.filter((r) => filters.every((f) => matches(r.labels, f)));
+        return list.filter((r) => filters.every((f) => matches(r, f)));
     };
+    // A --format template filled from one container: its id, name and labels.
+    const render = (template, r) =>
+        template
+            .replace(/\{\{\.ID\}\}/g, r.id)
+            .replace(/\{\{\.Names\}\}/g, r.name ?? r.id)
+            .replace(/\{\{\.Label "([^"]+)"\}\}/g, (_, key) => r.labels?.[key] ?? "");
     const call = async (command, args) => {
         calls.push([command, ...args]);
         if (status) return { status, stdout: "", stderr: "error during connect: the engine is not running" };
         const [verb, sub] = args;
         if (verb === "ps") {
             const rows = filtered(state.containers, args);
-            const formatted = args.includes("--format") ? rows.map((r) => `${r.id}\t${r.labels["com.docker.compose.project"] ?? ""}`) : rows.map((r) => r.id);
+            const formatted = args.includes("--format") ? rows.map((r) => render(args[args.indexOf("--format") + 1], r)) : rows.map((r) => r.id);
             return { status: 0, stdout: formatted.join("\n"), stderr: "" };
         }
+        if (verb === "inspect") return { status: 0, stdout: state.containers.filter((r) => args.includes(r.id)).map((r) => (r.networks ?? []).join(" ")).join("\n"), stderr: "" };
         if (verb === "compose" && args.includes("down")) {
             const project = args[args.indexOf("-p") + 1];
             const gone = (r) => r.labels["com.docker.compose.project"] === project;
@@ -567,6 +576,45 @@ test("Docker clean-up removes what the worktree's label names, a wholly labelled
     assert.ok(engine.calls.some((c) => c.join(" ") === "docker compose -p x1 down -v"));
     assert.ok(!engine.calls.some((c) => c.join(" ").includes("-p shared")), "a project with a container of another owner is not taken down");
     assert.ok(!engine.calls.some((c) => c.includes("prune") || c.includes("system")), "never docker system prune");
+});
+
+test("Docker clean-up removes the Aspire network the worktree's containers used, by its name, once no container uses it", async () => {
+    const engine = dockerEngine({
+        containers: [
+            { id: "c1", labels: owned(), networks: ["aspire-persistent-network-ab12-backlog", "bridge"] },
+            { id: "c2", labels: owned(), networks: ["aspire-session-network-cd34"] },
+            { id: "c3", labels: {}, networks: ["aspire-session-network-cd34"] }, // still uses it
+        ],
+        networks: [{ id: "aspire-persistent-network-ab12-backlog", labels: {} }, { id: "aspire-session-network-cd34", labels: {} }, { id: "bridge", labels: {} }],
+    });
+    const answer = await removeWorktreeDocker({ call: engine.call, folder: FOLDER });
+    assert.deepEqual(answer.failed, []);
+    assert.equal(answer.removed.networks, 1);
+    assert.deepEqual(engine.state.networks.map((n) => n.id), ["aspire-session-network-cd34", "bridge"], "an Aspire network still in use and a network not Aspire's stay");
+    assert.ok(engine.calls.some((c) => c.join(" ") === "docker network rm aspire-persistent-network-ab12-backlog"));
+});
+
+test("an unlabelled container whose compose folder or devcontainer folder lies inside the worktree is named, never removed", async () => {
+    const rows = [
+        "c1\tx1-api-1\tD:\\worktrees\\herdr\\Backlog\\x-1\\deploy\t\t",
+        "c2\tvsc-x-1\t\tD:/worktrees/herdr/Backlog/x-1\t",
+        "c3\tlabelled\tD:/worktrees/herdr/Backlog/x-1\t\tD:/worktrees/herdr/Backlog/x-1",
+        "c4\tneighbour\tD:/worktrees/herdr/Backlog/x-10\t\t",
+        "c5\tother\t\t\t",
+    ];
+    assert.deepEqual(unlabelledInside(rows, FOLDER), [
+        { id: "c1", name: "x1-api-1", via: "compose", path: "D:/worktrees/herdr/Backlog/x-1/deploy" },
+        { id: "c2", name: "vsc-x-1", via: "devcontainer", path: "D:/worktrees/herdr/Backlog/x-1" },
+    ]);
+    const engine = dockerEngine({
+        containers: [
+            { id: "c1", name: "x1-api-1", labels: { "com.docker.compose.project": "x1", "com.docker.compose.project.working_dir": "D:/worktrees/herdr/Backlog/x-1" } },
+            { id: "c2", labels: owned() },
+        ],
+    });
+    const answer = await removeWorktreeDocker({ call: engine.call, folder: FOLDER });
+    assert.deepEqual(answer.unlabelled, [{ id: "c1", name: "x1-api-1", via: "compose", path: "D:/worktrees/herdr/Backlog/x-1" }]);
+    assert.deepEqual(engine.state.containers.map((c) => c.id), ["c1"], "warned of, not removed");
 });
 
 test("with no docker there is nothing to remove; an engine that is down is said", async () => {
@@ -659,9 +707,12 @@ test("Clean Up of a worktree already gone prunes it and still closes the tab; a 
     assert.deepEqual(await host.cleanUp("t6"), { outcome: "skipped", reason: "not started by this orchestrator" });
 });
 
-test("SKILL.md runs Clean Up as a step, by label, never prune", () => {
-    for (const name of ["**Clean up**", "herdr-call.mjs cleanup", "backlog.worktree=<its worktree>", "docker compose -p <project> down -v", "never `docker system prune`", "uncommitted changes", "BACKLOG_WORKTREE", "git worktree remove"]) {
-        assert.ok(SKILL.includes(name), `SKILL.md never names ${name}`);
+test("the orchestrator claims a worktree at its start and releases nothing: Release is the project manager's", () => {
+    assert.ok(SKILL.includes("BACKLOG_WORKTREE") || SKILL.includes("--backlog-worktree") || SKILL.includes("git worktree add"), "SKILL.md never says the start claims the worktree");
+    for (const gone of ["**Clean up**", "herdr-call.mjs cleanup", "docker compose -p", "git worktree remove"]) assert.ok(!SKILL.includes(gone), `SKILL.md still names ${gone}`);
+    const PM_SKILL = fs.readFileSync(path.join(HERE, "..", "skills", "project-manager", "SKILL.md"), "utf8");
+    for (const name of ["**Release**", "pm-call.mjs release", "backlog.worktree=<its worktree>", "docker compose -p <project> down -v", "docker rm -v", "Aspire network", "never `docker system prune`", "uncommitted changes", "git worktree remove", "unlabelled"]) {
+        assert.ok(PM_SKILL.includes(name), `project-manager SKILL.md never names ${name}`);
     }
 });
 
