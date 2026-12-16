@@ -69,16 +69,16 @@
                       "id": "main",
                       "title": "Terminal",
                       "type": "block",
-                      "padding": 8,
+                      "background": "border",
                       "content": {
                         "tab": "active",
                         "pane": {
-                          "gap": 8,
-                          "radius": 10,
+                          "gap": 1,
                           "background": "background",
                           "lone": true,
-                          "border": { "width": 1, "color": "border" },
+                          "border": { "width": 1, "color": "background" },
                           "focus": { "width": 1, "color": "accent" },
+                          "focus_lone": false,
                           "header": { "content": { "mod": "pane" }, "height": 30, "position": "top", "reveal": "always" }
                         }
                       }
