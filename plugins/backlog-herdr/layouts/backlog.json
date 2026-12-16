@@ -43,6 +43,7 @@
                     { "id": "backlog-projects", "type": "block", "size": { "weight": 2 }, "min": 120, "content": { "mod": "backlog-projects" } }
                   ]
                 },
+                { "id": "backlog-reviews", "title": "Reviews", "type": "block", "content": { "mod": "backlog-reviews" } },
                 { "id": "backlog-notifications", "title": "Notifications", "type": "block", "content": { "mod": "backlog-notify", "props": { "role": "menu" } } }
               ]
             },

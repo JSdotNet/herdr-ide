@@ -15,6 +15,11 @@
 //   it is on, so a toast's command arrives (herdr delivers <mod>.<command> to shown copies only).
 //   The palette's "Answer what Backlog is waiting on" is backlog-area's, so it works with the bar
 //   off too.
+// - The Reviews poll: every REVIEWS_POLL_MS while the window is visible it reads the team members'
+//   open pull requests (backlog-reviews' reviews.mjs, through gh as the account per repository) and
+//   publishes them as backlog.reviews, for the Menu's Reviews mode and the counts on its switcher and
+//   rail (./reviews-poll.js, backlog-reviews' own, byte for byte). It sits here, as the bell's poll
+//   does, so it runs in every mode and with the Menu collapsed. It raises no toast.
 // - The budget meter and Stop all agents read get_agent_limits every LIMITS_MS under the same
 //   grant (local ADR 0080 §4, §6). The meter is today's uncached spend over the daily budget set
 //   in Backlog's Settings, Agent limits; a click opens Agent Usage. Stop all agents sets the kill
@@ -31,6 +36,7 @@ import { theme, props, shared, setShared, notify, checking, nextCommand, exec, a
 import { BacklogClient } from "./backlog.js";
 import { badge, fonts, palette } from "./backlog-theme.js";
 import { SHARED, PICKED, OPEN_PAGE, FILTER, ALL, publish, unreachable, fresh, toast, bellLabel, pickOf, aliasesOf, sessionNames, revealing } from "./needs-you.js";
+import { REVIEWS, POLL_MS as REVIEWS_POLL_MS, readReviews } from "./reviews-poll.js";
 import { USAGE_SHARED, USAGE_MOD, accountsLine, claudeWeek, level, weekTip, budgetDay, budgetTip, stopButton, windowButtons, brandInset } from "./topbar.js";
 
 const POLL_MS = 5_000;
@@ -70,12 +76,20 @@ export default class TopBar extends View {
     this.limitsBusy = false;
     // Bumped by every Stop or Release, so an older poll's answer is dropped.
     this.limitsGeneration = 0;
+    // The Reviews poll's own client, so its failures never reset the bell's.
+    this.reviewsClient = new BacklogClient(props()?.build);
+    this.reviewsReading = false;
     // What an earlier run published was raised then: a reload does not raise it again.
     this.seen = new Set((shared(SHARED)?.questions ?? []).map((q) => q.id));
     if (checking()) return;
     this.refresh(cx);
     this.readWeek(cx);
     this.readLimits(cx);
+    this.readReviews(cx);
+    cx.timer.every(REVIEWS_POLL_MS, (cx) => {
+      if (app()?.visible === false) return;
+      this.readReviews(cx);
+    });
     cx.timer.every(LIMITS_MS, (cx) => {
       if (app()?.visible === false) return;
       this.readLimits(cx);
@@ -112,6 +126,24 @@ export default class TopBar extends View {
       } finally {
         this.reading = false;
         cx.notify();
+      }
+    });
+  }
+
+  // --- Team members' pull requests -------------------------------------------------------------
+
+  readReviews(cx) {
+    if (this.reviewsReading) return;
+    this.reviewsReading = true;
+    cx.spawn(async () => {
+      try {
+        const doc = await readReviews({ exec, appHome: appHome(), client: this.reviewsClient });
+        // No document (no node, the mod not installed): what was published stays.
+        if (doc) setShared(REVIEWS, doc);
+      } catch {
+        // As above.
+      } finally {
+        this.reviewsReading = false;
       }
     });
   }

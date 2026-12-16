@@ -106,7 +106,7 @@ test("Layout settings leave the menu's mode alone, in either mode", () => {
 
 test("the Top bar's switch says that it carries the notifications", () => {
   const topbar = PARTS.find((p) => p.id === "topbar");
-  assert.equal(topbar.note, "Turning the Top bar off also stops notifications and the menu's needs-you badges.");
+  assert.equal(topbar.note, "Turning the Top bar off also stops notifications, the menu's needs-you badges and the Reviews poll.");
   assert.deepEqual(PARTS.filter((p) => p.note).map((p) => p.id), ["topbar"]);
 });
 
