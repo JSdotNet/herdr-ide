@@ -755,6 +755,11 @@ async function decide(repository, runId, spec, rest = []) {
             writeState(repository, state);
             return { runId: gate.runId, gate: gate.gate, decision: "elsewhere", answered };
         } catch (failure) {
+            // The checks are still running, or no pull request is open yet: nothing is decided, and
+            // the next tick tries again while Backlog still holds the gate for this project manager.
+            if (/sequencer\.checks_pending/.test(failure?.message ?? "")) {
+                return { runId: gate.runId, gate: gate.gate, decision: "pending", reasons: [failure.message] };
+            }
             // Backlog refused it — not queued work, say: the person's after all.
             outcome = { decision: "person", reasons: [`Backlog refused the approval: ${failure?.message ?? failure}`] };
         }

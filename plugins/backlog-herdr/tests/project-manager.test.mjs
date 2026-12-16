@@ -793,6 +793,21 @@ test("decide_gate answering an earlier decision is not recorded as this project 
   assert.equal(h.pm("decide", REPO, "r", h.file("j.json", yes)).out.decision, "elsewhere");
 });
 
+test("an approval refused as checks_pending is tried again next tick, not passed to the person", () => {
+  const h = withTools(harness({ check_in: { command: null, limits: { budget: { reached: false } } }, list_sessions: { sessions: [] }, list_needs_you: { questions: [] }, list_held_gates: { gates: [{ runId: "r", gate: "pv", entryId: "e1", approval: APPROVED }] }, decide_gate: { refused: "sequencer.checks_pending: The pull request's checks are still running. Try again within the hold; once it ends, pass it on to the person." }, record_digest: { kind: "gate-to-person" } }), {
+    "branch --show-current": "b\n",
+    "pr list": [pr(4, { files: ["src/a.cs"] })],
+  });
+  h.pm("tick", REPO, "--session", "pm");
+  h.pm("gates", REPO);
+  h.pm("facts", REPO, "r", h.file("f.json", { worktree: "D:/w" }));
+  const d = h.pm("decide", REPO, "r", h.file("j.json", yes));
+  assert.equal(d.out.decision, "pending");
+  assert.equal(h.calls().some((c) => c.tool === "record_digest"), false);
+  // Still open: the next tick lists it again while Backlog holds it.
+  assert.equal(h.pm("gates", REPO).out.gates.length, 1);
+});
+
 test("a head that moved between facts and decide sends the gate to the person", () => {
   const h = withTools(harness({ check_in: { command: null, limits: { budget: { reached: false } } }, list_sessions: { sessions: [] }, list_needs_you: { questions: [] }, list_held_gates: { gates: [{ runId: "r", gate: "pv", entryId: "e1", approval: APPROVED }] }, decide_gate: { decision: "approve", by: "project-manager" } }), {
     "branch --show-current": "b\n",

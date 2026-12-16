@@ -22,4 +22,7 @@ Backlog holds each for one tick only.
   queueing. Anything else — a head commit moved since `facts`, another gate, a refusal such as
   `sequencer.hold_ended` — it passes to the person and records: then `notify` them, `title`
   `<repository> · <entry title> · Gate`, `severity` `warning`, with its `reasons`.
+- `decision: pending`: Backlog answered `sequencer.checks_pending` — the checks are still running or
+  no pull request is open yet. Nothing is recorded; the next tick lists the gate again while Backlog
+  holds it, and once the hold ends it is the person's.
 - `decision: elsewhere`: the person or the session already decided it.
