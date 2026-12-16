@@ -11,7 +11,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { OPERATIONS, relay, timeoutOf } from "../skills/sequencer/assets/sequencer-call.mjs";
+import { answerOf, OPERATIONS, relay, timeoutOf } from "../skills/sequencer/assets/sequencer-call.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(HERE, "..", "skills", "sequencer", "assets", "sequencer-call.mjs");
@@ -191,6 +191,10 @@ test("a tool refusal is passed through as the tool's error, never unavailable", 
             await b.close();
         }
     }
+});
+
+test("an empty tool answer is a refusal, never an empty answer", () => {
+    assert.deepEqual(answerOf(text({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "" }] } })), { error: "The tool answered nothing." });
 });
 
 test("the repository comes from the checkout's origin when the arguments name none", async () => {

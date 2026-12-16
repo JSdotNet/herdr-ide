@@ -45,7 +45,7 @@ export function answerOf(body) {
     const result = message.result;
     const text = (result.content || []).find((part) => part?.type === "text")?.text;
     if (result.isError) return { error: text || "The tool reported an error." };
-    if (typeof text === "string") return { stdout: text };
+    if (text) return { stdout: text };
     if (result.structuredContent && typeof result.structuredContent === "object") return { stdout: JSON.stringify(result.structuredContent) };
     return { error: "The tool answered nothing." };
 }
