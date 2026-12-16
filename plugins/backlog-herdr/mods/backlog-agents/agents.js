@@ -3,7 +3,7 @@
 // what its row says about its ticks.
 
 import { randomUUID } from "crypto";
-import { accountFor, defaultChosen, folderFor, profileArguments } from "./agent-settings.js";
+import { accountFor, defaultChosen, folderFor, modelArguments, profileArguments } from "./agent-settings.js";
 
 // The label a started agent's terminal carries, so its row finds it again after a restart of the
 // window or a reboot (a kept terminal keeps its address and labels).
@@ -53,7 +53,7 @@ export function unlabelledIn(tabId, terminals) {
 // a reboot brings it back on the same conversation) under the long-running agents' profile and the
 // account the person chose for it (`--config-dir` first; `--default-account` for Default chosen on
 // purpose while accounts exist; none for Default otherwise), with `/loop <skill>` as
-// its first message. `pluginCacheFile` is that account's (agent-settings.js pluginCachePath). herdr appends `task` to argv as one more argument.
+// its first message, on the model and effort chosen for it. `pluginCacheFile` is that account's (agent-settings.js pluginCachePath). herdr appends `task` to argv as one more argument.
 // The conversation is named up front (`--session-id`), so the terminal can carry it as
 // `claude.session=<id>` and a Backlog question its session asks reaches the row's badge.
 // `resume` restarts a stopped agent on the conversation it had (`--resume <transcriptId>`), so a
@@ -67,6 +67,9 @@ export function startArguments(agent, { launcher, settings, home = null, pluginC
   if (transcriptId) argv.push(resume ? "--resume" : "--session-id", transcriptId);
   const chosen = accountFor(agent.key, settings);
   argv.push(...profileArguments(settings?.agents, { pluginCacheFile, configDir: chosen.account.configDir, defaultAccount: defaultChosen(settings, chosen) }));
+  // Its own model and effort (agent-settings.js modelArguments), else Claude's default: a pick in
+  // the chat's dropdown lasts only for the session it was made in.
+  argv.push(...modelArguments(settings, agent.key));
   const args = { name: agent.title, argv, focus: true, folder };
   if (agent.skill) args.task = `/loop ${agent.skill}`;
   return args;
