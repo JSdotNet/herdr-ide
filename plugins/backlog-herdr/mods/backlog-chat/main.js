@@ -298,6 +298,7 @@ const PAGE = 120;
 // filter, a setup offer like "Teach auto mode about your environment?"): its footer, in the
 // screen's last lines.
 const BOX_FOOTER = /\b(Esc to (cancel|exit|close|go back)|Enter to (continue|confirm|select|submit))\b/i;
+// backlog-delivery/delivery.js keeps a copy for its Approve button (BOX_FOOTER): change both together.
 const boxUp = (screen) => BOX_FOOTER.test(screen.replace(/\r/g, "").trim().split("\n").slice(-4).join("\n"));
 // How much of a local transcript is decoded and read at a time (see readAfter).
 const LOAD_SLICE = 4 * 1024 * 1024;

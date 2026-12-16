@@ -398,3 +398,27 @@ export function pullRequestRef(pr) {
 
 // The Delivery tab's title mark: a live dot while the run is under way.
 export const runMark = (run) => (run && run.inProgress === true && !ended(run) ? { live: true } : null);
+
+// Approve on a Personal Validation callout: the gate is inline, decided in the session's own chat,
+// so the button types this reply there (`hc send`), as the person would.
+export const APPROVAL = "Approved: open the pull request.";
+
+// Claude's own boxes (a question, a menu) end on one of these footers; typed text would land in the
+// box, not the prompt. A copy of backlog-chat's boxUp (main.js): change both together.
+const BOX_FOOTER = /\b(Esc to (cancel|exit|close|go back)|Enter to (continue|confirm|select|submit))\b/i;
+
+// Whether Approve may type into the session now: null when it may, else { why, box } — box when
+// Claude asks in one of its boxes (the gate asked with a question box), which the person answers in
+// the session. status: the herdr agent's status; screen: `hc read` of its terminal, null unread.
+export function approveBlocker(status, screen) {
+  if (status === undefined || status === null) return { why: "the session is not running in herdr", box: false };
+  // Blocked is mid-turn too (a permission prompt), as every other mod reads it.
+  if (status === "working" || status === "blocked") return { why: "the session is still working", box: false };
+  if (screen === null || screen === undefined) return { why: "the session's terminal could not be read", box: false };
+  const tail = String(screen).replace(/\r/g, "").trim().split("\n").slice(-4).join("\n");
+  if (BOX_FOOTER.test(tail)) return { why: "the session asks in a question box: answer it there", box: true };
+  return null;
+}
+
+// How long a callout reads "Approval sent" before Approve can be pressed again.
+export const APPROVAL_SHOWN_MS = 30_000;
