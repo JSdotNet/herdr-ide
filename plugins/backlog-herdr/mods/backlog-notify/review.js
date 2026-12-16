@@ -8,11 +8,12 @@
 export const SELECTED = "backlog.selectedSession";
 
 // The tool tabs a run's evidence opens on, in the order the card draws them; Devbook only when
-// the question's evidence touches the devbook.
+// the question's evidence touches the devbook, so it stays last.
 export const TABS = Object.freeze([
   { child: "changes", label: "Changes" },
   { child: "delivery", label: "Delivery" },
   { child: "artifacts", label: "Artifacts" },
+  { child: "evidence", label: "Evidence" },
   { child: "devbook", label: "Devbook", devbook: true },
 ]);
 

@@ -13,9 +13,9 @@ test("a run question names its run; a session's does not", () => {
 });
 
 test("Devbook is offered only when the evidence names the devbook", () => {
-  assert.deepEqual(tabsFor(gate).map((t) => t.child), ["changes", "delivery", "artifacts"]);
+  assert.deepEqual(tabsFor(gate).map((t) => t.child), ["changes", "delivery", "artifacts", "evidence"]);
   const spec = { ...gate, bodyMarkdown: "Edits .devbook/arc42/adr/0081.md" };
-  assert.deepEqual(tabsFor(spec).map((t) => t.child), ["changes", "delivery", "artifacts", "devbook"]);
+  assert.deepEqual(tabsFor(spec).map((t) => t.child), ["changes", "delivery", "artifacts", "evidence", "devbook"]);
 });
 
 test("live terminals group by their pane's worktree, as the surface files runs", () => {

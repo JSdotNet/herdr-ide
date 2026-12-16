@@ -953,6 +953,52 @@ of its sessions. A session whose pane has no folder is read at its terminal's.
 A delivery run's sub-agent card in the chat opens this tab ([The chat](#the-chat)).
 `mods/backlog-delivery/delivery.js` picks the run and reads its stages, held by `delivery.test.mjs`.
 
+## The Evidence tab
+
+`backlog-evidence` is the tool panes' Evidence tab: the files the followed session's runs left under
+its worktree's `.evidence/`, the layout the repository's evidence procedures write
+(`.agents/skills/test-evidence.md`, `publish-evidence.md`), with a preview of the one picked. It
+follows the session picked in the menu (`backlog.selectedSession`), else the focused tab's agent,
+in the checkout that session works in now, found as [the Changes tab](#the-changes-tab) finds it:
+the transcript's latest main-thread cwd, then its `sessions/<pid>.json` cwd, then the pane's, then
+`git rev-parse --show-toplevel`. Its tab is drawn while it lists a file, or while the session
+branch's evidence branch is on origin and not fetched yet (`evidence.js` `hasContent`).
+
+| Group, in this order | Holds | Preview |
+| --- | --- | --- |
+| `verify` | QA's stills, logs and TRX files | an image drawn at the pane's width; a TRX file's outcome, counts and failed tests; text, logs and JSON up to 256 KiB as text; Markdown rendered |
+| `red` | a new test's failing run, per area | the same |
+| `tests` | the suites' TRX files | the same, a TRX file up to 64 MiB, digested beside the file |
+| `publish/<sha>`, newest run first | a publish run's `manifest.json` and its copies | the manifest's branch, commit, time and depth, with each item's outcome and claim; every file of the run shows the claims its manifest makes for it |
+| any other folder, then the files at the top | — | the same by kind |
+
+Every file offers **Open**, with the desktop's own opener (`cmd /c start`, or Explorer for a path of
+anything but plain characters, on Windows; `open` on a Mac; `xdg-open` elsewhere), since herdr's
+`open_url` takes only web links, and **Copy path**. Open hands only evidence kinds to the desktop —
+images, video, `.trx`, `.xml`, `.json`, `.txt`, `.md`, `.log`, `.html`, `.zip` — and refuses a
+script, an executable, a shortcut or any other kind with a toast, as the desktop would run it rather
+than show it; Copy path stays. Dot-files and the dot-folders a tool leaves are not listed, but a
+dot-folder inside a run, where a journey's files mirror the repository's paths, is. The listing
+stops at 2,000 files, six folders deep.
+
+With no `.evidence/` files the tab falls back to `evidence/<branch-slug>` on origin, the branch
+publish-evidence pushes when `policy["evidence.featureBranch"]` is on — never `evidence/main`, the
+nightly's. It reads the local `refs/remotes/origin/evidence/<slug>` with git alone: the run folder
+for HEAD's short commit, else the newest, listed with `ls-tree` and read with `cat-file`. It never
+switches or writes the checkout. A branch on origin but not here is found by `ls-remote` every five
+minutes, run so Git Credential Manager and askpass never prompt (one that wants a credential reads as none; an SSH key's passphrase is the person's own configuration), and
+brought in only by a click on **Fetch**, the one write the tab makes: `git fetch` with an explicit
+refspec into the remote-tracking ref. The tab says which source it shows, *Local .evidence/* or
+*evidence/<slug> @ <commit>*. A project manager's tab says it keeps no evidence itself.
+
+Everything it reads in the worktree goes through `exec` of one `node -e` helper, since herdr limits
+`fs/promises` to its read roots and a worktree is often outside home. It looks every 2 seconds while
+the session works and every 15 when idle, never while the window is hidden, and lists again only
+when the folders moved or every 30 seconds. An image, and an evidence branch's file opened, is
+copied into a folder of its own under the app's `data/backlog-evidence/` until the tab leaves the
+session, its checkout or its source; the next start removes any an earlier run left.
+`mods/backlog-evidence/evidence.js` groups, sizes and summarises, held by `evidence.test.mjs`.
+
 ## Claude after a reboot
 
 herdr-core brings a kept terminal (`hc run --keep`, `hc keep`; every `tab.new` terminal is kept)
@@ -1115,7 +1161,7 @@ tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
 | Menu | `sidebar` | shaping sessions, the long-running agents, the sessions by repository, then the open questions (Notifications); New session and the session menu, over a one-row footer: Add machine with the layout settings and Settings buttons beside it | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-notify` (`props.role: "menu"`), `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session, or the Notifications page | `backlog-chat`, the tab, `backlog-sessions` (New session) and `backlog-notify` (`props.view: "question"`) in a `views` stack: `chat`, `main`, `new`, `question` |
 | Activity, inside Session | `activity` | that session's entry, branch, pull request, tasks, context and artifacts, on the right of the `views` stack; shown and hidden by the Session header's Activity button | `backlog-session` |
-| Tool panes | `tools` | a `tool-tabs` stack, a tab each — drawn only while it has content: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` |
+| Tool panes | `tools` | a `tool-tabs` stack, a tab each — drawn only while it has content: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Delivery, the session's delivery run; Evidence, the files its runs left in `.evidence/` | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery`; `backlog-evidence` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
 Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`, pinned at that
@@ -1196,7 +1242,7 @@ resolves it, never the repository. Settings beside it still opens herdr's own se
 | --- | --- |
 | Top bar | `topbar` |
 | Menu, and each of its parts: Shaping, Agents, Projects (Notifications goes with the Menu) | `sidebar`; `backlog-shaping`, `backlog-agents`, `backlog-projects` |
-| Tool panes, and each tab: Changes, Devbook, Artifacts, Delivery | `tools`; `changes`, `devbook`, `artifacts`, `delivery` |
+| Tool panes, and each tab: Changes, Devbook, Artifacts, Delivery, Evidence | `tools`; `changes`, `devbook`, `artifacts`, `delivery`, `evidence` |
 | Queue | `queue` |
 
 The Session area is always on, and its Activity pane is no part: the Session header's Activity button shows and hides it. A switch applies at once: off hides the part and its rail
@@ -1362,7 +1408,7 @@ session's question (subject `sessions/session/<transcript id>`) the terminal lab
 `get_run` in every live terminal's worktree and matching the run's `sessionIds` (the only terminal
 there when none matches). A question with no live terminal selects `terminal: null`, which every
 pane reads as nothing to follow — never the focused agent — until the page is left. A run question
-also offers **Changes**, **Delivery**, **Artifacts** and, when its evidence names the devbook, **Devbook** — only those the Tool panes draw:
+also offers **Changes**, **Delivery**, **Artifacts**, **Evidence** and, when its evidence names the devbook, **Devbook** — only those the Tool panes draw:
 each expands the Tool panes and selects that tab, and the page stays. `mods/backlog-notify/` holds
 the logic in `needs-you.js`, `notifications.js` and `review.js`, each with its tests.
 

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { CONTENT, toolKey, shownTabs, reported, emptyLabel, autoCollapse } from "./tool-tabs.js";
 
 // The tool tabs Layout settings has on, in the stack's order (layouts/backlog.json tool-tabs).
-const ALL = ["changes", "devbook", "artifacts", "delivery"];
+const ALL = ["changes", "devbook", "artifacts", "delivery", "evidence"];
 const has = (key, value) => ({ key, has: value, at: 1 });
 
 test("the panes report under one shared key", () => {
@@ -21,23 +21,23 @@ test("the key is the followed terminal, a question with no terminal, or the focu
 });
 
 test("a tab shows only when it is on and has content for the followed session", () => {
-  const content = { changes: has("t1", true), devbook: has("t1", false), artifacts: has("t1", true), delivery: has("t1", false) };
+  const content = { changes: has("t1", true), devbook: has("t1", false), artifacts: has("t1", true), delivery: has("t1", false), evidence: has("t1", false) };
   assert.deepEqual(shownTabs(ALL, content, "t1", "changes"), { tabs: ["changes", "artifacts"], select: null });
   assert.deepEqual(shownTabs(["changes", "devbook", "delivery"], content, "t1", "changes"), { tabs: ["changes"], select: null }, "Artifacts is off in Layout settings");
 });
 
 test("a tab whose pane has not reported counts as shown", () => {
-  assert.deepEqual(shownTabs(ALL, { changes: has("t1", false) }, "t1", "devbook"), { tabs: ["devbook", "artifacts", "delivery"], select: null });
+  assert.deepEqual(shownTabs(ALL, { changes: has("t1", false) }, "t1", "devbook"), { tabs: ["devbook", "artifacts", "delivery", "evidence"], select: null });
   assert.deepEqual(shownTabs(ALL, undefined, "t1", "changes").tabs, ALL);
 });
 
 test("a report for another session counts as not reported", () => {
-  const content = { changes: has("t0", false), devbook: has("t0", false), artifacts: has("t1", false), delivery: has("t1", true) };
-  assert.deepEqual(shownTabs(ALL, content, "t1", "delivery").tabs, ["changes", "devbook", "delivery"]);
+  const content = { changes: has("t0", false), devbook: has("t0", false), artifacts: has("t1", false), delivery: has("t1", true), evidence: has("t0", false) };
+  assert.deepEqual(shownTabs(ALL, content, "t1", "delivery").tabs, ["changes", "devbook", "delivery", "evidence"]);
 });
 
 test("when the active tab is not shown the first shown one is selected", () => {
-  const content = { changes: has("t1", false), devbook: has("t1", true), artifacts: has("t1", false), delivery: has("t1", true) };
+  const content = { changes: has("t1", false), devbook: has("t1", true), artifacts: has("t1", false), delivery: has("t1", true), evidence: has("t1", false) };
   assert.deepEqual(shownTabs(ALL, content, "t1", "changes"), { tabs: ["devbook", "delivery"], select: "devbook" });
 });
 
