@@ -1021,3 +1021,57 @@ test("SKILL.md releases as a step and reports it", () => {
   const text = fs.readFileSync(path.join(SKILL, "SKILL.md"), "utf8");
   for (const phrase of ["**Release**", "pm-call.mjs release", "released"]) assert.ok(text.includes(phrase), `SKILL.md never names ${phrase}`);
 });
+
+// ── The gate judge's provider and model (ADR 0081 §5) ──────────────────────────────────────
+
+test("the gate judge runs on this session's provider and model unless gateProvider or gateModel says otherwise", () => {
+  assert.deepEqual(logic.gateJudgeOf({}), { provider: null, model: null }, "none given: this session's");
+  assert.deepEqual(logic.gateJudgeOf({ provider: " openai ", model: "" }), { provider: "openai", model: null });
+  const note = "AC 1";
+  assert.deepEqual(logic.decideGateArgsOf({ gate: { runId: "r", gate: "pv" }, note, judgeOn: logic.gateJudgeOf({}), judge: {} }), { runId: "r", gate: "pv", decision: "approve", note });
+  assert.deepEqual(logic.decideGateArgsOf({ gate: { runId: "r", gate: "pv" }, note, judgeOn: logic.gateJudgeOf({}), judge: { provider: "anthropic", model: "m" } }), { runId: "r", gate: "pv", decision: "approve", note, provider: "anthropic", model: "m" }, "the judge's own report names this session's");
+  assert.deepEqual(logic.decideGateArgsOf({ gate: { runId: "r", gate: "pv" }, note, judgeOn: logic.gateJudgeOf({ provider: "openai", model: "gpt-x" }), judge: { provider: "anthropic", model: "m" } }), { runId: "r", gate: "pv", decision: "approve", note, provider: "openai", model: "gpt-x" }, "the settings win");
+});
+
+function gateJudgeHarness() {
+  return withTools(harness({ check_in: { command: null, limits: { budget: { reached: false } } }, list_sessions: { sessions: [] }, list_needs_you: { questions: [] }, list_held_gates: { gates: [{ runId: "r", gate: "pv", entryId: "e1", approval: APPROVED }] }, decide_gate: { decision: "approve", by: "project-manager" } }), {
+    "branch --show-current": "b\n",
+    "pr list": [pr(4, { files: ["src/a.cs"] })],
+  });
+}
+
+test("facts and decide default the gate judge to this session's: decide_gate is told only what the judge reported", () => {
+  const h = gateJudgeHarness();
+  h.pm("tick", REPO, "--session", "pm");
+  h.pm("gates", REPO);
+  const facts = h.pm("facts", REPO, "r", h.file("f.json", { worktree: "D:/w" }));
+  assert.deepEqual([facts.out.gateProvider, facts.out.gateModel], [null, null]);
+  const { provider, model, ...bare } = yes;
+  void provider;
+  void model;
+  const d = h.pm("decide", REPO, "r", h.file("j.json", bare));
+  assert.equal(d.out.decision, "approve", d.err);
+  const args = h.calls().find((c) => c.tool === "decide_gate").args;
+  assert.equal("provider" in args || "model" in args, false);
+});
+
+test("gateProvider and gateModel reach the judge brief and decide_gate", () => {
+  const h = gateJudgeHarness();
+  h.pm("tick", REPO, "--session", "pm");
+  h.pm("gates", REPO);
+  const facts = h.pm("facts", REPO, "r", h.file("f.json", { worktree: "D:/w" }), "--gate-provider", "openai", "--gate-model", "gpt-x");
+  assert.equal(facts.status, 0, facts.err);
+  assert.deepEqual([facts.out.gateProvider, facts.out.gateModel], ["openai", "gpt-x"]);
+  const d = h.pm("decide", REPO, "r", h.file("j.json", yes));
+  assert.equal(d.out.decision, "approve", d.err);
+  const args = h.calls().find((c) => c.tool === "decide_gate").args;
+  assert.deepEqual([args.provider, args.model], ["openai", "gpt-x"], "facts' settings carry to decide");
+  assert.match(args.note, /judged by openai\/gpt-x/);
+});
+
+test("SKILL.md and gates.md pass gateProvider and gateModel to pm-call.mjs", () => {
+  for (const file of ["SKILL.md", path.join("assets", "gates.md")]) {
+    const text = fs.readFileSync(path.join(SKILL, file), "utf8");
+    for (const flag of ["--gate-provider", "--gate-model"]) assert.ok(text.includes(flag), `${file} never names ${flag}`);
+  }
+});

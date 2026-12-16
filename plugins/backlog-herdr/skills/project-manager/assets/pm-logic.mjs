@@ -649,3 +649,20 @@ export async function pullRequestOfRecord(record, { run, repositoryOf }) {
   }
   return null;
 }
+
+// ── What a gate is judged on (ADR 0081 §5) ─────────────────────────────────────────────────
+
+// The provider and model the gate judge runs on, from the project manager's gateProvider and
+// gateModel arguments: null for either not given, which is this session's.
+export function gateJudgeOf({ provider = null, model = null } = {}) {
+  const named = (v) => String(v ?? "").trim() || null;
+  return { provider: named(provider), model: named(model) };
+}
+
+// decide_gate's arguments for an approval: the provider and model that judged it — the settings',
+// else what the judge reported of itself — and neither when nothing names one.
+export function decideGateArgsOf({ gate, note, judgeOn = gateJudgeOf(), judge = null }) {
+  const provider = judgeOn?.provider ?? gateJudgeOf({ provider: judge?.provider }).provider;
+  const model = judgeOn?.model ?? gateJudgeOf({ model: judge?.model }).model;
+  return { runId: gate.runId, gate: gate.gate, decision: "approve", note, ...(provider ? { provider } : {}), ...(model ? { model } : {}) };
+}

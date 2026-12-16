@@ -11,8 +11,10 @@
 //   node pm-call.mjs verdict <owner/name> <number> @file                record one verdict for a pull request's head commit
 //   node pm-call.mjs noted <owner/name> <number>                        record its verdict note against the entry (comment)
 //   node pm-call.mjs gates <owner/name>                                 the gates Backlog holds for it, each routed
-//   node pm-call.mjs facts <owner/name> <run id> @file                  a held gate's scripted checks, for its judge
-//   node pm-call.mjs decide <owner/name> <run id> [@judge]              approve the gate, or pass it to the person
+//   node pm-call.mjs facts <owner/name> <run id> @file [--gate-provider <p>] [--gate-model <m>]
+//                                                                       a held gate's scripted checks, for its judge
+//   node pm-call.mjs decide <owner/name> <run id> [@judge] [--gate-provider <p>] [--gate-model <m>]
+//                                                                       approve the gate, or pass it to the person
 //   node pm-call.mjs answer <owner/name> <question id> @file            answer through Backlog's answer flow
 //   node pm-call.mjs up <owner/name> <question id>                      pass a question up: the orchestrator's inbox
 //   node pm-call.mjs settle <owner/name> <question id>                  remove an inbox file once acted on
@@ -63,8 +65,10 @@ import {
     closingPullRequests,
     answerArgsOf,
     digestLineOf,
+    decideGateArgsOf,
     filesOf,
     gateChecksOf,
+    gateJudgeOf,
     gateDecisionOf,
     gateRouteOf,
     mergeOrderOf,
@@ -641,7 +645,15 @@ function headAt(repository, worktree) {
     return { pr, head: pr?.headRefOid ?? (local.status === 0 ? local.stdout.trim() : null), branch: name || null };
 }
 
-function facts(repository, runId, spec) {
+// The gate judge's provider and model from --gate-provider and --gate-model (the skill's
+// gateProvider and gateModel), or null when neither is given: then facts' own, else this session's.
+const judgeOnOf = (rest) => {
+    const provider = optionOf(rest, "gate-provider");
+    const model = optionOf(rest, "gate-model");
+    return provider === null && model === null ? null : gateJudgeOf({ provider, model });
+};
+
+function facts(repository, runId, spec, rest = []) {
     const { worktree = null, stages = null, protectedPaths = [], base = null, itemSpentTokens = null } = spec ? readFileArg(spec) : {};
     const state = readState(repository);
     const gate = state.held.find((g) => String(g.runId) === String(runId));
@@ -654,7 +666,8 @@ function facts(repository, runId, spec) {
     }
     const failures = gateChecksOf({ files, protectedPaths, pr, stages, limits: state.limits, entryId: gate.entryId, itemSpentTokens });
     if (!head) failures.push("its head commit could not be read, so the checks cannot be tied to what is approved");
-    state.facts[gateKey(gate)] = { failures, pr: pr?.number ?? null, head, worktree };
+    const judgeOn = judgeOnOf(rest) ?? gateJudgeOf();
+    state.facts[gateKey(gate)] = { failures, pr: pr?.number ?? null, head, worktree, judgeOn };
     writeState(repository, state);
     return {
         runId: gate.runId,
@@ -669,21 +682,27 @@ function facts(repository, runId, spec) {
         // Otherwise `decide` with no judge passes it to the person now.
         judge: failures.length === 0 && Boolean(gate.approval),
         brief: path.join(import.meta.dirname, "gate-judge.md"),
+        // What the judge runs on: null is this session's provider or model.
+        gateProvider: judgeOn.provider,
+        gateModel: judgeOn.model,
     };
 }
 
 // The gate decided: decide_gate approves it — the app records that in its digest, delegated under
 // the person's queue approval — only when gateDecisionOf allows; otherwise it is the person's, with
 // every reason, recorded here. It never revises or declines a gate.
-async function decide(repository, runId, spec) {
-    const judge = spec ? readFileArg(spec) : null;
+async function decide(repository, runId, spec, rest = []) {
+    const reported = spec ? readFileArg(spec) : null;
     const state = readState(repository);
     const gate = state.held.find((g) => String(g.runId) === String(runId));
     if (!gate) throw new Error(`Run ${runId} stands at no gate held for ${repository} in the last gates.`);
     const key = gateKey(gate);
     if (state.gates[key]) throw new Error(`The gate ${gate.gate} of run ${runId} was decided already.`);
     const checked = state.facts[key];
-    if (gate.approval && judge && !checked) throw new Error(`Run facts for run ${runId} first: a gate is never approved unchecked.`);
+    if (gate.approval && reported && !checked) throw new Error(`Run facts for run ${runId} first: a gate is never approved unchecked.`);
+    // What judged it: this call's settings, else facts', else this session's as the judge reported it.
+    const judgeOn = judgeOnOf(rest) ?? checked?.judgeOn ?? gateJudgeOf();
+    const judge = reported ? { ...reported, provider: judgeOn.provider ?? reported.provider ?? null, model: judgeOn.model ?? reported.model ?? null } : null;
     let outcome = gateDecisionOf({ gate, failures: checked?.failures ?? [], judge });
     // The change moved since its checks were read: they no longer speak for it.
     if (outcome.decision === "approve" && headAt(repository, checked.worktree).head !== checked.head) {
@@ -691,7 +710,7 @@ async function decide(repository, runId, spec) {
     }
     if (outcome.decision === "approve") {
         try {
-            const answered = await call(repository, "decide_gate", { runId: gate.runId, gate: gate.gate, decision: "approve", note: outcome.note });
+            const answered = await call(repository, "decide_gate", decideGateArgsOf({ gate, note: outcome.note, judgeOn, judge }));
             if (answered?.by === "project-manager" && answered?.decision === "approve") {
                 state.gates[key] = { decision: "approve", at: new Date().toISOString() };
                 writeState(repository, state);
@@ -802,9 +821,11 @@ async function main([command, repository, ...rest]) {
         case "gates":
             return gates(repository);
         case "facts":
-            return facts(repository, rest[0], rest[1]);
-        case "decide":
-            return decide(repository, rest[0], rest[1]);
+        case "decide": {
+            // The judge file, when given, comes before the --gate-provider and --gate-model options.
+            const spec = rest[1] && !String(rest[1]).startsWith("--") ? rest[1] : null;
+            return (command === "facts" ? facts : decide)(repository, rest[0], spec, rest.slice(1));
+        }
         case "answer": {
             // Its settling line is checked before the call and travels with it: the app records the
             // answer, with that line, in its digest from the call itself.

@@ -12,7 +12,7 @@ You answer, decide gates, watch, steer, follow up, review, close and release for
 - Make every Backlog call through `node assets/pm-call.mjs <command> <owner/name>`, under the repository's own project manager grant (`assets/pm-grant.mjs`). Each prints JSON, or exits non-zero with why. Paths are from this folder.
 - A step's own command, else `pm-call.mjs call <repo> <tool> @<args file>` for a read or `notify`, whose `title` opens with `<owner/name> · `. Only `list_run_usage`, which the grant does not reach, goes to the `backlog` MCP server.
 - Your output is answers, gate decisions, steers, notifications and digest records; `gh` is for reading. Never write a file, branch, entry text or pull request, or anything to GitHub.
-- Arguments: the repository `owner/name`, none → this session's `git remote get-url origin`; `stall` [30], the minutes with no transcript activity that make a session stalled; `gateProvider`, `gateModel` [this session's], what a gate is judged on.
+- Arguments: the repository `owner/name`, none → this session's `git remote get-url origin`; `stall` [30], the minutes with no transcript activity that make a session stalled; `gateProvider`, `gateModel` [this session's], what a gate is judged on, passed to `facts` as `--gate-provider` and `--gate-model` when given.
 - `protected`: the repository's protected path globs, comma-separated, beside the ones always protected. Pace: the `/loop` interval, else 30 minutes.
 
 ## Each turn
