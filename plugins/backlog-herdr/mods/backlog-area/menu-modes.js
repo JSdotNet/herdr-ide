@@ -3,9 +3,10 @@
 //
 // Switching a mode selects that child of the stack (`layout.select`), as the Session header switches
 // its `views`; it never hides or shows a part, so Layout settings keeps every switch it had. Work
-// holds Shaping, Agents and Projects; the bell holds the questions Backlog waits on (backlog-notify,
-// role "menu"). The bell draws no word, only its icon and the count `backlog.needsYou` publishes,
-// in every mode. The window starts in Work (startCommand) and keeps the chosen mode until it closes;
+// holds Shaping, Agents and Projects; Reviews the team members' open pull requests (backlog-reviews),
+// counting those waiting on the person from `backlog.reviews`; the bell holds the questions Backlog
+// waits on (backlog-notify, role "menu"). The bell draws no word, only its icon and the count
+// `backlog.needsYou` publishes. Every count shows in every mode. The window starts in Work (startCommand) and keeps the chosen mode until it closes;
 // whatever opens the Notifications page also switches the menu to the bell (./buttons.js).
 
 export const MENU_STACK = "menu-modes";
@@ -14,6 +15,7 @@ export const START_MODE = "work";
 
 export const MENU_MODES = Object.freeze([
   { id: "work", child: "menu-work", label: "Work", icon: "work", word: "Work" },
+  { id: "reviews", child: "backlog-reviews", label: "Reviews", icon: "reviews", word: "Reviews", waiting: "for you" },
   { id: "notifications", child: "backlog-notifications", label: "Notifications", icon: "bell", word: null, waiting: "waiting" },
 ].map((m) => Object.freeze(m)));
 
@@ -36,14 +38,21 @@ export function activeMode(tree) {
   return MENU_MODES.find((m) => m.child === active)?.id ?? START_MODE;
 }
 
-// What waits in a mode: the bell's count from backlog.needsYou; Work counts nothing.
-export function modeCount(id, needsYou) {
-  if (id !== "notifications") return 0;
-  const count = Number(needsYou?.count);
+const countOf = (published) => {
+  const count = Number(published?.count);
   return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+};
+
+// What waits in a mode: the bell's count from backlog.needsYou, Reviews' from backlog.reviews (the
+// pull requests asking for the person's review or changed since it); Work counts nothing.
+export function modeCount(id, needsYou, reviews = null) {
+  if (id === "notifications") return countOf(needsYou);
+  if (id === "reviews") return countOf(reviews);
+  return 0;
 }
 
-// A mode's tooltip, which herdr reads as its accessible name: "Notifications, 4 waiting".
+// A mode's tooltip, which herdr reads as its accessible name: "Notifications, 4 waiting",
+// "Reviews, 3 for you".
 export function modeLabel(id, count) {
   const mode = BY_ID.get(id);
   if (!mode) return "";
@@ -51,17 +60,17 @@ export function modeLabel(id, count) {
 }
 
 // The switcher's buttons, in order: { id, word (null: icon only), icon, count, on, label }.
-export function switcherButtons(tree, needsYou) {
+export function switcherButtons(tree, needsYou, reviews = null) {
   const active = activeMode(tree);
   return MENU_MODES.map((m) => {
-    const count = modeCount(m.id, needsYou);
+    const count = modeCount(m.id, needsYou, reviews);
     return { id: m.id, word: m.word, icon: m.icon, count, on: m.id === active, label: modeLabel(m.id, count) };
   });
 }
 
 // The collapsed rail's icons, one per mode with its count; a click opens the menu in that mode.
-export function railButtons(tree, needsYou) {
-  return switcherButtons(tree, needsYou).map((b) => ({ ...b, label: `Open ${b.label}` }));
+export function railButtons(tree, needsYou, reviews = null) {
+  return switcherButtons(tree, needsYou, reviews).map((b) => ({ ...b, label: `Open ${b.label}` }));
 }
 
 // The command that shows a mode; null for a mode the menu does not have.

@@ -1,0 +1,90 @@
+// The Reviews mode's model: what the Menu draws from backlog.reviews (reviews.mjs's document). Pure,
+// so the tests load it without herdr.
+//
+// One foldable group per project, named by its alias, with the number waiting on the person (places
+// 1 and 2); inside it the rows in the document's order — by place, longest waiting first. Two
+// filters, a project and a team member; a filter's pick that no longer exists falls back to all.
+
+export const ALL_PROJECTS = "All projects";
+export const EVERYONE = "Everyone";
+export const READING = "Reading pull requests from GitHub…";
+export const NO_REVIEWS = "No team member is waiting for your review.";
+export const NO_MATCH = "Nothing matches these filters.";
+export const FAILURE = "Pull requests could not be read from GitHub. Check your GitHub sign-in, then try again.";
+export const PROJECT_FAILURE = "Could not be read from GitHub.";
+export const CHECKS_FAILING = "checks failing";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+export const forYou = (row) => row?.place === 1 || row?.place === 2;
+
+// How long since `since`: "5m", "3h", "2d".
+export function ageOf(since, now) {
+  const span = Math.max(0, now - (Number.isFinite(since) ? since : now));
+  if (span >= DAY) return `${Math.floor(span / DAY)}d`;
+  if (span >= HOUR) return `${Math.floor(span / HOUR)}h`;
+  return `${Math.max(1, Math.floor(span / MINUTE))}m`;
+}
+
+// What a row says of its place, and whether it is said in the needs-you colour.
+export function stateOf(row, now) {
+  const age = ageOf(row.since, now);
+  switch (row.place) {
+    case 1: return { text: `asked ${age} ago`, forYou: true };
+    case 2: return { text: `changed ${age} ago`, forYou: true };
+    case 3: return { text: `open ${age}`, forYou: false };
+    case 4: return { text: "waiting on author", forYou: false };
+    case 5: return { text: "approved", forYou: false };
+    default: return { text: "", forYou: false };
+  }
+}
+
+const projectsOf = (doc) => (Array.isArray(doc?.projects) ? doc.projects : []);
+const uniq = (list) => [...new Set(list)];
+
+// The filters' choices and picks: { projects, people, project, person, shown }. Hidden while there
+// is nothing to filter.
+export function filtersOf(doc, picked = {}) {
+  const projects = projectsOf(doc);
+  const aliases = uniq(projects.map((p) => p.alias));
+  const people = uniq(projects.flatMap((p) => p.rows ?? []).map((r) => r.author)).sort((a, b) => a.localeCompare(b));
+  return {
+    projects: [ALL_PROJECTS, ...aliases],
+    people: [EVERYONE, ...people],
+    project: aliases.includes(picked.project) ? picked.project : ALL_PROJECTS,
+    person: people.includes(picked.person) ? picked.person : EVERYONE,
+    shown: projects.some((p) => (p.rows ?? []).length > 0),
+  };
+}
+
+// The rows, groups and states the mode draws. `picked`: { project, person } as chosen; `folded`:
+// { <repository>: true } for a group folded shut.
+export function viewOf(doc, picked = {}, folded = {}, now = Date.now()) {
+  const filters = filtersOf(doc, picked);
+  const projects = projectsOf(doc);
+  const total = projects.reduce((n, p) => n + (p.rows ?? []).length, 0);
+  const base = { filters, groups: [], count: 0, message: null, failure: null };
+  if (!doc) return { ...base, message: READING };
+  if (total === 0 && (doc.error || (projects.length > 0 && projects.every((p) => p.error)))) return { ...base, failure: FAILURE };
+  const groups = [];
+  for (const p of projects) {
+    if (filters.project !== ALL_PROJECTS && p.alias !== filters.project) continue;
+    const rows = (p.rows ?? []).filter((r) => filters.person === EVERYONE || r.author === filters.person);
+    if (rows.length === 0 && !p.error) continue;
+    if (rows.length === 0 && filters.person !== EVERYONE) continue;
+    const open = folded[p.repository] !== true;
+    groups.push({
+      repository: p.repository, alias: p.alias, open, error: p.error ? PROJECT_FAILURE : null, why: p.error ?? null,
+      count: rows.filter(forYou).length,
+      rows: rows.map((r) => {
+        const state = stateOf(r, now);
+        return { number: r.number, title: r.title, url: r.url, author: r.author, state: state.text, forYou: state.forYou, warn: r.checksFailing ? CHECKS_FAILING : null };
+      }),
+    });
+  }
+  const count = projects.reduce((n, p) => n + (p.rows ?? []).filter(forYou).length, 0);
+  const message = groups.length > 0 ? null : total === 0 ? NO_REVIEWS : NO_MATCH;
+  return { ...base, groups, count, message };
+}

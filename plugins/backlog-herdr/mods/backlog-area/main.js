@@ -66,6 +66,8 @@ const FULL = "backlog.full";
 const QUEUE = "backlog.queue";
 // What the top bar's bell publishes: the menu's bell counts its `count` (./menu-modes.js).
 const NEEDS_YOU = "backlog.needsYou";
+// What the top bar's Reviews poll publishes: the Reviews mode counts its `count` (./menu-modes.js).
+const REVIEWS = "backlog.reviews";
 // The Dispatch switch's click, for backlog-queue to carry out: { paused, at }.
 const DISPATCH = "backlog.queue.dispatch";
 const VIEWS = { stack: "views" };
@@ -1036,10 +1038,10 @@ export default class Area extends View {
       .child(div().text_size(12).text_color(on ? t.muted : t.errorText).child(on ? "Dispatch on" : "Dispatch paused"));
   }
 
-  // The Menu's mode switcher, under its header: Work, then the bell — icon and count only, the
-  // count shown in every mode. A click selects that child of the menu-modes stack.
+  // The Menu's mode switcher, under its header: Work, Reviews, then the bell — icon and count only,
+  // each count shown in every mode. A click selects that child of the menu-modes stack.
   modesView(t) {
-    const buttons = switcherButtons(tree(), shared(NEEDS_YOU));
+    const buttons = switcherButtons(tree(), shared(NEEDS_YOU), shared(REVIEWS));
     return div().id("menu-modes-strip").size_full().pt(2).px(8).pb(8).bg(t.chrome).font_family(fonts.base)
       .child(h_flex().id("menu-modes-switch").w_full().p(2).gap(2).rounded(8).bg(t.background)
         .children(buttons.map((b) => h_flex().id(`menu-mode-${b.id}`).flex_auto().min_w(0).h(28).px(4).gap(6)
@@ -1056,7 +1058,7 @@ export default class Area extends View {
   // The collapsed Menu's icons under Expand: one per mode, its count under it; a click opens the
   // Menu in that mode.
   menuRailModes(t) {
-    return railButtons(tree(), shared(NEEDS_YOU)).map((b) => v_flex().id(`rail-mode-${b.id}`).w(28).py(4).gap(2)
+    return railButtons(tree(), shared(NEEDS_YOU), shared(REVIEWS)).map((b) => v_flex().id(`rail-mode-${b.id}`).w(28).py(4).gap(2)
       .items_center().rounded(6).cursor_pointer().tooltip(b.label)
       .when(b.on, (el) => el.bg(t.selected).text_color(t.foreground))
       .when(!b.on, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))

@@ -303,6 +303,14 @@ test("Work holds Shaping, Agents and Projects as before", () => {
   ]);
 });
 
+test("the Reviews mode sits between Work and the bell and lists the team's pull requests", () => {
+  const part = find(layout, "backlog-reviews");
+  assert.deepEqual(find(layout, MENU_STACK).children.map((c) => c.id), ["menu-work", "backlog-reviews", "backlog-notifications"]);
+  assert.equal(part.type, "block");
+  assert.equal(part.title, "Reviews");
+  assert.equal(part.content?.mod, "backlog-reviews");
+});
+
 test("the bell mode lists what Backlog is waiting on", () => {
   const part = find(layout, "backlog-notifications");
   assert.equal(find(layout, MENU_STACK).children.at(-1), part, "the bell is the last mode");
