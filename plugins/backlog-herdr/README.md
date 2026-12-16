@@ -1487,7 +1487,9 @@ A question is answered on the **Notifications page**, the Session area's `questi
 (`backlog-notify`, props `{ "view": "question" }`), the phone's card filling the area: on top the
 pager — Previous, *n / total* with a dot per question, Next — then the meta line — the kind and
 severity as glyphs, where the question came from and its age — then the whole title, the summary and
-the question's Markdown body, the evidence the asker gave, scrolling above the answers. It answers
+the question's Markdown body, the evidence the asker gave, scrolling above the answers. A delivery run's
+stages in that body (its `run-stages` fence) are a row of steps, as on the Backlog app's cards: a press
+opens what a stage reported, and a blocked stage or one without evidence starts open. It answers
 through `answer_question`, as this desktop, so the phone app and the Backlog app see the same
 question answered, then moves to the next open question; with none left it says *Nothing is waiting
 on you* and stays. It reads `list_needs_you` for the full questions only while it shows. The Session
@@ -1518,7 +1520,7 @@ there when none matches). A question with no live terminal selects `terminal: nu
 pane reads as nothing to follow — never the focused agent — until the page is left. A run question
 also offers **Changes**, **Delivery**, **Artifacts**, **Evidence** and, when its evidence names the devbook, **Devbook** — only those the Tool panes draw:
 each expands the Tool panes and selects that tab, and the page stays. `mods/backlog-notify/` holds
-the logic in `needs-you.js`, `notifications.js` and `review.js`, each with its tests.
+the logic in `needs-you.js`, `notifications.js`, `review.js` and `stages.js`, each with its tests.
 
 The bell publishes what waits in herdr's shared state, for the menu mods' badges and the
 Notifications part:

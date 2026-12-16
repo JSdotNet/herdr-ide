@@ -13,22 +13,24 @@
 // - props { view: "question" }: the Notifications page, a child of the Session area's views stack.
 //   It reads list_needs_you for the full questions only while it shows, and shows the picked one:
 //   the pager (Previous and Next move the pick), the meta line, the title, the summary, the Markdown
-//   body, the choices, a free-text answer and Answer, sent through answer_question so the phone app
-//   and the Backlog app see the question answered. After an answer it moves to the next open
-//   question. The question it shows selects its session for the tool panes
+//   body with a delivery run's stages drawn as steps (./stages.js), the choices, a free-text answer
+//   and Answer, sent through answer_question so the phone app and the Backlog app see the question
+//   answered. After an answer it moves to the next open question. The question it shows selects its
+//   session for the tool panes
 //   (backlog.selectedSession, from "notifications"): the session it waits in, the terminal running
 //   its delivery run, or — with no live terminal — nothing to follow (./notifications.js,
 //   ./review.js). A run question also offers its tool tabs, which show beside the page.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextView, Toggle } from "gpui-base";
 import { theme, props, shared, setShared, checking, layout, panes, run, terminals, agents, focused, window as app } from "herdr";
 import { SELECTED, candidates, findNode, reviewSteps, runOf, selection, terminalOf } from "./review.js";
 import { CONTENT, shownTabs, toolKey } from "./tool-tabs.js";
 import { BacklogClient } from "./backlog.js";
-import { badge, design, fonts, message, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
+import { badge, design, fonts, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
 import { SHARED, MOD, PICKED, OPEN_PAGE, without, answerArgs, bellLabel, sessionOf, metaOf, CLAUDE_CODE, MAX_DOTS } from "./needs-you.js";
 import { FROM, currentOf, evidenceOf, reviewTabs, leftPick, linkTarget, nextAfterAnswer, pageOrder, pageShown, rowsFrom, settledPick } from "./notifications.js";
+import { openAtFirst, splitBody, toggled } from "./stages.js";
 
 // How often the page reads Backlog while it shows, and how long after a failure.
 const POLL_MS = 5_000;
@@ -58,6 +60,8 @@ export default class Notifications extends View {
     // The question whose choices and words the page holds, and the one it selected the session for.
     this.answering = null;
     this.linked = null;
+    // The stage steps open on the shown question: { id, open }, null until one is pressed.
+    this.steps = null;
     this.input = InputState.new({ placeholder: "Or answer in your words" });
     this.input.on("change", (_e, cx) => { this.problem = null; cx.notify(); });
     this.input.on("submit", (_e, cx) => this.send(cx));
@@ -296,6 +300,43 @@ export default class Notifications extends View {
       .child(div().flex_none().child(m.age));
   }
 
+  // A delivery run's stages as a wrapping row of steps, as the Backlog app's card draws them; a
+  // press opens what that stage reported under the row.
+  stageSteps(t, q, stages) {
+    const open = this.steps?.id === q.id ? this.steps.open : openAtFirst(stages);
+    const inks = { done: state.done, blocked: t.errorText, skipped: t.muted };
+    const glyphs = { done: "✓", blocked: "!", skipped: "–" };
+    return v_flex().id("page-stages").gap(10)
+      .child(h_flex().flex_wrap().gap(8).children(stages.map((s, i) => {
+        const ink = inks[s.status];
+        const on = open.includes(i);
+        return Toggle.new(`stage-${i}`).pressed(on).accessibility_label(`${s.name}, ${s.word}`)
+          .flex().flex_col().min_w(132).px(10).py(6).gap(2).rounded(8).border(1).border_color(on ? ink : t.border).bg(on ? t.hover : t.chrome)
+          .cursor_pointer().hover((el) => el.bg(t.hover))
+          .on_change((_on, cx) => { this.steps = { id: q.id, open: toggled(open, i) }; cx.notify(); })
+          .child(h_flex().w_full().gap(6).items_center()
+            .child(div().size(16).flex_none().flex().items_center().justify_center().rounded_full().border(1).border_color(ink)
+              .text_color(ink).text_size(10).child(glyphs[s.status]))
+            .child(div().font_semibold().whitespace_nowrap().child(s.name)))
+          .child(h_flex().w_full().gap(8).items_center().text_size(12).text_color(t.muted)
+            .child(div().flex_1().child(s.word))
+            .child(div().flex_none().child(on ? "▴" : "▾")));
+      })))
+      .children(open.map((i) => v_flex().id(`stage-report-${i}`).pl(10).gap(2).border_l(2).border_color(inks[stages[i].status])
+        .child(div().font_semibold().child(stages[i].name))
+        .child(TextView.markdown(`page-stage-${q.id}-${i}`, stages[i].output).raw_html(false).selectable(true))));
+  }
+
+  // The question's evidence: its Markdown, with a run's stages as steps where the body lists them.
+  evidence(t, q, body) {
+    const { before, stages, after } = splitBody(body);
+    const markdown = (part, text) => TextView.markdown(`page-evidence-${q.id}${part}`, text).raw_html(false).selectable(true);
+    return v_flex().id("page-evidence").gap(10).pt(10).border_t(1).border_color(t.border)
+      .when(Boolean(before), (el) => el.child(markdown("", before)))
+      .when(stages.length > 0, (el) => el.child(this.stageSteps(t, q, stages)))
+      .when(Boolean(after), (el) => el.child(markdown("-after", after)));
+  }
+
   pageView(t) {
     const { question: q, index } = this.current();
     // The answer card filling the Session area, edged above in the needs-you colour.
@@ -319,8 +360,7 @@ export default class Notifications extends View {
       .child(div().id("page-question").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().gap(10).pr(6)
         .child(title(q.title))
         .when(Boolean(summary), (el) => el.child(div().text_color(t.muted).child(summary)))
-        .when(Boolean(body), (el) => el.child(div().id("page-evidence").pt(10).border_t(1).border_color(t.border)
-          .child(TextView.markdown(`page-evidence-${q.id}`, body).raw_html(false).selectable(true))))))
+        .when(Boolean(body), (el) => el.child(this.evidence(t, q, body)))))
       .when(Boolean(spec?.choices.length), (el) => el.child(h_flex().flex_wrap().gap(8)
         .children(spec.choices.map((c) => this.button(t, `choice-${c.id}`, c.label, { on: this.picked.includes(c.id) }, (cx) => this.pick(c.id, cx))))))
       .when(Boolean(spec?.takesText || spec?.choices.some((c) => c.takesText)), (el) => el.child(
