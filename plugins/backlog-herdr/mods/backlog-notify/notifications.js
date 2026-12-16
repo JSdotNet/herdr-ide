@@ -12,7 +12,7 @@ import { findNode, runOf, tabsFor } from "./review.js";
 // backlog.selectedSession's `from` for a pick made here (review.js selection()).
 export const FROM = "notifications";
 
-// The menu part's node (layouts/backlog.json sidebar-lists).
+// The bell mode's node: a child of the Menu's menu-modes stack (layouts/backlog.json).
 export const PART = "backlog-notifications";
 
 // The page: a child of the Session area's views stack (layouts/backlog.json).

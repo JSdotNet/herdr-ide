@@ -27,14 +27,24 @@
           "resizable": false,
           "children": [
             { "id": "sidebar-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "sidebar", "label": "Menu", "full": false, "newSession": true } } },
+            { "id": "sidebar-modes", "type": "block", "size": { "px": 42 }, "content": { "mod": "backlog-area", "props": { "modes": true } } },
             {
-              "id": "sidebar-lists",
-              "type": "column",
+              "id": "menu-modes",
+              "type": "stack",
+              "active": "menu-work",
               "children": [
-                { "id": "backlog-shaping", "type": "block", "size": { "weight": 1 }, "min": 34, "content": { "mod": "backlog-shaping" } },
-                { "id": "backlog-agents", "type": "block", "size": { "px": 166 }, "content": { "mod": "backlog-agents" } },
-                { "id": "backlog-projects", "type": "block", "size": { "weight": 2 }, "min": 120, "content": { "mod": "backlog-projects" } },
-                { "id": "backlog-notifications", "type": "block", "size": { "weight": 1 }, "min": 90, "content": { "mod": "backlog-notify", "props": { "role": "menu" } } }
+                {
+                  "id": "menu-work",
+                  "title": "Work",
+                  "type": "column",
+                  "children": [
+                    { "id": "backlog-shaping", "type": "block", "size": { "weight": 1 }, "min": 34, "content": { "mod": "backlog-shaping" } },
+                    { "id": "backlog-agents", "type": "block", "size": { "px": 166 }, "content": { "mod": "backlog-agents" } },
+                    { "id": "backlog-projects", "type": "block", "size": { "weight": 2 }, "min": 120, "content": { "mod": "backlog-projects" } }
+                  ]
+                },
+                { "id": "backlog-reviews", "title": "Reviews", "type": "block", "content": { "mod": "backlog-reviews" } },
+                { "id": "backlog-notifications", "title": "Notifications", "type": "block", "content": { "mod": "backlog-notify", "props": { "role": "menu" } } }
               ]
             },
             { "id": "sidebar-footer", "type": "block", "size": { "px": 37 }, "content": { "mod": "backlog-area", "props": { "footer": true } } }

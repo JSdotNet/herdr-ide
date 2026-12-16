@@ -1,0 +1,431 @@
+{
+  "data": {
+    "viewer": {
+      "login": "me-work"
+    },
+    "search": {
+      "nodes": [
+        {
+          "number": 412
+        },
+        {
+          "number": 88
+        }
+      ]
+    },
+    "repository": {
+      "pullRequests": {
+        "nodes": [
+          {
+            "number": 399,
+            "title": "Round prices in the basket",
+            "url": "https://github.com/acme/webshop/pull/399",
+            "isDraft": false,
+            "createdAt": "2026-12-09T04:00:00.000Z",
+            "headRefOid": "h399",
+            "author": {
+              "login": "Sanne",
+              "__typename": "User"
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "oid": "h399",
+                    "committedDate": "2026-12-09T04:00:00.000Z",
+                    "statusCheckRollup": null
+                  }
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": [
+                {
+                  "author": {
+                    "login": "me-work"
+                  },
+                  "state": "APPROVED",
+                  "submittedAt": "2026-12-16T06:00:00.000Z",
+                  "commit": {
+                    "oid": "h399"
+                  }
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 400,
+            "title": "Show stock on the product page",
+            "url": "https://github.com/acme/webshop/pull/400",
+            "isDraft": false,
+            "createdAt": "2026-12-14T12:00:00.000Z",
+            "headRefOid": "h400",
+            "author": {
+              "login": "Noor",
+              "__typename": "User"
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "oid": "h400",
+                    "committedDate": "2026-12-14T12:00:00.000Z",
+                    "statusCheckRollup": null
+                  }
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "timelineItems": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 401,
+            "title": "Rename the checkout steps",
+            "url": "https://github.com/acme/webshop/pull/401",
+            "isDraft": false,
+            "createdAt": "2026-12-13T08:00:00.000Z",
+            "headRefOid": "h401",
+            "author": {
+              "login": "Milan",
+              "__typename": "User"
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "oid": "h401",
+                    "committedDate": "2026-12-13T08:00:00.000Z",
+                    "statusCheckRollup": null
+                  }
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": [
+                {
+                  "author": {
+                    "login": "other"
+                  },
+                  "state": "APPROVED",
+                  "submittedAt": "2026-12-15T10:00:00.000Z",
+                  "commit": {
+                    "oid": "h401"
+                  }
+                },
+                {
+                  "author": {
+                    "login": "me-work"
+                  },
+                  "state": "CHANGES_REQUESTED",
+                  "submittedAt": "2026-12-16T16:00:00.000Z",
+                  "commit": {
+                    "oid": "h401"
+                  }
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 402,
+            "title": "WIP: new search",
+            "url": "https://github.com/acme/webshop/pull/402",
+            "isDraft": true,
+            "createdAt": "2026-12-13T18:00:00.000Z",
+            "headRefOid": "h402",
+            "author": {
+              "login": "Noor",
+              "__typename": "User"
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "oid": "h402",
+                    "committedDate": "2026-12-13T18:00:00.000Z",
+                    "statusCheckRollup": null
+                  }
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "timelineItems": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 403,
+            "title": "Bump lodash",
+            "url": "https://github.com/acme/webshop/pull/403",
+            "isDraft": false,
+            "createdAt": "2026-12-14T04:00:00.000Z",
+            "headRefOid": "h403",
+            "author": {
+              "login": "dependabot",
+              "__typename": "Bot"
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "oid": "h403",
+                    "committedDate": "2026-12-14T04:00:00.000Z",
+                    "statusCheckRollup": null
+                  }
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "timelineItems": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 404,
+            "title": "My own, from my other account",
+            "url": "https://github.com/acme/webshop/pull/404",
+            "isDraft": false,
+            "createdAt": "2026-12-14T14:00:00.000Z",
+            "headRefOid": "h404",
+            "author": {
+              "login": "me-private",
+              "__typename": "User"
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "oid": "h404",
+                    "committedDate": "2026-12-14T14:00:00.000Z",
+                    "statusCheckRollup": null
+                  }
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "timelineItems": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 405,
+            "title": "Show delivery days at checkout",
+            "url": "https://github.com/acme/webshop/pull/405",
+            "isDraft": false,
+            "createdAt": "2026-12-12T12:00:00.000Z",
+            "headRefOid": "b2",
+            "author": {
+              "login": "Noor",
+              "__typename": "User"
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "oid": "b2",
+                    "committedDate": "2026-12-16T12:00:00.000Z",
+                    "statusCheckRollup": null
+                  }
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": [
+                {
+                  "author": {
+                    "login": "me-work"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-12-15T12:00:00.000Z",
+                  "commit": {
+                    "oid": "a1"
+                  }
+                },
+                {
+                  "author": {
+                    "login": "me-work"
+                  },
+                  "state": "PENDING",
+                  "submittedAt": null,
+                  "commit": {
+                    "oid": "b2"
+                  }
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 406,
+            "title": "My own",
+            "url": "https://github.com/acme/webshop/pull/406",
+            "isDraft": false,
+            "createdAt": "2026-12-15T00:00:00.000Z",
+            "headRefOid": "h406",
+            "author": {
+              "login": "ME-WORK",
+              "__typename": "User"
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "oid": "h406",
+                    "committedDate": "2026-12-15T00:00:00.000Z",
+                    "statusCheckRollup": null
+                  }
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "timelineItems": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 407,
+            "title": "Update dependency react",
+            "url": "https://github.com/acme/webshop/pull/407",
+            "isDraft": false,
+            "createdAt": "2026-12-14T19:00:00.000Z",
+            "headRefOid": "h407",
+            "author": {
+              "login": "renovate[bot]",
+              "__typename": "User"
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "oid": "h407",
+                    "committedDate": "2026-12-14T19:00:00.000Z",
+                    "statusCheckRollup": null
+                  }
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "timelineItems": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 412,
+            "title": "Keep the basket after signing in",
+            "url": "https://github.com/acme/webshop/pull/412",
+            "isDraft": false,
+            "createdAt": "2026-12-13T12:00:00.000Z",
+            "headRefOid": "h412",
+            "author": {
+              "login": "Sanne",
+              "__typename": "User"
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "oid": "h412",
+                    "committedDate": "2026-12-13T12:00:00.000Z",
+                    "statusCheckRollup": null
+                  }
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "createdAt": "2026-12-15T00:00:00.000Z",
+                  "requestedReviewer": {
+                    "__typename": "User",
+                    "login": "someone"
+                  }
+                },
+                {
+                  "createdAt": "2026-12-15T12:00:00.000Z",
+                  "requestedReviewer": {
+                    "__typename": "User",
+                    "login": "me-work"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 88,
+            "title": "Retry a refund that timed out",
+            "url": "https://github.com/acme/webshop/pull/88",
+            "isDraft": false,
+            "createdAt": "2026-12-16T06:00:00.000Z",
+            "headRefOid": "h88",
+            "author": {
+              "login": "Milan",
+              "__typename": "User"
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "oid": "h88",
+                    "committedDate": "2026-12-16T06:00:00.000Z",
+                    "statusCheckRollup": {
+                      "state": "FAILURE"
+                    }
+                  }
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": [
+                {
+                  "author": {
+                    "login": "me-work"
+                  },
+                  "state": "APPROVED",
+                  "submittedAt": "2026-12-17T02:00:00.000Z",
+                  "commit": {
+                    "oid": "old"
+                  }
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "createdAt": "2026-12-17T07:00:00.000Z",
+                  "requestedReviewer": {
+                    "__typename": "Team",
+                    "slug": "payments"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}
