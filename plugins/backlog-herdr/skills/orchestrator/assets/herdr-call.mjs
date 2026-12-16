@@ -386,7 +386,14 @@ async function step(command, rest, given, plans = DEFAULTS.plans) {
                 }
                 if (address) labelled.set(id, address);
             }
-            return { outcomes: await deliverAnswers({ backlog, host, dispatcher, target: (d) => deliveryTarget(d, { records, labelled }) }) };
+            const outcomes = await deliverAnswers({ backlog, host, dispatcher, target: (d) => deliveryTarget(d, { records, labelled }) });
+            // A delivery names no repository: the session it went to does, in this orchestrator's records.
+            const repositoryOf = (id) => {
+                const delivery = pending.find((d) => d.id === id);
+                const session = delivery?.desktopSessionId ?? delivery?.sessionId ?? null;
+                return records.all().find((r) => r.transcriptId === session)?.repository ?? null;
+            };
+            return { outcomes: outcomes.map((o) => ({ ...o, repository: repositoryOf(o.id) })) };
         }
         case "count": {
             // A plan's children are no request started here, yet they count toward `sessions`.
