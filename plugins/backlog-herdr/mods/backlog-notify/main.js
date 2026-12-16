@@ -6,7 +6,7 @@
 // The top bar's bell (backlog-topbar) polls list_needs_you, publishes backlog.needsYou and raises
 // the toasts; its click, a toast's click and the palette open the page. This mod polls nothing on
 // its own. One mod, two copies:
-// - props { role: "menu" }: the Menu's fourth part, "4 · NOTIFICATIONS". Its header carries the
+// - props { role: "menu" }: the Menu's bell mode, "NOTIFICATIONS" (backlog-area's menu-modes.js). Its header carries the
 //   bell's count and tooltip; one row per open question from backlog.needsYou, oldest first, the
 //   picked one (backlog.selectedQuestion) highlighted. A row's click picks its question and runs
 //   backlog-area's notifications command, which expands the Session area and shows the page.
@@ -399,7 +399,7 @@ export default class Notifications extends View {
       .text_size(13)
       .text_color(t.foreground)
       .child(sectionHeader(h_flex().id("notifications-head").tooltip(label))
-        .child(div().flex_1().child("4 · NOTIFICATIONS"))
+        .child(div().flex_1().child("NOTIFICATIONS"))
         .child(div().flex_none().text_color(list.error ? t.dim : t.muted).child(svg(`mods/${MOD}/bell.svg`).size(12)))
         .when(list.count > 0, (el) => el.child(badge(div()).child(String(list.count)))))
       .child(v_flex().id("notifications-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()

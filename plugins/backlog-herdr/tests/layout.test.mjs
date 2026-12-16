@@ -11,6 +11,7 @@ import {
   activityButton, activityOnPage, answerPick, onNotifications, sessionTabs, commandCopy, restorableIds, headerButtons, viewAfterPick,
 } from "../mods/backlog-area/buttons.js";
 import { FULL as DIAGRAM_FULL, TOOLS_FULL } from "../mods/backlog-devbook/diagram.js";
+import { MENU_MODES, MENU_STACK, MENU_STRIP, selectMode, startCommand } from "../mods/backlog-area/menu-modes.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const layout = JSON.parse(fs.readFileSync(path.join(ROOT, "layouts", "backlog.json"), "utf8"));
@@ -276,13 +277,51 @@ test("picking a session while New session shows turns the Session area to its ch
   assert.equal(viewAfterPick(null), null);
 });
 
-test("the Menu's fourth part lists what Backlog is waiting on", () => {
-  const lists = find(layout, "sidebar-lists");
-  assert.deepEqual(lists.children.map((c) => c.id), ["backlog-shaping", "backlog-agents", "backlog-projects", "backlog-notifications"]);
+test("the Menu is its header, the mode switcher, one stack child per mode, and its footer", () => {
+  const sidebar = find(layout, "sidebar");
+  assert.deepEqual(sidebar.children.map((c) => c.id), ["sidebar-head", MENU_STRIP, MENU_STACK, "sidebar-footer"]);
+  const strip = find(layout, MENU_STRIP);
+  assert.equal(strip.type, "block");
+  assert.equal(typeof strip.size?.px, "number", "the switcher keeps its height");
+  assert.equal(strip.content?.mod, "backlog-area");
+  assert.deepEqual(strip.content.props, { modes: true }, "no area: it runs none of the headers' commands");
+  const stack = find(layout, MENU_STACK);
+  assert.equal(stack.type, "stack");
+  assert.deepEqual(stack.children.map((c) => c.id), MENU_MODES.map((m) => m.child), "one child per mode, in the switcher's order");
+  assert.equal(stack.active, find(layout, "menu-work").id, "the Menu opens on Work");
+  assert.equal(stack.header, undefined, "the switcher strip draws the modes, not a stack header");
+  for (const c of stack.children) assert.ok(typeof c.title === "string" && c.title.length > 0, `${c.id} has a title`);
+});
+
+test("Work holds Shaping, Agents and Projects as before", () => {
+  const work = find(layout, "menu-work");
+  assert.equal(work.type, "column");
+  assert.deepEqual(work.children.map((c) => [c.id, c.content?.mod, c.size, c.min]), [
+    ["backlog-shaping", "backlog-shaping", { weight: 1 }, 34],
+    ["backlog-agents", "backlog-agents", { px: 166 }, undefined],
+    ["backlog-projects", "backlog-projects", { weight: 2 }, 120],
+  ]);
+});
+
+test("the bell mode lists what Backlog is waiting on", () => {
   const part = find(layout, "backlog-notifications");
+  assert.equal(find(layout, MENU_STACK).children.at(-1), part, "the bell is the last mode");
   assert.equal(part.type, "block");
   assert.equal(part.content?.mod, "backlog-notify");
   assert.deepEqual(part.content.props, { role: "menu" });
+  assert.equal(find(layout, "sidebar-lists"), null, "the old column of four parts is gone");
+});
+
+test("switching a mode, the window's start and opening the page select only the menu stack", () => {
+  for (const m of MENU_MODES) {
+    const c = selectMode(m.id);
+    assert.equal(c.command, "layout.select");
+    assert.ok(find(layout, c.args.stack)?.children.some((ch) => ch.id === c.args.child), `${m.id} selects a child of the stack`);
+  }
+  assert.equal(startCommand(layout), null, "the shipped layout already starts in Work");
+  const shown = structuredClone(layout);
+  find(shown, MENU_STACK).active = "backlog-notifications";
+  assert.deepEqual(startCommand(shown), selectMode("work"));
 });
 
 test("the Notifications page is a view of the Session area, opened by backlog-area's command", () => {

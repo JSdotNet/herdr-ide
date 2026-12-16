@@ -45,10 +45,11 @@ export function restorableIds(shown, exists) {
 export const NEW_SESSION_VIEW = Object.freeze({ stack: "views", child: "new" });
 
 // The Notifications page: backlog-notify's view, a child of the Session area's stack. The top bar's
-// bell, a toast's click, the palette and a row of the Menu's Notifications part write the picked
+// bell, a toast's click, the palette and a row of the Menu's bell mode write the picked
 // question (backlog.selectedQuestion) and then run backlog-area's own command
 // (`backlog-area.notifications`), which expands a collapsed Session area — leaving full screen —
-// and shows the page, as New session does: some backlog-area copy always shows to run it.
+// shows the page and switches the Menu to its bell mode (./menu-modes.js), as New session does:
+// some backlog-area copy always shows to run it.
 export const NOTIFICATIONS_VIEW = Object.freeze({ stack: "views", child: "question" });
 export const NOTIFICATIONS_COMMAND = "notifications";
 

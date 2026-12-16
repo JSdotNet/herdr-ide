@@ -28,7 +28,7 @@ const tree = (over = {}) => ({
     ] },
     { id: "session-rail", hidden: over.rail ?? true },
     { id: "sidebar", type: "column", hidden: over.sidebar ?? false, children: [
-      { id: "sidebar-lists", type: "column", children: [{ id: "backlog-notifications" }] },
+      { id: "menu-modes", type: "stack", active: "menu-work", children: [{ id: "menu-work" }, { id: "backlog-notifications" }] },
     ] },
   ],
 });
