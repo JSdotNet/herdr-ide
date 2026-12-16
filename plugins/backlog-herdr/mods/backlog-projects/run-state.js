@@ -56,14 +56,19 @@ export function landsOnPlanBranch(pr) {
 }
 
 // Whether Personal Validation waits on the person: its stage is under way or parked, or the run
-// recorded a pending decision before it — and nobody has decided, and the run has not ended. A
-// Revise is recorded as rejected, so a stage under way again after one still waits.
+// recorded a pending decision and every stage before it is done or skipped — and nobody has
+// decided, and the run has not ended. A pending decision alone is not enough: a run can record one
+// long before it reaches the gate. A Revise is recorded as rejected, so a stage under way again
+// after one still waits.
 export function awaitsValidation(run) {
   if (!run || hasEnded(run)) return false;
-  const stage = (run.stages ?? []).find(isValidation);
-  if (!stage) return false;
+  const list = run.stages ?? [];
+  const at = list.findIndex(isValidation);
+  if (at < 0) return false;
+  const stage = list[at];
   if (stage.status === "in_progress" && !approved(run)) return true;
   if (decided(run)) return false;
   if (stage.status === "blocked") return true;
-  return String(run.approval?.decision ?? "").toLowerCase() === "pending" && stage.status !== "skipped";
+  if (stage.status === "skipped" || String(run.approval?.decision ?? "").toLowerCase() !== "pending") return false;
+  return list.slice(0, at).every((s) => s.status === "done" || s.status === "skipped");
 }
