@@ -383,9 +383,9 @@ export default class DeliveryTab extends View {
   // The run's header, stepper and detail; the stepper beside the detail, or above it when narrow.
   runView(t, root, r) {
     const s = this.shown;
-    const chip = statusChip(r);
+    const chip = statusChip(r, s.pr);
     const elapsed = elapsedOf(r);
-    const steps = stepsOf(r);
+    const steps = stepsOf(r, s.pr);
     const at = currentStepIndex(steps);
     const narrow = this.size ? this.width() < NARROW : false;
     const header = h_flex().id("run-head").flex_none().px(16).pt(14).pb(12).gap(12).items_start().flex_wrap().border_b(1).border_color(t.border)
