@@ -81,6 +81,26 @@ for (const mod of ["backlog-area", "backlog-sessions", "backlog-chat", "backlog-
   });
 }
 
+// Every gh call for a repository runs as the account the settings dialog chose for it, through one
+// module: backlog-area's github-accounts.js, copied as .mjs beside the Node scripts, and into every
+// other mod and skill that runs gh for a repository (each copy below mods/ or skills/ is found here).
+const GITHUB_ACCOUNTS = "mods/backlog-area/github-accounts.js";
+const githubCopies = (folder) => fs.readdirSync(path.join(ROOT, folder), { recursive: true })
+  .map((f) => `${folder}/${String(f).replace(/\\/g, "/")}`)
+  .filter((f) => /(^|\/)github-accounts\.m?js$/.test(f) && f !== GITHUB_ACCOUNTS);
+for (const copy of ["scripts/github-accounts.mjs", ...githubCopies("mods"), ...githubCopies("skills")]) {
+  test(`${copy} is ${GITHUB_ACCOUNTS}, unchanged`, () => {
+    const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8").replace(/\r\n/g, "\n");
+    assert.equal(read(copy), read(GITHUB_ACCOUNTS), `edit ${GITHUB_ACCOUNTS} and copy it to ${copy}`);
+  });
+}
+
+// The settings dialog reads Backlog's repositories for the GitHub account per repository.
+test("mods/backlog-area/backlog.js is mods/backlog-queue/backlog.js, unchanged", () => {
+  const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "backlog.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("backlog-area"), read("backlog-queue"), "edit mods/backlog-queue/backlog.js and copy it to mods/backlog-area/backlog.js");
+});
+
 // The Queue draws a plan request's progress as the Projects menu draws a plan's.
 test("mods/backlog-queue/progress.js is mods/backlog-projects/progress.js, unchanged", () => {
   const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "progress.js"), "utf8").replace(/\r\n/g, "\n");

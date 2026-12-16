@@ -17,7 +17,8 @@
 // settings"): each long-running agent's folder, the accounts — Claude config folders a start runs
 // under, with the account each agent, each repository and each profile uses — and the permission
 // profiles, kept in <app home>/backlog/agent-settings.json (./agent-settings.js, backlog-agents'
-// copy). Mods: the mods'
+// copy) — and the GitHub account gh runs as per Backlog repository, kept in
+// <app home>/backlog/github-accounts.json (./github-accounts.js). Mods: the mods'
 // self-update (./mods-update.js), offered when the installed backlog-herdr plugin is newer than the
 // stamp the last copy left: one click runs the plugin's scripts/install-mods.mjs. Never on its own.
 // With props.stack the strip also draws one tab per child of that stack, by its `title`: herdr-app
@@ -35,7 +36,7 @@
 // request (DISPATCH), since only that mod talks to Backlog.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Input, InputState } from "gpui-base";
+import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
 import { exists as fileExists, mkdir, readdir, readFile } from "fs/promises";
 import os from "os";
 import { agents, appHome, checking, closeOverlay, exec, home, layout, nextCommand, panes, pickFolder, focused, props, readTextFile, run, shared, setShared, spaces, theme, updates, window as app, writeTextFile } from "herdr";
@@ -47,6 +48,8 @@ import {
   settingsText as agentSettingsText, withAccount, withAgentAccount, withAgentModel, withFolder, withProfile, withRepositoryAccount, withoutAccount,
 } from "./agent-settings.js";
 import { claudeFiles } from "./claude-files.js";
+import { BacklogClient } from "./backlog.js";
+import { accountsFromStatus, activeRepositories, choiceFor, choiceState, choicesFrom, choicesText, githubAccountsPath, withChoice } from "./github-accounts.js";
 import { railButtons, selectMode, startCommand, switcherButtons } from "./menu-modes.js";
 import { SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
 import { CONTENT, autoCollapse, emptyLabel, holdsOpen, shownTabs, tabMark, toolKey, warmTab } from "./tool-tabs.js";
@@ -286,6 +289,33 @@ async function accountWarningsOf(settings) {
   return out;
 }
 
+// The GitHub account chosen per repository, as stored (`text`, the snapshot a write must still
+// match) and read (./github-accounts.js).
+async function loadGithubChoices() {
+  const text = await readTextFile(githubAccountsPath(appHome())).catch(() => null);
+  return { text, choices: choicesFrom(text) };
+}
+
+// Keeps the choices, unless the file changed since `text` was read (rejects then).
+async function saveGithubChoices(text, choices) {
+  const next = choicesText(choices);
+  await mkdir(`${appHome()}/backlog`, { recursive: true });
+  await writeTextFile(githubAccountsPath(appHome()), next, text);
+  return next;
+}
+
+// The accounts gh is signed in with on github.com. `gh auth status --json hosts` answers no token;
+// its stderr is never shown. Rejects when gh cannot be run.
+async function loadGithubAccounts() {
+  const r = await exec("gh", ["auth", "status", "--json", "hosts"], { timeout: 20000 });
+  const accounts = accountsFromStatus(r.stdout);
+  if (accounts.length === 0 && r.code !== 0) {
+    const plain = await exec("gh", ["auth", "status"], { timeout: 20000 });
+    return accountsFromStatus(`${plain.stdout ?? ""}\n${plain.stderr ?? ""}`);
+  }
+  return accounts;
+}
+
 // The long-running agents whose folder the Agents tab sets: backlog-agents' agents.js AGENTS, by
 // key and title (tests/layout-settings.test.mjs holds the two lists together).
 export const AGENT_FOLDERS = Object.freeze([
@@ -438,6 +468,9 @@ export default class Area extends View {
     this.newRepository = InputState.new({ placeholder: "owner/name" });
     this.accountNames = new Map();
     this.mods = { loaded: false, plugin: null, state: updateState(null, null), busy: false, error: null, info: null };
+    // GitHub account per repository: Backlog's repositories (null until read, [] when Backlog could
+    // not be read), gh's accounts (null when gh could not be read: choices show unchecked) and the stored choices; `drop` is the repository whose dropdown is open.
+    this.github = { text: null, choices: {}, repositories: null, accounts: null, loaded: false, busy: false, error: null, drop: null };
     if (checking()) return;
     this.tab = settingsTabFrom(shared(SETTINGS_TAB));
     setShared(SETTINGS_TAB, { tab: null, at: 0 });
@@ -453,6 +486,7 @@ export default class Area extends View {
       this.agentSettings.warnings = await accountWarningsOf(this.agentSettings.settings).catch(() => ({}));
       cx.notify();
     });
+    cx.spawn(async (cx) => this.loadGithub(cx));
     cx.spawn(async (cx) => {
       try {
         Object.assign(this.mods, await loadModsUpdate());
@@ -763,6 +797,116 @@ export default class Area extends View {
         .child(buttonStyle(div().id("repository-add-button")).flex_none().h(24).text_size(11).on_click((_e, cx) => this.addRepository(cx)).child("Add")));
   }
 
+  // Reads the stored choices, Backlog's repositories and gh's accounts; each failure says which
+  // and leaves the rest drawn.
+  async loadGithub(cx) {
+    const g = this.github;
+    const problems = [];
+    try {
+      Object.assign(g, await loadGithubChoices());
+    } catch (e) {
+      problems.push(`the stored choices could not be read: ${message(e)}`);
+    }
+    try {
+      g.repositories = activeRepositories(await new BacklogClient().call("list_repositories"));
+    } catch (e) {
+      g.repositories = [];
+      problems.push(`Backlog's repositories could not be read (${message(e)}); open Backlog and reopen this dialog`);
+    }
+    try {
+      g.accounts = await loadGithubAccounts();
+    } catch (e) {
+      g.accounts = null;
+      problems.push(`gh's accounts could not be read (${message(e)}); check that gh is installed and on PATH`);
+    }
+    g.error = problems.length > 0 ? `GitHub accounts: ${problems.join("; ")}.` : null;
+    g.loaded = true;
+    cx.notify();
+  }
+
+  // Sets one repository's GitHub account, null for the active account. A file changed elsewhere
+  // since it was read is read again, and the change is not kept.
+  chooseGithub(cx, repository, login) {
+    const g = this.github;
+    g.drop = null;
+    if (g.busy || !g.loaded) return;
+    let next;
+    try {
+      next = withChoice(g.choices, repository, login);
+    } catch (e) {
+      g.error = message(e);
+      cx.notify();
+      return;
+    }
+    g.busy = true;
+    g.error = null;
+    cx.spawn(async (cx) => {
+      try {
+        g.text = await saveGithubChoices(g.text, next);
+        g.choices = next;
+      } catch (e) {
+        try {
+          Object.assign(g, await loadGithubChoices());
+        } catch {}
+        g.error = `Not kept: ${message(e)}. The choices were read again; try once more.`;
+      }
+      g.busy = false;
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  // One repository: its name and a dropdown of Active account and each account gh reports. A chosen
+  // account gh no longer has stays chosen and says so.
+  githubRow(t, repository) {
+    const g = this.github;
+    const login = choiceFor(g.choices, repository);
+    const state = choiceState(login, g.accounts);
+    const open = g.drop === repository;
+    const pick = (id, label, on, value, note = null) => h_flex().id(id).gap(8).px(8).h(26).items_center().rounded(5).text_size(12).cursor_pointer()
+      .text_color(on ? t.foreground : t.muted)
+      .when(on, (el) => el.bg(t.selected))
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => this.chooseGithub(cx, repository, value))
+      .child(div().w(12).flex_none().text_color(t.accent).child(on ? "✓" : ""))
+      .child(div().flex_1().min_w(0).truncate().child(label))
+      .when(note !== null, (el) => el.child(div().flex_none().text_size(11).text_color(t.errorText).child(note)));
+    const accounts = g.accounts ?? [];
+    const options = [pick(`github-${repository}-active`, choiceState(null, accounts).label, login === null, null)]
+      .concat(accounts.map((a) => pick(`github-${repository}-user-${a.login}`, a.login, login !== null && a.login.toLowerCase() === login.toLowerCase(), a.login, a.signedIn ? null : "not signed in")));
+    if (login !== null && !accounts.some((a) => a.login.toLowerCase() === login.toLowerCase())) {
+      options.push(pick(`github-${repository}-user-${login}`, login, true, login, state.signedIn === null ? "not checked" : "not signed in"));
+    }
+    const chip = h_flex().id(`github-chip-${repository}`).flex_none().max_w(220).gap(4).px(8).h(24).items_center().rounded(6)
+      .border(1).border_color(open ? t.accent : state.signedIn === false ? t.errorText : t.border).bg(t.background).cursor_pointer()
+      .text_size(12).text_color(state.signedIn === false ? t.errorText : state.signedIn === null ? t.muted : t.foreground)
+      .child(div().min_w(0).truncate().child(state.label))
+      .child(div().flex_none().text_color(t.dim).child("▾"));
+    return h_flex().id(`github-${repository}`).flex_none().h(32).px(8).gap(8).items_center()
+      .child(div().flex_1().min_w(0).truncate().child(repository))
+      .child(Popover.new(`github-drop-${repository}`).anchor("top_right")
+        .open(open)
+        .on_open_change((o, cx) => { g.drop = o ? repository : null; cx.notify(); })
+        .trigger(chip)
+        .content(v_flex().w(240).p(4).gap(1).mt(4).rounded(8).bg(t.popover).border(1).border_color(t.border).children(options)));
+  }
+
+  // GitHub account per repository: which account gh runs as for each of Backlog's repositories that
+  // is not archived. Only the review features read it; every other gh call runs as gh's active account.
+  githubBlock(t) {
+    const g = this.github;
+    const unsigned = g.loaded ? (g.repositories ?? []).filter((r) => choiceState(choiceFor(g.choices, r), g.accounts).signedIn === false) : [];
+    return v_flex().id("github-accounts").flex_none()
+      .child(sectionHeader(h_flex().flex_none(), "GitHub account per repository"))
+      .child(hint(t, "The gh account reviews read and post as. Active account is whichever gh has active. A token is never stored here: it is read from gh for each call."))
+      .when(!g.loaded, (el) => el.child(hint(t, "Reading Backlog's repositories and gh's accounts…")))
+      .when(g.loaded && (g.repositories ?? []).length === 0 && g.error === null, (el) => el.child(hint(t, "Backlog lists no repository that is not archived.")))
+      .when(g.loaded, (el) => el.children((g.repositories ?? []).map((r) => this.githubRow(t, r))))
+      .when(unsigned.length > 0, (el) => el.child(div().flex_none().px(8).pb(4).text_size(11).text_color(t.errorText)
+        .child(`Not signed in to gh: the account chosen for ${unsigned.join(", ")}. Sign it in with gh auth login, or choose another; it is not replaced on its own.`)))
+      .when(g.error !== null, (el) => el.child(div().flex_none().px(8).pb(4).text_size(11).text_color(t.errorText).child(g.error)));
+  }
+
   // The model and effort each long-running agent starts on (`--model`, `--effort`): Claude's own
   // default when none is chosen. A pick in the chat's dropdown lasts for that session alone.
   modelsBlock(t) {
@@ -820,6 +964,7 @@ export default class Area extends View {
         .children(AGENT_FOLDERS.map((a) => this.folderRow(t, a))))
       .child(this.accountsBlock(t))
       .when(choices !== null, (el) => el.child(choices))
+      .child(this.githubBlock(t))
       .child(this.modelsBlock(t))
       .child(this.profileBlock(t, "agents"))
       .child(this.profileBlock(t, "entries"))

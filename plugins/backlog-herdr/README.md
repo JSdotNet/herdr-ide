@@ -1216,6 +1216,7 @@ reads it through its own copy of `mods/backlog-agents/agent-settings.js`, held b
 | Permission mode: Accept edits, Auto or Don't ask | the long-running agents and project managers; separately, the entry sessions the orchestrator and execute-plan start in their worktrees | `--permission-mode acceptEdits`, `auto` or `dontAsk`; `auto` when nothing is set. `bypassPermissions` is never offered, a stored one reads as `auto`, and the launcher refuses it |
 | Read installed plugin files without asking, off by default | the same two profiles | `--settings <herdr app home>/backlog/plugin-cache-read.json`, a file allowing `Read(~/.claude/plugins/cache/**)` and nothing else, so a skill reads its plugin's files with the file-read tool without a prompt; under another account `plugin-cache-read-<id>.json`, allowing that account's `plugins/cache/**` |
 | Model and effort: Claude's, or an alias (Opus, Fable, Sonnet, Haiku) and a level (Low to Max) | each of the four long-running agents | `--model <alias>` and `--effort <level>` after the profile's flags, so a Start, a resume and a restored terminal keep them; none for Claude's, which is the account's own default. A pick in the chat's dropdown lasts for that session alone |
+| GitHub account per repository | the review features' gh calls, see [GitHub account per repository](#github-account-per-repository) | `GH_TOKEN` for that gh child process alone; nothing for any other start |
 | Accounts, and who runs under which | see [Accounts](#accounts) | `--config-dir <the account's folder>`, before the mode; `--default-account` for Default chosen on purpose while accounts exist; nothing with no account |
 
 The switch is a settings file rather than `--add-dir`: an added folder the workspace trust does not
@@ -1268,6 +1269,32 @@ through their copy of `mods/backlog-agents/claude-files.js`, held byte for byte 
 `tests/shared-copies.test.mjs`: inside home with the file system, outside it through `node` and
 herdr's `readTextFile`. An account folder anywhere on disk is read, and one that cannot be read
 leaves the others as they were.
+
+### GitHub account per repository
+
+gh can be signed in with several GitHub accounts, and a review must read and post as the right one.
+The Agents tab lists each repository `list_repositories` answers that is not archived, read under
+the Herdr mods grant through backlog-area's copy of `backlog.js`, with a dropdown of **Active
+account** — whichever account gh has active, the default — and each github.com account
+`gh auth status --json hosts` reports. The choice is kept in
+`<herdr app home>/backlog/github-accounts.json` as `{ "<owner/name>": "<login>" }`; Active account is
+no entry. A chosen account gh no longer has, or has with a failing token, stays chosen and reads
+*no longer signed in*: it is never replaced by another.
+
+Only the review features use the choice; every other gh call runs as gh's active account, as
+before. They run gh through `runGh(repository, args)` in `mods/backlog-area/github-accounts.js`,
+copied as `scripts/github-accounts.mjs` for Node and into each mod or skill that needs it, all held
+byte for byte by `tests/shared-copies.test.mjs`:
+
+| Step | Does |
+| --- | --- |
+| Look up | the repository's login in `github-accounts.json`, without regard to case; none runs gh as it is |
+| Token | `gh auth token --hostname github.com --user <login>`, passed to that one child process as `GH_TOKEN` (and `GITHUB_TOKEN` dropped from it). Never `gh auth switch`, so no other session's gh changes account |
+| Answer | `{ ok, code, stdout, stderr, repository, account, error }`; `error` names the account and the repository and what to do — sign the account in with `gh auth login`, or choose another here |
+
+No token is stored, logged, shown or answered: output that holds one, or anything shaped like a
+GitHub token, reads `[token hidden]`. `tests/github-accounts.test.mjs` holds the lookup, a
+signed-out account and the output.
 
 ## The Backlog layout
 
