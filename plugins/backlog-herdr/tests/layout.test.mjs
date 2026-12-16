@@ -7,8 +7,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NEW_SESSION, followedSessionName, sessionHeaderName, sessionHeaderTip } from "../mods/backlog-area/scope.js";
 import {
-  ACTIVITY_PANE, ANSWER_COMMAND, NEW_SESSION_COMMAND, NEW_SESSION_VIEW, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW, PICKED_QUESTION, TOOLS_FULL_COMMAND,
-  activityButton, answerPick, commandCopy, restorableIds, headerButtons, viewAfterPick,
+  ACTIVITY_HELD, ACTIVITY_PANE, ANSWER_COMMAND, NEW_SESSION_COMMAND, NEW_SESSION_VIEW, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW, PICKED_QUESTION, TOOLS_FULL_COMMAND,
+  activityButton, activityOnPage, answerPick, onNotifications, sessionTabs, commandCopy, restorableIds, headerButtons, viewAfterPick,
 } from "../mods/backlog-area/buttons.js";
 import { FULL as DIAGRAM_FULL, TOOLS_FULL } from "../mods/backlog-devbook/diagram.js";
 
@@ -296,6 +296,55 @@ test("the Notifications page is a view of the Session area, opened by backlog-ar
   assert.equal(page.content?.mod, "backlog-notify");
   assert.equal(page.content.props?.view, "question");
   assert.equal(stack.active, "chat", "the Session area still opens on the chat");
+});
+
+test("the Notifications page hides the Activity pane and gives it back when left", () => {
+  const at = (active, hidden = false) => {
+    const tree = structuredClone(layout);
+    find(tree, "views").active = active;
+    if (hidden) find(tree, ACTIVITY_PANE).hidden = true;
+    return tree;
+  };
+  const hide = { command: "layout.hide", args: { id: "activity" } };
+  const show = { command: "layout.show", args: { id: "activity" } };
+  assert.equal(ACTIVITY_HELD, "backlog.activityHeld");
+  assert.equal(onNotifications(at("question")), true);
+  for (const view of ["chat", "main", "new"]) assert.equal(onNotifications(at(view)), false, view);
+  assert.equal(onNotifications(null), false);
+
+  assert.deepEqual(activityOnPage(at("question"), false), { held: true, command: hide }, "the page opens: hidden, and held");
+  assert.deepEqual(activityOnPage(at("question", true), true), { held: true, command: null }, "still on the page");
+  for (const view of ["chat", "main", "new"]) {
+    assert.deepEqual(activityOnPage(at(view, true), true), { held: false, command: show }, `left for ${view}: shown again`);
+  }
+  assert.deepEqual(activityOnPage(at("question", true), false), { held: false, command: null }, "hidden by the person: not held");
+  assert.deepEqual(activityOnPage(at("chat", true), false), { held: false, command: null }, "and stays hidden after the page");
+  assert.deepEqual(activityOnPage(at("chat"), false), { held: false, command: null }, "off the page nothing changes");
+  assert.deepEqual(activityOnPage(at("chat"), true), { held: false, command: null }, "already shown: only the flag clears");
+
+  const full = at("question", true);
+  find(full, "session").hidden = true;
+  assert.deepEqual(activityOnPage(full, true), { held: true, command: null }, "another area full screen changes nothing");
+  assert.deepEqual(activityOnPage(null, true), { held: false, command: null }, "a layout without the pane");
+});
+
+test("the Session header draws no Chat, Terminal or Activity on the Notifications page", () => {
+  const at = (active) => {
+    const tree = structuredClone(layout);
+    find(tree, "views").active = active;
+    return tree;
+  };
+  const props = find(layout, "session-head").content.props;
+  const stack = find(layout, "views");
+  for (const view of ["chat", "main", "new"]) {
+    const tabs = sessionTabs(at(view));
+    assert.deepEqual(tabs.map((v) => v.text), ["Chat", "Terminal"], view);
+    for (const v of tabs) assert.ok(stack.children.some((c) => c.id === v.child), `${v.child} is a view`);
+  }
+  assert.deepEqual(sessionTabs(at("question")), []);
+  assert.deepEqual(sessionTabs(null), []);
+  assert.deepEqual(headerButtons({ ...props, onPage: true }), ["full", "collapse"], "full screen and Collapse stay");
+  assert.deepEqual(headerButtons({ ...props, onPage: true, isFull: true }), ["full"]);
 });
 
 test("every node id in the layout is unique", () => {

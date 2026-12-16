@@ -2,12 +2,12 @@
 // the tests load it without herdr.
 //
 // "new": New session (props.newSession), which shows backlog-sessions' New session view.
-// "activity": shows or hides the Activity pane (props.activity, the Session header only), which stays
-// while the area is full screen. "full": full screen, or its way out while the area is full screen;
+// "activity": shows or hides the Activity pane (props.activity, the Session header only, and not
+// `onPage`, the Notifications page), which stays while the area is full screen. "full": full screen, or its way out while the area is full screen;
 // props.full false leaves it off (the Menu, whose column is the way to every session and is never
 // wanted alone). "collapse": to the rail, while the area is not full screen.
-export function headerButtons({ full = true, newSession = false, activity = false, isFull = false } = {}) {
-  const pop = activity === true ? ["activity"] : [];
+export function headerButtons({ full = true, newSession = false, activity = false, isFull = false, onPage = false } = {}) {
+  const pop = activity === true && !onPage ? ["activity"] : [];
   if (isFull) return [...pop, "full"];
   return [
     ...(newSession ? ["new"] : []),
@@ -51,6 +51,36 @@ export const NEW_SESSION_VIEW = Object.freeze({ stack: "views", child: "new" });
 // and shows the page, as New session does: some backlog-area copy always shows to run it.
 export const NOTIFICATIONS_VIEW = Object.freeze({ stack: "views", child: "question" });
 export const NOTIFICATIONS_COMMAND = "notifications";
+
+// Whether the Session area's stack is on the Notifications page. The page is about a question, not
+// one session, so the Session header draws no Chat, Terminal or Activity there.
+export const onNotifications = (tree) => findNode(tree, NOTIFICATIONS_VIEW.stack)?.active === NOTIFICATIONS_VIEW.child;
+
+// The views the Session header draws as tabs: Chat and Terminal, none on the Notifications page or
+// in a layout without the stack.
+export function sessionTabs(tree) {
+  if (!findNode(tree, NOTIFICATIONS_VIEW.stack) || onNotifications(tree)) return [];
+  return [{ child: "chat", text: "Chat" }, { child: "main", text: "Terminal" }];
+}
+
+// The shared flag that the page hid the Activity pane. herdr persists it as it does the pane's own
+// hidden state, so a restart on the page still brings the pane back once it is left.
+export const ACTIVITY_HELD = "backlog.activityHeld";
+
+// What keeps the Activity pane off the Notifications page: hidden there, and shown again once the
+// page is left, only when the page hid it (`held`), so a pane the person hid stays hidden. The
+// pane's own state counts, not its column's. Answers { held, command }, command null when the
+// layout already agrees.
+export function activityOnPage(tree, held) {
+  const pane = findNode(tree, ACTIVITY_PANE);
+  if (!pane) return { held: false, command: null };
+  const hidden = pane.hidden === true;
+  const set = (name) => ({ command: name, args: { id: ACTIVITY_PANE } });
+  if (onNotifications(tree)) {
+    return hidden ? { held: held === true, command: null } : { held: true, command: set("layout.hide") };
+  }
+  return { held: false, command: held === true && hidden ? set("layout.show") : null };
+}
 
 // The palette's "Answer what Backlog is waiting on" (this mod's mod.json): backlog-area's own
 // command, so it works with the top bar off. It writes a pick naming no question, which the page

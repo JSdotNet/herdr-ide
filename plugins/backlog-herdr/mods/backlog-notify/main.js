@@ -14,8 +14,9 @@
 //   It reads list_needs_you for the full questions only while it shows, and shows the picked one:
 //   the pager (Previous and Next move the pick), the meta line, the title, the summary, the Markdown
 //   body with a delivery run's stages drawn as steps (./stages.js), the choices, a free-text answer
-//   and Answer, sent through answer_question so the phone app and the Backlog app see the question answered. After an answer it moves to the next open
-//   question. The question it shows selects its session for the Activity pane and the tool panes
+//   and Answer, sent through answer_question so the phone app and the Backlog app see the question
+//   answered. After an answer it moves to the next open question. The question it shows selects its
+//   session for the tool panes
 //   (backlog.selectedSession, from "notifications"): the session it waits in, the terminal running
 //   its delivery run, or — with no live terminal — nothing to follow (./notifications.js,
 //   ./review.js). A run question also offers its tool tabs, which show beside the page.
