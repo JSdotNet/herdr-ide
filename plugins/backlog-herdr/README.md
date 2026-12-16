@@ -1586,7 +1586,15 @@ final-check run is also known by its argv naming the skill.
 A click focuses the session (`agent.focus`) and writes it to `backlog.selectedSession`. Long-running
 agents (`backlog.agent`) belong to Agents, and the sessions a plan starts (children of its terminal,
 labelled `backlog.entry`) to Projects, under their project; the `+PLAN` session itself stays here.
-The model is `shaping.js`, held by `shaping.test.mjs`.
+
+With no row the section collapses to its header (`1 · SHAPING`, 34 px, `COLLAPSED_PX`), so
+Agents, Projects and Notifications take the height, and it takes its weight of 1 back when a row
+appears. A one-second tick compares the rows with the block's size in herdr's `layout()` and runs
+`layout.resize` only when the section empties or fills; a height dragged open while it is empty
+goes back to the header, and one dragged while it has rows stays. The layout's `min` for the block
+is 34 so herdr does not hold it open. The collapsed section draws no hint: a session is marked as
+shaping work by its prefix, as above.
+The model is `shaping.js` (`resizeFor` for the size), held by `shaping.test.mjs`.
 
 ### Agents
 
