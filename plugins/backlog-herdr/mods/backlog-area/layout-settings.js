@@ -28,6 +28,7 @@ export const PARTS = Object.freeze([
   { id: "artifacts", label: "Artifacts", group: "Tool panes", parent: "tools", stack: "tool-tabs" },
   { id: "plan", label: "Plan", group: "Tool panes", parent: "tools", stack: "tool-tabs" },
   { id: "delivery", label: "Delivery", group: "Tool panes", parent: "tools", stack: "tool-tabs" },
+  { id: "evidence", label: "Evidence", group: "Tool panes", parent: "tools", stack: "tool-tabs" },
   { id: "queue", label: "Queue", group: "Queue", rail: "queue-rail" },
 ].map((p) => Object.freeze(p)));
 

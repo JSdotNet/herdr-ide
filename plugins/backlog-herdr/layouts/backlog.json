@@ -119,7 +119,8 @@
                 { "id": "devbook", "title": "Devbook", "type": "block", "content": { "mod": "backlog-devbook" } },
                 { "id": "artifacts", "title": "Artifacts", "type": "block", "content": { "mod": "backlog-artifacts" } },
                 { "id": "plan", "title": "Plan", "type": "block", "content": { "mod": "backlog-delivery", "props": { "view": "plan" } } },
-                { "id": "delivery", "title": "Delivery", "type": "block", "content": { "mod": "backlog-delivery" } }
+                { "id": "delivery", "title": "Delivery", "type": "block", "content": { "mod": "backlog-delivery" } },
+                { "id": "evidence", "title": "Evidence", "type": "block", "content": { "mod": "backlog-evidence" } }
               ]
             }
           ]

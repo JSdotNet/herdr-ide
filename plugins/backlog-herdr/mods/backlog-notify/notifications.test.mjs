@@ -183,6 +183,8 @@ test("the page offers a run's review tabs only where the Tool panes header shows
   const run = { subject: { context: "sessions", type: "run", id: "r" }, bodyMarkdown: "Edits .devbook/arc42" };
   assert.deepEqual(reviewTabs(run, ["delivery", "devbook"]).map((t) => t.child), ["delivery", "devbook"]);
   assert.deepEqual(reviewTabs(run, ["changes", "delivery", "artifacts", "devbook"]).map((t) => t.child), ["changes", "delivery", "artifacts", "devbook"]);
+  assert.deepEqual(reviewTabs(run, ["changes", "delivery", "artifacts", "devbook", "evidence"]).map((t) => t.child), ["changes", "delivery", "artifacts", "evidence", "devbook"],
+    "Evidence is offered while the header draws it");
   assert.deepEqual(reviewTabs(run, []), []);
   assert.deepEqual(reviewTabs({ subject: { context: "sessions", type: "session", id: "s" } }, ["changes"]), [], "only a run question offers them");
 });
