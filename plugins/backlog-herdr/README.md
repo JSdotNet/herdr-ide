@@ -602,7 +602,8 @@ else the focused agent, else the session it shows while its terminal lives (`dev
 another session's *This session* list is read afresh. It reads that session's devbook the way the
 desktop app does, from the Markdown in the session's worktree (its pane's folder, else its
 terminal's), and draws it as soon as it opens. Its tab is drawn while *This session* lists a
-chapter — Referenced, Changed or Noted (`session-list.js` `hasContent`) — and, for a question,
+chapter for any reason — Referenced, Changed or Noted, or, for a project manager, read by it
+(`session-list.js` `hasContent`) — and, for a question,
 when its evidence names the devbook. With no folder known it says so rather than waiting, and
 every Backlog read gives up after 20 seconds (timed with `cx.sleep`: herdr has no `setTimeout`),
 so one that hangs never stops the next read. Parsing the chapters and their delivery states runs
@@ -625,7 +626,7 @@ lists arc42 chapters 1, 2 and 10, the ones it reads.
 | Chapter header | the chapter's path in mono 11 px, its kind tag and title, then a chip row: its status, its sync verdict, the session's reasons and its open notes — see below | the chapter's own `meta`, the verdicts, "This session" and the note counts |
 | Chapter | the chosen chapter's body as Markdown, selectable, below the title and `meta` block the header draws; above it, a "changed here" mark for each heading the session's worktree added or renamed | `readTextFile` from the worktree into `TextView.markdown`; the headings against `git show <merge-base>:<path>`, a renamed chapter's at its old path |
 | Links | LINKS at the chapter's foot: a chip per C4 element, citing decision, related and depends-on chapter and referencing entry, then Open in Backlog — see below | the tree's chapter models, the in-progress entries and the session's |
-| Note box | opens on a selection; Post note sends the selected words quoted, then the note, to the section the selection starts in. Notes land on the default branch, so in a chapter the worktree changes the box first checks that address against the merge-base copy: a chapter new on the branch, or a section whose heading that copy lacks, says so in the box before Post note, and the note goes to the nearest enclosing heading the copy has, else to the chapter; a renamed chapter's note goes to its path there | `devbook_post_note`, kind `comment`, with the session's `sessionId`; the address against `git show <merge-base>:<path>` |
+| Note box | opens on a selection; Post note sends the selected words quoted, then the note, to the section the selection starts in. Notes land on the default branch, so the box first checks that address against the chapter's copy where the worktree's HEAD left the default branch, whenever the worktree's text differs from it — committed, uncommitted or unpushed, whatever *This session* lists (`note-target.js` `defaultCopy`): a chapter new on the branch, or a section whose heading that copy lacks, says so in the box before Post note, and the note goes to the nearest enclosing heading the copy has, else to the chapter; a renamed chapter's note goes to its path there | `devbook_post_note`, kind `comment`, with the session's `sessionId`; the address against `git show <merge-base>:<path>` |
 | Footer | the repository and where the tree was read: `worktree <folder>`, or `Default branch` | — |
 
 A session with no worktree, or one with no chapter under `.devbook/`, falls back to the app under

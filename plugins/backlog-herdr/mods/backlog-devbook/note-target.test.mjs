@@ -1,7 +1,7 @@
 // node --test note-target.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { noteTarget } from "./note-target.js";
+import { defaultCopy, noteTarget } from "./note-target.js";
 import { sectionAt, sectionHeadings } from "./devbook.js";
 
 const PATH = ".devbook/arc42/08-concepts.md";
@@ -82,4 +82,26 @@ test("setext headings and fenced lines read as sectionAt reads them", () => {
     { level: 2, text: "Part", slug: "part" },
   ]);
   assert.equal(sectionAt(md, md.indexOf("Body")), "part");
+});
+
+test("defaultCopy judges a chapter against its merge-base copy alone, whatever This session lists", () => {
+  const sha = "abc123";
+  // Unchanged, CRLF or not: no headings marked and no default-branch check, so no warning.
+  const same = defaultCopy({ path: PATH, markdown: base.replace(/\n/g, "\r\n"), base: sha, shown: base });
+  assert.deepEqual(same, { headings: [], base: undefined, onDefault: undefined });
+  // No merge base (no default branch to compare with): unchecked, as before.
+  assert.equal(defaultCopy({ path: PATH, markdown: base, base: null, shown: null }).onDefault, undefined);
+  // A heading added locally, committed or not, pushed or not: the note warns and moves up.
+  const edited = base.replace("## Notes", "### Backoff\n\nNew.\n\n## Notes");
+  const copy = defaultCopy({ path: PATH, markdown: edited, base: sha, shown: base });
+  assert.deepEqual(copy.headings.map((h) => h.slug), ["backoff"]);
+  const target = noteTarget({ path: PATH, markdown: edited, range: at(edited, "New."), onDefault: copy.onDefault });
+  assert.equal(target.address, `${PATH}#sync`);
+  assert.match(target.warning, /Backoff/);
+  // A chapter not on the default branch: the note goes to the chapter, with a warning.
+  const fresh = defaultCopy({ path: PATH, markdown: base, base: sha, shown: null });
+  assert.deepEqual(fresh.onDefault, { path: PATH, markdown: null });
+  assert.match(noteTarget({ path: PATH, markdown: base, range: at(base, "More"), onDefault: fresh.onDefault }).warning, /new on this branch/);
+  // A renamed chapter is checked at its old path.
+  assert.equal(defaultCopy({ path: PATH, markdown: edited, was: ".devbook/arc42/old.md", base: sha, shown: base }).onDefault.path, ".devbook/arc42/old.md");
 });

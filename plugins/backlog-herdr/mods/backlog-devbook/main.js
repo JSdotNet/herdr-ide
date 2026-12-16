@@ -46,7 +46,7 @@ import { agents, appHome, checking, exec, focused, home, panes, props, readTextF
 import { BacklogClient } from "./backlog.js";
 import { badge, button as buttonStyle, chip, colors, delivery as tones, fontWeight, fonts, message, palette, statusTones } from "./backlog-theme.js";
 import { SELECTED, chapterName, noteBody, repositoryOfRemote, sessionKindOf, tabAddress, timedClient, WRITES } from "./devbook.js";
-import { noteTarget } from "./note-target.js";
+import { defaultCopy, noteTarget } from "./note-target.js";
 import { HEADING_SIZES, notedRuns, sectionNoteCounts } from "./section-notes.js";
 import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
 import { chapterDelivery, deliveryContext, verdictsOf } from "./delivery-state.js";
@@ -66,7 +66,7 @@ import { c4Pane } from "./c4-artboard.js";
 import { openC4Area, openC4Element } from "./c4-open.js";
 import { sessionIdOf, transcriptAfter, transcriptOf } from "./claude-session.js";
 import {
-  RELATED_COLOUR, changedChapters, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, managerChapters, noteIdOf, planBranches,
+  RELATED_COLOUR, changedChapters, diffChanges, emptySessionFacts, foldSessionText, kindOf, managerChapters, noteIdOf, planBranches,
   postedNotesOf, relatedChapters, rowVerdict, sessionLine, withPostedNote, contentReport,
 } from "./session-list.js";
 import { CONTENT, reported } from "./tool-tabs.js";
@@ -117,6 +117,12 @@ async function inBatches(items, size, read) {
   const out = [];
   for (let i = 0; i < items.length; i += size) out.push(...(await Promise.all(items.slice(i, i + size).map(read))));
   return out;
+}
+
+// The remote's default branch, as origin/HEAD names it, else origin/main.
+async function defaultTarget(git) {
+  const head = await git(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+  return head?.code === 0 && head.stdout.trim() ? head.stdout.trim() : "origin/main";
 }
 
 export default class DevbookTab extends View {
@@ -540,9 +546,7 @@ export default class DevbookTab extends View {
     ]);
     const { plan, entries } = planBranches(refs?.code === 0 ? refs.stdout : "", conventions, slug);
     if (!plan) return none;
-    const head = await git(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
-    const target = head?.code === 0 && head.stdout.trim() ? head.stdout.trim() : "origin/main";
-    const merged = await git(["merge-base", plan, target]);
+    const merged = await git(["merge-base", plan, await defaultTarget(git)]);
     const base = merged?.code === 0 ? merged.stdout.trim() || null : null;
     const [diff, ...entryDiffs] = await Promise.all([
       base ? git(["diff", "--name-status", "-M", base, plan, "--", ".devbook"]) : null,
@@ -558,10 +562,7 @@ export default class DevbookTab extends View {
   async readChanged(root) {
     if (!root) return { base: null, changed: [], renamed: new Map() };
     const git = (args) => exec("git", ["-C", root, "-c", "core.quotePath=false", ...args], { timeout: 20_000 }).catch(() => null);
-    const head = await git(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
-    const target = head?.code === 0 && head.stdout.trim() ? head.stdout.trim() : "origin/main";
-    const merged = await git(["merge-base", "HEAD", target]);
-    const base = merged?.code === 0 ? merged.stdout.trim() || null : null;
+    const base = await this.defaultBase(root, git);
     const [diff, others] = await Promise.all([
       base ? git(["diff", "--name-status", "-M", base, "--", ".devbook"]) : null,
       git(["ls-files", "--others", "--exclude-standard", "--", ".devbook"]),
@@ -619,20 +620,46 @@ export default class DevbookTab extends View {
     });
   }
 
-  // The headings the session's worktree added or renamed in a chapter it changes, and its
-  // merge-base copy: no headings and base undefined when the chapter is unchanged or read from the
-  // app, base null when the chapter is new or its copy could not be read. `onDefault`, for
-  // noteTarget: the chapter's path and text at the merge base, undefined when there is none.
+  // The headings the session's worktree added or renamed in a chapter, its merge-base copy, and
+  // `onDefault` for noteTarget (./note-target.js defaultCopy), judged from the worktree itself:
+  // its text against where HEAD left the default branch, committed, uncommitted or unpushed alike.
+  // This session's Changed is not asked — a plan session's counts its pushed branches only, and it
+  // is empty while it reloads — so a note never misses the warning. A chapter read from the app
+  // (a project manager's, or a worktree with no .devbook) is the default branch's and not checked.
   async changedHere(root, path, markdown) {
-    const related = this.related;
-    if (!root || !related?.changed.has(path)) return { headings: [], base: undefined, onDefault: undefined };
-    let base = null;
-    const was = related.renamed?.get(path) ?? path;
-    if (related.base) {
-      const shown = await exec("git", ["-C", root, "show", `${related.base}:${was}`], { timeout: 10_000 }).catch(() => null);
-      if (shown?.code === 0) base = shown.stdout;
+    if (!root || this.source !== "worktree") return defaultCopy();
+    const git = (args) => exec("git", ["-C", root, "-c", "core.quotePath=false", ...args], { timeout: 10_000 }).catch(() => null);
+    const base = await this.defaultBase(root, git);
+    if (!base) return defaultCopy();
+    const show = async (p) => {
+      const out = await git(["show", `${base}:${p}`]);
+      return out?.code === 0 ? out.stdout : null;
+    };
+    let was = path;
+    let shown = await show(path);
+    if (shown === null) {
+      // Not there at its path: a chapter renamed on the branch is there at its old one.
+      const diff = await git(["diff", "--name-status", "-M", base, "--", ".devbook"]);
+      const from = diffChanges(diff?.code === 0 ? diff.stdout : "").renamed.get(path);
+      if (from) {
+        was = from;
+        shown = await show(from);
+      }
     }
-    return { headings: changedHeadings(base, markdown), base, onDefault: related.base ? { path: was, markdown: base } : undefined };
+    return defaultCopy({ path, markdown, was, base, shown });
+  }
+
+  // Where the worktree's HEAD left the default branch, remembered per worktree and HEAD commit for
+  // TREE_MS: a pull or rebase moves HEAD and so reads it afresh.
+  async defaultBase(root, git) {
+    const at = await git(["rev-parse", "HEAD"]);
+    const commit = at?.code === 0 ? at.stdout.trim() : null;
+    const kept = this.mergeBase;
+    if (commit && kept?.root === root && kept.commit === commit && Date.now() - kept.at < TREE_MS) return kept.base;
+    const merged = await git(["merge-base", "HEAD", await defaultTarget(git)]);
+    const base = merged?.code === 0 ? merged.stdout.trim() || null : null;
+    this.mergeBase = { root, commit, base, at: Date.now() };
+    return base;
   }
 
   // Where a note on the selection lands on the default branch, and why when not where it was made.

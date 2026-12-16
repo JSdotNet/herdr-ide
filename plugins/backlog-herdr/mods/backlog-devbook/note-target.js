@@ -6,6 +6,23 @@
 // note. No herdr import, so node --test reads it.
 
 import { noteAddress, sectionHeadings, sectionIndexAt } from "./devbook.js";
+import { changedHeadings } from "./session-list.js";
+
+const lf = (text) => String(text).replace(/\r\n/g, "\n");
+
+// A chapter of the worktree against the default branch, judged from the worktree alone — not from
+// what This session lists, which a plan session reads from its pushed branches and which is empty
+// while it reloads. `markdown` is the worktree's text at `path`; `base` the commit where the
+// worktree left the default branch, null when there is none; `shown` the chapter's text there at
+// `was` (its old path when renamed), null when it is not there. Answers { headings, base,
+// onDefault }: the headings the worktree added or renamed, the merge-base text, and noteTarget's
+// `onDefault` — all empty or undefined when there is no merge base or the text is unchanged.
+export function defaultCopy({ path, markdown, was = path, base = null, shown = null } = {}) {
+  const unchecked = { headings: [], base: undefined, onDefault: undefined };
+  if (!base || (shown !== null && shown !== undefined && lf(shown) === lf(markdown ?? ""))) return unchecked;
+  const copy = shown ?? null;
+  return { headings: changedHeadings(copy, markdown), base: copy, onDefault: { path: was || path, markdown: copy } };
+}
 
 // `path` and `markdown` are the worktree's; `range` the selection's range in the whole file, or
 // null. `onDefault` is the chapter as the default branch has it, from where the branch left it:
