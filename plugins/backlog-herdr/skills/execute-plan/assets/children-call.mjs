@@ -20,11 +20,10 @@ import os from "node:os";
 import path from "node:path";
 
 import { launchFrom, repositoryOfOrigin } from "./agent-settings.mjs";
+import { readHeartbeats } from "./manager-heartbeats.mjs";
 import { launcherMarks, managerOf, planChildren } from "./plan-children.mjs";
 
 const LAUNCHER = path.join(os.homedir(), ".config", "herdr-app", "bin", "start-claude.ps1").replace(/\\/g, "/");
-// Each project manager's last tick, one <owner__name>.json each, written by its pm-call.mjs.
-const MANAGERS = path.join(os.homedir(), ".config", "herdr-app", "backlog", "project-manager", "checked-in");
 const ROOT = process.env.BACKLOG_HERDR_WORKTREES ?? "D:/worktrees/herdr";
 
 const run = (command, args) => {
@@ -63,21 +62,6 @@ const marks = () => {
     }
 };
 
-// The project managers' heartbeats: { repository, at } each; a half-written one is skipped.
-const heartbeats = () => {
-    if (!fs.existsSync(MANAGERS)) return [];
-    return fs
-        .readdirSync(MANAGERS)
-        .filter((name) => name.endsWith(".json"))
-        .flatMap((name) => {
-            try {
-                return [JSON.parse(fs.readFileSync(path.join(MANAGERS, name), "utf8"))];
-            } catch {
-                return [];
-            }
-        });
-};
-
 const textOf = (value) => (String(value ?? "").startsWith("@") ? fs.readFileSync(String(value).slice(1), "utf8") : String(value ?? ""));
 
 async function main([command, ...rest]) {
@@ -97,7 +81,7 @@ async function main([command, ...rest]) {
         case "manager": {
             const repository = rest[0] ?? repositoryOf(cwd);
             if (!repository) throw new Error("usage: manager <owner/name>, or run it in a checkout with an origin");
-            return managerOf(heartbeats(), repository);
+            return managerOf(readHeartbeats(), repository);
         }
         default:
             throw new Error("usage: children-call.mjs start|children|manager");

@@ -13,8 +13,9 @@ import { projectManagerGrantOf } from "./pm-logic.mjs";
 
 const CALL_TIMEOUT_MS = 30_000;
 
-// The JSON-RPC response, whether the server answered plain JSON or server-sent events.
-function parseRpc(body) {
+// The JSON-RPC response, whether the server answered plain JSON or server-sent events. Also read
+// by the sequencer skill's sequencer-call.mjs, which relays an answer under the delivery grant.
+export function parseRpc(body) {
     const trimmed = String(body ?? "").trim();
     if (trimmed.startsWith("{")) return JSON.parse(trimmed);
     let found = null;

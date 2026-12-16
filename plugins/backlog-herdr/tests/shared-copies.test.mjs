@@ -18,10 +18,11 @@ const OWN = ["herdr-host.mjs", "herdr-call.mjs", "orchestrator-logic.mjs", "agen
 const dispatchAssets = fs.readdirSync(path.join(SHARED, DISPATCH)).filter((file) => file !== "fake-session-host.mjs");
 
 // The execute-plan brief, landing modes and handoff live in backlog-tools/resources/execute-plan/assets;
-// herdr's execute-plan reads its copies beside its own child-start helper.
+// herdr's execute-plan reads its copies beside its own child-start helper and the project managers'
+// heartbeat reader it shares with the sequencer skill.
 const PLAN = "resources/execute-plan/assets";
 const PLAN_OWN_FOLDER = "skills/execute-plan/assets";
-const PLAN_OWN = ["plan-children.mjs", "children-call.mjs", "agent-settings.mjs"];
+const PLAN_OWN = ["plan-children.mjs", "children-call.mjs", "agent-settings.mjs", "manager-heartbeats.mjs"];
 const planAssets = fs.readdirSync(path.join(SHARED, PLAN));
 
 const copies = [
