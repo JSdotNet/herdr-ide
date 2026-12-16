@@ -20,7 +20,8 @@
 //               (`hc get`'s status kind) is preceded by `hc interrupt`, Esc, which ends the dialog
 //               as the person's own Esc does — Claude records the question as declined — so the
 //               send lands as the next turn (local ADR 0041 §3)
-//   Clean Up    once the session's tab ended (its terminal gone, finished or back to a bare shell)
+//   Clean Up    the project manager's Release (pm-call.mjs release, local ADR 0080 §2 item 9):
+//               once the session's tab ended (its terminal gone, finished or back to a bare shell)
 //               and its worktree holds no uncommitted change (`git status --porcelain`): the
 //               Docker resources labelled backlog.worktree=<worktree> — `docker compose -p <project>
 //               down -v` for a compose project all of whose containers carry the label, then
@@ -103,8 +104,8 @@ export function launcherMarks(text) {
 
 // Whether a launcher's text declares it takes --backlog-worktree (start-claude.ps1's
 // "# accepts: --backlog-worktree" line), which sets BACKLOG_WORKTREE for claude. An older launcher
-// is passed none, as with the marker: its session's resources then carry no label, and Clean Up
-// leaves them.
+// is passed none, as with the marker: its session's resources then carry no label, and the project
+// manager's Release leaves them.
 export function launcherTakesWorktree(text) {
     return /^\s*# accepts: --backlog-worktree\s*$/m.test(String(text ?? ""));
 }
@@ -244,7 +245,8 @@ export function unlabelledInside(rows, folder) {
 // `docker system prune`. A container's anonymous volumes go with it (`docker rm -v`); the Aspire
 // networks its containers used, which carry no label, go by name once no container uses them.
 // `call(command, args)` answers { status, stdout, stderr }. Answers what it removed, the unlabelled
-// containers inside the worktree it left (unlabelledInside), `available: false` when docker cannot
+// containers inside the worktree it left (unlabelledInside) — `unlabelledUnread`, docker's reason,
+// when that read failed — `available: false` when docker cannot
 // be asked — `installed: false` when there is no docker at all, else its engine is not running —
 // and `failed` with each command that did not succeed.
 export async function removeWorktreeDocker({ call, folder }) {
@@ -272,6 +274,8 @@ export async function removeWorktreeDocker({ call, folder }) {
     // Read before anything goes: the unlabelled containers inside it, and the Aspire networks its own used.
     const everyContainer = await call("docker", ["ps", "-a", "--no-trunc", "--format", UNLABELLED_FORMAT]);
     const unlabelled = everyContainer.status === 0 ? unlabelledInside(String(everyContainer.stdout).split(/\r?\n/).filter((l) => l.trim()), folder) : [];
+    // A read that failed is said, so the release line never reads it as no unlabelled container.
+    const unlabelledUnread = everyContainer.status === 0 ? null : (everyContainer.stderr || everyContainer.stdout || `docker exited ${everyContainer.status}`).trim();
     const aspireNetworks = new Set();
     if (owned.size) {
         const inspected = await call("docker", ["inspect", "--format", "{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}", ...owned]);
@@ -314,7 +318,7 @@ export async function removeWorktreeDocker({ call, folder }) {
         if (rm.status === 0) removed.networks += 1;
         else failed.push(`docker network rm ${name}`);
     }
-    return { available: true, removed, failed, unlabelled };
+    return { available: true, removed, failed, unlabelled, ...(unlabelledUnread ? { unlabelledUnread } : {}) };
 }
 
 // A record store held in memory, for tests; herdr-call.mjs keeps one in a file.
@@ -520,6 +524,7 @@ export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT,
                 ...(failed.length ? { reason: `failed: ${failed.join(", ")}` } : {}),
                 removed: { ...docker.removed, worktree: present, tab },
                 ...(docker.unlabelled?.length ? { unlabelled: docker.unlabelled } : {}),
+                ...(docker.unlabelledUnread ? { unlabelledUnread: docker.unlabelledUnread } : {}),
             };
         },
     });

@@ -71,6 +71,7 @@ import {
     reportedMergeOrder,
     RESUME_MESSAGE,
     resumeDecision,
+    mendMax,
     roomLeft,
     routeInbox,
     startBranchFixer,
@@ -531,7 +532,8 @@ async function step(command, rest, given, plans = DEFAULTS.plans, sessions = DEF
         }
         case "mend": {
             const [folder, maxGiven] = rest;
-            const max = await maxOf(given, sessions, maxGiven);
+            // Two fixers a tick at most, within the room left; a given max only lowers that.
+            const max = mendMax((await roomNow(given, sessions)).room, maxGiven);
             // First each session this orchestrator started learns the pull request its worktree has
             // checked out, working or parked, so the mend below reads it as watched until its tab ends.
             // A read that fails is said once; the mend still runs.

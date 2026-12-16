@@ -237,8 +237,17 @@ export function roomLeft({ sessions = DEFAULTS.sessions, capacity = null, workin
     return Math.max(0, sessions - busy);
 }
 
+// The fixers a mend starts in one tick: two at most, never past the room left; a given max only
+// lowers that.
+export function mendMax(room, max) {
+    const cap = Math.min(Math.max(0, Number(room) || 0), 2);
+    return max === undefined || max === null ? cap : Math.min(cap, Number(max));
+}
+
 // The sessions this tick started that the check-in's count predates: each dispatch that holds a
 // claim and each resume. A fixer is counted among the working fixers instead, never also here.
+// `refused` counts too: it is a session already started whose `started` mark Backlog then refused
+// (dispatcher-logic.mjs' dispatchRequest), so it runs and takes room all the same.
 export function startsThisTick(log) {
     let starts = 0;
     for (const { command, result } of log ?? []) {

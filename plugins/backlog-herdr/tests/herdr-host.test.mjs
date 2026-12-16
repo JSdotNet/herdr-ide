@@ -34,6 +34,7 @@ import {
 } from "../skills/orchestrator/assets/herdr-host.mjs";
 import { canCleanUp, OPERATIONS, WORKTREE_ENV, WORKTREE_LABEL } from "../skills/orchestrator/assets/session-host-port.mjs";
 import { fixBrief } from "../../backlog-tools/resources/dispatch/assets/mend-logic.mjs";
+import { releaseLine } from "../skills/project-manager/assets/pm-logic.mjs";
 import { fakeSessionHost } from "../../backlog-tools/resources/dispatch/assets/fake-session-host.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -615,6 +616,17 @@ test("an unlabelled container whose compose folder or devcontainer folder lies i
     const answer = await removeWorktreeDocker({ call: engine.call, folder: FOLDER });
     assert.deepEqual(answer.unlabelled, [{ id: "c1", name: "x1-api-1", via: "compose", path: "D:/worktrees/herdr/Backlog/x-1" }]);
     assert.deepEqual(engine.state.containers.map((c) => c.id), ["c1"], "warned of, not removed");
+});
+
+test("an unlabelled-container read that fails is said, not taken for none", async () => {
+    const engine = dockerEngine({ containers: [{ id: "c2", labels: owned() }] });
+    const call = async (command, args) => (args.some((a) => String(a).includes("devcontainer.local_folder")) ? { status: 1, stdout: "", stderr: "permission denied" } : engine.call(command, args));
+    const answer = await removeWorktreeDocker({ call, folder: FOLDER });
+    assert.deepEqual(answer.unlabelled, []);
+    assert.match(answer.unlabelledUnread, /permission denied/);
+    const line = releaseLine([{ outcome: "cleaned", folder: FOLDER, removed: { containers: 1 }, unlabelledUnread: answer.unlabelledUnread }]);
+    assert.match(line, /warning, the unlabelled-container read failed for x-1 \(permission denied\)/);
+    assert.doesNotMatch(line, /unlabelled containers left inside a worktree: $/);
 });
 
 test("with no docker there is nothing to remove; an engine that is down is said", async () => {

@@ -961,8 +961,8 @@ test("Release looks up an update fixer's own pull request by number, and any oth
 
 // pm-call.mjs release: the orchestrator's record of two sessions in this repository — one merged
 // and ended, one ended with uncommitted changes — and one of another repository's, merged and ended.
-function releaseHarness({ limits = { budget: { reached: false } } } = {}) {
-  const records = [
+function releaseHarness({ limits = { budget: { reached: false } }, records: given = null, docker = {} } = {}) {
+  const records = given ?? [
     { transcriptId: "s-a", repository: REPO, title: "A", cwd: "D:/Repos/Backlog", folder: "D:/w/a", branch: "herdr/a", terminal: "ta", startedAt: 0 },
     { transcriptId: "s-b", repository: REPO, title: "B", cwd: "D:/Repos/Backlog", folder: "D:/w/b", branch: "herdr/b", terminal: "tb", startedAt: 0 },
     { transcriptId: "s-o", repository: OTHER, title: "O", cwd: "D:/Repos/Other", folder: "D:/w/o", branch: "herdr/o", terminal: "to", startedAt: 0 },
@@ -980,6 +980,7 @@ function releaseHarness({ limits = { budget: { reached: false } } } = {}) {
     "volume ls": "",
     "network ls": "",
     "tab.close": { ok: true },
+    ...docker,
   });
   const orchestratorFile = path.join(h.home, ".config", "herdr-app", "backlog", "orchestrator-sessions.json");
   return { ...h, orchestratorFile };
@@ -989,7 +990,7 @@ test("release takes its own repository's finished sessions through Clean Up, kee
   const h = releaseHarness();
   const before = fs.readFileSync(h.orchestratorFile, "utf8");
   assert.equal(h.pm("tick", REPO, "--session", "pm").status, 0);
-  const r = h.pm("release", REPO);
+  const r = h.pm("release", REPO, "--session", "pm");
   assert.equal(r.status, 0, r.err);
   assert.deepEqual(r.out.outcomes.map((o) => [o.transcriptId, o.outcome, o.reason ?? null]), [["s-a", "cleaned", null], ["s-b", "skipped", "uncommitted changes"]]);
   assert.deepEqual(r.out.outcomes[0].unlabelled, [{ id: "c9", name: "vsc-a", via: "devcontainer", path: "D:/w/a" }]);
@@ -1004,22 +1005,84 @@ test("release takes its own repository's finished sessions through Clean Up, kee
   assert.ok(!calls.some((c) => c.includes("system")), "never docker system prune");
   assert.ok(calls.some((c) => c.includes("tab.close") && c.includes("tab-ta")));
   // Released once: the next release passes it over.
-  const again = h.pm("release", REPO);
+  const again = h.pm("release", REPO, "--session", "pm");
   assert.deepEqual(again.out.outcomes.map((o) => o.transcriptId), ["s-b"]);
 });
 
 test("release does nothing while the kill switch is on", () => {
   const h = releaseHarness({ limits: { killSwitch: true } });
   assert.equal(h.pm("tick", REPO, "--session", "pm").status, 0);
-  const r = h.pm("release", REPO);
+  const r = h.pm("release", REPO, "--session", "pm");
   assert.equal(r.status, 0, r.err);
   assert.deepEqual([r.out.stopped, r.out.outcomes], [true, []]);
   assert.ok(!h.toolCalls().some((a) => a.join(" ").includes("worktree remove") || a.join(" ").includes("tab.close")));
 });
 
+// The project manager's own state file, as pm-call.mjs keeps it.
+const pmStateOf = (h) => JSON.parse(fs.readFileSync(path.join(h.stateDir, "JSdotNet__Backlog.json"), "utf8"));
+const seedPmState = (h, state) => {
+  fs.mkdirSync(h.stateDir, { recursive: true });
+  fs.writeFileSync(path.join(h.stateDir, "JSdotNet__Backlog.json"), JSON.stringify(state));
+};
+const setAnswers = (h, answers) => fs.writeFileSync(path.join(h.home, "answers.json"), JSON.stringify(answers));
+
+test("release reads the kill switch fresh at release time, not from the last tick", () => {
+  const h = releaseHarness();
+  assert.equal(h.pm("tick", REPO, "--session", "pm").status, 0);
+  // The person turned the kill switch on after the tick.
+  setAnswers(h, { check_in: { command: "stop", limits: { killSwitch: true } } });
+  const r = h.pm("release", REPO, "--session", "pm");
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual([r.out.stopped, r.out.outcomes], [true, []]);
+  assert.ok(h.calls().some((c) => c.tool === "check_in" && c.args.sessionId === "pm"), "release checks in for its limits");
+  assert.ok(!h.toolCalls().some((a) => a.join(" ").includes("worktree remove") || a.join(" ").includes("tab.close")));
+});
+
+test("release releases nothing when the limits cannot be read now, whatever the last tick read", () => {
+  const h = releaseHarness();
+  assert.equal(h.pm("tick", REPO, "--session", "pm").status, 0);
+  setAnswers(h, { check_in: { refused: "Backlog answered 503." } });
+  const r = h.pm("release", REPO, "--session", "pm");
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual(r.out.outcomes, []);
+  assert.match(r.out.held, /limits/);
+  assert.ok(!h.toolCalls().some((a) => a.join(" ").includes("worktree remove") || a.join(" ").includes("tab.close")));
+});
+
+test("a resumed session — no terminal yet, the one it left behind ended — is live: release takes nothing of it", () => {
+  const now = Date.now();
+  const records = [
+    // Resumed away from `ta`, which the project manager had found and kept.
+    { transcriptId: "s-a", repository: REPO, title: "A", cwd: "D:/Repos/Backlog", folder: "D:/w/a", branch: "herdr/a", terminal: null, previousTerminal: "ta", startedAt: now },
+    // Resumed with no terminal ever recorded: what it kept predates the resume.
+    { transcriptId: "s-c", repository: REPO, title: "C", cwd: "D:/Repos/Backlog", folder: "D:/w/c", branch: "herdr/c", terminal: null, previousTerminal: null, startedAt: now },
+    // The orchestrator recorded its terminal: what the project manager kept for it goes.
+    { transcriptId: "s-b", repository: REPO, title: "B", cwd: "D:/Repos/Backlog", folder: "D:/w/b", branch: "herdr/b", terminal: "tb", startedAt: 0 },
+  ];
+  const h = releaseHarness({ records, docker: { "ls --json --all": { terminals: ["ta", "tb", "tc"].map((address) => ({ address, agent: "claude-code", state: "finished", cwd: `D:/w/${address.slice(1)}`, labels: { "herdr.tab": `tab-${address}` } })) } } });
+  seedPmState(h, { terminals: { "s-a": "ta", "s-c": { address: "tc", at: now - 60_000 }, "s-b": { address: "tb", at: 0 } } });
+  const r = h.pm("release", REPO, "--session", "pm");
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual(r.out.outcomes.map((o) => o.transcriptId), ["s-b"], "only the session whose terminal the orchestrator recorded");
+  const calls = h.toolCalls().map((a) => a.join(" "));
+  assert.ok(!calls.some((c) => c.includes("D:/w/a") || c.includes("D:/w/c") || c.includes("tab-ta") || c.includes("tab-tc")), "nothing of a resumed session is touched");
+  assert.ok(!calls.some((c) => c.includes("rm -f")), "no container of it is removed");
+  const kept = pmStateOf(h).terminals ?? {};
+  assert.equal(kept["s-b"], undefined, "the cache entry goes once the orchestrator records a terminal");
+});
+
 test("SKILL.md releases as a step and reports it", () => {
   const text = fs.readFileSync(path.join(SKILL, "SKILL.md"), "utf8");
   for (const phrase of ["**Release**", "pm-call.mjs release", "released"]) assert.ok(text.includes(phrase), `SKILL.md never names ${phrase}`);
+});
+
+test("facts and decide refuse an option they do not know", () => {
+  const h = harness({});
+  for (const command of ["facts", "decide"]) {
+    const r = h.pm(command, REPO, "run-1", "--gate-providr", "openai");
+    assert.equal(r.status, 1, `${command} took --gate-providr`);
+    assert.match(r.err, /--gate-providr/);
+  }
 });
 
 // ── The gate judge's provider and model (ADR 0081 §5) ──────────────────────────────────────

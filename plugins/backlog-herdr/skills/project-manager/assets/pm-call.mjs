@@ -6,7 +6,7 @@
 //   node pm-call.mjs steer <owner/name> <session id> @file              send a steer to its terminal (hc send)
 //   node pm-call.mjs followed <owner/name> <run id> @file               record a blocked run's follow-up
 //   node pm-call.mjs close <owner/name>                                 move entries whose pull request merged to Done
-//   node pm-call.mjs release <owner/name>                               release what its finished sessions used
+//   node pm-call.mjs release <owner/name> --session <id>                release what its finished sessions used
 //   node pm-call.mjs prs <owner/name>                                   its open pull requests with a new head, and the merge order
 //   node pm-call.mjs verdict <owner/name> <number> @file                record one verdict for a pull request's head commit
 //   node pm-call.mjs noted <owner/name> <number>                        record its verdict note against the entry (comment)
@@ -182,6 +182,18 @@ function orchestrated(repository) {
 // The orchestrator's records of this repository's sessions, read only: herdr-host.mjs' cleanUp
 // runs over them, and each write it makes — the terminal it found, the session released — goes to
 // this project manager's own state (`released`, `terminals`), never to orchestrator-sessions.json.
+// A terminal it found is kept with when it was found, and stands for the record's only while the
+// orchestrator records none, it is not the one the session was resumed away from
+// (`previousTerminal`), and it was found after the session last started (`startedAt`). A record
+// resumed — `previousTerminal` written — whose new terminal the orchestrator has not recorded yet
+// is live: it is left out, so nothing of it is released.
+function keptTerminal(record, kept) {
+    const found = typeof kept === "string" ? { address: kept, at: null } : kept;
+    if (!found?.address || found.address === record.previousTerminal) return null;
+    if (Number.isFinite(record.startedAt) && !(Number.isFinite(found.at) && found.at >= record.startedAt)) return null;
+    return found.address;
+}
+
 function releaseRecords(repository) {
     const recorded = () => {
         if (!fs.existsSync(ORCHESTRATED)) return [];
@@ -191,24 +203,46 @@ function releaseRecords(repository) {
     return {
         all() {
             const { released = {}, terminals = {} } = readState(repository);
-            return recorded().map((r) => ({ ...r, terminal: r.terminal ?? terminals[r.transcriptId] ?? null, ...(released[r.transcriptId]?.cleanedAt ? { cleanedAt: released[r.transcriptId].cleanedAt } : {}) }));
+            return recorded()
+                .map((r) => ({ ...r, terminal: r.terminal ?? keptTerminal(r, terminals[r.transcriptId]) ?? null }))
+                .filter((r) => r.terminal || !("previousTerminal" in r))
+                .map((r) => ({ ...r, ...(released[r.transcriptId]?.cleanedAt ? { cleanedAt: released[r.transcriptId].cleanedAt } : {}) }));
         },
         put({ transcriptId, terminal, cleanedAt }) {
             const state = readState(repository);
-            if (terminal) state.terminals = { ...(state.terminals ?? {}), [transcriptId]: terminal };
+            if (terminal) state.terminals = { ...(state.terminals ?? {}), [transcriptId]: { address: terminal, at: Date.now() } };
             if (cleanedAt) state.released = { ...(state.released ?? {}), [transcriptId]: { cleanedAt, at: new Date().toISOString() } };
+            writeState(repository, state);
+        },
+        // A terminal kept for a record the orchestrator has since given its own is dropped.
+        prune() {
+            const state = readState(repository);
+            const own = new Set(recorded().filter((r) => r.terminal).map((r) => r.transcriptId));
+            const kept = Object.entries(state.terminals ?? {}).filter(([id]) => !own.has(id));
+            if (kept.length === Object.keys(state.terminals ?? {}).length) return;
+            state.terminals = Object.fromEntries(kept);
             writeState(repository, state);
         },
     };
 }
 
 // Release (local ADR 0080 §2 item 9): each of its repository's sessions whose pull request merged or
-// closed and whose tab ended, through herdr-host.mjs' cleanUp. Nothing while the kill switch is on,
-// nor while the last check-in's limits are unread.
-async function release(repository) {
-    const { limits } = readState(repository);
-    if (!limits) return { repository, stopped: false, held: "the limits are unread: run tick first", outcomes: [], line: null };
+// closed and whose tab ended, through herdr-host.mjs' cleanUp. The limits are read now, by a check-in
+// under its grant — never the last tick's — and nothing is released while the kill switch is on or
+// when they cannot be read.
+async function release(repository, rest = []) {
+    const sessionId = optionOf(rest, "session", process.env.CLAUDE_CODE_SESSION_ID ?? null);
+    const held = (why) => ({ repository, stopped: false, held: why, outcomes: [], line: null });
+    if (!sessionId) return held("the limits cannot be read: release needs --session <this session's id> to check in");
+    let limits;
+    try {
+        limits = limitsFrom({ checkIn: await call(repository, "check_in", { kind: "project-manager", sessionId, state: "working", repository }) });
+    } catch (failure) {
+        return held(`the limits cannot be read: ${failure?.message ?? String(failure)}`);
+    }
+    if (!limits) return held("the limits cannot be read: the check-in answered none");
     const records = releaseRecords(repository);
+    records.prune();
     const host = herdrHost({ run, records, newId: () => { throw new Error("Release starts no session."); }, launcher: "" });
     const answer = await releaseEnded({ host, records, repository, limits, pullRequestOf: (record) => pullRequestOfRecord(record, { run, repositoryOf: () => repository }) });
     return { repository, ...answer, line: releaseLine(answer.outcomes) };
@@ -795,6 +829,8 @@ async function passThrough(repository, tool, spec) {
     return call(repository, tool, spec ? readFileArg(spec) : {});
 }
 
+const GATE_OPTIONS = new Set(["--gate-provider", "--gate-model"]);
+
 async function main([command, repository, ...rest]) {
     if (!command || !repository || !/^[^/\s]+\/[^/\s]+$/.test(repository)) {
         throw new Error("Usage: node pm-call.mjs <tick|watch|steer|followed|close|release|prs|verdict|noted|gates|facts|decide|answer|up|settle|person|digest|call> <owner/name> [...]");
@@ -811,7 +847,7 @@ async function main([command, repository, ...rest]) {
         case "close":
             return close(repository);
         case "release":
-            return release(repository);
+            return release(repository, rest);
         case "prs":
             return prs(repository);
         case "verdict":
@@ -822,8 +858,11 @@ async function main([command, repository, ...rest]) {
             return gates(repository);
         case "facts":
         case "decide": {
-            // The judge file, when given, comes before the --gate-provider and --gate-model options.
+            // The judge file, when given, comes before the --gate-provider and --gate-model options;
+            // any other option is refused, so a misspelt one never passes for this session's judge.
             const spec = rest[1] && !String(rest[1]).startsWith("--") ? rest[1] : null;
+            const unknown = rest.slice(1).filter((a, i, all) => String(a).startsWith("--") && !GATE_OPTIONS.has(a) && !GATE_OPTIONS.has(all[i - 1]));
+            if (unknown.length) throw new Error(`${command} takes --gate-provider and --gate-model; not ${unknown.join(", ")}.`);
             return (command === "facts" ? facts : decide)(repository, rest[0], spec, rest.slice(1));
         }
         case "answer": {

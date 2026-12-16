@@ -29,6 +29,7 @@ import {
     managersCheckedIn,
     mayDeliver,
     memoryInbox,
+    mendMax,
     planHoldOf,
     planLoad,
     recordWatchedPullRequests,
@@ -446,6 +447,18 @@ test("planLoad counts the plan sessions still running and their working children
 });
 
 // ── The room left is code, not prose (ADR 0080 §4) ─────────────────────────────────────────
+
+test("mend starts at most two fixers a tick by default, within the room left; a given max only lowers that", () => {
+    assert.equal(mendMax(10), 2, "the default is two, not the whole room");
+    assert.equal(mendMax(1), 1, "never past the room left");
+    assert.equal(mendMax(0), 0);
+    assert.equal(mendMax(10, "1"), 1, "a given max lowers it");
+    assert.equal(mendMax(10, "5"), 2, "a given max never raises it");
+    assert.equal(mendMax(1, "5"), 1);
+    const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "skills", "orchestrator", "assets", "herdr-call.mjs"), "utf8");
+    const mend = source.slice(source.indexOf('case "mend":'), source.indexOf('case "route":'));
+    assert.match(mend, /mendMax\(/, "the mend's max is mendMax's");
+});
 
 test("roomLeft subtracts a plan's working children from sessions, down to zero and never below", () => {
     assert.equal(roomLeft({ sessions: 10, working: 3, fixers: 1, children: 0 }), 6, "no children: sessions less working and fixers");

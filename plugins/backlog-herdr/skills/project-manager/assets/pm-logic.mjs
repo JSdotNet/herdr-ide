@@ -609,7 +609,8 @@ const folderOf = (folder) => String(folder ?? "").replace(/\\/g, "/").replace(/\
 
 // The report's release line, or null when nothing was released or skipped: how many were released
 // and what they freed, each worktree left behind and why — uncommitted changes above all, which
-// only the person resolves — and, as a warning, each unlabelled container left inside a worktree.
+// only the person resolves — and, as a warning, each unlabelled container left inside a worktree,
+// or each worktree whose unlabelled containers could not be read.
 export function releaseLine(outcomes) {
   const all = outcomes ?? [];
   if (!all.length) return null;
@@ -622,6 +623,8 @@ export function releaseLine(outcomes) {
   if (left.length) parts.push(`skipped ${left.length}: ${left.map((o) => `${folderOf(o.folder)} (${o.reason ?? o.outcome})`).join(", ")}`);
   const unlabelled = all.flatMap((o) => (o.unlabelled ?? []).map((u) => `${u.name || u.id} (${folderOf(o.folder)}, ${u.via})`));
   if (unlabelled.length) parts.push(`warning, unlabelled containers left inside a worktree: ${unlabelled.join(", ")}`);
+  const unread = all.filter((o) => o.unlabelledUnread).map((o) => `${folderOf(o.folder)} (${o.unlabelledUnread})`);
+  if (unread.length) parts.push(`warning, the unlabelled-container read failed for ${unread.join(", ")}`);
   return `Release: ${parts.join("; ")}`;
 }
 
