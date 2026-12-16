@@ -329,6 +329,14 @@ test("Personal Validation waiting on the person is the current step, marked need
   assert.deepEqual(statusChip(r), { label: "Needs you", tone: "needsYou" });
 });
 
+test("Personal Validation parked on a draft into the plan branch is the run's to land, not the person's", () => {
+  const r = flow(["done", "done", "skipped", "done", "done", "done", "done", "done", "done", "in_progress"]);
+  const pr = { number: 2630, state: "OPEN", draft: true, base: "plan/code-comments" };
+  assert.notEqual(stepsOf(r, pr)[8].mark, "needs");
+  assert.deepEqual(statusChip(r, pr), { label: "Landing", tone: "working" });
+  assert.deepEqual(statusChip(r, { ...pr, base: "main" }), { label: "Needs you", tone: "needsYou" });
+});
+
 test("a run without both loop stages keeps its stages as they are", () => {
   const r = { stages: [{ name: "Drafting", status: "done", durationMs: 5000 }, { name: "Check Review", status: "in_progress" }, { name: "Personal Validation", status: "pending" }] };
   assert.deepEqual(stepsOf(r).map((s) => [s.name, s.mark]), [["Drafting", "done"], ["Check Review", "active"], ["Personal Validation", "todo"]]);
@@ -383,4 +391,17 @@ test("reads the branch's pull request from gh, the open one first, and names it"
   assert.deepEqual(pullRequestRef({ number: 12, state: "MERGED", draft: false }), { text: "#12 merged", tone: "done" });
   assert.deepEqual(pullRequestRef({ number: 12, state: "OPEN", draft: false }), { text: "#12 open", tone: "working" });
   assert.equal(pullRequestRef(null), null);
+});
+
+test("Approve types into an idle session's prompt, never into a box or a busy one", async () => {
+  const { approveBlocker, APPROVAL } = await import("./delivery.js");
+  assert.match(APPROVAL, /approved/i);
+  assert.equal(approveBlocker("done", "❯ \n  ? for shortcuts"), null);
+  assert.equal(approveBlocker("idle", ""), null);
+  assert.equal(approveBlocker("done", "Should I open the pull request?\n❯ "), null);
+  assert.equal(approveBlocker("blocked", "Should I open the pull request?\n❯ ").box, false);
+  assert.match(approveBlocker("working", "").why, /working/);
+  assert.match(approveBlocker(undefined, "").why, /not running/);
+  assert.match(approveBlocker("idle", null).why, /could not be read/);
+  assert.deepEqual(approveBlocker("idle", "❯ 1. Yes\n  2. No\r\nEnter to select · Esc to cancel"), { why: "the session asks in a question box: answer it there", box: true });
 });

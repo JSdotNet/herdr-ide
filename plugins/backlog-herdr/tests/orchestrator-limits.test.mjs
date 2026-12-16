@@ -353,6 +353,23 @@ test("the tick report says the limits and what each step did, in a few lines", (
     );
 });
 
+test("the tick report names how many starts, holds, answers and questions each repository had", () => {
+    const report = tickReport({
+        limits: limitsFrom({ checkIn: checkIn() }),
+        dispatched: [
+            { id: "r1", outcome: "started", repository: "JSdotNet/Backlog" },
+            { id: "r2", outcome: "started", repository: "JSdotNet/Backlog" },
+            { id: "r3", outcome: "started", repository: "JSdotNet/Other" },
+            { id: "r4", outcome: "held", hold: "cap", repository: "JSdotNet/Other" },
+        ],
+        delivered: [{ id: "d1", outcome: "delivered", repository: "JSdotNet/Backlog" }, { id: "d2", outcome: "released", repository: null }],
+        routed: [{ to: "person", repository: "JSdotNet/Other" }],
+    });
+    assert.match(report, /\nQueue: started 3 \(JSdotNet\/Backlog 2, JSdotNet\/Other 1\); held 1 \(cap; JSdotNet\/Other 1\)\n/);
+    assert.match(report, /\nAnswers: delivered 1, released 1 \(JSdotNet\/Backlog 1\)\n/);
+    assert.match(report, /\nQuestions: 0 answered from Backlog's limits, 1 to the person \(JSdotNet\/Other 1\)$/);
+});
+
 test("a started session's account and why it was chosen show in the dispatch answer and the tick report", () => {
     const records = memoryRecords([{ transcriptId: "s1", account: "Work", accountReason: "repository JSdotNet/Backlog" }]);
     assert.deepEqual(withStartAccount({ id: "r1", outcome: "started", sessionId: "s1" }, records), { id: "r1", outcome: "started", sessionId: "s1", account: "Work", accountReason: "repository JSdotNet/Backlog" });

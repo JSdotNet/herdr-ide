@@ -158,6 +158,20 @@ test("the resume command keeps the profile's --permission-mode, --settings and -
   assert.deepEqual(JSON.parse(ran.stdout), ["--resume", "id-1", "--permission-mode", "dontAsk", "--settings", "C:/x/plugin-cache-read.json", "--add-dir", "D:/extra"]);
 });
 
+test("the resume command keeps an agent's --model and --effort, so a restored terminal starts on the same model", { skip }, () => {
+  const script = [
+    "param($Launcher)",
+    "$ast = [System.Management.Automation.Language.Parser]::ParseFile($Launcher, [ref]$null, [ref]$null)",
+    "$fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-ResumeArguments' }, $true) | Select-Object -First 1",
+    ". ([scriptblock]::Create($fn.Extent.Text))",
+    "$out = Get-ResumeArguments -Arguments @('--session-id', 'id-1', '--permission-mode', 'auto', '--model', 'opus', '--effort', 'medium', '/loop /backlog-herdr:orchestrator')",
+    "ConvertTo-Json -Compress -InputObject @($out)",
+  ].join("\n");
+  const ran = spawnSync("pwsh", ["-NoLogo", "-NoProfile", "-Command", `& { ${script} } -Launcher '${LAUNCHER.replace(/'/g, "''")}'`], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.deepEqual(JSON.parse(ran.stdout), ["--resume", "id-1", "--permission-mode", "auto", "--model", "opus", "--effort", "medium"]);
+});
+
 test("an agent restarted with --resume keeps resuming that conversation and drops its /loop task", { skip }, () => {
   const script = [
     "param($Launcher)",
@@ -492,4 +506,10 @@ test("the resume command keeps the start's own --settings, never the overlay fil
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test("the launcher hands --model and --effort to claude as they are", { skip: windowsOnly }, () => {
+  const ran = launchStandIn(["--permission-mode", "auto", "--model", "opus", "--effort", "medium", "task"]);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.match(ran.stdout, /arg=--model\r?\narg=opus\r?\narg=--effort\r?\narg=medium/);
 });

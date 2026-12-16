@@ -8,6 +8,10 @@
 // id (the chat) or the new conversation's id (New session), and backlog-sessions deletes a folder
 // once neither is live any more (`sweep`). Each attachment goes to Claude as a line after the text:
 // `[Image: <path>]` or `[File: <path>]`, the path in a dev container being its `docker cp` copy.
+//
+// Clicking an image's chip opens backlog-chat's image viewer; strokes drawn there are burned into
+// a new %TEMP%\backlog-herdr\<folder>\<stem>-annotated[-n].png (annotateScript), which takes the
+// chip's place (withReplacedAttachment), handed back under the shared ANNOTATED key.
 
 // The folder under %TEMP% the saved images live in.
 export const ROOT_FOLDER = "backlog-herdr";
@@ -56,6 +60,16 @@ export function withAttachments(list, added, { windows = true } = {}) {
 export function withoutAttachment(list, path, { windows = true } = {}) {
   const key = keyOf(path, windows);
   return (Array.isArray(list) ? list : []).filter((a) => keyOf(a?.path, windows) !== key);
+}
+
+// The list with the attachment at `from` swapped for `attachment` in its place (an annotated copy
+// for the image it was drawn on); added at the end when `from` is no longer there (sent meanwhile).
+export function withReplacedAttachment(list, from, attachment, { windows = true } = {}) {
+  const key = keyOf(from, windows);
+  const items = Array.isArray(list) ? list : [];
+  if (!items.some((a) => keyOf(a?.path, windows) === key)) return withAttachments(items, [attachment], { windows });
+  const swapped = items.map((a) => (keyOf(a?.path, windows) === key ? attachment : a));
+  return withAttachments([], swapped, { windows });
 }
 
 // How Claude reads one: the chat's existing `[Image: …]`, and `[File: …]` for the rest. `target`
@@ -130,6 +144,80 @@ export function dockerCopyArgs(path, container, target) {
   if (!container) throw new Error("No container to copy into.");
   if (!path || String(path).startsWith("-")) throw new Error(`Not a path to copy: ${path}`);
   return ["cp", path, `${container}:${target}`];
+}
+
+// The image viewer (backlog-chat's overlay, ./image-viewer.js there) answers a save under this
+// shared key: { id, from, to } — `id` the one its opener gave it, so only that view takes the
+// annotated copy; `from` the image drawn on, `to` the new PNG.
+export const ANNOTATED = "backlog-chat.annotated";
+
+// A viewer request's id, fresh per opening.
+export const viewerRequestId = (now = Date.now(), random = Math.random()) => `${now.toString(36)}-${Math.floor(random * 1e9).toString(36)}`;
+
+// The viewer's answer when it is for one of `pending` (ids this view opened), else null.
+export function annotatedFor(answer, pending) {
+  if (!answer || typeof answer !== "object" || typeof answer.id !== "string") return null;
+  if (typeof answer.to !== "string" || !answer.to || CONTROL.test(answer.to)) return null;
+  return pending?.has?.(answer.id) ? answer : null;
+}
+
+// The annotated copy's name stem: the image's name without its extension and any earlier
+// `-annotated[-n]`, kept to safe characters.
+export function annotatedStem(path) {
+  const stem = nameOf(path).replace(/\.[^.]*$/, "").replace(/-annotated(?:-\d+)?$/i, "").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 80);
+  return stem.replace(/^\.+/, "") || "image";
+}
+
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+const number = (v) => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw new Error("A stroke holds a value that is no number.");
+  return Math.round(n * 10) / 10;
+};
+
+// The PowerShell (System.Drawing) that burns strokes into a copy of `source`: each stroke
+// ({ color "#rrggbb", width, points [[x, y]…] }, in the image's own pixels) a round-capped line,
+// a one-point stroke a dot; saved as the next free %TEMP%\backlog-herdr\<folder>\<stem>-annotated[-n].png,
+// so no file is ever overwritten, and printed as `image<TAB><path>` (clipboardResult reads it).
+// Every literal goes through psQuote; strokes go in as numbers and checked colours only.
+export function annotateScript({ source, folder, strokes }) {
+  if (!source || CONTROL.test(String(source))) throw new Error("No image to annotate.");
+  const list = (Array.isArray(strokes) ? strokes : []).filter((s) => Array.isArray(s?.points) && s.points.length);
+  if (!list.length) throw new Error("Nothing drawn to save.");
+  const under = psQuote(`${ROOT_FOLDER}\\${folderName(folder)}`);
+  const stem = annotatedStem(source);
+  const calls = list.map((s) => {
+    if (!HEX_COLOR.test(String(s.color))) throw new Error(`Not a colour: ${s.color}`);
+    const points = s.points.flatMap((p) => [number(p?.[0]), number(p?.[1])]);
+    return `Stroke ${psQuote(s.color)} ${Math.max(0.5, number(s.width))} @(${points.join(",")})`;
+  });
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    "[Console]::OutputEncoding = [Text.Encoding]::UTF8",
+    "Add-Type -AssemblyName System.Drawing",
+    `$d = Join-Path $env:TEMP ${under}`,
+    "New-Item -ItemType Directory -Force -Path $d | Out-Null",
+    `$p = Join-Path $d ${psQuote(`${stem}-annotated.png`)}`,
+    `$n = 1; while (Test-Path -LiteralPath $p) { $n++; $p = Join-Path $d (${psQuote(`${stem}-annotated-`)} + $n + '.png') }`,
+    // Drawn on a 32-bit copy: an indexed PNG or a GIF gives no Graphics of its own.
+    `$src = [Drawing.Image]::FromFile(${psQuote(source)})`,
+    "$bmp = New-Object Drawing.Bitmap $src.Width, $src.Height",
+    "$g = [Drawing.Graphics]::FromImage($bmp)",
+    "$g.DrawImage($src, 0, 0, $src.Width, $src.Height); $src.Dispose()",
+    "$g.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias",
+    "function Stroke($c, $w, $xy) {",
+    "  $color = [Drawing.ColorTranslator]::FromHtml($c)",
+    "  if ($xy.Count -le 2) { $b = New-Object Drawing.SolidBrush $color; $g.FillEllipse($b, [single]($xy[0] - $w / 2), [single]($xy[1] - $w / 2), [single]$w, [single]$w); $b.Dispose(); return }",
+    "  $pen = New-Object Drawing.Pen $color, ([single]$w)",
+    "  $pen.StartCap = [Drawing.Drawing2D.LineCap]::Round; $pen.EndCap = [Drawing.Drawing2D.LineCap]::Round; $pen.LineJoin = [Drawing.Drawing2D.LineJoin]::Round",
+    "  $pts = for ($i = 0; $i -lt $xy.Count; $i += 2) { New-Object Drawing.PointF ([single]$xy[$i]), ([single]$xy[$i + 1]) }",
+    "  $g.DrawLines($pen, [Drawing.PointF[]]$pts); $pen.Dispose()",
+    "}",
+    ...calls,
+    "$g.Dispose()",
+    "$bmp.Save($p, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()",
+    "\"image`t$p\"",
+  ].join("\r\n");
 }
 
 // One pass over the folders under %TEMP%\backlog-herdr: those not in `keep` (the live tabs' and

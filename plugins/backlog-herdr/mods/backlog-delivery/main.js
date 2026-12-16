@@ -26,11 +26,11 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { readFile, readdir, exists } from "fs/promises";
-import { agents, appHome, checking, exec, focused, home, panes, props, run, settings, setShared, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, hc, home, panes, props, run, settings, setShared, shared, terminals, theme, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { design, fonts, message, palette, state as stateColors } from "./backlog-theme.js";
 import {
-  SELECTED, agentIdsOf, claudeFoldersFrom, claudeProjectFolder, currentStepIndex, dueEntries, elapsedOf, entryAgents, entryChildren, executionChips,
+  APPROVAL, APPROVAL_SHOWN_MS, SELECTED, agentIdsOf, approveBlocker, claudeFoldersFrom, claudeProjectFolder, currentStepIndex, dueEntries, elapsedOf, entryAgents, entryChildren, executionChips,
   followedAddress, hasContent, labelledSession, pickRun, planEntries, pullRequestOf, recentMoves, runLine, runMark, sessionCwd, sessionKind, slicesOf,
   statusChip, stepsOf, worktreeKey,
 } from "./delivery.js";
@@ -136,6 +136,10 @@ export default class DeliveryTab extends View {
     // Plan: { mode: "plan", address, tag, cwd, sessionId, subagents, metasAt, agentEntries, entries, runs, prs, items, itemsAt, base, key };
     // neither: { mode: "none", address, reason }.
     this.shown = null;
+    // Terminal → when Approve typed into it: its callout reads "Approval sent" for APPROVAL_SHOWN_MS.
+    // approveNote: { address, text } — why Approve typed nothing, shown in that callout for a while.
+    this.approved = new Map();
+    this.approveNote = null;
     this.problem = null;
     this.busy = false;
     this.failedAt = 0;
@@ -379,9 +383,9 @@ export default class DeliveryTab extends View {
   // The run's header, stepper and detail; the stepper beside the detail, or above it when narrow.
   runView(t, root, r) {
     const s = this.shown;
-    const chip = statusChip(r);
+    const chip = statusChip(r, s.pr);
     const elapsed = elapsedOf(r);
-    const steps = stepsOf(r);
+    const steps = stepsOf(r, s.pr);
     const at = currentStepIndex(steps);
     const narrow = this.size ? this.width() < NARROW : false;
     const header = h_flex().id("run-head").flex_none().px(16).pt(14).pb(12).gap(12).items_start().flex_wrap().border_b(1).border_color(t.border)
@@ -461,18 +465,57 @@ export default class DeliveryTab extends View {
           .child("Open in Backlog")));
   }
 
-  // A needs-you callout with an action that focuses the session that asks.
+  // A needs-you callout with Approve, which answers the gate in the session's chat, and an action
+  // that focuses the session that asks.
   callout(t, text, address, id, title = null) {
+    const live = Boolean(address) && agents().some((a) => a.address === address);
+    const sent = live && Date.now() - (this.approved.get(address) ?? -Infinity) < APPROVAL_SHOWN_MS;
+    const note = this.approveNote?.address === address ? this.approveNote.text : null;
     return h_flex().id(`callout-${id}`).p(10).gap(10).items_center().rounded(8).border(1).border_color(stateColors.needsYou).bg(t.warning)
       .child(this.dot(stateColors.needsYou))
       .child(div().flex_1().min_w(0).line_height(1.4)
         .when(Boolean(title), (el) => el.child(div().font_semibold().child(title)))
-        .child(div().child(text)))
+        .child(div().child(text))
+        .when(Boolean(note), (el) => el.child(div().text_size(12).text_color(t.muted).child(`Not approved: ${note}`))))
+      .when(live, (el) => el.child(div().id(`callout-${id}-approve`).flex_none().px(10).py(4).rounded(6).font_medium()
+        .when(sent, (b) => b.text_color(t.muted).child("Approval sent"))
+        .when(!sent, (b) => b.bg(stateColors.needsYou).text_color(t.background).cursor_pointer().hover((s) => s.opacity(0.85))
+          .tooltip(`Reply "${APPROVAL}" in the session's chat`)
+          .on_click((_e, cx) => this.approve(address, cx))
+          .child("Approve"))))
       .when(Boolean(address), (el) => el.child(div().id(`callout-${id}-open`).flex_none().text_color(t.accent).font_medium().cursor_pointer()
         .hover((s) => s.opacity(0.85))
         .tooltip("Go to the session that asks")
         .on_click(() => this.openSession(address))
         .child("Open session")));
+  }
+
+  // Types the approval into the session's prompt, the way the Chat tab sends a message — only while
+  // it is idle with no box of Claude's open, else it says why and types nothing; a question box
+  // (the gate asked with one) opens the session instead, where the person picks the answer.
+  approve(address, cx) {
+    if (Date.now() - (this.approved.get(address) ?? -Infinity) < APPROVAL_SHOWN_MS) return;
+    this.approved.set(address, Date.now());
+    cx.notify();
+    cx.timer.after(APPROVAL_SHOWN_MS, (cx) => cx.notify());
+    cx.spawn(async (cx) => {
+      try {
+        const status = agents().find((a) => a.address === address)?.status;
+        const read = await hc(["read", address]).catch(() => null);
+        const blocker = approveBlocker(status, read && !read.code ? read.stdout ?? "" : null);
+        // A question box is answered in the session: take the person there.
+        if (blocker?.box) this.openSession(address);
+        if (blocker) throw new Error(blocker.why);
+        const r = await hc(["send", address, APPROVAL]);
+        if (r?.code) throw new Error((r.stderr || "hc send failed").trim());
+      } catch (e) {
+        this.approved.delete(address);
+        const note = { address, text: failure(e) };
+        this.approveNote = note;
+        cx.timer.after(8000, (cx) => { if (this.approveNote === note) { this.approveNote = null; cx.notify(); } });
+      }
+      cx.notify();
+    });
   }
 
   // Opens a session the way a pick in the menu does (backlog-agents open()): it becomes

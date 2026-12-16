@@ -130,3 +130,10 @@ test("a queued value reads as applying after this turn, and the footer and toolt
   assert.equal(picks.QUEUED_FOOTER, "A pick now applies when Claude stops.");
   assert.equal(picks.QUEUED_TOOLTIP, "Queued: applies when Claude stops");
 });
+
+test("herdr's working counts as stopped once Claude's screen shows its turn over (a Monitor keeps herdr at working)", () => {
+  assert.equal(picks.statusOf("working", true), "done");
+  assert.equal(picks.statusOf("working", false), "working");
+  assert.equal(picks.statusOf("blocked", true), "blocked");
+  assert.equal(picks.statusOf("idle", false), "idle");
+});
