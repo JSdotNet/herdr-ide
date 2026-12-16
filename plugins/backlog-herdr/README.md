@@ -531,15 +531,15 @@ rail or card of its own: its sections lie flat on the session's canvas, and that
 edge and its drag handle. It shows the session the Session header names: the session picked in the
 menu (`backlog.selectedSession`) while focus stays on its tab, else the focused tab's agent
 (`mods/backlog-session/session.js` `followedSessionAddress`, the rule of
-`mods/backlog-area/scope.js`). It stays beside the Notifications page too: there it shows the
-question picked on the page while that names a running agent, whichever tab has focus — the page
-links a question without focusing its tab, and the header names the page, not a session
-(`onNotificationsPage`) — and nothing for a question with no live terminal.
+`mods/backlog-area/scope.js`). The Notifications page is about a question, not a session, so the
+pane is hidden there: the Session header hides it as the page opens and shows it again once the page
+is left, only when the page hid it (`backlog.activityHeld`, `activityOnPage` in
+`mods/backlog-area/buttons.js`), so a pane the person hid stays hidden.
 
 The Activity button at the right of the Session header (`backlog-area`'s `activity` header button,
 `props.activity` on `session-head`) shows and hides the pane with `layout.toggle` on its node, as
 Collapse does an area, and reads as selected while the pane shows (`activityButton`,
-`mods/backlog-area/buttons.js`). herdr keeps the pane shown or hidden, and its width, across
+`mods/backlog-area/buttons.js`); the Notifications page draws no such button. herdr keeps the pane shown or hidden, and its width, across
 restarts as it keeps every click on the layout. The pane is part of the Session column, so the
 Session area's full screen keeps it, and the button, there; another area's full screen hides it
 with its column and leaves its own state for the way back. `tests/layout.test.mjs` holds the node,
@@ -1263,7 +1263,7 @@ tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
 | Top bar | `topbar` | the window's title bar: the Backlog mark, Claude's weekly limit, today's token budget, the notifications bell — the [needs-you](#needs-you) poll — Stop all agents and, on Windows and Linux, the window buttons | `backlog-topbar` |
 | Menu | `sidebar` | shaping sessions, the long-running agents, the sessions by repository, then the open questions (Notifications); New session and the session menu, over a one-row footer: Add machine with the layout settings and Settings buttons beside it | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-notify` (`props.role: "menu"`), `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session, or the Notifications page | `backlog-chat`, the tab, `backlog-sessions` (New session) and `backlog-notify` (`props.view: "question"`) in a `views` stack: `chat`, `main`, `new`, `question` |
-| Activity, inside Session | `activity` | that session's entry, branch, pull request, tasks, context and artifacts, on the right of the `views` stack; shown and hidden by the Session header's Activity button | `backlog-session` |
+| Activity, inside Session | `activity` | that session's entry, branch, pull request, tasks, context and artifacts, on the right of the `views` stack; shown and hidden by the Session header's Activity button, and hidden on the Notifications page | `backlog-session` |
 | Tool panes | `tools` | a `tool-tabs` stack, a tab each — drawn only while it has content: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Plan, a plan session's entries in waves; Delivery, a task session's delivery run; Evidence, the files its runs left in `.evidence/` | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` (`props.view: "plan"`); `backlog-delivery`; `backlog-evidence` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
@@ -1272,7 +1272,7 @@ width by `min` and `max` since herdr's `resizable` covers the whole body row, no
 The header names no area — its content already does — so `props.label` is the rail's text and the buttons'
 tooltips. Collapse toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
 Full screen hides every other area and rail (`layout.hide`) and shows them again on the way out
-(`layout.show`); the Menu and the Queue have none (`props.full: false`); the Menu's header draws New session and Collapse (`newSession`, `mods/backlog-area/buttons.js`), New session showing the Session area's `new` view; the Session header draws Activity before Full screen and Collapse (`activity`). The session's full screen also zooms the focused pane of a split tab
+(`layout.show`); the Menu and the Queue have none (`props.full: false`); the Menu's header draws New session and Collapse (`newSession`, `mods/backlog-area/buttons.js`), New session showing the Session area's `new` view; the Session header draws Chat, Terminal and Activity before Full screen and Collapse (`activity`), and on the Notifications page only the last two. The session's full screen also zooms the focused pane of a split tab
 (`pane.zoom`); a fixed-width area is given a weight while full screen
 (`layout.resize`) and its width back after. The Queue starts open, unlike the design, so its mod
 starts polling at once and keeps the rail's count current once collapsed.
@@ -1490,8 +1490,8 @@ the question's Markdown body, the evidence the asker gave, scrolling above the a
 through `answer_question`, as this desktop, so the phone app and the Backlog app see the same
 question answered, then moves to the next open question; with none left it says *Nothing is waiting
 on you* and stays. It reads `list_needs_you` for the full questions only while it shows. The Session
-header names it *Notifications*; picking a session in the menu, Chat or Terminal, or New session
-leaves it.
+header names it *Notifications* and draws no Chat, Terminal or Activity there, and the Activity pane
+is hidden; picking a session in the menu or New session leaves it.
 
 Everything that opens the page writes the question to show to `backlog.selectedQuestion`
 (`{ id, at }`) and runs `backlog-area.notifications`, which expands a collapsed Session area — leaving
@@ -1508,7 +1508,7 @@ Previous, Next and an answer move the pick, so the highlighted row is always the
 pick no longer open settles on the question shown. herdr delivers a `<mod>.<command>` to shown copies
 only, which is why the toasts go to the top bar, always on screen while it is on.
 
-The question shown sets the session the Activity pane and the tool panes follow
+The question shown sets the session the tool panes follow
 (`backlog.selectedSession`, `from: "notifications"`, with the question's `id` and its `evidence`): a
 session's question (subject `sessions/session/<transcript id>`) the terminal labelled
 `claude.session=<id>`; a delivery run's (subject `sessions/run/<runId>`) the terminal found by asking

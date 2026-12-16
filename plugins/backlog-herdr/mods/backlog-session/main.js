@@ -4,8 +4,8 @@
 // Backlog entry with type and status, its branch and worktree, its pull request, its task list,
 // what its context holds, and the artifacts it published. It follows the header's rule
 // (./session.js followedSessionAddress): the session picked in the menu (`backlog.selectedSession`)
-// while focus stays on its tab, else the focused tab's agent; on the Notifications page, the question
-// picked there while it names a running agent. It sits flat on the session's canvas;
+// while focus stays on its tab, else the focused tab's agent. backlog-area hides the pane on the
+// Notifications page. It sits flat on the session's canvas;
 // the layout's divider on its left is its edge and its drag handle.
 //
 // The task list, context, artifacts, branch and worktree come from the session's Claude Code
@@ -28,13 +28,13 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { readFile, readdir, exists } from "fs/promises";
 import os from "os";
-import { agents, appHome, checking, exec, focused, hc, home, layout, panes, props, readTextFile, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, hc, home, panes, props, readTextFile, shared, terminals, theme, window as app } from "herdr";
 import { claudeFoldersReader } from "./agent-settings.js";
 import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import { BacklogClient } from "./backlog.js";
 import { design, fonts, message, palette } from "./backlog-theme.js";
 import {
-  SELECTED, contextBreakdown, emptyFacts, entryView, followedSessionFrom, onNotificationsPage, foldSubagentText, foldText, formatShare, formatTokens,
+  SELECTED, contextBreakdown, emptyFacts, entryView, followedSessionFrom, foldSubagentText, foldText, formatShare, formatTokens,
   COUNT_CHANGES_MS, changesFromShortstat, diffBase, ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow,
   shouldAskGitHub, shownChanges, taskLook, windowLabel, worktreeText,
 } from "./session.js";
@@ -171,7 +171,7 @@ export default class SessionSidebar extends View {
   }
 
   address() {
-    return followedSessionFrom(shared(SELECTED), focused(), agents(), onNotificationsPage(layout()));
+    return followedSessionFrom(shared(SELECTED), focused(), agents());
   }
 
   tick(cx) {
