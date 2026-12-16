@@ -4,7 +4,7 @@ The herdr half of the Backlog tooling. Install it under herdr beside
 [`backlog-tools`](../backlog-tools/README.md), the shared plugin, which it declares as a
 dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md); both may share one `~/.claude`.
 
-It holds three skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager) and [`execute-plan`](#execute-plan), beside the herdr layout and mods below,
+It holds four skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager), [`execute-plan`](#execute-plan) and [`sequencer`](#the-sequencer), beside the herdr layout and mods below,
 the `start-claude.ps1` launcher and the [pull-request hook](#pull-requests). It is the home of
 the parts that only work in herdr — the herdr side of the session-host port local ADR 0038 names —
 so a herdr counterpart of `backlog-desktop`'s `execute-plan` or `dispatch-sessions` lands here,
@@ -248,6 +248,35 @@ starts runs this skill, not `backlog-desktop`'s, both installed in one `~/.claud
 The brief, the landing modes and the handoff are `backlog-tools/resources/execute-plan/assets/`'s,
 byte for byte, held by `tests/shared-copies.test.mjs`; `tests/plan-children.test.mjs` drives the
 child start against hc's recorded answers.
+
+## The sequencer
+
+`skills/sequencer` is a `delivery.sequencer@1` provider of the `<plugin>:<skill>` form: a
+repository whose `.devbook/config.json` binds `bindings["delivery.sequencer"]` to
+`{ "provider": "backlog-herdr:sequencer" }` has delivery's flow-runner invoke it once per
+operation — `get_configuration`, `start_run`, `next_step`, `complete_step`, `wait_gate`,
+`decide_gate` — and read its answer as the MCP tool's. It decides nothing and writes nothing: it
+answers inside a flow already past the delivery gate, so it is no flow.
+
+herdr has no request/response transport into a session (`hc send` only types), so the provider is
+Backlog itself, reached while the repository's [project manager](#the-project-manager) holds the
+gates. `assets/sequencer-call.mjs <operation> @<args.json>` sends the operation as a `tools/call`
+of the same name and arguments to the app's loopback listener under its "Backlog delivery" grant
+(`mcpServer.grants.delivery`, which holds `factory:sequence`), its token through
+`hooks/backlog-grant.mjs`, and prints Backlog's answer verbatim, plain JSON or server-sent events.
+`wait_gate` long-polls (Backlog waits up to 50 seconds), so it gets 90 seconds, the rest 30.
+`repository` is the argument when given, else the checkout's `origin`.
+
+| Case | Answer |
+| --- | --- |
+| No project manager heartbeat for the repository in the last 40 minutes (`managerOf`, read through `skills/execute-plan/assets/manager-heartbeats.mjs`) | `{ "unavailable": true, "reason" }`, exit 0 |
+| No delivery grant in `settings.json`, or no headers helper | unavailable |
+| Backlog not listening, timed out, or answering 401, 403 or any other non-2xx status | unavailable |
+| A JSON-RPC error or a tool result marked `isError` | the tool's error on stderr, exit 1 — never unavailable |
+
+On unavailable the runner walks `.devbook/factory.json` with its local sequencer and holds every
+gate in the session. `tests/sequencer.test.mjs` drives the relay against a stand-in listener,
+settings file and headers helper.
 
 ## Install
 

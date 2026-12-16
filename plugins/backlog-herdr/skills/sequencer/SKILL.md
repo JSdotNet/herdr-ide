@@ -6,7 +6,8 @@ argument-hint: "<operation> <arguments as one JSON object>"
 
 # Answer one sequencer operation
 
-Open the reply with `backlog-herdr@<version>`, `version` read from `../../.claude-plugin/plugin.json`, not recalled: read by its absolute path with the file-read tool, not a shell command.
+Open the reply with `backlog-herdr@<version>`, `version` read from `../../.claude-plugin/plugin.json`, not recalled.
+Read it by its absolute path with the file-read tool, not a shell command.
 
 You are a `delivery.sequencer@1` provider of the `<plugin>:<skill>` form (delivery's `agents/flow-runner.agent.md`, **Under a Sequencer**). The flow-runner invokes you once per operation, with its name and arguments, and reads your answer exactly as it would read the MCP tool's. You relay; Backlog walks the factory configuration and holds the gates (local ADR 0080 §2–§3). Paths are from this folder.
 
