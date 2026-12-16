@@ -102,3 +102,22 @@ export function markedRead(value, address) {
   if (!marks.delete(address)) return null;
   return [...marks];
 }
+
+// The block's size in the menu column (layouts/backlog.json `backlog-shaping`): with no row it
+// shrinks to its header, so Agents, Projects and Notifications take the height, and with a row it
+// takes its weight back. COLLAPSED_PX is the header's height (an 11 px label at gpui's line height,
+// sectionHeader's padding) with the block's padding; the layout's `min` is no higher, or herdr would
+// hold the block open.
+export const COLLAPSED_PX = 34;
+export const OPEN_WEIGHT = 1;
+
+// The `layout.resize` arguments (without the id) that bring the block to its size for `rows` rows
+// from `size`, its current layout size ({ px } or { weight }), or null when it already has it — so
+// the mod resizes only when the section empties or fills, never on every tick. Only its own
+// collapsed height is opened again: any other size a filled section has, the person gave it. An
+// unknown size (the block not in this layout) is left alone.
+export function resizeFor(rows, size) {
+  if (!size || typeof size !== "object") return null;
+  if (rows > 0) return size.px === COLLAPSED_PX ? { weight: OPEN_WEIGHT } : null;
+  return size.px === COLLAPSED_PX ? null : { px: COLLAPSED_PX };
+}
