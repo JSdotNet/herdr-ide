@@ -1288,13 +1288,23 @@ and for a question picked in Notifications alike. Each pane says whether it has 
 terminal it follows in herdr shared state `backlog.toolContent` (`{ [tab]: { key, has, at, mark } }`), and
 the header draws a tab when Layout settings has it on and its pane said yes for the current key: the
 picked terminal, `q:<question id>` for a question with no live terminal, else the focused agent. A
-tab whose pane has not said yet for that key is drawn, so a pane that has not loaded is never hidden
-for good; for a question with no live terminal the panes follow nothing, and only the tabs its own
-evidence supports are drawn — Delivery for a run question, Devbook when it names the devbook. A tab
-is hidden by not drawing it, never by `layout.hide`, so it never fights Layout settings; when the
-active tab is not drawn, the first drawn one is selected. With no tab to draw the header says
-*Nothing to show for this session* (or *… for this question*), and the Tool panes collapse to their
-rail on their own, coming back once a tab has content. The rule reopens only a collapse it made: a
+tab whose pane has not said yet for that key is pending and is not drawn, so no tab shows only to
+vanish once clicked. A herdr mod copy starts only the first time its block shows, so a pane never
+selected would never say: the header warms it instead. Once a tab has been pending for three
+seconds (`WARM_MS`), and only while the Tool panes are open, not under another area's full screen
+and in a visible window, the header selects it for one frame (`WARM_DWELL_MS`) and then selects the
+person's tab back, unless the person picked another meanwhile — one tab per tick, each at most once
+per session followed. The copy then keeps running hidden and reports for every later session; the
+person sees a brief flicker per warmed tab once per window or layout start. A pending active tab
+keeps its place until its pane says. For a question with no live terminal the panes follow nothing,
+and only the tabs its own evidence supports are drawn — Delivery for a run question, Devbook when it
+names the devbook. A tab the evidence supports is drawn whatever its pane said. A tab is hidden by
+not drawing it, never by `layout.hide`, so it never fights Layout settings; when the active tab is
+not drawn, the first drawn one is selected. With no tab to draw the header says *Nothing to show for
+this session* (or *… for this question*), and the Tool panes collapse to their rail on their own,
+coming back once a tab has content. Pending tabs hold the area open for up to ten seconds after the
+session or question changes (`PENDING_MAX_MS`); past that a pending tab counts as having no content,
+so a pane that never knows does not keep the area open. The rule reopens only a collapse it made: a
 collapse the person made stays, and an area the person opens with nothing to show stays open until
 content comes and goes, or another session or question is picked. It leaves the area alone while an
 area is full screen or the Tool panes are off. A pane may also report a `mark` for its tab's title —
