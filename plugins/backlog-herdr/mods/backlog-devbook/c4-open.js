@@ -9,7 +9,7 @@ import { c4ChapterOf } from "./arc42-view.js";
 import { openC4 } from "./c4-artboard.js";
 
 // The tree's chapter models; the app's fallback tree has paths alone, which still match by name.
-const modelsOf = (tab) => tab.local ?? (tab.chapters?.contexts ?? []).flatMap((f) => (f.chapters ?? []).map((c) => ({ path: c.path, meta: null })));
+const modelsOf = (tab) => tab.everything ?? tab.local ?? (tab.chapters?.contexts ?? []).flatMap((f) => (f.chapters ?? []).map((c) => ({ path: c.path, meta: null })));
 
 export function openC4View(tab, view, cx) {
   openC4(tab, { view }, cx, (later) => openAsMarkdown(tab, view, later));

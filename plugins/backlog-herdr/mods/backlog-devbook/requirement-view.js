@@ -276,7 +276,10 @@ export function ruleViewOf(model, markdown, { delivery = null, entries = [], ses
 // section the session relates to, else the first; the rule only when one was picked.
 export function pickedOf(view, { section = null, rule = null } = {}) {
   if (!view || view.sections.length === 0) return { section: null, rule: null };
-  const s = view.sections.find((x) => x.anchor === section) ?? view.sections.find((x) => x.mine) ?? view.sections[0];
+  // A rule picked with no section — a claim opened from Quality — opens the section holding it.
+  const s = view.sections.find((x) => x.anchor === section)
+    ?? (rule ? view.sections.find((x) => x.rules.some((r) => r.anchor === rule)) : null)
+    ?? view.sections.find((x) => x.mine) ?? view.sections[0];
   const r = rule ? s.rules.find((x) => x.anchor === rule) ?? null : null;
   return { section: s, rule: r };
 }
