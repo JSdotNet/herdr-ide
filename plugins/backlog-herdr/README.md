@@ -245,7 +245,8 @@ starts runs this skill, not `backlog-desktop`'s, both installed in one `~/.claud
 | Stop | no `--outlive-parent`: ending the plan session ends every child still running |
 | Gates | `assets/children-call.mjs manager <owner/name>` at each dispatch reads the repository's project manager heartbeat; ticked in the last 40 minutes, the child's brief has it wait on each gate through `wait_gate`, which the project manager approves inside the queued work or passes to the person, and carry on to its pull request (local ADR 0080 §3); otherwise it parks at its first gate and lands a draft, as Claude Desktop's `execute-plan` always does |
 
-The brief, the landing modes and the handoff are `backlog-tools/resources/execute-plan/assets/`'s,
+The brief, the landing modes, the handoff and the plan checks are
+`backlog-tools/resources/execute-plan/assets/`'s,
 byte for byte, held by `tests/shared-copies.test.mjs`; `tests/plan-children.test.mjs` drives the
 child start against hc's recorded answers.
 
