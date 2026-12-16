@@ -3,8 +3,9 @@
 // { [tab]: { key, has, at } }; the header draws the rest by not drawing them, never by layout.hide,
 // so it never fights Layout settings' hide and show. tool-tabs.test.mjs holds this.
 
-// What the tool panes report: { [tab]: { key, has, at } }, `key` the terminal address they
-// follow, or q:<question id> for a question with no live terminal.
+// What the tool panes report: { [tab]: { key, has, at, mark? } }, `key` the terminal address they
+// follow, or q:<question id> for a question with no live terminal. `mark`, when present, is what
+// the tab's title carries beside its name (tabMark).
 export const CONTENT = "backlog.toolContent";
 
 // The key the tool panes' content is reported under: the picked terminal; q:<id> for a question
@@ -42,12 +43,32 @@ export function shownTabs(on, content, key, active, evidence = []) {
 // What CONTENT holds once a pane reports whether it has content (`has`) for the terminal it follows
 // (`key`), or null when there is nothing to write: the same answer already stands, the pane follows
 // nothing, or it does not know yet (`has` null). A report lost to another pane's write is written
-// again on the pane's next tick, as it no longer stands.
-export function reported(content, tab, key, has, now = Date.now()) {
+// again on the pane's next tick, as it no longer stands. `mark` is the tab title's mark:
+// { count: "4/9" } (a count chip), { live: true } (a working dot), or null for none.
+export function reported(content, tab, key, has, now = Date.now(), mark = null) {
   if (key == null || has == null) return null;
   const mine = content?.[tab];
-  if (mine && mine.key === key && mine.has === Boolean(has)) return null;
-  return { ...(content ?? {}), [tab]: { key, has: Boolean(has), at: now } };
+  const marked = markOf(mark);
+  if (mine && mine.key === key && mine.has === Boolean(has) && JSON.stringify(mine.mark ?? null) === JSON.stringify(marked)) return null;
+  const next = { key, has: Boolean(has), at: now };
+  if (marked) next.mark = marked;
+  return { ...(content ?? {}), [tab]: next };
+}
+
+// A mark as reported: a count chip's text and a live dot, the rest dropped; null when it has neither.
+function markOf(mark) {
+  const count = typeof mark?.count === "string" && mark.count !== "" ? mark.count : null;
+  const live = mark?.live === true;
+  if (!count && !live) return null;
+  return { ...(count ? { count } : {}), ...(live ? { live: true } : {}) };
+}
+
+// The mark a tab's title carries for what the panes follow (`key`): its pane's reported mark while
+// that report is for the same key, else null.
+export function tabMark(content, tab, key) {
+  const report = content?.[tab];
+  if (!report || key == null || report.key !== key) return null;
+  return markOf(report.mark);
 }
 
 // What the Tool panes header says when it draws no tab.
