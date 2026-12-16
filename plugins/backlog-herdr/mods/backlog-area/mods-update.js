@@ -50,7 +50,7 @@ export function compareVersions(a, b) {
   return 0;
 }
 
-// The newest backlog-herdr install in ~/.claude/plugins/installed_plugins.json, as
+// The newest backlog-herdr install in one installed_plugins.json's text, as
 // { version, installPath } with the path slashed, or null when there is none.
 export function installedPluginFrom(text) {
   const plugins = parse(text)?.plugins;
@@ -62,6 +62,22 @@ export function installedPluginFrom(text) {
       if (!i || !isVersion(i.version) || typeof i.installPath !== "string" || !i.installPath) continue;
       if (!best || compareVersions(i.version, best.version) > 0) best = { version: i.version, installPath: slashed(i.installPath) };
     }
+  }
+  return best;
+}
+
+// installedPluginFrom over several Claude folders (~/.claude and each account's): the newest of
+// their installs, the first folder's on a tie, or null. `read(file)` answers the text or null; a
+// folder it cannot read adds nothing.
+export async function newestPluginIn(folders, read) {
+  let best = null;
+  for (const folder of folders) {
+    let text = null;
+    try {
+      text = await read(`${slashed(folder)}/plugins/installed_plugins.json`);
+    } catch {}
+    const found = installedPluginFrom(text);
+    if (found && (!best || compareVersions(found.version, best.version) > 0)) best = found;
   }
   return best;
 }

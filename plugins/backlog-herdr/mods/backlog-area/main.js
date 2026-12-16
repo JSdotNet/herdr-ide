@@ -38,9 +38,9 @@ import os from "os";
 import { agents, appHome, checking, closeOverlay, exec, home, layout, nextCommand, panes, pickFolder, focused, props, readTextFile, run, shared, setShared, spaces, theme, updates, window as app, writeTextFile } from "herdr";
 import { badge, button as buttonStyle, fonts, message as messageStyle, palette, sectionHeader } from "./backlog-theme.js";
 import { PARTS, applyTo, canTurnOff, find, isOn, layoutCommands, settingsFrom, settingsPath, settingsText, withPart } from "./layout-settings.js";
-import { installedPluginFrom, stampFrom, stampPath, updateState, updateText } from "./mods-update.js";
+import { newestPluginIn, stampFrom, stampPath, updateState, updateText } from "./mods-update.js";
 import {
-  DEFAULT_ACCOUNT, MODES, accountUses, accountWarnings, ensurePluginCacheFile, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath,
+  DEFAULT_ACCOUNT, MODES, accountUses, accountWarnings, claudeFolders, ensurePluginCacheFile, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath,
   settingsText as agentSettingsText, withAccount, withAgentAccount, withFolder, withProfile, withRepositoryAccount, withoutAccount,
 } from "./agent-settings.js";
 import { claudeFiles } from "./claude-files.js";
@@ -194,12 +194,13 @@ function outOfFull() {
   return shown.length > 0 ? applyTo(layout(), shown) : layout();
 }
 
-// The installed backlog-herdr plugin and the mods' stamp, read once per dialog open and after an
-// update: { plugin, state } (./mods-update.js updateState).
+// The installed backlog-herdr plugin, the newest in ~/.claude and the accounts' folders, and the
+// mods' stamp, read once per dialog open and after an update: { plugin, state } (./mods-update.js
+// updateState).
 async function loadModsUpdate() {
-  const installed = await readFile(`${home()}/.claude/plugins/installed_plugins.json`, "utf8").catch(() => null);
+  const { settings } = await loadAgentSettings();
+  const plugin = await newestPluginIn(claudeFolders(settings, home()), claudeFs.readText);
   const stamp = await readTextFile(stampPath(appHome())).catch(() => null);
-  const plugin = installedPluginFrom(installed);
   return { plugin, state: updateState(plugin, stampFrom(stamp)) };
 }
 
@@ -395,7 +396,7 @@ export default class Area extends View {
     cx.spawn(async (cx) => {
       try {
         // A backlog-herdr before 0.17.0 ships no installer: say so rather than node's error.
-        if ((await readFile(script, "utf8").catch(() => null)) === null) {
+        if ((await claudeFs.readText(script)) === null) {
           throw new Error(`backlog-herdr ${m.plugin.version} has no scripts/install-mods.mjs at ${m.plugin.installPath}: one before 0.17.0, or an install whose folder is gone. Update the plugin, or run install-herdr.ps1`);
         }
         const r = await exec("node", [script, "--home", appHome(), "--json"], { timeout: 120000 });

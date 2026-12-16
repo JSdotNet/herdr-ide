@@ -16,6 +16,7 @@ import {
   installedPluginFrom,
   localSourceOf,
   lockEntriesFrom,
+  newestPluginIn,
   stampFrom,
   stampPath,
   stampText,
@@ -59,6 +60,35 @@ test("installedPluginFrom picks the newest backlog-herdr install of any marketpl
   assert.equal(installedPluginFrom(JSON.stringify({ plugins: { "backlog-tools@x": [] } })), null);
   assert.equal(installedPluginFrom("not json"), null);
   assert.equal(installedPluginFrom(null), null);
+});
+
+test("newestPluginIn picks the newest install across the Claude folders, the first folder's on a tie", async () => {
+  const installed = (folder, version) => JSON.stringify({
+    version: 2,
+    plugins: { "backlog-herdr@jsdotnet-backlog": [{ scope: "user", installPath: `${folder}/plugins/cache/backlog-herdr/${version}`, version }] },
+  });
+  const files = {
+    "C:/Users/me/.claude/plugins/installed_plugins.json": installed("C:/Users/me/.claude", "0.17.0"),
+    "D:/accounts/work/plugins/installed_plugins.json": installed("D:/accounts/work", "0.18.0"),
+    "D:/accounts/tie/plugins/installed_plugins.json": installed("D:/accounts/tie", "0.18.0"),
+    "D:/accounts/none/plugins/installed_plugins.json": JSON.stringify({ plugins: {} }),
+  };
+  const read = async (file) => {
+    if (file.startsWith("D:/accounts/broken/")) throw new Error("refused");
+    return files[file] ?? null;
+  };
+  const newest = async (...folders) => (await newestPluginIn(folders, read))?.installPath ?? null;
+  const home = "C:/Users/me/.claude";
+  const work = "D:/accounts/work/plugins/cache/backlog-herdr/0.18.0";
+
+  // Only an account's folder holds the plugin: ~/.claude has no file.
+  assert.equal(await newest("C:/Users/other/.claude", "D:/accounts/work"), work);
+  assert.equal(await newest(home, "D:/accounts/work"), work);
+  assert.equal(await newest("D:/accounts/work", home), work);
+  assert.equal(await newest(home, "D:/accounts/work", "D:/accounts/tie"), work);
+  // A folder that cannot be read, or holds no backlog-herdr, leaves the others.
+  assert.equal(await newest("D:/accounts/broken", "D:/accounts/none", "D:/accounts/work"), work);
+  assert.equal(await newest("D:/accounts/broken", "D:/accounts/none"), null);
 });
 
 test("the stamp reads back what stampText wrote, and nothing else", () => {

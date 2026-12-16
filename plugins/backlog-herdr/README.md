@@ -1366,9 +1366,10 @@ holds the rules, held by `tests/layout-settings.test.mjs` against the layout's o
 
 #### Mods update
 
-The dialog's **Mods** tab compares the backlog-herdr version Claude Code has installed
-(`~/.claude/plugins/installed_plugins.json`) with the version stamped in
-`<herdr app home>/backlog/mods-version.json`. When the plugin is newer, or nothing is stamped yet,
+The dialog's **Mods** tab compares the newest backlog-herdr version Claude Code has installed, in
+`~/.claude` or any [account](#accounts)'s folder (`plugins/installed_plugins.json` in each), with
+the version stamped in `<herdr app home>/backlog/mods-version.json`. When the plugin is newer, or
+nothing is stamped yet,
 its one status line reads `Mods <plugin version> available — installed <stamp>` (or `installed
 version unknown`) and the tab carries a dot; **Update**, shown only then, runs that plugin's
 `scripts/install-mods.mjs` ([Pinned mods and layouts](#pinned-mods-and-layouts)) and herdr reloads
