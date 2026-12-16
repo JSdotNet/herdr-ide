@@ -86,6 +86,13 @@ test("mods/backlog-queue/progress.js is mods/backlog-projects/progress.js, uncha
   assert.equal(read("backlog-queue"), read("backlog-projects"), "edit mods/backlog-projects/progress.js and copy it to mods/backlog-queue/progress.js");
 });
 
+// The Projects menu reads a session's delivery run as the Delivery tab does: which run is the
+// session's, and whether its Personal Validation waits on the person.
+test("mods/backlog-projects/run-state.js is mods/backlog-delivery/run-state.js, unchanged", () => {
+  const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "run-state.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("backlog-projects"), read("backlog-delivery"), "edit mods/backlog-delivery/run-state.js and copy it to mods/backlog-projects/run-state.js");
+});
+
 // The chat's question card answers as the Notifications page does, and the top bar runs the bell's
 // poll and opens the page, each from its own copy of the needs-you logic.
 for (const mod of ["backlog-chat", "backlog-topbar"]) {

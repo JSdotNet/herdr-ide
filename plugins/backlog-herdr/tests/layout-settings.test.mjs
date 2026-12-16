@@ -68,7 +68,7 @@ test("every part, rail and stack names a node of layouts/backlog.json, and the s
       assert.ok(find(find(LAYOUT, part.parent), part.id), `${part.id} sits inside ${part.parent}`);
     }
   }
-  for (const id of ["topbar", "sidebar", "backlog-shaping", "backlog-agents", "backlog-projects", "tools", "changes", "devbook", "artifacts", "delivery", "evidence", "queue"]) {
+  for (const id of ["topbar", "sidebar", "backlog-shaping", "backlog-agents", "backlog-projects", "tools", "changes", "devbook", "artifacts", "plan", "delivery", "evidence", "queue"]) {
     assert.ok(ids.includes(id), `${id} is listed`);
   }
 });
@@ -125,7 +125,7 @@ test("the settings round-trip through settingsText", () => {
 });
 
 test("a file turning off every tab of a group reads with the first back on", () => {
-  const s = settingsFrom({ parts: { changes: false, devbook: false, artifacts: false, delivery: false, evidence: false } });
+  const s = settingsFrom({ parts: { changes: false, devbook: false, artifacts: false, plan: false, delivery: false, evidence: false } });
   assert.equal(isOn(s, "changes"), true);
   assert.equal(isOn(s, "devbook"), false);
 });
@@ -232,10 +232,10 @@ test("hiding the active tool tab selects the first shown tab", () => {
 });
 
 test("the last shown tool tab and the last shown menu mod cannot be turned off", () => {
-  const tabs = off("changes", "devbook", "artifacts", "delivery");
+  const tabs = off("changes", "devbook", "artifacts", "plan", "delivery");
   assert.equal(canTurnOff(tabs, "evidence"), false);
   assert.throws(() => withPart(tabs, "evidence", false), /last/);
-  assert.equal(canTurnOff(off("changes", "devbook", "artifacts"), "evidence"), true, "Delivery is still on");
+  assert.equal(canTurnOff(off("changes", "devbook", "artifacts", "plan"), "evidence"), true, "Delivery is still on");
   assert.equal(canTurnOff(tabs, "tools"), true, "the column itself may go");
   const menu = off("backlog-shaping", "backlog-agents");
   assert.equal(canTurnOff(menu, "backlog-projects"), false);

@@ -3,11 +3,15 @@
 // Personal Validation waits on the person. main.js reads Backlog and draws; delivery.test.mjs holds
 // this.
 
+// How a run is read — which run is a session's, whether its Personal Validation waits — lives in
+// ./run-state.js, which the Projects menu carries a copy of; re-exported here for this mod's view.
+import { awaitsValidation, hasEnded as ended, isValidation, labelledSession, namesSession as names, worktreeKey } from "./run-state.js";
+
+export { awaitsValidation, labelledSession, pickRun, worktreeKey } from "./run-state.js";
+
 // The session selected in the menu, shared by Shaping, Agents and Projects:
 // { terminal, tab, from }.
 export const SELECTED = "backlog.selectedSession";
-
-const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Which terminal the tab follows: the menu's pick while it names a live terminal, else the
 // focused tab's agent.
@@ -18,51 +22,6 @@ export function followedAddress(selected, focusedAgent, liveAddresses) {
   const picked = selected?.terminal ?? null;
   if (picked && liveAddresses.has(picked)) return picked;
   return focusedAgent ?? null;
-}
-
-// The Claude session a terminal runs, from the label backlog-agents puts on the terminals it starts.
-export function labelledSession(terminal) {
-  const id = terminal?.labels?.["claude.session"];
-  return typeof id === "string" && GUID.test(id) ? id.toLowerCase() : null;
-}
-
-// A worktree path as the delivery surface files runs under it: a Windows drive path with
-// backslashes (list_runs finds nothing for D:/a/b, git's spelling of D:\a\b).
-export function worktreeKey(path) {
-  const p = String(path ?? "").trim().replace(/[\\/]+$/, "");
-  return /^[A-Za-z]:[\\/]/.test(p) ? p.replace(/\//g, "\\") : p;
-}
-
-const open = (run) => run?.inProgress === true;
-const names = (run, sessionId) => (run?.sessionIds ?? []).some((id) => String(id).toLowerCase() === sessionId);
-
-// The run to show of a worktree's runs (newest first, as list_runs answers): the newest one that
-// names the session, else the newest still open, else the newest.
-export function pickRun(runs, sessionId) {
-  const list = Array.isArray(runs) ? runs : [];
-  if (sessionId) {
-    const own = list.filter((r) => names(r, sessionId));
-    if (own.length) return own.find(open) ?? own[0];
-  }
-  return list.find(open) ?? list[0] ?? null;
-}
-
-const isValidation = (stage) => /personal\s*validation/i.test(String(stage?.name ?? ""));
-const decided = (run) => ["approved", "rejected"].includes(String(run?.approval?.decision ?? "").toLowerCase());
-const approved = (run) => String(run?.approval?.decision ?? "").toLowerCase() === "approved";
-const ended = (run) => ["done", "cancelled"].includes(String(run?.status ?? "").toLowerCase());
-
-// Whether Personal Validation waits on the person: its stage is under way or parked, or the run
-// recorded a pending decision before it — and nobody has decided, and the run has not ended. A
-// Revise is recorded as rejected, so a stage under way again after one still waits.
-export function awaitsValidation(run) {
-  if (!run || ended(run)) return false;
-  const stage = (run.stages ?? []).find(isValidation);
-  if (!stage) return false;
-  if (stage.status === "in_progress" && !approved(run)) return true;
-  if (decided(run)) return false;
-  if (stage.status === "blocked") return true;
-  return String(run.approval?.decision ?? "").toLowerCase() === "pending" && stage.status !== "skipped";
 }
 
 // done | waiting | todo, the mark a stage's status draws.
@@ -160,7 +119,7 @@ export function entryAgents(metas) {
     .filter(({ meta }) => typeof meta?.worktreePath === "string" && meta.worktreePath && !meta.parentAgentId && (meta.spawnDepth ?? 1) <= 1)
     .map(({ id, meta }) => ({
       key: `agent-${id}`, description: String(meta.description ?? id), worktree: worktreeKey(meta.worktreePath),
-      finished: meta.finished === true, sessionId: null, address: null,
+      finished: meta.finished === true, sessionId: null, address: null, entryId: null,
     }));
 }
 
@@ -175,6 +134,7 @@ export function entryChildren(all, address, tabNames) {
       key: t.address,
       description: String(tabNames?.get(t.address) || t.name || t.title || `Entry ${labelsOf(t)["backlog.entry"]}`),
       worktree: worktreeKey(t.cwd), finished: t.state !== "live", sessionId: labelledSession(t), address: t.address,
+      entryId: String(labelsOf(t)["backlog.entry"]),
     }));
 }
 
@@ -260,3 +220,181 @@ export function hasContent(runs, sessionId, runId = null) {
   const id = sessionId ? String(sessionId).toLowerCase() : null;
   return runs.some((r) => (id && names(r, id)) || (runId != null && r?.id === runId));
 }
+
+// --- The Delivery tab's single run (design artboard Delivery): its header, the phase stepper and
+// the detail of the stage it stands at. Only what the run itself records is drawn; a fact no
+// source answers (tokens, a pull request's checks) is left out rather than guessed.
+
+const isImplement = (stage) => /^implement$/i.test(String(stage?.name ?? "").trim());
+const isReview = (stage) => /^review$/i.test(String(stage?.name ?? "").trim());
+const execOf = (stage) => (stage?.execution && typeof stage.execution === "object" ? stage.execution : null);
+const roundOf = (stage) => {
+  const r = Number(execOf(stage)?.round);
+  return Number.isFinite(r) && r > 0 ? r : null;
+};
+const sliceOf = (stage) => {
+  const s = execOf(stage)?.slice;
+  return s == null || s === "" ? null : String(s);
+};
+const DONE = new Set(["done", "skipped"]);
+const ACTIVE = new Set(["in_progress", "blocked"]);
+
+// A step's mark: done, active (under way or blocked), needs (Personal Validation waiting on the
+// person), skipped, or todo.
+function stepMark(statuses, { waits = false, gate = false, over = false } = {}) {
+  if (gate && waits) return "needs";
+  if (statuses.every((s) => s === "skipped")) return "skipped";
+  if (statuses.every((s) => DONE.has(s))) return "done";
+  if (statuses.some((s) => ACTIVE.has(s))) return "active";
+  // Half a loop done is under way while the run is; once it has ended, the rest never comes.
+  if (statuses.some((s) => DONE.has(s))) return over ? "todo" : "active";
+  return "todo";
+}
+
+// The run's stages as the stepper draws them, in the run's own order (the engine order its flow
+// declared): Implement and Review folded into one "Implement ⇄ Review" step, Personal Validation a
+// gate. Each step: { name, mark, gate, meta, stages: [the run's stages it stands for] }. `meta` is
+// the right-hand note: the time a finished step took, the slice and round of the loop under way,
+// "skipped", or "gate" for Personal Validation still to come.
+export function stepsOf(run) {
+  const list = Array.isArray(run?.stages) ? run.stages : [];
+  const waits = awaitsValidation(run);
+  const folds = list.some(isImplement) && list.some(isReview);
+  const steps = [];
+  for (const stage of list) {
+    if (folds && isReview(stage)) continue;
+    const members = folds && isImplement(stage) ? [stage, list.find(isReview)] : [stage];
+    const gate = isValidation(stage);
+    const mark = stepMark(members.map((m) => String(m.status ?? "pending")), { waits, gate, over: ended(run) });
+    const name = members.length > 1 ? "Implement ⇄ Review" : String(stage.name ?? "");
+    let meta = "";
+    if (mark === "skipped") meta = "skipped";
+    else if (mark === "done") meta = duration(members.reduce((n, m) => n + (Number(m.durationMs) || 0), 0));
+    else if (mark === "active") {
+      const live = members.find((m) => ACTIVE.has(m.status)) ?? members.find((m) => m.status === "pending") ?? members[0];
+      const slice = sliceOf(live) ?? sliceOf(members[0]);
+      const round = Math.max(0, ...members.map((m) => roundOf(m) ?? 0)) || null;
+      meta = [slice ? `slice ${slice}` : null, round ? `round ${round}` : null].filter(Boolean).join(" · ")
+        || (live.status === "blocked" ? "blocked" : "");
+    } else if (gate) meta = "gate";
+    steps.push({ name, mark, gate, meta, stages: members });
+  }
+  return steps;
+}
+
+// The step the run stands at: the one waiting on the person, else the one under way, else the
+// first to do; the last when every step is done. -1 for no steps.
+export function currentStepIndex(steps) {
+  if (!steps.length) return -1;
+  const needs = steps.findIndex((s) => s.mark === "needs");
+  if (needs >= 0) return needs;
+  const active = steps.findIndex((s) => s.mark === "active");
+  if (active >= 0) return active;
+  const todo = steps.findIndex((s) => s.mark === "todo");
+  return todo >= 0 ? todo : steps.length - 1;
+}
+
+// What a stage's execution names, as chips: who ran it (agent, else skill), its model, its effort,
+// its round, and how it ran (inline, fork, delegated). Only fields the run recorded.
+export function executionChips(stage) {
+  const e = execOf(stage);
+  if (!e) return [];
+  const chips = [];
+  const who = e.agent || e.skill || e.runner;
+  if (who) chips.push(String(who));
+  if (e.model) chips.push(String(e.model));
+  if (e.effort) chips.push(`effort ${e.effort}`);
+  if (roundOf(stage)) chips.push(`round ${roundOf(stage)}`);
+  if (e.mode) chips.push(String(e.mode));
+  return chips;
+}
+
+// The slices a loop's executions name (execution.runs [{ slice, round }], else the live stage's own
+// slice), each with the highest round it reached: [{ slice, round }], in first-seen order.
+export function slicesOf(stages) {
+  const seen = new Map();
+  for (const stage of Array.isArray(stages) ? stages : []) {
+    const e = execOf(stage);
+    const runs = Array.isArray(e?.runs) ? e.runs : [];
+    for (const r of [...runs, ...(e?.slice != null ? [{ slice: e.slice, round: e.round }] : [])]) {
+      if (r?.slice == null || r.slice === "") continue;
+      const key = String(r.slice);
+      const round = Number(r.round) > 0 ? Number(r.round) : null;
+      const had = seen.get(key);
+      if (!had) seen.set(key, { slice: key, round });
+      else if (round && (!had.round || round > had.round)) had.round = round;
+    }
+  }
+  return [...seen.values()];
+}
+
+// The run's latest moves, newest first: the stage under way, then the stages done, from the last
+// back — what the surface recorded, as "<stage> · <state>". At most `max`.
+export function recentMoves(run, max = 3) {
+  const list = Array.isArray(run?.stages) ? run.stages : [];
+  const moves = [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const s = list[i];
+    if (ACTIVE.has(s.status)) moves.push({ name: String(s.name ?? ""), what: s.status === "blocked" ? "blocked" : "under way" });
+    else if (s.status === "done") {
+      const parts = [s.doneCount > 1 ? `done, pass ${s.doneCount}` : "done", duration(s.durationMs)].filter(Boolean);
+      moves.push({ name: String(s.name ?? ""), what: parts.join(" · ") });
+    }
+  }
+  const under = moves.filter((m) => m.what === "under way" || m.what === "blocked");
+  return [...under, ...moves.filter((m) => !under.includes(m))].slice(0, max);
+}
+
+// How long the run has taken: from its start to now while it is open, else to its last update.
+export function elapsedOf(run, now = Date.now()) {
+  const start = Date.parse(run?.startedAt ?? "");
+  if (!Number.isFinite(start)) return "";
+  const end = run?.inProgress === true ? now : Date.parse(run?.updatedAt ?? "");
+  return duration((Number.isFinite(end) ? end : now) - start);
+}
+
+// The run's status chip: { label, tone } — tone a state colour name (working, needsYou, done, idle).
+export function statusChip(run) {
+  if (!run) return null;
+  if (awaitsValidation(run)) return { label: "Needs you", tone: "needsYou" };
+  const status = String(run.status ?? "").toLowerCase();
+  if (status === "blocked") return { label: "Blocked", tone: "needsYou" };
+  if (status === "done") return { label: "Done", tone: "done" };
+  if (status === "cancelled") return { label: "Cancelled", tone: "idle" };
+  if (status === "parked") return { label: "Parked", tone: "idle" };
+  if (run.inProgress === true || status === "in_progress") return { label: "Running", tone: "working" };
+  return { label: status ? status[0].toUpperCase() + status.slice(1) : "Unknown", tone: "idle" };
+}
+
+// The kind a run records: the flow's own kind (feature, defect, a devbook folder) when its context
+// carries one, else the surface's change kind.
+export const kindOf = (run) => String(run?.runContext?.kind ?? run?.changeKind ?? "") || null;
+
+// The header's second line: flow · kind · branch → base, each part only when known.
+export function runLine(run, branch = null, base = null) {
+  const where = branch ? (base ? `${branch} → ${base}` : branch) : null;
+  return [run?.skillId, kindOf(run), where].filter(Boolean).join(" · ");
+}
+
+// The pull request a `gh pr list --head <branch> --state all --json number,state,isDraft,baseRefName`
+// answer names: the open one first, else the newest. Null for none or an unreadable answer.
+export function pullRequestOf(stdout) {
+  let list;
+  try { list = JSON.parse(String(stdout ?? "").trim() || "[]"); } catch { return null; }
+  if (!Array.isArray(list) || list.length === 0) return null;
+  const pick = list.find((p) => String(p?.state).toUpperCase() === "OPEN") ?? list[0];
+  if (!Number.isFinite(Number(pick?.number))) return null;
+  return { number: Number(pick.number), state: String(pick.state ?? "").toUpperCase(), draft: pick.isDraft === true, base: pick.baseRefName ? String(pick.baseRefName) : null };
+}
+
+// A pull request as a row names it: "#12 merged", "draft #12", "#12 open", "#12 closed"; its tone.
+export function pullRequestRef(pr) {
+  if (!pr) return null;
+  if (pr.state === "MERGED") return { text: `#${pr.number} merged`, tone: "done" };
+  if (pr.state === "CLOSED") return { text: `#${pr.number} closed`, tone: "idle" };
+  if (pr.draft) return { text: `draft #${pr.number}`, tone: "working" };
+  return { text: `#${pr.number} open`, tone: "working" };
+}
+
+// The Delivery tab's title mark: a live dot while the run is under way.
+export const runMark = (run) => (run && run.inProgress === true && !ended(run) ? { live: true } : null);

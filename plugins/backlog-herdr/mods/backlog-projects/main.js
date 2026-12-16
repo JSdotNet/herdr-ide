@@ -2,21 +2,26 @@
 // folding group per repository, headed by its project-manager row — the repository's
 // /loop /backlog-herdr:project-manager tab (local ADR 0080 §2), or Start while none runs and the
 // repository is a clone with a GitHub origin; a folder with neither has no such row — then the
-// sessions working there, ordered by state the way Shaping orders
-// them: needs you, working, idle, done. A plan session (the parent execute-plan starts its entry
-// sessions under) is a folding row with a progress bar marked the way Backlog's plan-based task
-// list marks it, and under it one row per sub-session in its state. A row carries the needs-you
-// badge while herdr reports it blocked or `backlog.needsYou` lists its session, and a click opens
+// sessions working there, ordered by their delivery state: needs you, running, parked, idle,
+// landed, ended (./projects.js deliveryStateOf), each row's dot in its state's colour with the
+// reason as its tooltip. A plan session (the parent execute-plan starts its entry
+// sessions under) is a folding row with its own dot and a progress bar marked the way Backlog's
+// plan-based task list marks it, and under it one row per sub-session in its state. A row carries
+// the needs-you badge while herdr reports it blocked, `backlog.needsYou` lists its session or its
+// delivery run waits at Personal Validation or is blocked, and a click opens
 // its tab and selects it in the menu (`backlog.selectedSession`). A right-click on a session, plan
 // or sub-session row opens backlog-sessions' session menu; a row marked unread there carries an
 // accent dot until it is opened (`backlog.unread`). props: { build?: "release" | "debug", launcher? }.
 //
 // Sessions come from herdr's live data (terminals(), agents(), spaces()), which re-renders the mod
-// on a change. Three things it reads beside them, each cached: the repository a folder belongs to
-// (`git rev-parse --git-common-dir`, once per folder), its clone's GitHub owner/name (`git remote
-// get-url origin`, once per repository), and a plan's entries from Backlog's
-// `get_plan_items` under the Herdr mods grant (./backlog.js, a copy of backlog-queue's), once it
-// shows and every POLL_MS after while the window is visible. Without Backlog a plan's bar counts its sub-sessions.
+// on a change. What it reads beside them, each cached: the repository and worktree a folder
+// belongs to (`git rev-parse --git-common-dir --show-toplevel`, once per folder), its clone's
+// GitHub owner/name (`git remote get-url origin`, once per repository), a plan's entries from
+// Backlog's `get_plan_items` under the Herdr mods grant (./backlog.js, a copy of backlog-queue's),
+// once it shows and every POLL_MS after, each listed worktree's delivery runs (`list_runs`, at
+// most LIST_MAX worktrees a tick, each again after POLL_MS), all while the window is visible, and
+// the pull request of a worktree whose row's turn ended (`gh pr view`, at most every PR_MS).
+// Without Backlog a plan's bar counts its sub-sessions and every row reads as herdr says.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -25,7 +30,8 @@ import { agents, appHome, checking, exec, hc, home, layout, openOverlay, props, 
 import { launchProfile } from "./agent-settings.js";
 import { BacklogClient } from "./backlog.js";
 import { badge, button, colors, fonts, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
-import { AGENT_LABEL, PENDING_STARTS, UNREAD, cloneFolderOf, errorLineOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, markedRead, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
+import { worktreeKey } from "./run-state.js";
+import { AGENT_LABEL, PENDING_STARTS, UNREAD, cloneFolderOf, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, markedRead, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -44,10 +50,18 @@ const FOLDED = "backlog-projects.folded";
 const TICK_MS = 5_000;
 const POLL_MS = 30_000;
 const RETRY_MS = 120_000;
+// A tick asks list_runs for at most LIST_MAX worktrees; gh for at most PR_MAX pull requests, each
+// worktree's again after PR_MS.
+const LIST_MAX = 4;
+const PR_MAX = 2;
+const PR_MS = 120_000;
 // A project manager's Start: its tab is looked for this long, then its agent watched this long to pin it.
 const START_MS = 30_000;
 const PIN_MS = 120_000;
-const DOT = { needs: "blocked", working: "working", starting: "working", idle: "idle", done: "done", ended: "dim" };
+// A state's dot: the palette key of its colour. Parked takes the brand yellow, the plan bar's "in a
+// session" mark (dotColor); herdr's own states stand while Backlog has not answered for a row.
+const DOT = { needs: "blocked", running: "working", working: "working", starting: "working", idle: "idle", landed: "done", done: "done", ended: "dim" };
+const dotColor = (t, state) => (state === "parked" ? colors.primary : t[DOT[state]] ?? t.unknown);
 // The task list's marks: done green, in a session yellow, ready teal.
 const MARK = { done: state.done, inSession: colors.primary, ready: state.working };
 
@@ -90,6 +104,12 @@ export default class Projects extends View {
     this.unread = new Set();
     // cwd → the repository git names for it; a cwd being asked is held as null.
     this.repos = new Map();
+    // cwd → its worktree as the delivery surface keys runs, once git has answered.
+    this.tops = new Map();
+    // worktree → { listedAt, runs } from list_runs; → { listedAt, pr, busy } from gh pr view.
+    this.runs = new Map();
+    this.prs = new Map();
+    this.listing = false;
     // repository name → its clone folder, from git's common dir.
     this.clones = new Map();
     // repository name → its origin's GitHub owner/name, else null; a clone being asked is absent.
@@ -113,13 +133,73 @@ export default class Projects extends View {
   }
 
   // Asks git for the folders not seen yet, and Backlog for the plans not read yet — or for every
-  // plan once POLL_MS has passed.
+  // plan once POLL_MS has passed — and for the runs of the worktrees due, and gh for the pull
+  // requests due: one batched poll a tick.
   tick(cx) {
     this.resolveRepos(cx);
     if (app()?.visible === false) return;
     const again = Date.now() - this.polledAt >= POLL_MS;
     if (again) this.polledAt = Date.now();
-    this.readPlans(cx, again);
+    const groups = this.groups();
+    this.readPlans(cx, groups, again);
+    const listed = this.listedTerminals(groups);
+    this.readRuns(cx, listed);
+    this.readPullRequests(cx, listed);
+  }
+
+  // The worktree a terminal works in, as list_runs keys it; null until git has answered.
+  worktreeOf(terminal) {
+    return terminal?.cwd ? this.tops.get(terminal.cwd) ?? null : null;
+  }
+
+  // The live terminals the menu lists as a session, plan or sub-session row.
+  listedTerminals(groups) {
+    const live = new Map(terminals().filter((t) => t?.state === "live").map((t) => [t.address, t]));
+    const addresses = groups.flatMap((g) => g.rows.flatMap((r) => [r.address, ...(r.plan?.sessions ?? []).map((s) => s.address)]));
+    return addresses.map((a) => live.get(a)).filter(Boolean);
+  }
+
+  // Lists the delivery runs of the worktrees due this tick, LIST_MAX at most, one after another;
+  // a worktree no row lists any more is forgotten. A failure backs off as readPlans does.
+  readRuns(cx, listed) {
+    if (checking() || Date.now() < this.backlogDown || this.listing) return;
+    const { due, gone } = dueWorktrees(listed.map((t) => this.worktreeOf(t)), this.runs, Date.now(), POLL_MS, LIST_MAX);
+    for (const w of gone) this.runs.delete(w);
+    if (due.length === 0) return;
+    this.listing = true;
+    cx.spawn(async (cx) => {
+      try {
+        for (const worktree of due) {
+          const answer = await this.client.call("list_runs", { worktree });
+          this.runs.set(worktree, { listedAt: Date.now(), runs: Array.isArray(answer?.runs) ? answer.runs : [] });
+        }
+      } catch {
+        this.client.forget();
+        this.backlogDown = Date.now() + RETRY_MS;
+      } finally {
+        this.listing = false;
+      }
+      cx.notify();
+    });
+  }
+
+  // Asks gh for the pull request of each worktree due whose row's turn ended, PR_MAX at most;
+  // gh missing or failing leaves that worktree with none known, never an error line.
+  readPullRequests(cx, listed) {
+    if (checking() || Date.now() < this.backlogDown) return;
+    const ended = listed.filter((t) => t.status === "idle" || t.status === "done");
+    const { gone } = dueWorktrees(listed.map((t) => this.worktreeOf(t)), this.prs, Date.now(), PR_MS, 0);
+    for (const w of gone) this.prs.delete(w);
+    const { due } = dueWorktrees(ended.map((t) => this.worktreeOf(t)), this.prs, Date.now(), PR_MS, PR_MAX);
+    for (const worktree of due) {
+      this.prs.set(worktree, { ...(this.prs.get(worktree) ?? { pr: null }), busy: true });
+      cx.spawn(async (cx) => {
+        const out = await exec("gh", ["pr", "view", "--json", "number,state,isDraft"], { cwd: worktree, timeout: 15_000 }).catch(() => null);
+        const pr = out?.code === 0 ? pullRequestOf(out.stdout) : null;
+        this.prs.set(worktree, { listedAt: Date.now(), pr, busy: false });
+        cx.notify();
+      });
+    }
   }
 
   tabsById() {
@@ -143,8 +223,9 @@ export default class Projects extends View {
       if (!cwd || t.state !== "live" || this.repos.has(cwd)) continue;
       this.repos.set(cwd, null);
       cx.spawn(async (cx) => {
-        const out = await exec("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], { timeout: 10_000 }).catch(() => null);
-        const common = out?.code === 0 ? String(out.stdout ?? "").trim() : null;
+        const out = await exec("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], { timeout: 10_000 }).catch(() => null);
+        const [common = null, top = null] = out?.code === 0 ? String(out.stdout ?? "").split(/\r?\n/).map((l) => l.trim() || null) : [];
+        this.tops.set(cwd, worktreeKey(top || cwd));
         const repo = repositoryOf(cwd, common);
         this.repos.set(cwd, repo);
         const clone = cloneFolderOf(common);
@@ -166,13 +247,23 @@ export default class Projects extends View {
     });
   }
 
+  // The menu's groups. While Backlog answers, a row reads its worktree's runs — its own, by
+  // ownRun — and pull request, and a plan its entries; while it does not, herdr's states alone.
   groups() {
     const reported = new Map(agents().map((a) => [a.address, a]));
     const tabs = this.tabsById();
+    const up = Date.now() >= this.backlogDown;
     return groupsOf(terminals(), {
       reporting: new Set(reported.keys()),
       waiting: shared(NEEDS_YOU),
       repoOf: (t) => this.repoOf(t),
+      facts: (t) => {
+        const worktree = this.worktreeOf(t);
+        const held = worktree ? this.runs.get(worktree) : null;
+        const known = up && Array.isArray(held?.runs);
+        return { known, run: known ? ownRun(held.runs, t) : null, pr: known ? this.prs.get(worktree)?.pr ?? null : null };
+      },
+      entries: (tag) => (up ? this.plans.get(tag)?.entries ?? null : null),
       info: (t) => {
         const a = reported.get(t.address);
         const tab = tabs.get(a?.tab ?? t.labels?.["herdr.tab"]);
@@ -182,10 +273,10 @@ export default class Projects extends View {
   }
 
   // Reads each shown plan's entries from Backlog: the first time a tag shows, then every POLL_MS.
-  readPlans(cx, again = false) {
+  readPlans(cx, groups, again = false) {
     if (checking() || Date.now() < this.backlogDown) return;
     const tags = [];
-    for (const g of this.groups()) for (const r of g.rows) if (r.plan?.tag) tags.push(r.plan.tag);
+    for (const g of groups) for (const r of g.rows) if (r.plan?.tag) tags.push(r.plan.tag);
     for (const tag of new Set(tags)) {
       const known = this.plans.get(tag);
       if (known && (known.busy || !again)) continue;
@@ -406,7 +497,7 @@ export default class Projects extends View {
         .when(m.address === selected, (el) => el.bg(t.selected))
         .hover((s) => s.bg(m.address === selected ? t.selected : t.hover))
         .on_click(() => this.open(m))
-        .child(div().w(8).h(8).rounded(4).flex_none().bg(t[DOT[m.state]] ?? t.unknown))
+        .child(this.dot(t, m))
         .child(this.managerIcon(t.foreground))
         .child(div().flex_1().truncate().font_semibold().child("Project manager"))
         .when(m.needs, (el) => el.child(this.badge(t)))
@@ -442,6 +533,12 @@ export default class Projects extends View {
     return div().w(14).flex_none().text_color(color).child(svg("mods/backlog-projects/clipboard.svg").size(14));
   }
 
+  // A row's state dot in its state's colour, the reason for it as its tooltip.
+  dot(t, row) {
+    return div().id(`state-${row.address}`).w(8).h(8).rounded(4).flex_none().bg(dotColor(t, row.state))
+      .when(Boolean(row.reason), (el) => el.tooltip(row.reason));
+  }
+
   // The design's needs-you dot: the state colour ringed in its own tint.
   badge(t) {
     return div().w(14).h(14).rounded(7).flex_none().bg(t.blocked).border(3).border_color(t.warning);
@@ -468,7 +565,7 @@ export default class Projects extends View {
       .pl(indent)
       .on_click(() => this.open(row))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu(row); })
-      .child(div().w(8).h(8).rounded(4).flex_none().bg(t[DOT[row.state]] ?? t.unknown))
+      .child(this.dot(t, row))
       .child(div().flex_1().truncate().text_color(row.state === "ended" ? t.muted : t.foreground).child(row.title))
       .when(this.unread.has(row.address), (el) => el.child(this.unreadDot(t, row)))
       .when(Boolean(row.provider), (el) => el.child(div().flex_none().text_size(10).text_color(t.muted).child(row.provider)))
@@ -487,11 +584,14 @@ export default class Projects extends View {
       .when(used < 1, (el) => el.child(div().h(4).flex_basis(0).flex_grow(1 - used)));
   }
 
+  // A plan card rests on the hover surface, the same colour as selected, so the picked one is
+  // outlined in the brand colour; the others keep a border in their own background, so none shifts.
   plan(t, row, selected) {
     const key = `plan:${row.address}`;
     const open = !this.folded.has(key);
     const known = row.plan.tag ? this.plans.get(row.plan.tag) : null;
     const progress = progressOf({ entries: known?.entries ?? null, sessions: row.plan.sessions });
+    const picked = row.address === selected;
     const head = v_flex()
       .id(`plan-${row.address}`)
       .gap(6)
@@ -499,9 +599,12 @@ export default class Projects extends View {
       .pl(28)
       .pr(8)
       .rounded(6)
-      .bg(row.address === selected ? t.selected : t.hover)
+      .bg(t.hover)
+      .border(1)
+      .border_color(picked ? colors.primary : t.hover)
       .child(h_flex().gap(8).items_center()
         .child(div().id(`fold-${row.address}`).on_click((_e, cx) => { cx.stop_propagation(); this.fold(key); cx.notify(); }).child(this.chevron(t, open, t.foreground)))
+        .child(this.dot(t, row))
         .child(div().flex_1().truncate().font_semibold().child(row.title))
         .when(this.unread.has(row.address), (el) => el.child(this.unreadDot(t, row)))
         .child(div().flex_none().text_size(11).text_color(t.muted).child(progress.total ? `${progress.done} / ${progress.total}` : ""))

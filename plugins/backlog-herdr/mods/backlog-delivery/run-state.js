@@ -1,0 +1,59 @@
+// A delivery run as Backlog's list_runs answers it, read the same way wherever a mod reads one:
+// which run belongs to a session, and whether its Personal Validation waits on the person. The
+// Delivery tab (./delivery.js) and the Projects menu (backlog-projects) each carry this file — a
+// mod imports only from its own folder — held equal by tests/shared-copies.test.mjs; edit it here
+// and copy it to mods/backlog-projects/run-state.js.
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// The Claude session a terminal runs, from the label backlog-agents puts on the terminals it starts.
+export function labelledSession(terminal) {
+  const id = terminal?.labels?.["claude.session"];
+  return typeof id === "string" && GUID.test(id) ? id.toLowerCase() : null;
+}
+
+// A worktree path as the delivery surface files runs under it: a Windows drive path with
+// backslashes (list_runs finds nothing for D:/a/b, git's spelling of D:\a\b).
+export function worktreeKey(path) {
+  const p = String(path ?? "").trim().replace(/[\\/]+$/, "");
+  return /^[A-Za-z]:[\\/]/.test(p) ? p.replace(/\//g, "\\") : p;
+}
+
+// Whether a run is still under way.
+export const isOpen = (run) => run?.inProgress === true;
+
+// Whether a run names the session (a lower-cased transcript id) among its sessionIds.
+export const namesSession = (run, sessionId) => (run?.sessionIds ?? []).some((id) => String(id).toLowerCase() === sessionId);
+
+// The run to show of a worktree's runs (newest first, as list_runs answers): the newest one that
+// names the session, else the newest still open, else the newest.
+export function pickRun(runs, sessionId) {
+  const list = Array.isArray(runs) ? runs : [];
+  if (sessionId) {
+    const own = list.filter((r) => namesSession(r, sessionId));
+    if (own.length) return own.find(isOpen) ?? own[0];
+  }
+  return list.find(isOpen) ?? list[0] ?? null;
+}
+
+// Whether a stage is Personal Validation, the flow's human gate.
+export const isValidation = (stage) => /personal\s*validation/i.test(String(stage?.name ?? ""));
+
+// Whether a run has ended: done or cancelled.
+export const hasEnded = (run) => ["done", "cancelled"].includes(String(run?.status ?? "").toLowerCase());
+
+const decided = (run) => ["approved", "rejected"].includes(String(run?.approval?.decision ?? "").toLowerCase());
+const approved = (run) => String(run?.approval?.decision ?? "").toLowerCase() === "approved";
+
+// Whether Personal Validation waits on the person: its stage is under way or parked, or the run
+// recorded a pending decision before it — and nobody has decided, and the run has not ended. A
+// Revise is recorded as rejected, so a stage under way again after one still waits.
+export function awaitsValidation(run) {
+  if (!run || hasEnded(run)) return false;
+  const stage = (run.stages ?? []).find(isValidation);
+  if (!stage) return false;
+  if (stage.status === "in_progress" && !approved(run)) return true;
+  if (decided(run)) return false;
+  if (stage.status === "blocked") return true;
+  return String(run.approval?.decision ?? "").toLowerCase() === "pending" && stage.status !== "skipped";
+}
