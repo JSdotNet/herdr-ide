@@ -47,7 +47,7 @@ import {
 } from "./agent-settings.js";
 import { claudeFiles } from "./claude-files.js";
 import { SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
-import { CONTENT, autoCollapse, emptyLabel, shownTabs, tabMark, toolKey } from "./tool-tabs.js";
+import { CONTENT, autoCollapse, emptyLabel, holdsOpen, shownTabs, tabMark, toolKey, warmTab } from "./tool-tabs.js";
 import {
   AGENT_SETTINGS_COMMAND, ANSWER_COMMAND, PICKED_QUESTION, answerPick, NEW_SESSION_COMMAND, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW,
   TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS,
@@ -73,8 +73,12 @@ const rail = (area) => `${area}-rail`;
 
 // The Tool panes' stack, whose tabs the tools header draws.
 const TOOL_TABS = "tool-tabs";
-// How often the tools header checks which tabs have content (./tool-tabs.js).
+// How often the tools header checks which tabs have content, and warms at most one pending tab
+// (./tool-tabs.js warmTab).
 const TOOLS_TICK_MS = 1_000;
+// How long a warmed tab stays selected: at least one frame, so herdr shows its block and starts its
+// copy, which then keeps running hidden and reports for every later session.
+const WARM_DWELL_MS = 50;
 // How often the Session header checks whether the Notifications page was opened or left (./buttons.js
 // activityOnPage): any mod's layout.select does either, so there is no one call to hook.
 const PAGE_TICK_MS = 250;
@@ -308,7 +312,16 @@ export default class Area extends View {
     if (p.area === "tools" && !p.rail && p.stack === TOOL_TABS) {
       this.collapsedBy = null;
       this.toolsKey = undefined;
-      cx.timer.every(TOOLS_TICK_MS, () => this.toolsTick());
+      // When the header began following toolsKey, and, per tab, when it began waiting on that tab's
+      // report (./tool-tabs.js holdsOpen, warmTab). Kept in this copy, not in shared state: another
+      // layout starts the panes fresh and this header with them, so the waits start over too.
+      this.toolsSince = 0;
+      this.pendingSince = {};
+      // The tabs this copy warmed: herdr keeps a started copy alive while its block is in the layout,
+      // so a tab is warmed once, not once per session, and a slow report never flickers it again.
+      this.warmed = new Set();
+      this.warming = false;
+      cx.timer.every(TOOLS_TICK_MS, (cx) => this.toolsTick(cx));
     }
     if (p.area === "session" && !p.rail && !p.footer) {
       cx.timer.every(PAGE_TICK_MS, () => fitActivity());
@@ -341,8 +354,10 @@ export default class Area extends View {
     });
   }
 
-  toolsTick() {
+  toolsTick(cx) {
     if (app()?.visible === false) return;
+    // A warm-up in flight owns the active tab until it restores it.
+    if (this.warming) return;
     const now = toolTabsNow();
     if (!now.stack) return;
     // Full screen, or the Tool panes off in Layout settings (the area and its rail both hidden):
@@ -350,16 +365,47 @@ export default class Area extends View {
     const collapsed = hidden("tools");
     if (shared(FULL) || (collapsed && hidden(rail("tools")))) return;
     if (now.select) run("layout.select", { stack: TOOL_TABS, child: now.select });
+    const at = Date.now();
     // Another session or question: an area the person held open with nothing to show is the
-    // rule's again.
+    // rule's again, and every tab's wait on its report starts over.
     if (now.key !== this.toolsKey) {
       this.toolsKey = now.key;
+      this.toolsSince = at;
+      this.pendingSince = {};
       if (this.collapsedBy === "held") this.collapsedBy = null;
     }
-    const next = autoCollapse(now.on.map((id) => now.tabs.includes(id)), this.collapsedBy, collapsed);
+    // A tab turned on since, or never waited on for this key, waits from now; a warmed one never
+    // waits again.
+    for (const id of now.on) if (!(id in this.pendingSince) && !this.warmed.has(id)) this.pendingSince[id] = at;
+    // Not on a tick that just selected a tab: the active tab read before it no longer stands.
+    if (!collapsed && !now.select) this.warm(cx, now, at);
+    const pending = holdsOpen(now.on, shared(CONTENT), now.key, this.toolsSince, at);
+    const next = autoCollapse(now.on.map((id) => now.tabs.includes(id)), this.collapsedBy, collapsed, pending);
     this.collapsedBy = next.collapsedBy;
     if (next.action === "collapse") collapse("tools");
     else if (next.action === "expand") expand("tools");
+  }
+
+  // Shows one pending tab for WARM_DWELL_MS so herdr starts its pane, then gives the person's tab
+  // back (./tool-tabs.js warmTab). Only from an open area, never full screen or a hidden window
+  // (toolsTick's guard): herdr starts no copy whose block cannot show. A tab the person picked
+  // meanwhile is theirs and stays.
+  warm(cx, now, at) {
+    const tab = warmTab(now.on, shared(CONTENT), now.key, now.stack.active ?? null, this.pendingSince, at);
+    if (!tab) return;
+    delete this.pendingSince[tab];
+    this.warmed.add(tab);
+    const back = now.stack.active ?? null;
+    this.warming = true;
+    run("layout.select", { stack: TOOL_TABS, child: tab });
+    cx.spawn(async (cx) => {
+      try {
+        await cx.sleep(WARM_DWELL_MS);
+        if (back && find(tree(), TOOL_TABS)?.active === tab) run("layout.select", { stack: TOOL_TABS, child: back });
+      } finally {
+        this.warming = false;
+      }
+    });
   }
 
   // --- The Backlog settings dialog -------------------------------------------------------------

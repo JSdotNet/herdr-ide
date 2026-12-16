@@ -6,7 +6,7 @@ argument-hint: "[sessions=10] [plans=2] [usage=80] [cpu=80] [memory=4] [mend=<cl
 
 # Orchestrate herdr sessions
 
-Open the reply with `backlog-herdr@<version>`, `version` read from `../../.claude-plugin/plugin.json`, not recalled: read by its absolute path with the file-read tool, not a shell command. A `backlog-tools/` path is in the `backlog-tools` plugin this one depends on: `../../../backlog-tools/` in a checkout of this repository, else the newest version folder under `../../../../backlog-tools/` where the host installed it.
+Open the reply with the tick's report (step 13), which names the orchestrator; on the loop's first tick only, put `backlog-herdr@<version>` before it, `version` read from `../../.claude-plugin/plugin.json`, not recalled: read by its absolute path with the file-read tool, not a shell command. A `backlog-tools/` path is in the `backlog-tools` plugin this one depends on: `../../../backlog-tools/` in a checkout of this repository, else the newest version folder under `../../../../backlog-tools/` where the host installed it.
 
 You dispatch, deliver, route and report; every brief and answer is the app's or Backlog's (ADRs 0038, 0041, 0080 §1).
 - Act on sessions only through `node assets/herdr-call.mjs <command>`, the session-host port's herdr adapter (`assets/herdr-host.mjs`): **Start** `git worktree add` and `herdr-app do tab.new`, **Report id** the transcript id, **List** and **Read state** `hc ls --json`, **Deliver** `hc send`.

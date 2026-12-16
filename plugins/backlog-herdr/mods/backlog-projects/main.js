@@ -194,7 +194,7 @@ export default class Projects extends View {
     for (const worktree of due) {
       this.prs.set(worktree, { ...(this.prs.get(worktree) ?? { pr: null }), busy: true });
       cx.spawn(async (cx) => {
-        const out = await exec("gh", ["pr", "view", "--json", "number,state,isDraft"], { cwd: worktree, timeout: 15_000 }).catch(() => null);
+        const out = await exec("gh", ["pr", "view", "--json", "number,state,isDraft,baseRefName"], { cwd: worktree, timeout: 15_000 }).catch(() => null);
         const pr = out?.code === 0 ? pullRequestOf(out.stdout) : null;
         this.prs.set(worktree, { listedAt: Date.now(), pr, busy: false });
         cx.notify();

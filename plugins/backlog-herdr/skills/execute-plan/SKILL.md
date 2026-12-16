@@ -36,7 +36,7 @@ Those assets are shared with Claude Desktop's `execute-plan`; where they name a 
    - Check every entry's sources per **Sources** in `assets/plan-checks.md`. Show the graph, mode, branches and first frontier, then go.
 2. **Resume.** When an earlier run left pull requests, held or In progress entries, act on them first per **Resume** in `assets/plan-checks.md`; a child of this terminal still live on an entry gets `hc send`, not a second start.
 3. **Dispatch.** Per ready entry: re-read it, `transition` it to In progress, run `children-call.mjs manager <its repository>`, write its brief — step 3 replaced by **Gates with a project manager** when `checkedIn` is true, as written otherwise — and start it.
-   - `tab: false` in the answer: this terminal has no herdr tab, so the child has none either; say so once. A ready entry of another repository goes per **Handoff**.
+   - `tab: false` in the answer: this terminal has no herdr tab, so the child has none either; say so once. `tabNamed: false`: the child started, its tab still on herdr's number. A ready entry of another repository goes per **Handoff**.
    - A failed start blocks the entry with its error; where no child can start at all (`children-call.mjs` refuses outside a herdr terminal), stop the run and tell the person.
 4. **Gate.** None reaches this session (`landing-modes.md` **Gates**); each child returns `pr <url>`.
    - A child started with a project manager checked in waits on each gate through `wait_gate`, working, never blocked, and is never sent a gate's answer; any other child parks at its first gate, its pull request a draft whose body is the review handoff.

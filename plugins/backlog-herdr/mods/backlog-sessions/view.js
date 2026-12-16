@@ -32,6 +32,10 @@
 // branch then the defaults. Removing a saved image's chip deletes it. Every minute the view deletes
 // the folders under %TEMP%\backlog-herdr that no tab, conversation or pending start names any more
 // (attachmentFolders), a folder only on its second stale pass: a closed tab's pastes go with it.
+// Clicking an image's chip opens backlog-chat's image viewer, drawing (that mod's image-viewer.js):
+// its Save burns the strokes into %TEMP%\backlog-herdr\<conversation id>\<stem>-annotated[-n].png,
+// which takes the chip's place (a saved paste it replaces is deleted, a file of the person's own
+// never touched); Cancel or Esc changes nothing.
 //
 // The box has the chat's composer helpers (./composer.js, ./skills.js and ./commands.js, backlog-chat's
 // files byte for byte): a "/" at a word start opens the / menu over Claude's commands and the skills
@@ -52,11 +56,14 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Popover, ScrollHandle, Textarea, TextareaState } from "gpui-base";
 import { exists, readdir, readFile, rmdir, unlink } from "fs/promises";
-import { appHome, checking, exec, home, layout, machines, pickFiles, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
+import { appHome, checking, exec, home, layout, machines, openOverlay, pickFiles, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
 import { fonts, palette } from "./backlog-theme.js";
 import { BacklogClient } from "./backlog.js";
 import { claudeFiles } from "./claude-files.js";
-import { ROOT_FOLDER, attachmentsFrom, clipboardResult, clipboardScript, composeMessage, sweep, withAttachments, withoutAttachment } from "./attachments.js";
+import {
+  ANNOTATED, ROOT_FOLDER, annotatedFor, attachmentsFrom, clipboardResult, clipboardScript, composeMessage, sweep, viewerRequestId, withAttachments,
+  withReplacedAttachment, withoutAttachment,
+} from "./attachments.js";
 import COMMANDS from "./commands.js";
 import { fileRef, insertAt, matchSlash, pluginRows, pluginSkills, plusMenu, sameSlash, slashAt } from "./composer.js";
 import { discoverSkills } from "./skills.js";
@@ -153,6 +160,8 @@ export default class NewSessionView {
     // The files the first message attaches, and a short note about the last paste.
     this.attached = [];
     this.note = null;
+    // The image viewers this view opened, by request id: the chip's image each one was opened on.
+    this.viewing = new Map();
     // The conversation the next start makes: a pasted image is saved under its id.
     this.drafting = newTranscriptId();
     // The sweep's state: %TEMP% once read (null when it cannot be), the folders stale last pass.
@@ -237,6 +246,8 @@ export default class NewSessionView {
       if (!projectChoices({ repositories: this.repositories })) for (const f of this.liveFolders()) this.resolve(f, cx);
     });
     cx.timer.every(SWEEP_MS, (cx) => cx.spawn(async () => { await this.sweepAttachments().catch(() => {}); }));
+    // A viewer's save is taken within half a second; nothing is read while none is open.
+    cx.timer.every(500, (cx) => this.takeAnnotated(cx));
   }
 
   // The accounts the Agents tab keeps, for the account chip; unreadable is none.
@@ -516,6 +527,34 @@ export default class NewSessionView {
     cx.notify();
   }
 
+  // Opens backlog-chat's image viewer on an image chip, drawing; drawing needs Windows (the save is
+  // PowerShell's), so elsewhere it only shows the image.
+  openImage(a) {
+    const request = viewerRequestId();
+    this.viewing.set(request, a.path);
+    openOverlay({ mod: "backlog-chat", kind: "dialog", modal: true, width: 0.85, height: 0.85, props: { imageViewer: {
+      path: a.path, folder: this.drafting, request, mode: "annotate", canAnnotate: windows(),
+    } } });
+  }
+
+  // A viewer's save for a chip of this view: its annotated copy takes the chip's place, or joins
+  // the list when the chip went meanwhile; a saved paste it replaces is deleted.
+  takeAnnotated(cx) {
+    if (!this.viewing.size) return;
+    const got = annotatedFor(shared(ANNOTATED), this.viewing);
+    if (!got) return;
+    const from = this.viewing.get(got.id);
+    this.viewing.delete(got.id);
+    setShared(ANNOTATED, null);
+    const [copy] = attachmentsFrom([got.to], { saved: true });
+    if (!copy) return;
+    const old = this.attached.find((a) => !withoutAttachment([a], from, { windows: windows() }).length);
+    this.attached = withReplacedAttachment(this.attached, from, copy, { windows: windows() });
+    if (old?.saved) cx.spawn(async () => { await unlink(old.path).catch(() => {}); });
+    this.error = null;
+    cx.notify();
+  }
+
   showNote(text, cx) {
     this.note = text;
     cx.notify();
@@ -695,13 +734,17 @@ export default class NewSessionView {
       .child(label);
   }
 
-  // An attachment above the box: its kind, its name (the path on hover) and ×.
+  // An attachment above the box: its kind, its name (the path on hover) and ×. An image's kind and
+  // name open it in the image viewer (openImage).
   attachmentChip(t, a, i) {
+    const image = a.kind === "image";
     return h_flex().id(`attachment-${i}`).flex_none().max_w(260).gap(6).pl(8).pr(4).h(26).items_center().rounded(7)
       .border(1).border_color(t.border).bg(t.background).text_size(12).text_color(t.foreground)
-      .tooltip(a.path)
-      .child(div().flex_none().text_color(t.muted).child(a.kind === "image" ? "🖼" : "📄"))
-      .child(div().min_w(0).truncate().child(a.name))
+      .tooltip(image ? `${a.path}\nClick to view it or draw on it` : a.path)
+      .child(h_flex().id(`attachment-open-${i}`).min_w(0).gap(6).items_center()
+        .when(image && !this.starting, (el) => el.cursor_pointer().hover((s) => s.opacity(0.8)).on_click(() => this.openImage(a)))
+        .child(div().flex_none().text_color(t.muted).child(image ? "🖼" : "📄"))
+        .child(div().min_w(0).truncate().child(a.name)))
       .child(div().id(`attachment-x-${i}`).flex_none().w(18).h(18).rounded(4).flex().items_center().justify_center()
         .text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
         .tooltip("Remove")

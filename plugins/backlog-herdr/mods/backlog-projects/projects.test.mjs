@@ -488,6 +488,19 @@ test("delivery state: an ended terminal, then needs you, then running, then land
   assert.equal(deliveryStateOf(live("done"), { known, pr: { number: 7, state: "CLOSED", isDraft: false } }), "idle");
 });
 
+test("delivery state: a gate parked on a draft into the plan branch is parked, the run lands it", () => {
+  const known = true;
+  const draft = (base) => ({ number: 2630, state: "OPEN", isDraft: true, base });
+  assert.equal(deliveryStateOf(live("done"), { known, run: gate(), pr: draft("plan/code-comments") }), "parked");
+  assert.equal(reasonOf("parked", live("done"), { run: gate(), pr: draft("plan/code-comments") }), "PR #2630 draft");
+  assert.equal(deliveryStateOf(live("done"), { known, run: gate(), pr: draft("herdr-ide/e8c9925d") }), "needs", "stacked: the person merges it");
+  assert.equal(deliveryStateOf(live("done"), { known, run: gate(), pr: draft("main") }), "needs");
+  assert.equal(deliveryStateOf(live("done"), { known, run: gate() }), "needs", "no pull request yet");
+  const blocked = { status: "in_progress", blockedSince: "2026-12-16" };
+  assert.equal(deliveryStateOf(live("done"), { known, run: gate(), pr: draft("plan/code-comments"), entry: blocked }), "needs", "execute-plan blocked the entry");
+  assert.equal(reasonOf("needs", live("blocked"), { run: gate(), pr: draft("plan/code-comments") }), "Blocked", "the tooltip names herdr's block, not the gate the run lands");
+});
+
 test("delivery state: a session at Personal Validation whose turn ended needs you, not green (#2591)", () => {
   assert.equal(deliveryStateOf(live("done"), { known: true, run: gate("pending"), pr: { number: 2591, state: "OPEN", isDraft: true } }), "needs");
   assert.equal(reasonOf("needs", live("done"), { run: gate("pending") }), "Personal Validation");
@@ -598,8 +611,8 @@ test("the worktrees to list this tick: the longest unlisted first, at most max, 
 });
 
 test("a pull request from gh pr view: its number, state and draft flag, else none", () => {
-  assert.deepEqual(pullRequestOf('{"number":2591,"state":"OPEN","isDraft":true}'), { number: 2591, state: "OPEN", isDraft: true });
-  assert.deepEqual(pullRequestOf('{"number":7,"state":"MERGED","isDraft":false}\n'), { number: 7, state: "MERGED", isDraft: false });
+  assert.deepEqual(pullRequestOf('{"number":2591,"state":"OPEN","isDraft":true,"baseRefName":"plan/herdr-ide"}'), { number: 2591, state: "OPEN", isDraft: true, base: "plan/herdr-ide" });
+  assert.deepEqual(pullRequestOf('{"number":7,"state":"MERGED","isDraft":false}\n'), { number: 7, state: "MERGED", isDraft: false, base: null });
   assert.equal(pullRequestOf("no pull requests found"), null);
   assert.equal(pullRequestOf('{"state":"OPEN"}'), null);
   assert.equal(pullRequestOf(""), null);
@@ -613,5 +626,5 @@ test("the view draws each delivery state's dot, the parked one in the brand yell
   assert.match(main, /\.tooltip\(row\.reason\)/);
   assert.match(main, /"list_runs"/);
   assert.match(main, /"--show-toplevel"/);
-  assert.match(main, /\["pr", "view", "--json", "number,state,isDraft"\]/);
+  assert.match(main, /\["pr", "view", "--json", "number,state,isDraft,baseRefName"\]/);
 });

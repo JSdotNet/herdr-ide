@@ -239,7 +239,7 @@ starts runs this skill, not `backlog-desktop`'s, both installed in one `~/.claud
 | | herdr |
 | --- | --- |
 | Start | `assets/children-call.mjs start`: the entry branch's worktree under `D:/worktrees/herdr/<repo>/` (`BACKLOG_HERDR_WORKTREES` moves it), then `hc run --bg --keep` from the plan's terminal running `start-claude.ps1 --backlog-unattended plan --session-id <new id>`, the entry-session profile's flags ([Launch settings](#launch-settings); `--permission-mode auto` when none is set), the `--config-dir` of the plan repository's account, else of the account the plan session runs under, else the entry sessions' ([Accounts](#accounts)), and `<brief>`; its answer names the `account` and `accountReason`; the marker lets the child open its own pull request ([Pull requests](#pull-requests)) |
-| Tab | labels `herdr.space` (the plan tab's own) and `herdr.tab` (a new one), so the child shows as its own tab under the plan; `backlog.entry` and `claude.session` say which entry and conversation |
+| Tab | labels `herdr.space` (the plan tab's own) and `herdr.tab` (a new one), so the child shows as its own tab under the plan, then `herdr-app do tab.rename` names that tab `<n> - <Title>`, cut to 60 characters, so the sidebar shows the plan's numbering rather than herdr's tab counter (herdr-app refuses a tab it has not seen yet, so the rename is tried up to five times a second apart, each try bounded to 10 seconds; a failed rename leaves the number, answered as `tabNamed: false`, and the start goes on); `backlog.entry` and `claude.session` say which entry and conversation |
 | Wait | `hc wait --children any`, which answers on a child's news — a turn ended, it blocked, failed or exited — instead of polling; herdr also types a note into the plan session when a child blocks, fails or exits |
 | Read, steer | `hc read`, `hc send` (never `--force`: a blocked child waits on the person) |
 | Stop | no `--outlive-parent`: ending the plan session ends every child still running |
@@ -448,6 +448,18 @@ PowerShell, so pasting needs Windows; elsewhere a local Claude still takes an im
 key, and dropping works everywhere. herdr tells a mod nothing while a file is dragged over it, so
 the chat does not light up until the drop. The logic is `attachments.js`, a byte copy of
 `backlog-sessions`' (`tests/shared-copies.test.mjs`), held by `attachments.test.mjs` there.
+
+Clicking an image's chip, here or in New session, opens the image viewer (`image-viewer.js`, a
+dialog of `backlog-chat`) on it, fitted to the dialog and never past 100 %, ready to draw: freehand
+strokes in red, yellow, green or blue, with **Undo** and **Clear**. **Save** burns the strokes into a
+new `%TEMP%\backlog-herdr\<folder>\<name>-annotated[-n].png` at the image's own pixel size, which takes
+the chip's place; a saved paste it replaces is deleted, a file of the person's own is never written.
+**Cancel** or Esc changes nothing. Every image path the conversation names — the `[Image: …]` lines
+of your messages, and an image a tool call read, wrote or printed — shows as a link under its row
+that opens the same viewer, view-only; its **Annotate** draws on a copy that Save attaches to the
+next message. A path that is gone shows a message in the viewer. Drawing needs Windows (the save is
+System.Drawing through PowerShell); viewing works everywhere. `image-view.js` holds the path
+finding, the fit and the strokes (`image-view.test.mjs`).
 
 A `/` at the start of the box or after a space opens the / menu: Claude's commands, then every
 skill the transcript's skill listing names, a plugin's as `plugin:skill` (`backlog-tools:catch-up`)
@@ -1022,10 +1034,10 @@ progress.
 
 | Shows | From |
 | --- | --- |
-| A header: the run's title, flow · kind · branch → base, time elapsed and a status chip (Running, Needs you, Blocked, Parked, Done) | `list_runs` for the terminal's worktree (`git rev-parse --show-toplevel` of its folder, a drive path spelled with backslashes as the surface files it) under the Herdr mods grant: the newest run naming the terminal's `claude.session`, else the newest still open, else the newest; the kind from the run context, else the change kind; the branch from `git branch --show-current` and its base from the branch's pull request (`gh pr list --head`), every minute |
+| A header: the run's title, flow · kind · branch → base, time elapsed and a status chip (Running, Needs you, Landing — Personal Validation parked on a draft into a `plan/` branch, which execute-plan merges itself —, Blocked, Parked, Done) | `list_runs` for the terminal's worktree (`git rev-parse --show-toplevel` of its folder, a drive path spelled with backslashes as the surface files it) under the Herdr mods grant: the newest run naming the terminal's `claude.session`, else the newest still open, else the newest; the kind from the run context, else the change kind; the branch from `git branch --show-current` and its base from the branch's pull request (`gh pr list --head`), every minute |
 | A phase stepper in the run's engine order — Update Base, Scope, Plan, Implement ⇄ Review (Implement and Review folded into one loop step with its slice and round), Build & Test, Verify, Spec Check, Ready, Personal Validation (a dashed gate in the needs-you colour), Create Pull Request, Report Back, Summary — each done, skipped, under way or to do, with the time a finished step took | `get_run`, read again every 3 seconds while the window shows, so a stage that moves redraws the tab; the run list is read again every 15 seconds |
 | The detail of the step the run stands at: who ran it, model, effort, round and mode as chips; the slices its executions name; the run's latest moves; and **Open in Backlog** (`backlog://window/sessions`) | each stage's recorded `execution` (`agent` or `skill`, `model`, `effort`, `round`, `mode`, `slice`, `runs`); nothing the run did not record is drawn |
-| A callout while Personal Validation waits on the person; its **Open session** focuses the session's terminal | its stage under way or blocked, or a pending decision recorded, with no approval or rejection yet and the run not done or cancelled |
+| A callout while Personal Validation waits on the person; its **Open session** selects the session in the menu (`backlog.selectedSession`) and focuses its terminal | its stage under way or blocked, or a pending decision recorded, with no approval or rejection yet and the run not done or cancelled |
 
 Below 560 px the stepper stacks above the detail, so the tab reads at the tool column's 280 px
 minimum. A plan session runs no flow itself, so this tab has no content for it — its entries are
@@ -1047,14 +1059,14 @@ entry sessions hang under it). Its title carries done/total, e.g. *4/9*.
 | --- | --- |
 | A header: the plan's name, its `plan/` branch → base when the entries' pull requests target one, the current wave of all, and a status chip (Running, Needs you, Waiting, Done) | `get_plan_items` for the plan's `+tag` under the Herdr mods grant, every minute; the base from the plan checkout's `origin/HEAD` |
 | A segmented progress bar and its counts — done or merged, working, needs you, waiting — in the state colours | each entry's Backlog status, its run (`list_runs` on its session's worktree) and its pull request |
-| A callout per entry whose Personal Validation waits on the person, naming its draft pull request; **Open session** focuses that entry's session | the entry's run |
+| A callout per entry whose Personal Validation waits on the person, naming its draft pull request; **Open session** selects that entry's session in the menu (`backlog.selectedSession`) and focuses it. A run parked on an open draft into a `plan/` branch is no such wait unless execute-plan blocked the entry: branch landing marks it ready and merges it itself once its checks pass, so the entry counts as working and the closing pull request stays the person's gate | the entry's run and its pull request (`run-state.js` `landsOnPlanBranch`) |
 | The entries in waves — an entry waits for the latest wave it depends on, plus one — each with its state dot, title, flow · stage (with slice and round) · what it needs, points while nothing runs it, and its pull request (`draft #n`, `#n open`, `#n merged`) or *queued* | `dependsOn` resolved against the plan's own entries by id or plan item id (an edge outside the plan does not count); the session from the herdr terminal whose `backlog.entry` label is the entry's id, else the plan transcript's sub-agent named `<n> - <Title>` for it — an exact title first, a name cut to 60 characters only as a prefix, each session given to one entry — and a session that matches no entry listed under *Other sessions*, counted in no total; the pull request from `gh pr list --head <branch>` in that worktree, every minute until merged |
 
 A plan's sessions are the plan transcript's sub-agents that worked in a worktree
 (`subagents/agent-<id>.meta.json`, `backlog-desktop`'s `execute-plan`) and the herdr terminals
 whose `parent` is the plan and that carry `backlog.entry` (`backlog-herdr`'s). While Backlog has no
-entries for the tag, the tab lists those sessions in one group. A row of a started entry focuses its
-session on click. Token counts and pull request checks are not drawn: nothing answers them under
+entries for the tag, the tab lists those sessions in one group. Rows are display only: a click on one
+moves to no session, so the menu's pick and the focused tab stay together. Token counts and pull request checks are not drawn: nothing answers them under
 the grant. `mods/backlog-delivery/plan.js` builds the waves and rows, held by `plan.test.mjs`.
 
 ## The Evidence tab
@@ -1289,13 +1301,23 @@ and for a question picked in Notifications alike. Each pane says whether it has 
 terminal it follows in herdr shared state `backlog.toolContent` (`{ [tab]: { key, has, at, mark } }`), and
 the header draws a tab when Layout settings has it on and its pane said yes for the current key: the
 picked terminal, `q:<question id>` for a question with no live terminal, else the focused agent. A
-tab whose pane has not said yet for that key is drawn, so a pane that has not loaded is never hidden
-for good; for a question with no live terminal the panes follow nothing, and only the tabs its own
-evidence supports are drawn — Delivery for a run question, Devbook when it names the devbook. A tab
-is hidden by not drawing it, never by `layout.hide`, so it never fights Layout settings; when the
-active tab is not drawn, the first drawn one is selected. With no tab to draw the header says
-*Nothing to show for this session* (or *… for this question*), and the Tool panes collapse to their
-rail on their own, coming back once a tab has content. The rule reopens only a collapse it made: a
+tab whose pane has not said yet for that key is pending and is not drawn, so no tab shows only to
+vanish once clicked. A herdr mod copy starts only the first time its block shows, so a pane never
+selected would never say: the header warms it instead. Once a tab has been pending for three
+seconds (`WARM_MS`), and only while the Tool panes are open, not under another area's full screen
+and in a visible window, the header selects it for one frame (`WARM_DWELL_MS`) and then selects the
+person's tab back, unless the person picked another meanwhile — one tab per tick, each at most once
+per session followed. The copy then keeps running hidden and reports for every later session; the
+person sees a brief flicker per warmed tab once per window or layout start. A pending active tab
+keeps its place until its pane says. For a question with no live terminal the panes follow nothing,
+and only the tabs its own evidence supports are drawn — Delivery for a run question, Devbook when it
+names the devbook. A tab the evidence supports is drawn whatever its pane said. A tab is hidden by
+not drawing it, never by `layout.hide`, so it never fights Layout settings; when the active tab is
+not drawn, the first drawn one is selected. With no tab to draw the header says *Nothing to show for
+this session* (or *… for this question*), and the Tool panes collapse to their rail on their own,
+coming back once a tab has content. Pending tabs hold the area open for up to ten seconds after the
+session or question changes (`PENDING_MAX_MS`); past that a pending tab counts as having no content,
+so a pane that never knows does not keep the area open. The rule reopens only a collapse it made: a
 collapse the person made stays, and an area the person opens with nothing to show stays open until
 content comes and goes, or another session or question is picked. It leaves the area alone while an
 area is full screen or the Tool panes are off. A pane may also report a `mark` for its tab's title —
@@ -1652,7 +1674,7 @@ A row's state, first match wins (`projects.js` `deliveryStateOf`; the reason is 
 | State | Dot | When | Reason |
 | --- | --- | --- | --- |
 | Ended | dim | the terminal finished | — |
-| Needs you | orange, with the ringed badge | herdr reports it blocked, `backlog.needsYou` lists its session, its run waits at Personal Validation, or its run is blocked or an open run has a blocked stage | the gate's stage name, *Question waiting* or *Blocked* |
+| Needs you | orange, with the ringed badge | herdr reports it blocked, `backlog.needsYou` lists its session, its run waits at Personal Validation (not when parked on an open draft into a `plan/` branch, which branch landing merges itself — `run-state.js` `landsOnPlanBranch` — unless its entry is blocked; that row reads Parked), or its run is blocked or an open run has a blocked stage | the gate's stage name, *Question waiting* or *Blocked* |
 | Running | the working colour | its turn is under way | — |
 | Landed | green | its turn ended, and its entry is Done, its pull request merged, or its run is done with no pull request still open | *PR #n merged*, *Entry done* or *Run done* |
 | Parked | yellow (the brand colour) | its turn ended on an open or draft pull request (a finished run's too), an entry in progress, or a run still open or parked | *PR #n draft*, *PR #n open*, the run's current stage or *Entry in progress* |
