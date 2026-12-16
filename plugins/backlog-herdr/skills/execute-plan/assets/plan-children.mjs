@@ -40,6 +40,20 @@ export function childName(title, entryId) {
     return slug ? `${slug}-${suffix}` : `entry-${suffix}`;
 }
 
+// A child's tab rename: tried this many times this far apart while herdr-app has no such tab yet,
+// each try bounded so a stuck herdr-app never stalls a start.
+export const RENAME_TRIES = 5;
+export const RENAME_GAP_MS = 1_000;
+export const RENAME_TIMEOUT_MS = 10_000;
+
+// The name a child's tab gets: the entry's `<n> - <Title>`, cut to 60 characters as handoff.md's
+// **Names** cuts it, so the sidebar shows the plan's numbering, not herdr's tab counter; null with
+// no title.
+export function tabNameOf(title) {
+    const name = String(title ?? "").trim().slice(0, 60).trim();
+    return name || null;
+}
+
 // The worktree an entry branch gets: one folder per branch under <root>/<repo>, its slashes dashes.
 export function worktreeFolder({ root = WORKTREE_ROOT, repo, branch }) {
     const base = String(root).replace(/\\/g, "/").replace(/\/+$/, "");
@@ -122,13 +136,24 @@ export function startedTerminal(stdout) {
 }
 
 // The plan session's children over hc and git, run from the plan session's own terminal (`self`).
-export function planChildren({ run, newId, newTab, launcher, self, root = WORKTREE_ROOT, shell = "pwsh", launch = async () => ({ profile: null, pluginCacheFile: null }), marks = false }) {
-    const call = async (command, args) => {
-        const answer = await run(command, args);
+export function planChildren({ run, newId, newTab, launcher, self, root = WORKTREE_ROOT, shell = "pwsh", launch = async () => ({ profile: null, pluginCacheFile: null }), marks = false, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+    const call = async (command, args, options) => {
+        const answer = await run(command, args, options);
         return { status: answer?.status ?? 1, stdout: String(answer?.stdout ?? ""), stderr: String(answer?.stderr ?? "") };
     };
     const failed = (what, answer) => new Error(`${what} failed: ${(answer.stderr || answer.stdout || `exit ${answer.status}`).trim()}`);
     if (!self) throw new Error("Not in a herdr terminal (no HC_TERMINAL_ID): run execute-plan from the plan's herdr tab.");
+    // Names tab `id`, trying RENAME_TRIES times RENAME_GAP_MS apart while herdr-app has no such tab
+    // yet, each try bounded by RENAME_TIMEOUT_MS; whether it took.
+    const renameTab = async (id, name) => {
+        for (let attempt = 1; attempt <= RENAME_TRIES; attempt += 1) {
+            const answer = await call("herdr-app", ["do", "tab.rename", JSON.stringify({ id, name })], { timeout: RENAME_TIMEOUT_MS });
+            if (answer.status === 0) return true;
+            if (!/no tab/i.test(`${answer.stdout}${answer.stderr}`) || attempt === RENAME_TRIES) return false;
+            await wait(RENAME_GAP_MS);
+        }
+        return false;
+    };
 
     return {
         // Starts one entry session as a child: its worktree on `branch` — the one already checked
@@ -153,7 +178,8 @@ export function planChildren({ run, newId, newTab, launcher, self, root = WORKTR
             // The person's entry-session profile and the clone's account, read now and only for a
             // start (agent-settings.mjs).
             const { profile, pluginCacheFile, configDir = null, defaultAccount = false, account = null, reason = null, accounts = 0 } = await launch({ cwd });
-            const ran = await call("hc", runArguments({ name, folder, space, tab: newTab(), entryId, transcriptId, launcher, brief, shell, profile, pluginCacheFile, configDir, defaultAccount, marks }));
+            const tab = newTab();
+            const ran = await call("hc", runArguments({ name, folder, space, tab, entryId, transcriptId, launcher, brief, shell, profile, pluginCacheFile, configDir, defaultAccount, marks }));
             if (ran.status !== 0) {
                 // Nothing runs in a worktree made for it: take it and its branch back, so a retry starts clean.
                 if (added) {
@@ -162,9 +188,15 @@ export function planChildren({ run, newId, newTab, launcher, self, root = WORKTR
                 }
                 throw failed("hc run", ran);
             }
+            // herdr calls a new tab by its number; name it by the entry. herdr-app learns of the tab
+            // from hc's event stream, so it may not exist yet: an unknown id is refused ("no tab"),
+            // never another tab renamed, and is tried again. A failed rename leaves the number and
+            // never fails the start.
+            const tabName = space !== null ? tabNameOf(title) : null;
+            const tabNamed = tabName ? { tabNamed: await renameTab(tab, tabName) } : {};
             // With no account configured the answer says nothing of accounts.
             const chosen = account && accounts > 0 ? { account: account.name, accountReason: reason } : {};
-            return { entryId, terminal: startedTerminal(ran.stdout), name, transcriptId, folder, branch, tab: space !== null, ...chosen };
+            return { entryId, terminal: startedTerminal(ran.stdout), name, transcriptId, folder, branch, tab: space !== null, ...tabNamed, ...chosen };
         },
         // This plan session's children, live and finished: the `hc ls` rows whose parent is this
         // terminal (hc ls takes no parent filter), each with the entry its `backlog.entry` label

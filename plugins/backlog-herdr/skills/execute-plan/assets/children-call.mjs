@@ -26,8 +26,8 @@ import { launcherMarks, managerOf, planChildren } from "./plan-children.mjs";
 const LAUNCHER = path.join(os.homedir(), ".config", "herdr-app", "bin", "start-claude.ps1").replace(/\\/g, "/");
 const ROOT = process.env.BACKLOG_HERDR_WORKTREES ?? "D:/worktrees/herdr";
 
-const run = (command, args) => {
-    const answer = spawnSync(command, args, { encoding: "utf8", windowsHide: true, timeout: 120_000 });
+const run = (command, args, { timeout = 120_000 } = {}) => {
+    const answer = spawnSync(command, args, { encoding: "utf8", windowsHide: true, timeout });
     if (answer.error) return { status: 127, stdout: "", stderr: answer.error.message };
     return { status: answer.status ?? 1, stdout: answer.stdout ?? "", stderr: answer.stderr ?? "" };
 };

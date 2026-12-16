@@ -294,6 +294,14 @@ test("Personal Validation waiting on the person is the current step, marked need
   assert.deepEqual(statusChip(r), { label: "Needs you", tone: "needsYou" });
 });
 
+test("Personal Validation parked on a draft into the plan branch is the run's to land, not the person's", () => {
+  const r = flow(["done", "done", "skipped", "done", "done", "done", "done", "done", "done", "in_progress"]);
+  const pr = { number: 2630, state: "OPEN", draft: true, base: "plan/code-comments" };
+  assert.notEqual(stepsOf(r, pr)[8].mark, "needs");
+  assert.deepEqual(statusChip(r, pr), { label: "Landing", tone: "working" });
+  assert.deepEqual(statusChip(r, { ...pr, base: "main" }), { label: "Needs you", tone: "needsYou" });
+});
+
 test("a run without both loop stages keeps its stages as they are", () => {
   const r = { stages: [{ name: "Drafting", status: "done", durationMs: 5000 }, { name: "Check Review", status: "in_progress" }, { name: "Personal Validation", status: "pending" }] };
   assert.deepEqual(stepsOf(r).map((s) => [s.name, s.mark]), [["Drafting", "done"], ["Check Review", "active"], ["Personal Validation", "todo"]]);

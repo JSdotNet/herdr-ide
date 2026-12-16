@@ -10,7 +10,7 @@ export { progressOf, segmentsOf } from "./progress.js";
 
 import { randomUUID } from "crypto";
 import { profileArguments } from "./agent-settings.js";
-import { awaitsValidation, hasEnded, isOpen, isValidation, labelledSession, namesSession } from "./run-state.js";
+import { awaitsValidation, hasEnded, isOpen, isValidation, labelledSession, landsOnPlanBranch, namesSession } from "./run-state.js";
 
 // The label the Agents mod gives a long-running agent's terminal: those rows are part 2's.
 export const AGENT_LABEL = "backlog.agent";
@@ -172,10 +172,14 @@ const runBlocked = (run) => Boolean(run) && (statusOf(run) === "blocked" || (run
 const turnEnded = (terminal) => terminal?.status === "idle" || terminal?.status === "done";
 const prOpen = (pr) => lower(pr?.state) === "open";
 const prMerged = (pr) => lower(pr?.state) === "merged";
+// A gate parked on a draft execute-plan lands itself (run-state.js landsOnPlanBranch), unless it
+// blocked the entry: red checks it could not fix wait on the person.
+const runLands = (pr, entry) => landsOnPlanBranch(pr) && !entry?.blockedSince;
 
 // A session's delivery state for its row, once Backlog has answered for its worktree (`known`):
 // a finished terminal ended; herdr blocked, a question Backlog holds for it, its run's Personal
-// Validation or a blocked run → needs; a turn under way → running; a turn ended on a Done entry, a
+// Validation (unless parked on a draft the run lands: runLands) or a blocked
+// run → needs; a turn under way → running; a turn ended on a Done entry, a
 // merged pull request, or a finished run with no pull request still open → landed; on an open pull
 // request (a finished run's too), an entry in progress or a run still open or parked → parked; else
 // idle. Not known — Backlog down or not asked yet — it
@@ -183,7 +187,7 @@ const prMerged = (pr) => lower(pr?.state) === "merged";
 export function deliveryStateOf(terminal, { waiting = null, run = null, entry = null, pr = null, known = false } = {}) {
   if (known !== true) return stateOf(terminal, waiting);
   if (terminal?.state && terminal.state !== "live") return "ended";
-  if (terminal?.status === "blocked" || asked(terminal, waiting) || awaitsValidation(run) || runBlocked(run)) return "needs";
+  if (terminal?.status === "blocked" || asked(terminal, waiting) || (awaitsValidation(run) && !runLands(pr, entry)) || runBlocked(run)) return "needs";
   if (!turnEnded(terminal)) return "running";
   if (lower(entry?.status) === "done" || prMerged(pr) || (statusOf(run) === "done" && !prOpen(pr))) return "landed";
   if (prOpen(pr) || lower(entry?.status) === "in_progress" || runOpen(run) || statusOf(run) === "parked") return "parked";
@@ -203,7 +207,7 @@ function stageOf(run) {
 // it; null for running, idle and ended.
 export function reasonOf(state, terminal, { waiting = null, run = null, entry = null, pr = null } = {}) {
   if (state === "needs") {
-    if (awaitsValidation(run)) return String((run.stages ?? []).find(isValidation)?.name || "Personal Validation");
+    if (awaitsValidation(run) && !runLands(pr, entry)) return String((run.stages ?? []).find(isValidation)?.name || "Personal Validation");
     if (asked(terminal, waiting)) return "Question waiting";
     return "Blocked";
   }
@@ -250,13 +254,13 @@ export function dueWorktrees(worktrees, held, now, listMs, max) {
   return { due, gone: [...map.keys()].filter((w) => !kept.has(w)) };
 }
 
-// The pull request `gh pr view --json number,state,isDraft` answered for a worktree's branch, else
+// The pull request `gh pr view --json number,state,isDraft,baseRefName` answered for a worktree's branch, else
 // null: no pull request, gh missing or failing.
 export function pullRequestOf(stdout) {
   try {
     const pr = JSON.parse(String(stdout ?? "").trim());
     if (!Number.isInteger(pr?.number) || typeof pr?.state !== "string") return null;
-    return { number: pr.number, state: pr.state, isDraft: pr.isDraft === true };
+    return { number: pr.number, state: pr.state, isDraft: pr.isDraft === true, base: typeof pr.baseRefName === "string" ? pr.baseRefName : null };
   } catch {
     return null;
   }

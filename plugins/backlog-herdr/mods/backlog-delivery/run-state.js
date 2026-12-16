@@ -45,6 +45,16 @@ export const hasEnded = (run) => ["done", "cancelled"].includes(String(run?.stat
 const decided = (run) => ["approved", "rejected"].includes(String(run?.approval?.decision ?? "").toLowerCase());
 const approved = (run) => String(run?.approval?.decision ?? "").toLowerCase() === "approved";
 
+// Whether a pull request is an open draft into a plan's integration branch (`plan/…`). In branch
+// landing, execute-plan marks it ready and merges it itself once its checks pass, so a Personal
+// Validation parked on it waits on the run; the closing pull request is the person's gate.
+// Reads `gh`'s draft as `draft` or `isDraft`, its base as `base`.
+export function landsOnPlanBranch(pr) {
+  const open = String(pr?.state ?? "").toUpperCase() === "OPEN";
+  const draft = pr?.draft === true || pr?.isDraft === true;
+  return open && draft && String(pr?.base ?? "").startsWith("plan/");
+}
+
 // Whether Personal Validation waits on the person: its stage is under way or parked, or the run
 // recorded a pending decision before it — and nobody has decided, and the run has not ended. A
 // Revise is recorded as rejected, so a stage under way again after one still waits.

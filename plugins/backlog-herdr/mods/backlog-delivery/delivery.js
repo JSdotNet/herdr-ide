@@ -5,7 +5,7 @@
 
 // How a run is read — which run is a session's, whether its Personal Validation waits — lives in
 // ./run-state.js, which the Projects menu carries a copy of; re-exported here for this mod's view.
-import { awaitsValidation, hasEnded as ended, isValidation, labelledSession, namesSession as names, worktreeKey } from "./run-state.js";
+import { awaitsValidation, hasEnded as ended, isValidation, labelledSession, landsOnPlanBranch, namesSession as names, worktreeKey } from "./run-state.js";
 
 export { awaitsValidation, labelledSession, pickRun, worktreeKey } from "./run-state.js";
 
@@ -255,10 +255,11 @@ function stepMark(statuses, { waits = false, gate = false, over = false } = {}) 
 // declared): Implement and Review folded into one "Implement ⇄ Review" step, Personal Validation a
 // gate. Each step: { name, mark, gate, meta, stages: [the run's stages it stands for] }. `meta` is
 // the right-hand note: the time a finished step took, the slice and round of the loop under way,
-// "skipped", or "gate" for Personal Validation still to come.
-export function stepsOf(run) {
+// "skipped", or "gate" for Personal Validation still to come. A gate parked on a draft the run lands
+// itself (`pr`, run-state.js landsOnPlanBranch) is under way, not waiting on the person.
+export function stepsOf(run, pr = null) {
   const list = Array.isArray(run?.stages) ? run.stages : [];
-  const waits = awaitsValidation(run);
+  const waits = awaitsValidation(run) && !landsOnPlanBranch(pr);
   const folds = list.some(isImplement) && list.some(isReview);
   const steps = [];
   for (const stage of list) {
@@ -354,9 +355,10 @@ export function elapsedOf(run, now = Date.now()) {
 }
 
 // The run's status chip: { label, tone } — tone a state colour name (working, needsYou, done, idle).
-export function statusChip(run) {
+// Personal Validation parked on a draft the run lands itself (`pr`) reads Landing, not Needs you.
+export function statusChip(run, pr = null) {
   if (!run) return null;
-  if (awaitsValidation(run)) return { label: "Needs you", tone: "needsYou" };
+  if (awaitsValidation(run)) return landsOnPlanBranch(pr) ? { label: "Landing", tone: "working" } : { label: "Needs you", tone: "needsYou" };
   const status = String(run.status ?? "").toLowerCase();
   if (status === "blocked") return { label: "Blocked", tone: "needsYou" };
   if (status === "done") return { label: "Done", tone: "done" };
