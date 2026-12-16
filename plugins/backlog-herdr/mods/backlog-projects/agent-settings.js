@@ -7,6 +7,7 @@
 //   { folders:       { <agent key>: <absolute folder> },
 //     accounts:      [{ id, name, provider, configDir }],   Claude config folders (CLAUDE_CONFIG_DIR)
 //     agentAccounts: { <agent key>: <account id> },          a long-running agent's own account
+//     agentModels:   { <agent key>: { model?, effort? } },   a long-running agent's model and effort
 //     repositories:  { "<owner/name>": <account id> },       a repository's project manager and entries
 //     agents:  { mode, pluginCache, account },  the long-running agents and the project managers
 //     entries: { mode, pluginCache, account } } the dispatched and plan entry sessions (folder: their worktree)
@@ -22,6 +23,12 @@ export const PROFILES = Object.freeze(["agents", "entries"]);
 export const PROVIDERS = Object.freeze(["claude"]);
 // The account every launch runs under unless one is chosen: Claude's own ~/.claude.
 export const DEFAULT_ACCOUNT = Object.freeze({ id: "default", name: "Default", provider: "claude", configDir: null });
+
+// The models and efforts an agent may start on: Claude Code's aliases (`--model opus`), so a new
+// version of a family needs no change here, and its effort levels (`--effort`). None set is
+// Claude's own default, the account's settings.json or the newest model.
+export const MODELS = Object.freeze(["opus", "fable", "sonnet", "haiku"]);
+export const EFFORTS = Object.freeze(["low", "medium", "high", "xhigh", "max"]);
 
 // Both paths under herdr's app home (`appHome()` in a mod, ~/.config/herdr-app in node).
 export const SETTINGS_FILE = "backlog/agent-settings.json";
@@ -78,6 +85,15 @@ function accountFrom(value, { home }) {
 
 const known = (accounts, id) => id === DEFAULT_ACCOUNT.id || accounts.some((a) => a.id === id);
 
+// One agent's stored model and effort, each kept only when it is one offered.
+const modelChoiceFrom = (value) => {
+  const o = objectOr(value);
+  return {
+    ...(MODELS.includes(o.model) ? { model: o.model } : {}),
+    ...(EFFORTS.includes(o.effort) ? { effort: o.effort } : {}),
+  };
+};
+
 const profileFrom = (value, accounts) => ({
   mode: modeOf(value?.mode),
   pluginCache: value?.pluginCache === true,
@@ -114,11 +130,16 @@ export function settingsFrom(value, { home = null } = {}) {
   for (const [key, id] of Object.entries(objectOr(o.agentAccounts))) {
     if (KEBAB.test(key) && !PROFILES.includes(key) && known(accounts, id)) agentAccounts[key] = id;
   }
+  const agentModels = {};
+  for (const [key, value] of Object.entries(objectOr(o.agentModels))) {
+    const kept = modelChoiceFrom(value);
+    if (KEBAB.test(key) && !PROFILES.includes(key) && Object.keys(kept).length) agentModels[key] = kept;
+  }
   const repositories = {};
   for (const [repository, id] of Object.entries(objectOr(o.repositories))) {
     if (REPOSITORY.test(repository) && known(accounts, id)) repositories[repository] = id;
   }
-  return { folders, accounts, agentAccounts, repositories, agents: profileFrom(o.agents, accounts), entries: profileFrom(o.entries, accounts) };
+  return { folders, accounts, agentAccounts, agentModels, repositories, agents: profileFrom(o.agents, accounts), entries: profileFrom(o.entries, accounts) };
 }
 
 export const settingsText = (settings) => `${JSON.stringify(settings, null, 2)}\n`;
@@ -210,6 +231,30 @@ export function withAgentAccount(settings, who, id) {
   if (id === null) delete agentAccounts[who];
   else agentAccounts[who] = id;
   return { ...settings, agentAccounts };
+}
+
+// The settings with an agent's model or effort chosen (`change.model`, `change.effort`), or the
+// choice cleared with null; a field left undefined is kept. Only the offered values are accepted.
+export function withAgentModel(settings, key, change) {
+  if (!KEBAB.test(key) || PROFILES.includes(key)) throw new Error(`No agent ${key}.`);
+  if (change.model != null && !MODELS.includes(change.model)) throw new Error(`${change.model} is not a model the settings offer (${MODELS.join(", ")}).`);
+  if (change.effort != null && !EFFORTS.includes(change.effort)) throw new Error(`${change.effort} is not an effort the settings offer (${EFFORTS.join(", ")}).`);
+  const next = { ...settings.agentModels?.[key] };
+  for (const field of ["model", "effort"]) {
+    if (change[field] === null) delete next[field];
+    else if (change[field] !== undefined) next[field] = change[field];
+  }
+  const agentModels = { ...settings.agentModels };
+  if (Object.keys(next).length) agentModels[key] = next;
+  else delete agentModels[key];
+  return { ...settings, agentModels };
+}
+
+// The flags an agent's model and effort add to Claude's command line, model first; none for what
+// is not set, so Claude's own default holds. The launcher passes both to claude as they are.
+export function modelArguments(settings, key) {
+  const { model, effort } = modelChoiceFrom(settings?.agentModels?.[key]);
+  return [...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : [])];
 }
 
 // The settings with the account a repository's project manager and entry sessions run under

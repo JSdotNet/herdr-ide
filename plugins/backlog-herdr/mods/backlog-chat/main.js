@@ -25,11 +25,11 @@ import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
 import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE } from "./session.js";
-import { cleanScreen, promptGone, pickMono, widestLine, screenChanged, screenHeight, SCREEN_LINE, SCREEN_PAD, modeFrom, modeName, launchMode, modeChoices, modeLabel } from "./screen.js";
+import { cleanScreen, promptGone, pickMono, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel, turnOver, screenHeight, SCREEN_LINE, SCREEN_PAD } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
 import { deliveryCommands, isDeliveryRun } from "./delivery-card.js";
-import { queuePick, cancelPick, queuedFor, idleSince, canApply, nextPick, prune, queuedLabel, QUEUED_FOOTER, QUEUED_TOOLTIP } from "./deferred-picks.js";
+import { queuePick, cancelPick, queuedFor, statusOf, idleSince, canApply, nextPick, prune, queuedLabel, QUEUED_FOOTER, QUEUED_TOOLTIP } from "./deferred-picks.js";
 import { ANNOTATED, annotatedFor, attachmentsFrom, clipboardResult, clipboardScript, composeMessage, containerTarget, dockerCopyArgs, viewerRequestId, nameOf, withAttachments, withReplacedAttachment, withoutAttachment } from "./attachments.js";
 import ImageViewer from "./image-viewer.js";
 import { hostPath, imagePathsIn, imagePathsOfTool } from "./image-view.js";
@@ -300,6 +300,7 @@ const PAGE = 120;
 // filter, a setup offer like "Teach auto mode about your environment?"): its footer, in the
 // screen's last lines.
 const BOX_FOOTER = /\b(Esc to (cancel|exit|close|go back)|Enter to (continue|confirm|select|submit))\b/i;
+// backlog-delivery/delivery.js keeps a copy for its Approve button (BOX_FOOTER): change both together.
 const boxUp = (screen) => BOX_FOOTER.test(screen.replace(/\r/g, "").trim().split("\n").slice(-4).join("\n"));
 // How much of a local transcript is decoded and read at a time (see readAfter).
 const LOAD_SLICE = 4 * 1024 * 1024;
@@ -957,6 +958,9 @@ export default class ClaudeChat extends View {
     this.limit = PAGE; this.problem = null; this.screen = null; this.up = 0;
     // Which agent `screen` was last read for, and the time of the tick that read it.
     this.screenAt = null;
+    // Whether the shown agent's screen showed its turn over while herdr called it working
+    // ({ address, over }, read each tick; see pickStatus).
+    this.over = null;
     this.rowH = new Map(); this.seek = null;
   }
 
@@ -1119,6 +1123,7 @@ export default class ClaudeChat extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       const screen = async () => (await hc(["read", address])).stdout.replace(/\r/g, "");
+      if (await this.turnBegan(address, kind, value)) return cx.notify();
       // Text left in the prompt (a stopped turn's queue) would take the command: into the box first.
       if (promptText(await screen())) {
         const taken = await this.reclaimPrompt(address, cx).catch(() => null);
@@ -1270,6 +1275,7 @@ export default class ClaudeChat extends View {
     this.pickNote = null;
     cx.notify();
     cx.spawn(async (cx) => {
+      if (await this.turnBegan(address, "mode", value)) return cx.notify();
       const footer = async () => modeFrom((await hc(["read", address])).stdout);
       // The footer after a press: polled until it differs from `was` (a redraw takes a moment).
       const next = async (was) => {
@@ -1310,7 +1316,7 @@ export default class ClaudeChat extends View {
   applyQueued(agent, now, cx) {
     const all = agents();
     this.deferred = prune(this.deferred, all.map((a) => a.address));
-    this.stoppedAt = Object.fromEntries(all.map((a) => [a.address, idleSince(this.stoppedAt[a.address] ?? null, a.status, now)]));
+    this.stoppedAt = Object.fromEntries(all.map((a) => [a.address, idleSince(this.stoppedAt[a.address] ?? null, this.pickStatus(a), now)]));
     if (!agent || agent.address !== this.address) return;
     const address = agent.address;
     const since = this.stoppedAt[address];
@@ -1318,7 +1324,7 @@ export default class ClaudeChat extends View {
     // No Claude found in the tab: the pick waits rather than being taken and refused.
     if (!this.where) return;
     if (this.screenAt?.address !== address || since == null || this.screenAt.at < since) return;
-    if (!canApply({ status: agent.status, screen: this.screen, pending: this.pending, listing: this.listing, idleSince: since, now })) return;
+    if (!canApply({ status: this.pickStatus(agent), screen: this.screen, pending: this.pending, listing: this.listing, idleSince: since, now })) return;
     // Taken off the queue before its keys go out: a failed apply shows its note and is not retried.
     const { pick, store } = nextPick(this.deferred, address, { model: this.modelNow(), effort: this.effortNow(), mode: this.modeNow() });
     this.deferred = store;
@@ -1366,7 +1372,7 @@ export default class ClaudeChat extends View {
     // Claude mid-turn: a pick is queued. Not while a pick or a read of the list has Claude's
     // picker open either (`free`), nor with no Claude in the tab (`missing`): its shell would get
     // the keys, so nothing is queued for it either.
-    const busy = agent.status === "working" || agent.status === "blocked";
+    const busy = ["working", "blocked"].includes(this.pickStatus(agent));
     const missing = this.located() === true ? null : pickBlocker({ located: this.located() });
     const free = !this.listing && !this.pending && !missing;
     const ready = !busy && free;
@@ -1461,7 +1467,26 @@ export default class ClaudeChat extends View {
   // the popover was drawn with.
   busyNow(agent) {
     const status = agents().find((a) => a.address === agent.address)?.status ?? agent.status;
-    return status === "working" || status === "blocked";
+    return ["working", "blocked"].includes(this.pickStatus(agent, status));
+  }
+
+  // Right before a pick's keys go out to a Claude herdr calls working: its screen read again, since
+  // the turnOver the pick was allowed on is a tick old and a Monitor may have started a turn since.
+  // A turn running again puts the pick back on the queue (true); keys go out only otherwise.
+  async turnBegan(address, kind, value) {
+    if (agents().find((a) => a.address === address)?.status !== "working") return false;
+    const text = (await hc(["read", address]).catch(() => null))?.stdout ?? "";
+    if (turnOver(text)) return false;
+    this.over = { address, over: false };
+    if (this.pending?.address === address && this.pending.kind === kind) this.pending = null;
+    this.deferred = queuePick(this.deferred, address, kind, value, null);
+    return true;
+  }
+
+  // The status the model / effort / mode picks go by: herdr's, but done once the screen showed
+  // the turn over while herdr still says working (a Monitor or background task runs on).
+  pickStatus(agent, status = agent.status) {
+    return statusOf(status, this.over?.address === agent.address && this.over.over);
   }
 
   // The permission mode chip, left of the model / effort dropdown and drawn like it: the live mode
@@ -1474,7 +1499,7 @@ export default class ClaudeChat extends View {
   modeDropdown(t, agent) {
     const now = this.modeNow();
     const p = this.pending?.address === this.address && this.pending.kind === "mode" ? this.pending : null;
-    const busy = agent.status === "working" || agent.status === "blocked";
+    const busy = ["working", "blocked"].includes(this.pickStatus(agent));
     const missing = this.located() === true ? null : pickBlocker({ located: this.located() });
     const free = !this.listing && !this.pending && !missing;
     // While blocked `screen` is Claude's question, not a box in the way of a queued pick.
@@ -1786,9 +1811,14 @@ export default class ClaudeChat extends View {
           }
           if (this.file && this.address === address) await this.loadSubs();
         }
+        // While herdr says working the screen is read for turnOver alone: a box is shown only
+        // once the turn is over (a Monitor keeps herdr at working after it).
+        const text = agent.status === "working" ? (await hc(["read", address]).catch(() => null))?.stdout ?? "" : null;
+        const over = text !== null && turnOver(text);
         const screen = agent.status === "blocked" ? await this.tail(address)
-          : agent.status === "working" ? null : await this.boxText(address);
+          : agent.status === "working" ? (over ? await this.boxText(address, text) : null) : await this.boxText(address);
         if (this.address === address) {
+          this.over = { address, over };
           if (screenChanged(this.screen, screen)) this.screenScroll.scroll_to_item(1);
           this.screen = screen; this.screenAt = { address, at: tickAt };
         }
@@ -1829,8 +1859,8 @@ export default class ClaudeChat extends View {
   // A box of Claude's own on the screen of an agent Herdr calls idle or done (see BOX_FOOTER):
   // its text, from the last rule down. The chat shows it with keys (status), since a message
   // would be typed into it. null when the screen is the plain prompt.
-  async boxText(address) {
-    const r = await hc(["read", address]).catch(() => null);
+  async boxText(address, read = null) {
+    const r = read === null ? await hc(["read", address]).catch(() => null) : { stdout: read };
     const text = (r?.stdout ?? "").replace(/\r/g, "");
     // The screen is read anyway: its footer says the permission mode (the mode chip).
     const mode = modeFrom(text);
