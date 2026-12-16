@@ -1,7 +1,7 @@
 // node --test plugins/backlog-herdr/mods/backlog-chat/screen.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanScreen, promptGone, pickMono, MONO_FACES, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel } from "./screen.js";
+import { cleanScreen, promptGone, pickMono, MONO_FACES, widestLine, screenChanged, screenHeight, SCREEN_PAD, modeFrom, modeName, launchMode, modeChoices, modeLabel } from "./screen.js";
 
 // Terminal t1d, 2026-12-08: Claude died on a permission prompt, pwsh drew its prompt over the
 // box, and the mouse and focus reports Claude had turned on were typed into it.
@@ -175,4 +175,10 @@ test("the screen card is pinned to its bottom when the screen changes, and only 
   assert.equal(screenChanged(ASKING, ASKING), false);
   assert.equal(screenChanged(ASKING, null), false);
   assert.equal(screenChanged(ASKING, ""), false);
+});
+
+test("screenHeight fits a short screen and caps a long one at the room the chat leaves", () => {
+  assert.equal(screenHeight(3, 15, 400), 3 * 15 + 2 * SCREEN_PAD + 1);
+  assert.equal(screenHeight(60, 15, 400), 400);
+  assert.equal(screenHeight(0, 15, 400), 2 * SCREEN_PAD + 1);
 });
