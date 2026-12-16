@@ -1,0 +1,4 @@
+The walk — layers ordered by concern, one at a time, remarks kept against file and line — is adapted
+from pr-walkthrough by Daniel Kunigk, https://github.com/thekie/pr-walkthrough-skill, MIT License,
+Copyright (c) 2026 Daniel Kunigk. The primer idea is from walk-pr in
+https://github.com/doodledood/manifest-dev, MIT License. No code was taken from either.
