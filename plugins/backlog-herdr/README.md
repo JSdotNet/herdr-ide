@@ -1537,20 +1537,33 @@ With the top bar off nothing polls: the chat's question card reads Backlog itsel
 
 The questions are listed in the Menu's bell mode, **NOTIFICATIONS** (`backlog-notify`, props
 `{ "role": "menu" }`), the last child of the [menu's](#the-menu-column) `menu-modes` stack: the bell's
-count and tooltip in its header, then one row per open question,
-oldest first, with a needs-you dot, its title and its age, the picked one highlighted; with none,
-*Nothing waiting on you.* It polls nothing itself.
+count and tooltip in its header, then the filters, then the list. It polls nothing itself.
+
+- **Groups.** One foldable group per project, with its count, named by the repository's alias from
+  `list_repositories`, else its owner/name. The questions without a repository sit under *No
+  project*, last; the other groups are ordered by their oldest open question, so a filter never
+  reorders them, and the questions inside a group oldest first.
+- **Rows.** The title, then its kind, where it came from and its age; the picked one highlighted. A
+  delivery run's question (subject `sessions/run/<runId>`) is an *Approval*, every other one a
+  *Question*. Where it came from: *Delivery run*, the name of the session it waits in (its herdr
+  tab's, else its terminal's; *Claude session* when it runs nowhere here), else the place or system
+  its origin names.
+- **Filters.** A project dropdown, *All projects* first, then *All*, *Approvals* and *Questions*
+  with their counts in the chosen project. They live in `backlog.notificationFilter`
+  (`{ project, kind }`), so the page's pager reads them too. With nothing waiting they are hidden and
+  the list says *Nothing waiting on you.*; with nothing let through, *Nothing matches these filters.*
 
 A question is answered on the **Notifications page**, the Session area's `question` view
 (`backlog-notify`, props `{ "view": "question" }`), the phone's card filling the area: on top the
 pager — Previous, *n / total* with a dot per question, Next — then the meta line — the kind and
-severity as glyphs, where the question came from and its age — then the whole title, the summary and
+severity as glyphs, the system, then the project, the source and the age — then the whole title, the summary and
 the question's Markdown body, the evidence the asker gave, scrolling above the answers. A delivery run's
 stages in that body (its `run-stages` fence) are a row of steps, as on the Backlog app's cards: a press
 opens what a stage reported, and a blocked stage or one without evidence starts open. It answers
 through `answer_question`, as this desktop, so the phone app and the Backlog app see the same
 question answered, then moves to the next open question; with none left it says *Nothing is waiting
-on you* and stays. It reads `list_needs_you` for the full questions only while it shows. The Session
+on you* and stays. It reads `list_needs_you` for the full questions only while it shows. Previous,
+Next and the move after an answer follow the list: its order, through what its filters let through. The Session
 header names it *Notifications* and draws no Chat, Terminal or Activity there, and the Activity pane
 is hidden; picking a session in the menu or New session leaves it.
 
@@ -1561,12 +1574,13 @@ full screen — selects the page, and switches the Menu to its bell mode:
 | From | Question |
 | --- | --- |
 | A row of the Menu's bell mode | that one |
-| The bell | the oldest open one |
+| The bell | the list's first row under its filters, else the first row unfiltered |
 | A toast's click (`backlog-topbar.notification-<id>`) | the one it raised |
 | The palette's **Answer what Backlog is waiting on** (`backlog-area.answer-notifications`) | the first open one; it works with the top bar off |
 
 Previous, Next and an answer move the pick, so the highlighted row is always the question shown; a
-pick no longer open settles on the question shown. herdr delivers a `<mod>.<command>` to shown copies
+pick no longer open settles on the question shown. A toast or the bell that opens a question the
+filters hide clears the filters first, so the list shows it. herdr delivers a `<mod>.<command>` to shown copies
 only, which is why the toasts go to the top bar, always on screen while it is on.
 
 The question shown sets the session the tool panes follow
@@ -1584,9 +1598,13 @@ The bell publishes what waits in herdr's shared state, for the menu mods' badges
 bell and the bell mode:
 
 ```js
-shared("backlog.needsYou") // { count, sessions: [transcript id], questions: [{ id, title, session, askedAt }], error }
+shared("backlog.needsYou") // { count, sessions: [transcript id], questions: [{ id, title, session, askedAt, repository, project, kind, source }], error }
 ```
 
+Each question carries its `repository` (owner/name, null without one), the `project` it is listed
+under (the alias, else the owner/name), its `kind` (`approval` or `question`) and its `source`; the
+bell reads `list_repositories` for the aliases at most every five minutes. Every copy of
+`needs-you.js` — `backlog-notify`'s, `backlog-topbar`'s and `backlog-chat`'s — stays byte-equal.
 `sessions` holds each Claude session with an open question once, by the transcript id its
 `link_session` carries and the orchestrator labels its terminal with (`claude.session=<id>`);
 `error` is true while Backlog cannot be read, so a menu keeps its badges rather than clearing
