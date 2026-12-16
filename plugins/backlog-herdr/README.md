@@ -507,7 +507,10 @@ queued value, `Plan · after this turn` or `Sonnet 5.5 · high · after this tur
 in its tooltip, and the queued row carries a dot beside the live row's ✓. A later pick of the same
 kind replaces it; picking the live value, or the Cancel row the kind's list shows while one is
 queued, takes it back. Picks are kept per agent and survive a switch to another session and back.
-Once Claude has stayed stopped for two ticks, with no box of its own open and no other pick
+Claude counts as stopped when herdr says so, or when herdr still says working but Claude's screen
+shows its turn over — the `✻ Worked for 50s · done 9:24 PM` line under its last spinner, as a
+Monitor or another background task leaves it (`screen.js` `turnOver`); the orchestrator's Monitor
+runs between all its ticks. Once Claude has stayed stopped for two ticks, with no box of its own open and no other pick
 running, they apply one at a time through the same pick as a click, model first, then effort,
 then mode; a pick already equal to the live value is dropped without keys, and a failed one shows
 its note and is not retried. They apply only while their session is the one the chat shows, and
@@ -1199,6 +1202,7 @@ reads it through its own copy of `mods/backlog-agents/agent-settings.js`, held b
 | Folder, chosen with the folder picker | each of the four long-running agents | its tab's folder. Never the home folder, where Claude Code asks for workspace trust on every start: a chosen folder asks once at most |
 | Permission mode: Accept edits, Auto or Don't ask | the long-running agents and project managers; separately, the entry sessions the orchestrator and execute-plan start in their worktrees | `--permission-mode acceptEdits`, `auto` or `dontAsk`; `auto` when nothing is set. `bypassPermissions` is never offered, a stored one reads as `auto`, and the launcher refuses it |
 | Read installed plugin files without asking, off by default | the same two profiles | `--settings <herdr app home>/backlog/plugin-cache-read.json`, a file allowing `Read(~/.claude/plugins/cache/**)` and nothing else, so a skill reads its plugin's files with the file-read tool without a prompt; under another account `plugin-cache-read-<id>.json`, allowing that account's `plugins/cache/**` |
+| Model and effort: Claude's, or an alias (Opus, Fable, Sonnet, Haiku) and a level (Low to Max) | each of the four long-running agents | `--model <alias>` and `--effort <level>` after the profile's flags, so a Start, a resume and a restored terminal keep them; none for Claude's, which is the account's own default. A pick in the chat's dropdown lasts for that session alone |
 | Accounts, and who runs under which | see [Accounts](#accounts) | `--config-dir <the account's folder>`, before the mode; `--default-account` for Default chosen on purpose while accounts exist; nothing with no account |
 
 The switch is a settings file rather than `--add-dir`: an added folder the workspace trust does not

@@ -213,3 +213,11 @@ test("Start under Default chosen on purpose while accounts exist tells the launc
   // Default for want of any choice: nothing added.
   assert.deepEqual(startArguments(brain, { launcher: "l", settings, home: HOME }).argv.slice(-3), ["l", "--permission-mode", "auto"]);
 });
+
+test("Start launches an agent on its own model and effort, after its profile, and on Claude's default when none is set", () => {
+  const [orch, brain] = agentsFrom();
+  const settings = settingsFrom({ folders: { orchestrator: "D:/R", "tend-brain": "D:/B" }, agentModels: { orchestrator: { model: "opus", effort: "medium" } } }, { home: HOME });
+  assert.deepEqual(startArguments(orch, { launcher: "l", settings, home: HOME, transcriptId: "abc", resume: true }).argv.slice(-8),
+    ["--resume", "abc", "--permission-mode", "auto", "--model", "opus", "--effort", "medium"]);
+  assert.deepEqual(startArguments(brain, { launcher: "l", settings, home: HOME }).argv.slice(-2), ["--permission-mode", "auto"]);
+});

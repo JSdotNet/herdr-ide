@@ -42,8 +42,8 @@ import { badge, button as buttonStyle, fonts, message as messageStyle, palette, 
 import { PARTS, applyTo, canTurnOff, find, isOn, layoutCommands, settingsFrom, settingsPath, settingsText, withPart } from "./layout-settings.js";
 import { newestPluginIn, stampFrom, stampPath, updateState, updateText } from "./mods-update.js";
 import {
-  DEFAULT_ACCOUNT, MODES, accountUses, accountWarnings, claudeFolders, ensurePluginCacheFile, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath,
-  settingsText as agentSettingsText, withAccount, withAgentAccount, withFolder, withProfile, withRepositoryAccount, withoutAccount,
+  DEFAULT_ACCOUNT, EFFORTS as AGENT_EFFORTS, MODELS as AGENT_MODELS, MODES, accountUses, accountWarnings, claudeFolders, ensurePluginCacheFile, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath,
+  settingsText as agentSettingsText, withAccount, withAgentAccount, withAgentModel, withFolder, withProfile, withRepositoryAccount, withoutAccount,
 } from "./agent-settings.js";
 import { claudeFiles } from "./claude-files.js";
 import { SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
@@ -746,6 +746,20 @@ export default class Area extends View {
         .child(buttonStyle(div().id("repository-add-button")).flex_none().h(24).text_size(11).on_click((_e, cx) => this.addRepository(cx)).child("Add")));
   }
 
+  // The model and effort each long-running agent starts on (`--model`, `--effort`): Claude's own
+  // default when none is chosen. A pick in the chat's dropdown lasts for that session alone.
+  modelsBlock(t) {
+    const chosen = this.agentSettings.settings.agentModels ?? {};
+    const row = (a, kind, options) => h_flex().id(`agent-${kind}-${a.key}`).flex_none().h(32).px(8).gap(8).items_center()
+      .child(div().flex_1().min_w(0).truncate().text_color(kind === "model" ? t.foreground : t.muted).child(kind === "model" ? a.title : "Effort"))
+      .child(this.segmented(t, `agent-${kind}-${a.key}`, [[null, "Claude's"], ...options.map((o) => [o, o[0].toUpperCase() + o.slice(1)])],
+        chosen[a.key]?.[kind] ?? null, (cx, value) => this.changeAgents(cx, (s) => withAgentModel(s, a.key, { [kind]: value }))));
+    return v_flex().flex_none()
+      .child(sectionHeader(h_flex().flex_none(), "Model and effort"))
+      .child(hint(t, "What each agent starts on, its resumes included. Claude's is the account's own default. A pick in the chat lasts for that session alone."))
+      .children(AGENT_FOLDERS.flatMap((a) => [row(a, "model", AGENT_MODELS), row(a, "effort", AGENT_EFFORTS)]));
+  }
+
   // A profile: its mode, one of the three offered (bypassPermissions is not among them), the
   // account it falls back to once one exists, and the switch that lets its sessions read the
   // installed plugins' files without asking.
@@ -789,6 +803,7 @@ export default class Area extends View {
         .children(AGENT_FOLDERS.map((a) => this.folderRow(t, a))))
       .child(this.accountsBlock(t))
       .when(choices !== null, (el) => el.child(choices))
+      .child(this.modelsBlock(t))
       .child(this.profileBlock(t, "agents"))
       .child(this.profileBlock(t, "entries"))
       .child(hint(t, "A change applies to the next start. Read installed plugin files hands Claude a settings file allowing Read(<the account's folder>/plugins/cache/**), ~/.claude's for Default, and nothing more."));

@@ -118,3 +118,29 @@ export function modeChoices(current) {
   }
   return rows;
 }
+
+// The line Claude draws above its prompt box: a glyph, then the spinner's verb. While a turn runs
+// it reads "✶ Herding… (esc to interrupt · 4s)"; once the turn ends Claude leaves
+// "✻ Worked for 50s · done 9:24 PM", and background tasks (a Monitor) may still run after it,
+// which keeps herdr's status at working.
+// Only the spinner's own glyphs: a reply's "* item" bullet is never one.
+const SPINNER = /^\s*[·✢✳✶✻✽]\s+\S/;
+const SPINNER_DONE = /^\s*[·✢✳✶✻✽]\s+\p{L}+ed for \d/u;
+
+// Whether the screen shows Claude's last turn over: its prompt box is the plain one (no box of
+// its own open under it) and the last spinner line above it is the one a finished turn leaves.
+// False when it cannot tell.
+export function turnOver(screen) {
+  const lines = cleanScreen(screen).replace(/\r/g, "").split("\n");
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  let bottom = lines.length - 1;
+  while (bottom >= 0 && !RULE.test(lines[bottom])) bottom--;
+  let top = bottom - 1;
+  while (top >= 0 && !RULE.test(lines[top])) top--;
+  if (top < 0 || FOOTER.test(lines.slice(bottom + 1).join("\n"))) return false;
+  for (let i = top - 1; i >= 0; i--) {
+    if (!SPINNER.test(lines[i])) continue;
+    return SPINNER_DONE.test(lines[i]) && !/esc to interrupt/i.test(lines[i]);
+  }
+  return false;
+}

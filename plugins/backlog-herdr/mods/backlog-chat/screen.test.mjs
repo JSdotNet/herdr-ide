@@ -1,7 +1,7 @@
 // node --test plugins/backlog-herdr/mods/backlog-chat/screen.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanScreen, promptGone, pickMono, MONO_FACES, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel } from "./screen.js";
+import { cleanScreen, promptGone, pickMono, MONO_FACES, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel, turnOver } from "./screen.js";
 
 // Terminal t1d, 2026-12-08: Claude died on a permission prompt, pwsh drew its prompt over the
 // box, and the mouse and focus reports Claude had turned on were typed into it.
@@ -175,4 +175,40 @@ test("the screen card is pinned to its bottom when the screen changes, and only 
   assert.equal(screenChanged(ASKING, ASKING), false);
   assert.equal(screenChanged(ASKING, null), false);
   assert.equal(screenChanged(ASKING, ""), false);
+});
+
+// Terminal t2d, 2026-12-16: the orchestrator's turn ended at 21:24 while its Monitor kept running,
+// and herdr still called it working five minutes later.
+const RULE_LINE = "─".repeat(60);
+const screenWith = (above) => [
+  "● backlog-herdr@0.34.0: self-paced.",
+  "",
+  ...above,
+  "",
+  RULE_LINE,
+  "❯ ",
+  RULE_LINE,
+  "  ⏵⏵ auto mode on · 2 background tasks · ↓ to manage",
+].join("\n");
+
+test("a turn reads as over once the last spinner line is the one Claude leaves when it is done", () => {
+  assert.equal(turnOver(screenWith([
+    "✻ Worked for 50s · done 9:24 PM · 1 monitor still running",
+    "",
+    "∷ Autocompact is on auto, near 400k, for your 1M models · /autocompact to change",
+  ])), true);
+  assert.equal(turnOver(screenWith(["✻ Cooked for 1m 12s"])), true);
+});
+
+test("a turn still running, or a screen that says neither, is not read as over", () => {
+  assert.equal(turnOver(screenWith(["✻ Worked for 50s · done 9:24 PM", "", "> next tick", "", "✶ Herding… (esc to interrupt · 4s · ↓ 120 tokens)"])), false);
+  assert.equal(turnOver(screenWith(["✢ Thinking…"])), false);
+  assert.equal(turnOver(screenWith(["Some reply text."])), false);
+  assert.equal(turnOver(""), false);
+  // A box of Claude's own: its footer under the last rule, never the prompt.
+  assert.equal(turnOver(`${screenWith(["✻ Worked for 50s"])}\n Do you want to proceed?\n ❯ 1. Yes\n Esc to cancel`), false);
+});
+
+test("a reply's bullet that reads like a finished spinner is no turn over", () => {
+  assert.equal(turnOver(screenWith(["* Waited for 3 seconds before retrying"])), false);
 });
