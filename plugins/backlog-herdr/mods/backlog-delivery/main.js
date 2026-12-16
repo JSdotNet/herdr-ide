@@ -471,8 +471,16 @@ export default class DeliveryTab extends View {
       .when(Boolean(address), (el) => el.child(div().id(`callout-${id}-open`).flex_none().text_color(t.accent).font_medium().cursor_pointer()
         .hover((s) => s.opacity(0.85))
         .tooltip("Go to the session that asks")
-        .on_click(() => run("agent.focus", { terminal: address }))
+        .on_click(() => this.openSession(address))
         .child("Open session")));
+  }
+
+  // Opens a session the way a pick in the menu does (backlog-agents open()): it becomes
+  // `backlog.selectedSession`, so the menu marks it, and its terminal takes focus.
+  openSession(address) {
+    const tab = agents().find((a) => a.address === address)?.tab ?? null;
+    setShared(SELECTED, { terminal: address, tab, from: "plan" });
+    run("agent.focus", { terminal: address });
   }
 
   // The Plan tab.
@@ -515,14 +523,13 @@ export default class DeliveryTab extends View {
       .child(header).child(bar).children(callouts).child(list)));
   }
 
-  // One entry: its state dot, title, line and pull request; a started one opens its session.
+  // One entry: its state dot, title, line and pull request. Display only: the menu, or a callout's
+  // Open session, moves to a session, so a click here never pulls focus away from the menu's pick.
   entryRow(t, row, id, raised) {
     const color = stateColors[row.tone] ?? stateColors.idle;
     const queued = row.queued;
     return h_flex().id(`entry-${id}`).px(10).py(8).gap(10).items_start().rounded(8)
       .when(raised && !queued, (el) => el.bg(t.chrome))
-      .when(Boolean(row.address), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Go to this entry's session")
-        .on_click(() => run("agent.focus", { terminal: row.address })))
       .child(div().pt(5).child(this.dot(color)))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(div().truncate().text_color(queued ? t.muted : t.foreground).child(row.title))
