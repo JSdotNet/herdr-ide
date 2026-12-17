@@ -1,0 +1,153 @@
+// Claude's message text before TextView draws it, without herdr. markdown.test.mjs holds it.
+
+// A line markdown gives its own block, so no break is added on it or before it: a table row, a
+// heading, a list item, a quote, a setext underline or a thematic break (a fence: fenceOpener).
+const BLOCK = /^\s*\||^\s{0,3}#{1,6}(?:\s|$)|^\s*(?:[-*+]|\d+[.)])(?:\s|$)|^\s*>|^\s{0,3}(?:=+|-+)\s*$|^\s{0,3}(?<rule>[-*_])(?:\s*\k<rule>){2,}\s*$/;
+// A GFM table's delimiter row, leading and trailing pipes optional: "--- | :---:" or "|---|---|".
+const DELIMITER = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$/;
+// A list item's marker and the spaces after it: its text starts after them (one, when there are
+// none or five and more: then the rest is code in the item).
+const ITEM = /^([ \t]*)([-*+]|\d+[.)])([ \t]*)(.*)$/;
+const RULE = /^\s{0,3}(?<rule>[-*_])(?:\s*\k<rule>){2,}\s*$/;
+const HEADING = /^\s{0,3}#{1,6}(?:\s|$)/;
+// The HTML blocks CommonMark knows, by their first line, and what ends each: the line holding its
+// end mark, or (null) the next blank line. The last, a tag alone on its line, starts a block only
+// after a blank line; a line markMarkdown begins with a search mark is never one.
+const BLOCK_TAGS = "address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul";
+const HTML = [
+  { start: /^\s*<(?:script|pre|style|textarea)(?:\s|>|$)/i, end: /<\/(?:script|pre|style|textarea)>/i },
+  { start: /^\s*<!--/, end: /-->/ },
+  { start: /^\s*<\?/, end: /\?>/ },
+  { start: /^\s*<![A-Za-z]/, end: />/ },
+  { start: /^\s*<!\[CDATA\[/, end: /\]\]>/ },
+  { start: new RegExp(`^\\s*</?(?:${BLOCK_TAGS})(?:\\s|/?>|$)`, "i"), end: null },
+  { start: /^\s*(?:<[A-Za-z][\w-]*(?:\s+[^<>]*)?\/?>|<\/[A-Za-z][\w-]*\s*>)\s*$/, end: null, afterBlank: true },
+];
+const FENCE = /^(\s*)(`{3,}|~{3,})(.*)$/;
+
+// The fence a line opens ("```", "~~~~"), or null: three or more backticks or tildes, where a
+// backtick run with a backtick after it is inline code. `atStart`: only a fence at the line's
+// start (codeParts), else any indent (markMarkdown, hardBreaks).
+export function fenceOpener(line, { atStart = false } = {}) {
+  const f = FENCE.exec(line);
+  if (!f || (atStart && f[1]) || (f[2][0] === "`" && f[3].includes("`"))) return null;
+  return f[2];
+}
+
+// Whether a line closes `fence`: a bare run of its character at least as long, nothing after it
+// (CommonMark: a closing fence takes no info string).
+export function closesFence(line, fence, { atStart = false } = {}) {
+  const f = FENCE.exec(line);
+  return Boolean(f) && !(atStart && f[1]) && f[2][0] === fence[0] && f[2].length >= fence.length && !f[3].trim();
+}
+
+// The column after the spaces and tabs `ws` from column `w`, a tab to the next multiple of four.
+const advance = (w, ws) => {
+  for (const c of ws) w = c === "\t" ? w + 4 - (w % 4) : w + 1;
+  return w;
+};
+// A line's indent in columns.
+const indentOf = (line) => advance(0, /^[ \t]*/.exec(line)[0]);
+
+// The column a list item's text starts at, or null when the line starts none.
+const itemColumn = (line) => {
+  const m = ITEM.exec(line);
+  if (!m || RULE.test(line) || (m[3] === "" && m[4] !== "")) return null;
+  const at = indentOf(m[1]) + m[2].length;
+  const gap = advance(at, m[3]) - at;
+  return at + (m[4] === "" || gap > 4 ? 1 : gap);
+};
+
+// Each single newline in plain text made a hard break (a "\" before it), so a line of Claude's
+// stays a line as in the terminal: in markdown a single newline only joins two lines. None at a
+// blank line, on or before a BLOCK line, inside a fenced block (its fences included), an indented
+// code block (four columns past the text of the list item it is in, if any), an HTML block, a
+// table (a delimiter row, the line above it and the rows below to a blank line) or a code span
+// running on to the next line, or after a line already ending in one (a "\" or two spaces), so it
+// can run twice.
+export function hardBreaks(md) {
+  const lines = md.replace(/\r/g, "").split("\n");
+  const blank = (i) => lines[i].trim() === "";
+  const verbatim = [];
+  let fence = null;
+  let html = null;
+  // The columns the text of each list item the line is in starts at, innermost last.
+  const items = [];
+  let code = false;
+  lines.forEach((l, i) => {
+    const afterBlank = i === 0 || blank(i - 1);
+    if (fence) {
+      verbatim[i] = true;
+      if (closesFence(l, fence)) fence = null;
+      return;
+    }
+    if (html) {
+      if (!html.end && blank(i)) html = null;
+      else {
+        verbatim[i] = true;
+        if (html.end?.test(l)) html = null;
+        return;
+      }
+    }
+    if (blank(i)) return;
+    const indent = indentOf(l);
+    // After a blank line, a line short of an item's text ends that item.
+    if (afterBlank) while (items.length && indent < items.at(-1)) items.pop();
+    const base = items.at(-1) ?? 0;
+    code = indent - base >= 4 && (afterBlank || code);
+    if (code) return void (verbatim[i] = true);
+    if ((fence = fenceOpener(l))) return void (verbatim[i] = true);
+    const tag = HTML.find((h) => h.start.test(l) && (!h.afterBlank || afterBlank));
+    if (tag) {
+      verbatim[i] = true;
+      const opened = tag.start.exec(l)[0].length;
+      if (!tag.end || !tag.end.test(l.slice(opened))) html = tag;
+      return;
+    }
+    const column = itemColumn(l);
+    if (column !== null) {
+      while (items.length && indent < items.at(-1)) items.pop();
+      items.push(column);
+    } else if (RULE.test(l) || HEADING.test(l)) items.length = 0;
+  });
+  lines.forEach((l, i) => {
+    if (verbatim[i] || i === 0 || blank(i - 1) || verbatim[i - 1] || !DELIMITER.test(l)) return;
+    verbatim[i - 1] = true;
+    for (let j = i; j < lines.length && !blank(j) && !fenceOpener(lines[j]); j++) verbatim[j] = true;
+  });
+  const spanned = codeSpans(lines, (i) => verbatim[i] || blank(i));
+  const plain = (i) => !verbatim[i] && !blank(i) && !BLOCK.test(lines[i]);
+  return lines.map((l, i) => (i < lines.length - 1 && plain(i) && plain(i + 1) && !spanned[i] && !/(\\| {2})$/.test(l) ? `${l}\\` : l)).join("\n");
+}
+
+// Which lines end inside a code span that runs on to the next line: within each paragraph (lines
+// between blank or verbatim ones; a BLOCK line starts a new one, a heading is one alone), a run of
+// backticks opens a span the next run of the same length closes, and is plain backticks when none
+// does. A backslash before a backtick outside a span makes it plain.
+function codeSpans(lines, apart) {
+  const spanned = [];
+  let from = 0;
+  const scan = (to) => {
+    if (to <= from) return;
+    const text = lines.slice(from, to).join("\n");
+    const runs = [...text.matchAll(/`+/g)].map((m) => ({ at: m.index, length: m[0].length }));
+    for (let k = 0; k < runs.length; k++) {
+      let { at, length } = runs[k];
+      if (text[at - 1] === "\\") { at += 1; length -= 1; }
+      if (!length) continue;
+      const close = runs.findIndex((r, j) => j > k && r.length === length);
+      if (close < 0) continue;
+      let line = from;
+      for (let p = text.indexOf("\n"); p >= 0; p = text.indexOf("\n", p + 1), line++) {
+        if (p > at && p < runs[close].at) spanned[line] = true;
+      }
+      k = close;
+    }
+  };
+  lines.forEach((l, i) => {
+    if (apart(i)) { scan(i); from = i + 1; } else if (BLOCK.test(l) && i > from) { scan(i); from = i; }
+    if (!apart(i) && HEADING.test(l)) { scan(i + 1); from = i + 1; }
+  });
+  scan(lines.length);
+  return spanned;
+}
