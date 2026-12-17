@@ -1,7 +1,8 @@
 // node --test shaping.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { UNREAD, clean, elsewhere, markedRead, parse, rowsFrom, runsFinalCheck, stateOf, unreadOf } from "./shaping.js";
+import { readFile } from "node:fs/promises";
+import { COLLAPSED_PX, OPEN_WEIGHT, UNREAD, clean, elsewhere, markedRead, parse, resizeFor, rowsFrom, runsFinalCheck, stateOf, unreadOf } from "./shaping.js";
 
 test("a shaping name is a prefix, a separator, then its title", () => {
   assert.deepEqual(parse("PLAN: Agent factory, revised"), { prefix: "PLAN", title: "Agent factory, revised" });
@@ -84,4 +85,25 @@ test("the unread marks: a row is unread while its address is listed; opening it 
   assert.equal(unreadOf("x").size, 0);
   assert.deepEqual(markedRead(["t1", "t2"], "t1"), ["t2"]);
   assert.equal(markedRead(["t2"], "t1"), null);
+});
+
+test("an empty Shaping shrinks to its header and a row gives it its weight back, once each", () => {
+  assert.deepEqual(resizeFor(0, { weight: 1 }), { px: COLLAPSED_PX }, "emptied: collapse");
+  assert.equal(resizeFor(0, { px: COLLAPSED_PX }), null, "already collapsed: no resize");
+  assert.deepEqual(resizeFor(0, { px: 200 }), { px: COLLAPSED_PX }, "dragged open while empty: back to the header");
+  assert.deepEqual(resizeFor(1, { px: COLLAPSED_PX }), { weight: OPEN_WEIGHT }, "a row appears: open");
+  assert.equal(resizeFor(3, { weight: 1 }), null, "already open: no resize");
+  assert.equal(resizeFor(2, { weight: 2.5 }), null, "a weight the person dragged stays");
+  assert.equal(resizeFor(2, { px: 180 }), null, "a height the person dragged a filled section to stays");
+  assert.equal(resizeFor(0, undefined), null, "not in this layout");
+  assert.equal(resizeFor(1, null), null);
+});
+
+test("the shipped layout lets Shaping collapse to its header", async () => {
+  const layout = JSON.parse(await readFile(new URL("../../layouts/backlog.json", import.meta.url), "utf8"));
+  const find = (n) => (n?.id === "backlog-shaping" ? n : (n?.children ?? []).map(find).find(Boolean));
+  const block = find(layout.root ?? layout);
+  assert.ok(block, "backlog-shaping is in the layout");
+  assert.equal(block.size.weight, 1, "it starts open, as the design draws it");
+  assert.ok((block.min ?? 0) <= COLLAPSED_PX, `its min (${block.min}) does not hold it open`);
 });

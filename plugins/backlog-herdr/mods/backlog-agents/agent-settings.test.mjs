@@ -46,6 +46,7 @@ test("the person chooses among acceptEdits, auto and dontAsk; auto when nothing 
     folders: {},
     accounts: [],
     agentAccounts: {},
+    agentModels: {},
     repositories: {},
     agents: { mode: "auto", pluginCache: false, account: null },
     entries: { mode: "auto", pluginCache: false, account: null },
@@ -481,4 +482,25 @@ test("Default picked on a profile is kept as \"default\" and counts as chosen; a
     const cleared = withAgentAccount(withWork(), which, null);
     assert.equal(defaultChosen(cleared, accountFor(who, cleared)), false);
   }
+});
+
+test("an agent's model and effort: one of the offered aliases and levels each, else none, kept through a save", async () => {
+  const { EFFORTS, MODELS, modelArguments, settingsText, withAgentModel } = await import("./agent-settings.js");
+  assert.deepEqual(MODELS, ["opus", "fable", "sonnet", "haiku"]);
+  assert.deepEqual(EFFORTS, ["low", "medium", "high", "xhigh", "max"]);
+  const read = settingsFrom({ agentModels: { orchestrator: { model: "opus", effort: "medium" }, "tend-brain": { model: "gpt-5", effort: "huge" }, agents: { model: "opus" } } });
+  assert.deepEqual(read.agentModels, { orchestrator: { model: "opus", effort: "medium" } });
+  assert.deepEqual(settingsFrom(settingsText(read)).agentModels, read.agentModels);
+  assert.deepEqual(settingsFrom({}).agentModels, {});
+  let s = withAgentModel(settingsFrom({}), "assistant", { model: "sonnet" });
+  s = withAgentModel(s, "assistant", { effort: "high" });
+  assert.deepEqual(s.agentModels, { assistant: { model: "sonnet", effort: "high" } });
+  assert.deepEqual(modelArguments(s, "assistant"), ["--model", "sonnet", "--effort", "high"]);
+  s = withAgentModel(s, "assistant", { model: null });
+  assert.deepEqual(modelArguments(s, "assistant"), ["--effort", "high"]);
+  assert.deepEqual(withAgentModel(s, "assistant", { effort: null }).agentModels, {});
+  assert.deepEqual(modelArguments(s, "orchestrator"), []);
+  assert.throws(() => withAgentModel(s, "assistant", { model: "claude-opus-5-5" }), /not a model/);
+  assert.throws(() => withAgentModel(s, "assistant", { effort: "ultra" }), /not an effort/);
+  assert.throws(() => withAgentModel(s, "agents", { model: "opus" }), /No agent/);
 });

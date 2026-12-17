@@ -736,6 +736,13 @@ export const mayDeliver = (limits) => !limits?.killSwitch;
 // ── Report (ADR 0080 §1) ────────────────────────────────────────────────────────────────────
 
 const count = (list, outcome) => (list ?? []).filter((o) => o.outcome === outcome).length;
+// "owner/a 2, owner/b 1": how many of `list` each repository holds, or "" when none names one.
+const repositoryCounts = (list) => {
+    const by = new Map();
+    for (const o of list ?? []) if (o?.repository) by.set(o.repository, (by.get(o.repository) ?? 0) + 1);
+    return [...by].map(([r, n]) => `${r} ${n}`).join(", ");
+};
+const perRepository = (list) => (repositoryCounts(list) ? ` (${repositoryCounts(list)})` : "");
 
 // One tick's short report, posted as the last message of the turn in the orchestrator's own tab:
 // a line on the limits, then one line per step that did something. `tick` holds what the turn's
@@ -758,14 +765,14 @@ export function tickReport({ at = null, limits = null, dispatched = [], delivere
     const started = count(dispatched, "started");
     const held = (dispatched ?? []).filter((o) => o.outcome === "held");
     if (started || held.length || queueHeld) {
-        const parts = [`started ${started}`];
-        if (held.length) parts.push(`held ${held.length} (${[...new Set(held.map((h) => h.hold))].join(", ")})`);
+        const parts = [`started ${started}${perRepository((dispatched ?? []).filter((o) => o.outcome === "started"))}`];
+        if (held.length) parts.push(`held ${held.length} (${[...new Set(held.map((h) => h.hold))].join(", ")}${repositoryCounts(held) ? `; ${repositoryCounts(held)}` : ""})`);
         if (queueHeld) parts.push(`queue held by ${[].concat(queueHeld).join(", ")}`);
         const other = (dispatched ?? []).filter((o) => !["started", "held"].includes(o.outcome));
         if (other.length) parts.push(other.map((o) => `${o.outcome} ${o.id}`).join(", "));
         lines.push(`Queue: ${parts.join("; ")}`);
     }
-    if ((delivered ?? []).length) lines.push(`Answers: delivered ${count(delivered, "delivered")}, released ${count(delivered, "released")}`);
+    if ((delivered ?? []).length) lines.push(`Answers: delivered ${count(delivered, "delivered")}, released ${count(delivered, "released")}${perRepository(delivered)}`);
     const redFixes = (mended ?? []).filter((o) => !o.update);
     const updates = (mended ?? []).filter((o) => o.update);
     const fixers = count(redFixes, "started");
@@ -777,7 +784,7 @@ export function tickReport({ at = null, limits = null, dispatched = [], delivere
     if (updated || updatesHeld || updatesNoRoom) lines.push(`Behind after a merge: update fixers started ${updated}${updatesHeld ? `, held ${updatesHeld}` : ""}${updatesNoRoom ? `, no room ${updatesNoRoom}` : ""}`);
     if ((routed ?? []).length) {
         const toPerson = routed.filter((r) => r.to === "person").length;
-        lines.push(`Questions: ${routed.length - toPerson} answered from Backlog's limits, ${toPerson} to the person`);
+        lines.push(`Questions: ${routed.length - toPerson} answered from Backlog's limits, ${toPerson} to the person${perRepository(routed)}`);
     }
     const back = (resumed ?? []).filter((r) => r.outcome === "sent" || r.outcome === "relaunched").length;
     const waiting = (resumed ?? []).filter((r) => r.outcome === "wait");

@@ -16,7 +16,11 @@ import {
     managerOf,
     MANAGER_FRESH_MINUTES,
     planChildren,
+    RENAME_GAP_MS,
+    RENAME_TIMEOUT_MS,
+    RENAME_TRIES,
     runArguments,
+    tabNameOf,
     worktreeFolder,
     worktreeOf,
 } from "../skills/execute-plan/assets/plan-children.mjs";
@@ -37,6 +41,7 @@ function stand({ porcelain = "worktree D:/Repos/Backlog\nHEAD abc\nbranch refs/h
             if (args.includes("list")) return { status: 0, stdout: porcelain, stderr: "" };
             return { status: 0, stdout: "", stderr: "" };
         }
+        if (command === "herdr-app") return { status: 0, stdout: "", stderr: "" };
         if (args[0] === "get" && args[1] === "t21") return { status: 0, stdout: JSON.stringify({ address: "t21", labels: { "backlog.entry": OTHER, where: "x" } }), stderr: "" };
         if (args[0] === "get" && args[1] !== "t14") return { status: 0, stdout: JSON.stringify({ address: args[1], labels: {} }), stderr: "" };
         if (args[0] === "get") return get ? { status: 0, stdout: JSON.stringify({ address: "t14", ...get }), stderr: "" } : { status: 4, stdout: "", stderr: "no such terminal" };
@@ -145,7 +150,69 @@ test("start cuts a new worktree, copies the plan's space and gives the child a t
     assert.ok(ran.includes(`herdr.space=${PLAN_LABELS["herdr.space"]}`) && ran.includes("herdr.tab=tbnew"));
     assert.ok(!ran.includes(`herdr.tab=${PLAN_LABELS["herdr.tab"]}`), "a child is never put in the plan's own tab");
     assert.equal(ran[ran.indexOf("--cwd") + 1], folder);
-    assert.deepEqual(started, { entryId: ENTRY, terminal: "t21", name: "9-add-execute-plan-for-e8c9925d", transcriptId: "11111111-2222-3333-4444-555555555555", folder, branch: BRANCH, tab: true });
+    assert.deepEqual(started, { entryId: ENTRY, terminal: "t21", name: "9-add-execute-plan-for-e8c9925d", transcriptId: "11111111-2222-3333-4444-555555555555", folder, branch: BRANCH, tab: true, tabNamed: true });
+});
+
+test("start names the child's tab by the entry's title, so the sidebar shows the plan's numbering", async () => {
+    const { calls, plan } = stand();
+    await start(plan);
+    const renamed = calls.find((c) => c[0] === "herdr-app");
+    assert.deepEqual(renamed.slice(0, 3), ["herdr-app", "do", "tab.rename"]);
+    assert.deepEqual(JSON.parse(renamed[3]), { id: "tbnew", name: "9 - Add execute-plan for herdr" });
+    assert.ok(calls.indexOf(renamed) > calls.findIndex((c) => c[1] === "run"), "renamed once hc run has made the tab");
+});
+
+test("a tab name is the title cut to 60 characters; no title, no rename", () => {
+    assert.equal(tabNameOf(`12 - ${"x".repeat(80)}`).length, 60);
+    assert.equal(tabNameOf("  3 - Write the rule \n"), "3 - Write the rule");
+    assert.equal(tabNameOf(""), null);
+});
+
+// A stand-in whose herdr-app answers each rename in turn from `answers`, recording the waits.
+function renaming(answers) {
+    const calls = [];
+    const waits = [];
+    const options = [];
+    const run = async (command, args, opts) => {
+        calls.push([command, ...args]);
+        if (command === "herdr-app") {
+            options.push(opts);
+            return answers.shift() ?? { status: 1, stdout: "{\"error\":\"no tab \\\"tbnew\\\"\"}", stderr: "" };
+        }
+        if (args[0] === "get") return { status: 0, stdout: JSON.stringify({ labels: PLAN_LABELS }), stderr: "" };
+        return { status: 0, stdout: args[0] === "run" ? "{\"address\":\"t21\"}" : "", stderr: "" };
+    };
+    const plan = planChildren({ run, newId: () => "id-5", newTab: () => "tbnew", launcher: LAUNCHER, self: "t14", wait: async (ms) => { waits.push(ms); } });
+    return { calls, waits, options, plan };
+}
+
+const NO_TAB = { status: 1, stdout: "{\"error\":\"no tab \\\"tbnew\\\"\"}", stderr: "" };
+
+test("a rename herdr-app refuses for a tab it has not seen yet is tried again, briefly, each try bounded", async () => {
+    const { calls, waits, options, plan } = renaming([NO_TAB, NO_TAB, { status: 0, stdout: "{\"ok\":true}", stderr: "" }]);
+    const started = await start(plan);
+    assert.equal(started.tabNamed, true);
+    assert.equal(calls.filter((c) => c[0] === "herdr-app").length, 3);
+    assert.deepEqual(waits, [RENAME_GAP_MS, RENAME_GAP_MS]);
+    assert.ok(options.every((o) => o?.timeout === RENAME_TIMEOUT_MS));
+});
+
+test("a failed rename leaves the child started, its tab on herdr's number", async () => {
+    const { calls, plan } = renaming([]);
+    const started = await start(plan);
+    assert.equal(started.terminal, "t21");
+    assert.equal(started.tabNamed, false);
+    assert.equal(calls.filter((c) => c[0] === "herdr-app").length, RENAME_TRIES, "gives up after its tries");
+    const other = renaming([{ status: 127, stdout: "", stderr: "spawnSync herdr-app ETIMEDOUT" }]);
+    assert.equal((await start(other.plan)).tabNamed, false);
+    assert.equal(other.calls.filter((c) => c[0] === "herdr-app").length, 1, "only a tab not seen yet is tried again");
+});
+
+test("a child outside a herdr space gets no tab, so nothing is renamed", async () => {
+    const { calls, plan } = stand({ get: { labels: {} } });
+    const started = await start(plan);
+    assert.equal(calls.some((c) => c[0] === "herdr-app"), false);
+    assert.equal(started.tab, false);
 });
 
 test("start reuses the worktree already on the branch and adds none", async () => {

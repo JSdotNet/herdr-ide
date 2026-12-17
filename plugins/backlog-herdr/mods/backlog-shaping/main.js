@@ -7,14 +7,19 @@
 // (no Move to Shaping here); a row marked unread there carries an accent dot until it is opened
 // (`backlog.unread`).
 //
+// With no row the block shrinks to its header, giving Agents, Projects and Notifications the
+// height, and takes its weight back when a row appears (`layout.resize`, ./shaping.js resizeFor):
+// a tick compares the rows with the block's size in herdr's layout() and resizes only when the
+// section empties or fills.
+//
 // Everything comes from herdr's live data (agents(), terminals(), spaces()), which re-renders the
 // mod on a change. The menu's three mods share only the selected session, as
 // `backlog.selectedSession`.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, layout, openOverlay, run, setShared, shared, spaces, terminals, theme } from "herdr";
-import { UNREAD, markedRead, rowsFrom, unreadOf } from "./shaping.js";
+import { agents, checking, layout, openOverlay, run, setShared, shared, spaces, terminals, theme } from "herdr";
+import { UNREAD, markedRead, resizeFor, rowsFrom, unreadOf } from "./shaping.js";
 import { badge, fonts, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
@@ -26,6 +31,9 @@ const DOT = { needs: "blocked", working: "working", idle: "idle", done: "done" }
 const SESSIONS = "backlog-sessions";
 const MENU_W = 210;
 const MENU_H = 3 * 31 + 19;
+// This block's id in layouts/backlog.json, and how often the collapse rule looks at it.
+const BLOCK = "backlog-shaping";
+const SIZE_TICK_MS = 1000;
 
 function tabsById() {
   const map = new Map();
@@ -45,7 +53,21 @@ function showPicked() {
 }
 
 export default class Shaping extends View {
-  init(_props, _cx) {}
+  init(_props, cx) {
+    // The size last asked for, so a layout() that has not caught up yet is not asked again.
+    this.asked = null;
+    if (checking()) return;
+    cx.timer.every(SIZE_TICK_MS, () => this.fit());
+  }
+
+  // Collapse an empty section to its header, open it when a row appears.
+  fit() {
+    const find = (node) => (node?.id === BLOCK ? node : (node?.children ?? []).map(find).find(Boolean));
+    const size = resizeFor(this.rows().length, find(layout())?.size);
+    const key = size ? JSON.stringify(size) : null;
+    if (key && key !== this.asked) run("layout.resize", { id: BLOCK, ...size });
+    this.asked = key;
+  }
 
   rows() {
     return rowsFrom({ agents: agents(), terminals: terminals(), tabs: tabsById(), waiting: shared(NEEDS_YOU) });
@@ -86,7 +108,7 @@ export default class Shaping extends View {
     const unread = unreadOf(shared(UNREAD));
     const needs = rows.filter((r) => r.state === "needs").length;
     return v_flex()
-      .id("backlog-shaping")
+      .id(BLOCK)
       .size_full()
       .px(4)
       .py(4)
@@ -99,8 +121,6 @@ export default class Shaping extends View {
         .child(div().flex_1().child("1 · SHAPING"))
         .when(needs > 0, (el) => el.child(badge(div()).child(String(needs)))))
       .child(v_flex().id("shaping-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
-        .when(rows.length === 0, (el) => el.child(div().px(8).py(4).text_size(11).text_color(t.muted)
-          .child("No shaping sessions. Start a tab named ARTIFACT, DESIGN, RESEARCH or PLAN.")))
         .children(rows.map((r) => this.row(t, r, r.address === selected, unread.has(r.address)))));
   }
 }

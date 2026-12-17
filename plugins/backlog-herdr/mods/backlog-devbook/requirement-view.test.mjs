@@ -211,6 +211,9 @@ test("the picked section falls back to the session's, then the first; a rule onl
   assert.equal(pickedOf(v).rule, null);
   assert.equal(pickedOf(v, { section: "my-day", rule: "requirement-today-is-one-open-list" }).rule.title, "Today is one open list");
   assert.equal(pickedOf(v, { section: "gone" }).section.name, "Focus");
+  // A rule picked alone, as a claim opened from Quality, opens the section that holds it.
+  assert.equal(pickedOf(v, { rule: "requirement-today-is-one-open-list" }).section.anchor, "my-day");
+  assert.equal(pickedOf(v, { rule: "requirement-today-is-one-open-list" }).rule.title, "Today is one open list");
   assert.deepEqual(pickedOf(null), { section: null, rule: null });
 });
 

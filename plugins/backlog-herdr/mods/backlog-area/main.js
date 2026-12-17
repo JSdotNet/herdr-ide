@@ -42,12 +42,12 @@ import { badge, button as buttonStyle, fonts, message as messageStyle, palette, 
 import { PARTS, applyTo, canTurnOff, find, isOn, layoutCommands, settingsFrom, settingsPath, settingsText, withPart } from "./layout-settings.js";
 import { newestPluginIn, stampFrom, stampPath, updateState, updateText } from "./mods-update.js";
 import {
-  DEFAULT_ACCOUNT, MODES, accountUses, accountWarnings, claudeFolders, ensurePluginCacheFile, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath,
-  settingsText as agentSettingsText, withAccount, withAgentAccount, withFolder, withProfile, withRepositoryAccount, withoutAccount,
+  DEFAULT_ACCOUNT, EFFORTS as AGENT_EFFORTS, MODELS as AGENT_MODELS, MODES, accountUses, accountWarnings, claudeFolders, ensurePluginCacheFile, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath,
+  settingsText as agentSettingsText, withAccount, withAgentAccount, withAgentModel, withFolder, withProfile, withRepositoryAccount, withoutAccount,
 } from "./agent-settings.js";
 import { claudeFiles } from "./claude-files.js";
 import { SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
-import { CONTENT, autoCollapse, emptyLabel, shownTabs, tabMark, toolKey } from "./tool-tabs.js";
+import { CONTENT, autoCollapse, emptyLabel, holdsOpen, shownTabs, tabMark, toolKey, warmTab } from "./tool-tabs.js";
 import {
   AGENT_SETTINGS_COMMAND, ANSWER_COMMAND, PICKED_QUESTION, answerPick, NEW_SESSION_COMMAND, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW,
   TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS,
@@ -73,8 +73,12 @@ const rail = (area) => `${area}-rail`;
 
 // The Tool panes' stack, whose tabs the tools header draws.
 const TOOL_TABS = "tool-tabs";
-// How often the tools header checks which tabs have content (./tool-tabs.js).
+// How often the tools header checks which tabs have content, and warms at most one pending tab
+// (./tool-tabs.js warmTab).
 const TOOLS_TICK_MS = 1_000;
+// How long a warmed tab stays selected: at least one frame, so herdr shows its block and starts its
+// copy, which then keeps running hidden and reports for every later session.
+const WARM_DWELL_MS = 50;
 // How often the Session header checks whether the Notifications page was opened or left (./buttons.js
 // activityOnPage): any mod's layout.select does either, so there is no one call to hook.
 const PAGE_TICK_MS = 250;
@@ -308,7 +312,16 @@ export default class Area extends View {
     if (p.area === "tools" && !p.rail && p.stack === TOOL_TABS) {
       this.collapsedBy = null;
       this.toolsKey = undefined;
-      cx.timer.every(TOOLS_TICK_MS, () => this.toolsTick());
+      // When the header began following toolsKey, and, per tab, when it began waiting on that tab's
+      // report (./tool-tabs.js holdsOpen, warmTab). Kept in this copy, not in shared state: another
+      // layout starts the panes fresh and this header with them, so the waits start over too.
+      this.toolsSince = 0;
+      this.pendingSince = {};
+      // The tabs this copy warmed: herdr keeps a started copy alive while its block is in the layout,
+      // so a tab is warmed once, not once per session, and a slow report never flickers it again.
+      this.warmed = new Set();
+      this.warming = false;
+      cx.timer.every(TOOLS_TICK_MS, (cx) => this.toolsTick(cx));
     }
     if (p.area === "session" && !p.rail && !p.footer) {
       cx.timer.every(PAGE_TICK_MS, () => fitActivity());
@@ -341,8 +354,10 @@ export default class Area extends View {
     });
   }
 
-  toolsTick() {
+  toolsTick(cx) {
     if (app()?.visible === false) return;
+    // A warm-up in flight owns the active tab until it restores it.
+    if (this.warming) return;
     const now = toolTabsNow();
     if (!now.stack) return;
     // Full screen, or the Tool panes off in Layout settings (the area and its rail both hidden):
@@ -350,16 +365,47 @@ export default class Area extends View {
     const collapsed = hidden("tools");
     if (shared(FULL) || (collapsed && hidden(rail("tools")))) return;
     if (now.select) run("layout.select", { stack: TOOL_TABS, child: now.select });
+    const at = Date.now();
     // Another session or question: an area the person held open with nothing to show is the
-    // rule's again.
+    // rule's again, and every tab's wait on its report starts over.
     if (now.key !== this.toolsKey) {
       this.toolsKey = now.key;
+      this.toolsSince = at;
+      this.pendingSince = {};
       if (this.collapsedBy === "held") this.collapsedBy = null;
     }
-    const next = autoCollapse(now.on.map((id) => now.tabs.includes(id)), this.collapsedBy, collapsed);
+    // A tab turned on since, or never waited on for this key, waits from now; a warmed one never
+    // waits again.
+    for (const id of now.on) if (!(id in this.pendingSince) && !this.warmed.has(id)) this.pendingSince[id] = at;
+    // Not on a tick that just selected a tab: the active tab read before it no longer stands.
+    if (!collapsed && !now.select) this.warm(cx, now, at);
+    const pending = holdsOpen(now.on, shared(CONTENT), now.key, this.toolsSince, at);
+    const next = autoCollapse(now.on.map((id) => now.tabs.includes(id)), this.collapsedBy, collapsed, pending);
     this.collapsedBy = next.collapsedBy;
     if (next.action === "collapse") collapse("tools");
     else if (next.action === "expand") expand("tools");
+  }
+
+  // Shows one pending tab for WARM_DWELL_MS so herdr starts its pane, then gives the person's tab
+  // back (./tool-tabs.js warmTab). Only from an open area, never full screen or a hidden window
+  // (toolsTick's guard): herdr starts no copy whose block cannot show. A tab the person picked
+  // meanwhile is theirs and stays.
+  warm(cx, now, at) {
+    const tab = warmTab(now.on, shared(CONTENT), now.key, now.stack.active ?? null, this.pendingSince, at);
+    if (!tab) return;
+    delete this.pendingSince[tab];
+    this.warmed.add(tab);
+    const back = now.stack.active ?? null;
+    this.warming = true;
+    run("layout.select", { stack: TOOL_TABS, child: tab });
+    cx.spawn(async (cx) => {
+      try {
+        await cx.sleep(WARM_DWELL_MS);
+        if (back && find(tree(), TOOL_TABS)?.active === tab) run("layout.select", { stack: TOOL_TABS, child: back });
+      } finally {
+        this.warming = false;
+      }
+    });
   }
 
   // --- The Backlog settings dialog -------------------------------------------------------------
@@ -700,6 +746,20 @@ export default class Area extends View {
         .child(buttonStyle(div().id("repository-add-button")).flex_none().h(24).text_size(11).on_click((_e, cx) => this.addRepository(cx)).child("Add")));
   }
 
+  // The model and effort each long-running agent starts on (`--model`, `--effort`): Claude's own
+  // default when none is chosen. A pick in the chat's dropdown lasts for that session alone.
+  modelsBlock(t) {
+    const chosen = this.agentSettings.settings.agentModels ?? {};
+    const row = (a, kind, options) => h_flex().id(`agent-${kind}-${a.key}`).flex_none().h(32).px(8).gap(8).items_center()
+      .child(div().flex_1().min_w(0).truncate().text_color(kind === "model" ? t.foreground : t.muted).child(kind === "model" ? a.title : "Effort"))
+      .child(this.segmented(t, `agent-${kind}-${a.key}`, [[null, "Claude's"], ...options.map((o) => [o, o[0].toUpperCase() + o.slice(1)])],
+        chosen[a.key]?.[kind] ?? null, (cx, value) => this.changeAgents(cx, (s) => withAgentModel(s, a.key, { [kind]: value }))));
+    return v_flex().flex_none()
+      .child(sectionHeader(h_flex().flex_none(), "Model and effort"))
+      .child(hint(t, "What each agent starts on, its resumes included. Claude's is the account's own default. A pick in the chat lasts for that session alone."))
+      .children(AGENT_FOLDERS.flatMap((a) => [row(a, "model", AGENT_MODELS), row(a, "effort", AGENT_EFFORTS)]));
+  }
+
   // A profile: its mode, one of the three offered (bypassPermissions is not among them), the
   // account it falls back to once one exists, and the switch that lets its sessions read the
   // installed plugins' files without asking.
@@ -743,6 +803,7 @@ export default class Area extends View {
         .children(AGENT_FOLDERS.map((a) => this.folderRow(t, a))))
       .child(this.accountsBlock(t))
       .when(choices !== null, (el) => el.child(choices))
+      .child(this.modelsBlock(t))
       .child(this.profileBlock(t, "agents"))
       .child(this.profileBlock(t, "entries"))
       .child(hint(t, "A change applies to the next start. Read installed plugin files hands Claude a settings file allowing Read(<the account's folder>/plugins/cache/**), ~/.claude's for Default, and nothing more."));

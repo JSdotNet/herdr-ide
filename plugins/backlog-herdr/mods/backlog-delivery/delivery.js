@@ -5,7 +5,7 @@
 
 // How a run is read — which run is a session's, whether its Personal Validation waits — lives in
 // ./run-state.js, which the Projects menu carries a copy of; re-exported here for this mod's view.
-import { awaitsValidation, hasEnded as ended, isValidation, labelledSession, namesSession as names, worktreeKey } from "./run-state.js";
+import { awaitsValidation, hasEnded as ended, isValidation, labelledSession, landsOnPlanBranch, namesSession as names, worktreeKey } from "./run-state.js";
 
 export { awaitsValidation, labelledSession, pickRun, worktreeKey } from "./run-state.js";
 
@@ -255,10 +255,11 @@ function stepMark(statuses, { waits = false, gate = false, over = false } = {}) 
 // declared): Implement and Review folded into one "Implement ⇄ Review" step, Personal Validation a
 // gate. Each step: { name, mark, gate, meta, stages: [the run's stages it stands for] }. `meta` is
 // the right-hand note: the time a finished step took, the slice and round of the loop under way,
-// "skipped", or "gate" for Personal Validation still to come.
-export function stepsOf(run) {
+// "skipped", or "gate" for Personal Validation still to come. A gate parked on a draft the run lands
+// itself (`pr`, run-state.js landsOnPlanBranch) is under way, not waiting on the person.
+export function stepsOf(run, pr = null) {
   const list = Array.isArray(run?.stages) ? run.stages : [];
-  const waits = awaitsValidation(run);
+  const waits = awaitsValidation(run) && !landsOnPlanBranch(pr);
   const folds = list.some(isImplement) && list.some(isReview);
   const steps = [];
   for (const stage of list) {
@@ -354,9 +355,10 @@ export function elapsedOf(run, now = Date.now()) {
 }
 
 // The run's status chip: { label, tone } — tone a state colour name (working, needsYou, done, idle).
-export function statusChip(run) {
+// Personal Validation parked on a draft the run lands itself (`pr`) reads Landing, not Needs you.
+export function statusChip(run, pr = null) {
   if (!run) return null;
-  if (awaitsValidation(run)) return { label: "Needs you", tone: "needsYou" };
+  if (awaitsValidation(run)) return landsOnPlanBranch(pr) ? { label: "Landing", tone: "working" } : { label: "Needs you", tone: "needsYou" };
   const status = String(run.status ?? "").toLowerCase();
   if (status === "blocked") return { label: "Blocked", tone: "needsYou" };
   if (status === "done") return { label: "Done", tone: "done" };
@@ -398,3 +400,27 @@ export function pullRequestRef(pr) {
 
 // The Delivery tab's title mark: a live dot while the run is under way.
 export const runMark = (run) => (run && run.inProgress === true && !ended(run) ? { live: true } : null);
+
+// Approve on a Personal Validation callout: the gate is inline, decided in the session's own chat,
+// so the button types this reply there (`hc send`), as the person would.
+export const APPROVAL = "Approved: open the pull request.";
+
+// Claude's own boxes (a question, a menu) end on one of these footers; typed text would land in the
+// box, not the prompt. A copy of backlog-chat's boxUp (main.js): change both together.
+const BOX_FOOTER = /\b(Esc to (cancel|exit|close|go back)|Enter to (continue|confirm|select|submit))\b/i;
+
+// Whether Approve may type into the session now: null when it may, else { why, box } — box when
+// Claude asks in one of its boxes (the gate asked with a question box), which the person answers in
+// the session. status: the herdr agent's status; screen: `hc read` of its terminal, null unread.
+export function approveBlocker(status, screen) {
+  if (status === undefined || status === null) return { why: "the session is not running in herdr", box: false };
+  // Blocked is mid-turn too (a permission prompt), as every other mod reads it.
+  if (status === "working" || status === "blocked") return { why: "the session is still working", box: false };
+  if (screen === null || screen === undefined) return { why: "the session's terminal could not be read", box: false };
+  const tail = String(screen).replace(/\r/g, "").trim().split("\n").slice(-4).join("\n");
+  if (BOX_FOOTER.test(tail)) return { why: "the session asks in a question box: answer it there", box: true };
+  return null;
+}
+
+// How long a callout reads "Approval sent" before Approve can be pressed again.
+export const APPROVAL_SHOWN_MS = 30_000;

@@ -58,6 +58,41 @@ test("Personal Validation waits while its stage runs or a pending decision stand
   assert.equal(awaitsValidation({ ...running, approval: { decision: "approved" } }), false);
 });
 
+// A run can record a pending decision long before it gets to the gate, and a session that never
+// reports its stages leaves every stage pending (run-mxqmf5pd-3q0pci).
+const early = () => ({
+  ...parked(), status: "in_progress", inProgress: true,
+  stages: stages(["Update Base", "pending"], ["Scope", "pending"], ["Implement", "pending"], ["Personal Validation", "pending"], ["Summary", "pending"]),
+});
+
+test("a pending decision waits only once the run has reached Personal Validation", () => {
+  assert.equal(awaitsValidation(early()), false);
+  const halfway = early();
+  halfway.stages[0].status = "done";
+  halfway.stages[1].status = "in_progress";
+  assert.equal(awaitsValidation(halfway), false);
+  const reached = early();
+  reached.stages[0].status = "done";
+  reached.stages[1].status = "done";
+  reached.stages[2].status = "skipped";
+  assert.equal(awaitsValidation(reached), true);
+  const under = early();
+  under.stages[3].status = "in_progress";
+  assert.equal(awaitsValidation(under), true);
+  const parkedAtGate = early();
+  parkedAtGate.stages[3].status = "blocked";
+  assert.equal(awaitsValidation(parkedAtGate), true);
+});
+
+test("a run that has not reached the gate reads as running at its first stage to do", () => {
+  const run = early();
+  assert.deepEqual(statusChip(run), { label: "Running", tone: "working" });
+  assert.equal(currentStage(run), "Update Base");
+  const steps = stepsOf(run);
+  assert.equal(steps[currentStepIndex(steps)].name, "Update Base");
+  assert.equal(steps.find((s) => s.gate).mark, "todo");
+});
+
 test("a waiting validation draws the stage as waiting on you, whatever its status says", () => {
   const view = runView(parked());
   assert.equal(view.waits, true);
@@ -294,6 +329,14 @@ test("Personal Validation waiting on the person is the current step, marked need
   assert.deepEqual(statusChip(r), { label: "Needs you", tone: "needsYou" });
 });
 
+test("Personal Validation parked on a draft into the plan branch is the run's to land, not the person's", () => {
+  const r = flow(["done", "done", "skipped", "done", "done", "done", "done", "done", "done", "in_progress"]);
+  const pr = { number: 2630, state: "OPEN", draft: true, base: "plan/code-comments" };
+  assert.notEqual(stepsOf(r, pr)[8].mark, "needs");
+  assert.deepEqual(statusChip(r, pr), { label: "Landing", tone: "working" });
+  assert.deepEqual(statusChip(r, { ...pr, base: "main" }), { label: "Needs you", tone: "needsYou" });
+});
+
 test("a run without both loop stages keeps its stages as they are", () => {
   const r = { stages: [{ name: "Drafting", status: "done", durationMs: 5000 }, { name: "Check Review", status: "in_progress" }, { name: "Personal Validation", status: "pending" }] };
   assert.deepEqual(stepsOf(r).map((s) => [s.name, s.mark]), [["Drafting", "done"], ["Check Review", "active"], ["Personal Validation", "todo"]]);
@@ -348,4 +391,17 @@ test("reads the branch's pull request from gh, the open one first, and names it"
   assert.deepEqual(pullRequestRef({ number: 12, state: "MERGED", draft: false }), { text: "#12 merged", tone: "done" });
   assert.deepEqual(pullRequestRef({ number: 12, state: "OPEN", draft: false }), { text: "#12 open", tone: "working" });
   assert.equal(pullRequestRef(null), null);
+});
+
+test("Approve types into an idle session's prompt, never into a box or a busy one", async () => {
+  const { approveBlocker, APPROVAL } = await import("./delivery.js");
+  assert.match(APPROVAL, /approved/i);
+  assert.equal(approveBlocker("done", "❯ \n  ? for shortcuts"), null);
+  assert.equal(approveBlocker("idle", ""), null);
+  assert.equal(approveBlocker("done", "Should I open the pull request?\n❯ "), null);
+  assert.equal(approveBlocker("blocked", "Should I open the pull request?\n❯ ").box, false);
+  assert.match(approveBlocker("working", "").why, /working/);
+  assert.match(approveBlocker(undefined, "").why, /not running/);
+  assert.match(approveBlocker("idle", null).why, /could not be read/);
+  assert.deepEqual(approveBlocker("idle", "❯ 1. Yes\n  2. No\r\nEnter to select · Esc to cancel"), { why: "the session asks in a question box: answer it there", box: true });
 });

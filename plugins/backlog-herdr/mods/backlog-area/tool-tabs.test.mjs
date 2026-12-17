@@ -1,7 +1,9 @@
 // node --test plugins/backlog-herdr/mods/backlog-area/tool-tabs.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CONTENT, toolKey, shownTabs, reported, emptyLabel, autoCollapse, tabMark } from "./tool-tabs.js";
+import {
+  CONTENT, PENDING_MAX_MS, WARM_MS, toolKey, shownTabs, reported, emptyLabel, autoCollapse, tabMark, pendingTabs, warmTab, holdsOpen,
+} from "./tool-tabs.js";
 
 // The tool tabs Layout settings has on, in the stack's order (layouts/backlog.json tool-tabs).
 const ALL = ["changes", "devbook", "artifacts", "delivery", "evidence"];
@@ -26,14 +28,27 @@ test("a tab shows only when it is on and has content for the followed session", 
   assert.deepEqual(shownTabs(["changes", "devbook", "delivery"], content, "t1", "changes"), { tabs: ["changes"], select: null }, "Artifacts is off in Layout settings");
 });
 
-test("a tab whose pane has not reported counts as shown", () => {
-  assert.deepEqual(shownTabs(ALL, { changes: has("t1", false) }, "t1", "devbook"), { tabs: ["devbook", "artifacts", "delivery", "evidence"], select: null });
-  assert.deepEqual(shownTabs(ALL, undefined, "t1", "changes").tabs, ALL);
+test("a tab whose pane has not reported is not drawn", () => {
+  // A copy starts only once its block shows, so an unreported tab may never report until clicked;
+  // drawn, it would vanish on that click.
+  assert.deepEqual(shownTabs(ALL, { changes: has("t1", false), devbook: has("t1", true) }, "t1", "devbook"), { tabs: ["devbook"], select: null });
+  assert.deepEqual(shownTabs(ALL, undefined, "t1", "changes").tabs, []);
 });
 
 test("a report for another session counts as not reported", () => {
-  const content = { changes: has("t0", false), devbook: has("t0", false), artifacts: has("t1", false), delivery: has("t1", true), evidence: has("t0", false) };
-  assert.deepEqual(shownTabs(ALL, content, "t1", "delivery").tabs, ["changes", "devbook", "delivery", "evidence"]);
+  const content = { changes: has("t0", true), devbook: has("t0", true), artifacts: has("t1", false), delivery: has("t1", true), evidence: has("t0", true) };
+  assert.deepEqual(shownTabs(ALL, content, "t1", "delivery").tabs, ["delivery"]);
+});
+
+test("an active tab that has not reported yet keeps its place until it does", () => {
+  // Another session picked: the person's tab is not drawn, but not left for the first one that reports.
+  const content = { changes: has("t0", true), devbook: has("t1", true) };
+  assert.deepEqual(shownTabs(ALL, content, "t1", "changes"), { tabs: ["devbook"], select: null });
+  assert.deepEqual(shownTabs(ALL, { ...content, changes: has("t1", false) }, "t1", "changes"), { tabs: ["devbook"], select: "devbook" });
+});
+
+test("evidence draws a tab whose pane has not reported", () => {
+  assert.deepEqual(shownTabs(ALL, {}, "t1", "changes", ["delivery"]), { tabs: ["delivery"], select: null });
 });
 
 test("when the active tab is not shown the first shown one is selected", () => {
@@ -133,4 +148,56 @@ test("an area the person opened with nothing to show stays open until content co
 
 test("an open area with content is left alone", () => {
   assert.deepEqual(autoCollapse([true, false], null, false), { action: "none", collapsedBy: null });
+});
+
+// Pending: a tab that is on has no report for the followed session yet.
+test("a tab is pending while it is on and has no report for the followed session", () => {
+  const content = { changes: has("t1", false), devbook: has("t1", true), artifacts: has("t0", true) };
+  assert.deepEqual(pendingTabs(ALL, content, "t1"), ["artifacts", "delivery", "evidence"]);
+  assert.deepEqual(pendingTabs(["changes", "artifacts"], content, "t1"), ["artifacts"], "a tab that is off is not waited on");
+  assert.deepEqual(pendingTabs(ALL, content, null), [], "nothing followed: nothing to report for");
+  assert.deepEqual(pendingTabs(ALL, content, "q:q7"), [], "a question with no live terminal: the panes follow nothing");
+});
+
+// Warm-up: a tab never shown never starts, so the header shows it for a moment to start it.
+test("a tab pending longer than the warm-up wait is warmed", () => {
+  const since = Object.fromEntries(ALL.map((id) => [id, 1_000]));
+  const content = { changes: has("t1", true) };
+  assert.equal(warmTab(ALL, content, "t1", "changes", since, 1_000 + WARM_MS), "devbook");
+  assert.equal(warmTab(ALL, content, "t1", "changes", since, 1_000 + WARM_MS - 1), null, "a started pane may still be reporting");
+});
+
+test("the active tab, a reported tab and a tab not waited on are never warmed", () => {
+  const content = { changes: has("t1", true), devbook: has("t1", false) };
+  const at = 1_000 + WARM_MS;
+  assert.equal(warmTab(ALL, content, "t1", "artifacts", { artifacts: 1_000, delivery: 1_000 }, at), "delivery");
+  assert.equal(warmTab(ALL, content, "t1", "artifacts", { changes: 1_000, devbook: 1_000, artifacts: 1_000 }, at), null);
+  assert.equal(warmTab(["changes", "devbook"], content, "t1", "changes", { evidence: 1_000 }, at), null, "a tab that is off is not warmed");
+});
+
+test("nothing followed, or a question with no live terminal, warms nothing", () => {
+  const since = Object.fromEntries(ALL.map((id) => [id, 0]));
+  assert.equal(warmTab(ALL, {}, null, "changes", since, WARM_MS * 10), null);
+  assert.equal(warmTab(ALL, {}, "q:q7", "changes", since, WARM_MS * 10), null);
+  assert.equal(warmTab(ALL, {}, "t1", "changes", undefined, WARM_MS * 10), null);
+});
+
+test("a pending tab holds the area open until the pending limit", () => {
+  const content = { changes: has("t1", false) };
+  assert.equal(holdsOpen(ALL, content, "t1", 1_000, 1_000 + PENDING_MAX_MS - 1), true);
+  assert.equal(holdsOpen(ALL, content, "t1", 1_000, 1_000 + PENDING_MAX_MS), false, "past the limit pending counts as no content");
+  const all = Object.fromEntries(ALL.map((id) => [id, has("t1", false)]));
+  assert.equal(holdsOpen(ALL, all, "t1", 1_000, 1_001), false, "every tab has reported");
+  assert.equal(holdsOpen(ALL, {}, "q:q7", 1_000, 1_001), false);
+  assert.equal(holdsOpen(ALL, {}, null, 1_000, 1_001), false);
+});
+
+test("a pending tab keeps an open area from collapsing, and past the limit it collapses", () => {
+  assert.deepEqual(autoCollapse([false, false], null, false, true), { action: "none", collapsedBy: null });
+  assert.deepEqual(autoCollapse([false, false], "held", false, true), { action: "none", collapsedBy: "held" });
+  assert.deepEqual(autoCollapse([false, false], null, false, false), { action: "collapse", collapsedBy: "auto" });
+});
+
+test("a pending tab does not reopen an area the rule collapsed", () => {
+  assert.deepEqual(autoCollapse([false], "auto", true, true), { action: "none", collapsedBy: "auto" });
 });
