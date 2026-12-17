@@ -308,11 +308,16 @@ Every gh call goes through `runGh` in its copy of `github-accounts.mjs`, as the
 ```text
 <herdr app home>/backlog/reviews/<owner>__<name>/<number>/   lower case; the app home is $HERDR_APP_HOME, else ~/.config/herdr-app
   walkthrough.json   { repository, number, head, writtenAt, gist, steps, rest }
-  remarks.json       [{ id, head, from, decision: null, kind, file, line, side, text }]
+  remarks.json       [{ id, head, from, decision: null | "approved" | "rejected", kind, file, line, side, text, drafted?, editedAt? }]
   review.json        { repository, number, head, ranAt, remarks }   the last pr-review run, written also when it found nothing
 ```
 
-Each file is written beside and renamed, so a tab that polls never reads half of one. The walk
+Each file is written beside and renamed, so a tab that polls never reads half of one.
+`remarks.json` is changed only through `assets/remarks-store.mjs`, which takes the file's lock
+(`remarks.json.lock`, created only when none is there; one older than 15 seconds is taken over),
+reads the file again, applies the change to what it read, writes and lets go. The
+[Remarks tab](#the-remarks-tab) changes it through a byte-for-byte copy of that module, so a remark
+the session saves while the person decides one is never lost. The walk
 and its primer idea are adapted from two MIT-licensed skills; `NOTICE` names them, and no code was
 taken from either. `tests/pr-walkthrough.test.mjs` holds the checks, the commands against a stand-in
 gh and the storage folder.
@@ -449,7 +454,12 @@ Backlog.*; a failed fetch, or Backlog not answering for the clone folder, says w
 `reviewShown`). A re-pick fetches again and a new head is shown again; **Edit file** is not offered,
 since the clone's working tree holds another branch. A step clicked in the page's
 [Walkthrough tab](#the-walkthrough-tab) (`backlog.reviewJump`) shows its file scrolled to its lines,
-marked in the accent colour, on the old side for removed code (`changes.js` `jumpRows`).
+marked in the accent colour, on the old side for removed code (`changes.js` `jumpRows`); a remark
+picked in the [Remarks tab](#the-remarks-tab) does the same for its line and draws the remark under
+it — its kind, line and decision, then its words (`withRemark`). A click on a line of the pull
+request's diff opens *Your remark*: the line, its side when a split row has two, a kind (Problem,
+Question or Suggestion) and the words; **Add remark** saves it already approved into `remarks.json`
+through `backlog-reviews`' `remarks.mjs` (`own-remark.js`). It never becomes a Backlog change note.
 
 A plan session — its tab titled `<tag>:execute-plan`, or its command running `execute-plan +<tag>`
 — does its work in its entries, so its own checkout is no guide. It gets a third part, preferred
@@ -459,7 +469,7 @@ else `origin/main`; it appears once that branch exists on `origin`. A project ma
 (`backlog.agent=project-manager`) changes no files, and the pane says so instead of showing the
 clone's diff.
 
-A click on a line of the uncommitted diff opens a note editor: the line, the side when a split
+A click on a line of a session's uncommitted diff opens a note editor: the line, the side when a split
 row has two, and the note. **Save note** posts it to the listener's `POST /change-notes` under the
 Herdr mods grant, which keeps it as a Backlog note on that file and line — `chapterPath` the
 file's repository path, the line its index, the quoted line in its body — at the repository's
@@ -1736,7 +1746,7 @@ a group, by place and then longest waiting first:
 | 4 | the person commented or asked for changes, and nothing is new | *waiting on author* |
 | 5 | the person approved it, and nothing is new | *approved* |
 
-A row also shows the author, the number and, in red, *checks failing*; a click opens [its
+A row also shows the author, the number and, in red, *checks failing*, else what its review stands at — *reviewing* or *3 to decide* ([the Remarks tab](#the-remarks-tab)); a click opens [its
 page](#a-pull-requests-page) in the Session area, and the row stays highlighted while it shows.
 The count on the switcher, the rail and each group is places 1 and 2 only. Two filters, a project
 and a team member, sit above the groups, hidden while there is nothing to filter; with nothing open
@@ -1771,8 +1781,8 @@ a question or New session leaves the page.
 The page opens with the title and why it is listed, from the row's place: *Sanne asked for your
 review 2 days ago*, *… pushed changes after your review*, *… opened it …; nobody asked you yet*,
 *Waiting on … since your review …*, *You approved this …*. Its tabs are **Overview** and
-**Walkthrough** ([the Walkthrough tab](#the-walkthrough-tab)); `remarks-tab` adds its own. The
-Overview shows, above the [skill cards](#the-review-session):
+**Walkthrough** ([the Walkthrough tab](#the-walkthrough-tab)) and **Remarks** ([the Remarks
+tab](#the-remarks-tab)). The Overview shows, above the [skill cards](#the-review-session):
 
 | Line | From |
 | --- | --- |
@@ -1820,8 +1830,37 @@ Under the steps, **Ask Claude about this change** sends the question typed to th
 session — resuming or starting it as a card does — and shows its chat, where the answer appears;
 it is no skill run, so no card changes. Beside it, while the installed `backlog-herdr` has
 `pr-review`, **Review it** starts the review, **Show progress** shows it while it runs, and **See
-remarks** shows the Remarks tab once the review is done (the Overview's Review card until
-`remarks-tab` adds that tab). `walkthrough-tab.js` holds the rules, held by `walkthrough-tab.test.mjs`.
+remarks** shows the [Remarks tab](#the-remarks-tab) once the review is done. `walkthrough-tab.js`
+holds the rules, held by `walkthrough-tab.test.mjs`.
+
+### The Remarks tab
+
+The tab draws the stored `remarks.json` ([pr-walkthrough](#pr-walkthrough)): the remarks
+[`pr-review`](#pr-review) drafted, those the person made in a walkthrough, and the person's own from the
+Changes tab, read again with the session's status every 5 seconds. It posts nothing.
+
+| State | Shows |
+| --- | --- |
+| Not started | what the skill does and **Review it**, which starts it as the card does; off, saying why, while it cannot start |
+| Running | *Claude is reviewing 3 files. Its remarks appear here.* — the files the fetch counted — and **Stop**; *Claude is waiting for your permission or an answer.* with **Show progress** while it waits on the person |
+| Finished, nothing found | *Claude found nothing to remark on.* |
+| Finished | each remark: its kind, file and line, words, and **Approve**, **Reject** and **Edit** |
+| Older head | the same, under *The pull request changed since this review: its remarks may be on lines that moved.* with **Review it again**, when the last review ran at another head commit; a remark kept from an earlier head says *on an older commit* on its row |
+| Cannot be read | that the stored remarks cannot be read and why, with **Review it again** |
+
+| Action | Does |
+| --- | --- |
+| **Approve**, **Reject** | records the decision (`approved`, `rejected`); the one chosen, pressed again, takes it back. A rejected remark stays, struck through |
+| **Edit** | opens a box with the words; what is typed is saved 0.4 seconds after the last key, keeping the drafted words as `drafted`, and does not approve; a rerun of the review keeps an edited remark. **Done** closes it |
+| a remark's click | publishes `backlog.reviewJump` with the remark and opens the Changes tab, which shows its line, marked, with the remark under it |
+
+The tab's title says *3 to decide* while remarks wait and *running* while the review runs; the
+Reviews row says *reviewing* while it runs and *3 to decide* while remarks wait — `review-session.mjs
+marks`, read every 5 seconds while the mode shows and at once after a remark is saved
+(`backlog.reviewRemarks`). A rerun of the review replaces only its own undecided remarks. Every change
+runs `remarks.mjs` (`decide`, `edit`, `add`), which writes through the shared store.
+`remarks-tab.js` holds the rules, held by `remarks.test.mjs` with the store, two writers at once and
+the script.
 
 ### The review session
 

@@ -5,16 +5,20 @@
 //   node review-session.mjs record  --repository <owner/name> --number <n> --set <json> [--app-home <dir>]
 //   node review-session.mjs forget  --repository <owner/name> --number <n> [--app-home <dir>]
 //   node review-session.mjs cleanup --open <key,...> --read <owner/name,...> [--clone <owner/name>=<dir>]... [--app-home <dir>]
+//   node review-session.mjs marks   --keys <owner/name#n,...> [--app-home <dir>]
 //
 // The stored review folder is the walkthrough's (skills/pr-walkthrough/assets/walkthrough.mjs):
 // <app home>/backlog/reviews/<owner>__<name>/<number>/, lower case. Beside walkthrough.json and
 // remarks.json it keeps session.json, the session's record (review-session.js recordOf).
 //
-//   status   { v, record, outputs: { walk, review }, outputsAt, walkthrough, skills }: the record;
+//   status   { v, record, outputs: { walk, review }, outputsAt, walkthrough, remarks, reviewed, skills }: the record;
 //            whether the walkthrough is stored and whether a review ran (review.json, written also
 //            when it found nothing), and when each file was last written (ms); the stored walkthrough
-//            as storedWalkthrough reads it, for the Walkthrough tab; the skills the installed
+//            as storedWalkthrough reads it, for the Walkthrough tab; remarks.json as storedRemarks reads
+//            it and review.json's head commit, for the Remarks tab; the skills the installed
 //            backlog-herdr carries, from <config dir>/plugins/installed_plugins.json (~/.claude by default).
+//   marks    { v, marks: { <key>: { undecided, record, outputs: { review }, outputsAt: { review } } } }:
+//            what the Reviews mode's rows say of each listed pull request ("3 to decide", "reviewing").
 //   record   merges --set ({ transcriptId, configDir, sent, stopped }) into the record.
 //   forget   drops the record, and the folder when nothing else is in it: a failed start leaves
 //            nothing behind.
@@ -64,6 +68,31 @@ export function storedWalkthrough(text) {
     return { doc: JSON.parse(String(text).replace(/^\uFEFF/, "")) };
   } catch (e) {
     return { error: `walkthrough.json is not JSON (${String(e?.message ?? e)}).` };
+  }
+}
+
+// The stored remarks.json as the status answers it: null when none is stored, { list } when it is a
+// JSON list, else { error }. Each remark's shape is checked by the tab (./remarks-tab.js).
+export function storedRemarks(text) {
+  if (text === null || text === undefined) return null;
+  try {
+    const list = JSON.parse(String(text).replace(/^\uFEFF/, ""));
+    return Array.isArray(list) ? { list } : { error: "remarks.json holds no list of remarks." };
+  } catch (e) {
+    return { error: `remarks.json is not JSON (${String(e?.message ?? e)}).` };
+  }
+}
+
+// How many stored remarks wait on the person's decision.
+export const storedUndecided = (stored) => (stored?.list ?? []).filter((r) => r && typeof r === "object" && (r.decision ?? null) === null).length;
+
+// The head commit review.json says the last review ran at, or null.
+export function reviewedHead(text) {
+  try {
+    const doc = JSON.parse(String(text ?? "null").replace(/^\uFEFF/, ""));
+    return typeof doc?.head === "string" && doc.head ? doc.head : null;
+  } catch {
+    return null;
   }
 }
 
@@ -136,7 +165,7 @@ export async function cleanup({ appHome, open, read, clones = {} }, deps) {
 
 export function argsOf(argv) {
   const [command, ...rest] = argv;
-  if (!["status", "record", "forget", "cleanup"].includes(command)) throw new Error(`Unknown command: ${command ?? "(none)"}`);
+  if (!["status", "record", "forget", "cleanup", "marks"].includes(command)) throw new Error(`Unknown command: ${command ?? "(none)"}`);
   const out = { command, clones: {} };
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
@@ -149,6 +178,10 @@ export function argsOf(argv) {
       if (at <= 0) throw new Error(`--clone ${value} is no owner/name=<folder>.`);
       out.clones[value.slice(0, at)] = value.slice(at + 1);
     } else out[name] = value;
+  }
+  if (command === "marks") {
+    out.keys = String(out.keys ?? "").split(",").map((k) => k.trim()).filter((k) => keyParts(k));
+    return out;
   }
   if (command !== "cleanup") {
     out.number = Number(out.number);
@@ -199,6 +232,23 @@ async function main() {
     }));
     return;
   }
+  const at = (file) => fs.stat(file).then((s) => s.mtimeMs, () => null);
+  if (args.command === "marks") {
+    const marks = {};
+    for (const key of args.keys) {
+      const { repository, number } = keyParts(key);
+      const folder = reviewFolder(appHome, repository, number);
+      let record = null;
+      try { record = JSON.parse(await readText(`${folder}/${RECORD_FILE}`) ?? "null"); } catch { record = null; }
+      const review = await readText(`${folder}/review.json`);
+      marks[key] = {
+        undecided: storedUndecided(storedRemarks(await readText(`${folder}/remarks.json`))),
+        record: recordOf(record), outputs: { review: Boolean(review) }, outputsAt: { review: review ? await at(`${folder}/review.json`) : null },
+      };
+    }
+    print({ v: VERSION, marks });
+    return;
+  }
   const folder = reviewFolder(appHome, args.repository, args.number);
   const file = `${folder}/${RECORD_FILE}`;
   const stored = async () => { try { return JSON.parse(await readText(file) ?? "null"); } catch { return null; } };
@@ -214,13 +264,14 @@ async function main() {
     const configDir = slashed(args["config-dir"] ?? `${os.homedir()}/.claude`);
     const walk = await readText(`${folder}/walkthrough.json`);
     const review = await readText(`${folder}/review.json`);
-    const at = (file) => fs.stat(file).then((s) => s.mtimeMs, () => null);
     print({
       v: VERSION,
       record: recordOf(await stored()),
       outputs: { walk: Boolean(walk), review: Boolean(review) },
       outputsAt: { walk: walk ? await at(`${folder}/walkthrough.json`) : null, review: review ? await at(`${folder}/review.json`) : null },
       walkthrough: storedWalkthrough(walk),
+      remarks: storedRemarks(await readText(`${folder}/remarks.json`)),
+      reviewed: reviewedHead(review),
       skills: await installedSkills(await readText(`${configDir}/plugins/installed_plugins.json`), { list, exists }),
     });
   }

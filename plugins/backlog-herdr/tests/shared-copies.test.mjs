@@ -178,3 +178,11 @@ for (const mod of ["backlog-notify", "backlog-changes", "backlog-delivery", "bac
     assert.equal(read(mod), read("backlog-area"), `edit mods/backlog-area/tool-tabs.js and copy it to mods/${mod}/tool-tabs.js`);
   });
 }
+
+// The one module that changes a pull request's remarks.json: pr-walkthrough's walkthrough.mjs writes
+// through it, and the Reviews mod's remarks.mjs through its copy, so neither loses the other's change.
+test("mods/backlog-reviews/remarks-store.mjs is skills/pr-walkthrough/assets/remarks-store.mjs, unchanged", () => {
+  const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("mods/backlog-reviews/remarks-store.mjs"), read("skills/pr-walkthrough/assets/remarks-store.mjs"),
+    "edit skills/pr-walkthrough/assets/remarks-store.mjs and copy it to mods/backlog-reviews/remarks-store.mjs");
+});

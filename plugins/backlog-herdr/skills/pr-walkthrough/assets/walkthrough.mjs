@@ -10,6 +10,9 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { runGh } from "./github-accounts.mjs";
+import { appendRemark, mergeReview, nextRemarkId, updateRemarks } from "./remarks-store.mjs";
+
+export { mergeReview, nextRemarkId };
 
 const KINDS = ["Problem", "Question", "Suggestion"];
 // A remark the person made in the walk, or one the pr-review skill proposed.
@@ -160,10 +163,6 @@ export function remarkProblems(remark, files) {
   return problems;
 }
 
-// The next remark id, r<n> one past the highest; an entry without such an id is passed over.
-export const nextRemarkId = (remarks) =>
-  `r${1 + Math.max(0, ...remarks.map((r) => Number(/^r(\d+)$/.exec(r?.id ?? "")?.[1] ?? 0)))}`;
-
 // A review's remarks, each checked as a remark and each on a line of the diff.
 export function reviewProblems(review, files) {
   if (!Array.isArray(review?.remarks)) return ["remarks is a list, empty when the review found nothing"];
@@ -171,18 +170,6 @@ export function reviewProblems(review, files) {
     ...remarkProblems({ ...r, from: undefined }, files),
     ...(r?.line === undefined ? ["give the line inside the diff"] : []),
   ].map((p) => `remark ${n + 1}: ${p.replace(/^remark: /, "")}`));
-}
-
-// The remarks after a review: its own undecided ones from an earlier run go, the decided ones and
-// every remark of the person stay, and the new ones follow in the order given, most serious first.
-export function mergeReview(remarks, drafted, head) {
-  const kept = remarks.filter((r) => r?.from !== "review" || (r.decision ?? null) !== null);
-  const next = [...kept];
-  for (const { kind, file, line, side, text } of drafted) {
-    // The id counts past every remark ever stored, so a dropped draft's id is never reused.
-    next.push({ id: nextRemarkId([...remarks, ...next]), head, from: "review", decision: null, kind, file, line, side, text });
-  }
-  return next;
 }
 
 // How many undecided remarks of each kind wait in the Remarks tab.
@@ -298,19 +285,17 @@ export async function main([command, target, source], deps = {}) {
     if (given?.head !== head) throw new Error(`head moved: the review is for ${given?.head}, the pull request is at ${head}`);
     const problems = reviewProblems(given, files);
     if (problems.length) throw new Error(problems.join("\n"));
-    const remarks = mergeReview(readIf(remarksFile) ?? [], given.remarks, head);
-    writeJson(remarksFile, remarks);
+    // Through the shared store: a decision the person saves meanwhile is kept.
+    const remarks = updateRemarks(remarksFile, (now) => mergeReview(now, given.remarks, head));
     // That a review ran, for this head commit, also when it found nothing.
     writeJson(reviewFile, { ...pr, head, ranAt: new Date().toISOString(), remarks: given.remarks.length });
     return { saved: remarksFile, drafted: given.remarks.length, waiting: waitingByKind(remarks) };
   }
   const problems = remarkProblems(given, files);
   if (problems.length) throw new Error(problems.join("\n"));
-  const remarks = readIf(remarksFile) ?? [];
   const { kind, file, line, side, text, from = "person" } = given;
-  const remark = { id: nextRemarkId(remarks), head, from, decision: null, kind, file, line, side, text };
-  writeJson(remarksFile, [...remarks, remark]);
-  return { saved: remarksFile, id: remark.id, remarks: remarks.length + 1 };
+  const remarks = updateRemarks(remarksFile, (now) => appendRemark(now, { head, from, decision: null, kind, file, line, side, text }));
+  return { saved: remarksFile, id: remarks.at(-1).id, remarks: remarks.length };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {

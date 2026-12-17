@@ -25,9 +25,14 @@
 // session's status, so it shows finished once the file is saved. A step's click publishes
 // backlog.reviewJump and opens the Changes tab, which shows the step's lines; Ask sends a question to
 // the session and opens its chat.
+//
+// Its Remarks tab (./remarks-tab.js) draws the stored remarks.json, read with the same status: Approve,
+// Reject and Edit change it through remarks.mjs, which writes through the store the skills write
+// through (./remarks-store.mjs), and a remark's pick shows its line in Changes with the remark under
+// it. In the mode, each row says "3 to decide" or "reviewing" (review-session.mjs marks).
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
+import { v_flex, h_flex, Input, InputState, Popover, Textarea, TextareaState } from "gpui-base";
 import { randomUUID } from "crypto";
 import { mkdir } from "fs/promises";
 import { theme, props, shared, setShared, checking, layout, exec, run, appHome, hc, agents, terminals, spaces, home, readTextFile, writeTextFile, window as app } from "herdr";
@@ -37,8 +42,9 @@ import { button as buttonStyle, fonts, message as messageStyle, palette, row as 
 import { REVIEWS, isStale, readReviews } from "./reviews-poll.js";
 import { viewOf } from "./reviews.js";
 import { OPEN_PAGE, PICKED_REVIEW, REVIEW_CHANGES, SELECTED, changesOf, cloneFrom, pageOf, pickOf, reviewKey, rowOf } from "./review-page.js";
-import { FIND_MS, NO_CLONE_CARD, REPORT_MS, accountOf, cardsOf, deliveryOf, openedTab, recordOf, sessionKey, sessionLabels, sessionTabName, sessionTerminal, sessionsToEnd, skillMessage, startArguments, startedTerminal, undoStart } from "./review-session.js";
+import { FIND_MS, NO_CLONE_CARD, REPORT_MS, keyParts, accountOf, cardsOf, deliveryOf, openedTab, recordOf, sessionKey, sessionLabels, sessionTabName, sessionTerminal, sessionsToEnd, skillMessage, startArguments, startedTerminal, undoStart } from "./review-session.js";
 import { ASK_LABEL, REVIEW_JUMP, askText, jumpOf, placeOf, restLabel, walkTabOf } from "./walkthrough-tab.js";
+import { REMARKS_CHANGED, remarkJumpOf, remarksOf, remarksTabOf, rowNoteOf, tabNoteOf } from "./remarks-tab.js";
 
 const MENU_STACK = "menu-modes";
 const CHILD = "backlog-reviews";
@@ -90,6 +96,10 @@ function keepClosed(set) {
 }
 const VIEWS = "views";
 const sessionScript = (home) => `${home}/mods/${CHILD}/review-session.mjs`;
+// How often the mode re-reads what its rows say of each pull request's review ("3 to decide").
+const MARKS_MS = 5_000;
+// How long an edit waits after the last key before it is saved.
+const EDIT_MS = 400;
 // The entry sessions' launch profile and the repository's account: what a review session starts under.
 const entryProfile = (repository) => launchProfile("entries", {
   appHome: appHome(),
@@ -124,6 +134,10 @@ export default class Reviews extends View {
     this.cleanedAfter = 0;
     this.cleanedAt = 0;
     this.closed = readClosed();
+    // What each listed pull request's row says of its review: review-session.mjs marks, by key.
+    this.marks = {};
+    this.marksAt = 0;
+    this.marksReading = false;
     if (checking()) return;
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     cx.timer.every(AGES_MS, (cx) => { if (app()?.visible !== false && this.wasShown) cx.notify(); });
@@ -136,7 +150,36 @@ export default class Reviews extends View {
     if (app()?.visible === false) return;
     const shown = shownIn(layout());
     if (shown && !this.wasShown && isStale(shared(REVIEWS), Date.now())) this.read(cx);
+    if (shown) this.readMarks(cx);
     this.wasShown = shown;
+  }
+
+  // While the mode shows, every MARKS_MS, and at once after a remark changed: what each listed pull
+  // request's review stands at, for its row's "3 to decide" or "reviewing".
+  readMarks(cx) {
+    const changed = shared(REMARKS_CHANGED)?.at ?? 0;
+    if (this.marksReading || (Date.now() - this.marksAt < MARKS_MS && changed <= this.marksAt)) return;
+    const keys = (shared(REVIEWS)?.projects ?? []).flatMap((p) => (p.rows ?? []).map((r) => sessionKey(p.repository, r.number))).filter(Boolean);
+    this.marksAt = Date.now();
+    if (!keys.length) { this.marks = {}; return; }
+    this.marksReading = true;
+    cx.spawn(async (cx) => {
+      try {
+        const doc = await sessionCommand(["marks", "--keys", keys.join(",")]);
+        if (doc?.marks) this.marks = doc.marks;
+      } finally {
+        this.marksReading = false;
+        cx.notify();
+      }
+    });
+  }
+
+  // The row's note on its review: { text, tone } or null.
+  rowNote(repository, number) {
+    const key = sessionKey(repository, number);
+    const terminal = key ? sessionTerminal(terminals(), key) : null;
+    const agent = terminal ? agents().find((a) => a.address === terminal.address) ?? null : null;
+    return rowNoteOf(this.marks[key], terminal ? { live: true, status: agent?.status ?? terminal.status ?? null } : null);
   }
 
   // After a Reviews read, at most every CLEANUP_MS: the stored pull requests it no longer lists are
@@ -244,7 +287,7 @@ export default class Reviews extends View {
       .when(g.open && g.error !== null, (el) => el.child(h_flex().id(`reviews-error-${g.repository}`).pl(26).pr(8).gap(8).items_center()
         .child(div().flex_1().min_w(0).text_size(11).text_color(t.errorText).tooltip(g.why ?? g.error).child(g.error))
         .child(this.tryAgain(t, `reviews-retry-${g.repository}`, g.repository))))
-      .when(g.open, (el) => el.children(g.rows.map((r) => rowStyle(v_flex().id(`reviews-pr-${g.repository}-${r.number}`), {})
+      .when(g.open, (el) => el.children(g.rows.map((r) => ({ ...r, note: r.warn ? null : this.rowNote(g.repository, r.number) })).map((r) => rowStyle(v_flex().id(`reviews-pr-${g.repository}-${r.number}`), {})
         .h_auto().py(6).pl(26).gap(2).items_start().cursor_pointer()
         .tooltip(r.title)
         .when(this.isPicked(g.repository, r.number), (el) => el.bg(t.selected))
@@ -252,7 +295,7 @@ export default class Reviews extends View {
         .child(div().w_full().truncate().child(r.title))
         .child(h_flex().w_full().gap(6).items_center().text_size(11).text_color(t.muted)
           .child(div().flex_none().child(`${r.author} #${r.number}`))
-          .child(div().flex_1().min_w(0).truncate().text_color(t.errorText).child(r.warn ?? ""))
+          .child(div().flex_1().min_w(0).truncate().text_color(r.warn ? t.errorText : r.note?.tone === "working" ? t.working ?? t.accent : t.blocked).child(r.warn ?? r.note?.text ?? ""))
           .child(div().flex_none().text_color(r.forYou ? t.blocked : t.muted).child(r.state))))));
   }
 
@@ -294,8 +337,23 @@ export default class Reviews extends View {
     this.restOpen = false;
     this.ask = InputState.new({ placeholder: "What does this change do to…" });
     this.ask.on("submit", (_e, cx) => { if (cx) this.sendAsk(cx); });
+    // The Remarks tab: the remark picked and the one being edited, its box, the words typed and not yet
+    // saved ({ key, id, text, at }), a remark change under way and the last one that failed.
+    this.remarkPicked = null;
+    this.editing = null;
+    this.editBox = TextareaState.new({ placeholder: "The remark, as the author will read it" });
+    this.editBox.on("change", (_e, cx) => {
+      const key = this.pickedKey();
+      // set_value opening the box is no edit.
+      if (key && this.editing && !this.filling) this.dirty = { key, id: this.editing, text: this.editBox.value(), at: Date.now() };
+      cx?.notify();
+    });
+    this.dirty = null;
+    this.remarkBusy = false;
+    this.remarkError = null;
+    this.remarksSeen = shared(REMARKS_CHANGED)?.at ?? 0;
     if (checking()) return;
-    cx.timer.every(TICK_MS, (cx) => { this.followPick(cx); this.followSession(cx); });
+    cx.timer.every(TICK_MS, (cx) => { this.followPick(cx); this.followSession(cx); this.saveEdit(cx); this.followRemarks(); });
     cx.timer.every(AGES_MS, (cx) => { if (app()?.visible !== false) cx.notify(); });
   }
 
@@ -314,6 +372,11 @@ export default class Reviews extends View {
       this.statusAt = 0;
       this.tab = "overview";
       this.restOpen = false;
+      // Words typed for the pull request left are still saved, under its own key.
+      if (this.dirty) cx.spawn(async (cx) => { await this.flushEdit(cx); });
+      this.remarkPicked = null;
+      this.editing = null;
+      this.remarkError = null;
     }
     this.reading = true;
     setShared(REVIEW_CHANGES, changesOf(pick, this.doc));
@@ -548,8 +611,161 @@ export default class Reviews extends View {
     if (id === "stop" || id === "show") return this.act("walk", id, cx);
     if (id === "review") return this.startSkill(key, "review", cx);
     if (id === "show-review") return this.act("review", "show", cx);
-    // See remarks: the Remarks tab once remarks-tab adds it, the Review card on the Overview until then.
+    // See remarks: the Remarks tab.
     if (id === "remarks") { this.tab = page.tabs.some((x) => x.id === "remarks") ? "remarks" : "overview"; cx.notify(); }
+  }
+
+  // ---- the Remarks tab
+
+  // A remark saved elsewhere — one of the person's own from the Changes tab — reads the status again.
+  followRemarks() {
+    const at = shared(REMARKS_CHANGED)?.at ?? 0;
+    if (at > this.remarksSeen) { this.remarksSeen = at; this.statusAt = 0; }
+  }
+
+  // One remarks.mjs command for the pull request `key`; its answer replaces the remarks shown while
+  // that pull request is the one picked.
+  remarkCommand(key, args, cx) {
+    const pr = keyParts(key);
+    if (!pr) return Promise.resolve(false);
+    const home = slashed(appHome());
+    const argv = [`${home}/mods/${CHILD}/remarks.mjs`, ...args, "--repository", pr.repository, "--number", String(pr.number), "--app-home", home];
+    return exec("node", argv, { timeout: 30_000 }).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) })).then((r) => {
+      let doc = null;
+      try { doc = r?.code === 0 ? JSON.parse(String(r.stdout).trim()) : null; } catch { doc = null; }
+      if (!doc?.remarks) {
+        this.remarkError = `The remark could not be saved: ${String(r?.stderr ?? "").trim() || "remarks.mjs gave no answer."}`;
+      } else {
+        this.remarkError = null;
+        if (this.status?.key === key && this.status.doc) this.status = { key, doc: { ...this.status.doc, remarks: { list: doc.remarks } } };
+        setShared(REMARKS_CHANGED, { review: key, at: Date.now() });
+        // The remark Changes draws under its line follows its decision and words.
+        const jump = shared(REVIEW_JUMP);
+        const now = jump?.review === key && jump.remark ? remarksOf({ list: doc.remarks }).list.find((r) => r.id === jump.remark.id) : null;
+        if (now) setShared(REVIEW_JUMP, { ...remarkJumpOf(key, now), at: jump.at });
+        this.remarksSeen = shared(REMARKS_CHANGED)?.at ?? this.remarksSeen;
+      }
+      cx?.notify();
+      return Boolean(doc?.remarks);
+    });
+  }
+
+  // Approve or Reject; the one already chosen, pressed again, takes the decision back.
+  decide(key, remark, decision, cx) {
+    if (this.remarkBusy) return;
+    this.remarkBusy = true;
+    this.remarkPicked = remark.id;
+    cx.spawn(async (cx) => {
+      try {
+        await this.flushEdit(cx);
+        await this.remarkCommand(key, ["decide", "--id", remark.id, "--decision", decision], cx);
+      } finally {
+        this.remarkBusy = false;
+        cx.notify();
+      }
+    });
+  }
+
+  // Edit opens the remark's box with its words; Done (Edit again) saves what is left and closes it.
+  toggleEdit(key, remark, cx) {
+    this.remarkPicked = remark.id;
+    if (this.editing === remark.id) {
+      cx.spawn(async (cx) => { await this.flushEdit(cx); this.editing = null; cx.notify(); });
+      return;
+    }
+    cx.spawn(async (cx) => {
+      await this.flushEdit(cx);
+      this.editing = remark.id;
+      this.filling = true;
+      try { this.editBox.set_value(remark.text); } finally { this.filling = false; }
+      this.editBox.focus?.();
+      cx.notify();
+    });
+  }
+
+  // Words typed are saved EDIT_MS after the last key, without a button; the decision stays.
+  saveEdit(cx) {
+    if (this.dirty && !this.remarkBusy && !this.editSaving && Date.now() - this.dirty.at >= EDIT_MS) cx.spawn(async (cx) => { await this.flushEdit(cx); cx.notify(); });
+  }
+
+  // One save at a time, so an older one never lands after a newer one.
+  async flushEdit(cx) {
+    while (this.editSaving) await cx.sleep(50);
+    const d = this.dirty;
+    if (!d) return;
+    this.dirty = null;
+    if (!d.text.trim()) return;
+    this.editSaving = true;
+    try {
+      await this.remarkCommand(d.key, ["edit", "--id", d.id, "--text", d.text], cx);
+    } finally {
+      this.editSaving = false;
+    }
+  }
+
+  // A remark's pick: Changes shows its line with the remark under it.
+  pickRemark(key, remark, cx) {
+    this.remarkPicked = remark.id;
+    const jump = remarkJumpOf(key, remark);
+    if (jump) {
+      setShared(REVIEW_JUMP, jump);
+      run("layout.select", { stack: "tool-tabs", child: "changes" });
+    }
+    cx.notify();
+  }
+
+  remarksAct(key, id, cx) {
+    if (id === "start") return this.startSkill(key, "review", cx);
+    if (id === "stop" || id === "show") return this.act("review", id, cx);
+  }
+
+  remarksTab(t, key, cards) {
+    const status = this.status?.key === key ? this.status.doc : null;
+    const view = remarksTabOf({
+      card: cards.find((c) => c.id === "review") ?? null, stored: status?.remarks ?? null, reviewed: status?.reviewed ?? null,
+      head: this.doc?.pr?.head ?? this.doc?.changes?.headSha ?? null, files: this.doc?.changes?.files ?? null, ready: Boolean(status),
+    });
+    const button = (a, id) => buttonStyle(div().id(id), { primary: a.primary }).flex_none().cursor_pointer()
+      .when(Boolean(a.disabled), (el) => el.opacity(0.6).tooltip(a.disabled))
+      .on_click((_e, cx) => { if (!a.disabled) this.remarksAct(key, a.id, cx); })
+      .child(a.label);
+    const choice = (id, label, on, ink, fill, act) => div().id(id).flex_none().h(26).px(10).rounded(6).flex().items_center().cursor_pointer().text_size(12)
+      .border(1).border_color(on ? ink : t.border).bg(on ? fill : t.background).text_color(on ? ink : t.foreground)
+      .hover((s) => s.bg(on ? fill : t.hover))
+      .on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
+      .child(label);
+    const kindInk = (k) => (k === "Problem" ? t.errorText : k === "Question" ? t.working ?? t.accent : t.muted);
+    const shownText = (r) => (this.editing === r.id && this.dirty?.id === r.id ? this.dirty.text : r.text);
+    return v_flex().id("review-remarks").gap(12)
+      .when(view.state === "running" || view.state === "unreadable" || (view.remarks.length === 0 && Boolean(view.text)), (el) => el.child(h_flex().id("review-remarks-state").gap(8).items_center()
+        .when(view.state === "running", (el) => el.child(div().size(8).rounded(4).flex_none().bg(t.working ?? t.accent)))
+        .child(div().id("review-remarks-text").flex_1().min_w(0).text_color(view.state === "unreadable" ? t.errorText : t.foreground).child(view.text))))
+      .when(!view.note && view.actions.length > 0, (el) => el.child(h_flex().gap(8).children(view.actions.map((a) => button(a, `review-remarks-${a.id}`)))))
+      .when(!view.note && Boolean(view.disabled), (el) => el.child(div().id("review-remarks-off").text_size(12).text_color(t.muted).child(view.disabled)))
+      .when(Boolean(view.note), (el) => el.child(messageStyle(h_flex().id("review-remarks-outdated").gap(8).items_center(), { tone: "warning" })
+        .child(v_flex().flex_1().min_w(0).gap(2).child(div().child(view.note))
+          .when(Boolean(view.disabled), (el) => el.child(div().id("review-remarks-again-off").text_size(12).text_color(t.muted).child(view.disabled))))
+        .children(view.actions.map((a) => button(a, `review-remarks-again-${a.id}`)))))
+      .child(v_flex().id("review-remarks-list").gap(6).children(view.remarks.map((r) => v_flex().id(`review-remark-${r.id}`)
+        .px(12).py(10).gap(8).rounded(8).bg(this.remarkPicked === r.id ? t.selected : t.surface ?? t.background)
+        .child(v_flex().id(`review-remark-${r.id}-pick`).gap(4).cursor_pointer().tooltip(`${r.tip}: show it in Changes`)
+          .on_click((_e, cx) => this.pickRemark(key, r, cx))
+          .child(h_flex().gap(10).text_size(12)
+            .child(div().flex_none().font_semibold().text_color(kindInk(r.kind)).child(r.kind))
+            .child(div().flex_1().min_w(0).truncate().text_color(t.muted).font_family(fonts.mono ?? fonts.base).child(r.place))
+            .when(Boolean(r.older), (el) => el.child(div().flex_none().text_color(t.blocked).child(r.older)))
+            .when(r.from === "person", (el) => el.child(div().flex_none().text_color(t.muted).child("yours"))))
+          .child(div().text_color(r.struck ? t.muted : t.foreground).when(r.struck, (el) => el.line_through()).child(shownText(r))))
+        .when(this.editing === r.id, (el) => el.child(Textarea.new(this.editBox).w_full().min_h(56).px(8).py(6).rounded(6).border_1().border_color(t.input ?? t.border).bg(t.background)))
+        .child(h_flex().gap(6).items_center()
+          .child(choice(`review-remark-${r.id}-approve`, r.approve.label, r.approve.on, t.successText, t.success, (cx) => this.decide(key, r, "approved", cx)))
+          .child(choice(`review-remark-${r.id}-reject`, r.reject.label, r.reject.on, t.errorText, t.error, (cx) => this.decide(key, r, "rejected", cx)))
+          .child(div().id(`review-remark-${r.id}-edit`).flex_none().h(26).px(8).flex().items_center().cursor_pointer().text_size(12).text_color(t.muted)
+            .hover((s) => s.text_color(t.foreground))
+            .on_click((_e, cx) => { cx.stop_propagation(); this.toggleEdit(key, r, cx); })
+            .child(this.editing === r.id ? "Done" : "Edit"))))))
+      .when(Boolean(this.remarkError), (el) => el.child(messageStyle(div().id("review-remarks-save-error"), { tone: "error" }).child(div().flex_1().child(this.remarkError))))
+      .when(Boolean(view.error), (el) => el.child(messageStyle(div().id("review-remarks-error"), { tone: "error" }).child(div().flex_1().child(view.error))));
   }
 
   walkTab(t, key, page, cards) {
@@ -628,6 +844,8 @@ export default class Reviews extends View {
     const shown = page.tabs.some((x) => x.id === this.tab) ? this.tab : "overview";
     const cards = key ? this.cards(key) : [];
     const walkRuns = cards.some((c) => c.id === "walk" && c.state === "running");
+    const status = key && this.status?.key === key ? this.status.doc : null;
+    const remarksNote = tabNoteOf(cards.find((c) => c.id === "review") ?? null, status?.remarks ?? null);
     return v_flex().id("review-page").size_full().bg(t.background).font_family(fonts.base).text_size(13).text_color(t.foreground)
       .when(Boolean(page.title), (el) => el.child(v_flex().id("review-head").flex_none().px(20).pt(16).gap(4)
         .child(div().id("review-title").text_size(20).font_semibold().child(page.title))
@@ -640,11 +858,14 @@ export default class Reviews extends View {
             .when(!on, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
             .on_click((_e, cx) => { this.tab = tab.id; cx.notify(); })
             .child(tab.text)
-            .when(tab.id === "walk" && walkRuns, (el) => el.child(div().text_size(11).text_color(t.muted).child("running")));
+            .when(tab.id === "walk" && walkRuns, (el) => el.child(div().text_size(11).text_color(t.muted).child("running")))
+            .when(tab.id === "remarks" && Boolean(remarksNote), (el) => el.child(div().text_size(11).text_color(remarksNote === "running" ? t.muted : t.blocked).child(remarksNote)));
         }))))
       .when(shown === "walk" && Boolean(o) && Boolean(key), (el) => el.child(v_flex().id("review-walk-pane").flex_1().min_h(0).px(20).pt(18).pb(20).overflow_y_scrollbar()
         .child(this.walkTab(t, key, page, cards))))
-      .when(shown !== "walk" || !o || !key, (el) => el.child(v_flex().id("review-overview").flex_1().min_h(0).px(20).pt(18).pb(20).gap(18).overflow_y_scrollbar()
+      .when(shown === "remarks" && Boolean(o) && Boolean(key), (el) => el.child(v_flex().id("review-remarks-pane").flex_1().min_h(0).px(20).pt(18).pb(20).overflow_y_scrollbar()
+        .child(this.remarksTab(t, key, cards))))
+      .when((shown !== "walk" && shown !== "remarks") || !o || !key, (el) => el.child(v_flex().id("review-overview").flex_1().min_h(0).px(20).pt(18).pb(20).gap(18).overflow_y_scrollbar()
         .when(Boolean(page.message), (el) => el.child(div().id("review-message").text_color(t.muted).child(page.message)))
         .when(Boolean(page.error), (el) => el.child(messageStyle(div().id("review-error"), { tone: "warning" }).child(div().flex_1().child(page.error))))
         .when(Boolean(o?.about), (el) => el.child(div().id("review-about").child(o.about)))

@@ -306,3 +306,30 @@ test("a jump marks its lines on the side it names, and scrolls to the first", as
   assert.equal(jumpRows(unified, { file: "a.png" }).first, -1);
   assert.equal(rowMarked({ kind: "hunk", old: 17, next: 17 }, { start: 17, end: 17, side: "new" }), false);
 });
+
+// ---- a picked remark under its line, and a remark of your own
+
+test("a picked remark is drawn under its line, its words never a line of code", async () => {
+  const { withRemark, remarkLines } = await import("./changes.js");
+  const rows = [{ kind: " ", old: 16, next: 16, text: "a" }, { kind: "-", old: 17, next: null, text: "b" }, { kind: "+", old: null, next: 17, text: "c" }, { kind: " ", old: 18, next: 18, text: "d" }];
+  const remark = { id: "r1", kind: "Problem", text: "Save first, then delete.", decision: null, line: 17, side: "new" };
+  const out = withRemark(rows, { start: 17, end: 17, side: "new", remark }, false, 80);
+  assert.deepEqual(out.map((r) => r.kind), [" ", "-", "+", "remark", "remark", " "]);
+  assert.deepEqual(out.slice(3, 5).map((r) => [r.head, r.words, r.text]), [[true, "Problem on line 17, to decide", undefined], [false, "Save first, then delete.", undefined]]);
+  const old = withRemark(rows, { start: 17, end: 17, side: "old", remark: { ...remark, side: "old", decision: "rejected" } });
+  assert.deepEqual(old.map((r) => r.kind), [" ", "-", "remark", "remark", "+", " "]);
+  assert.equal(old[2].words, "Problem on removed line 17, rejected");
+  // No remark, or its line not drawn: the rows as they are.
+  assert.equal(withRemark(rows, { start: 17, end: 17, side: "new" }), rows);
+  assert.equal(withRemark(rows, { start: 90, end: 90, side: "new", remark }), rows);
+  assert.deepEqual(remarkLines("one two three four", 9), ["one two", "three", "four"]);
+});
+
+test("a remark of your own is added through remarks.mjs, never as a change note", async () => {
+  const { ownRemarkArgs } = await import("./changes.js");
+  assert.deepEqual(ownRemarkArgs({ review: "acme/webshop#412", path: "Basket/MergeBasket.cs", choice: { side: "old", line: 29 }, kind: "Question", text: " Why? ", head: "abc" }),
+    ["add", "--repository", "acme/webshop", "--number", "412", "--kind", "Question", "--file", "Basket/MergeBasket.cs", "--line", "29", "--side", "old", "--head", "abc", "--text", "Why?"]);
+  assert.throws(() => ownRemarkArgs({ review: "acme/webshop", path: "a", choice: { line: 1 }, kind: "Problem", text: "x" }), /names no pull request/);
+  assert.throws(() => ownRemarkArgs({ review: "a/b#1", path: "a", choice: { line: 1 }, kind: "Nit", text: "x" }), /kind is one of/);
+  assert.throws(() => ownRemarkArgs({ review: "a/b#1", path: "a", choice: { line: 1 }, kind: "Problem", text: "" }), /text is empty/);
+});

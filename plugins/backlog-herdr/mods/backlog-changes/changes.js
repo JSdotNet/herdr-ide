@@ -332,3 +332,53 @@ export function jumpRows(rows, jump, split = false) {
   (rows ?? []).forEach((row, i) => { if (rowMarked(row, jump, split)) marked.add(i); });
   return { first: marked.size ? Math.min(...marked) : -1, marked };
 }
+
+// ---- the remarks of a pull request (backlog-reviews' remarks-tab.js)
+
+// Published when a remark is saved (backlog-reviews' remarks-tab.js REMARKS_CHANGED): { review, at }.
+export const REMARKS_CHANGED = "backlog.reviewRemarks";
+export const REMARK_KINDS = Object.freeze(["Problem", "Question", "Suggestion"]);
+const DECIDED = { approved: "approved", rejected: "rejected" };
+
+// The words of a remark cut into pieces of at most `columns` characters, at a space where it can.
+export function remarkLines(text, columns) {
+  const out = [];
+  for (const para of String(text ?? "").split(/\r?\n/)) {
+    let rest = para.trim();
+    while (rest.length > columns) {
+      const space = rest.lastIndexOf(" ", columns);
+      const cut = space > columns / 2 ? space : columns;
+      out.push(rest.slice(0, cut));
+      rest = rest.slice(cut).trimStart();
+    }
+    out.push(rest);
+  }
+  return out;
+}
+
+// The drawn rows with a picked remark under its line: a jump that carries `remark` gets a head row
+// ("Problem on line 17, to decide") and its words after the last row it marks. The words are held as
+// `words`, not `text`, so they are never wrapped, styled or clicked as a line of code.
+export function withRemark(rows, jump, split = false, columns = 80) {
+  const remark = jump?.remark;
+  if (!remark || !Array.isArray(rows)) return rows;
+  const { marked } = jumpRows(rows, jump, split);
+  if (!marked.size) return rows;
+  const after = Math.max(...marked) + 1;
+  const where = remark.line ? ` on ${remark.side === "old" ? "removed " : ""}line ${remark.line}` : "";
+  const head = { kind: "remark", head: true, words: `${remark.kind}${where}, ${DECIDED[remark.decision] ?? "to decide"}`, decision: remark.decision ?? null };
+  const body = remarkLines(remark.text, Math.max(20, columns)).map((words) => ({ kind: "remark", head: false, words, decision: remark.decision ?? null }));
+  return [...rows.slice(0, after), head, ...body, ...rows.slice(after)];
+}
+
+// The remarks.mjs arguments that add a remark of the person's own on a line of a pull request's diff:
+// `review` is `owner/name#412`, `choice` choicesOf's { side, line }.
+export function ownRemarkArgs({ review, path, choice, kind, text, head = null }) {
+  const at = String(review ?? "").lastIndexOf("#");
+  const repository = at > 0 ? review.slice(0, at) : "", number = at > 0 ? review.slice(at + 1) : "";
+  if (!repository || !/^\d+$/.test(number)) throw new Error(`${review} names no pull request`);
+  if (!REMARK_KINDS.includes(kind)) throw new Error(`kind is one of ${REMARK_KINDS.join(", ")}`);
+  if (!String(text ?? "").trim()) throw new Error("text is empty");
+  return ["add", "--repository", repository, "--number", number, "--kind", kind, "--file", path, "--line", String(choice.line),
+    "--side", choice.side === "old" ? "old" : "new", ...(head ? ["--head", head] : []), "--text", String(text).trim()];
+}

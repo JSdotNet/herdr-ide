@@ -215,7 +215,7 @@ test("Overview: description, checks, other reviewers, since your review, the pos
   assert.equal(page.title, PR.title);
   assert.equal(page.ask, "sanne asked for your review 2 days ago");
   assert.deepEqual(page.tabs, TABS);
-  assert.deepEqual(TABS.map((t) => t.text), ["Overview", "Walkthrough"], "remarks-tab adds its own");
+  assert.deepEqual(TABS.map((t) => t.text), ["Overview", "Walkthrough", "Remarks"]);
   assert.equal(page.overview.about, "A guest basket was dropped at sign-in. It is now merged.");
   assert.deepEqual(page.overview.rows, [
     { label: "Checks", text: "1 of 3 failing", tone: "error" },
