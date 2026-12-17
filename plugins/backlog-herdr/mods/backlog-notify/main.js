@@ -299,7 +299,7 @@ export default class Notifications extends View {
   // session the question comes from) and its age — as the bell mode's row names them.
   meta(t, q) {
     const m = metaOf(q);
-    const tone = m.severity === "critical" ? t.errorText : m.severity === "warning" ? t.warning : t.muted;
+    const tone = m.severity === "critical" ? t.errorText : m.severity === "warning" ? t.blocked : t.muted;
     const tag = (id, icon, word, color) => div().id(id).w(24).h(22).flex().items_center().justify_center().rounded(6)
       .border(1).border_color(t.border).text_color(color).tooltip(word).child(svg(`mods/${MOD}/${icon}.svg`).size(14));
     const listed = (shared(SHARED)?.questions ?? []).find((x) => x.id === q.id);
@@ -454,7 +454,7 @@ export default class Notifications extends View {
         .on_click((_e, cx) => { if (open) this.folded.add(g.key); else this.folded.delete(g.key); cx.notify(); })
         .child(div().w(12).flex_none().text_color(t.muted).child(open ? "▾" : "▸"))
         .child(div().flex_1().min_w(0).truncate().child(g.name))
-        .child(div().flex_none().text_size(11).text_color(t.warning).child(String(g.count))))
+        .child(div().flex_none().text_size(11).text_color(t.blocked).child(String(g.count))))
       // Two lines a row: the title, then its kind, source and age.
       .when(open, (el) => el.children(g.rows.map((r) => v_flex().id(`notification-${r.id}`).py(6).pl(26).pr(8).gap(2).rounded(design.rowRadius)
         .when(r.selected, (s) => s.bg(t.selected))

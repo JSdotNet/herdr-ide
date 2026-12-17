@@ -77,10 +77,13 @@ export function queryArgs(repository, number) {
 }
 
 // The description's first paragraph as plain text: HTML comments (a template's hints) and blank
-// lines before it dropped, its lines joined, cut at ABOUT_MAX. Nothing in it is rendered or followed.
+// lines before it dropped, Markdown heading lines too ("## What changed" is no gist), its lines joined,
+// cut at ABOUT_MAX. Nothing in it is rendered or followed.
+const HEADING = /^#{1,6}(\s|$)/;
 export function aboutOf(body) {
   const text = String(body ?? "").replace(/\r\n?/g, "\n").replace(/<!--[\s\S]*?(-->|$)/g, "");
-  const paragraph = text.split(/\n\s*\n/).map((p) => p.split("\n").map((l) => l.trim()).filter(Boolean).join(" ")).find(Boolean) ?? "";
+  const paragraph = text.split(/\n\s*\n/)
+    .map((p) => p.split("\n").map((l) => l.trim()).filter((l) => l && !HEADING.test(l)).join(" ")).find(Boolean) ?? "";
   return paragraph.length > ABOUT_MAX ? `${paragraph.slice(0, ABOUT_MAX - 1).trimEnd()}…` : paragraph;
 }
 

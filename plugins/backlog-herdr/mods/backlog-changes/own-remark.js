@@ -11,7 +11,7 @@ import { REMARKS_CHANGED, REMARK_KINDS, ownRemarkArgs } from "./changes.js";
 
 const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 const button = (id, label, t, action, enabled = true, on = false) => div().id(id).flex_none().px(9).py(5).rounded(6).text_size(12)
-  .border(1).border_color(on ? t.accent : "transparent")
+  .border(1).border_color(on ? t.accent : "#00000000")
   .text_color(enabled ? t.foreground : t.dim).when(enabled, (e) => e.bg(t.raised).cursor_pointer().hover((s) => s.bg(t.hover)).on_click(action)).child(label);
 
 export default class OwnRemark {

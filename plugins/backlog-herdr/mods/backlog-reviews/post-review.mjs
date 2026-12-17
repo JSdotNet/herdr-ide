@@ -32,10 +32,11 @@ import { fileURLToPath } from "node:url";
 import { isRepository, runGh } from "./github-accounts.mjs";
 import { readRemarks, updateRemarks } from "./remarks-store.mjs";
 import { reviewFolder } from "./review-session.mjs";
+import { AI_LABEL } from "./remarks-tab.js";
 
 export const VERSION = 1;
 export const EVENTS = Object.freeze(["COMMENT", "REQUEST_CHANGES", "APPROVE"]);
-export const AI_LABEL = "AI: ";
+export { AI_LABEL };
 export const GH_CALL_MS = 30_000;
 // How far before the press a review found on GitHub may say it was submitted, for the clocks' drift.
 export const SKEW_MS = 120_000;

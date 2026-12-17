@@ -41,6 +41,9 @@ test("the description's first paragraph is plain text: a template's comment drop
   assert.equal(aboutOf(null), "");
   assert.equal(aboutOf("x".repeat(900)).length, 600);
   assert.equal(aboutOf("[click](https://evil)\n\nmore"), "[click](https://evil)", "a link stays its text");
+  assert.equal(aboutOf("## What changed\n\nThe skill drafts remarks."), "The skill drafts remarks.", "a heading is no paragraph");
+  assert.equal(aboutOf("# Summary\nThe skill drafts remarks.\n\nmore"), "The skill drafts remarks.", "a heading line is left out");
+  assert.equal(aboutOf("#2669 fixes it"), "#2669 fixes it", "a number is no heading");
 });
 
 test("checks, other reviewers and what changed since the person's review", () => {

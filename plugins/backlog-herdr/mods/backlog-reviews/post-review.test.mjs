@@ -203,7 +203,12 @@ test("the head that cannot be read posts nothing", async () => {
 test("the bar: what is posted and to whom, how many stay, which buttons are off and why", () => {
   const list = remarksOf({ list: REMARKS }).list;
   const bar = postBarOf({ list, author: "sanne" });
-  assert.equal(bar.line, "4 approved remarks will be posted to sanne's pull request. 1 still to decide and 1 rejected stay here.");
+  assert.equal(bar.line, "4 approved remarks will be posted to sanne's pull request, 3 marked \"AI: \" as Claude drafted them. 1 still to decide and 1 rejected stay here.");
+  assert.ok(bar.line.includes(`"${AI_LABEL}"`), "the bar names the label post-review.mjs adds");
+  const one = postBarOf({ list: list.filter((r) => r.id === "r1"), author: "sanne" });
+  assert.equal(one.line, "1 approved remark will be posted to sanne's pull request, marked \"AI: \" as Claude drafted it.");
+  const all = postBarOf({ list: list.filter((r) => r.id === "r1" || r.id === "r2"), author: "sanne" });
+  assert.equal(all.line, "2 approved remarks will be posted to sanne's pull request, all marked \"AI: \" as Claude drafted them.");
   assert.deepEqual(bar.actions.map((a) => [a.label, a.disabled]), [["Comment only", null], ["Request changes", null], ["Approve pull request", null]]);
   const none = postBarOf({ list: list.filter((r) => r.decision === "rejected"), author: "sanne" });
   assert.equal(none.line, "No remarks will be posted to sanne's pull request. 1 rejected stays here.");

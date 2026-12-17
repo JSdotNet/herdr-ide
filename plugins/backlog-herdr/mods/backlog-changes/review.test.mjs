@@ -50,6 +50,26 @@ test("review a committed branch, then its follow-up, and detect a rewritten bran
   await assert.rejects(review.range(git, { ...source, base: "refs/heads/gone" }, null), /unavailable/);
 });
 
+test("a pull request fetched into the review refs is read, and no other ref outside a branch", async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pr-review-refs-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (args) => {
+    const r = spawnSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  };
+  const run = (...args) => { const r = git(args); assert.equal(r.code, 0, r.stderr); return r.stdout.trim(); };
+  const commit = (name, value) => { writeFileSync(join(cwd, name), value); run("add", "--", name); run("commit", "-qm", "Change file"); };
+  run("init", "-q", "-b", "main"); commit("story", "old\n"); run("switch", "-qc", "topic"); commit("story", "changed\n");
+  // review.mjs fetches a pull request's head and base into these refs, never into a branch.
+  run("update-ref", "refs/backlog/reviews/2669", "topic");
+  run("update-ref", "refs/backlog/review-bases/2669", "main");
+  const got = await review.range(git, { branch: "refs/backlog/reviews/2669", base: "refs/backlog/review-bases/2669" }, null);
+  assert.equal(got.tip, run("rev-parse", "topic"));
+  assert.equal(got.fork, run("rev-parse", "main"));
+  await assert.rejects(review.range(git, { branch: "refs/tags/v1", base: "refs/heads/main" }, null), /Choose a local or remote branch/);
+  await assert.rejects(review.range(git, { branch: "refs/backlog/reviews/x", base: "refs/heads/main" }, null), /Choose a local or remote branch/);
+});
+
 test("line notes track changed lines on their own side, with exact original text and unambiguous context", () => {
   const lines = (patch) => review.anchors(parse(patch, true));
   const original = lines("@@ -1,3 +1,3 @@\n before\n-old\n+\tnew\n after\n");

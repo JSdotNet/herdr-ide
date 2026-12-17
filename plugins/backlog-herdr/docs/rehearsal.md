@@ -263,3 +263,35 @@ own code has Windows branches for everything it shells out for — the process l
 is kept as pinned. Whether its transcript view, question card and fork work here is still to be
 seen once the CLI is logged in.
 
+
+## Menu modes in a trial window
+
+Measured on 2026-12-17 against herdr-app 0.1.21 and hc 0.1.23 (plan entry 13 of
+`herdr-menu-modes`), with the Backlog layout installed into a trial app home by
+`install-mods.mjs --home`, a gh stand-in first on PATH and a stand-in Backlog listener. Nothing
+reached GitHub: every write went to the stand-in.
+
+| Step | Result |
+| --- | --- |
+| A trial window: `HERDR_APP_HOME` and `HC_SESSION` set before `herdr-app` | Works; the trial core keeps its state in `%LOCALAPPDATA%\herdr-core\<HC_SESSION>`, the person's window and core stay untouched |
+| First launch against a fresh `HC_SESSION` | **Hangs** (*the window did not answer*); ending that herdr-app and launching again comes up at once |
+| `USERPROFILE`/`HOME` pointed at a fake home | The window never answers; a trial home has to come from `HERDR_APP_HOME` alone |
+| `LOCALAPPDATA` for the mods | Ignored: QuickJS has no `process.env`, so `backlog.js` falls back to `home()/AppData/Local` and reads the person's own Backlog settings and listener. The trial edited the installed copies' `localAppData()`, never the repository's |
+| `exec` from a mod | Inherits the PATH herdr-app started with: a gh stand-in put first on PATH answers every mod |
+| Driving the window: `herdr-app status`, `do <command> '<json>'`, `shot <file.png>` | All work; `layout.select {stack, child}` switches the menu mode, `layout.resize {id, px}` sets the menu's width |
+| `overlay.close` on the welcome dialog | Does not close it; `mod.open frame-welcome` toggles it, and it shows despite a copied `seen.json` |
+| Switching modes | Only the menu redraws: a pixel diff of the three modes differs inside the menu's rectangle alone |
+| `hc server stop` with `HC_SESSION` set | Stopped a core with no live terminals, not the trial's alone: stop a trial core by its pid instead |
+| A pull request page's walkthrough in a trial clone | The Claude tab stops at Claude Code's *trust this folder* prompt, which only the person may accept, so no walkthrough or review session ran in the trial |
+
+What the check found and fixed in the layout:
+
+- The Changes pane refused a pull request's diff (*Choose a local or remote branch.*): the page
+  fetches into `refs/backlog/reviews/<n>` and `refs/backlog/review-bases/<n>`, which
+  `review.js` did not take as a branch.
+- The Overview showed the description's first heading (`## What changed`) as its gist.
+- A click on a diff line to add a remark of the person's own failed to render: herdr refuses a
+  CSS colour name (`"transparent"`); clear is `#00000000`.
+- The bar under the remarks did not say that a remark Claude drafted is posted with `AI: ` in
+  front; it does now.
+- The Notifications group counts used the needs-you card's surface colour and could not be read.

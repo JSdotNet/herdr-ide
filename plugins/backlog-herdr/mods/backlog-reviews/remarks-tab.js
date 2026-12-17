@@ -148,6 +148,9 @@ export function remarksTabOf({ card = null, stored = null, reviewed = null, head
   return older ? { ...done, note: CHANGED_SINCE, actions: again, disabled: card.again ?? null } : done;
 }
 
+// The label GitHub shows before a remark Claude drafted (post-review.mjs AI_LABEL).
+export const AI_LABEL = "AI: ";
+
 // The bar under the remarks: what a press posts and to whose pull request, how many stay here, and
 // the three buttons. `list` is remarksOf's list, `message` the words typed, `author` the pull
 // request's author, `busy` true while a post runs, `moved` true when the review ran at another head
@@ -155,14 +158,19 @@ export function remarksTabOf({ card = null, stored = null, reviewed = null, head
 // post-review.mjs's last answer for this pull request and `prUrl` the pull request's page.
 //   { line, actions: [{ id, label, disabled }], note: { tone, text, again, url } | null }
 export function postBarOf({ list = [], message = "", author = null, busy = false, moved = false, head = "known", last = null, prUrl = null } = {}) {
-  const toPost = toPostOf(list, head === "known" ? null : head).length;
+  const posted = toPostOf(list, head === "known" ? null : head);
+  const toPost = posted.length;
+  const drafted = posted.filter((r) => r.from === "review").length;
   const undecided = undecidedOf(list);
   const rejected = (list ?? []).filter((r) => r.decision === "rejected").length;
   const older = head && head !== "known" ? (list ?? []).filter((r) => r.decision === "approved" && !r.posted && !forHead(r, head)).length : 0;
   const whose = author ? `${author}'s pull request` : "the pull request";
   const posting = toPost === 0 ? "No remarks" : count(toPost, "approved remark");
   const stay = [undecided ? `${undecided} still to decide` : null, rejected ? `${rejected} rejected` : null, older ? `${older} approved ${OLDER}` : null].filter(Boolean);
-  const line = `${posting} will be posted to ${whose}.${stay.length ? ` ${stay.join(stay.length > 2 ? ", " : " and ")} ${undecided + rejected + older === 1 ? "stays" : "stay"} here.` : ""}`;
+  // post-review.mjs puts AI_LABEL before every remark Claude drafted; the bar says so before the press.
+  const marked = !drafted ? "" : drafted === 1 && toPost === 1 ? `, marked "${AI_LABEL}" as Claude drafted it`
+    : `, ${drafted === toPost ? "all" : drafted} marked "${AI_LABEL}" as Claude drafted ${drafted === 1 ? "it" : "them"}`;
+  const line = `${posting} will be posted to ${whose}${marked}.${stay.length ? ` ${stay.join(stay.length > 2 ? ", " : " and ")} ${undecided + rejected + older === 1 ? "stays" : "stay"} here.` : ""}`;
   const words = filled(message);
   const off = (id) => {
     if (busy) return POSTING;
