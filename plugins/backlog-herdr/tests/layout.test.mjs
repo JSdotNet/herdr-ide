@@ -5,10 +5,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { NEW_SESSION, followedSessionName, sessionHeaderName, sessionHeaderTip } from "../mods/backlog-area/scope.js";
+import { NEW_SESSION, PICKED_REVIEW, followedSessionName, sessionHeaderKind, sessionHeaderName, sessionHeaderTip } from "../mods/backlog-area/scope.js";
 import {
   ACTIVITY_HELD, ACTIVITY_PANE, ANSWER_COMMAND, NEW_SESSION_COMMAND, NEW_SESSION_VIEW, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW, PICKED_QUESTION, TOOLS_FULL_COMMAND,
-  activityButton, activityOnPage, answerPick, onNotifications, sessionTabs, commandCopy, restorableIds, headerButtons, viewAfterPick,
+  LEFT_ON_PICK, PAGES, REVIEW_COMMAND, REVIEW_VIEW,
+  activityButton, activityOnPage, answerPick, onNotifications, onPage, sessionTabs, commandCopy, restorableIds, headerButtons, viewAfterPick,
 } from "../mods/backlog-area/buttons.js";
 import { FULL as DIAGRAM_FULL, TOOLS_FULL } from "../mods/backlog-devbook/diagram.js";
 import { MENU_MODES, MENU_STACK, MENU_STRIP, selectMode, startCommand } from "../mods/backlog-area/menu-modes.js";
@@ -336,7 +337,7 @@ test("the Notifications page is a view of the Session area, opened by backlog-ar
   assert.deepEqual(NOTIFICATIONS_VIEW, { stack: "views", child: "question" });
   assert.equal(NOTIFICATIONS_COMMAND, "notifications");
   const stack = find(layout, NOTIFICATIONS_VIEW.stack);
-  assert.deepEqual(stack.children.map((c) => c.id), ["chat", "main", "new", "question"]);
+  assert.deepEqual(stack.children.map((c) => c.id), ["chat", "main", "new", "question", "review"]);
   const page = stack.children.find((c) => c.id === NOTIFICATIONS_VIEW.child);
   assert.equal(page.type, "block");
   assert.equal(page.title, "Notifications");
@@ -486,6 +487,73 @@ test("each menu mod leaves the same views for the chat as backlog-area does", ()
   }
   for (const mod of ["backlog-shaping", "backlog-agents", "backlog-projects"]) {
     const source = fs.readFileSync(path.join(ROOT, "mods", mod, "main.js"), "utf8");
-    assert.match(source, /const LEFT_ON_PICK = \["new", "question"\];/, mod);
+    assert.match(source, /const LEFT_ON_PICK = \["new", "question", "review"\];/, mod);
+  }
+});
+
+test("a pull request's page is a view of the Session area, drawn by backlog-reviews and opened by backlog-area's command", () => {
+  assert.deepEqual(REVIEW_VIEW, { stack: "views", child: "review" });
+  assert.equal(REVIEW_COMMAND, "review");
+  assert.deepEqual(PAGES, ["question", "review"]);
+  const page = find(layout, "views").children.find((c) => c.id === REVIEW_VIEW.child);
+  assert.equal(page.type, "block");
+  assert.equal(page.title, "Review");
+  assert.equal(page.content?.mod, "backlog-reviews");
+  assert.equal(page.content.props?.view, "review");
+  const reviews = fs.readFileSync(path.join(ROOT, "mods", "backlog-reviews", "review-page.js"), "utf8");
+  assert.match(reviews, /OPEN_PAGE = "backlog-area\.review"/, "a row runs backlog-area's review command");
+});
+
+const atView = (active, hidden = false) => {
+  const tree = structuredClone(layout);
+  find(tree, "views").active = active;
+  if (hidden) find(tree, ACTIVITY_PANE).hidden = true;
+  return tree;
+};
+
+test("on a pull request's page the Session header reads alias #number with Review beside it, and no Chat, Terminal or Activity", () => {
+  assert.equal(PICKED_REVIEW, "backlog.selectedReview");
+  const pick = { repository: "acme/webshop", alias: "webshop", number: 412, at: 1 };
+  assert.equal(sessionHeaderName("review", "PLAN herdr-ide", pick), "webshop #412");
+  assert.equal(sessionHeaderName("review", null, { repository: "acme/webshop", number: 9 }), "webshop #9", "no alias: the repository's name");
+  assert.equal(sessionHeaderName("review", null, null), "Review");
+  assert.equal(sessionHeaderKind("review"), "Review");
+  for (const view of ["chat", "main", "new", "question"]) assert.equal(sessionHeaderKind(view), null, view);
+  assert.equal(sessionHeaderTip("review", "webshop #412"), "Reviewing the pull request webshop #412");
+  assert.deepEqual(sessionTabs(atView("review")), []);
+  assert.equal(onPage(atView("review")), true);
+  assert.equal(onPage(atView("question")), true);
+  for (const view of ["chat", "main", "new"]) assert.equal(onPage(atView(view)), false, view);
+  assert.equal(onNotifications(atView("review")), false, "the Notifications page is still told apart");
+  const props = find(layout, "session-head").content.props;
+  assert.deepEqual(headerButtons({ ...props, onPage: onPage(atView("review")) }), ["full", "collapse"]);
+});
+
+test("the Activity pane is hidden on a pull request's page, kept hidden between the two pages, and back after", () => {
+  const hide = { command: "layout.hide", args: { id: "activity" } };
+  const show = { command: "layout.show", args: { id: "activity" } };
+  assert.deepEqual(activityOnPage(atView("review"), false), { held: true, command: hide }, "the page opens: hidden, and held");
+  assert.deepEqual(activityOnPage(atView("question", true), true), { held: true, command: null }, "to Notifications: still held");
+  assert.deepEqual(activityOnPage(atView("review", true), true), { held: true, command: null }, "and back: still held");
+  assert.deepEqual(activityOnPage(atView("chat", true), true), { held: false, command: show }, "left: shown again");
+  assert.deepEqual(activityOnPage(atView("question", true), false), { held: false, command: null }, "hidden by the person on one page");
+  assert.deepEqual(activityOnPage(atView("review", true), false), { held: false, command: null }, "stays the person's on the other");
+  assert.deepEqual(activityOnPage(atView("chat", true), false), { held: false, command: null }, "and after both");
+});
+
+test("picking a session, a question or New session leaves a pull request's page", () => {
+  assert.deepEqual(LEFT_ON_PICK, ["new", "question", "review"]);
+  assert.deepEqual(viewAfterPick(atView("review")), { stack: "views", child: "chat" }, "a session");
+  assert.deepEqual(NOTIFICATIONS_VIEW.child, "question", "a question selects its own page");
+  assert.deepEqual(NEW_SESSION_VIEW.child, "new", "New session selects its own view");
+});
+
+test("the Activity header and the panes follow nothing on a pull request's page", () => {
+  const list = [{ address: "b", tab: "t2", tab_name: "fix" }];
+  assert.equal(followedSessionName({ terminal: null, tab: null, from: "review", review: "acme/webshop#412" }, "b", list, "fix", "t2"), null);
+  for (const [mod, file] of [["backlog-artifacts", "artifacts.js"], ["backlog-changes", "changes.js"], ["backlog-delivery", "delivery.js"],
+    ["backlog-devbook", "devbook.js"], ["backlog-evidence", "evidence.js"], ["backlog-session", "session.js"]]) {
+    const source = fs.readFileSync(path.join(ROOT, "mods", mod, file), "utf8");
+    assert.match(source, /selected\?\.from === "notifications" \|\| selected\?\.from === "review"\) && !selected\.terminal\) return null;/, mod);
   }
 });

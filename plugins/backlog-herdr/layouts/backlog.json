@@ -104,6 +104,12 @@
                       "title": "Notifications",
                       "type": "block",
                       "content": { "mod": "backlog-notify", "props": { "view": "question" } }
+                    },
+                    {
+                      "id": "review",
+                      "title": "Review",
+                      "type": "block",
+                      "content": { "mod": "backlog-reviews", "props": { "view": "review" } }
                     }
                   ]
                 },

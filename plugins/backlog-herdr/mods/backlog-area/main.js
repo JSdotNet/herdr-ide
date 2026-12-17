@@ -3,8 +3,8 @@
 // full?, activity? } — full: false drops the full screen button (the Queue); activity: true (the
 // Session header) adds the Activity button, which shows or hides the Activity pane on the right of
 // the Session column (`layout.toggle`, ./buttons.js activityButton) and reads as active while it
-// shows. On the Notifications page that header draws no Chat, Terminal or Activity, and the pane is
-// hidden until the page is left (activityOnPage). The strip names no area: what the area shows
+// shows. On the Session area's pages — the Notifications page and a pull request's — that header draws
+// no Chat, Terminal or Activity, and the pane is hidden until the pages are left (activityOnPage). The strip names no area: what the area shows
 // already says it, so `label` is the rail's text and the buttons' tooltips. With props.footer it is
 // instead the Menu's footer: one row, Add machine with the layout settings and Settings buttons
 // beside it. With props.modes it is the Menu's mode switcher under that header (./menu-modes.js), and the
@@ -51,12 +51,12 @@ import { claudeFiles } from "./claude-files.js";
 import { BacklogClient } from "./backlog.js";
 import { accountsFromStatus, activeRepositories, choiceFor, choiceState, choicesFrom, choicesText, githubAccountsPath, withChoice } from "./github-accounts.js";
 import { railButtons, selectMode, startCommand, switcherButtons } from "./menu-modes.js";
-import { SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
+import { PICKED_REVIEW, SELECTED, followedSessionName, sessionHeaderKind, sessionHeaderName, sessionHeaderTip } from "./scope.js";
 import { CONTENT, autoCollapse, emptyLabel, holdsOpen, shownTabs, tabMark, toolKey, warmTab } from "./tool-tabs.js";
 import {
   AGENT_SETTINGS_COMMAND, ANSWER_COMMAND, PICKED_QUESTION, answerPick, NEW_SESSION_COMMAND, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW,
   TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS,
-  ACTIVITY_HELD, activityButton, activityOnPage, onNotifications, sessionTabs, commandCopy, headerButtons, restorableIds, settingsTabFrom,
+  REVIEW_COMMAND, REVIEW_VIEW, ACTIVITY_HELD, activityButton, activityOnPage, onPage, sessionTabs, commandCopy, headerButtons, restorableIds, settingsTabFrom,
 } from "./buttons.js";
 
 export const AREAS = ["sidebar", "session", "tools", "queue"];
@@ -88,8 +88,8 @@ const TOOLS_TICK_MS = 1_000;
 // How long a warmed tab stays selected: at least one frame, so herdr shows its block and starts its
 // copy, which then keeps running hidden and reports for every later session.
 const WARM_DWELL_MS = 50;
-// How often the Session header checks whether the Notifications page was opened or left (./buttons.js
-// activityOnPage): any mod's layout.select does either, so there is no one call to hook.
+// How often the Session header checks whether a page (the Notifications page, a pull request's) was
+// opened or left (./buttons.js activityOnPage): any mod's layout.select does either, so there is no one call to hook.
 const PAGE_TICK_MS = 250;
 
 const tree = () => layout();
@@ -132,6 +132,14 @@ export function openNotifications() {
   runCommand(selectMode("notifications"));
 }
 
+// Shows backlog-reviews' page of the pull request written to backlog.selectedReview just before by a
+// row of the Menu's Reviews mode, expanding the Session area first (and leaving full screen). The
+// Menu stays in its Reviews mode.
+export function openReview() {
+  expand("session");
+  run("layout.select", { ...REVIEW_VIEW });
+}
+
 const runCommand = (c) => { if (c) run(c.command, c.args); };
 
 // Shows one of the Menu's modes (./menu-modes.js): the stack's child, nothing else, so the Session
@@ -141,7 +149,7 @@ function showMode(id, { open = false } = {}) {
   runCommand(selectMode(id));
 }
 
-// Keeps the Activity pane off the Notifications page and brings it back after (./buttons.js).
+// Keeps the Activity pane off the pages and brings it back after (./buttons.js).
 function fitActivity() {
   if (app()?.visible === false) return;
   const was = shared(ACTIVITY_HELD) === true;
@@ -392,6 +400,7 @@ export default class Area extends View {
         if (mine && commandCopy(tree()) === mine) {
           if (command === NEW_SESSION_COMMAND) openNewSession();
           else if (command === NOTIFICATIONS_COMMAND) openNotifications();
+          else if (command === REVIEW_COMMAND) openReview();
           else if (command === ANSWER_COMMAND) { setShared(PICKED_QUESTION, answerPick()); openNotifications(); }
           else if (command === AGENT_SETTINGS_COMMAND) openSettings("agents");
         }
@@ -1140,7 +1149,7 @@ export default class Area extends View {
     const full = shared(FULL);
     const isFull = full?.area === area;
     const views = area === "session" ? find(tree(), VIEWS.stack) : null;
-    const onPage = area === "session" && onNotifications(tree());
+    const page = area === "session" && onPage(tree());
     // A tool tab's title may carry its pane's mark (./tool-tabs.js tabMark): a count chip, a live dot.
     const tab = (node, id, child, text, mark = null) => h_flex()
       .id(`view-${id}-${child}`)
@@ -1169,7 +1178,9 @@ export default class Area extends View {
     const tabName = here ? spaces().flatMap((s) => s.tabs ?? []).find((tb) => tb.id === here.tab)?.name ?? null : null;
     const followed = ofSession ? followedSessionName(shared(SELECTED), here?.agent, agents(), tabName, here?.tab ?? null) : null;
     // The Session area's own header says New session while that view shows.
-    const sessionName = area === "session" ? sessionHeaderName(views?.active, followed) : followed;
+    const sessionName = area === "session" ? sessionHeaderName(views?.active, followed, shared(PICKED_REVIEW)) : followed;
+    // A pull request's page says "Review" beside its name.
+    const sessionKind = area === "session" ? sessionHeaderKind(views?.active) : null;
 
     return h_flex()
       .id(`head-${area}`)
@@ -1184,13 +1195,14 @@ export default class Area extends View {
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
         .when(Boolean(sessionName), (el) => el.child(div().id(`scope-${area}`).min_w(0).truncate().text_size(11)
           .text_color(t.foreground).tooltip(sessionHeaderTip(area === "session" ? views?.active : null, sessionName)).child(sessionName)))
+        .when(Boolean(sessionKind), (el) => el.child(div().id(`kind-${area}`).flex_none().text_size(11).text_color(t.muted).child(sessionKind)))
         .when(shown.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
           .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id, toolTabs ? tabMark(shared(CONTENT), c.id, toolTabs.key) : null)))))
         .when(Boolean(nothing), (el) => el.child(div().id("tools-nothing").min_w(0).truncate().text_size(11).text_color(t.muted).child(nothing))))
       .when(sessionViews.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
         .children(sessionViews.map((v) => tab(views, VIEWS.stack, v.child, v.text)))))
       .when(area === "queue", (el) => { const sw = this.dispatchSwitch(t); return sw ? el.child(sw) : el; })
-      .children(headerButtons({ full: fullScreen, newSession, activity, isFull, onPage }).map((b) => this.headerButton(t, b, area, label, isFull)));
+      .children(headerButtons({ full: fullScreen, newSession, activity, isFull, onPage: page }).map((b) => this.headerButton(t, b, area, label, isFull)));
   }
 
   headerButton(t, kind, area, label, isFull) {

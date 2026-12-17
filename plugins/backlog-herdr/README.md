@@ -440,6 +440,15 @@ The committed part shows by default when nothing is uncommitted, and is left out
 branch itself and on a detached HEAD; a part the person picked stays picked while the same session
 is followed. Nothing followed leaves the pane empty. Commits, stage and revert are upstream's.
 
+A [pull request's page](#a-pull-requests-page) is followed instead of any session: the pane shows
+`refs/backlog/reviews/<number>` against `refs/backlog/review-bases/<number>` from their merge base,
+the branch source above, titled `#<number>` and *Pull request vs <base>*, once the page has fetched
+it into the clone (`backlog.reviewChanges`). Until then it says *Fetching the pull request…*; without
+a clone folder *This repository has to be cloned to see the diff here. Set its clone folder in
+Backlog.*; a failed fetch, or Backlog not answering for the clone folder, says why (`changes.js`
+`reviewShown`). A re-pick fetches again and a new head is shown again; **Edit file** is not offered,
+since the clone's working tree holds another branch.
+
 A plan session — its tab titled `<tag>:execute-plan`, or its command running `execute-plan +<tag>`
 — does its work in its entries, so its own checkout is no guide. It gets a third part, preferred
 while nothing is uncommitted: **Plan · N**, what `origin/plan/<slug>` (the `integrationBranch` in
@@ -1364,8 +1373,8 @@ tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
 | --- | --- | --- | --- |
 | Top bar | `topbar` | the window's title bar: the Backlog mark, Claude's weekly limit, today's token budget, the notifications bell — the [needs-you](#needs-you) poll — Stop all agents and, on Windows and Linux, the window buttons | `backlog-topbar` |
 | Menu | `sidebar` | the mode switcher under the header, then one mode at a time in the `menu-modes` stack: Work — shaping sessions, the long-running agents, the sessions by repository — or the bell, the open questions; New session and the session menu, over a one-row footer: Add machine with the layout settings and Settings buttons beside it | `backlog-area` (`props.modes`, the switcher), `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-notify` (`props.role: "menu"`), `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
-| Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session, or the Notifications page | `backlog-chat`, the tab, `backlog-sessions` (New session) and `backlog-notify` (`props.view: "question"`) in a `views` stack: `chat`, `main`, `new`, `question` |
-| Activity, inside Session | `activity` | that session's entry, branch, pull request, tasks, context and artifacts, on the right of the `views` stack; shown and hidden by the Session header's Activity button, and hidden on the Notifications page | `backlog-session` |
+| Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session, or one of its two pages: the Notifications page or a [pull request's page](#a-pull-requests-page) | `backlog-chat`, the tab, `backlog-sessions` (New session), `backlog-notify` (`props.view: "question"`) and `backlog-reviews` (`props.view: "review"`) in a `views` stack: `chat`, `main`, `new`, `question`, `review` |
+| Activity, inside Session | `activity` | that session's entry, branch, pull request, tasks, context and artifacts, on the right of the `views` stack; shown and hidden by the Session header's Activity button, and hidden on both pages | `backlog-session` |
 | Tool panes | `tools` | a `tool-tabs` stack, a tab each — drawn only while it has content: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Plan, a plan session's entries in waves; Delivery, a task session's delivery run; Evidence, the files its runs left in `.evidence/` | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` (`props.view: "plan"`); `backlog-delivery`; `backlog-evidence` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
@@ -1374,7 +1383,7 @@ width by `min` and `max` since herdr's `resizable` covers the whole body row, no
 The header names no area — its content already does — so `props.label` is the rail's text and the buttons'
 tooltips; the Menu's rail draws its modes' icons in place of the text ([The menu column](#the-menu-column)). Collapse toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
 Full screen hides every other area and rail (`layout.hide`) and shows them again on the way out
-(`layout.show`); the Menu and the Queue have none (`props.full: false`); the Menu's header draws New session and Collapse (`newSession`, `mods/backlog-area/buttons.js`), New session showing the Session area's `new` view; the Session header draws Chat, Terminal and Activity before Full screen and Collapse (`activity`), and on the Notifications page only the last two. The session's full screen also zooms the focused pane of a split tab
+(`layout.show`); the Menu and the Queue have none (`props.full: false`); the Menu's header draws New session and Collapse (`newSession`, `mods/backlog-area/buttons.js`), New session showing the Session area's `new` view; the Session header draws Chat, Terminal and Activity before Full screen and Collapse (`activity`), and on either page — the Notifications page, a pull request's — only the last two (`onPage`, `sessionTabs` and `headerButtons` in `mods/backlog-area/buttons.js`). Each page hides the Activity pane and shows it again once the pages are left, only when a page hid it (`activityOnPage`): a pane the person hid stays hidden, also while moving from one page to the other. The session's full screen also zooms the focused pane of a split tab
 (`pane.zoom`); a fixed-width area is given a weight while full screen
 (`layout.resize`) and its width back after. The Queue starts open, unlike the design, so its mod
 starts polling at once and keeps the rail's count current once collapsed.
@@ -1384,11 +1393,12 @@ per child `title`, `layout.select` on click): herdr-app 0.1.20 takes a stack's `
 object naming a mod, and refuses the whole layout on the `"tabs"` shorthand. `tests/layout.test.mjs`
 holds every `header` in the layout to the fields that version accepts.
 
-It draws only the tabs that have content for what the panes follow, for a session picked in the menu
-and for a question picked in Notifications alike. Each pane says whether it has content for the
+It draws only the tabs that have content for what the panes follow, for a session picked in the menu,
+a question picked in Notifications and a pull request picked in Reviews alike. Each pane says whether it has content for the
 terminal it follows in herdr shared state `backlog.toolContent` (`{ [tab]: { key, has, at, mark } }`), and
 the header draws a tab when Layout settings has it on and its pane said yes for the current key: the
-picked terminal, `q:<question id>` for a question with no live terminal, else the focused agent. A
+picked terminal, `q:<question id>` for a question with no live terminal, `r:<owner/name>#<number>` for
+a pull request's page, else the focused agent. A
 tab whose pane has not said yet for that key is pending and is not drawn, so no tab shows only to
 vanish once clicked. A herdr mod copy starts only the first time its block shows, so a pane never
 selected would never say: the header warms it instead. Once a tab has been pending for three
@@ -1399,7 +1409,7 @@ per session followed. The copy then keeps running hidden and reports for every l
 person sees a brief flicker per warmed tab once per window or layout start. A pending active tab
 keeps its place until its pane says. For a question with no live terminal the panes follow nothing,
 and only the tabs its own evidence supports are drawn — Delivery for a run question, Devbook when it
-names the devbook. A tab the evidence supports is drawn whatever its pane said. A tab is hidden by
+names the devbook; for a pull request's page the panes follow nothing too, and Changes alone is drawn. A tab the evidence supports is drawn whatever its pane said. A tab is hidden by
 not drawing it, never by `layout.hide`, so it never fights Layout settings; when the active tab is
 not drawn, the first drawn one is selected. With no tab to draw the header says *Nothing to show for
 this session* (or *… for this question*), and the Tool panes collapse to their rail on their own,
@@ -1597,20 +1607,33 @@ With the top bar off nothing polls: the chat's question card reads Backlog itsel
 
 The questions are listed in the Menu's bell mode, **NOTIFICATIONS** (`backlog-notify`, props
 `{ "role": "menu" }`), the last child of the [menu's](#the-menu-column) `menu-modes` stack: the bell's
-count and tooltip in its header, then one row per open question,
-oldest first, with a needs-you dot, its title and its age, the picked one highlighted; with none,
-*Nothing waiting on you.* It polls nothing itself.
+count and tooltip in its header, then the filters, then the list. It polls nothing itself.
+
+- **Groups.** One foldable group per project, with its count, named by the repository's alias from
+  `list_repositories`, else its owner/name. The questions without a repository sit under *No
+  project*, last; the other groups are ordered by their oldest open question, so a filter never
+  reorders them, and the questions inside a group oldest first.
+- **Rows.** The title, then its kind, where it came from and its age; the picked one highlighted. A
+  delivery run's question (subject `sessions/run/<runId>`) is an *Approval*, every other one a
+  *Question*. Where it came from: *Delivery run*, the name of the session it waits in (its herdr
+  tab's, else its terminal's; *Claude session* when it runs nowhere here), else the place or system
+  its origin names.
+- **Filters.** A project dropdown, *All projects* first, then *All*, *Approvals* and *Questions*
+  with their counts in the chosen project. They live in `backlog.notificationFilter`
+  (`{ project, kind }`), so the page's pager reads them too. With nothing waiting they are hidden and
+  the list says *Nothing waiting on you.*; with nothing let through, *Nothing matches these filters.*
 
 A question is answered on the **Notifications page**, the Session area's `question` view
 (`backlog-notify`, props `{ "view": "question" }`), the phone's card filling the area: on top the
 pager — Previous, *n / total* with a dot per question, Next — then the meta line — the kind and
-severity as glyphs, where the question came from and its age — then the whole title, the summary and
+severity as glyphs, the system, then the project, the source and the age — then the whole title, the summary and
 the question's Markdown body, the evidence the asker gave, scrolling above the answers. A delivery run's
 stages in that body (its `run-stages` fence) are a row of steps, as on the Backlog app's cards: a press
 opens what a stage reported, and a blocked stage or one without evidence starts open. It answers
 through `answer_question`, as this desktop, so the phone app and the Backlog app see the same
 question answered, then moves to the next open question; with none left it says *Nothing is waiting
-on you* and stays. It reads `list_needs_you` for the full questions only while it shows. The Session
+on you* and stays. It reads `list_needs_you` for the full questions only while it shows. Previous,
+Next and the move after an answer follow the list: its order, through what its filters let through. The Session
 header names it *Notifications* and draws no Chat, Terminal or Activity there, and the Activity pane
 is hidden; picking a session in the menu or New session leaves it.
 
@@ -1621,12 +1644,13 @@ full screen — selects the page, and switches the Menu to its bell mode:
 | From | Question |
 | --- | --- |
 | A row of the Menu's bell mode | that one |
-| The bell | the oldest open one |
+| The bell | the list's first row under its filters, else the first row unfiltered |
 | A toast's click (`backlog-topbar.notification-<id>`) | the one it raised |
 | The palette's **Answer what Backlog is waiting on** (`backlog-area.answer-notifications`) | the first open one; it works with the top bar off |
 
 Previous, Next and an answer move the pick, so the highlighted row is always the question shown; a
-pick no longer open settles on the question shown. herdr delivers a `<mod>.<command>` to shown copies
+pick no longer open settles on the question shown. A toast or the bell that opens a question the
+filters hide clears the filters first, so the list shows it. herdr delivers a `<mod>.<command>` to shown copies
 only, which is why the toasts go to the top bar, always on screen while it is on.
 
 The question shown sets the session the tool panes follow
@@ -1644,9 +1668,13 @@ The bell publishes what waits in herdr's shared state, for the menu mods' badges
 bell and the bell mode:
 
 ```js
-shared("backlog.needsYou") // { count, sessions: [transcript id], questions: [{ id, title, session, askedAt }], error }
+shared("backlog.needsYou") // { count, sessions: [transcript id], questions: [{ id, title, session, askedAt, repository, project, kind, source }], error }
 ```
 
+Each question carries its `repository` (owner/name, null without one), the `project` it is listed
+under (the alias, else the owner/name), its `kind` (`approval` or `question`) and its `source`; the
+bell reads `list_repositories` for the aliases at most every five minutes. Every copy of
+`needs-you.js` — `backlog-notify`'s, `backlog-topbar`'s and `backlog-chat`'s — stays byte-equal.
 `sessions` holds each Claude session with an open question once, by the transcript id its
 `link_session` carries and the orchestrator labels its terminal with (`claude.session=<id>`);
 `error` is true while Backlog cannot be read, so a menu keeps its badges rather than clearing
@@ -1705,7 +1733,8 @@ a group, by place and then longest waiting first:
 | 4 | the person commented or asked for changes, and nothing is new | *waiting on author* |
 | 5 | the person approved it, and nothing is new | *approved* |
 
-A row also shows the author, the number and, in red, *checks failing*; a click opens it on GitHub.
+A row also shows the author, the number and, in red, *checks failing*; a click opens [its
+page](#a-pull-requests-page) in the Session area, and the row stays highlighted while it shows.
 The count on the switcher, the rail and each group is places 1 and 2 only. Two filters, a project
 and a team member, sit above the groups, hidden while there is nothing to filter; with nothing open
 the mode reads *No team member is waiting for your review.*, and with nothing left by the filters
@@ -1724,7 +1753,44 @@ mode raises no toast. `reviews.mjs` (the read), `reviews.js` (the groups, filter
 `reviews-poll.js` (the poll, copied byte for byte into `backlog-topbar`) are held by
 `reviews.test.mjs` on recorded gh answers in `tests/fixtures/reviews`.
 
-### Shaping
+### A pull request's page
+
+A click on a row of Reviews writes the pull request to `backlog.selectedReview`
+(`{ repository, alias, number, at }`), makes the tool panes follow nothing
+(`backlog.selectedSession` `{ terminal: null, from: "review", review: "<owner/name>#<number>",
+evidence: ["changes"] }`) and runs `backlog-area.review`, which expands a collapsed Session area —
+leaving full screen — and selects the `review` view: `backlog-reviews` with `props.view: "review"`.
+The Menu stays in Reviews. The Session header reads `webshop #412` — the project's alias and the
+number — with *Review* beside it, and draws no Chat, Terminal or Activity; the Activity pane is
+hidden as on the Notifications page ([the Backlog layout](#the-backlog-layout)). Picking a session,
+a question or New session leaves the page.
+
+The page opens with the title and why it is listed, from the row's place: *Sanne asked for your
+review 2 days ago*, *… pushed changes after your review*, *… opened it …; nobody asked you yet*,
+*Waiting on … since your review …*, *You approved this …*. Its one tab, **Overview** —
+`walkthrough-tab` and `remarks-tab` add theirs — shows:
+
+| Line | From |
+| --- | --- |
+| the description's first paragraph | plain text: a template's `<!-- -->` dropped, cut at 600 characters |
+| Checks | the head commit's: *14 of 14 passed*, *1 of 9 failing* (red), *2 of 9 running*, *No checks* |
+| Other reviewers | each one's latest review but yours, then the open requests: *Milan approved, team web is asked*; *None yet* |
+| Since your review | *You have not reviewed this yet*, *Nothing new*, *2 commits since your review*, or that the branch was pushed again |
+| Reviews posted as | the account chosen for the repository ([GitHub account per repository](#github-account-per-repository)), else gh's active one |
+| **Open on GitHub** | `https://github.com/<owner/name>/pull/<number>`, built from the pick, never an address GitHub gave |
+
+Every word from GitHub is drawn as text: nothing is rendered as Markdown, run or followed.
+
+On each pick the page runs `review.mjs` once: one `gh api graphql` call as the repository's account,
+then, when `list_repositories` names a clone folder for the repository, one `git fetch` there of
+`refs/pull/<number>/head` into `refs/backlog/reviews/<number>` and the base branch into
+`refs/backlog/review-bases/<number>`, from `https://github.com/<owner/name>.git`. The account's token
+reaches that one git process as an HTTP header in git's environment (`GIT_CONFIG_*`), never in an
+argument, a file or the clone's config. The fetch writes those two refs and their objects only — no
+tag, no `FETCH_HEAD`, never the working tree, a branch or the index. The page publishes the result
+as `backlog.reviewChanges` for [the Changes tab](#the-changes-tab). Without a clone folder the
+overview still shows. `review.mjs` and `review-page.js` are held by `review.test.mjs`, the fetch on a
+temporary repository.
 
 `backlog-shaping` is part 1, at the top of Work: one row per session a person marked as shaping work by
 starting its name with `ARTIFACT`, `DESIGN`, `RESEARCH`, `PLAN` or `+PLAN` (a colon, dash or space

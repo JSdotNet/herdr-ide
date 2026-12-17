@@ -152,7 +152,8 @@ export function countText(n) {
 export function followedAddress(selected, focusedAgent, liveAddresses) {
   // A question picked in Notifications with no live terminal (backlog-notify's review.js
   // selection()): nothing to follow, never the focused agent.
-  if (selected?.from === "notifications" && !selected.terminal) return null;
+  // A pull request's page (from "review") follows nothing either.
+  if ((selected?.from === "notifications" || selected?.from === "review") && !selected.terminal) return null;
   const picked = selected?.terminal ?? null;
   if (picked && liveAddresses.has(picked)) return picked;
   return focusedAgent ?? null;
@@ -272,6 +273,34 @@ export function partsOf({ work, branch, base, plan = null }) {
   if (plan !== null && plan !== undefined) parts.push({ kind: "plan", count: plan, label: `Plan · ${plan}` });
   const preferred = work !== 0 || parts.length === 1 ? "work" : parts.some((p) => p.kind === "plan") ? "plan" : "branch";
   return { parts, preferred };
+}
+
+// A pull request's page (backlog-reviews' view "review", `backlog.selectedSession` from "review"):
+// the pane shows that pull request's head, fetched by the page into the repository's clone, against
+// its base — the branch source it already draws. The page publishes the fetch as REVIEW_CHANGES:
+// { review, state: "fetching" | "ready" | "no-clone" | "failed", root, head, base, baseName, files,
+// error }. A copy of backlog-reviews' review-page.js words, since a mod imports only its own folder.
+export const REVIEW_CHANGES = "backlog.reviewChanges";
+export const REVIEW_FETCHING = "Fetching the pull request…";
+export const REVIEW_NO_CLONE = "This repository has to be cloned to see the diff here. Set its clone folder in Backlog.";
+
+// The pull request a selection picks: its `owner/name#412`, or null for anything else.
+export const reviewOf = (selected) => (selected?.from === "review" && !selected.terminal && selected.review ? selected.review : null);
+
+// What the pane shows for a picked pull request: { note } instead of a diff, or { root, source,
+// parts, sha } — one part, the pull request against its base, counted; `sha` the fetched head, so a
+// new push fetched on a re-pick is taken again though the refs keep their names.
+export function reviewShown(review, changes) {
+  const c = changes?.review === review ? changes : null;
+  if (!c || c.state === "fetching") return { note: REVIEW_FETCHING };
+  if (c.state === "no-clone") return { note: REVIEW_NO_CLONE };
+  if (c.state !== "ready" || !c.root || !c.head || !c.base) return { note: c.error ?? "The pull request could not be fetched." };
+  const count = Number.isInteger(c.files) ? c.files : 0;
+  const source = { kind: "branch", branch: c.head, base: c.base };
+  return {
+    root: c.root, source, sha: c.headSha ?? null,
+    parts: { parts: [{ kind: "branch", count, label: `Pull request vs ${c.baseName ?? "base"} · ${count}` }], preferred: "branch", source, planSource: null },
+  };
 }
 
 // Whether the Changes tab has content for the followed checkout (partsOf's answer): uncommitted

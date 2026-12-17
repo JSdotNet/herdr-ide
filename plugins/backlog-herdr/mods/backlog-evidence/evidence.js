@@ -354,7 +354,8 @@ export const isManager = (t) => labelsOf(t)["backlog.agent"] === "project-manage
 export function followedAddress(selected, focusedAgent, liveAddresses) {
   // A question picked in Notifications with no live terminal (backlog-notify's review.js
   // selection()): nothing to follow, never the focused agent.
-  if (selected?.from === "notifications" && !selected.terminal) return null;
+  // A pull request's page (from "review") follows nothing either.
+  if ((selected?.from === "notifications" || selected?.from === "review") && !selected.terminal) return null;
   const picked = selected?.terminal ?? null;
   if (picked && liveAddresses.has(picked)) return picked;
   return focusedAgent ?? null;

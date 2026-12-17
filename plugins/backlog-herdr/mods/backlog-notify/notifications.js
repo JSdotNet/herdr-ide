@@ -6,7 +6,7 @@
 // NOTIFICATIONS_COMMAND); the pick is needs-you.js PICKED. main.js draws and runs these;
 // notifications.test.mjs holds them.
 
-import { ageOf } from "./needs-you.js";
+import { ALL, KINDS, LABELS, ageOf, kindOf, listOrder, passes, projectKey, projectOf } from "./needs-you.js";
 import { findNode, runOf, tabsFor } from "./review.js";
 
 // backlog.selectedSession's `from` for a pick made here (review.js selection()).
@@ -18,23 +18,53 @@ export const PART = "backlog-notifications";
 // The page: a child of the Session area's views stack (layouts/backlog.json).
 const PAGE = Object.freeze({ stack: "views", child: "question" });
 
-const EMPTY = "Nothing waiting on you.";
+export const EMPTY = "Nothing waiting on you.";
+export const NOTHING_MATCHES = "Nothing matches these filters.";
+export const NO_PROJECT = "No project";
+export const ALL_PROJECTS = "All projects";
 const UNTITLED = "Backlog needs you";
+const PLURAL = Object.freeze({ all: "All", approval: "Approvals", question: "Questions" });
 
-const byAsked = (at) => (a, b) => String(at(a) ?? "").localeCompare(String(at(b) ?? ""));
+const grouped = listOrder;
 
-// The rows the part draws from backlog.needsYou: every open question, oldest first (the page's
-// order), each with its age and whether it is the picked one. An unreachable Backlog keeps the rows
-// it last published, flagged by `error`.
-export function rowsFrom(published, pick, now = Date.now()) {
-  const questions = [...(published?.questions ?? [])].sort(byAsked((q) => q.askedAt));
-  const rows = questions.map((q) => ({
-    id: q.id,
-    title: q.title || UNTITLED,
-    age: ageOf(q.askedAt, now),
-    selected: pick?.id != null && q.id === pick.id,
+// The list the bell mode draws from backlog.needsYou and the filters (needs-you.js FILTER's):
+// - `groups`: the questions the filters let through, grouped and ordered (grouped), each group
+//   { key, name, count, rows }, a row { id, title, kind, source, age, selected };
+// - `projects`: the project dropdown — "All projects", then every project with a question open, in
+//   the list's order — each { key, label, on };
+// - `kinds`: All, Approvals, Questions, each { id, label, count, on }, counted in the chosen project;
+// - `filters`: whether they show, only while something waits;
+// - `empty`: "Nothing waiting on you." with nothing open, "Nothing matches these filters." with
+//   nothing let through, else null.
+// An unreachable Backlog keeps what it last published, flagged by `error`.
+export function listOf(published, filter, pick, now = Date.now()) {
+  const f = filter ?? ALL;
+  const all = (published?.questions ?? []).map((q) => ({ ...q, kind: q.kind ?? "question" }));
+  const named = new Map(all.map((q) => [projectKey(q.repository), q.project ?? projectOf(q.repository)]));
+  const nameOf = (key) => (key === "" ? NO_PROJECT : named.get(key) ?? key);
+  const keys = grouped(all).map((g) => g.key);
+  if (f.project != null && !keys.includes(f.project)) keys.push(f.project);
+  const projects = [{ key: null, label: ALL_PROJECTS, on: f.project == null }]
+    .concat(keys.map((key) => ({ key, label: nameOf(key), on: f.project === key })));
+  const inProject = all.filter((q) => passes({ project: f.project, kind: "all" }, q));
+  const kinds = ["all", ...KINDS].map((id) => ({
+    id, label: PLURAL[id], count: id === "all" ? inProject.length : inProject.filter((q) => q.kind === id).length, on: (f.kind ?? "all") === id,
   }));
-  return { count: rows.length, rows, empty: rows.length ? null : EMPTY, error: Boolean(published?.error) };
+  const groups = grouped(all, (q) => passes(f, q)).map((g) => ({
+    key: g.key,
+    name: nameOf(g.key),
+    count: g.items.length,
+    rows: g.items.map((q) => ({
+      id: q.id,
+      title: q.title || UNTITLED,
+      kind: LABELS[q.kind] ?? LABELS.question,
+      source: q.source ?? null,
+      age: ageOf(q.askedAt, now),
+      selected: pick?.id != null && q.id === pick.id,
+    })),
+  }));
+  const empty = all.length === 0 ? EMPTY : groups.length === 0 ? NOTHING_MATCHES : null;
+  return { count: all.length, groups, projects, kinds, filters: all.length > 0, empty, error: Boolean(published?.error) };
 }
 
 // Whether a node shows: neither it nor any node above it hidden, and on every stack's active child.
@@ -64,9 +94,11 @@ export function pageShown(tree) {
   return shownIn(tree, PAGE.child) === true;
 }
 
-// list_needs_you's questions in the page's order: oldest first, as the part lists them.
-export function pageOrder(questions) {
-  return [...(questions ?? [])].sort(byAsked((q) => q.createdAt));
+// list_needs_you's questions the filters let through, in the list's order (listOf), so Previous,
+// Next and the move after an answer page as the list reads.
+export function pageOrder(questions, filter = ALL) {
+  const items = (questions ?? []).map((q) => ({ question: q, id: q.id, repository: q.repository, kind: kindOf(q), askedAt: q.createdAt }));
+  return grouped(items, (item) => passes(filter, item)).flatMap((g) => g.items.map((item) => item.question));
 }
 
 // The question the page shows among `open` (pageOrder's): the picked one while it is open, else

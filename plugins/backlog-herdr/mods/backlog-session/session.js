@@ -623,7 +623,8 @@ export function labelledSession(terminal) {
 export function followedSessionAddress(selected, focusedAgent, agentList, focusedTab = null) {
   // A question picked in Notifications with no live terminal (backlog-notify's review.js
   // selection()): nothing to follow, never the focused agent.
-  if (selected?.from === "notifications" && !selected.terminal) return null;
+  // A pull request's page (from "review") follows nothing either.
+  if ((selected?.from === "notifications" || selected?.from === "review") && !selected.terminal) return null;
   const list = agentList ?? [];
   const picked = selected?.terminal ? list.find((a) => a.address === selected.terminal) ?? null : null;
   const left = picked && focusedTab != null && picked.tab != null && focusedTab !== picked.tab;
