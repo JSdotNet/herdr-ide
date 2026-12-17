@@ -496,6 +496,64 @@ test("watch flags its stuck sessions and blocked runs; steer refuses one not stu
   assert.deepEqual(pm("watch", REPO, runs).out.blocked, []);
 });
 
+test("--every and --stall take whole minutes, bare or with an m; no value falls back to the default", () => {
+  const { minutesOf, STALL_MINUTES } = logic;
+  for (const [value, expected] of [["30", 30], ["30m", 30], ["30M", 30], ["1", 1], ["1440", 1440], [undefined, 30]]) {
+    assert.equal(minutesOf(value, { option: "every", fallback: 30, max: 1440 }), expected, String(value));
+  }
+  assert.equal(minutesOf(undefined, { option: "stall", fallback: STALL_MINUTES }), STALL_MINUTES);
+  assert.equal(minutesOf("20m", { option: "stall", fallback: STALL_MINUTES }), 20);
+  assert.equal(minutesOf("5000", { option: "stall", fallback: STALL_MINUTES }), 5000);
+});
+
+test("anything but whole minutes is refused, naming the option, the value and the unit", () => {
+  const { minutesOf } = logic;
+  for (const value of ["30x", "1h", "5s", "1.5", "0", "-5", "", "30 m", "1441"]) {
+    assert.throws(() => minutesOf(value, { option: "every", fallback: 30, max: 1440 }), (e) => {
+      assert.match(e.message, /--every/);
+      assert.match(e.message, /a whole number of minutes, e\.g\. 30 or 30m/);
+      if (value) assert.ok(e.message.includes(`'${value}'`), e.message);
+      return true;
+    }, String(value));
+  }
+  assert.throws(() => minutesOf("5s", { option: "stall", fallback: 30 }), /--stall.*'5s'/);
+});
+
+test("tick refuses a pace that is not whole minutes before it calls Backlog; 30m checks in at 30", () => {
+  for (const args of [["--every", "30x"], ["--every", "1h"], ["--every", "1.5"], ["--every", "0"], ["--every", "-5"], ["--every"]]) {
+    const { pm, calls } = harness({ check_in: { command: "stop" } });
+    const r = pm("tick", REPO, "--session", "pm", ...args);
+    assert.equal(r.status, 1, args.join(" "));
+    assert.match(r.err, /--every/);
+    assert.match(r.err, /whole number of minutes/);
+    assert.deepEqual(calls(), [], `${args.join(" ")} reached Backlog`);
+  }
+  for (const [args, expected] of [[["--every", "30m"], 30], [["--every", "30"], 30], [[], 30]]) {
+    const { pm, calls } = harness({ check_in: { command: "stop" } });
+    assert.equal(pm("tick", REPO, "--session", "pm", ...args).status, 0);
+    assert.equal(calls()[0].args.heartbeatMinutes, expected, args.join(" "));
+  }
+});
+
+test("watch refuses a stall that is not whole minutes; 20m watches at 20", () => {
+  const { pm, file } = harness({});
+  const runs = file("runs.json", {});
+  const bad = pm("watch", REPO, runs, "--stall", "5s");
+  assert.equal(bad.status, 1);
+  assert.match(bad.err, /--stall/);
+  assert.match(bad.err, /'5s'/);
+  assert.equal(pm("watch", REPO, runs, "--stall").status, 1);
+  assert.equal(pm("watch", REPO, runs, "--stall", "20m").out.stallMinutes, 20);
+  assert.equal(pm("watch", REPO, runs).out.stallMinutes, logic.STALL_MINUTES);
+});
+
+test("the skill names the pace and the stall in minutes", () => {
+  const skill = fs.readFileSync(path.join(SKILL, "SKILL.md"), "utf8");
+  assert.match(skill, /--every <minutes>/);
+  assert.match(skill, /--stall <minutes>/);
+  assert.match(skill, /`30` or `30m`/);
+});
+
 test("a paused tick still beats for the orchestrator; a failed check-in carries on and says so", () => {
   const paused = harness({ check_in: { command: "pause" } });
   const r = paused.pm("tick", REPO, "--session", "pm");

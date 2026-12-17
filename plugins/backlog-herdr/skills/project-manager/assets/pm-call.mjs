@@ -71,7 +71,9 @@ import {
     gateJudgeOf,
     gateDecisionOf,
     gateRouteOf,
+    MAX_HEARTBEAT_MINUTES,
     mergeOrderOf,
+    minutesOf,
     overlapOf,
     readinessOf,
     reviewTargetsOf,
@@ -337,12 +339,20 @@ const optionOf = (rest, name, fallback = null) => {
     return at >= 0 && rest[at + 1] !== undefined ? rest[at + 1] : fallback;
 };
 
+// A minutes option, refused before any call when it is not whole minutes (pm-logic minutesOf). Given
+// with no value, or followed straight by another option, it reads as "" and is refused too.
+const minutesOptionOf = (rest, name, fallback, max) => {
+    const at = rest.indexOf(`--${name}`);
+    const value = at < 0 ? undefined : rest[at + 1] === undefined || String(rest[at + 1]).startsWith("--") ? "" : rest[at + 1];
+    return minutesOf(value, { option: name, fallback, max });
+};
+
 const readFileArg = (spec) => JSON.parse(String(spec ?? "").startsWith("@") ? fs.readFileSync(spec.slice(1), "utf8") : String(spec ?? "{}"));
 
 async function tick(repository, rest) {
     const sessionId = optionOf(rest, "session", process.env.CLAUDE_CODE_SESSION_ID ?? null);
     if (!sessionId) throw new Error("tick needs --session <this session's id> for its check-in.");
-    const every = Number(optionOf(rest, "every", "30"));
+    const every = minutesOptionOf(rest, "every", 30, MAX_HEARTBEAT_MINUTES);
     // A check-in that fails holds nothing back: the tick carries on and says so (standing-session.md).
     let checkIn;
     let limits = null;
@@ -405,8 +415,8 @@ async function tick(repository, rest) {
 
 // The stuck sessions and the blocked runs, from the runs the model read for the last tick's watch list.
 function watch(repository, rest) {
+    const stall = minutesOptionOf(rest, "stall", STALL_MINUTES);
     const runsBySession = readFileArg(rest[0]);
-    const stall = Number(optionOf(rest, "stall", String(STALL_MINUTES)));
     const state = readState(repository);
     const now = Date.now();
     const stuck = state.watch
