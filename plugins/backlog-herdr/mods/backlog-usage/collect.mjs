@@ -31,8 +31,11 @@
 //             (resets of the limit inside the window) and earlier weeks; codex: the newest
 //             rate_limits (primary, secondary, plan) and, for its weekly window, the reading, the
 //             hourly trail, recent samples and its restarts (week: { pct, resets, trail, samples, restarts },
-//             codexTrail) and the earlier weeks' peaks (weeks); accounts, only when an account has
-//             a statusline file: { <id>: { name, at, fiveHour, week } }, its reading as it is
+//             codexTrail) and the earlier weeks' peaks (weeks); accounts, every account the agent
+//             settings name: { <id>: { name, at, fiveHour, week, refusal, source } }, its statusline
+//             reading as it is (null without one), the file it is read from, and its latest weekly
+//             refusal of the last REFUSAL_DAYS ({ kind: week | fable-week, at, resets }, latestRefusal;
+//             not from --limits); claudeAccount, ~/.claude's the same way ({ name: Default, ... })
 //   top       the TOP_MOST biggest sessions by tokens of the last TOP_DAYS, both agents
 //   recent    what each project spent in the last 60 and 15 minutes (replies, tokens, cost)
 //   older     Claude Code's own daily counts from before the first transcript
@@ -42,6 +45,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const V = 3; // the document
 const STATE_V = 1; // history.json and limits.json
@@ -58,6 +62,7 @@ const RECENT_SHORT_MS = 15 * 60000;
 const HOURLY_DAYS = 8; // the days (today included) whose rows keep their hour
 const SETTLED_DAYS = 2; // a day at least this old is merged into history
 const TRAIL_WEEKS = 12; // weekly-limit trails kept
+const REFUSAL_DAYS = 28; // a weekly refusal older than this says nothing of the account's week
 // A weekly reading this many points under the believed one can be a reset of the limit, not
 // noise (two servers a tick apart). Claude's (claudeStep) and Codex's (codexTrail) are believed
 // once a second reading at least CONFIRM_MS later says it too (Claude's at once when its
@@ -699,6 +704,28 @@ class Collector {
     this.claude = new Map(); // file -> state
     this.codex = new Map();
     this.heads = new Map(); // file -> its first cwd, for files that are not on this disk
+    // Each host account's latest weekly refusals, by account id ('default': ~/.claude's) and kind:
+    // { week | 'fable-week': { kind, at, resets } }.
+    this.refusals = new Map();
+  }
+
+  // A refusal line (`error` "rate_limit", the field the Backlog app reads in
+  // ClaudeTranscriptEvents too): `quotaLimits.rateLimitType` seven_day is the weekly limit,
+  // seven_day_overage_included Fable's; five_hour and the rest are no week's. Only the host's
+  // transcripts: a dev container's Claude is no account the settings name.
+  refusal(src, o) {
+    if (src.where !== 'host') return;
+    const q = o.quotaLimits;
+    const type = q && typeof q === 'object' ? q.rateLimitType : null;
+    const kind = type === 'seven_day' ? 'week' : type === 'seven_day_overage_included' ? 'fable-week' : null;
+    if (!kind) return;
+    const at = Date.parse(o.timestamp);
+    if (!Number.isFinite(at)) return;
+    const resets = typeof q.resetsAt === 'number' && Number.isFinite(q.resetsAt) ? q.resetsAt * 1000 : null;
+    const id = src.account || 'default';
+    let kinds = this.refusals.get(id);
+    if (!kinds) { kinds = {}; this.refusals.set(id, kinds); }
+    if (!kinds[kind] || at > kinds[kind].at) kinds[kind] = { kind, at, resets };
   }
 
   line(src, file, s) {
@@ -731,6 +758,7 @@ class Collector {
       return;
     }
     if (o.type !== 'assistant') return;
+    if (o.error === 'rate_limit') this.refusal(src, o);
     const m = o.message;
     const u = m && m.usage;
     if (!u || typeof u !== 'object') return;
@@ -804,8 +832,36 @@ function decodeProjdir(dir) {
   return path.basename(dir).replace(/-/g, '/') || '/';
 }
 
-// Maps raw project paths to the paths rows show.
-function projectMapper(raws, wt) {
+// A folder's `.git` as text: a worktree's (or a submodule's) `.git` file; '' for a `.git` folder,
+// a checkout of its own; null when there is none or it can't be read.
+function gitFileOf(dir) {
+  try { return fs.readFileSync(path.join(dir, '.git'), 'utf8'); } catch (e) { return e && e.code === 'EISDIR' ? '' : null; }
+}
+
+// The repository a `.git` file's `gitdir: <R>/.git/worktrees/<name>` names, with forward slashes;
+// null for any other `.git` (a submodule's, a checkout's own).
+function worktreeRepo(text, dir) {
+  const m = /^gitdir:\s*(.+?)\s*$/m.exec(text || '');
+  if (!m) return null;
+  let g = m[1].replace(/\\/g, '/');
+  if (!/^([A-Za-z]:)?\//.test(g)) g = path.resolve(dir, g).replace(/\\/g, '/');
+  const w = /^(.+)\/\.git\/worktrees\/[^/]+\/?$/.exec(g);
+  return w ? w[1] : null;
+}
+
+// Maps raw project paths to the paths rows show, by the first rule that matches:
+//   1. a Claude Code worktree (<repo>/.claude/worktrees/<name>) and a herdr worktree
+//      (<herdr root>/<Repo>/<slug>) fold into their project, as they always have;
+//   2. a live worktree, whose `.git` file (its own, or that of the folder it sits in) names its
+//      repository, folds into that repository, the tail below the worktree kept;
+//   3. a folder under a `worktrees` folder, at a fixed place: <pre>/worktrees/<host>/<Repo>/<name>[/tail]
+//      (Claude Desktop's D:/worktrees/claude/<Repo>/<name>), or <pre>/worktrees/<Repo>/<name>,
+//      folds into the one known checkout named <Repo> (a known folder holding a `.git`, or a
+//      repository rule 2 found), the tail below <name> kept. It reads the worktree's path alone,
+//      so a deleted worktree folds the same way; no other segment is ever a candidate;
+//   4. else the path stays.
+// `gitFile` reads a folder's `.git` (gitFileOf), once per folder for the whole collection.
+function projectMapper(raws, wt, { gitFile = gitFileOf } = {}) {
   const byBase = new Map();
   for (const r of raws) {
     if (r.where !== 'host') continue;
@@ -816,7 +872,8 @@ function projectMapper(raws, wt) {
     byBase.get(b).add(p);
   }
   const unique = (b) => { const s = byBase.get(b); return s && s.size === 1 ? [...s][0] : null; };
-  return (p) => {
+  // Rule 1.
+  const folded = (p) => {
     p = claudeWorktree(p);
     if (p.startsWith(wt + '/')) {
       const rest = p.slice(wt.length + 1).split('/');
@@ -827,6 +884,71 @@ function projectMapper(raws, wt) {
       }
     }
     return p;
+  };
+  // Rule 2: up from the folder to the first `.git`, whose worktree names its repository.
+  const gits = new Map(); // folder -> its repository, false (a .git of no worktree) or null (none)
+  const live = (p) => {
+    let tail = '';
+    for (let d = p; ;) {
+      if (!gits.has(d)) { const text = gitFile(d); gits.set(d, text === null ? null : worktreeRepo(text, d) || false); }
+      const r = gits.get(d);
+      if (r === false) return null;
+      if (r) return r + tail;
+      const i = d.lastIndexOf('/');
+      const up = d.slice(0, i);
+      if (i <= 0 || /^[A-Za-z]:$/.test(up)) return null;
+      tail = d.slice(i) + tail;
+      d = up;
+    }
+  };
+  // Rule 2 reads the host's disk, so it is for the host's folders alone.
+  const early = (p, host = true) => { const f = folded(p); return f !== p ? f : (host && live(p)) || p; };
+  // Rule 3's checkouts by name: the host's known folders (after rules 1 and 2, the herdr root's
+  // left out) that hold a `.git`, a folder or a file, and the repositories rule 2 found. A folder
+  // with no `.git` (D:/Repos, a home folder) is never one.
+  const checkouts = new Map(); // basename -> the checkouts of that name
+  const isCheckout = (k) => { if (!gits.has(k)) { const text = gitFile(k); gits.set(k, text === null ? null : worktreeRepo(text, k) || false); } return gits.get(k) !== null; };
+  const seen = new Set();
+  for (const r of raws) {
+    if (r.where !== 'host') continue;
+    const k = early(r.path);
+    if (seen.has(k) || k === wt || k.startsWith(wt + '/')) continue;
+    seen.add(k);
+    const found = k !== r.path && folded(r.path) === r.path; // a repository rule 2 named
+    if (!found && !isCheckout(k)) continue;
+    const b = path.posix.basename(k);
+    if (!checkouts.has(b)) checkouts.set(b, []);
+    if (!checkouts.get(b).includes(k)) checkouts.get(b).push(k);
+  }
+  const checkoutNamed = (b) => { const l = checkouts.get(b); return l && l.length === 1 ? l[0] : null; };
+  // Rule 3 at fixed places only, after a `worktrees` segment: <pre>/worktrees/<host>/<Repo>/<name>
+  // (Claude Desktop's D:/worktrees/claude/Backlog/<name>), then <pre>/worktrees/<Repo>/<name> when
+  // the path ends at <name>. A deeper path whose <Repo> level names no checkout stays: past that
+  // level nothing tells a host folder from a repository's (`claude` from Backlog).
+  const beside = (p) => {
+    const parts = p.split('/');
+    const w = parts.findIndex((x, i) => i > 0 && x.toLowerCase() === 'worktrees');
+    if (w < 0) return p;
+    const at = (repo, name) => {
+      const q = checkoutNamed(parts[repo]);
+      if (!q || p === q || p.startsWith(q + '/')) return null;
+      const tail = parts.slice(name + 1).join('/');
+      return tail ? `${q}/${tail}` : q;
+    };
+    if (parts.length > w + 3) return at(w + 2, w + 3) ?? p;
+    if (parts.length === w + 3) return at(w + 1, w + 2) ?? p;
+    return p;
+  };
+  const memo = new Map();
+  return (p, where = 'host') => {
+    const key = where === 'host' ? p : `${where}\u0001${p}`;
+    let k = memo.get(key);
+    if (k === undefined) {
+      const e = early(p, where === 'host');
+      k = e !== p ? e : beside(p);
+      memo.set(key, k);
+    }
+    return k;
   };
 }
 
@@ -1002,7 +1124,7 @@ function finish(col, sources, home, now) {
   // --- Claude cost
   const rate = new Map(); // model -> [usd, weight]
   for (const s of sessions.values()) {
-    s.project = s.src.project || mapProject(s.raw);
+    s.project = s.src.project || mapProject(s.raw, s.src.where);
     s.groups = new Map();
     for (const m of s.msgs) {
       let g = s.groups.get(m.model);
@@ -1121,7 +1243,7 @@ function finish(col, sources, home, now) {
     const meta = st.meta || {};
     const src = meta.source;
     const sub = !!(src && typeof src === 'object' && src.subagent) || meta.thread_source === 'subagent';
-    const base = { agent: 'codex', where: st.src.where, box: st.src.box, project: st.src.project || mapProject(st.raw) };
+    const base = { agent: 'codex', where: st.src.where, box: st.src.box, project: st.src.project || mapProject(st.raw, st.src.where) };
     const sid = `${st.src.id}:${meta.session_id || meta.id || path.basename(st.file, '.jsonl')}`;
     for (const ev of st.events) {
       const b = best.get(ev.fp);
@@ -1223,18 +1345,40 @@ function finish(col, sources, home, now) {
 
 // ---------------------------------------------------------------- limits and history
 
+const statuslineFile = (configDir) => path.join(configDir, 'statusline', '.usage-cache.json');
+
 function claudeLimits(home) {
-  return claudeLimitsAt(path.join(home, '.claude', 'statusline', '.usage-cache.json'));
+  return claudeLimitsAt(statuslineFile(path.join(home, '.claude')));
 }
 
-// Each account's statusline reading, as it is (no history is kept for it), by id; null when none has one.
-function accountLimits(accounts) {
+// The weekly refusal an account shows from its kinds' latest ({ week, 'fable-week' }: Collector's
+// refusals): of those in the last REFUSAL_DAYS, the latest whose reset is still ahead, else the
+// latest; null when there is none. A refusal says when the limit was hit and when it resets, never
+// how much of it is used.
+function latestRefusal(kinds, now) {
+  const recent = Object.values(kinds ?? {}).filter((r) => r && r.at >= now - REFUSAL_DAYS * 86400000 && r.at <= now + 60000);
+  const latest = (l) => l.reduce((a, r) => (!a || r.at > a.at ? r : a), null);
+  const ahead = latest(recent.filter((r) => r.resets !== null && r.resets > now));
+  const r = ahead ?? latest(recent);
+  return r ? { kind: r.kind, at: r.at, resets: r.resets } : null;
+}
+
+// One Claude account's limits: its statusline reading as it is (`week` null without one), the file
+// that reading is looked for in (`source`), and, from a full collection, its latest weekly refusal.
+function accountEntry(name, l, source, refusal) {
+  return { name, at: l?.at ?? null, fiveHour: l?.fiveHour ?? null, week: l?.week ?? null, ...(refusal === undefined ? {} : { refusal }), source };
+}
+
+// Every account the agent settings name, by id, whether it has a reading or not; null for none.
+// `refusals` (Collector's, by account id) only from a full collection: the limits step parses no
+// transcript, so its entries carry no `refusal`.
+function accountLimits(accounts, refusals = null, now = Date.now()) {
   const out = {};
   for (const a of accounts) {
-    const l = claudeLimitsAt(path.join(a.configDir, 'statusline', '.usage-cache.json'));
-    if (!l) continue;
-    delete l.obs;
-    out[a.id] = { name: a.name, at: l.at, fiveHour: l.fiveHour, week: l.week };
+    const source = statuslineFile(a.configDir);
+    const l = claudeLimitsAt(source);
+    if (l) delete l.obs;
+    out[a.id] = accountEntry(a.name, l, slashes(source), refusals ? latestRefusal(refusals.get(a.id), now) : undefined);
   }
   return Object.keys(out).length ? out : null;
 }
@@ -1530,7 +1674,9 @@ async function main(argv) {
   const stateDir = opt.state === null ? null : opt.state ? path.resolve(opt.state) : path.join(home, '.local', 'state', 'herdr-usage');
   const appHome = opt.appHome ? path.resolve(opt.appHome) : process.env.HERDR_APP_HOME ? path.resolve(process.env.HERDR_APP_HOME) : path.join(home, '.config', 'herdr-app');
   const accounts = readAccounts(appHome, home);
-  const perAccount = accountLimits(accounts);
+  const ownSource = slashes(statuslineFile(path.join(home, '.claude')));
+  // ~/.claude's account as the other accounts' entries say theirs, its week as believed.
+  const defaultAccount = (l, refusal) => accountEntry('Default', l && { at: l.at, fiveHour: l.fiveHour, week: l.week && { pct: l.week.pct, resets: l.week.resets } }, ownSource, refusal);
 
   // The sidebar widget's poll: Claude's reading by the same rule as a collection's, from the
   // statusline's file and limits.json alone.
@@ -1550,7 +1696,8 @@ async function main(argv) {
       }
     }
     if (limits) delete limits.obs;
-    process.stdout.write(JSON.stringify({ v: V, at: now, limits: { claude: limits, ...(perAccount ? { accounts: perAccount } : {}) } }, null, opt.pretty ? 1 : 0) + '\n');
+    const perAccount = accountLimits(accounts);
+    process.stdout.write(JSON.stringify({ v: V, at: now, limits: { claude: limits, claudeAccount: defaultAccount(limits), ...(perAccount ? { accounts: perAccount } : {}) } }, null, opt.pretty ? 1 : 0) + '\n');
     return;
   }
 
@@ -1601,6 +1748,8 @@ async function main(argv) {
     }
   }
   if (limits) delete limits.obs;
+  const perAccount = accountLimits(accounts, col.refusals, now);
+  const claudeAccount = defaultAccount(limits, latestRefusal(col.refusals.get('default'), now));
   // Codex's estimates, from history's rows too, never kept there.
   rows = rows.map((r) => {
     if (r.agent !== 'codex') return r;
@@ -1637,7 +1786,7 @@ async function main(argv) {
       docker: dk.status,
       dockerMs: dk.ms,
     },
-    limits: { claude: limits, codex, ...(perAccount ? { accounts: perAccount } : {}) },
+    limits: { claude: limits, claudeAccount, codex, ...(perAccount ? { accounts: perAccount } : {}) },
     rows,
     sessions,
     older,
@@ -1649,8 +1798,20 @@ async function main(argv) {
   process.stdout.write(JSON.stringify(doc, null, opt.pretty ? 1 : 0) + '\n');
 }
 
+// The parts the tests read on their own (node --test projects.test.mjs, refusals.test.mjs).
+export { projectMapper, gitFileOf, accountLimits, claudeLimitsAt, latestRefusal, Collector };
+
 const evalMode = /\[eval\d*\]$/.test(import.meta.url);
-main(process.argv.slice(evalMode ? 1 : 2)).catch((e) => {
-  process.stderr.write(`collect: ${e && e.stack ? e.stack : e}\n`);
-  process.exit(1);
-});
+// Run when started (node collect.mjs, or its text through -e), not when a test imports it.
+function started() {
+  try {
+    const real = (p) => { const r = fs.realpathSync(p); return process.platform === 'win32' ? r.toLowerCase() : r; };
+    return Boolean(process.argv[1]) && real(process.argv[1]) === real(fileURLToPath(import.meta.url));
+  } catch { return true; }
+}
+if (evalMode || started()) {
+  main(process.argv.slice(evalMode ? 1 : 2)).catch((e) => {
+    process.stderr.write(`collect: ${e && e.stack ? e.stack : e}\n`);
+    process.exit(1);
+  });
+}

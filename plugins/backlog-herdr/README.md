@@ -349,7 +349,7 @@ Apache-2.0 project) and says in `CHANGES.md` where it came from and what changed
 
 | Copy | Derived from | Why |
 | --- | --- | --- |
-| `mods/backlog-usage` | Power Tools `agent-usage` at `a611f0b` | Windows paths put every project in "Other folders" and left each worktree a project of its own |
+| `mods/backlog-usage` | Power Tools `agent-usage` at `a611f0b` | Windows paths put every project in "Other folders" and left each worktree a project of its own; Backlog adds the Claude accounts, each account's week as far as it is known, and `statusline.mjs`, the statusline reading's writer |
 | `mods/backlog-chat` | Herdr Zoo `claude-chat` at `b5f79d4` | Backlog's header and question card ([The chat](#the-chat)); it worked on Windows as it was |
 | `mods/backlog-changes` | Power Tools `git-diff` at `a611f0b` | The selected session's diff, and notes on its lines a session reads from Backlog ([The Changes tab](#the-changes-tab)) |
 | `mods/backlog-artifacts` | Power Tools `file-editor` at `a611f0b`, its HTML preview alone | The Artifacts tab ([Artifacts](#artifacts)); its `html-preview.py` found no Chrome on Windows, which keeps it off `PATH` |
@@ -1452,10 +1452,21 @@ lights stay, at the root's `traffic_lights`, and the brand leaves them room insi
 The weekly meter runs Agent Usage's limits step — `collect.mjs --limits` in the installed
 `backlog-usage`, the same light poll its glance makes — every minute while the window is visible,
 and takes the reading the Agent Usage dialog publishes in `backlog-usage.limits` when that one is
-newer. It reads *—* until Claude Code's statusline has written a reading. A click opens the Agent
+newer. It reads *—* until a statusline has written a reading into
+`<account folder>/statusline/.usage-cache.json`; nothing Backlog installs writes one, and
+`backlog-usage`'s `statusline.mjs` is the writer to wire in by hand (below). A click opens the Agent
 Usage dialog. The meter is the Default account's (`~/.claude`); once another
 [account](#accounts)'s folder holds a statusline reading, a short line beside it names each, as
-`Work 70%`, and the Agent Usage dialog offers a choice of account over its ranges.
+`Work 70%`. The Agent Usage dialog offers a choice of account over its ranges, and shows a row for
+each account under the verdict: its reading, else the weekly limit its transcripts say it hit and
+when that resets, else why there is nothing — never a percentage no reading gave.
+
+`statusline.mjs` takes the document Claude Code pipes to an account's `statusLine` command, writes
+its `rate_limits` to that account's cache file, and hands the same document on to the command given
+after `--`, printing what that prints. To wire it, put it in front of the account's own command in
+its `settings.json`:
+`"statusLine": { "type": "command", "command": "node <herdr app home>/mods/backlog-usage/statusline.mjs -- <the command there before>" }`.
+Claude Code passes `rate_limits` only to claude.ai subscribers, after a session's first reply.
 
 The budget meter and Stop all agents read `get_agent_limits` every 30 seconds while the window is
 visible (local ADR 0080 §4, §6). The meter is today's uncached spend — the figure
