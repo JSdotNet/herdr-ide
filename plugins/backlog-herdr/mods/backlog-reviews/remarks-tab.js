@@ -1,6 +1,6 @@
 // The Remarks tab of a pull request's page: what it draws from the stored remarks.json — the list
 // ./remarks-store.mjs keeps, [{ id, head, from, decision: null | "approved" | "rejected", kind, file,
-// line, side, text }] — and the Review card's state (./review-session.js cardsOf). Pure, so the tests
+// line, side, text, posted? }] — and the Review card's state (./review-session.js cardsOf). Pure, so the tests
 // load it without herdr; main.js draws it and changes a remark through remarks.mjs.
 //
 //   not-started  what the skill does and Review it
@@ -26,6 +26,17 @@ export const CHANGED_SINCE = "The pull request changed since this review: its re
 export const OLDER = "on an older commit";
 export const NO_SKILL = "The installed backlog-herdr has no pr-review skill: update the plugin to review here.";
 export const REVIEWING = "reviewing";
+export const POSTED = "Posted";
+export const MESSAGE_LABEL = "Message to go with them, optional";
+// The bar's three buttons, in the order drawn: Comment only alone on the left, the others on the right.
+export const POST_ACTIONS = Object.freeze([
+  { id: "COMMENT", label: "Comment only" },
+  { id: "REQUEST_CHANGES", label: "Request changes" },
+  { id: "APPROVE", label: "Approve pull request" },
+]);
+export const POSTING = "Posting the review…";
+export const NEEDS_WORDS = "Approve a remark or write a message first.";
+export const NO_HEAD = "The pull request's head commit is not read yet.";
 
 const filled = (v) => typeof v === "string" && v.trim() !== "";
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -52,12 +63,16 @@ export function remarksOf(stored) {
       id: r.id, kind: r.kind, file: r.file, text: String(r.text), from: r.from === "review" ? "review" : "person",
       line: Number.isInteger(r.line) && r.line > 0 ? r.line : null, side: r.side === "old" ? "old" : "new",
       head: filled(r.head) ? r.head : null, decision: decisionOf(r), edited: Number.isFinite(r.editedAt),
+      posted: r.posted && typeof r.posted === "object" ? { url: filled(r.posted.url) ? r.posted.url : null, at: Number.isFinite(r.posted.at) ? r.posted.at : null } : null,
     }));
   return { list };
 }
 
 // How many remarks wait on the person's decision.
 export const undecidedOf = (list) => (list ?? []).filter((r) => r.decision === null).length;
+// The approved remarks not posted yet and made for `head` (or with no head): what a press sends.
+const forHead = (r, head) => !r.head || !head || r.head === head;
+export const toPostOf = (list, head = null) => (list ?? []).filter((r) => r.decision === "approved" && !r.posted && forHead(r, head));
 
 // Where a remark is, as its row says it: `SignInHandler.cs:17`, `… (removed line)` on the old side.
 export function placeOf(remark) {
@@ -73,6 +88,7 @@ export function rowOf(remark, head = null) {
   return {
     ...remark, place: placeOf(remark), struck: d === "rejected", older: Boolean(head && remark.head && remark.head !== head) ? OLDER : null,
     approve: { label: d === "approved" ? "Approved" : "Approve", on: d === "approved" },
+    posted: remark.posted ? { label: POSTED, url: remark.posted.url } : null,
     reject: { label: d === "rejected" ? "Rejected" : "Reject", on: d === "rejected" },
     tip: `${remark.from === "person" ? "Your remark" : "Claude's remark"} on ${remark.file}${remark.line ? ` line ${remark.line}` : ""}`,
   };
@@ -130,4 +146,46 @@ export function remarksTabOf({ card = null, stored = null, reviewed = null, head
   const older = Boolean(head && reviewed && reviewed !== head);
   const done = { ...base, state: older ? "outdated" : "done", text: remarks.length ? null : NOTHING };
   return older ? { ...done, note: CHANGED_SINCE, actions: again, disabled: card.again ?? null } : done;
+}
+
+// The bar under the remarks: what a press posts and to whose pull request, how many stay here, and
+// the three buttons. `list` is remarksOf's list, `message` the words typed, `author` the pull
+// request's author, `busy` true while a post runs, `moved` true when the review ran at another head
+// (nothing can be posted then), `head` the page's head commit (null while unread), `last`
+// post-review.mjs's last answer for this pull request and `prUrl` the pull request's page.
+//   { line, actions: [{ id, label, disabled }], note: { tone, text, again, url } | null }
+export function postBarOf({ list = [], message = "", author = null, busy = false, moved = false, head = "known", last = null, prUrl = null } = {}) {
+  const toPost = toPostOf(list, head === "known" ? null : head).length;
+  const undecided = undecidedOf(list);
+  const rejected = (list ?? []).filter((r) => r.decision === "rejected").length;
+  const older = head && head !== "known" ? (list ?? []).filter((r) => r.decision === "approved" && !r.posted && !forHead(r, head)).length : 0;
+  const whose = author ? `${author}'s pull request` : "the pull request";
+  const posting = toPost === 0 ? "No remarks" : count(toPost, "approved remark");
+  const stay = [undecided ? `${undecided} still to decide` : null, rejected ? `${rejected} rejected` : null, older ? `${older} approved ${OLDER}` : null].filter(Boolean);
+  const line = `${posting} will be posted to ${whose}.${stay.length ? ` ${stay.join(stay.length > 2 ? ", " : " and ")} ${undecided + rejected + older === 1 ? "stays" : "stay"} here.` : ""}`;
+  const words = filled(message);
+  const off = (id) => {
+    if (busy) return POSTING;
+    if (moved) return CHANGED_SINCE;
+    if (!head) return NO_HEAD;
+    if (id !== "APPROVE" && toPost === 0 && !words) return NEEDS_WORDS;
+    return null;
+  };
+  return { line, actions: POST_ACTIONS.map((a) => ({ ...a, disabled: off(a.id) })), note: busy ? { tone: "info", text: POSTING } : postNoteOf(last, prUrl) };
+}
+
+// What the bar says after a press, from post-review.mjs's answer: { tone, text, again, url } or null.
+export function postNoteOf(last, prUrl = null) {
+  if (!last?.outcome) return null;
+  const why = last.error ? String(last.error) : "";
+  switch (last.outcome) {
+    case "posted": return { tone: "info", text: "The review is posted.", again: false, url: last.review?.url ?? prUrl };
+    case "moved": return { tone: "warning", text: why || "The pull request moved on since this review: nothing was posted.", again: true, url: null };
+    case "refused": return { tone: "error", text: `GitHub refused the review: ${why || "it gave no reason"}. Your remarks and message are kept.`, again: false, url: null };
+    case "lost": return { tone: "warning", text: `${why} Post it again.`.trim(), again: false, url: null };
+    case "unknown": return { tone: "error", text: `${why} Look on the pull request before you post again.`.trim(), again: false, url: prUrl };
+    case "failed": return { tone: "error", text: why || "Nothing was posted.", again: false, url: null };
+    case "off": return { tone: "warning", text: why || NEEDS_WORDS, again: false, url: null };
+    default: return { tone: "error", text: why || "The review could not be posted.", again: false, url: null };
+  }
 }

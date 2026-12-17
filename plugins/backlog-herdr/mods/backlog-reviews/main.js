@@ -29,7 +29,9 @@
 // Its Remarks tab (./remarks-tab.js) draws the stored remarks.json, read with the same status: Approve,
 // Reject and Edit change it through remarks.mjs, which writes through the store the skills write
 // through (./remarks-store.mjs), and a remark's pick shows its line in Changes with the remark under
-// it. In the mode, each row says "3 to decide" or "reviewing" (review-session.mjs marks).
+// it. In the mode, each row says "3 to decide" or "reviewing" (review-session.mjs marks). The bar
+// under the remarks posts the approved ones as one GitHub review through post-review.mjs — only a press
+// on Comment only, Request changes or Approve pull request runs it, one at a time.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popover, Textarea, TextareaState } from "gpui-base";
@@ -44,7 +46,7 @@ import { viewOf } from "./reviews.js";
 import { OPEN_PAGE, PICKED_REVIEW, REVIEW_CHANGES, SELECTED, changesOf, cloneFrom, pageOf, pickOf, reviewKey, rowOf } from "./review-page.js";
 import { FIND_MS, NO_CLONE_CARD, REPORT_MS, keyParts, accountOf, cardsOf, deliveryOf, openedTab, recordOf, sessionKey, sessionLabels, sessionTabName, sessionTerminal, sessionsToEnd, skillMessage, startArguments, startedTerminal, undoStart } from "./review-session.js";
 import { ASK_LABEL, REVIEW_JUMP, askText, jumpOf, placeOf, restLabel, walkTabOf } from "./walkthrough-tab.js";
-import { REMARKS_CHANGED, remarkJumpOf, remarksOf, remarksTabOf, rowNoteOf, tabNoteOf } from "./remarks-tab.js";
+import { MESSAGE_LABEL, REMARKS_CHANGED, REVIEW_AGAIN, postBarOf, remarkJumpOf, remarksOf, remarksTabOf, rowNoteOf, tabNoteOf } from "./remarks-tab.js";
 
 const MENU_STACK = "menu-modes";
 const CHILD = "backlog-reviews";
@@ -100,6 +102,8 @@ const sessionScript = (home) => `${home}/mods/${CHILD}/review-session.mjs`;
 const MARKS_MS = 5_000;
 // How long an edit waits after the last key before it is saved.
 const EDIT_MS = 400;
+// One post-review.mjs run: three gh calls of up to 30 s each.
+const POST_TIMEOUT_MS = 150_000;
 // The entry sessions' launch profile and the repository's account: what a review session starts under.
 const entryProfile = (repository) => launchProfile("entries", {
   appHome: appHome(),
@@ -352,6 +356,14 @@ export default class Reviews extends View {
     this.remarkBusy = false;
     this.remarkError = null;
     this.remarksSeen = shared(REMARKS_CHANGED)?.at ?? 0;
+    // The bar under the remarks: the message box, the words kept per pull request while another is
+    // shown, a post under way, and post-review.mjs's last answer ({ key, doc }).
+    this.postMessage = TextareaState.new({ placeholder: "" });
+    this.postMessage.on("change", (_e, cx) => cx?.notify());
+    this.messages = {};
+    this.messageKey = null;
+    this.posting = false;
+    this.postLast = null;
     if (checking()) return;
     cx.timer.every(TICK_MS, (cx) => { this.followPick(cx); this.followSession(cx); this.saveEdit(cx); this.followRemarks(); });
     cx.timer.every(AGES_MS, (cx) => { if (app()?.visible !== false) cx.notify(); });
@@ -377,6 +389,7 @@ export default class Reviews extends View {
       this.remarkPicked = null;
       this.editing = null;
       this.remarkError = null;
+      this.keepMessage(reviewKey(pick));
     }
     this.reading = true;
     setShared(REVIEW_CHANGES, changesOf(pick, this.doc));
@@ -714,9 +727,83 @@ export default class Reviews extends View {
     cx.notify();
   }
 
+  // The message box holds the words of the pull request shown; another's are kept until it shows again.
+  keepMessage(key) {
+    if (this.messageKey === key) return;
+    if (this.messageKey) this.messages[this.messageKey] = this.postMessage.value();
+    this.messageKey = key;
+    this.postMessage.set_value(this.messages[key] ?? "");
+  }
+
+  // A press of the bar: post-review.mjs posts the approved remarks as one review at the page's head.
+  // The buttons are off while it runs, so a second press posts nothing. Posted: the remarks read again,
+  // the message cleared. Anything else keeps every remark and the message, and says why.
+  postReview(key, event, head, cx) {
+    const pr = keyParts(key);
+    if (this.posting || !pr || !head) return;
+    this.posting = true;
+    this.postLast = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await this.flushEdit(cx);
+        const home = slashed(appHome());
+        const message = this.postMessage.value();
+        const argv = [`${home}/mods/${CHILD}/post-review.mjs`, "--repository", pr.repository, "--number", String(pr.number),
+          "--event", event, "--head", head, "--app-home", home, ...(message.trim() ? ["--message", message] : [])];
+        const r = await exec("node", argv, { timeout: POST_TIMEOUT_MS }).catch((e) => ({ code: null, stderr: String(e?.message ?? e) }));
+        let doc = null;
+        try { doc = r?.code === 0 ? JSON.parse(String(r.stdout).trim()) : null; } catch { doc = null; }
+        if (!doc?.outcome) {
+          // No answer from the script: whether GitHub took the review is not known here.
+          doc = { outcome: "unknown", error: `post-review.mjs gave no answer (${String(r?.stderr ?? "").trim() || "no output"}).` };
+        }
+        this.postLast = { key, doc };
+        if (Array.isArray(doc.remarks) && this.status?.key === key && this.status.doc) this.status = { key, doc: { ...this.status.doc, remarks: { list: doc.remarks } } };
+        if (doc.outcome === "posted") {
+          if (this.messageKey === key) this.postMessage.set_value("");
+          delete this.messages[key];
+          this.statusAt = 0;
+          setShared(REMARKS_CHANGED, { review: key, at: Date.now() });
+          this.remarksSeen = shared(REMARKS_CHANGED)?.at ?? this.remarksSeen;
+        }
+      } finally {
+        this.posting = false;
+        cx.notify();
+      }
+    });
+  }
+
   remarksAct(key, id, cx) {
     if (id === "start") return this.startSkill(key, "review", cx);
     if (id === "stop" || id === "show") return this.act("review", id, cx);
+  }
+
+  // The bar under the remarks: what will be posted and to whose pull request, the message, and the
+  // three buttons (./remarks-tab.js postBarOf).
+  postBar(t, key, view) {
+    const head = this.doc?.pr?.head ?? this.doc?.changes?.headSha ?? null;
+    const last = this.postLast?.key === key ? this.postLast.doc : null;
+    const bar = postBarOf({
+      list: remarksOf(this.status?.key === key ? this.status.doc?.remarks : null)?.list ?? [], message: this.postMessage.value(),
+      author: this.doc?.pr?.author ?? null, busy: this.posting, moved: view.state === "outdated", head, last, prUrl: this.doc?.pr?.url ?? null,
+    });
+    const press = (a) => buttonStyle(div().id(`review-post-${a.id}`), { primary: a.id === "APPROVE" && !a.disabled }).flex_none().cursor_pointer()
+      .when(Boolean(a.disabled), (el) => el.opacity(0.6).tooltip(a.disabled))
+      .on_click((_e, cx) => { if (!a.disabled) this.postReview(key, a.id, head, cx); })
+      .child(a.label);
+    const [comment, ...right] = bar.actions;
+    return v_flex().id("review-post").gap(8).pt(12).border_t_1().border_color(t.border)
+      .child(div().id("review-post-line").child(bar.line))
+      .child(div().text_size(12).text_color(t.muted).child(MESSAGE_LABEL))
+      .child(Textarea.new(this.postMessage).w_full().min_h(56).px(8).py(6).rounded(8).border_1().border_color(t.input ?? t.border).bg(t.background))
+      .child(h_flex().gap(8).items_center().child(press(comment)).child(div().flex_1()).children(right.map(press)))
+      .when(Boolean(bar.note), (el) => el.child(messageStyle(h_flex().id("review-post-note").gap(8).items_center(), { tone: bar.note.tone })
+        .child(div().flex_1().min_w(0).child(bar.note.text))
+        .when(Boolean(bar.note.url), (el) => el.child(buttonStyle(div().id("review-post-open")).flex_none().cursor_pointer().tooltip(bar.note.url)
+          .on_click((_e, cx) => cx.open_url(bar.note.url)).child("Open on GitHub")))
+        .when(Boolean(bar.note.again), (el) => el.child(buttonStyle(div().id("review-post-again"), { primary: true }).flex_none().cursor_pointer()
+          .on_click((_e, cx) => this.startSkill(key, "review", cx)).child(REVIEW_AGAIN)))));
   }
 
   remarksTab(t, key, cards) {
@@ -757,13 +844,18 @@ export default class Reviews extends View {
             .when(r.from === "person", (el) => el.child(div().flex_none().text_color(t.muted).child("yours"))))
           .child(div().text_color(r.struck ? t.muted : t.foreground).when(r.struck, (el) => el.line_through()).child(shownText(r))))
         .when(this.editing === r.id, (el) => el.child(Textarea.new(this.editBox).w_full().min_h(56).px(8).py(6).rounded(6).border_1().border_color(t.input ?? t.border).bg(t.background)))
-        .child(h_flex().gap(6).items_center()
+        .when(Boolean(r.posted), (el) => el.child(h_flex().id(`review-remark-${r.id}-posted`).gap(6).items_center().text_size(12).text_color(t.successText)
+          .child(div().child(r.posted?.label ?? ""))
+          .when(Boolean(r.posted?.url), (el) => el.child(div().id(`review-remark-${r.id}-posted-link`).cursor_pointer().text_color(t.muted).hover((s) => s.text_color(t.foreground))
+            .tooltip(r.posted?.url ?? "").on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(r.posted.url); }).child("Show the review on GitHub")))))
+        .when(!r.posted, (el) => el.child(h_flex().gap(6).items_center()
           .child(choice(`review-remark-${r.id}-approve`, r.approve.label, r.approve.on, t.successText, t.success, (cx) => this.decide(key, r, "approved", cx)))
           .child(choice(`review-remark-${r.id}-reject`, r.reject.label, r.reject.on, t.errorText, t.error, (cx) => this.decide(key, r, "rejected", cx)))
           .child(div().id(`review-remark-${r.id}-edit`).flex_none().h(26).px(8).flex().items_center().cursor_pointer().text_size(12).text_color(t.muted)
             .hover((s) => s.text_color(t.foreground))
             .on_click((_e, cx) => { cx.stop_propagation(); this.toggleEdit(key, r, cx); })
-            .child(this.editing === r.id ? "Done" : "Edit"))))))
+            .child(this.editing === r.id ? "Done" : "Edit")))))))
+      .when(view.state === "done" || view.state === "outdated", (el) => el.child(this.postBar(t, key, view)))
       .when(Boolean(this.remarkError), (el) => el.child(messageStyle(div().id("review-remarks-save-error"), { tone: "error" }).child(div().flex_1().child(this.remarkError))))
       .when(Boolean(view.error), (el) => el.child(messageStyle(div().id("review-remarks-error"), { tone: "error" }).child(div().flex_1().child(view.error))));
   }

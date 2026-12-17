@@ -308,7 +308,7 @@ Every gh call goes through `runGh` in its copy of `github-accounts.mjs`, as the
 ```text
 <herdr app home>/backlog/reviews/<owner>__<name>/<number>/   lower case; the app home is $HERDR_APP_HOME, else ~/.config/herdr-app
   walkthrough.json   { repository, number, head, writtenAt, gist, steps, rest }
-  remarks.json       [{ id, head, from, decision: null | "approved" | "rejected", kind, file, line, side, text, drafted?, editedAt? }]
+  remarks.json       [{ id, head, from, decision: null | "approved" | "rejected", kind, file, line, side, text, drafted?, editedAt?, posted? }]
   review.json        { repository, number, head, ranAt, remarks }   the last pr-review run, written also when it found nothing
 ```
 
@@ -1837,14 +1837,15 @@ holds the rules, held by `walkthrough-tab.test.mjs`.
 
 The tab draws the stored `remarks.json` ([pr-walkthrough](#pr-walkthrough)): the remarks
 [`pr-review`](#pr-review) drafted, those the person made in a walkthrough, and the person's own from the
-Changes tab, read again with the session's status every 5 seconds. It posts nothing.
+Changes tab, read again with the session's status every 5 seconds. Only a press on the bar under the
+remarks posts them, as one GitHub review; no skill or session posts.
 
 | State | Shows |
 | --- | --- |
 | Not started | what the skill does and **Review it**, which starts it as the card does; off, saying why, while it cannot start |
 | Running | *Claude is reviewing 3 files. Its remarks appear here.* — the files the fetch counted — and **Stop**; *Claude is waiting for your permission or an answer.* with **Show progress** while it waits on the person |
 | Finished, nothing found | *Claude found nothing to remark on.* |
-| Finished | each remark: its kind, file and line, words, and **Approve**, **Reject** and **Edit** |
+| Finished | each remark: its kind, file and line, words, and **Approve**, **Reject** and **Edit**; a posted one says *Posted* with **Show the review on GitHub** instead |
 | Older head | the same, under *The pull request changed since this review: its remarks may be on lines that moved.* with **Review it again**, when the last review ran at another head commit; a remark kept from an earlier head says *on an older commit* on its row |
 | Cannot be read | that the stored remarks cannot be read and why, with **Review it again** |
 
@@ -1861,6 +1862,36 @@ marks`, read every 5 seconds while the mode shows and at once after a remark is 
 runs `remarks.mjs` (`decide`, `edit`, `add`), which writes through the shared store.
 `remarks-tab.js` holds the rules, held by `remarks.test.mjs` with the store, two writers at once and
 the script.
+
+#### Posting the review
+
+The bar under the remarks says what will be posted and to whose pull request — *2 approved remarks
+will be posted to sanne's pull request. 1 still to decide and 1 rejected stay here.* — with an optional
+message and **Comment only**, **Request changes** and **Approve pull request**. A press runs
+`post-review.mjs`, which posts one review through gh as the account chosen for the repository, pinned
+to the head commit the remarks were made for:
+
+| Part | Goes to GitHub as |
+| --- | --- |
+| each approved remark not posted before, on a line | a review comment on that line; on a removed line the diff's old side (`LEFT`) |
+| one on a whole file | the review's body, under the file's name, after the message: a review holds no comment on a whole file |
+| a remark Claude drafted | its words after `AI: `, also when the person edited them |
+| the person's own remarks and the message | their words, unlabelled |
+
+Rejected and undecided remarks stay in the tab, and so does one approved at an older head commit,
+since its line may have moved; the bar counts each. **Comment only** and **Request changes** are off
+until a remark is approved or a message typed; **Approve pull request** posts without either. While a
+review posts, all three are off, so a double press posts once.
+
+| What happens | The bar |
+| --- | --- |
+| GitHub takes it | marks each posted remark `posted: { id, url, at }` in `remarks.json`, clears the message, reads the list again and says *The review is posted.* with **Open on GitHub** |
+| GitHub's head is not the one the remarks were made for (read again right before posting) | posts nothing, says so, and offers **Review it again** |
+| GitHub refuses it (HTTP 4xx) | shows GitHub's reason and keeps every remark and the message |
+| the answer is lost (a timeout, a dropped connection, a 5xx) | reads the pull request's reviews first: one by the same account with the same head, kind and body since the press is taken as posted; none says to post it again; reviews that cannot be read say to look on the pull request before posting again |
+
+`post-review.test.mjs` holds the request each button sends, the label, the moved head, the lost answer
+and a refusal against recorded gh answers, and the bar's rules; nothing is sent to GitHub.
 
 ### The review session
 
