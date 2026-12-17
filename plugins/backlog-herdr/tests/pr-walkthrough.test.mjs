@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  diffText, filesOf, hunksOf, main, nextRemarkId, numbered, parsePr, remarkProblems, repositoryOfRemote, reviewsFolder, stepLines, walkthroughProblems,
+  diffText, filesOf, hunksOf, main, mergeReview, nextRemarkId, numbered, parsePr, remarkProblems, repositoryOfRemote, reviewProblems, reviewsFolder, stepLines, waitingByKind, walkthroughProblems,
 } from "../skills/pr-walkthrough/assets/walkthrough.mjs";
 
 const files = filesOf([
@@ -178,4 +178,52 @@ test("every command runs gh through the account module, read only, for the pull 
 test("numbers the next remark past the highest, passing over an id it does not know", () => {
   assert.equal(nextRemarkId([]), "r1");
   assert.equal(nextRemarkId([{ id: "r2" }, { id: "x" }, {}, null, { id: "r10" }]), "r11");
+});
+
+test("a review replaces its own undecided remarks and keeps the decided ones and every remark of the person", () => {
+  const earlier = [
+    { id: "r1", from: "person", decision: null, kind: "Question", file: "a.cs", line: 11, text: "Mine." },
+    { id: "r2", from: "review", decision: null, kind: "Problem", file: "a.cs", line: 12, text: "Old draft." },
+    { id: "r3", from: "review", decision: "post", kind: "Suggestion", file: "a.cs", line: 13, text: "Kept." },
+  ];
+  const next = mergeReview(earlier, [{ kind: "Problem", file: "a.cs", line: 41, text: "New." }], "def");
+  assert.deepEqual(next.map((r) => [r.id, r.from, r.decision, r.text]), [
+    ["r1", "person", null, "Mine."], ["r3", "review", "post", "Kept."], ["r4", "review", null, "New."],
+  ]);
+  assert.equal(next[2].head, "def");
+  assert.deepEqual(mergeReview(earlier, [], "def").map((r) => r.id), ["r1", "r3"]);
+  assert.deepEqual(waitingByKind(next), { Problem: 1, Question: 1, Suggestion: 0 });
+});
+
+test("a review's remarks are checked one by one, and an empty review is valid", () => {
+  assert.deepEqual(reviewProblems({ head: "abc", remarks: [] }, files), []);
+  assert.deepEqual(reviewProblems({ head: "abc", remarks: [{ kind: "Problem", file: "a.cs", line: 12, text: "Null." }] }, files), []);
+  assert.deepEqual(reviewProblems({ head: "abc", remarks: [{ kind: "Nit", file: "a.cs", line: 12, text: "x" }] }, files), ["remark 1: kind is one of Problem, Question, Suggestion"]);
+  assert.deepEqual(reviewProblems({ head: "abc", remarks: [{ kind: "Problem", file: "a.cs", text: "Whole file." }] }, files), ["remark 1: give the line inside the diff"]);
+  assert.deepEqual(reviewProblems({ head: "abc" }, files), ["remarks is a list, empty when the review found nothing"]);
+});
+
+test("the review command stores the run with its head commit, also when it found nothing", async () => {
+  const fs = await import("node:fs"), path = await import("node:path"), os = await import("node:os");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "review-"));
+  const deps = { gh: fakeGh([]), env: { HERDR_APP_HOME: home }, home, currentRepository: () => "o/r" };
+  const folder = path.join(home, "backlog", "reviews", "o__r", "1");
+  const given = path.join(home, "review.json");
+
+  fs.writeFileSync(given, JSON.stringify({ head: "abc", remarks: [] }));
+  assert.equal((await main(["read", "o/r#1"], deps)).reviewed, "none");
+  assert.deepEqual((await main(["review", "o/r#1", `@${given}`], deps)).waiting, { Problem: 0, Question: 0, Suggestion: 0 });
+  const ran = JSON.parse(fs.readFileSync(path.join(folder, "review.json"), "utf8"));
+  assert.deepEqual([ran.head, ran.remarks], ["abc", 0]);
+  assert.equal((await main(["read", "o/r#1"], deps)).reviewed, "current");
+
+  fs.writeFileSync(given, JSON.stringify({ head: "abc", remarks: [{ kind: "Problem", file: "a.cs", line: 2, text: "B is lost." }, { kind: "Question", file: "a.cs", line: 3, text: "Why C?" }] }));
+  assert.deepEqual((await main(["review", "o/r#1", `@${given}`], deps)).waiting, { Problem: 1, Question: 1, Suggestion: 0 });
+  assert.deepEqual((await main(["review", "o/r#1", `@${given}`], deps)).waiting, { Problem: 1, Question: 1, Suggestion: 0 }, "a rerun replaces, not adds");
+  const stored = JSON.parse(fs.readFileSync(path.join(folder, "remarks.json"), "utf8"));
+  assert.deepEqual(stored.map((r) => [r.from, r.kind]), [["review", "Problem"], ["review", "Question"]]);
+
+  fs.writeFileSync(given, JSON.stringify({ head: "old", remarks: [] }));
+  await assert.rejects(main(["review", "o/r#1", `@${given}`], deps), /head moved/);
+  fs.rmSync(home, { recursive: true, force: true });
 });

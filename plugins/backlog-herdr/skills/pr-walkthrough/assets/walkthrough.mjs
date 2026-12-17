@@ -1,7 +1,7 @@
 // Reads a pull request for the pr-walkthrough skill, checks a walkthrough or remark against its
 // diff, and stores both outside every repository, where the herdr Reviews menu reads them.
 //   node walkthrough.mjs read <pr> | diff <pr> [path] | issues <pr> | file <pr> <path>
-//                      | save <pr> @<file> | show <pr> <step> | remark <pr> @<file>
+//                      | save <pr> @<file> | show <pr> <step> | remark <pr> @<file> | review <pr> @<file>
 // Every gh call runs through github-accounts.mjs, as the account chosen for the repository. Nothing
 // is posted to GitHub and no branch is checked out: every gh call here only reads.
 import { execFileSync } from "node:child_process";
@@ -14,8 +14,8 @@ import { runGh } from "./github-accounts.mjs";
 const KINDS = ["Problem", "Question", "Suggestion"];
 // A remark the person made in the walk, or one the pr-review skill proposed.
 const FROM = ["person", "review"];
-const COMMANDS = ["read", "diff", "issues", "file", "save", "show", "remark"];
-const USAGE = "usage: walkthrough.mjs read <pr> | diff <pr> [path] | issues <pr> | file <pr> <path> | save <pr> @<file> | show <pr> <step> | remark <pr> @<file>";
+const COMMANDS = ["read", "diff", "issues", "file", "save", "show", "remark", "review"];
+const USAGE = "usage: walkthrough.mjs read <pr> | diff <pr> [path] | issues <pr> | file <pr> <path> | save <pr> @<file> | show <pr> <step> | remark <pr> @<file> | review <pr> @<file>";
 const filled = (v) => typeof v === "string" && v.trim() !== "";
 const list = (ranges) => ranges.map(([a, b]) => `${a}-${b}`).join(", ") || "none";
 const sideOf = ({ side }) => (side === "old" ? "old" : "new");
@@ -164,6 +164,31 @@ export function remarkProblems(remark, files) {
 export const nextRemarkId = (remarks) =>
   `r${1 + Math.max(0, ...remarks.map((r) => Number(/^r(\d+)$/.exec(r?.id ?? "")?.[1] ?? 0)))}`;
 
+// A review's remarks, each checked as a remark and each on a line of the diff.
+export function reviewProblems(review, files) {
+  if (!Array.isArray(review?.remarks)) return ["remarks is a list, empty when the review found nothing"];
+  return review.remarks.flatMap((r, n) => [
+    ...remarkProblems({ ...r, from: undefined }, files),
+    ...(r?.line === undefined ? ["give the line inside the diff"] : []),
+  ].map((p) => `remark ${n + 1}: ${p.replace(/^remark: /, "")}`));
+}
+
+// The remarks after a review: its own undecided ones from an earlier run go, the decided ones and
+// every remark of the person stay, and the new ones follow in the order given, most serious first.
+export function mergeReview(remarks, drafted, head) {
+  const kept = remarks.filter((r) => r?.from !== "review" || (r.decision ?? null) !== null);
+  const next = [...kept];
+  for (const { kind, file, line, side, text } of drafted) {
+    // The id counts past every remark ever stored, so a dropped draft's id is never reused.
+    next.push({ id: nextRemarkId([...remarks, ...next]), head, from: "review", decision: null, kind, file, line, side, text });
+  }
+  return next;
+}
+
+// How many undecided remarks of each kind wait in the Remarks tab.
+export const waitingByKind = (remarks) => Object.fromEntries(KINDS.map((k) =>
+  [k, remarks.filter((r) => r?.kind === k && (r.decision ?? null) === null).length]));
+
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8").replace(/^﻿/, ""));
 const readIf = (file) => (fs.existsSync(file) ? readJson(file) : null);
 function writeJson(file, value) {
@@ -199,6 +224,7 @@ export async function main([command, target, source], deps = {}) {
   const pr = parsePr(target, deps.currentRepository ?? originRepository);
   const folder = reviewsFolder(pr, { env: deps.env ?? process.env, home: deps.home ?? os.homedir() });
   const walkFile = path.join(folder, "walkthrough.json"), remarksFile = path.join(folder, "remarks.json");
+  const reviewFile = path.join(folder, "review.json");
   const view = (fields) => json(pr.repository, "pr", "view", String(pr.number), "-R", pr.repository, "--json", fields);
   const filesRows = async () => (await json(pr.repository, "api", `repos/${pr.repository}/pulls/${pr.number}/files?per_page=100`, "--paginate", "--slurp")).flat();
 
@@ -240,12 +266,13 @@ export async function main([command, target, source], deps = {}) {
   const linesOf = (step) => stepLines(rows.find((r) => r.filename === step.file)?.patch, step);
 
   if (command === "read") {
-    const saved = readIf(walkFile);
+    const saved = readIf(walkFile), ran = readIf(reviewFile);
     return { ...pr, title: facts.title, description: facts.body, url: facts.url, author: facts.author.login, state: facts.state,
       draft: facts.isDraft, base: facts.baseRefName, branch: facts.headRefName, head,
       issues: facts.closingIssuesReferences.map((i) => i.url),
       commits: facts.commits.map((c) => [c.messageHeadline, c.messageBody].filter(Boolean).join("\n\n")), files,
-      saved: !saved ? "none" : saved.head === head ? "current" : "outdated", ...(saved?.head === head ? { walkthrough: saved } : {}) };
+      saved: !saved ? "none" : saved.head === head ? "current" : "outdated", ...(saved?.head === head ? { walkthrough: saved } : {}),
+      reviewed: !ran ? "none" : ran.head === head ? "current" : "outdated" };
   }
   if (command === "show") {
     const saved = readIf(walkFile);
@@ -266,6 +293,16 @@ export async function main([command, target, source], deps = {}) {
       return { step: n + 1, title: s.title, first: lines[0] ?? null, last: lines.at(-1) ?? null };
     });
     return { saved: walkFile, steps };
+  }
+  if (command === "review") {
+    if (given?.head !== head) throw new Error(`head moved: the review is for ${given?.head}, the pull request is at ${head}`);
+    const problems = reviewProblems(given, files);
+    if (problems.length) throw new Error(problems.join("\n"));
+    const remarks = mergeReview(readIf(remarksFile) ?? [], given.remarks, head);
+    writeJson(remarksFile, remarks);
+    // That a review ran, for this head commit, also when it found nothing.
+    writeJson(reviewFile, { ...pr, head, ranAt: new Date().toISOString(), remarks: given.remarks.length });
+    return { saved: remarksFile, drafted: given.remarks.length, waiting: waitingByKind(remarks) };
   }
   const problems = remarkProblems(given, files);
   if (problems.length) throw new Error(problems.join("\n"));
