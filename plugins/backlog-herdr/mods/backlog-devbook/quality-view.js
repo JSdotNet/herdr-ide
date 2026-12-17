@@ -8,7 +8,7 @@
 import { state as stateInk } from "./backlog-theme.js";
 import { canonicalPath } from "./delivery-state.js";
 import { anchorOf, chapterOf, headingsOf, sectionSpan, unfenced } from "./devbook-source.js";
-import { areaOf } from "./navigator.js";
+import { kindTagOf } from "./navigator.js";
 import { plainText } from "./requirement-view.js";
 
 // The two states a scenario can be in. The chapter holds nothing that would make a scenario
@@ -32,7 +32,7 @@ const sectionOf = (model) => model?.headings?.find((h) => h.level >= 2 && h.slug
 // Whether a chapter opens as the Quality artboard: arc42's quality chapter (10-quality…) with a
 // Quality Scenarios section that holds a table.
 export function isQualityChapter(model, markdown = null) {
-  if (!model?.path || areaOf(model.path) !== "quality" || !sectionOf(model)) return false;
+  if (!model?.path || kindTagOf(model.path) !== "QS" || !sectionOf(model)) return false;
   return markdown === null || tableOf(sectionLines(markdown, model)).rows.length > 0;
 }
 

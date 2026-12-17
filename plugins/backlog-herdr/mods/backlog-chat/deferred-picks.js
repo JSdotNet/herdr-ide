@@ -30,6 +30,11 @@ export const queuedFor = (store, address) => (address != null && store[address])
 // Claude is mid-turn: working, or asking you something (a permission prompt) inside the turn.
 const busy = (status) => status === "working" || status === "blocked";
 
+// The status picks go by: herdr's, except that a working Claude whose screen shows its turn over
+// (./screen.js turnOver) counts as done. A Monitor or another background task keeps herdr at
+// working after the turn ended, and a pick queued then would otherwise never apply.
+export const statusOf = (status, over) => (status === "working" && over ? "done" : status);
+
 // When an agent was first seen not busy in its current stretch (ms), null while it is busy: one
 // idle tick between tool calls must not count as the turn having ended.
 export const idleSince = (prev, status, now) => (busy(status) ? null : prev ?? now);

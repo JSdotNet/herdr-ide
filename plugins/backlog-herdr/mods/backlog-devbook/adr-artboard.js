@@ -118,7 +118,7 @@ export function adrArtboard(view, t, { path, markdown, model, facts, text }) {
   const track = trackOf(record, status, facts?.state ?? null);
   const rows = decisionRowsOf(markdown, { base: facts?.base, changed: facts?.changed === true, current: track.current });
   const lead = contextLeadOf(markdown);
-  const touches = touchesOf(model, { models: view.local ?? [], delivery: view.delivery ?? new Map() });
+  const touches = touchesOf(model, { models: view.everything ?? view.local ?? [], delivery: view.delivery ?? new Map() });
   const open = (target) => (target ? (_e, cx) => view.openChapter(target, cx) : null);
 
   const steps = h_flex().id("devbook-record-track").items_center().text_size(11);

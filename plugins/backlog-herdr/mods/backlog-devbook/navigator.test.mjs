@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { AREAS, AREA_GLYPHS, GLYPH_SIZE, areaGlyphOf, areaOf, domainPartOf, kindTagOf, navigatorOf, shownOf, unitsOf } from "./navigator.js";
+import { AREAS, AREA_GLYPHS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, domainPartOf, isViewArea, kindTagOf, navigatorOf, shownOf, unitsOf } from "./navigator.js";
 import { devbookOf, statusOf } from "./devbook-source.js";
 import { chip, colors, delivery as tones, state, statusTones } from "./backlog-theme.js";
 import { STATES } from "./delivery-state.js";
@@ -42,12 +42,14 @@ const DELIVERY = new Map([
 ]);
 const rowOf = (nav, label) => nav.rows.find((r) => r.label === label);
 
-test("each chapter is in one area: arc42 splits into ADR, C4, Quality and the rest", () => {
-  assert.deepEqual(AREAS.map((a) => a.label), ["All", "Domain", "arc42", "ADR", "C4", "Quality", "Tech", "Design", "AI"]);
+test("there is no area of everything: each chapter is in one list area, and C4 and Quality are views", () => {
+  assert.deepEqual(AREAS.map((a) => a.label), ["Domain", "arc42", "ADR", "C4", "Quality", "Tech", "Design", "AI"]);
+  assert.deepEqual(AREAS.filter((a) => isViewArea(a.key)).map((a) => a.key), ["c4", "quality"]);
+  assert.equal(DEFAULT_AREA, "domain");
   assert.equal(areaOf(".devbook/domain/work/context.md"), "domain");
   assert.equal(areaOf(".devbook/arc42/adr/0001-local-first.md"), "adr");
-  assert.equal(areaOf(".devbook/arc42/c4/containers.md"), "c4");
-  assert.equal(areaOf(".devbook/arc42/10-quality-requirements.md"), "quality");
+  assert.equal(areaOf(".devbook/arc42/c4/containers.md"), "arc42");
+  assert.equal(areaOf(".devbook/arc42/10-quality-requirements.md"), "arc42");
   assert.equal(areaOf(".devbook/arc42/tdr/0001-debt.md"), "arc42");
   assert.equal(areaOf(".devbook/ai/agents.md"), "ai");
 });
@@ -66,13 +68,30 @@ test("kind tags: CTX, DOM, MOD, INV, FEAT, REQ in the domain; ADR, ARC, C4, QS i
   assert.deepEqual(domainPartOf(".devbook/domain/work/domain.task.invariants.md"), { part: "invariants", aggregate: "task" });
 });
 
-test("area chips count the chapters per area; one is selected", () => {
+test("the area menu counts the chapters per list area, a view none; one is selected", () => {
   const nav = navigatorOf(tree, { delivery: DELIVERY, area: "domain" });
   assert.deepEqual(nav.areas.map((a) => [a.label, a.count]), [
-    ["All", 19], ["Domain", 10], ["arc42", 2], ["ADR", 2], ["C4", 1], ["Quality", 1], ["Tech", 1], ["Design", 1], ["AI", 1],
+    ["Domain", 10], ["arc42", 4], ["ADR", 2], ["C4", null], ["Quality", null], ["Tech", 1], ["Design", 1], ["AI", 1],
   ]);
   assert.deepEqual(nav.areas.filter((a) => a.selected).map((a) => a.key), ["domain"]);
   assert.equal(navigatorOf(tree, { query: "sqlite" }).areas.find((a) => a.key === "adr").count, 1);
+  // A worktree's tree holds the picked area alone: the counts come from every path instead.
+  const counted = areaCounts(PATHS);
+  assert.deepEqual(counted, { domain: 10, arc42: 4, adr: 2, tech: 1, design: 1, ai: 1 });
+  const arc42Only = devbookOf(PATHS.filter((p) => areaOf(p) === "arc42").map((p) => chapter(p)));
+  assert.equal(navigatorOf(arc42Only, { area: "arc42", counts: counted }).areas.find((a) => a.key === "domain").count, 10);
+  // A search counts only the tree: the picked area, the others unknown.
+  const searched = navigatorOf(arc42Only, { area: "arc42", counts: counted, query: "intro" }).areas;
+  assert.equal(searched.find((a) => a.key === "domain").count, null);
+  assert.equal(searched.find((a) => a.key === "arc42").count, 1);
+});
+
+test("a session opens on the area of its first related chapter in a list, else Domain", () => {
+  assert.equal(areaFor([".devbook/arc42/01-introduction-and-goals.md", ".devbook/domain/work/context.md"]), "arc42");
+  assert.equal(areaFor(["README.md", ".devbook/arc42/adr/0002-sqlite.md"]), "adr");
+  assert.equal(areaFor([]), "domain");
+  assert.equal(areaFor(null), "domain");
+  assert.deepEqual(navigatorOf(tree, { area: "c4" }).rows, [], "a view area lists nothing");
 });
 
 test("the domain groups by context, then by aggregate: Domain, Model, Invariants, Features, Requirements", () => {
@@ -107,9 +126,9 @@ test("rows carry the status, the notes, and a built/building bar on requirement 
 });
 
 test("the toggles count each requirement and invariant, and a chapter without any as one", () => {
-  const nav = navigatorOf(tree, { delivery: DELIVERY, area: "all" });
+  const nav = navigatorOf(tree, { delivery: DELIVERY, area: "domain" });
   assert.deepEqual(nav.states.map((s) => [s.label, s.count, s.on]), [
-    ["Built", 64, true], ["Building", 3, true], ["Planned", 27, true], ["Drift", 1, true],
+    ["Built", 64, true], ["Building", 2, true], ["Planned", 27, true], ["Drift", 1, true],
   ]);
   assert.deepEqual(navigatorOf(tree, { delivery: DELIVERY, area: "adr" }).states.map((s) => s.count), [0, 1, 0, 0]);
   assert.equal(unitsOf(undefined), null);
@@ -147,9 +166,9 @@ test("a closed group sums the notes and the bars under it; a search opens every 
   assert.ok(navigatorOf(tree, { area: "domain", collapsed, query: "model" }).rows.some((r) => r.path?.endsWith("model.task.md")));
 });
 
-test("All lists each folder over its chapters; a subfolder area lists its chapters at the top", () => {
-  const all = navigatorOf(tree, {});
-  assert.deepEqual(all.rows.filter((r) => r.depth === 0).map((r) => r.label), ["Domain", "arc42", "Tech", "Design", "AI"]);
+test("an area lists its own chapters at the top; ADR, a subfolder, lists that subfolder's", () => {
+  const arc42 = navigatorOf(tree, { area: "arc42" });
+  assert.deepEqual(arc42.rows.filter((r) => !r.group).map((r) => r.tag).sort(), ["ARC", "ARC", "C4", "QS"]);
   const adr = navigatorOf(tree, { area: "adr" });
   assert.deepEqual(adr.rows.map((r) => [r.depth, r.tag]), [[0, "ADR"], [0, "ADR"]]);
 });
@@ -176,7 +195,8 @@ test("a chapter related to the session, and each group holding one, carries the 
 });
 
 test("a legacy root-level .arc42/ chapter is in its area", () => {
-  assert.equal(areaOf(".arc42/10-quality-requirements.md"), "quality");
+  assert.equal(areaOf(".arc42/10-quality-requirements.md"), "arc42");
+  assert.equal(kindTagOf(".arc42/10-quality-requirements.md"), "QS");
   assert.equal(areaOf(".arc42/adr/0001-local-first.md"), "adr");
   assert.equal(areaOf(".arc42/05-building-block-view.md"), "arc42");
   assert.equal(kindTagOf(".domain/work/model.task.md"), "MOD");
@@ -188,16 +208,13 @@ test("a chapter at the top of the domain folder is labelled with its name, not i
   assert.ok(navigatorOf(top).rows.filter((r) => !r.group).every((r) => typeof r.label === "string" && r.label));
 });
 
-test("the five folder areas wear the desktop's glyphs, on their chips and their top folders only", async () => {
+test("the five folder areas wear the desktop's glyphs in the area menu; no tree row does", async () => {
   const nav = navigatorOf(tree);
   assert.deepEqual(nav.areas.filter((a) => a.glyph).map((a) => a.key), ["domain", "arc42", "tech", "design", "ai"]);
   assert.equal(nav.areas.find((a) => a.key === "adr").glyph, null);
   assert.equal(areaGlyphOf("domain"), "mods/backlog-devbook/area-domain.svg");
   assert.equal(areaGlyphOf("toString"), null);
-  const tops = nav.rows.filter((r) => r.depth === 0);
-  assert.deepEqual(tops.map((r) => r.glyph), ["domain", "arc42", "tech", "design", "ai"].map(areaGlyphOf));
-  assert.ok(nav.rows.filter((r) => r.depth > 0).every((r) => !r.glyph), "a subfolder or chapter has none");
-  assert.ok(navigatorOf(tree, { area: "domain" }).rows.every((r) => !r.glyph), "an area's own tops are its subfolders");
+  assert.ok(nav.rows.every((r) => !r.glyph), "an area's own tops are its subfolders");
   // Each glyph is a stroke outline on the 24 grid in currentColor, so the chip's ink draws it.
   for (const key of Object.keys(AREA_GLYPHS)) {
     const text = await readFile(new URL(`./area-${key}.svg`, import.meta.url), "utf8");

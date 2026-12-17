@@ -414,7 +414,7 @@ export default class SessionSidebar extends View {
       .hover((s) => s.bg(t.raised))
       .child(this.icon(t, iconName))
       .child(body)
-      .when(note !== null, (el) => el.child(div().flex_shrink().min_w(0).max_w(120).truncate().text_size(12).text_color(t.muted).child(note)));
+      .when(note !== null, (el) => el.child(div().flex_shrink(1).min_w(0).max_w(120).truncate().text_size(12).text_color(t.muted).child(note)));
   }
 
   // A small button that copies `text` and shows a tick for a moment.
