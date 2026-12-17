@@ -54,13 +54,128 @@ export function sessionOf(question) {
   return s?.context === "sessions" && s?.type === "session" && s.id ? s.id : null;
 }
 
-// What backlog.needsYou holds: every open question in short, and the sessions waiting, once each,
-// in the order their newest question was asked. `error` is true while Backlog cannot be read, so a
-// menu keeps its badges rather than clearing them.
-export function publish(questions, error = false) {
-  const list = questions.map((q) => ({ id: q.id, title: q.title, session: sessionOf(q), askedAt: q.createdAt }));
+// What a question is: a delivery run's (subject sessions/run/<runId>) an approval, every other one a
+// question. The list's filters and rows use the id; LABELS holds the word each draws.
+export const KINDS = Object.freeze(["approval", "question"]);
+export const LABELS = Object.freeze({ approval: "Approval", question: "Question" });
+
+export function kindOf(question) {
+  const s = question?.subject;
+  return s?.context === "sessions" && s?.type === "run" && s.id ? "approval" : "question";
+}
+
+// The filters the Menu's bell mode sets and the page's pager follows: { project, kind }. `project`
+// null is every project, "" the questions without one, else a repository's key (projectKey);
+// `kind` "all" or one of KINDS.
+export const FILTER = "backlog.notificationFilter";
+export const ALL = Object.freeze({ project: null, kind: "all" });
+
+// A repository as the filters and groups compare it: owner/name in lower case, "" for none.
+export function projectKey(repository) {
+  return typeof repository === "string" ? repository.trim().toLowerCase() : "";
+}
+
+// list_repositories' answer as { <projectKey>: alias }, for publish.
+export function aliasesOf(answer) {
+  const list = Array.isArray(answer) ? answer : Array.isArray(answer?.repositories) ? answer.repositories : [];
+  const aliases = {};
+  for (const r of list) {
+    const key = projectKey(r?.fullName);
+    const alias = typeof r?.alias === "string" ? r.alias.trim() : "";
+    if (key && alias) aliases[key] = alias;
+  }
+  return aliases;
+}
+
+// The name a question's project goes by: the repository's alias, else its owner/name; null for a
+// question without a repository.
+export function projectOf(repository, aliases = {}) {
+  const key = projectKey(repository);
+  return key ? aliases?.[key] ?? repository.trim() : null;
+}
+
+// The Claude sessions herdr runs, by transcript id: the name their tab carries (the orchestrator
+// names it after the entry), else their terminal's. `terminals`, `panes` and `spaces` are herdr's;
+// a terminal is a session's when it carries the label claude.session=<id>.
+export function sessionNames(terminals, panes, spaces) {
+  const tabs = new Map();
+  for (const s of spaces ?? []) for (const t of s?.tabs ?? []) if (t?.id) tabs.set(t.id, t.name);
+  const tabOf = new Map((panes ?? []).filter((p) => p?.terminal).map((p) => [p.terminal, p.tab]));
+  const names = {};
+  for (const t of terminals ?? []) {
+    const id = t?.labels?.["claude.session"];
+    if (typeof id !== "string" || !id) continue;
+    const name = [tabs.get(tabOf.get(t.address)), t.name].map((n) => String(n ?? "").trim()).find(Boolean);
+    if (name) names[id.toLowerCase()] = name;
+  }
+  return names;
+}
+
+// Where a question came from, in a few words: "Delivery run" for a run's, the session's name
+// (sessionNames) for a session's, else the place or the system the origin names.
+export function sourceOf(question, names = {}) {
+  if (kindOf(question) === "approval") return "Delivery run";
+  const session = sessionOf(question);
+  if (session) return names?.[session.toLowerCase()] ?? "Claude session";
+  const o = question?.origin;
+  return [o?.place, o?.via, o?.system].map((n) => String(n ?? "").trim()).find(Boolean) ?? "Backlog";
+}
+
+// What backlog.needsYou holds: every open question in short — its repository (owner/name or null),
+// its project's name (projectOf), its kind and its source — and the sessions waiting, once each, in
+// the order their newest question was asked. `error` is true while Backlog cannot be read, so a
+// menu keeps its badges rather than clearing them. `aliases` is aliasesOf's, `names` sessionNames'.
+export function publish(questions, error = false, { aliases = {}, names = {} } = {}) {
+  const list = questions.map((q) => {
+    const repository = typeof q.repository === "string" && q.repository.trim() ? q.repository.trim() : null;
+    return {
+      id: q.id, title: q.title, session: sessionOf(q), askedAt: q.createdAt,
+      repository, project: projectOf(repository, aliases), kind: kindOf(q), source: sourceOf(q, names),
+    };
+  });
   const sessions = [...new Set(list.map((q) => q.session).filter(Boolean))];
   return { count: list.length, sessions, questions: list, error: Boolean(error) };
+}
+
+// Whether `filter` (FILTER's) lets a question through; `item` carries a repository and a kind.
+export function passes(filter, item) {
+  const f = filter ?? ALL;
+  if (f.project != null && projectKey(item?.repository) !== f.project) return false;
+  return !f.kind || f.kind === "all" || item?.kind === f.kind;
+}
+
+// The list's order, shared by the bell mode, the page's pager and the bell's pick: one group per
+// project — the questions without one last, the others by their oldest open question, filtered or
+// not, so a filter never reorders the groups — and the questions inside a group oldest first.
+// `items` carry { repository, askedAt }; `keep` is the filter's test. The answer is the groups with
+// a question kept, each { key: projectKey, items }.
+export function listOrder(items, keep = () => true) {
+  const asked = (item) => String(item?.askedAt ?? "");
+  const groups = new Map();
+  for (const item of [...(items ?? [])].sort((a, b) => asked(a).localeCompare(asked(b)))) {
+    const key = projectKey(item.repository);
+    if (!groups.has(key)) groups.set(key, []);
+    if (keep(item)) groups.get(key).push(item);
+  }
+  // A Map keeps insertion order, and items went in oldest first: each group sits at its oldest.
+  return [...groups].map(([key, list]) => ({ key, items: list }))
+    .filter((g) => g.items.length > 0)
+    .sort((a, b) => (a.key === "") - (b.key === ""));
+}
+
+// The first question the list shows under `filter`, else — the filter hiding every one — the
+// first it shows unfiltered; null with nothing open. `published` is backlog.needsYou.
+export function firstListed(published, filter) {
+  const items = published?.questions ?? [];
+  const first = (keep) => listOrder(items, keep)[0]?.items[0] ?? null;
+  return first((q) => passes(filter, q)) ?? first(() => true);
+}
+
+// The filter to write when the page opens on `id` from a toast or the bell: ALL when the filter
+// hides that open question, so the list shows it; null to leave the filter as it is.
+export function revealing(filter, published, id) {
+  const item = (published?.questions ?? []).find((q) => q.id === id);
+  return item && !passes(filter, item) ? { ...ALL } : null;
 }
 
 // What backlog.needsYou holds while Backlog cannot be read: what was published last, flagged, so a
@@ -102,16 +217,12 @@ export function toast(question) {
 }
 
 // The question a top bar command opens the page on: notification-<id> (a toast's click) that one;
-// notifications (the bell's click) the oldest open one, or none ({ id: null }) so the page says
-// nothing is waiting. Null for any other command. `published` is backlog.needsYou. The palette goes
-// through backlog-area's answer-notifications instead.
-export function pickOf(command, published, now = Date.now()) {
+// notifications (the bell's click) the list's first row under `filter` (firstListed), or none
+// ({ id: null }) so the page says nothing is waiting. Null for any other command. `published` is
+// backlog.needsYou. The palette goes through backlog-area's answer-notifications instead.
+export function pickOf(command, published, now = Date.now(), filter = ALL) {
   const name = String(command ?? "");
-  if (name === "notifications") {
-    const oldest = [...(published?.questions ?? [])]
-      .sort((a, b) => String(a.askedAt ?? "").localeCompare(String(b.askedAt ?? "")))[0];
-    return { id: oldest?.id ?? null, at: now };
-  }
+  if (name === "notifications") return { id: firstListed(published, filter)?.id ?? null, at: now };
   const m = /^notification-(.+)$/.exec(name);
   return m ? { id: m[1], at: now } : null;
 }

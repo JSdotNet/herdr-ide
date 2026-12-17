@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as needsYou from "./needs-you.js";
-import { SHARED, MOD, TOPBAR, PICKED, OPEN_PAGE, metaOf, ageOf, sessionOf, publish, unreachable, without, fresh, toast, answerArgs, bellLabel, pickOf } from "./needs-you.js";
+import { SHARED, MOD, TOPBAR, PICKED, OPEN_PAGE, FILTER, ALL, metaOf, ageOf, sessionOf, publish, unreachable, without, fresh, toast, answerArgs, bellLabel, pickOf, kindOf, aliasesOf, projectOf, projectKey, sessionNames, sourceOf, passes, revealing, firstListed } from "./needs-you.js";
 
 // As list_needs_you answers them, newest first.
 const relay = {
@@ -33,13 +33,77 @@ test("backlog.needsYou lists every open question and each waiting session once",
     count: 3,
     sessions: ["s-1"],
     questions: [
-      { id: "q3", title: relay.title, session: "s-1", askedAt: sameSession.createdAt },
-      { id: "q2", title: relay.title, session: "s-1", askedAt: relay.createdAt },
-      { id: "q1", title: gate.title, session: null, askedAt: gate.createdAt },
+      { id: "q3", title: relay.title, session: "s-1", askedAt: sameSession.createdAt, repository: null, project: null, kind: "question", source: "Claude session" },
+      { id: "q2", title: relay.title, session: "s-1", askedAt: relay.createdAt, repository: null, project: null, kind: "question", source: "Claude session" },
+      { id: "q1", title: gate.title, session: null, askedAt: gate.createdAt, repository: null, project: null, kind: "approval", source: "Delivery run" },
     ],
     error: false,
   });
   assert.equal(publish([], "down").error, true);
+});
+
+test("a delivery run's question is an approval, every other one a question", () => {
+  assert.equal(kindOf(gate), "approval");
+  assert.equal(kindOf(relay), "question");
+  assert.equal(kindOf({ id: "x", subject: { context: "agents", type: "ask", id: "pm" } }), "question");
+  assert.equal(kindOf(null), "question");
+});
+
+test("a project goes by its repository's alias, else its owner/name; none without a repository", () => {
+  const aliases = aliasesOf({ repositories: [{ fullName: "JSdotNet/Backlog", alias: "backlog" }, { fullName: "JSdotNet/devbook", alias: " " }, { alias: "x" }] });
+  assert.deepEqual(aliases, { "jsdotnet/backlog": "backlog" });
+  assert.equal(projectOf("jsdotnet/BACKLOG", aliases), "backlog");
+  assert.equal(projectOf("JSdotNet/devbook", aliases), "JSdotNet/devbook");
+  assert.equal(projectOf(null, aliases), null);
+  assert.equal(projectOf("  ", aliases), null);
+  assert.equal(projectKey(" JSdotNet/Backlog "), "jsdotnet/backlog");
+  assert.deepEqual(aliasesOf(null), {});
+});
+
+test("a session question comes from its session, named as herdr's tab names it", () => {
+  const names = sessionNames(
+    [{ address: "t1", name: "claude", labels: { "claude.session": "S-1" } }, { address: "t2", name: "pwsh", labels: {} }, { address: "t3", name: "Other", labels: { "claude.session": "s-9" } }],
+    [{ terminal: "t1", tab: "tab-1" }, { terminal: "t3", tab: "gone" }],
+    [{ tabs: [{ id: "tab-1", name: "Domain refactor prep" }] }],
+  );
+  assert.deepEqual(names, { "s-1": "Domain refactor prep", "s-9": "Other" });
+  assert.equal(sourceOf(relay, names), "Domain refactor prep");
+  assert.equal(sourceOf(relay, {}), "Claude session", "its session runs nowhere here");
+  assert.equal(sourceOf(gate, names), "Delivery run");
+  assert.equal(sourceOf({ id: "x", origin: { system: "Backlog", via: "Agent ask" } }), "Agent ask");
+  assert.equal(sourceOf({ id: "x", origin: { system: "spec-manager", place: "Goal tracker" } }), "Goal tracker");
+  assert.equal(sourceOf({ id: "x" }), "Backlog");
+});
+
+test("backlog.needsYou carries each question's repository, project, kind and source", () => {
+  const published = publish([{ ...gate, repository: "JSdotNet/Backlog" }, { ...relay, repository: " " }], false, { aliases: { "jsdotnet/backlog": "backlog" }, names: { "s-1": "Prep" } });
+  assert.deepEqual(published.questions.map(({ id, repository, project, kind, source }) => ({ id, repository, project, kind, source })), [
+    { id: "q1", repository: "JSdotNet/Backlog", project: "backlog", kind: "approval", source: "Delivery run" },
+    { id: "q2", repository: null, project: null, kind: "question", source: "Prep" },
+  ]);
+});
+
+test("the filters let through a project, a kind, or both", () => {
+  const item = { repository: "JSdotNet/Backlog", kind: "approval" };
+  assert.equal(FILTER, "backlog.notificationFilter");
+  assert.equal(passes(ALL, item), true);
+  assert.equal(passes(undefined, item), true);
+  assert.equal(passes({ project: "jsdotnet/backlog", kind: "all" }, item), true);
+  assert.equal(passes({ project: "jsdotnet/devbook", kind: "all" }, item), false);
+  assert.equal(passes({ project: "", kind: "all" }, item), false, "No project holds only questions without one");
+  assert.equal(passes({ project: "", kind: "all" }, { repository: null, kind: "question" }), true);
+  assert.equal(passes({ project: null, kind: "question" }, item), false);
+  assert.equal(passes({ project: null, kind: "approval" }, item), true);
+});
+
+test("opening a question the filters hide clears them; one they show leaves them", () => {
+  const published = publish([{ ...gate, repository: "JSdotNet/Backlog" }, relay]);
+  const approvals = { project: null, kind: "approval" };
+  assert.deepEqual(revealing(approvals, published, "q2"), ALL);
+  assert.equal(revealing(approvals, published, "q1"), null);
+  assert.deepEqual(revealing({ project: "jsdotnet/backlog", kind: "all" }, published, "q2"), ALL);
+  assert.equal(revealing(approvals, published, "gone"), null, "a question no longer open changes nothing");
+  assert.equal(revealing(undefined, published, "q2"), null);
 });
 
 test("an unreachable Backlog keeps what was published, flagged", () => {
@@ -132,6 +196,27 @@ test("a toast's command picks its own question", () => {
 test("the bell and the palette pick the oldest open question", () => {
   // list_needs_you answers newest first; the page pages oldest first.
   assert.deepEqual(pickOf("notifications", publish([sameSession, relay, gate]), 5), { id: "q1", at: 5 });
+});
+
+test("the bell opens the list's first row: projects first, No project last", () => {
+  // gate (oldest) has no repository; relay and sameSession belong to Backlog.
+  const published = publish([{ ...sameSession, repository: "JSdotNet/Backlog" }, { ...relay, repository: "JSdotNet/Backlog" }, gate]);
+  assert.deepEqual(pickOf("notifications", published, 5), { id: "q2", at: 5 });
+  // Under the Approvals filter the first row is the gate, and the filters stay (revealing: null).
+  const approvals = { project: null, kind: "approval" };
+  assert.deepEqual(pickOf("notifications", published, 5, approvals), { id: "q1", at: 5 });
+  assert.equal(revealing(approvals, published, "q1"), null);
+  // A filter that hides every question falls back to the first row unfiltered, which clears it.
+  const none = { project: "jsdotnet/gone", kind: "all" };
+  assert.deepEqual(pickOf("notifications", published, 5, none), { id: "q2", at: 5 });
+  assert.deepEqual(revealing(none, published, "q2"), ALL);
+});
+
+test("firstListed follows the list's order and filter", () => {
+  const published = publish([{ ...relay, repository: "a/b" }, gate]);
+  assert.equal(firstListed(published, ALL).id, "q2");
+  assert.equal(firstListed(published, { project: "", kind: "all" }).id, "q1");
+  assert.equal(firstListed(undefined, ALL), null);
 });
 
 test("with nothing open the bell still opens the page, on nothing", () => {

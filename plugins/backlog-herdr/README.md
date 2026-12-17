@@ -4,7 +4,7 @@ The herdr half of the Backlog tooling. Install it under herdr beside
 [`backlog-tools`](../backlog-tools/README.md), the shared plugin, which it declares as a
 dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md); both may share one `~/.claude`.
 
-It holds four skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager), [`execute-plan`](#execute-plan) and [`sequencer`](#the-sequencer), beside the herdr layout and mods below,
+It holds five skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager), [`execute-plan`](#execute-plan), [`sequencer`](#the-sequencer) and [`pr-walkthrough`](#pr-walkthrough), beside the herdr layout and mods below,
 the `start-claude.ps1` launcher and the [pull-request hook](#pull-requests). It is the home of
 the parts that only work in herdr — the herdr side of the session-host port local ADR 0038 names —
 so a herdr counterpart of `backlog-desktop`'s `execute-plan` or `dispatch-sessions` lands here,
@@ -278,6 +278,42 @@ of the same name and arguments to the app's loopback listener under its "Backlog
 On unavailable the runner walks `.devbook/factory.json` with its local sequencer and holds every
 gate in the session. `tests/sequencer.test.mjs` drives the relay against a stand-in listener,
 settings file and headers helper.
+
+## pr-walkthrough
+
+`skills/pr-walkthrough` walks the person through a teammate's pull request before they review it:
+what changed and why, as three to seven ordered steps tied to files and lines, talked through in
+chat one step at a time. It is user-invoked (`/backlog-herdr:pr-walkthrough <pull request>`),
+explains and never judges, posts nothing to GitHub, and never checks out, edits or runs the branch,
+so it is no flow and never meets the delivery gate.
+
+`assets/walkthrough.mjs <command> <pull request>` does every read and write; the skill names only
+its commands, and a bare number means the checkout's `origin`, read with git, not gh:
+
+| Command | Does |
+| --- | --- |
+| `read` | the title, description, commits, closed issues, `head`, each changed file's hunks, and whether a walkthrough is saved for `head` |
+| `diff [path]` | the diff, put together from the pull request's file list, so it also works past the 300 files GitHub's diff endpoint refuses; a binary or too large file says it has no patch |
+| `issues` | the closed issues with their comments, the conversation, the reviews with a body and the line threads |
+| `file <path>` | one file at `head`, its lines numbered, from the contents API |
+| `save @<file>` | checks every step's lines lie in one hunk and every hunk is in a step or `rest`, then stores the walkthrough |
+| `show <step>` | one saved step with its diff lines |
+| `remark @<file>` | checks and appends a remark, `from` `"person"` (the default) or `"review"`, for the `pr-review` skill's own |
+
+Every gh call goes through `runGh` in its copy of `github-accounts.mjs`, as the
+[account chosen for the repository](#github-account-per-repository), and only reads: `pr view`,
+`issue view` and `api` GETs. It stores, outside every repository, where the herdr tabs read them:
+
+```text
+<herdr app home>/backlog/reviews/<owner>__<name>/<number>/   lower case; the app home is $HERDR_APP_HOME, else ~/.config/herdr-app
+  walkthrough.json   { repository, number, head, writtenAt, gist, steps, rest }
+  remarks.json       [{ id, head, from, decision: null, kind, file, line, side, text }]
+```
+
+Each file is written beside and renamed, so a tab that polls never reads half of one. The walk
+and its primer idea are adapted from two MIT-licensed skills; `NOTICE` names them, and no code was
+taken from either. `tests/pr-walkthrough.test.mjs` holds the checks, the commands against a stand-in
+gh and the storage folder.
 
 ## Install
 
@@ -1550,20 +1586,33 @@ With the top bar off nothing polls: the chat's question card reads Backlog itsel
 
 The questions are listed in the Menu's bell mode, **NOTIFICATIONS** (`backlog-notify`, props
 `{ "role": "menu" }`), the last child of the [menu's](#the-menu-column) `menu-modes` stack: the bell's
-count and tooltip in its header, then one row per open question,
-oldest first, with a needs-you dot, its title and its age, the picked one highlighted; with none,
-*Nothing waiting on you.* It polls nothing itself.
+count and tooltip in its header, then the filters, then the list. It polls nothing itself.
+
+- **Groups.** One foldable group per project, with its count, named by the repository's alias from
+  `list_repositories`, else its owner/name. The questions without a repository sit under *No
+  project*, last; the other groups are ordered by their oldest open question, so a filter never
+  reorders them, and the questions inside a group oldest first.
+- **Rows.** The title, then its kind, where it came from and its age; the picked one highlighted. A
+  delivery run's question (subject `sessions/run/<runId>`) is an *Approval*, every other one a
+  *Question*. Where it came from: *Delivery run*, the name of the session it waits in (its herdr
+  tab's, else its terminal's; *Claude session* when it runs nowhere here), else the place or system
+  its origin names.
+- **Filters.** A project dropdown, *All projects* first, then *All*, *Approvals* and *Questions*
+  with their counts in the chosen project. They live in `backlog.notificationFilter`
+  (`{ project, kind }`), so the page's pager reads them too. With nothing waiting they are hidden and
+  the list says *Nothing waiting on you.*; with nothing let through, *Nothing matches these filters.*
 
 A question is answered on the **Notifications page**, the Session area's `question` view
 (`backlog-notify`, props `{ "view": "question" }`), the phone's card filling the area: on top the
 pager — Previous, *n / total* with a dot per question, Next — then the meta line — the kind and
-severity as glyphs, where the question came from and its age — then the whole title, the summary and
+severity as glyphs, the system, then the project, the source and the age — then the whole title, the summary and
 the question's Markdown body, the evidence the asker gave, scrolling above the answers. A delivery run's
 stages in that body (its `run-stages` fence) are a row of steps, as on the Backlog app's cards: a press
 opens what a stage reported, and a blocked stage or one without evidence starts open. It answers
 through `answer_question`, as this desktop, so the phone app and the Backlog app see the same
 question answered, then moves to the next open question; with none left it says *Nothing is waiting
-on you* and stays. It reads `list_needs_you` for the full questions only while it shows. The Session
+on you* and stays. It reads `list_needs_you` for the full questions only while it shows. Previous,
+Next and the move after an answer follow the list: its order, through what its filters let through. The Session
 header names it *Notifications* and draws no Chat, Terminal or Activity there, and the Activity pane
 is hidden; picking a session in the menu or New session leaves it.
 
@@ -1574,12 +1623,13 @@ full screen — selects the page, and switches the Menu to its bell mode:
 | From | Question |
 | --- | --- |
 | A row of the Menu's bell mode | that one |
-| The bell | the oldest open one |
+| The bell | the list's first row under its filters, else the first row unfiltered |
 | A toast's click (`backlog-topbar.notification-<id>`) | the one it raised |
 | The palette's **Answer what Backlog is waiting on** (`backlog-area.answer-notifications`) | the first open one; it works with the top bar off |
 
 Previous, Next and an answer move the pick, so the highlighted row is always the question shown; a
-pick no longer open settles on the question shown. herdr delivers a `<mod>.<command>` to shown copies
+pick no longer open settles on the question shown. A toast or the bell that opens a question the
+filters hide clears the filters first, so the list shows it. herdr delivers a `<mod>.<command>` to shown copies
 only, which is why the toasts go to the top bar, always on screen while it is on.
 
 The question shown sets the session the tool panes follow
@@ -1597,9 +1647,13 @@ The bell publishes what waits in herdr's shared state, for the menu mods' badges
 bell and the bell mode:
 
 ```js
-shared("backlog.needsYou") // { count, sessions: [transcript id], questions: [{ id, title, session, askedAt }], error }
+shared("backlog.needsYou") // { count, sessions: [transcript id], questions: [{ id, title, session, askedAt, repository, project, kind, source }], error }
 ```
 
+Each question carries its `repository` (owner/name, null without one), the `project` it is listed
+under (the alias, else the owner/name), its `kind` (`approval` or `question`) and its `source`; the
+bell reads `list_repositories` for the aliases at most every five minutes. Every copy of
+`needs-you.js` — `backlog-notify`'s, `backlog-topbar`'s and `backlog-chat`'s — stays byte-equal.
 `sessions` holds each Claude session with an open question once, by the transcript id its
 `link_session` carries and the orchestrator labels its terminal with (`claude.session=<id>`);
 `error` is true while Backlog cannot be read, so a menu keeps its badges rather than clearing
