@@ -15,15 +15,24 @@
 // (./review-page.js): the one a row's click picked (backlog.selectedReview). On a new pick it runs
 // review.mjs once — the overview through gh, and the head fetched into the repository's clone folder
 // Backlog keeps — and publishes what the Changes tab shows (backlog.reviewChanges).
+//
+// The page's Overview holds the Walkthrough and Review cards (./review-session.js): one Claude session
+// per pull request, started in the clone, labelled backlog.review=<owner/name>#<number>, followed on
+// the cards and ended when the pull request is merged or closed (review-session.mjs cleanup, run by
+// the mode after a Reviews read).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
-import { theme, props, shared, setShared, checking, layout, exec, run, appHome, window as app } from "herdr";
+import { randomUUID } from "crypto";
+import { mkdir } from "fs/promises";
+import { theme, props, shared, setShared, checking, layout, exec, run, appHome, hc, agents, terminals, spaces, home, readTextFile, writeTextFile, window as app } from "herdr";
+import { launchProfile, profileArguments } from "./agent-settings.js";
 import { BacklogClient } from "./backlog.js";
 import { button as buttonStyle, fonts, message as messageStyle, palette, row as rowStyle } from "./backlog-theme.js";
 import { REVIEWS, isStale, readReviews } from "./reviews-poll.js";
 import { viewOf } from "./reviews.js";
 import { OPEN_PAGE, PICKED_REVIEW, REVIEW_CHANGES, SELECTED, changesOf, cloneFrom, pageOf, pickOf, reviewKey, rowOf } from "./review-page.js";
+import { FIND_MS, REPORT_MS, accountOf, cardsOf, deliveryOf, openedTab, recordOf, sessionKey, sessionLabels, sessionTabName, sessionTerminal, sessionsToEnd, skillMessage, startArguments, startedTerminal, undoStart } from "./review-session.js";
 
 const MENU_STACK = "menu-modes";
 const CHILD = "backlog-reviews";
@@ -49,6 +58,48 @@ function shownIn(tree) {
 const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 // One review.mjs run: gh's 30 s and a fetch that may take minutes.
 const PAGE_TIMEOUT_MS = 480_000;
+// How often the page re-reads its session's record and outputs while it shows.
+const STATUS_MS = 5_000;
+// The least time between two clean-ups of merged or closed pull requests.
+const CLEANUP_MS = 600_000;
+const NEEDS_YOU = "backlog.needsYou";
+// A clean-up asks gh once per stored pull request, up to 30 s each.
+const CLEANUP_TIMEOUT_MS = 1_200_000;
+// The closed pull requests whose sessions are still to end, kept across window restarts.
+const CLOSED = "backlog-reviews.closed";
+function readClosed() {
+  try {
+    const list = JSON.parse(localStorage.getItem(CLOSED) ?? "[]");
+    return new Set(Array.isArray(list) ? list.filter((k) => typeof k === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+function keepClosed(set) {
+  try {
+    localStorage.setItem(CLOSED, JSON.stringify([...set]));
+  } catch {
+    // Kept in memory for this window.
+  }
+}
+const VIEWS = "views";
+const sessionScript = (home) => `${home}/mods/${CHILD}/review-session.mjs`;
+// The entry sessions' launch profile and the repository's account: what a review session starts under.
+const entryProfile = (repository) => launchProfile("entries", {
+  appHome: appHome(),
+  home: home(),
+  who: "entries",
+  repository,
+  read: (path) => readTextFile(path),
+  write: (path, text, previous) => writeTextFile(path, text, previous),
+  mkdir: (folder) => mkdir(folder, { recursive: true }),
+});
+// One review-session.mjs command; its JSON document, or null.
+async function sessionCommand(args, timeout = 120_000) {
+  const home = slashed(appHome());
+  const r = await exec("node", [sessionScript(home), ...args, "--app-home", home], { timeout }).catch(() => null);
+  try { return r && r.code === 0 ? JSON.parse(String(r.stdout).trim()) : null; } catch { return null; }
+}
 // A shared value as compared: keys sorted, so a host that hands objects back reordered is no change.
 const sorted = (v) => JSON.stringify(v ?? null, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
 
@@ -62,6 +113,11 @@ export default class Reviews extends View {
     this.reading = null;
     this.failed = false;
     this.wasShown = false;
+    // Clean-up: the read it last ran after, when it last ran, and the closed pull requests whose
+    // sessions are still to end once idle.
+    this.cleanedAfter = 0;
+    this.cleanedAt = 0;
+    this.closed = readClosed();
     if (checking()) return;
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     cx.timer.every(AGES_MS, (cx) => { if (app()?.visible !== false && this.wasShown) cx.notify(); });
@@ -69,10 +125,56 @@ export default class Reviews extends View {
 
   // Opening the mode on a list older than STALE_MS reads it again.
   tick(cx) {
+    this.endClosed();
+    this.cleanup(cx);
     if (app()?.visible === false) return;
     const shown = shownIn(layout());
     if (shown && !this.wasShown && isStale(shared(REVIEWS), Date.now())) this.read(cx);
     this.wasShown = shown;
+  }
+
+  // After a Reviews read, at most every CLEANUP_MS: the stored pull requests it no longer lists are
+  // asked about, and the merged or closed ones lose their refs and stored folder (review-session.mjs
+  // cleanup); their sessions end once idle (endClosed).
+  cleanup(cx) {
+    const doc = shared(REVIEWS);
+    const now = Date.now();
+    if (this.cleaning || !Number.isFinite(doc?.readAt) || doc.readAt <= this.cleanedAfter || now - this.cleanedAt < CLEANUP_MS) return;
+    this.cleaning = true;
+    this.cleanedAfter = doc.readAt;
+    this.cleanedAt = now;
+    cx.spawn(async (cx) => {
+      try {
+        // Only a project this read reached: one never read (readAt 0) or failing says nothing.
+        const read = (doc.projects ?? []).filter((p) => p && !p.error && p.readAt > 0).map((p) => p.repository);
+        const open = (doc.projects ?? []).flatMap((p) => (p.rows ?? []).map((r) => sessionKey(p.repository, r.number))).filter(Boolean);
+        const args = ["cleanup", "--open", open.join(","), "--read", read.join(",")];
+        let answer = null;
+        try { answer = await this.client.call("list_repositories"); } catch { this.client.forget?.(); }
+        for (const repository of read) {
+          const clone = answer ? cloneFrom(answer, repository) : null;
+          if (clone) args.push("--clone", `${repository}=${clone}`);
+        }
+        const out = await sessionCommand(args, CLEANUP_TIMEOUT_MS);
+        for (const key of out?.closed ?? []) this.closed.add(key);
+        keepClosed(this.closed);
+        this.endClosed();
+      } finally {
+        this.cleaning = false;
+        cx.notify();
+      }
+    });
+  }
+
+  // Ends the idle sessions of merged or closed pull requests; one still working is ended on a later
+  // tick, and a key whose session is gone is done with.
+  endClosed() {
+    if (this.closed.size === 0) return;
+    const all = terminals();
+    for (const step of sessionsToEnd(all, agents(), [...this.closed])) run(step.command, step.args);
+    const was = this.closed.size;
+    for (const key of [...this.closed]) if (!sessionTerminal(all, key)) this.closed.delete(key);
+    if (this.closed.size !== was) keepClosed(this.closed);
   }
 
   // Reads every repository, or `only` one for its Try again, and publishes what the script answers.
@@ -171,8 +273,18 @@ export default class Reviews extends View {
     this.doc = null;
     this.key = null;
     this.reading = false;
+    // The pick's clone folder: a folder, null when Backlog keeps none, false when it could not be asked.
+    this.clone = undefined;
+    // The pick's session: { key, doc } — review-session.mjs status — and when it was last read.
+    this.status = null;
+    this.statusAt = 0;
+    this.statusReading = false;
+    // A card's start or send under way ({ key, id }), and the last one that failed ({ key, id, text }).
+    this.busy = null;
+    this.failure = null;
+    this.notice = null;
     if (checking()) return;
-    cx.timer.every(TICK_MS, (cx) => this.followPick(cx));
+    cx.timer.every(TICK_MS, (cx) => { this.followPick(cx); this.followSession(cx); });
     cx.timer.every(AGES_MS, (cx) => { if (app()?.visible !== false) cx.notify(); });
   }
 
@@ -184,7 +296,12 @@ export default class Reviews extends View {
     if (sorted(shared(REVIEW_CHANGES)) !== sorted(changes)) setShared(REVIEW_CHANGES, changes);
     if (key === this.key || this.reading || !key) return;
     this.key = key;
-    if (!(this.doc?.repository === pick.repository && this.doc?.number === pick.number)) this.doc = null;
+    if (!(this.doc?.repository === pick.repository && this.doc?.number === pick.number)) {
+      this.doc = null;
+      this.clone = undefined;
+      this.status = null;
+      this.statusAt = 0;
+    }
     this.reading = true;
     setShared(REVIEW_CHANGES, changesOf(pick, this.doc));
     cx.notify();
@@ -193,6 +310,7 @@ export default class Reviews extends View {
         let clone = null;
         let asked = true;
         try { clone = cloneFrom(await this.client.call("list_repositories"), pick.repository); } catch { this.client.forget?.(); asked = false; }
+        if (shared(PICKED_REVIEW)?.repository === pick.repository && shared(PICKED_REVIEW)?.number === pick.number) this.clone = clone ?? (asked ? null : false);
         const home = slashed(appHome());
         const args = [`${home}/mods/${CHILD}/review.mjs`, "--app-home", home, "--repository", pick.repository, "--number", String(pick.number)];
         if (clone) args.push("--clone", clone);
@@ -210,6 +328,186 @@ export default class Reviews extends View {
         cx.notify();
       }
     });
+  }
+
+  // ---- the review session
+
+  // The key of the pull request the page shows, or null.
+  pickedKey() {
+    const pick = shared(PICKED_REVIEW);
+    return pick ? sessionKey(pick.repository, pick.number) : null;
+  }
+
+  // While the page shows, its session's record, outputs and the installed skills are read again every
+  // STATUS_MS (review-session.mjs status, under the account a start there runs as).
+  followSession(cx) {
+    const key = this.pickedKey();
+    const shown = findNode(layout(), VIEWS)?.active === "review" && app()?.visible !== false;
+    if (!key || !shown || this.statusReading || (this.status?.key === key && Date.now() - this.statusAt < STATUS_MS)) return;
+    this.statusReading = true;
+    const pick = shared(PICKED_REVIEW);
+    cx.spawn(async (cx) => {
+      try {
+        const { configDir } = await entryProfile(pick.repository).catch(() => ({ configDir: null }));
+        const doc = await sessionCommand(["status", "--repository", pick.repository, "--number", String(pick.number), ...(configDir ? ["--config-dir", configDir] : [])]);
+        if (this.pickedKey() === key) {
+          this.status = { key, doc };
+          this.statusAt = Date.now();
+        }
+      } finally {
+        this.statusReading = false;
+        cx.notify();
+      }
+    });
+  }
+
+  // The live terminal of the picked pull request's session and herdr's status for it.
+  sessionNow(key) {
+    const terminal = key ? sessionTerminal(terminals(), key) : null;
+    const agent = terminal ? agents().find((a) => a.address === terminal.address) ?? null : null;
+    return { terminal, agent, session: terminal ? { live: true, status: agent?.status ?? terminal.status ?? null } : null };
+  }
+
+  cards(key) {
+    const doc = this.status?.key === key ? this.status.doc : null;
+    const { session } = this.sessionNow(key);
+    const record = recordOf(doc?.record);
+    const waiting = Boolean(record.transcriptId) && (shared(NEEDS_YOU)?.sessions ?? []).includes(record.transcriptId);
+    return cardsOf({
+      skills: doc?.skills ?? [], clone: this.clone, ready: Boolean(doc), record: doc?.record ?? null, outputs: doc?.outputs ?? {}, session, waiting,
+      busy: this.busy?.key === key ? this.busy.id : null, error: this.failure?.key === key ? this.failure : null,
+    });
+  }
+
+  // A card's button: start (or send, or resume), Show progress / Open, Stop.
+  act(id, action, cx) {
+    const key = this.pickedKey();
+    if (!key) return;
+    if (action === "start") return this.startSkill(key, id, cx);
+    const { terminal } = this.sessionNow(key);
+    if (!terminal) return;
+    if (action === "show") return this.showSession(key, terminal);
+    if (action === "stop") {
+      const pick = shared(PICKED_REVIEW);
+      cx.spawn(async (cx) => {
+        // Esc, not `hc interrupt`: that presses Ctrl+C for Claude, and a second one quits it. A stop
+        // that did not reach the session leaves the card running.
+        const r = await hc(["keys", terminal.address, "esc"]).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
+        if (r?.code !== 0) {
+          this.failure = { key, id, text: `Stop did not reach the session: ${String(r?.stderr ?? "").trim() || `exit ${r?.code}`}` };
+          cx.notify();
+          return;
+        }
+        await sessionCommand(["record", "--repository", pick.repository, "--number", String(pick.number), "--set", JSON.stringify({ stopped: { [id]: Date.now() } })]);
+        this.statusAt = 0;
+        cx.notify();
+      });
+    }
+  }
+
+  // Show progress: the session's chat in the Session area, picked in the menu's place, with the
+  // Session header's way back to this page (backlog-area's scope.js backToReview).
+  showSession(key, terminal) {
+    setShared(SELECTED, { terminal: terminal.address, tab: terminal.labels?.["herdr.tab"] ?? null, from: "review", review: key, at: Date.now() });
+    run("layout.select", { stack: VIEWS, child: "chat" });
+    run("agent.focus", { terminal: terminal.address });
+  }
+
+  // Sends a skill to the pull request's session, adopting a restored terminal or resuming its
+  // conversation when its own terminal is gone, or starts the session with it. A failed start or
+  // resume says why and leaves nothing behind: its tab closed, its record dropped.
+  startSkill(key, id, cx) {
+    if (this.busy) return;
+    const pick = shared(PICKED_REVIEW);
+    const clone = this.clone;
+    const doc = this.status?.key === key ? this.status.doc : null;
+    // Never from a record not read yet: a start would replace a session that is there.
+    if (!clone || !doc) return;
+    const record = recordOf(doc.record);
+    const { terminal } = this.sessionNow(key);
+    const way = deliveryOf({ record, terminal, terminals: terminals() });
+    this.busy = { key, id };
+    this.failure = null;
+    this.notice = null;
+    cx.notify();
+    const number = String(pick.number);
+    const remember = (set) => sessionCommand(["record", "--repository", pick.repository, "--number", number, "--set", JSON.stringify(set)]);
+    const label = async (address, transcriptId) => {
+      const labelled = await hc(["label", address, ...sessionLabels(key, transcriptId)]).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
+      if (labelled.code !== 0) throw new Error(`The session's terminal could not be labelled: ${String(labelled.stderr ?? "").trim() || `exit ${labelled.code}`}`);
+    };
+    cx.spawn(async (cx) => {
+      let opened = null;
+      let tab = null;
+      let fresh = false;
+      const name = sessionTabName(pick.alias, pick.repository, pick.number);
+      try {
+        const message = skillMessage(id, pick.repository, pick.number);
+        if (way.how === "send" || way.how === "adopt") {
+          if (way.how === "adopt") await label(way.address, way.transcriptId);
+          const r = await hc(["send", way.address, message]).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
+          if (r.code !== 0) throw new Error(`The message could not be sent to the session: ${String(r.stderr ?? "").trim() || `exit ${r.code}`}`);
+          await remember({ sent: { [id]: Date.now() } });
+          return;
+        }
+        fresh = true;
+        const resume = way.how === "resume";
+        const launch = await entryProfile(pick.repository);
+        if (launch.warning) this.notice = launch.warning;
+        const transcriptId = resume ? way.transcriptId : randomUUID();
+        const account = accountOf(record, launch, resume);
+        const args = startArguments({
+          clone, launcher: props()?.launcher ?? `${appHome()}/bin/start-claude.ps1`, transcriptId, message, resume, name,
+          profileArgs: profileArguments(launch.profile, { pluginCacheFile: resume ? null : launch.pluginCacheFile, ...account }),
+        });
+        const saved = await remember({ transcriptId, configDir: account.configDir, sent: { [id]: Date.now() } });
+        if (!saved) throw new Error("The session's record could not be written: is Node on PATH, and the mods up to date?");
+        const before = spaces().flatMap((sp) => (sp.tabs ?? []).map((t) => t.id));
+        const since = Date.now();
+        run("tab.new", args);
+        while (!opened) {
+          tab = tab ?? openedTab(spaces().flatMap((sp) => sp.tabs ?? []), before, name);
+          if (Date.now() - since > FIND_MS) throw new Error(`Claude's terminal did not open in ${clone}.`);
+          await cx.sleep(500);
+          opened = startedTerminal(terminals(), transcriptId);
+        }
+        tab = opened.labels?.["herdr.tab"] ?? tab;
+        await label(opened.address, transcriptId);
+        while (!agents().some((a) => a.address === opened.address)) {
+          if (Date.now() - since > REPORT_MS) throw new Error(`Claude did not start in ${clone}: check the launcher and the account it runs under.`);
+          const now = terminals().find((t) => t.address === opened.address);
+          if (!now || now.state !== "live") throw new Error(`Claude ended as it started in ${clone}${resume ? ": its conversation could not be resumed, so the next start begins a new one" : ""}.`);
+          await cx.sleep(1_000);
+        }
+      } catch (e) {
+        if (fresh) {
+          const undo = undoStart({ terminal: opened, tab, created: true });
+          for (const step of undo.steps) run(step.command, step.args);
+          if (undo.forget) await sessionCommand(["forget", "--repository", pick.repository, "--number", number]);
+        }
+        this.failure = { key, id, text: String(e?.message ?? e) };
+      } finally {
+        this.busy = null;
+        this.statusAt = 0;
+        cx.notify();
+      }
+    });
+  }
+
+  card(t, c) {
+    return v_flex().id(`review-card-${c.id}`).py(14).gap(6).border_b(1).border_color(t.border)
+      .child(h_flex().gap(16).items_center()
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(h_flex().gap(10).items_center()
+            .child(div().font_semibold().child(c.title))
+            .child(div().text_size(12).text_color(t.muted).font_family(fonts.mono ?? fonts.base).child(c.command))
+            .child(div().text_size(12).text_color(c.waiting ? t.blocked : t.muted).child(c.state === "done" ? "Done" : c.state === "running" ? (c.waiting ? "Waiting on you" : "Running") : "Not started")))
+          .child(div().text_color(c.waiting ? t.blocked : t.muted).child(c.text)))
+        .children(c.actions.map((a) => buttonStyle(div().id(`review-card-${c.id}-${a.id}`), { primary: a.primary }).flex_none().cursor_pointer()
+          .on_click((_e, cx) => this.act(c.id, a.id, cx))
+          .child(a.label))))
+      .when(Boolean(c.disabled), (el) => el.child(div().id(`review-card-${c.id}-off`).text_size(12).text_color(t.muted).child(c.disabled)))
+      .when(Boolean(c.error), (el) => el.child(messageStyle(div().id(`review-card-${c.id}-error`), { tone: "error" }).child(div().flex_1().child(c.error))));
   }
 
   renderPage(t) {
@@ -231,6 +529,9 @@ export default class Reviews extends View {
           .children(o.rows.map((r, i) => h_flex().id(`review-fact-${i}`).gap(8).items_start()
             .child(div().w(150).flex_none().text_color(t.muted).child(r.label))
             .child(div().flex_1().min_w(0).text_color(r.tone === "error" ? t.errorText : t.foreground).child(r.text))))))
+        .when(Boolean(o) && Boolean(this.pickedKey()), (el) => el.child(v_flex().id("review-cards").border_t(1).border_color(t.border)
+          .children(this.cards(this.pickedKey()).map((c) => this.card(t, c)))
+          .when(Boolean(this.notice), (el) => el.child(messageStyle(div().id("review-cards-notice"), { tone: "warning" }).child(div().flex_1().child(this.notice))))))
         .when(Boolean(o?.url), (el) => el.child(h_flex().child(buttonStyle(div().id("review-open")).cursor_pointer()
           .tooltip(o.url)
           .on_click((_e, cx) => cx.open_url(o.url))

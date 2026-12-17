@@ -1258,7 +1258,7 @@ reads it through its own copy of `mods/backlog-agents/agent-settings.js`, held b
 | Setting | For | Launches with |
 | --- | --- | --- |
 | Folder, chosen with the folder picker | each of the four long-running agents | its tab's folder. Never the home folder, where Claude Code asks for workspace trust on every start: a chosen folder asks once at most |
-| Permission mode: Accept edits, Auto or Don't ask | the long-running agents and project managers; separately, the entry sessions the orchestrator and execute-plan start in their worktrees | `--permission-mode acceptEdits`, `auto` or `dontAsk`; `auto` when nothing is set. `bypassPermissions` is never offered, a stored one reads as `auto`, and the launcher refuses it |
+| Permission mode: Accept edits, Auto or Don't ask | the long-running agents and project managers; separately, the entry sessions the orchestrator and execute-plan start in their worktrees, and a pull request's [review session](#the-review-session) | `--permission-mode acceptEdits`, `auto` or `dontAsk`; `auto` when nothing is set. `bypassPermissions` is never offered, a stored one reads as `auto`, and the launcher refuses it |
 | Read installed plugin files without asking, off by default | the same two profiles | `--settings <herdr app home>/backlog/plugin-cache-read.json`, a file allowing `Read(~/.claude/plugins/cache/**)` and nothing else, so a skill reads its plugin's files with the file-read tool without a prompt; under another account `plugin-cache-read-<id>.json`, allowing that account's `plugins/cache/**` |
 | Model and effort: Claude's, or an alias (Opus, Fable, Sonnet, Haiku) and a level (Low to Max) | each of the four long-running agents | `--model <alias>` and `--effort <level>` after the profile's flags, so a Start, a resume and a restored terminal keep them; none for Claude's, which is the account's own default. A pick in the chat's dropdown lasts for that session alone |
 | GitHub account per repository | the review features' gh calls, see [GitHub account per repository](#github-account-per-repository) | `GH_TOKEN` for that gh child process alone; nothing for any other start |
@@ -1292,6 +1292,7 @@ folder other than `~/.claude`, anywhere on disk.
 | A dispatched session or fixer | the account of its clone's `origin` repository; the entry sessions' account; Default |
 | A plan entry (execute-plan) | the plan repository's account; the account whose folder the plan session runs under (its `CLAUDE_CONFIG_DIR`); the entry sessions' account; Default |
 | New session | the account picked on its Account chip, shown once an account exists; else as a dispatched session, for the chosen repository |
+| A pull request's [review session](#the-review-session) | as a dispatched session, for the pull request's repository |
 
 The choice is configuration: no start picks an account by its remaining limit. A second account's
 folder needs, before a start uses it:
@@ -1747,7 +1748,7 @@ a question or New session leaves the page.
 The page opens with the title and why it is listed, from the row's place: *Sanne asked for your
 review 2 days ago*, *… pushed changes after your review*, *… opened it …; nobody asked you yet*,
 *Waiting on … since your review …*, *You approved this …*. Its one tab, **Overview** —
-`walkthrough-tab` and `remarks-tab` add theirs — shows:
+`walkthrough-tab` and `remarks-tab` add theirs — shows, above the [skill cards](#the-review-session):
 
 | Line | From |
 | --- | --- |
@@ -1771,6 +1772,38 @@ as `backlog.reviewChanges` for [the Changes tab](#the-changes-tab). Without a cl
 overview still shows. `review.mjs` and `review-page.js` are held by `review.test.mjs`, the fetch on a
 temporary repository.
 
+### The review session
+
+The walkthrough and the review of a pull request run in one Claude session. The Overview ends on
+its skill cards: **Walkthrough** (`/backlog-herdr:pr-walkthrough`) and, only while the installed
+`backlog-herdr` has a `skills/pr-review/SKILL.md` (read from the account's
+`plugins/installed_plugins.json`), **Review** (`/backlog-herdr:pr-review`).
+
+| Card | When | Offers |
+| --- | --- | --- |
+| Not started | never sent, stopped since, or its session is gone | *Walk me through it* or *Review it*; off, saying why, while the other skill runs |
+| Running | sent to the live session | **Show progress** and **Stop**; *Claude is waiting for your permission or an answer.* while herdr reports it blocked or `backlog.needsYou` lists its conversation |
+| Done | the walkthrough is stored (`walkthrough.json`), or the review left a remark (`from: "review"` in `remarks.json`) | **Open**, which shows the session as Show progress does, while the session is there |
+
+| Step | Does |
+| --- | --- |
+| Start | `tab.new` in the repository's clone folder (`list_repositories`), in the background (`focus: false`), named `Review <alias> #<number>`, running `bin/start-claude.ps1 --session-id <new id>` under the entry sessions' permission mode and the repository's account ([Launch settings](#launch-settings), [Accounts](#accounts)), with `--disallowedTools Edit,NotebookEdit`, so no file is changed in place — Write stays for the scratch file `pr-walkthrough` saves through; its first message is the skill and `https://github.com/<owner/name>/pull/<number>`. No worktree: the session reads the clone and the review refs. No card starts before the session's record has been read |
+| Label | the terminal whose argv names the conversation gets `backlog.review=<owner/name>#<number>` and `claude.session=<id>`. Shaping, Agents and Projects leave a terminal with `backlog.review` out, so Work does not change; the session is reached from its page alone |
+| The other skill | `hc send` to the labelled terminal; an unlabelled one herdr restored on the same conversation is labelled and sent to; with none, the launcher on `--resume <id>`, under the account recorded at the start, with that skill as its first message, labelled again |
+| Show progress | picks the terminal (`backlog.selectedSession` from `review`), shows the chat and focuses the tab; the Session header then offers *← webshop #412*, back to the page |
+| Stop | Esc to the session, as the chat's Stop: the skill is interrupted, the session kept, and the card reads not started; an Esc that did not reach it says so and leaves the card running |
+| A failed start or resume | no terminal within 30 seconds, a label refused, or Claude not reporting within 90: the card says why, the tab is closed — found by its name among the tabs new since the start when its terminal never showed — and the record is dropped, so the next click starts a new conversation |
+
+The session's record is `session.json` in the pull request's [stored review folder](#pr-walkthrough),
+`{ transcriptId, configDir, sent, stopped }`, written by `review-session.mjs`. After a Reviews read,
+at most every 10 minutes, the mode asks GitHub (`gh pr view --json state`, as the repository's
+account) about each stored pull request the read no longer listed in a repository it did read;
+merged or closed, `refs/backlog/reviews/<number>` and `refs/backlog/review-bases/<number>` are
+deleted from the clone, the stored folder is removed, and its session is ended once idle (`tab.close`,
+else `terminal.kill`); one still working is ended on a later tick, the keys kept across window restarts.
+`review-session.js` holds the rules and `review-session.mjs` the file and git work, both held by
+`review-session.test.mjs`: the state rules, the label filter and the clean-up on a temporary repository.
+
 `backlog-shaping` is part 1, at the top of Work: one row per session a person marked as shaping work by
 starting its name with `ARTIFACT`, `DESIGN`, `RESEARCH`, `PLAN` or `+PLAN` (a colon, dash or space
 after it), and one per final-check run, which reads `CHECK`. The name is the first of the pane's
@@ -1787,6 +1820,7 @@ final-check run is also known by its argv naming the skill.
 A click focuses the session (`agent.focus`) and writes it to `backlog.selectedSession`. Long-running
 agents (`backlog.agent`) belong to Agents, and the sessions a plan starts (children of its terminal,
 labelled `backlog.entry`) to Projects, under their project; the `+PLAN` session itself stays here.
+A pull request's [review session](#the-review-session) (`backlog.review`) is listed nowhere in Work.
 
 With no row the section collapses to its header (`1 · SHAPING`, 34 px, `COLLAPSED_PX`), so
 Agents and Projects take Work's height, and it takes its weight of 1 back when a row
@@ -1873,7 +1907,7 @@ Agents, and a group with only a project manager still shows.
 | Row | Is | Shows |
 | --- | --- | --- |
 | Repository | every session whose folder is in a clone or one of its worktrees, named by the clone's folder (two clones with one folder name share a group) | its name and how many live sessions; folded, a needs-you badge |
-| Session | a live terminal that reports an agent status or carries `claude.session`, not a long-running agent: one labelled `backlog.agent`, or whose launch argv runs `/loop` of an Agents skill (a label cleared or not yet written) | its delivery state's dot, the reason as its tooltip, its tab's name, the provider, the needs-you badge |
+| Session | a live terminal that reports an agent status or carries `claude.session`, not a long-running agent: one labelled `backlog.agent`, or whose launch argv runs `/loop` of an Agents skill (a label cleared or not yet written), and not a [review session](#the-review-session) (`backlog.review`) | its delivery state's dot, the reason as its tooltip, its tab's name, the provider, the needs-you badge |
 | Plan | the terminal execute-plan starts its entry sessions under (their `parent`, labelled `backlog.entry`), or one whose tab execute-plan titled `<tag>:execute-plan` or whose launch argv runs `execute-plan +<tag>` | its plan state's dot, `done / total`, and a bar marked as the plan-based task list marks it: done green, in a session yellow, ready teal |
 | Sub-session | one of the plan's entry sessions, live or finished | its delivery state's dot, its entry's status read from the plan's `get_plan_items` answer by its `backlog.entry` label; a finished one dimmed |
 

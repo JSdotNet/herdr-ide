@@ -56,6 +56,17 @@ export function sessionHeaderName(activeView, followedName, review = null) {
   return followedName ?? null;
 }
 
+// While the chat shows a pull request's review session that its page's Show progress picked
+// (`backlog.selectedSession` from "review", naming the session's terminal and the pull request), the
+// Session header offers the way back to that page: the picked pull request's name, else null. Not
+// on the page itself, and not once another pull request is picked.
+export function backToReview(activeView, selected, review) {
+  if (activeView === REVIEW_CHILD || selected?.from !== "review" || !selected?.terminal) return null;
+  if (!review || !Number.isInteger(review.number) || typeof review.repository !== "string") return null;
+  const key = `${review.repository}#${review.number}`.toLowerCase();
+  return String(selected.review ?? "").toLowerCase() === key ? reviewName(review) : null;
+}
+
 // What the Session header draws beside its name: REVIEW on a pull request's page, else nothing.
 export const sessionHeaderKind = (activeView) => (activeView === REVIEW_CHILD ? REVIEW : null);
 

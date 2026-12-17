@@ -1,0 +1,216 @@
+// review-session.mjs: the file and git work of a pull request's review session (./review-session.js),
+// one command a run, one JSON document on stdout.
+//
+//   node review-session.mjs status  --repository <owner/name> --number <n> [--config-dir <dir>] [--app-home <dir>]
+//   node review-session.mjs record  --repository <owner/name> --number <n> --set <json> [--app-home <dir>]
+//   node review-session.mjs forget  --repository <owner/name> --number <n> [--app-home <dir>]
+//   node review-session.mjs cleanup --open <key,...> --read <owner/name,...> [--clone <owner/name>=<dir>]... [--app-home <dir>]
+//
+// The stored review folder is the walkthrough's (skills/pr-walkthrough/assets/walkthrough.mjs):
+// <app home>/backlog/reviews/<owner>__<name>/<number>/, lower case. Beside walkthrough.json and
+// remarks.json it keeps session.json, the session's record (review-session.js recordOf).
+//
+//   status   { v, record, outputs: { walk, review }, skills }: the record; whether the walkthrough is
+//            stored and whether the review left a remark; the skills the installed backlog-herdr
+//            carries, from <config dir>/plugins/installed_plugins.json (~/.claude by default).
+//   record   merges --set ({ transcriptId, configDir, sent, stopped }) into the record.
+//   forget   drops the record, and the folder when nothing else is in it: a failed start leaves
+//            nothing behind.
+//   cleanup  for each stored pull request the Reviews read (--open, --read) did not list, asks
+//            GitHub its state, as the account chosen for the repository; merged or closed, removes
+//            refs/backlog/reviews/<n> and refs/backlog/review-bases/<n> from its clone and its stored
+//            folder. { v, closed: [key], kept: [key], errors: [text] }.
+//
+// Every file is written beside and renamed, so a tab that polls never reads half of one. Exit 1 only
+// for arguments it cannot use.
+
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { runGh } from "./github-accounts.mjs";
+import { cleanupCandidates, keyParts, recordOf, sessionKey } from "./review-session.js";
+
+export const VERSION = 1;
+export const RECORD_FILE = "session.json";
+export const PLUGIN = "backlog-herdr@";
+const GH_MS = 30_000;
+const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+
+// The stored review folder of a pull request.
+export const reviewFolder = (appHome, repository, number) =>
+  `${slashed(appHome)}/backlog/reviews/${repository.replace("/", "__").toLowerCase()}/${number}`;
+export const reviewsRoot = (appHome) => `${slashed(appHome)}/backlog/reviews`;
+export const REVIEW_REFS = (number) => [`refs/backlog/reviews/${number}`, `refs/backlog/review-bases/${number}`];
+
+// The record with `change` merged in: sent and stopped per skill, the rest replaced when given.
+export function mergedRecord(previous, change) {
+  const p = recordOf(previous);
+  const c = change && typeof change === "object" ? change : {};
+  const next = recordOf({
+    transcriptId: c.transcriptId ?? p.transcriptId,
+    configDir: c.configDir !== undefined ? c.configDir : p.configDir,
+    sent: { ...p.sent, ...(c.sent ?? {}) },
+    stopped: { ...p.stopped, ...(c.stopped ?? {}) },
+  });
+  return next;
+}
+
+// The skill names an installed_plugins.json gives backlog-herdr, read through `list(folder)` (the
+// folder names under an install's skills/) and `exists(file)`.
+export async function installedSkills(installedText, { list, exists }) {
+  let doc = null;
+  try { doc = JSON.parse(installedText ?? ""); } catch { return []; }
+  const installs = Object.entries(doc?.plugins ?? {}).filter(([k]) => k.startsWith(PLUGIN)).flatMap(([, v]) => (Array.isArray(v) ? v : []));
+  const names = new Set();
+  for (const i of installs) {
+    const root = slashed(i?.installPath);
+    if (!root) continue;
+    for (const name of await list(`${root}/skills`).catch(() => [])) if (await exists(`${root}/skills/${name}/SKILL.md`)) names.add(name);
+  }
+  return [...names].sort();
+}
+
+// The keys of every stored pull request, `owner__name/<n>` folders read back as `owner/name#n`.
+export async function storedKeys(appHome, list) {
+  const keys = [];
+  for (const repo of await list(reviewsRoot(appHome)).catch(() => [])) {
+    const at = repo.indexOf("__");
+    if (at <= 0) continue;
+    const repository = `${repo.slice(0, at)}/${repo.slice(at + 2)}`;
+    for (const n of await list(`${reviewsRoot(appHome)}/${repo}`).catch(() => [])) {
+      const key = /^\d+$/.test(n) ? sessionKey(repository, Number(n)) : null;
+      if (key) keys.push(key);
+    }
+  }
+  return keys;
+}
+
+// A reviews document of the open pull requests (`open`, keys) in the repositories read (`read`).
+export function readDoc(open, read) {
+  const projects = (read ?? []).map((repository) => ({ repository, error: null, rows: [] }));
+  for (const key of open ?? []) {
+    const k = keyParts(key);
+    const p = k ? projects.find((x) => x.repository.toLowerCase() === k.repository.toLowerCase()) : null;
+    if (p) p.rows.push({ number: k.number });
+  }
+  return { projects };
+}
+
+// The clean-up: for each candidate, its state from gh; merged or closed, its refs and its folder go.
+// deps: { runGh(repository, args), git(clone, args), remove(folder), list(folder) }.
+export async function cleanup({ appHome, open, read, clones = {} }, deps) {
+  const out = { v: VERSION, closed: [], kept: [], errors: [] };
+  const candidates = cleanupCandidates(await storedKeys(appHome, deps.list), readDoc(open, read));
+  for (const key of candidates) {
+    const { repository, number } = keyParts(key);
+    const r = await deps.runGh(repository, ["pr", "view", String(number), "--repo", repository, "--json", "state"]);
+    let state = null;
+    try { state = r.ok ? JSON.parse(r.stdout)?.state ?? null : null; } catch { state = null; }
+    if (!r.ok || !state) { out.errors.push(r.error ?? `GitHub gave no state for ${key}.`); out.kept.push(key); continue; }
+    if (state !== "MERGED" && state !== "CLOSED") { out.kept.push(key); continue; }
+    const clone = Object.entries(clones).find(([repo]) => repo.toLowerCase() === repository.toLowerCase())?.[1] ?? null;
+    if (clone) {
+      for (const ref of REVIEW_REFS(number)) {
+        const g = await deps.git(clone, ["update-ref", "-d", ref]);
+        // A ref that was never fetched is no failure.
+        if (g.code !== 0 && !/not a valid|does not exist|unable to resolve/i.test(`${g.stderr}`)) out.errors.push(`git update-ref -d ${ref} failed in ${clone}: ${String(g.stderr).trim()}`);
+      }
+    }
+    await deps.remove(reviewFolder(appHome, repository, number));
+    out.closed.push(key);
+  }
+  return out;
+}
+
+export function argsOf(argv) {
+  const [command, ...rest] = argv;
+  if (!["status", "record", "forget", "cleanup"].includes(command)) throw new Error(`Unknown command: ${command ?? "(none)"}`);
+  const out = { command, clones: {} };
+  for (let i = 0; i < rest.length; i++) {
+    const flag = rest[i];
+    const value = rest[i + 1];
+    if (!flag.startsWith("--") || value === undefined) throw new Error(`Cannot read ${flag}.`);
+    i++;
+    const name = flag.slice(2);
+    if (name === "clone") {
+      const at = value.indexOf("=");
+      if (at <= 0) throw new Error(`--clone ${value} is no owner/name=<folder>.`);
+      out.clones[value.slice(0, at)] = value.slice(at + 1);
+    } else out[name] = value;
+  }
+  if (command !== "cleanup") {
+    out.number = Number(out.number);
+    if (!sessionKey(out.repository, out.number)) throw new Error("--repository and --number name no pull request.");
+  }
+  if (command === "record") {
+    try { out.set = JSON.parse(out.set); } catch { throw new Error("--set is no JSON."); }
+  }
+  const list = (v) => String(v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (command === "cleanup") { out.open = list(out.open); out.read = list(out.read); }
+  return out;
+}
+
+async function main() {
+  const fs = await import("node:fs/promises");
+  const os = await import("node:os");
+  const { execFile } = await import("node:child_process");
+  let args;
+  try {
+    args = argsOf(process.argv.slice(2));
+  } catch (e) {
+    process.stderr.write(`${e.message}\n`);
+    process.exit(1);
+  }
+  const appHome = slashed(args["app-home"] ?? process.env.HERDR_APP_HOME ?? `${os.homedir()}/.config/herdr-app`);
+  const run = (command, list, { cwd, env, timeout } = {}) => new Promise((done) => {
+    execFile(command, list, { cwd, env: env ?? process.env, windowsHide: true, timeout: timeout ?? GH_MS, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+      done({ code: error ? (typeof error.code === "number" ? error.code : null) : 0, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") || String(error?.message ?? "") });
+    });
+  });
+  const readText = (path) => fs.readFile(path, "utf8").catch(() => null);
+  const list = async (folder) => (await fs.readdir(folder, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
+  const exists = (file) => fs.access(file).then(() => true, () => false);
+  const writeJson = async (file, value) => {
+    await fs.mkdir(file.slice(0, file.lastIndexOf("/")), { recursive: true });
+    const temp = `${file}.${process.pid}.tmp`;
+    await fs.writeFile(temp, `${JSON.stringify(value, null, 2)}\n`);
+    await fs.rename(temp, file);
+  };
+  const print = (doc) => process.stdout.write(`${JSON.stringify(doc)}\n`);
+
+  if (args.command === "cleanup") {
+    print(await cleanup({ appHome, open: args.open, read: args.read, clones: args.clones }, {
+      list,
+      runGh: (repository, list) => runGh(repository, list, { appHome, run, readText }),
+      git: (clone, list) => run("git", ["-C", clone, ...list]),
+      remove: (folder) => fs.rm(folder, { recursive: true, force: true }),
+    }));
+    return;
+  }
+  const folder = reviewFolder(appHome, args.repository, args.number);
+  const file = `${folder}/${RECORD_FILE}`;
+  const stored = async () => { try { return JSON.parse(await readText(file) ?? "null"); } catch { return null; } };
+  if (args.command === "record") {
+    const record = mergedRecord(await stored(), args.set);
+    await writeJson(file, record);
+    print({ v: VERSION, record });
+  } else if (args.command === "forget") {
+    await fs.rm(file, { force: true });
+    await fs.rmdir(folder).catch(() => {});
+    print({ v: VERSION, record: null });
+  } else {
+    const configDir = slashed(args["config-dir"] ?? `${os.homedir()}/.claude`);
+    const walk = await readText(`${folder}/walkthrough.json`);
+    let remarks = [];
+    try { remarks = JSON.parse(await readText(`${folder}/remarks.json`) ?? "[]"); } catch { remarks = []; }
+    print({
+      v: VERSION,
+      record: recordOf(await stored()),
+      outputs: { walk: Boolean(walk), review: Array.isArray(remarks) && remarks.some((r) => r?.from === "review") },
+      skills: await installedSkills(await readText(`${configDir}/plugins/installed_plugins.json`), { list, exists }),
+    });
+  }
+}
+
+// Run as a script, not imported by its tests.
+const invoked = process.argv[1] ? slashed(resolve(process.argv[1])).toLowerCase() : "";
+if (invoked && slashed(fileURLToPath(import.meta.url)).toLowerCase() === invoked) await main();

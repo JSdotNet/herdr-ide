@@ -51,7 +51,7 @@ import { claudeFiles } from "./claude-files.js";
 import { BacklogClient } from "./backlog.js";
 import { accountsFromStatus, activeRepositories, choiceFor, choiceState, choicesFrom, choicesText, githubAccountsPath, withChoice } from "./github-accounts.js";
 import { railButtons, selectMode, startCommand, switcherButtons } from "./menu-modes.js";
-import { PICKED_REVIEW, SELECTED, followedSessionName, sessionHeaderKind, sessionHeaderName, sessionHeaderTip } from "./scope.js";
+import { PICKED_REVIEW, SELECTED, backToReview, followedSessionName, sessionHeaderKind, sessionHeaderName, sessionHeaderTip } from "./scope.js";
 import { CONTENT, autoCollapse, emptyLabel, holdsOpen, shownTabs, tabMark, toolKey, warmTab } from "./tool-tabs.js";
 import {
   AGENT_SETTINGS_COMMAND, ANSWER_COMMAND, PICKED_QUESTION, answerPick, NEW_SESSION_COMMAND, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW,
@@ -1181,6 +1181,8 @@ export default class Area extends View {
     const sessionName = area === "session" ? sessionHeaderName(views?.active, followed, shared(PICKED_REVIEW)) : followed;
     // A pull request's page says "Review" beside its name.
     const sessionKind = area === "session" ? sessionHeaderKind(views?.active) : null;
+    // A review session opened from its pull request's page (Show progress) offers the way back.
+    const back = area === "session" ? backToReview(views?.active, shared(SELECTED), shared(PICKED_REVIEW)) : null;
 
     return h_flex()
       .id(`head-${area}`)
@@ -1196,6 +1198,16 @@ export default class Area extends View {
         .when(Boolean(sessionName), (el) => el.child(div().id(`scope-${area}`).min_w(0).truncate().text_size(11)
           .text_color(t.foreground).tooltip(sessionHeaderTip(area === "session" ? views?.active : null, sessionName)).child(sessionName)))
         .when(Boolean(sessionKind), (el) => el.child(div().id(`kind-${area}`).flex_none().text_size(11).text_color(t.muted).child(sessionKind)))
+        .when(Boolean(back), (el) => el.child(div().id(`back-${area}`).flex_none().px(6).h(20).flex().items_center().rounded(4).cursor_pointer()
+          .text_size(11).text_color(t.accent).hover((s) => s.bg(t.hover))
+          .tooltip(`Back to the pull request ${back}`)
+          .on_click((_e, cx) => {
+            const review = shared(SELECTED)?.review ?? null;
+            setShared(SELECTED, { terminal: null, tab: null, from: "review", review, evidence: ["changes"], at: Date.now() });
+            openReview();
+            cx.notify();
+          })
+          .child(`← ${back}`)))
         .when(shown.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
           .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id, toolTabs ? tabMark(shared(CONTENT), c.id, toolTabs.key) : null)))))
         .when(Boolean(nothing), (el) => el.child(div().id("tools-nothing").min_w(0).truncate().text_size(11).text_color(t.muted).child(nothing))))
