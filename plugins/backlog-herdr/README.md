@@ -4,7 +4,7 @@ The herdr half of the Backlog tooling. Install it under herdr beside
 [`backlog-tools`](../backlog-tools/README.md), the shared plugin, which it declares as a
 dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md); both may share one `~/.claude`.
 
-It holds four skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager), [`execute-plan`](#execute-plan) and [`sequencer`](#the-sequencer), beside the herdr layout and mods below,
+It holds five skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager), [`execute-plan`](#execute-plan), [`sequencer`](#the-sequencer) and [`pr-walkthrough`](#pr-walkthrough), beside the herdr layout and mods below,
 the `start-claude.ps1` launcher and the [pull-request hook](#pull-requests). It is the home of
 the parts that only work in herdr — the herdr side of the session-host port local ADR 0038 names —
 so a herdr counterpart of `backlog-desktop`'s `execute-plan` or `dispatch-sessions` lands here,
@@ -278,6 +278,42 @@ of the same name and arguments to the app's loopback listener under its "Backlog
 On unavailable the runner walks `.devbook/factory.json` with its local sequencer and holds every
 gate in the session. `tests/sequencer.test.mjs` drives the relay against a stand-in listener,
 settings file and headers helper.
+
+## pr-walkthrough
+
+`skills/pr-walkthrough` walks the person through a teammate's pull request before they review it:
+what changed and why, as three to seven ordered steps tied to files and lines, talked through in
+chat one step at a time. It is user-invoked (`/backlog-herdr:pr-walkthrough <pull request>`),
+explains and never judges, posts nothing to GitHub, and never checks out, edits or runs the branch,
+so it is no flow and never meets the delivery gate.
+
+`assets/walkthrough.mjs <command> <pull request>` does every read and write; the skill names only
+its commands, and a bare number means the checkout's `origin`, read with git, not gh:
+
+| Command | Does |
+| --- | --- |
+| `read` | the title, description, commits, closed issues, `head`, each changed file's hunks, and whether a walkthrough is saved for `head` |
+| `diff [path]` | the diff, put together from the pull request's file list, so it also works past the 300 files GitHub's diff endpoint refuses; a binary or too large file says it has no patch |
+| `issues` | the closed issues with their comments, the conversation, the reviews with a body and the line threads |
+| `file <path>` | one file at `head`, its lines numbered, from the contents API |
+| `save @<file>` | checks every step's lines lie in one hunk and every hunk is in a step or `rest`, then stores the walkthrough |
+| `show <step>` | one saved step with its diff lines |
+| `remark @<file>` | checks and appends a remark, `from` `"person"` (the default) or `"review"`, for the `pr-review` skill's own |
+
+Every gh call goes through `runGh` in its copy of `github-accounts.mjs`, as the
+[account chosen for the repository](#github-account-per-repository), and only reads: `pr view`,
+`issue view` and `api` GETs. It stores, outside every repository, where the herdr tabs read them:
+
+```text
+<herdr app home>/backlog/reviews/<owner>__<name>/<number>/   lower case; the app home is $HERDR_APP_HOME, else ~/.config/herdr-app
+  walkthrough.json   { repository, number, head, writtenAt, gist, steps, rest }
+  remarks.json       [{ id, head, from, decision: null, kind, file, line, side, text }]
+```
+
+Each file is written beside and renamed, so a tab that polls never reads half of one. The walk
+and its primer idea are adapted from two MIT-licensed skills; `NOTICE` names them, and no code was
+taken from either. `tests/pr-walkthrough.test.mjs` holds the checks, the commands against a stand-in
+gh and the storage folder.
 
 ## Install
 
