@@ -42,7 +42,7 @@ import { fonts, message, palette } from "./backlog-theme.js";
 import {
   SELECTED, NOTES, repositoryOf, choicesOf, notesFor, markedSent, deliveryText, countText,
   followedSession, worktreeOf, latestCwd, sessionCwd, baseRefOf, branchSource, countStatus, partsOf,
-  MANAGER_NOTE, planBranchOf, planBaseOf, planSource, hasContent,
+  MANAGER_NOTE, planBranchOf, planBaseOf, planSource, hasContent, REVIEW_CHANGES, reviewOf, reviewShown,
 } from "./changes.js";
 import { CONTENT, reported } from "./tool-tabs.js";
 
@@ -188,6 +188,8 @@ export default class GitDiff extends View {
   // With nothing picked and no agent focused — this pane has the focus — the session shown stays.
   follow(cx) {
     if (checking()) return;
+    const picked = reviewOf(shared(SELECTED));
+    if (picked) { this.followReview(picked, cx); return; }
     const rows = terminals();
     const agent = focused()?.agent ?? agents().find((a) => a.focused)?.address ?? null;
     const kept = this.session?.terminal && rows.some((t) => t.address === this.session.terminal) ? this.session.terminal : null;
@@ -214,6 +216,24 @@ export default class GitDiff extends View {
       this.report();
       cx.notify();
     });
+  }
+
+  // A pull request's page: its head, fetched by the page, against its base, else what the page says
+  // instead (fetching, not cloned, a failure). Reported as content under the page's key, r:<pick>,
+  // so the Tool panes header draws Changes for it whatever it shows.
+  followReview(picked, cx) {
+    const shown = reviewShown(picked, shared(REVIEW_CHANGES));
+    const key = JSON.stringify(["review", picked, shown.note ?? null, shown.root ?? null, shown.source?.branch ?? null, shown.source?.base ?? null, shown.parts?.parts[0]?.count ?? null, shown.sha ?? null]);
+    if (key !== this.followed) {
+      this.req = null; this.groups = []; this.cur = null; this.doc = null; this.reviewKey = null; this.range = null;
+      this.followed = key; this.part = null; this.shownPart = null;
+      this.session = { terminal: null, review: picked, root: shown.root ?? null, repository: picked.split("#")[0] };
+      this.sessionError = shown.note ?? null;
+      this.parts = shown.parts ?? null;
+      if (shown.source) { this.shownPart = "branch"; this.take({ root: shown.root, on: null, source: shown.source }, cx); }
+    }
+    const next = reported(shared(CONTENT), "changes", `r:${picked}`, true);
+    if (next) setShared(CONTENT, next);
   }
 
   // The title of a terminal's tab, where execute-plan writes `<tag>:execute-plan`: the agent's
@@ -900,7 +920,8 @@ export default class GitDiff extends View {
   // The file as it is now, in the tab's editor, at the first line that changed.
   edit() {
     const f = this.file(), r = this.req;
-    if (!f || !this.tab) return;
+    // A pull request's page shows refs fetched into the clone: its working tree is another branch.
+    if (!f || !this.tab || this.session?.review) return;
     const here = panes().filter((p) => p.tab === this.tab), editor = here.find((p) => p.mod === EDITOR);
     const me = here.find((p) => p.mod === MOD) ?? here[0];
     if (!editor && !me) return;
@@ -956,8 +977,10 @@ export default class GitDiff extends View {
 
   head(t) {
     const s = this.req?.source, all = this.all(), seen = all.filter((f) => this.isViewed(f)).length;
-    const title = !s ? "Diff" : s.kind === "work" ? "Uncommitted changes" : s.kind === "branch" ? review.branchName(s.branch) : s.title || s.sha.slice(0, 7);
-    const sub = !s ? "" : s.kind === "work" ? base(this.req.root) : s.kind === "branch" ? "against " + review.branchName(s.base) : s.sub ?? "";
+    // A pull request's page names the pull request and its base, not the review refs it was fetched into.
+    const pr = s?.kind === "branch" && this.session?.review ? this.parts?.parts?.[0] ?? null : null;
+    const title = pr ? `#${this.session.review.split("#")[1]}` : !s ? "Diff" : s.kind === "work" ? "Uncommitted changes" : s.kind === "branch" ? review.branchName(s.branch) : s.title || s.sha.slice(0, 7);
+    const sub = pr ? pr.label.replace(/ · \d+$/, "") : !s ? "" : s.kind === "work" ? base(this.req.root) : s.kind === "branch" ? "against " + review.branchName(s.base) : s.sub ?? "";
     const side = this.layout() === "split", compact = this.width() < 490;
     const parts = this.session?.root && this.req?.root === this.session.root ? this.parts?.parts ?? [] : [];
     return h_flex().flex_none().h(40).px(12).gap(8).items_center().border_b(1).border_color(t.border)
@@ -1043,7 +1066,7 @@ export default class GitDiff extends View {
       .when(all.length > 1 && !compact, (e) => e
         .child(this.button(t, "gd-prev", CHROME("chevron-left"), "The previous file (K)", "prev"))
         .child(this.button(t, "gd-next", CHROME("chevron-right"), "The next file (J)", "next")))
-      .when(f.mark !== "D", (e) => e.child(this.button(t, "gd-edit", ICON("edit"), "Open the file in the editor (O)", "edit")))
+      .when(f.mark !== "D" && !this.session?.review, (e) => e.child(this.button(t, "gd-edit", ICON("edit"), "Open the file in the editor (O)", "edit")))
       .when(Boolean(this.doc?.hunks.length), (e) => e.child(this.button(t, "gd-wrap", null,
         this.wrap ? "Turn off line wrapping" : "Wrap long lines to fit the pane", "wrap", { label: "Wrap", on: this.wrap })))
       .child(this.button(t, "gd-viewed", CHROME("check"), viewed ? "Viewed: click to take the mark back (V)" : "Mark as viewed, and go to the next file (V)", "viewed", { label: "Viewed", on: viewed }));

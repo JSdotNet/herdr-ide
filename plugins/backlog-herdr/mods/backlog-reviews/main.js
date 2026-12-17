@@ -8,16 +8,22 @@
 // - One foldable group per project, named by its alias, with the number waiting on the person; a
 //   group that could not be read keeps its last rows and offers Try again, which reads it alone.
 // - A row: the title; the author and number, "checks failing" in red, and its place ("asked 2d
-//   ago", "changed 1d ago", "open 3d", "waiting on author", "approved"). A click opens it on GitHub.
+//   ago", "changed 1d ago", "open 3d", "waiting on author", "approved"). A click opens its page.
 // - Opening the mode on a list older than STALE_MS reads it again. The mode raises no toast.
+//
+// With props.view "review" it is instead a pull request's page, the Session area's `review` view
+// (./review-page.js): the one a row's click picked (backlog.selectedReview). On a new pick it runs
+// review.mjs once — the overview through gh, and the head fetched into the repository's clone folder
+// Backlog keeps — and publishes what the Changes tab shows (backlog.reviewChanges).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
-import { theme, props, shared, setShared, checking, layout, exec, appHome, window as app } from "herdr";
+import { theme, props, shared, setShared, checking, layout, exec, run, appHome, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { button as buttonStyle, fonts, message as messageStyle, palette, row as rowStyle } from "./backlog-theme.js";
 import { REVIEWS, isStale, readReviews } from "./reviews-poll.js";
 import { viewOf } from "./reviews.js";
+import { OPEN_PAGE, PICKED_REVIEW, REVIEW_CHANGES, SELECTED, changesOf, cloneFrom, pageOf, pickOf, reviewKey, rowOf } from "./review-page.js";
 
 const MENU_STACK = "menu-modes";
 const CHILD = "backlog-reviews";
@@ -40,9 +46,16 @@ function shownIn(tree) {
   return findNode(tree, MENU_STACK)?.active === CHILD && findNode(tree, "sidebar")?.hidden !== true;
 }
 
+const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+// One review.mjs run: gh's 30 s and a fetch that may take minutes.
+const PAGE_TIMEOUT_MS = 480_000;
+// A shared value as compared: keys sorted, so a host that hands objects back reordered is no change.
+const sorted = (v) => JSON.stringify(v ?? null, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
+
 export default class Reviews extends View {
   init(_props, cx) {
     this.client = new BacklogClient(props()?.build);
+    if (props()?.view === "review") return this.initPage(cx);
     this.picked = { project: null, person: null };
     this.folded = {};
     this.drop = null;
@@ -126,7 +139,8 @@ export default class Reviews extends View {
       .when(g.open, (el) => el.children(g.rows.map((r) => rowStyle(v_flex().id(`reviews-pr-${g.repository}-${r.number}`), {})
         .h_auto().py(6).pl(26).gap(2).items_start().cursor_pointer()
         .tooltip(r.title)
-        .on_click((_e, cx) => { if (r.url) cx.open_url(r.url); })
+        .when(this.isPicked(g.repository, r.number), (el) => el.bg(t.selected))
+        .on_click((_e, cx) => this.pick(g, r, cx))
         .child(div().w_full().truncate().child(r.title))
         .child(h_flex().w_full().gap(6).items_center().text_size(11).text_color(t.muted)
           .child(div().flex_none().child(`${r.author} #${r.number}`))
@@ -134,8 +148,98 @@ export default class Reviews extends View {
           .child(div().flex_none().text_color(r.forYou ? t.blocked : t.muted).child(r.state))))));
   }
 
+  // A row's click: the pull request picked, the tool panes following none — the Changes tab shows its
+  // diff — and backlog-area's command showing the page.
+  pick(group, row, cx) {
+    const { pick, selected } = pickOf(group, row);
+    setShared(PICKED_REVIEW, pick);
+    setShared(SELECTED, selected);
+    run(OPEN_PAGE);
+    cx.notify();
+  }
+
+  // Whether the row is the pull request the page shows.
+  isPicked(repository, number) {
+    const views = findNode(layout(), "views");
+    const p = shared(PICKED_REVIEW);
+    return views?.active === "review" && p?.repository === repository && p?.number === number;
+  }
+
+  // ---- the page
+
+  initPage(cx) {
+    this.doc = null;
+    this.key = null;
+    this.reading = false;
+    if (checking()) return;
+    cx.timer.every(TICK_MS, (cx) => this.followPick(cx));
+    cx.timer.every(AGES_MS, (cx) => { if (app()?.visible !== false) cx.notify(); });
+  }
+
+  // A new pick — another pull request, or the same one picked again — is read once.
+  followPick(cx) {
+    const pick = shared(PICKED_REVIEW) ?? null;
+    const key = reviewKey(pick) ? `${reviewKey(pick)}@${pick.at ?? 0}` : null;
+    const changes = changesOf(pick, this.doc);
+    if (sorted(shared(REVIEW_CHANGES)) !== sorted(changes)) setShared(REVIEW_CHANGES, changes);
+    if (key === this.key || this.reading || !key) return;
+    this.key = key;
+    if (!(this.doc?.repository === pick.repository && this.doc?.number === pick.number)) this.doc = null;
+    this.reading = true;
+    setShared(REVIEW_CHANGES, changesOf(pick, this.doc));
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        let clone = null;
+        let asked = true;
+        try { clone = cloneFrom(await this.client.call("list_repositories"), pick.repository); } catch { this.client.forget?.(); asked = false; }
+        const home = slashed(appHome());
+        const args = [`${home}/mods/${CHILD}/review.mjs`, "--app-home", home, "--repository", pick.repository, "--number", String(pick.number)];
+        if (clone) args.push("--clone", clone);
+        else if (!asked) args.push("--no-backlog");
+        const r = await exec("node", args, { timeout: PAGE_TIMEOUT_MS }).catch(() => null);
+        let doc = null;
+        try { doc = r && r.code === 0 ? JSON.parse(String(r.stdout).trim()) : null; } catch { doc = null; }
+        const now = shared(PICKED_REVIEW);
+        if (doc?.v === 1 && now?.repository === pick.repository && now?.number === pick.number) this.doc = doc;
+        else if (now?.repository === pick.repository && now?.number === pick.number) {
+          this.doc = { v: 1, repository: pick.repository, number: pick.number, error: r && r.code === 0 ? "review.mjs answered something this page cannot read." : "review.mjs gave no answer: is Node on PATH, and the mods up to date?", pr: null, changes: { state: "failed", error: "The pull request could not be fetched." } };
+        }
+      } finally {
+        this.reading = false;
+        cx.notify();
+      }
+    });
+  }
+
+  renderPage(t) {
+    const pick = shared(PICKED_REVIEW) ?? null;
+    const page = pageOf(pick, this.doc, rowOf(shared(REVIEWS), pick), Date.now());
+    const o = page.overview;
+    return v_flex().id("review-page").size_full().bg(t.background).font_family(fonts.base).text_size(13).text_color(t.foreground)
+      .when(Boolean(page.title), (el) => el.child(v_flex().id("review-head").flex_none().px(20).pt(16).gap(4)
+        .child(div().id("review-title").text_size(20).font_semibold().child(page.title))
+        .when(Boolean(page.ask), (el) => el.child(div().id("review-ask").text_size(12).text_color(t.muted).child(page.ask)))))
+      .when(Boolean(page.title), (el) => el.child(h_flex().id("review-tabs").flex_none().px(20).pt(10).gap(20).border_b(1).border_color(t.border)
+        .children(page.tabs.map((tab) => div().id(`review-tab-${tab.id}`).h(32).flex().items_center().border_b_2().border_color(t.accent)
+          .font_semibold().child(tab.text)))))
+      .child(v_flex().id("review-overview").flex_1().min_h(0).px(20).pt(18).pb(20).gap(18).overflow_y_scrollbar()
+        .when(Boolean(page.message), (el) => el.child(div().id("review-message").text_color(t.muted).child(page.message)))
+        .when(Boolean(page.error), (el) => el.child(messageStyle(div().id("review-error"), { tone: "warning" }).child(div().flex_1().child(page.error))))
+        .when(Boolean(o?.about), (el) => el.child(div().id("review-about").child(o.about)))
+        .when((o?.rows ?? []).length > 0, (el) => el.child(v_flex().id("review-facts").gap(8)
+          .children(o.rows.map((r, i) => h_flex().id(`review-fact-${i}`).gap(8).items_start()
+            .child(div().w(150).flex_none().text_color(t.muted).child(r.label))
+            .child(div().flex_1().min_w(0).text_color(r.tone === "error" ? t.errorText : t.foreground).child(r.text))))))
+        .when(Boolean(o?.url), (el) => el.child(h_flex().child(buttonStyle(div().id("review-open")).cursor_pointer()
+          .tooltip(o.url)
+          .on_click((_e, cx) => cx.open_url(o.url))
+          .child("Open on GitHub")))));
+  }
+
   render() {
     const t = palette(theme());
+    if (props()?.view === "review") return this.renderPage(t);
     const doc = shared(REVIEWS) ?? null;
     const view = viewOf(doc, this.picked, this.folded, Date.now(), this.failed);
     const f = view.filters;
