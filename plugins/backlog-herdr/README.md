@@ -447,7 +447,9 @@ it into the clone (`backlog.reviewChanges`). Until then it says *Fetching the pu
 a clone folder *This repository has to be cloned to see the diff here. Set its clone folder in
 Backlog.*; a failed fetch, or Backlog not answering for the clone folder, says why (`changes.js`
 `reviewShown`). A re-pick fetches again and a new head is shown again; **Edit file** is not offered,
-since the clone's working tree holds another branch.
+since the clone's working tree holds another branch. A step clicked in the page's
+[Walkthrough tab](#the-walkthrough-tab) (`backlog.reviewJump`) shows its file scrolled to its lines,
+marked in the accent colour, on the old side for removed code (`changes.js` `jumpRows`).
 
 A plan session — its tab titled `<tag>:execute-plan`, or its command running `execute-plan +<tag>`
 — does its work in its entries, so its own checkout is no guide. It gets a third part, preferred
@@ -1768,8 +1770,9 @@ a question or New session leaves the page.
 
 The page opens with the title and why it is listed, from the row's place: *Sanne asked for your
 review 2 days ago*, *… pushed changes after your review*, *… opened it …; nobody asked you yet*,
-*Waiting on … since your review …*, *You approved this …*. Its one tab, **Overview** —
-`walkthrough-tab` and `remarks-tab` add theirs — shows, above the [skill cards](#the-review-session):
+*Waiting on … since your review …*, *You approved this …*. Its tabs are **Overview** and
+**Walkthrough** ([the Walkthrough tab](#the-walkthrough-tab)); `remarks-tab` adds its own. The
+Overview shows, above the [skill cards](#the-review-session):
 
 | Line | From |
 | --- | --- |
@@ -1792,6 +1795,33 @@ tag, no `FETCH_HEAD`, never the working tree, a branch or the index. The page pu
 as `backlog.reviewChanges` for [the Changes tab](#the-changes-tab). Without a clone folder the
 overview still shows. `review.mjs` and `review-page.js` are held by `review.test.mjs`, the fetch on a
 temporary repository.
+
+### The Walkthrough tab
+
+The tab draws the stored `walkthrough.json` ([pr-walkthrough](#pr-walkthrough)), read again with the
+session's status every 5 seconds while the page shows, so it reads finished as soon as the skill
+saves the file, without a reload. While the walkthrough runs the tab title says *running*.
+
+| State | Shows |
+| --- | --- |
+| Not started | what the skill does and **Walk me through it**, which starts it as the card does; off, saying why, while it cannot start |
+| Running | *Claude is reading 3 files for the walkthrough.* — the files the fetch counted — and **Stop**; *Claude is waiting for your permission or an answer.* with **Show progress** while it waits on the person |
+| Finished | the gist, then the numbered steps — title, text, and file with its lines — and under them the files in `rest`, folded, each with why it can be skimmed |
+| Older head | the same, under *The pull request changed since this walkthrough: its lines may have moved.* with **Walk me through it again** |
+| Cannot be read | that the stored walkthrough cannot be read and why — not JSON, or no gist or steps — with **Walk me through it again** |
+
+A step's click publishes `backlog.reviewJump` (`{ review, file, start, end, side, at }`) and opens the
+Changes tab, which shows its file at its lines, on the old side for removed code, marked. **Walk me
+through it again** sends the skill to the session again; sent after the stored file was written and
+neither stopped nor its session gone, the walkthrough reads running until the new file is saved
+(`review-session.js` `skillState`, from the file times `review-session.mjs status` answers).
+
+Under the steps, **Ask Claude about this change** sends the question typed to the pull request's
+session — resuming or starting it as a card does — and shows its chat, where the answer appears;
+it is no skill run, so no card changes. Beside it, while the installed `backlog-herdr` has
+`pr-review`, **Review it** starts the review, **Show progress** shows it while it runs, and **See
+remarks** shows the Remarks tab once the review is done (the Overview's Review card until
+`remarks-tab` adds that tab). `walkthrough-tab.js` holds the rules, held by `walkthrough-tab.test.mjs`.
 
 ### The review session
 

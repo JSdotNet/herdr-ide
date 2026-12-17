@@ -27,8 +27,9 @@
 // The document (v 1):
 //   { v, repository, number, readAt, error, pr, changes }
 //   pr       null when GitHub could not be read (`error` says why), else
-//            { title, url, author, about, base, checks: { total, failing, pending }, reviewers:
+//            { title, url, author, head, about, base, checks: { total, failing, pending }, reviewers:
 //              [{ login, state }], since: { reviewed, commits, rewritten }, viewer, account }
+//            head      the head commit GitHub reports, what a stored walkthrough is compared with
 //            about     the description's first paragraph, as plain text
 //            reviewers the others' latest reviews and the open requests (state REQUESTED)
 //            since     reviewed false when the viewer has not reviewed it; else the commits after the
@@ -149,7 +150,7 @@ export function overviewOf(stdout, account) {
   return {
     error: null,
     pr: {
-      title: String(pr.title ?? ""), url: String(pr.url ?? ""), author: pr.author?.login ?? null,
+      title: String(pr.title ?? ""), url: String(pr.url ?? ""), author: pr.author?.login ?? null, head: pr.headRefOid ?? null,
       createdAt: Date.parse(pr.createdAt ?? "") || null,
       about: aboutOf(pr.body), base: pr.baseRefName ?? null, checks: checksOf(pr),
       reviewers: reviewersOf(pr, viewer), since: sinceOf(pr, viewer), viewer, account: account ?? null,

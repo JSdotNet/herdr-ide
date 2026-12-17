@@ -146,17 +146,21 @@ export function recordOf(value) {
 }
 
 // A skill's state on its card, first match wins:
+//   running      sent again after its output was stored (`outputsAt`, ms), to a live session, not
+//                stopped since: a rerun — the walkthrough of an older head, one that could not be read;
 //   done         its output is stored (walk: walkthrough.json; review: review.json, also when it found nothing);
 //   not-started  never sent, stopped after it was sent, or sent but its session is gone;
 //   running      sent to a live session — `waiting` when herdr reports it blocked or Backlog lists
 //                its conversation as waiting on the person.
 // `session` is { live, status } of the labelled terminal and its agent, or null.
-export function skillState(id, { record, outputs = {}, session = null, waiting = false } = {}) {
+export function skillState(id, { record, outputs = {}, outputsAt = {}, session = null, waiting = false } = {}) {
   const r = recordOf(record);
-  if (outputs[id]) return { state: "done", waiting: false };
   const sent = r.sent[id];
-  if (!sent || (r.stopped[id] ?? 0) >= sent || !session?.live) return { state: "not-started", waiting: false };
-  return { state: "running", waiting: session.status === "blocked" || Boolean(waiting) };
+  const going = Boolean(sent) && (r.stopped[id] ?? 0) < sent && Boolean(session?.live);
+  const asks = going && (session.status === "blocked" || Boolean(waiting));
+  if (outputs[id] && !(going && Number.isFinite(outputsAt?.[id]) && sent > outputsAt[id])) return { state: "done", waiting: false };
+  if (!going) return { state: "not-started", waiting: false };
+  return { state: "running", waiting: asks };
 }
 
 // Whether the installed backlog-herdr carries a skill, from review-session.mjs's `skills` answer.
@@ -164,11 +168,11 @@ export const hasSkill = (skills, name) => Array.isArray(skills) && skills.includ
 
 // The cards the Overview draws, in SKILLS order; Review only while the installed plugin has its
 // skill. Each: { id, title, command, what, state, waiting, text, actions: [{ id, label, primary }],
-// disabled }. `clone` is the clone folder, `false` when Backlog could not be asked, null when it has
+// disabled, again } — `again`, on a done card, why it cannot be run again now, else null. `clone` is the clone folder, `false` when Backlog could not be asked, null when it has
 // none, undefined while it is asked. `ready` is false until the session's record has been read. `busy` is the id of a skill whose start or send is under way, `error` a failed one's reason.
-export function cardsOf({ skills = [], clone, ready = true, record = null, outputs = {}, session = null, waiting = false, busy = null, error = null } = {}) {
+export function cardsOf({ skills = [], clone, ready = true, record = null, outputs = {}, outputsAt = {}, session = null, waiting = false, busy = null, error = null } = {}) {
   const shown = SKILLS.filter((s) => s.id === "walk" || hasSkill(skills, s.skill));
-  const states = Object.fromEntries(shown.map((s) => [s.id, skillState(s.id, { record, outputs, session, waiting })]));
+  const states = Object.fromEntries(shown.map((s) => [s.id, skillState(s.id, { record, outputs, outputsAt, session, waiting })]));
   const running = shown.find((s) => states[s.id].state === "running");
   return shown.map((s) => {
     const { state, waiting: asks } = states[s.id];
@@ -179,14 +183,22 @@ export function cardsOf({ skills = [], clone, ready = true, record = null, outpu
         actions: [{ id: "show", label: "Show progress", primary: asks }, { id: "stop", label: "Stop", primary: false }] };
     }
     // Done, Open shows the session while it is there; its result stays on the page's own tabs.
-    if (state === "done") return { ...card, actions: session?.live ? [{ id: "show", label: "Open", primary: false }] : [] };
-    if (!ready) return { ...card, disabled: READING_SESSION };
-    if (clone === undefined) return { ...card, disabled: LOOKING };
-    if (clone === null) return { ...card, disabled: NO_CLONE_CARD };
-    if (clone === false) return { ...card, disabled: NO_BACKLOG_CARD };
-    if (busy || running) return { ...card, disabled: `Waits for ${running ? running.title.toLowerCase() : "the start"} to finish.` };
+    if (state === "done") return { ...card, actions: session?.live ? [{ id: "show", label: "Open", primary: false }] : [], again: startBlocked({ ready, clone, busy, running }) };
+    const blocked = startBlocked({ ready, clone, busy, running });
+    if (blocked) return { ...card, disabled: blocked };
     return { ...card, actions: [{ id: "start", label: s.act, primary: s.id === "walk" }] };
   });
+}
+
+// Why a skill cannot be started (or started again) now, or null when it can: the record not read,
+// the clone folder unknown or missing, or another start or skill under way.
+export function startBlocked({ ready = true, clone, busy = null, running = null } = {}) {
+  if (!ready) return READING_SESSION;
+  if (clone === undefined) return LOOKING;
+  if (clone === null) return NO_CLONE_CARD;
+  if (clone === false) return NO_BACKLOG_CARD;
+  if (busy || running) return `Waits for ${running ? running.title.toLowerCase() : "the start"} to finish.`;
+  return null;
 }
 
 // How a card's start reaches Claude: a live session gets the message (`hc send`); an unlabelled live

@@ -10,9 +10,11 @@
 // <app home>/backlog/reviews/<owner>__<name>/<number>/, lower case. Beside walkthrough.json and
 // remarks.json it keeps session.json, the session's record (review-session.js recordOf).
 //
-//   status   { v, record, outputs: { walk, review }, skills }: the record; whether the walkthrough is
-//            stored and whether a review ran (review.json, written also when it found nothing); the skills the installed backlog-herdr
-//            carries, from <config dir>/plugins/installed_plugins.json (~/.claude by default).
+//   status   { v, record, outputs: { walk, review }, outputsAt, walkthrough, skills }: the record;
+//            whether the walkthrough is stored and whether a review ran (review.json, written also
+//            when it found nothing), and when each file was last written (ms); the stored walkthrough
+//            as storedWalkthrough reads it, for the Walkthrough tab; the skills the installed
+//            backlog-herdr carries, from <config dir>/plugins/installed_plugins.json (~/.claude by default).
 //   record   merges --set ({ transcriptId, configDir, sent, stopped }) into the record.
 //   forget   drops the record, and the folder when nothing else is in it: a failed start leaves
 //            nothing behind.
@@ -52,6 +54,17 @@ export function mergedRecord(previous, change) {
     stopped: { ...p.stopped, ...(c.stopped ?? {}) },
   });
   return next;
+}
+
+// The stored walkthrough.json as the status answers it: null when none is stored, { doc } when it is
+// JSON, else { error }. Its shape is checked by the tab (./walkthrough-tab.js walkthroughOf).
+export function storedWalkthrough(text) {
+  if (text === null || text === undefined) return null;
+  try {
+    return { doc: JSON.parse(String(text).replace(/^\uFEFF/, "")) };
+  } catch (e) {
+    return { error: `walkthrough.json is not JSON (${String(e?.message ?? e)}).` };
+  }
 }
 
 // The skill names an installed_plugins.json gives backlog-herdr, read through `list(folder)` (the
@@ -201,10 +214,13 @@ async function main() {
     const configDir = slashed(args["config-dir"] ?? `${os.homedir()}/.claude`);
     const walk = await readText(`${folder}/walkthrough.json`);
     const review = await readText(`${folder}/review.json`);
+    const at = (file) => fs.stat(file).then((s) => s.mtimeMs, () => null);
     print({
       v: VERSION,
       record: recordOf(await stored()),
       outputs: { walk: Boolean(walk), review: Boolean(review) },
+      outputsAt: { walk: walk ? await at(`${folder}/walkthrough.json`) : null, review: review ? await at(`${folder}/review.json`) : null },
+      walkthrough: storedWalkthrough(walk),
       skills: await installedSkills(await readText(`${configDir}/plugins/installed_plugins.json`), { list, exists }),
     });
   }

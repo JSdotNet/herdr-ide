@@ -279,3 +279,30 @@ test("Changes has none for a clean checkout level with its base, and unknown bef
   assert.equal(hasContent(partsOf({ work: 0, branch: null, base: null })), false);
   assert.equal(hasContent(null), null);
 });
+
+// ---- a walkthrough step's jump (REVIEW_JUMP)
+
+test("a jump marks its lines on the side it names, and scrolls to the first", async () => {
+  const { jumpRows, rowMarked } = await import("./changes.js");
+  const diff = await import("./diff.js");
+  // Line 17 replaced by two lines; line 40 removed further down.
+  const patch = "@@ -15,4 +15,5 @@ class SignIn\n var guest = 1;\n context();\n-var basket = Basket.Empty(account);\n+await baskets.Delete(guest);\n+await baskets.Save(merged);\n done();\n@@ -38,3 +39,2 @@\n a();\n-b();\n c();\n";
+  const parsed = diff.parse(patch, true);
+  const unified = diff.unified(parsed), split = diff.split(parsed);
+  const texts = (rows, marked, pick) => [...marked].map((i) => pick(rows[i]));
+  const added = jumpRows(unified, { start: 17, end: 18, side: "new" });
+  assert.deepEqual(texts(unified, added.marked, (r) => `${r.kind}${r.text}`), ["+await baskets.Delete(guest);", "+await baskets.Save(merged);"]);
+  assert.equal(unified[added.first].text, "await baskets.Delete(guest);");
+  const removed = jumpRows(unified, { start: 17, end: 17, side: "old" });
+  assert.deepEqual(texts(unified, removed.marked, (r) => `${r.kind}${r.text}`), ["-var basket = Basket.Empty(account);"]);
+  assert.deepEqual(texts(unified, jumpRows(unified, { start: 39, end: 39, side: "old" }).marked, (r) => `${r.kind}${r.text}`), ["-b();"]);
+  // Side by side: the half on the jump's side.
+  const left = jumpRows(split, { start: 17, end: 17, side: "old" }, true);
+  assert.deepEqual(texts(split, left.marked, (r) => r.left.text), ["var basket = Basket.Empty(account);"]);
+  const right = jumpRows(split, { start: 17, end: 18, side: "new" }, true);
+  assert.deepEqual(texts(split, right.marked, (r) => r.right.text), ["await baskets.Delete(guest);", "await baskets.Save(merged);"]);
+  // Nothing drawn there, no lines, or a header: nothing marked.
+  assert.equal(jumpRows(unified, { start: 90, end: 95, side: "new" }).first, -1);
+  assert.equal(jumpRows(unified, { file: "a.png" }).first, -1);
+  assert.equal(rowMarked({ kind: "hunk", old: 17, next: 17 }, { start: 17, end: 17, side: "new" }), false);
+});

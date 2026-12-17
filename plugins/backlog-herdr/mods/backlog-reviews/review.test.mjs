@@ -62,6 +62,7 @@ test("the overview carries the account reviews are posted as; GitHub's errors sa
   assert.equal(pr.account, "me-work");
   assert.equal(pr.viewer, "me");
   assert.equal(pr.base, "main");
+  assert.equal(pr.head, "c3", "the head a stored walkthrough is compared with");
   assert.equal(overviewOf("nope").error, "gh answered something that is not JSON");
   assert.equal(overviewOf(JSON.stringify({ errors: [{ message: "Could not resolve" }], data: { repository: { pullRequest: null } } })).error, "Could not resolve");
 });
@@ -214,7 +215,7 @@ test("Overview: description, checks, other reviewers, since your review, the pos
   assert.equal(page.title, PR.title);
   assert.equal(page.ask, "sanne asked for your review 2 days ago");
   assert.deepEqual(page.tabs, TABS);
-  assert.deepEqual(TABS.map((t) => t.text), ["Overview"], "only Overview until walkthrough-tab and remarks-tab");
+  assert.deepEqual(TABS.map((t) => t.text), ["Overview", "Walkthrough"], "remarks-tab adds its own");
   assert.equal(page.overview.about, "A guest basket was dropped at sign-in. It is now merged.");
   assert.deepEqual(page.overview.rows, [
     { label: "Checks", text: "1 of 3 failing", tone: "error" },

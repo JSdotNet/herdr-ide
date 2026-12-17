@@ -309,3 +309,26 @@ export function hasContent(parts) {
   if (!parts) return null;
   return (parts.parts ?? []).some((p) => p.count > 0);
 }
+
+// A walkthrough step's click on a pull request's page (backlog-reviews' walkthrough-tab.js
+// jumpOf): { review, file, start, end, side: "old" | "new", at }. The pane shows that file and
+// scrolls to its lines, marked, on the side named: the old file's lines for removed code.
+export const REVIEW_JUMP = "backlog.reviewJump";
+
+// Whether a drawn row holds one of the jump's lines: a unified row by its number on that side
+// (a removed line has only an old one, an added line only a new one), a split row by its half.
+export function rowMarked(row, jump, split = false) {
+  if (!row || !jump?.start || row.kind === "gap" || row.kind === "hunk") return false;
+  const within = (n) => Number.isInteger(n) && n >= jump.start && n <= jump.end;
+  const old = jump.side === "old";
+  if (split) return within((old ? row.left : row.right)?.n);
+  return old ? row.kind !== "+" && within(row.old) : row.kind !== "-" && within(row.next);
+}
+
+// The rows a jump marks, by index, and the first, where the pane scrolls: { first, marked }, first
+// -1 when none of its lines is drawn (a file without hunks, or lines the diff does not show).
+export function jumpRows(rows, jump, split = false) {
+  const marked = new Set();
+  (rows ?? []).forEach((row, i) => { if (rowMarked(row, jump, split)) marked.add(i); });
+  return { first: marked.size ? Math.min(...marked) : -1, marked };
+}

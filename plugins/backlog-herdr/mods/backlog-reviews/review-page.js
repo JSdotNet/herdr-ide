@@ -19,8 +19,8 @@ export const REVIEW_CHANGES = "backlog.reviewChanges";
 export const SELECTED = "backlog.selectedSession";
 // backlog-area's command that shows the page (its buttons.js REVIEW_COMMAND).
 export const OPEN_PAGE = "backlog-area.review";
-// The tabs the page draws: Overview now; walkthrough-tab and remarks-tab add theirs.
-export const TABS = Object.freeze([{ id: "overview", text: "Overview" }]);
+// The tabs the page draws: Overview and Walkthrough (./walkthrough-tab.js); remarks-tab adds its own.
+export const TABS = Object.freeze([Object.freeze({ id: "overview", text: "Overview" }), Object.freeze({ id: "walk", text: "Walkthrough" })]);
 
 export const READING = "Reading the pull request from GitHub…";
 export const NOTHING_PICKED = "Pick a pull request in Reviews to see it here.";

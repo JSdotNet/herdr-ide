@@ -41,6 +41,15 @@ test("a skill whose output is stored is done, whatever the session does", () => 
   assert.equal(skillState("review", { record: null, outputs: { review: true } }).state, "done");
 });
 
+test("sent again after its output was stored, a skill runs until the new output is saved", () => {
+  const again = { record: sent(5_000), outputs: { walk: true }, outputsAt: { walk: 2_000 }, session: live() };
+  assert.equal(skillState("walk", again).state, "running");
+  assert.equal(skillState("walk", { ...again, outputsAt: { walk: 6_000 } }).state, "done");
+  assert.equal(skillState("walk", { ...again, session: null }).state, "done", "its session gone");
+  assert.equal(skillState("walk", { ...again, record: sent(5_000, null, { walk: 5_500 }) }).state, "done", "stopped");
+  assert.equal(skillState("walk", { ...again, outputsAt: {} }).state, "done", "no time known: done, as before");
+});
+
 test("stopped after it was sent, or its session gone, a skill is not started again", () => {
   assert.equal(skillState("walk", { record: sent(1_000, null, { walk: 2_000 }), session: live() }).state, "not-started");
   assert.equal(skillState("walk", { record: sent(), session: null }).state, "not-started");
@@ -308,6 +317,16 @@ test("record, status and forget keep and drop the session's record beside the wa
     const status = node("status", ...pr, "--config-dir", path.join(root, "no-claude"));
     assert.deepEqual(status.record.sent, { walk: 5, review: null });
     assert.deepEqual(status.outputs, { walk: false, review: true });
+    assert.equal(status.outputsAt.walk, null);
+    assert.ok(Number.isFinite(status.outputsAt.review));
+    assert.equal(status.walkthrough, null);
+    fs.writeFileSync(`${folder}/walkthrough.json`, "\uFEFF" + JSON.stringify({ head: "abc", gist: "G", steps: [] }));
+    const walked = node("status", ...pr, "--config-dir", path.join(root, "no-claude"));
+    assert.deepEqual(walked.walkthrough, { doc: { head: "abc", gist: "G", steps: [] } });
+    assert.ok(Number.isFinite(walked.outputsAt.walk));
+    fs.writeFileSync(`${folder}/walkthrough.json`, "{ half");
+    assert.match(node("status", ...pr, "--config-dir", path.join(root, "no-claude")).walkthrough.error, /^walkthrough\.json is not JSON/);
+    fs.rmSync(`${folder}/walkthrough.json`);
     assert.deepEqual(status.skills, []);
     fs.rmSync(`${folder}/review.json`);
     node("forget", ...pr);

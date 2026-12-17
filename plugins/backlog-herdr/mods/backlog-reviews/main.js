@@ -20,9 +20,14 @@
 // per pull request, started in the clone, labelled backlog.review=<owner/name>#<number>, followed on
 // the cards and ended when the pull request is merged or closed (review-session.mjs cleanup, run by
 // the mode after a Reviews read).
+//
+// Its Walkthrough tab (./walkthrough-tab.js) draws the stored walkthrough.json, read again with the
+// session's status, so it shows finished once the file is saved. A step's click publishes
+// backlog.reviewJump and opens the Changes tab, which shows the step's lines; Ask sends a question to
+// the session and opens its chat.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Popover } from "gpui-base";
+import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
 import { randomUUID } from "crypto";
 import { mkdir } from "fs/promises";
 import { theme, props, shared, setShared, checking, layout, exec, run, appHome, hc, agents, terminals, spaces, home, readTextFile, writeTextFile, window as app } from "herdr";
@@ -32,7 +37,8 @@ import { button as buttonStyle, fonts, message as messageStyle, palette, row as 
 import { REVIEWS, isStale, readReviews } from "./reviews-poll.js";
 import { viewOf } from "./reviews.js";
 import { OPEN_PAGE, PICKED_REVIEW, REVIEW_CHANGES, SELECTED, changesOf, cloneFrom, pageOf, pickOf, reviewKey, rowOf } from "./review-page.js";
-import { FIND_MS, REPORT_MS, accountOf, cardsOf, deliveryOf, openedTab, recordOf, sessionKey, sessionLabels, sessionTabName, sessionTerminal, sessionsToEnd, skillMessage, startArguments, startedTerminal, undoStart } from "./review-session.js";
+import { FIND_MS, NO_CLONE_CARD, REPORT_MS, accountOf, cardsOf, deliveryOf, openedTab, recordOf, sessionKey, sessionLabels, sessionTabName, sessionTerminal, sessionsToEnd, skillMessage, startArguments, startedTerminal, undoStart } from "./review-session.js";
+import { ASK_LABEL, REVIEW_JUMP, askText, jumpOf, placeOf, restLabel, walkTabOf } from "./walkthrough-tab.js";
 
 const MENU_STACK = "menu-modes";
 const CHILD = "backlog-reviews";
@@ -283,6 +289,11 @@ export default class Reviews extends View {
     this.busy = null;
     this.failure = null;
     this.notice = null;
+    // The tab shown, the walkthrough's folded `rest` list, and the Ask box.
+    this.tab = "overview";
+    this.restOpen = false;
+    this.ask = InputState.new({ placeholder: "What does this change do to…" });
+    this.ask.on("submit", (_e, cx) => { if (cx) this.sendAsk(cx); });
     if (checking()) return;
     cx.timer.every(TICK_MS, (cx) => { this.followPick(cx); this.followSession(cx); });
     cx.timer.every(AGES_MS, (cx) => { if (app()?.visible !== false) cx.notify(); });
@@ -301,6 +312,8 @@ export default class Reviews extends View {
       this.clone = undefined;
       this.status = null;
       this.statusAt = 0;
+      this.tab = "overview";
+      this.restOpen = false;
     }
     this.reading = true;
     setShared(REVIEW_CHANGES, changesOf(pick, this.doc));
@@ -374,7 +387,7 @@ export default class Reviews extends View {
     const record = recordOf(doc?.record);
     const waiting = Boolean(record.transcriptId) && (shared(NEEDS_YOU)?.sessions ?? []).includes(record.transcriptId);
     return cardsOf({
-      skills: doc?.skills ?? [], clone: this.clone, ready: Boolean(doc), record: doc?.record ?? null, outputs: doc?.outputs ?? {}, session, waiting,
+      skills: doc?.skills ?? [], clone: this.clone, ready: Boolean(doc), record: doc?.record ?? null, outputs: doc?.outputs ?? {}, outputsAt: doc?.outputsAt ?? {}, session, waiting,
       busy: this.busy?.key === key ? this.busy.id : null, error: this.failure?.key === key ? this.failure : null,
     });
   }
@@ -415,17 +428,26 @@ export default class Reviews extends View {
 
   // Sends a skill to the pull request's session, adopting a restored terminal or resuming its
   // conversation when its own terminal is gone, or starts the session with it. A failed start or
-  // resume says why and leaves nothing behind: its tab closed, its record dropped.
-  startSkill(key, id, cx) {
+  // resume says why and leaves nothing behind: its tab closed, its record dropped. `ask`, the
+  // question Ask sends instead of a skill: not recorded as a skill sent, and its chat shown after.
+  startSkill(key, id, cx, ask = null) {
     if (this.busy) return;
     const pick = shared(PICKED_REVIEW);
     const clone = this.clone;
     const doc = this.status?.key === key ? this.status.doc : null;
     // Never from a record not read yet: a start would replace a session that is there.
-    if (!clone || !doc) return;
+    if (!doc) return;
     const record = recordOf(doc.record);
     const { terminal } = this.sessionNow(key);
     const way = deliveryOf({ record, terminal, terminals: terminals() });
+    if (!clone && (way.how === "start" || way.how === "resume")) {
+      if (ask) { this.failure = { key, id, text: NO_CLONE_CARD }; cx.notify(); }
+      return;
+    }
+    // A question is no skill run: nothing is recorded as sent, and while it is delivered (busy "ask")
+    // the cards wait for it as for a start. A skill's time is taken before the launch, so it stays
+    // earlier than the file the run writes (skillState's rerun rule).
+    const sent = ask ? {} : { sent: { [id]: Date.now() } };
     this.busy = { key, id };
     this.failure = null;
     this.notice = null;
@@ -442,12 +464,13 @@ export default class Reviews extends View {
       let fresh = false;
       const name = sessionTabName(pick.alias, pick.repository, pick.number);
       try {
-        const message = skillMessage(id, pick.repository, pick.number);
+        const message = ask ?? skillMessage(id, pick.repository, pick.number);
         if (way.how === "send" || way.how === "adopt") {
           if (way.how === "adopt") await label(way.address, way.transcriptId);
           const r = await hc(["send", way.address, message]).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
           if (r.code !== 0) throw new Error(`The message could not be sent to the session: ${String(r.stderr ?? "").trim() || `exit ${r.code}`}`);
-          await remember({ sent: { [id]: Date.now() } });
+          if (!ask) await remember({ sent: { [id]: Date.now() } });
+          else this.asked(key, sessionTerminal(terminals(), key) ?? { address: way.address, labels: {} });
           return;
         }
         fresh = true;
@@ -460,7 +483,7 @@ export default class Reviews extends View {
           clone, launcher: props()?.launcher ?? `${appHome()}/bin/start-claude.ps1`, transcriptId, message, resume, name,
           profileArgs: profileArguments(launch.profile, { pluginCacheFile: resume ? null : launch.pluginCacheFile, ...account }),
         });
-        const saved = await remember({ transcriptId, configDir: account.configDir, sent: { [id]: Date.now() } });
+        const saved = await remember({ transcriptId, configDir: account.configDir, ...sent });
         if (!saved) throw new Error("The session's record could not be written: is Node on PATH, and the mods up to date?");
         const before = spaces().flatMap((sp) => (sp.tabs ?? []).map((t) => t.id));
         const since = Date.now();
@@ -479,6 +502,7 @@ export default class Reviews extends View {
           if (!now || now.state !== "live") throw new Error(`Claude ended as it started in ${clone}${resume ? ": its conversation could not be resumed, so the next start begins a new one" : ""}.`);
           await cx.sleep(1_000);
         }
+        if (ask) this.asked(key, sessionTerminal(terminals(), key) ?? opened);
       } catch (e) {
         if (fresh) {
           const undo = undoStart({ terminal: opened, tab, created: true });
@@ -492,6 +516,92 @@ export default class Reviews extends View {
         cx.notify();
       }
     });
+  }
+
+  // Ask: the question typed goes to the pull request's session, and its chat opens, where the
+  // answer appears.
+  sendAsk(cx) {
+    const key = this.pickedKey();
+    const text = askText(this.ask.value());
+    if (!key || !text) return;
+    this.startSkill(key, "ask", cx, text);
+  }
+
+  // A question delivered: the box emptied and the session's chat shown.
+  asked(key, terminal) {
+    this.ask.set_value("");
+    this.showSession(key, terminal);
+  }
+
+  // A walkthrough step's click: the Changes tab shows its file, at its lines (REVIEW_JUMP).
+  jump(key, step) {
+    const jump = jumpOf(key, step);
+    if (!jump) return;
+    setShared(REVIEW_JUMP, jump);
+    run("layout.select", { stack: "tool-tabs", child: "changes" });
+  }
+
+  // The tab's buttons: the Walkthrough card's (start, Stop, Show progress) and the one beside Ask.
+  walkAct(key, id, cx, page) {
+    if (id === "start") return this.startSkill(key, "walk", cx);
+    if (id === "ask") return this.sendAsk(cx);
+    if (id === "stop" || id === "show") return this.act("walk", id, cx);
+    if (id === "review") return this.startSkill(key, "review", cx);
+    if (id === "show-review") return this.act("review", "show", cx);
+    // See remarks: the Remarks tab once remarks-tab adds it, the Review card on the Overview until then.
+    if (id === "remarks") { this.tab = page.tabs.some((x) => x.id === "remarks") ? "remarks" : "overview"; cx.notify(); }
+  }
+
+  walkTab(t, key, page, cards) {
+    const status = this.status?.key === key ? this.status.doc : null;
+    const view = walkTabOf({
+      card: status ? cards.find((c) => c.id === "walk") : null, stored: status?.walkthrough ?? null,
+      head: this.doc?.pr?.head ?? this.doc?.changes?.headSha ?? null, files: this.doc?.changes?.files ?? null,
+      reviewCard: cards.find((c) => c.id === "review") ?? null,
+    });
+    const askError = this.failure?.key === key && this.failure.id === "ask" ? this.failure.text : null;
+    const button = (a, id) => buttonStyle(div().id(id), { primary: a.primary }).flex_none().cursor_pointer()
+      .when(Boolean(a.disabled), (el) => el.opacity(0.6).tooltip(a.disabled))
+      .on_click((_e, cx) => { if (!a.disabled) this.walkAct(key, a.id, cx, page); })
+      .child(a.label);
+    const w = view.walk;
+    return v_flex().id("review-walk").gap(14)
+      .when(!w, (el) => el.child(h_flex().id("review-walk-state").gap(8).items_center()
+        .when(view.state === "running", (el) => el.child(div().size(8).rounded(4).flex_none().bg(t.working ?? t.accent)))
+        .child(div().id("review-walk-text").flex_1().min_w(0).text_color(view.state === "unreadable" ? t.errorText : t.foreground).child(view.text))))
+      .when(!w && view.actions.length > 0, (el) => el.child(h_flex().gap(8).children(view.actions.map((a) => button(a, `review-walk-${a.id}`)))))
+      .when(!w && Boolean(view.disabled), (el) => el.child(div().id("review-walk-off").text_size(12).text_color(t.muted).child(view.disabled)))
+      .when(Boolean(view.note), (el) => el.child(messageStyle(h_flex().id("review-walk-outdated").gap(8).items_center(), { tone: "warning" })
+        .child(v_flex().flex_1().min_w(0).gap(2).child(div().child(view.note))
+          .when(Boolean(view.disabled), (el) => el.child(div().id("review-walk-again-off").text_size(12).text_color(t.muted).child(view.disabled))))
+        .children(view.actions.map((a) => button(a, `review-walk-again-${a.id}`)))))
+      .when(Boolean(w), (el) => el
+        .child(div().id("review-walk-gist").child(w.gist))
+        .child(v_flex().id("review-walk-steps").gap(4).children(w.steps.map((step) => h_flex().id(`review-walk-step-${step.no}`)
+          .px(10).py(8).gap(12).items_start().rounded(8).cursor_pointer().hover((s) => s.bg(t.hover))
+          .tooltip(step.start ? `Show ${placeOf(step)} in Changes` : `Show ${step.file} in Changes`)
+          .on_click(() => this.jump(key, step))
+          .child(div().w(16).flex_none().text_color(t.muted).child(String(step.no)))
+          .child(v_flex().flex_1().min_w(0).gap(4)
+            .child(div().font_semibold().child(step.title))
+            .child(div().child(step.text))
+            .child(div().text_size(12).text_color(t.muted).font_family(fonts.mono ?? fonts.base).truncate().child(placeOf(step)))))))
+        .when(w.rest.length > 0, (el) => el.child(v_flex().id("review-walk-rest").gap(4)
+          .child(h_flex().id("review-walk-rest-head").gap(6).items_center().cursor_pointer().text_color(t.muted)
+            .on_click((_e, cx) => { this.restOpen = !this.restOpen; cx.notify(); })
+            .child(svg(`mods/${CHILD}/${this.restOpen ? "chevron-down" : "chevron-right"}.svg`).size(12).flex_none())
+            .child(div().child(restLabel(w.rest))))
+          .when(this.restOpen, (el) => el.children(w.rest.map((r, i) => v_flex().id(`review-walk-rest-${i}`).pl(18).gap(2)
+            .child(div().text_size(12).font_family(fonts.mono ?? fonts.base).truncate().child(r.file))
+            .child(div().text_size(12).text_color(t.muted).child(r.why)))))))
+        .child(v_flex().id("review-walk-ask").gap(6).pt(6)
+          .child(div().text_size(12).text_color(t.muted).child(ASK_LABEL))
+          .child(h_flex().gap(8).items_center()
+            .child(div().flex_1().min_w(0).child(Input.new(this.ask).w_full().h(32).px(8).rounded(8).border_1().border_color(t.input ?? t.border).bg(t.background)))
+            .child(button({ id: "ask", label: "Ask", primary: false, disabled: this.busy ? "Waits for the start to finish." : null }, "review-walk-ask-send"))
+            .when(Boolean(view.next), (el) => el.child(button({ ...view.next, primary: true }, `review-walk-${view.next.id}`))))
+          .when(Boolean(askError), (el) => el.child(messageStyle(div().id("review-walk-ask-error"), { tone: "error" }).child(div().flex_1().child(askError))))))
+      .when(Boolean(view.error), (el) => el.child(messageStyle(div().id("review-walk-error"), { tone: "error" }).child(div().flex_1().child(view.error))));
   }
 
   card(t, c) {
@@ -514,14 +624,27 @@ export default class Reviews extends View {
     const pick = shared(PICKED_REVIEW) ?? null;
     const page = pageOf(pick, this.doc, rowOf(shared(REVIEWS), pick), Date.now());
     const o = page.overview;
+    const key = this.pickedKey();
+    const shown = page.tabs.some((x) => x.id === this.tab) ? this.tab : "overview";
+    const cards = key ? this.cards(key) : [];
+    const walkRuns = cards.some((c) => c.id === "walk" && c.state === "running");
     return v_flex().id("review-page").size_full().bg(t.background).font_family(fonts.base).text_size(13).text_color(t.foreground)
       .when(Boolean(page.title), (el) => el.child(v_flex().id("review-head").flex_none().px(20).pt(16).gap(4)
         .child(div().id("review-title").text_size(20).font_semibold().child(page.title))
         .when(Boolean(page.ask), (el) => el.child(div().id("review-ask").text_size(12).text_color(t.muted).child(page.ask)))))
       .when(Boolean(page.title), (el) => el.child(h_flex().id("review-tabs").flex_none().px(20).pt(10).gap(20).border_b(1).border_color(t.border)
-        .children(page.tabs.map((tab) => div().id(`review-tab-${tab.id}`).h(32).flex().items_center().border_b_2().border_color(t.accent)
-          .font_semibold().child(tab.text)))))
-      .child(v_flex().id("review-overview").flex_1().min_h(0).px(20).pt(18).pb(20).gap(18).overflow_y_scrollbar()
+        .children(page.tabs.map((tab) => {
+          const on = shown === tab.id;
+          return h_flex().id(`review-tab-${tab.id}`).h(32).gap(6).items_center().cursor_pointer()
+            .when(on, (el) => el.border_b_2().border_color(t.accent).font_semibold())
+            .when(!on, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
+            .on_click((_e, cx) => { this.tab = tab.id; cx.notify(); })
+            .child(tab.text)
+            .when(tab.id === "walk" && walkRuns, (el) => el.child(div().text_size(11).text_color(t.muted).child("running")));
+        }))))
+      .when(shown === "walk" && Boolean(o) && Boolean(key), (el) => el.child(v_flex().id("review-walk-pane").flex_1().min_h(0).px(20).pt(18).pb(20).overflow_y_scrollbar()
+        .child(this.walkTab(t, key, page, cards))))
+      .when(shown !== "walk" || !o || !key, (el) => el.child(v_flex().id("review-overview").flex_1().min_h(0).px(20).pt(18).pb(20).gap(18).overflow_y_scrollbar()
         .when(Boolean(page.message), (el) => el.child(div().id("review-message").text_color(t.muted).child(page.message)))
         .when(Boolean(page.error), (el) => el.child(messageStyle(div().id("review-error"), { tone: "warning" }).child(div().flex_1().child(page.error))))
         .when(Boolean(o?.about), (el) => el.child(div().id("review-about").child(o.about)))
@@ -535,7 +658,7 @@ export default class Reviews extends View {
         .when(Boolean(o?.url), (el) => el.child(h_flex().child(buttonStyle(div().id("review-open")).cursor_pointer()
           .tooltip(o.url)
           .on_click((_e, cx) => cx.open_url(o.url))
-          .child("Open on GitHub")))));
+          .child("Open on GitHub"))))));
   }
 
   render() {

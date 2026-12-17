@@ -43,6 +43,7 @@ import {
   SELECTED, NOTES, repositoryOf, choicesOf, notesFor, markedSent, deliveryText, countText,
   followedSession, worktreeOf, latestCwd, sessionCwd, baseRefOf, branchSource, countStatus, partsOf,
   MANAGER_NOTE, planBranchOf, planBaseOf, planSource, hasContent, REVIEW_CHANGES, reviewOf, reviewShown,
+  REVIEW_JUMP, jumpRows, rowMarked,
 } from "./changes.js";
 import { CONTENT, reported } from "./tool-tabs.js";
 
@@ -227,6 +228,7 @@ export default class GitDiff extends View {
     if (key !== this.followed) {
       this.req = null; this.groups = []; this.cur = null; this.doc = null; this.reviewKey = null; this.range = null;
       this.followed = key; this.part = null; this.shownPart = null;
+      if (this.mark?.review !== picked) { this.mark = null; this.markGoal = null; }
       this.session = { terminal: null, review: picked, root: shown.root ?? null, repository: picked.split("#")[0] };
       this.sessionError = shown.note ?? null;
       this.parts = shown.parts ?? null;
@@ -630,10 +632,50 @@ export default class GitDiff extends View {
     this.styleRows(doc);
     if (s.kind === "branch") doc.anchors = review.anchors({ hunks });
     this.doc = doc;
+    if (this.scrollToMark(doc)) return;
     if (fresh) {
       this.scrollGoal = this.wrap ? { doc, index: 0 } : null;
       this.scroll.scroll_to_item(0, "top");
     }
+  }
+
+  // A walkthrough step clicked on a pull request's page (REVIEW_JUMP): its file shown, scrolled to
+  // its lines on their side and those marked. Taken once the page's diff is listed; a file the diff
+  // does not list says so.
+  jumped(cx) {
+    const j = shared(REVIEW_JUMP);
+    const review = this.session?.review;
+    if (!j || j.at === this.jumpSeen || !review || j.review !== review || !this.loaded || this.req?.root !== this.session.root) return;
+    this.jumpSeen = j.at;
+    // A jump left from before, met by a pane that started following later, is not replayed.
+    if (Date.now() - j.at > FRESH) return;
+    const f = this.all().find((x) => x.path === j.file);
+    this.mark = f && j.start ? { review, path: j.file, start: j.start, end: j.end, side: j.side === "old" ? "old" : "new" } : null;
+    this.markGoal = this.mark;
+    if (!f) { this.actionError = `${j.file} is not in this pull request's diff.`; return; }
+    this.actionError = null;
+    if (this.cur?.path === f.path && this.cur?.group === f.group) { if (this.doc) this.scrollToMark(this.doc); }
+    else this.select(f, cx);
+  }
+
+  // Whether the mark is on the file shown.
+  markShown() {
+    return Boolean(this.mark) && this.cur?.path === this.mark.path;
+  }
+
+  // Scrolls `doc` to the first marked row, a little above it, once per jump. False when nothing waits
+  // to be scrolled to there.
+  scrollToMark(doc) {
+    const goal = this.markGoal;
+    if (!goal || !doc || this.cur?.path !== goal.path) return false;
+    this.markGoal = null;
+    const side = this.layout() === "split", rows = side ? doc.split : doc.unified;
+    const { first } = jumpRows(rows, goal, side);
+    if (first < 0) return false;
+    const index = Math.max(0, first - 2);
+    this.scrollGoal = this.wrap ? { doc, rows, index } : null;
+    this.scroll.scroll_to_item(index, "top");
+    return true;
   }
 
   buildRows(doc) {
@@ -1111,6 +1153,9 @@ export default class GitDiff extends View {
   // The design's added and removed line backgrounds: the success and error tints.
   tint(kind, t) { return kind === "+" ? t.success : kind === "-" ? t.error : null; }
 
+  // A walkthrough step's lines (REVIEW_JUMP): the accent, faint, over whatever the line was.
+  lit(t) { return `${t.accent}38`; }
+
   number(n, t) {
     return div().w(NUMBER).flex_none().pr(8).text_right().text_color(t.dim).child(n === undefined || n === null ? "" : String(n));
   }
@@ -1118,7 +1163,8 @@ export default class GitDiff extends View {
   unifiedRow(doc, row, t, part, ends) {
     if (row.kind === "gap") return this.gap(doc, row, t);
     if (row.kind === "hunk") return this.hunk(doc, row, t);
-    const bg = this.tint(row.kind, t);
+    const lit = this.markShown() && rowMarked(row, this.mark, false);
+    const bg = lit ? this.lit(t) : this.tint(row.kind, t);
     return h_flex().w_full().h(ROW).flex_none().items_center().when(Boolean(bg), (e) => e.bg(bg))
       .child(this.number(part ? null : row.old, t)).child(this.number(part ? null : row.next, t))
       .child(div().w(SIGN).flex_none().text_color(row.kind === "+" ? t.successText : row.kind === "-" ? t.errorText : t.dim).child(part || row.kind === " " ? "" : row.kind === "-" ? "−" : "+"))
@@ -1128,10 +1174,13 @@ export default class GitDiff extends View {
   splitRow(doc, row, t, part, ends) {
     if (row.kind === "gap") return this.gap(doc, row, t);
     if (row.kind === "hunk") return this.hunk(doc, row, t);
+    // A jump's lines are on one side: the left half for removed code, the right one else.
+    const onSide = (half, mark) => (half === row.left ? mark.side === "old" : mark.side !== "old") && rowMarked(row, mark, true);
     const half = (side, cuts) => {
       const el = h_flex().flex_1().flex_basis(0).min_w(0).h_full().overflow_hidden().items_center();
       if (!side) return el.bg(t.raised + "70");
-      const bg = this.tint(side.kind, t);
+      const lit = this.markShown() && onSide(side, this.mark);
+      const bg = lit ? this.lit(t) : this.tint(side.kind, t);
       return el.when(Boolean(bg), (e) => e.bg(bg)).child(this.number(part ? null : side.n, t)).child(this.text(doc, side, t, part, cuts));
     };
     return h_flex().w_full().h(ROW).flex_none().child(half(row.left, ends?.[0])).child(div().w(1).h_full().flex_none().bg(t.border)).child(half(row.right, ends?.[1]));
@@ -1231,6 +1280,7 @@ export default class GitDiff extends View {
     this.pending = {};
     this.requests(cx);
     this.follow(cx);
+    this.jumped(cx);
     this.filePicked(cx);
     this.arrived(cx);
     const t = palette(theme());
