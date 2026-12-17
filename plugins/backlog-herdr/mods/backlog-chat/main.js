@@ -10,7 +10,7 @@
 // question answered on the phone or in the Backlog app closes the card (./session.js).
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, TextView, TextareaState, Textarea, InputState, Input, Popover, ScrollHandle,
+import { v_flex, h_flex, TextView, TextareaState, Textarea, InputState, Input, Popover, ScrollHandle, Scrollbar,
   SliderState, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
 import { readFile, readdir, exists, writeFile, unlink } from "fs/promises";
 import os from "os";
@@ -25,7 +25,7 @@ import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
 import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE } from "./session.js";
-import { cleanScreen, promptGone, pickMono, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel, turnOver } from "./screen.js";
+import { cleanScreen, promptGone, pickMono, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel, turnOver, screenHeight, SCREEN_LINE, SCREEN_PAD } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
 import { deliveryCommands, isDeliveryRun } from "./delivery-card.js";
@@ -300,6 +300,7 @@ const PAGE = 120;
 // filter, a setup offer like "Teach auto mode about your environment?"): its footer, in the
 // screen's last lines.
 const BOX_FOOTER = /\b(Esc to (cancel|exit|close|go back)|Enter to (continue|confirm|select|submit))\b/i;
+// backlog-delivery/delivery.js keeps a copy for its Approve button (BOX_FOOTER): change both together.
 const boxUp = (screen) => BOX_FOOTER.test(screen.replace(/\r/g, "").trim().split("\n").slice(-4).join("\n"));
 // How much of a local transcript is decoded and read at a time (see readAfter).
 const LOAD_SLICE = 4 * 1024 * 1024;
@@ -3131,15 +3132,23 @@ export default class ClaudeChat extends View {
         // the wheel's downward turns), so its columns and box borders line up (the user's
         // screenshot 2026-12-09). It opens at its bottom, where the prompt's options are: a
         // scroller starts at its top, so it is moved to its last child, an empty 1 px row under the
-        // screen, each time the screen changes (the tick), and its bars always show rather than
-        // only while scrolling, so a long prompt reads as one that scrolls (the user's screenshot
-        // 2026-12-15).
-        .when(Boolean(this.screen), (el) => el.child(v_flex().id("screen-card").max_h(this.cardMax()).overflow_scrollbar()
-          .mode("always").track_scroll(this.screenScroll)
-          .rounded(6).bg(t.background).text_size(px(11))
-          .font_family(this.mono()).text_color(t.foreground)
-          .child(div().flex_none().p(8).min_w((widestLine(this.screen) + 1) * px(11) * MONO_CHAR + 16).whitespace_nowrap().child(this.screen))
-          .child(div().id("screen-end").flex_none().h(1))))
+        // screen, each time the screen changes (the tick). Each line is a row of a fixed height and
+        // the box is as tall as they are, up to cardMax, so the scroll range never falls short of
+        // the last line; the bars are a Scrollbar of their own, since mode("always") is ignored on
+        // overflow_scrollbar, so a long prompt reads as one that scrolls (the user's screenshots
+        // 2026-12-15 and 2026-12-16).
+        .when(Boolean(this.screen), (el) => {
+          const rows = this.screen.split("\n");
+          const line = px(11) * SCREEN_LINE;
+          return el.child(div().relative().flex_none().h(screenHeight(rows.length, line, this.cardMax()))
+            .rounded(6).overflow_hidden().bg(t.background)
+            .child(v_flex().id("screen-card").absolute().inset_0().overflow_scroll().track_scroll(this.screenScroll)
+              .text_size(px(11)).font_family(this.mono()).text_color(t.foreground)
+              .child(v_flex().flex_none().p(SCREEN_PAD).min_w((widestLine(this.screen) + 1) * px(11) * MONO_CHAR + 2 * SCREEN_PAD)
+                .children(rows.map((r) => div().flex_none().h(line).line_height(SCREEN_LINE).whitespace_nowrap().child(r || " "))))
+              .child(div().id("screen-end").flex_none().h(1)))
+            .child(Scrollbar.new("screen-card").mode("always").absolute().inset_0()));
+        })
         .child(h_flex().gap(6).flex_wrap()
           .children(keys.map((k) => this.button(t, `key-${k}`, label[k] ?? k, this.keys(k), k === "1")))
           .child(this.button(t, "key-enter", "Enter", this.keys("enter")))

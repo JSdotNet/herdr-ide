@@ -144,3 +144,14 @@ export function turnOver(screen) {
   }
   return false;
 }
+
+// The screen card's rows: each line a row this many times the text size tall, inside this much
+// padding. Fixed, so the card's height and scroll range come from the line count rather than
+// from measuring the text, which stopped short of the prompt's options (the user's screenshot
+// 2026-12-16).
+export const SCREEN_LINE = 1.4;
+export const SCREEN_PAD = 8;
+
+// The screen card's height: every row, its padding and the 1 px end row, up to the most the
+// chat leaves it, past which it scrolls.
+export const screenHeight = (rows, line, most) => Math.min(rows * line + 2 * SCREEN_PAD + 1, most);

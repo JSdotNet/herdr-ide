@@ -138,6 +138,21 @@ export function projectManagerGrantOf(settingsText, repository) {
 
 // Minutes with no transcript activity before a session counts as stalled: the `stall` argument.
 export const STALL_MINUTES = 30;
+// The longest heartbeat Backlog takes (LoopSessions.MaxHeartbeatMinutes): one day.
+export const MAX_HEARTBEAT_MINUTES = 1440;
+
+// A minutes option — `--every`, `--stall` — as a whole number, bare or with an `m` (`30`, `30m`).
+// `undefined`, the option not given, is the fallback; anything else, a missing value (`""`) among
+// it, is refused by name, so a pace such as `1h` never reaches Backlog as no number at all.
+export function minutesOf(value, { option, fallback, max = Infinity }) {
+  if (value === undefined) return fallback;
+  const match = /^(\d+)m?$/i.exec(String(value));
+  const minutes = match ? Number(match[1]) : NaN;
+  if (Number.isSafeInteger(minutes) && minutes >= 1 && minutes <= max) return minutes;
+  const range = Number.isFinite(max) ? `from 1 to ${max}` : "at least 1";
+  const given = value === "" ? "it was given no value" : `not '${value}'`;
+  throw new Error(`--${option} takes a whole number of minutes, e.g. 30 or 30m, ${range}: ${given}.`);
+}
 // A stage passed this many times in one run — its done count, plus the pass under way — is a
 // session going round the same stage.
 export const REPEAT_PASSES = 3;
