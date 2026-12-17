@@ -4,7 +4,7 @@ The herdr half of the Backlog tooling. Install it under herdr beside
 [`backlog-tools`](../backlog-tools/README.md), the shared plugin, which it declares as a
 dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md); both may share one `~/.claude`.
 
-It holds five skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager), [`execute-plan`](#execute-plan), [`sequencer`](#the-sequencer) and [`pr-walkthrough`](#pr-walkthrough), beside the herdr layout and mods below,
+It holds six skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager), [`execute-plan`](#execute-plan), [`sequencer`](#the-sequencer), [`pr-walkthrough`](#pr-walkthrough) and [`pr-review`](#pr-review), beside the herdr layout and mods below,
 the `start-claude.ps1` launcher and the [pull-request hook](#pull-requests). It is the home of
 the parts that only work in herdr — the herdr side of the session-host port local ADR 0038 names —
 so a herdr counterpart of `backlog-desktop`'s `execute-plan` or `dispatch-sessions` lands here,
@@ -299,6 +299,7 @@ its commands, and a bare number means the checkout's `origin`, read with git, no
 | `save @<file>` | checks every step's lines lie in one hunk and every hunk is in a step or `rest`, then stores the walkthrough |
 | `show <step>` | one saved step with its diff lines |
 | `remark @<file>` | checks and appends a remark, `from` `"person"` (the default) or `"review"`, for the `pr-review` skill's own |
+| `review @<file>` | checks a [`pr-review`](#pr-review) run's remarks, each on a line of the diff, replaces that skill's undecided remarks with them, keeps every decided one and every remark of the person, records the run at `head`, and answers how many undecided remarks of each kind wait |
 
 Every gh call goes through `runGh` in its copy of `github-accounts.mjs`, as the
 [account chosen for the repository](#github-account-per-repository), and only reads: `pr view`,
@@ -308,12 +309,32 @@ Every gh call goes through `runGh` in its copy of `github-accounts.mjs`, as the
 <herdr app home>/backlog/reviews/<owner>__<name>/<number>/   lower case; the app home is $HERDR_APP_HOME, else ~/.config/herdr-app
   walkthrough.json   { repository, number, head, writtenAt, gist, steps, rest }
   remarks.json       [{ id, head, from, decision: null, kind, file, line, side, text }]
+  review.json        { repository, number, head, ranAt, remarks }   the last pr-review run, written also when it found nothing
 ```
 
 Each file is written beside and renamed, so a tab that polls never reads half of one. The walk
 and its primer idea are adapted from two MIT-licensed skills; `NOTICE` names them, and no code was
 taken from either. `tests/pr-walkthrough.test.mjs` holds the checks, the commands against a stand-in
 gh and the storage folder.
+
+## pr-review
+
+`skills/pr-review` reviews a teammate's pull request and drafts the remarks for the person to
+decide in the Remarks tab. It is user-invoked (`/backlog-herdr:pr-review <pull request>`), posts
+nothing to GitHub, and never checks out, edits or runs the branch, so it is no flow and never meets
+the delivery gate. It reads through [`pr-walkthrough`](#pr-walkthrough)'s `walkthrough.mjs`, as the
+same account, and saves with its `review` command.
+
+It reads the changed files whole at the head commit with their callers and the repository's own
+`AGENTS.md`, `CLAUDE.md` and decision records, and looks, in order, for wrong behaviour and missed
+edge cases, broken contracts, security problems, broken repository rules, and tests that no longer
+prove what they should; style only under a repository rule the remark names. It skips what an open
+thread already says, checks each remark once more against the code, and drops one that cannot
+name what goes wrong. Each remark is a Problem, Question or Suggestion on a line of the diff, in one
+to three sentences, saved `from: "review"` and undecided, most serious first. A rerun replaces the
+skill's own undecided remarks; decided ones and the person's stay. `review.json` records each run
+and its head commit, an empty one too, and `read` answers `reviewed`: `none`, `current` or
+`outdated`.
 
 ## Install
 
@@ -1783,7 +1804,7 @@ its skill cards: **Walkthrough** (`/backlog-herdr:pr-walkthrough`) and, only whi
 | --- | --- | --- |
 | Not started | never sent, stopped since, or its session is gone | *Walk me through it* or *Review it*; off, saying why, while the other skill runs |
 | Running | sent to the live session | **Show progress** and **Stop**; *Claude is waiting for your permission or an answer.* while herdr reports it blocked or `backlog.needsYou` lists its conversation |
-| Done | the walkthrough is stored (`walkthrough.json`), or the review left a remark (`from: "review"` in `remarks.json`) | **Open**, which shows the session as Show progress does, while the session is there |
+| Done | the walkthrough is stored (`walkthrough.json`), or a review ran (`review.json`, written also when it found nothing) | **Open**, which shows the session as Show progress does, while the session is there |
 
 | Step | Does |
 | --- | --- |

@@ -11,7 +11,7 @@
 // remarks.json it keeps session.json, the session's record (review-session.js recordOf).
 //
 //   status   { v, record, outputs: { walk, review }, skills }: the record; whether the walkthrough is
-//            stored and whether the review left a remark; the skills the installed backlog-herdr
+//            stored and whether a review ran (review.json, written also when it found nothing); the skills the installed backlog-herdr
 //            carries, from <config dir>/plugins/installed_plugins.json (~/.claude by default).
 //   record   merges --set ({ transcriptId, configDir, sent, stopped }) into the record.
 //   forget   drops the record, and the folder when nothing else is in it: a failed start leaves
@@ -200,12 +200,11 @@ async function main() {
   } else {
     const configDir = slashed(args["config-dir"] ?? `${os.homedir()}/.claude`);
     const walk = await readText(`${folder}/walkthrough.json`);
-    let remarks = [];
-    try { remarks = JSON.parse(await readText(`${folder}/remarks.json`) ?? "[]"); } catch { remarks = []; }
+    const review = await readText(`${folder}/review.json`);
     print({
       v: VERSION,
       record: recordOf(await stored()),
-      outputs: { walk: Boolean(walk), review: Array.isArray(remarks) && remarks.some((r) => r?.from === "review") },
+      outputs: { walk: Boolean(walk), review: Boolean(review) },
       skills: await installedSkills(await readText(`${configDir}/plugins/installed_plugins.json`), { list, exists }),
     });
   }

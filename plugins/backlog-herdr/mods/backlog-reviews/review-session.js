@@ -146,7 +146,7 @@ export function recordOf(value) {
 }
 
 // A skill's state on its card, first match wins:
-//   done         its output is stored (walk: walkthrough.json; review: a remark from the review);
+//   done         its output is stored (walk: walkthrough.json; review: review.json, also when it found nothing);
 //   not-started  never sent, stopped after it was sent, or sent but its session is gone;
 //   running      sent to a live session — `waiting` when herdr reports it blocked or Backlog lists
 //                its conversation as waiting on the person.

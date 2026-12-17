@@ -304,12 +304,12 @@ test("record, status and forget keep and drop the session's record beside the wa
     const pr = ["--repository", "Acme/Webshop", "--number", "412"];
     node("record", ...pr, "--set", JSON.stringify({ transcriptId: ID, sent: { walk: 5 } }));
     const folder = reviewFolder(appHome, "Acme/Webshop", 412);
-    fs.writeFileSync(`${folder}/remarks.json`, JSON.stringify([{ from: "person" }, { from: "review" }]));
+    fs.writeFileSync(`${folder}/review.json`, JSON.stringify({ head: "abc", remarks: [] }));
     const status = node("status", ...pr, "--config-dir", path.join(root, "no-claude"));
     assert.deepEqual(status.record.sent, { walk: 5, review: null });
     assert.deepEqual(status.outputs, { walk: false, review: true });
     assert.deepEqual(status.skills, []);
-    fs.rmSync(`${folder}/remarks.json`);
+    fs.rmSync(`${folder}/review.json`);
     node("forget", ...pr);
     assert.equal(fs.existsSync(folder), false);
   } finally {
