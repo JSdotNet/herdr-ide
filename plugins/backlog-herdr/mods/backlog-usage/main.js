@@ -35,14 +35,15 @@ import { prepare, weekView, rangeView, yearView, burning, tokens, weekSpan, RANG
 // A range's figures in the cache: its range, project filter and Claude account (empty: all).
 const viewKey = (range, filter, account) => `${range}|${filter ?? ""}|${account ?? ""}`;
 import { HOUR_MS, localMidnight, nextLocalMidnight, usableStart, WEEK_MS, evenAt } from "./pace.js";
-import { verdict, limitBlock, paceWords, levelColor, dayWord, clock, dur, dryAt, byDanger, shortWhen as whenShort } from "./limits.js";
+import { verdict, limitBlock, paceWords, levelColor, dayWord, clock, dur, dryAt, byDanger, shortWhen as whenShort, accountWords, accountsHeadline } from "./limits.js";
+import { toolbarFit, TOOLBAR_GAP } from "./fit.js";
 import Glance, { agentIcon, publishLimits } from "./glance.js";
 import * as alias from "./alias.js";
 import { colors as backlogColors, fonts, message, palette as backlogPalette, state } from "./backlog-theme.js";
 
 const HERE = () => `${appHome()}/mods/backlog-usage`;
 const SNAPSHOT = () => `${home()}/.local/state/herdr-usage/view.json`;
-const SNAPSHOT_V = 6;
+const SNAPSHOT_V = 7; // 7: each account carries what its week is known by (accounts[].week, refusal, source)
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 // Collected again while open, only while Herdr is the active app: every EVERY, or every
 // EVERY_BUSY while an agent is working.
@@ -79,6 +80,8 @@ const HEADLINE_H = 76, STACKED_HEADLINE_H = 112;
 // A ruler: its name row, the bar, the ruler under it; the space between two.
 const NAME_H = 24, BAR_H = 26, TICKS_H = 14, RULER_GAP = 10;
 const RULER_H = NAME_H + 4 + BAR_H + 5 + TICKS_H;
+// The accounts' rows, under the verdict: a name column and the space under them.
+const ACCOUNT_NAME_W = 120, ACCOUNTS_PAD = 10;
 // The chart row: a chart's least and most height, the gap between two charts, a chart's title.
 const CHART_MIN = 120, CHART_MAX = 180, CHART_GAP = 36, CHART_TITLE = 20;
 // Burning now under each chart: its heading, then `lines` rows (burnLines()), the same for every agent.
@@ -89,10 +92,13 @@ const CHART_FIXED = 14 + 12 + CHART_TITLE + 6;
 const AXIS_W = 40, AXIS_B = 20, CHART_T = 6, CHART_R = 8;
 // Zone two: the toolbar, the columns' least and most height, the bars' height and the gutter for
 // their amounts.
+// The room the toolbar keeps spare, as its widths are worked out from the words; the widest a
+// hovered project's name gets.
+const TOOLBAR_SLACK = 12, HOVER_NAME_W = 220;
 const TOOLBAR_H = 10 + 34, LOWER_MIN = 290, LOWER_MAX = 380, BARS_H = 100, BAR_GUTTER = 44;
 // Widths, px at zoom 1, below which the charts take turns, the lower zone has two columns and the
 // year two rows, and the toolbar leaves out the tokens' split.
-const WIDE_CHARTS = 900, THREE_COLUMNS = 1000, YEAR_ONE_ROW = 1000, TOOLBAR_SPLIT = 1060;
+const WIDE_CHARTS = 900, THREE_COLUMNS = 1000, YEAR_ONE_ROW = 1000;
 // The row grammar.
 const ROW_H = ROW_H_, TRACK_W = 44, TOK_W = 52, USD_W = 62, SHARE_W = 36, SPARK_W = 56, SPARK_H = 14;
 // The calendar: a cell's least and most pitch, the gap after a cell; the day labels; the year's
@@ -138,6 +144,9 @@ const plan = (p) => (p ? PLANS[p] ?? p[0].toUpperCase() + p.slice(1) : null);
 const AGENTS = { claude: "Claude", codex: "Codex" };
 // About how wide a text is, px, in the UI font at `size`.
 const textW = (s, size) => s.length * size * 0.56;
+// Words in semibold, and figures in Fira Code (each character 0.6 of the size): wider than textW.
+const boldW = (s, size) => textW(s, size) * 1.08;
+const monoW = (s, size) => s.length * size * 0.6;
 // A color with its alpha multiplied: "#rrggbb" or "#rrggbbaa".
 function fade(c, a) {
   if (typeof c !== "string" || !c.startsWith("#") || (c.length !== 7 && c.length !== 9)) return c;
@@ -617,7 +626,9 @@ export default class Usage extends View {
       const b = limitBlock(w.pct, w.end, WEEK_MS, now);
       if (!b) continue;
       verdicts.push({ agent, level: b.level, ...verdict(AGENTS[agent], b, w.burst, now) });
-      rulers.push({ id: `${agent}-week`, agent, week: true, name: `${AGENTS[agent]} week`, plan: agent === "codex" ? plan(lx?.plan) : null, block: b, view: w });
+      // With other Claude accounts, Claude's ruler is the Default account's (~/.claude).
+      const name = agent === "claude" && (s?.accounts?.length ?? 0) > 1 ? "Claude week, Default" : `${AGENTS[agent]} week`;
+      rulers.push({ id: `${agent}-week`, agent, week: true, name, plan: agent === "codex" ? plan(lx?.plan) : null, block: b, view: w });
     }
     // The shorter windows, when there is a reading of one.
     const fh = weeks.claude?.fiveHour;
@@ -699,8 +710,44 @@ export default class Usage extends View {
       return lay.stackNotes ? note : note.flex_1();
     };
     if (notes.length) return row.children(notes.map(draw));
+    // No reading of Claude's own week: what the accounts' rows know, never a made-up percentage.
+    const accounts = this.accountList();
+    if (this.snap && accounts.length) return row.child(draw(accountsHeadline(accounts, Date.now())));
     const one = this.snap ? "No weekly limit reading yet." : this.failed ? "No figures yet." : "Reading transcripts…";
     return row.child(draw({ level: "none", one }));
+  }
+
+  // ---------------------------------------------------------------- the accounts
+
+  // The Claude accounts whose week the collector says anything of (collector v3: limits.accounts
+  // and claudeAccount, every account the settings name), Default first; the chosen one alone.
+  accountList() {
+    const list = (this.snap?.accounts ?? []).filter((a) => a && ("source" in a || "week" in a));
+    return this.account ? list.filter((a) => a.id === this.account) : list;
+  }
+
+  // The accounts' rows show once there is more than Default, or when Claude's week has no ruler.
+  showAccounts() {
+    const list = this.accountList();
+    if (!list.length) return false;
+    return (this.snap?.accounts?.length ?? 0) > 1 || !this.reading().rulers.some((r) => r.agent === "claude" && r.week);
+  }
+
+  // One row an account: a dot of its level, its name, and its week in words (accountWords): its
+  // reading, else the weekly limit it hit and when that resets, else why there is nothing.
+  accountRows(t) {
+    if (!this.showAccounts()) return null;
+    const now = Date.now();
+    const el = v_flex().id("usage-accounts").flex_none().px(PAD).pb(ACCOUNTS_PAD);
+    for (const a of this.accountList()) {
+      const w = accountWords(a, now);
+      const textColor = w.state === "none" ? t.muted : t.foreground;
+      el.child(h_flex().flex_none().h(ROW_H).gap(10).items_center().text_size(BODY)
+        .child(div().size(8).rounded(4).flex_none().bg(levelColor(w.level, t)))
+        .child(div().w(ACCOUNT_NAME_W).flex_none().truncate().font_semibold().child(a.name))
+        .child(div().flex_1().min_w(0).truncate().text_color(textColor).child(w.text)));
+    }
+    return el;
   }
 
   // ---------------------------------------------------------------- the rulers
@@ -715,6 +762,8 @@ export default class Usage extends View {
     const { rulers } = this.reading();
     if (!rulers.length) {
       const w = this.snap.weeks?.claude;
+      // The accounts' rows say why there is none.
+      if (!w?.stale && this.showAccounts()) return el;
       return el.child(div().h(NAME_H).text_size(BODY).text_color(t.muted)
         .child(w?.stale ? `No reading since the reset ${when(w.stale, Date.now())}.` : "No limit reading yet."));
     }
@@ -824,10 +873,10 @@ export default class Usage extends View {
       for (const [sk, sv] of segs) { if (sk === k) { v0 = sv; break; } a0 += sv; }
       if (v0 !== null) {
         const words = `${this.name(k)}  ${Math.round(v0)} ${Math.round(v0) === 1 ? "point" : "points"}`;
-        const cw = textW(words, LABEL) + 16;
+        const cw = Math.min(W, textW(words, LABEL) + 16);
         const cxp = Math.max(0, Math.min(W - cw, x(a0 + v0 / 2) - cw / 2));
-        bar.child(div().absolute().left(cxp).top(-24).h(20).px(7).rounded(4).bg(t.popover).border(1).border_color(t.border)
-          .flex().items_center().text_size(LABEL).whitespace_nowrap().child(words));
+        bar.child(div().absolute().left(cxp).top(-24).h(20).max_w(W).px(7).rounded(4).bg(t.popover).border(1).border_color(t.border)
+          .flex().items_center().text_size(LABEL).whitespace_nowrap().overflow_hidden().child(div().min_w(0).truncate().child(words)));
       }
     }
     el.child(bar);
@@ -981,7 +1030,7 @@ export default class Usage extends View {
     const list = this.weekly();
     if (!list.length) {
       const w = s.weeks?.claude;
-      return row.h(h).child(this.note(t, w?.stale ? `No reading since the reset ${when(w.stale, Date.now())}.` : "No weekly reading yet."));
+      return row.h(h).child(this.note(t, w?.stale ? `No reading since the reset ${when(w.stale, Date.now())}.` : "No weekly chart without a statusline reading."));
     }
     const shown = lay.wide ? list : [list.includes(this.focused()) ? this.focused() : list[0]];
     const tabs = !lay.wide && list.length > 1;
@@ -1112,13 +1161,14 @@ export default class Usage extends View {
       const hx = x(this.hoverAt);
       box.child(div().absolute().left(hx).top(y0).w(1).h(y1 - y0).bg(t.muted));
       const text = `${whenShort(this.hoverAt, Date.now())}: ${r.v === null ? "—" : `${Math.round(r.v)}%`} ${r.used ? "used" : "projected"}, pace ${Math.round(r.even)}%`;
-      // At the top, or under the labels it would cover.
-      const tw = textW(text, LABEL) + 14, left = hx > (x0 + x1) / 2;
-      const tx0 = left ? hx - 6 - tw : hx + 6;
+      // At the top, or under the labels it would cover; inside the chart's box on every side.
+      const tw = Math.min(size.width, textW(text, LABEL) + 14), left = hx > (x0 + x1) / 2;
+      const tx0 = Math.max(0, Math.min(size.width - tw, left ? hx - 6 - tw : hx + 6));
       let ty = y0 + 2;
       for (const o of rects) if (tx0 < o[2] && o[0] < tx0 + tw && ty < o[3] && o[1] < ty + 20) ty = Math.max(ty, o[3] + 4);
-      const tag = div().absolute().top(ty).px(6).py(2).rounded(4).bg(t.popover).border(1).border_color(t.border).text_size(LABEL).whitespace_nowrap().child(text);
-      box.child(left ? tag.right(size.width - hx + 6) : tag.left(hx + 6));
+      ty = Math.max(0, Math.min(size.height - 20, ty));
+      box.child(div().absolute().left(tx0).top(ty).w(tw).px(6).py(2).rounded(4).bg(t.popover).border(1).border_color(t.border)
+        .text_size(LABEL).whitespace_nowrap().truncate().child(text));
     }
     box.on_mouse_move((e, cx) => {
       const lx = (e.local_position?.x ?? 0) / this.zoom();
@@ -1215,58 +1265,89 @@ export default class Usage extends View {
 
   // ---------------------------------------------------------------- the range
 
-  // The range tabs, the filter, the range's tokens (or the hovered bar's or project's), their
-  // split, and the dollars at the right end.
+  // The range tabs, the account tabs, the filter, the range's tokens (or the hovered bar's or
+  // project's), their change and split, and the dollars at the right end: one line that fits the
+  // dialog at any width, hovered or not (toolbarFit). What doesn't fit gives way: the machines
+  // away, the split, the change, then the hovered name is cut; the tabs, the tokens and the
+  // dollars always show.
   toolbar(t, rv, range, lay) {
     const hb = this.hoverBar !== null && rv?.bars?.[this.hoverBar] ? rv.bars[this.hoverBar] : null;
     const hp = !hb && this.hoverProject && rv ? rv.projects.find((p) => p.key === this.hoverProject) : null;
-    const line = h_flex().flex_none().h(34).px(PAD).gap(16).items_center().text_size(BODY).child(this.tabs(t));
+    const line = h_flex().flex_none().h(34).px(PAD).gap(TOOLBAR_GAP).items_center().text_size(BODY).child(this.tabs(t).flex_none());
     const accounts = this.accountTabs(t);
-    if (accounts) line.child(accounts);
-    let fig = null;
+    if (accounts) line.child(accounts.flex_none());
+    // The label: the hovered bar's title or project's name, else the filter's chip.
+    let label = null, labelW = 0, fig = null;
+    const filtered = !hb && !hp && this.filter && (this.snap?.projects?.[this.filter] || this.filter === SCRATCH_KEY);
     if (hb) {
-      line.child(div().text_size(SECTION).font_semibold().whitespace_nowrap().child(this.barTitle(rv, hb)));
+      const words = this.barTitle(rv, hb);
+      labelW = boldW(words, SECTION);
+      label = div().text_size(SECTION).font_semibold().whitespace_nowrap().truncate().child(words);
       fig = { T: hb.v, tok: hb.tok, cost: hb.cost, est: hb.est };
     } else if (hp) {
-      line.child(div().text_size(SECTION).font_semibold().max_w(220).truncate().child(this.name(hp.key)));
+      const words = this.name(hp.key);
+      labelW = Math.min(HOVER_NAME_W, boldW(words, SECTION));
+      label = div().text_size(SECTION).font_semibold().truncate().child(words);
       fig = { T: hp.T, tok: hp.tok, cost: hp.cost, est: hp.est };
     } else {
-      if (this.filter && (this.snap?.projects?.[this.filter] || this.filter === SCRATCH_KEY)) {
-        line.child(h_flex().gap(4).items_center().px(8).h(24).rounded(5).bg(t.selected)
+      if (filtered) {
+        const words = this.name(this.filter);
+        labelW = Math.min(200, boldW(words, BODY)) + 46;
+        label = h_flex().gap(4).items_center().px(8).h(24).rounded(5).bg(t.selected)
           .child(div().size(8).rounded(4).flex_none().bg(this.color(this.filter, t)))
-          .child(div().ml(2).max_w(200).truncate().font_semibold().child(this.name(this.filter)))
-          .child(div().id("usage-unfilter").px(4).rounded(4).cursor_pointer().text_color(t.muted)
+          .child(div().ml(2).min_w(0).max_w(200).truncate().font_semibold().child(words))
+          .child(div().id("usage-unfilter").flex_none().px(4).rounded(4).cursor_pointer().text_color(t.muted)
             .hover((st) => st.bg(t.hover).text_color(t.foreground))
             .on_click((_e, cx) => this.toggle(null, cx))
-            .child("×")));
+            .child("×"));
       }
       if (rv && !rv.empty) fig = { T: rv.T, tok: rv.tokens, cost: rv.cost, est: rv.est, prev: rv.prev };
     }
+    // Each part's width, as near as words can be measured here.
+    let change = null;
+    if (fig?.prev && range.before) {
+      const c = fig.prev.change, n = Math.round(Math.abs(c) * 100);
+      change = n === 0 ? ", flat" : `, ${c > 0 ? "up" : "down"} ${n}%`;
+    }
+    const split = fig ? [[fig.tok[0], "input"], [fig.tok[1], "output"], [fig.tok[2], "cache write"], [fig.tok[3], "cache read"]] : null;
+    const costWords = fig && fig.cost > 0 ? money(fig.cost, fig.est) : null;
+    const away = !hb && !hp ? (this.snap?.machines ?? []).filter((m) => !m.ok).map((m) => this.machineName(m.name)) : [];
+    const awayWords = away.length ? `without ${away.join(", ")}` : null;
+    const show = toolbarFit(lay.W - 2 * PAD - TOOLBAR_SLACK, {
+      tabs: RANGES.reduce((a, r, i) => a + 23 + textW(r.label, BODY) + textW(String(i + 1), LABEL) + (i ? 2 : 0), 0),
+      accounts: accounts ? this.accountTabNames().reduce((a, nm, i) => a + 18 + textW(nm, BODY) + (i ? 2 : 0), 0) : 0,
+      label: labelW,
+      figure: fig ? monoW(tokens(fig.T), FIGURE) + 6 + textW("tokens", BODY) : rv?.empty ? textW(range.empty, BODY) : 0,
+      change: change ? textW(change, BODY) - 5 : 0,
+      split: split ? split.reduce((a, [v, words], i) => a + monoW(tokens(v), 12) + 4 + textW(words, 12) + (i ? 12 : 0), 0) : 0,
+      cost: costWords ? monoW(costWords, BODY) + 5 + textW("at API prices", BODY) : 0,
+      away: awayWords ? textW(awayWords, LABEL) : 0,
+    });
+    // The label is the part that yields: cut to what is left, and free to shrink further.
+    if (label && show.labelW > 0) line.child(label.min_w(0).max_w(show.labelW));
     if (fig) {
-      const big = h_flex().items_end().gap(6)
+      const big = h_flex().flex_none().items_end().gap(6)
         .child(div().font_family(MONO).text_size(FIGURE).font_semibold().child(tokens(fig.T)))
         .child(div().mb(3).text_size(BODY).child("tokens"));
       // Per full day, against as many full days before; nothing when those aren't on record.
-      if (fig.prev && range.before) {
-        const c = fig.prev.change, n = Math.round(Math.abs(c) * 100);
-        big.child(div().ml(-5).mb(3).text_size(BODY).text_color(t.muted).child(n === 0 ? ", flat" : `, ${c > 0 ? "up" : "down"} ${n}%`));
-      }
+      if (change && show.change) big.child(div().ml(-5).mb(3).text_size(BODY).text_color(t.muted).child(change));
       line.child(big);
-      const [i, o, w, r] = fig.tok;
       const part = (v, words) => h_flex().gap(4).child(div().font_family(MONO).child(tokens(v))).child(div().text_color(t.muted).child(words));
-      if (lay.W >= TOOLBAR_SPLIT) line.child(h_flex().gap(12).items_center().text_size(12).child(part(i, "input")).child(part(o, "output")).child(part(w, "cache write")).child(part(r, "cache read")));
-    } else if (rv?.empty) line.child(div().text_color(t.muted).child(range.empty));
+      if (show.split) line.child(h_flex().flex_none().gap(12).items_center().text_size(12).children(split.map(([v, words]) => part(v, words))));
+    } else if (rv?.empty) line.child(div().flex_none().text_color(t.muted).child(range.empty));
     line.child(div().flex_1());
-    if (fig && fig.cost > 0) {
-      line.child(h_flex().gap(5).items_baseline().text_color(t.muted)
-        .child(div().font_family(MONO).text_size(BODY).text_color(t.foreground).child(money(fig.cost, fig.est)))
+    if (costWords) {
+      line.child(h_flex().flex_none().gap(5).items_baseline().text_color(t.muted)
+        .child(div().font_family(MONO).text_size(BODY).text_color(t.foreground).child(costWords))
         .child(div().child("at API prices")));
     }
-    if (!hb && !hp) {
-      const away = (this.snap?.machines ?? []).filter((m) => !m.ok).map((m) => this.machineName(m.name));
-      if (away.length) line.child(div().text_size(LABEL).text_color(t.dim).child(`without ${away.join(", ")}`));
-    }
+    if (awayWords && show.away) line.child(div().flex_none().text_size(LABEL).text_color(t.dim).child(awayWords));
     return line;
+  }
+
+  // The account tabs' words, as accountTabs() draws them.
+  accountTabNames() {
+    return ["All accounts", ...(this.snap?.accounts ?? []).map((a) => a.name)];
   }
 
   // The Claude accounts, All first, once the rows name more than one (Default and another).
@@ -1315,9 +1396,11 @@ export default class Usage extends View {
 
   // ---------------------------------------------------------------- the columns
 
+  // A column's title; `right` (a hovered week's words) is cut where the column ends.
   title(text, right, t) {
-    const el = h_flex().flex_none().h(22).mb(6).items_center().child(div().flex_1().text_size(SECTION).font_semibold().child(text));
-    if (right) el.child(div().text_size(LABEL).text_color(t.dim).child(right));
+    const el = h_flex().flex_none().h(22).mb(6).gap(8).items_center()
+      .child(div().flex_none().text_size(SECTION).font_semibold().child(text)).child(div().flex_1());
+    if (right) el.child(div().min_w(0).truncate().text_size(LABEL).text_color(t.dim).child(right));
     return el;
   }
 
@@ -1775,7 +1858,8 @@ export default class Usage extends View {
     const W = this.dims?.width ?? 1280, H = this.dims?.height ?? 1040;
     const clamp = (v, a, b) => Math.max(a, Math.min(b, Math.round(v)));
     const n = this.snap ? this.reading().rulers.length : 2;
-    const rulersH = n ? n * RULER_H + (n - 1) * RULER_GAP : NAME_H;
+    const accountsH = this.snap && this.showAccounts() ? this.accountList().length * ROW_H + ACCOUNTS_PAD : 0;
+    const rulersH = (n ? n * RULER_H + (n - 1) * RULER_GAP : accountsH && !this.snap?.weeks?.claude?.stale ? 0 : NAME_H) + accountsH;
     const earlier = this.earlierGroups().length > 0;
     const yearOne = W >= YEAR_ONE_ROW;
     const inner = W - 2 * PAD;
@@ -1848,6 +1932,8 @@ export default class Usage extends View {
     }
     // Zone one: will it last.
     body.child(this.headline(t, lay));
+    const accounts = this.accountRows(t);
+    if (accounts) body.child(accounts);
     body.child(this.rulers(t));
     body.child(this.charts(t, lay));
     // Zone two: where it went. Three columns, or two with Models and Machines under them.

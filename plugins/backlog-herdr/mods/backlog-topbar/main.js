@@ -10,11 +10,16 @@
 //   grant (./backlog.js), publishes backlog.needsYou for the menu mods' badges, the Menu's
 //   Notifications part and the chat (./needs-you.js, backlog-notify's own, byte for byte), raises a
 //   herdr notification for each new question and shows the count. Its click and a toast's click
-//   (notification-<id>) pick the question (pickOf: the toast's own, else the oldest open one) and
+//   (notification-<id>) pick the question (pickOf: the toast's own, else the list's first row) and
 //   open backlog-notify's Notifications page in the Session area. The bar is always on screen while
 //   it is on, so a toast's command arrives (herdr delivers <mod>.<command> to shown copies only).
 //   The palette's "Answer what Backlog is waiting on" is backlog-area's, so it works with the bar
 //   off too.
+// - The Reviews poll: every REVIEWS_POLL_MS while the window is visible it reads the team members'
+//   open pull requests (backlog-reviews' reviews.mjs, through gh as the account per repository) and
+//   publishes them as backlog.reviews, for the Menu's Reviews mode and the counts on its switcher and
+//   rail (./reviews-poll.js, backlog-reviews' own, byte for byte). It sits here, as the bell's poll
+//   does, so it runs in every mode and with the Menu collapsed. It raises no toast.
 // - The budget meter and Stop all agents read get_agent_limits every LIMITS_MS under the same
 //   grant (local ADR 0080 §4, §6). The meter is today's uncached spend over the daily budget set
 //   in Backlog's Settings, Agent limits; a click opens Agent Usage. Stop all agents sets the kill
@@ -27,13 +32,16 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, props, shared, setShared, notify, checking, nextCommand, exec, appHome, run, window as app } from "herdr";
+import { theme, props, shared, setShared, notify, checking, nextCommand, exec, appHome, run, terminals, panes, spaces, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { badge, fonts, palette } from "./backlog-theme.js";
-import { SHARED, PICKED, OPEN_PAGE, publish, unreachable, fresh, toast, bellLabel, pickOf } from "./needs-you.js";
+import { SHARED, PICKED, OPEN_PAGE, FILTER, ALL, publish, unreachable, fresh, toast, bellLabel, pickOf, aliasesOf, sessionNames, revealing } from "./needs-you.js";
+import { REVIEWS, POLL_MS as REVIEWS_POLL_MS, readReviews } from "./reviews-poll.js";
 import { USAGE_SHARED, USAGE_MOD, accountsLine, claudeWeek, level, weekTip, budgetDay, budgetTip, stopButton, windowButtons, brandInset } from "./topbar.js";
 
 const POLL_MS = 5_000;
+// The repositories' aliases name the bell mode's groups; they change rarely.
+const ALIASES_MS = 300_000;
 // The limits change slowly (a run's tokens, a setting): read every 30 s, and at once after a click.
 const LIMITS_MS = 30_000;
 // After a failure (the app closed, no grant) the bell backs off to this.
@@ -68,12 +76,20 @@ export default class TopBar extends View {
     this.limitsBusy = false;
     // Bumped by every Stop or Release, so an older poll's answer is dropped.
     this.limitsGeneration = 0;
+    // The Reviews poll's own client, so its failures never reset the bell's.
+    this.reviewsClient = new BacklogClient(props()?.build);
+    this.reviewsReading = false;
     // What an earlier run published was raised then: a reload does not raise it again.
     this.seen = new Set((shared(SHARED)?.questions ?? []).map((q) => q.id));
     if (checking()) return;
     this.refresh(cx);
     this.readWeek(cx);
     this.readLimits(cx);
+    this.readReviews(cx);
+    cx.timer.every(REVIEWS_POLL_MS, (cx) => {
+      if (app()?.visible === false) return;
+      this.readReviews(cx);
+    });
     cx.timer.every(LIMITS_MS, (cx) => {
       if (app()?.visible === false) return;
       this.readLimits(cx);
@@ -110,6 +126,24 @@ export default class TopBar extends View {
       } finally {
         this.reading = false;
         cx.notify();
+      }
+    });
+  }
+
+  // --- Team members' pull requests -------------------------------------------------------------
+
+  readReviews(cx) {
+    if (this.reviewsReading) return;
+    this.reviewsReading = true;
+    cx.spawn(async () => {
+      try {
+        const doc = await readReviews({ exec, appHome: appHome(), client: this.reviewsClient });
+        // No document (no node, the mod not installed): what was published stays.
+        if (doc) setShared(REVIEWS, doc);
+      } catch {
+        // As above.
+      } finally {
+        this.reviewsReading = false;
       }
     });
   }
@@ -157,6 +191,7 @@ export default class TopBar extends View {
       try {
         const listed = await this.client.call("list_needs_you");
         const questions = listed?.questions ?? [];
+        await this.readAliases();
         for (const q of fresh(questions, this.seen)) notify(toast(q));
         this.apply(cx, questions, null);
       } catch (e) {
@@ -169,9 +204,22 @@ export default class TopBar extends View {
     });
   }
 
+  // list_repositories' aliases, read at most every ALIASES_MS; a failed read keeps the last ones,
+  // and a group without an alias goes by its owner/name meanwhile.
+  async readAliases() {
+    if (this.aliasesAt && Date.now() - this.aliasesAt < ALIASES_MS) return;
+    this.aliasesAt = Date.now();
+    try {
+      this.aliases = aliasesOf(await this.client.call("list_repositories"));
+    } catch {
+      this.aliases ??= {};
+    }
+  }
+
   // `questions` null: Backlog could not be read, and what was published stays, flagged.
   apply(cx, questions, error) {
-    const next = questions ? publish(questions, error) : unreachable(shared(SHARED));
+    const names = sessionNames(terminals(), panes(), spaces());
+    const next = questions ? publish(questions, error, { aliases: this.aliases ?? {}, names }) : unreachable(shared(SHARED));
     this.error = error;
     const signature = JSON.stringify([next, error]);
     if (signature === this.signature) return;
@@ -180,11 +228,13 @@ export default class TopBar extends View {
     cx.notify();
   }
 
-  // Picks the question `command` names (pickOf) and shows the Notifications page on it; a command
-  // that is not the top bar's is left alone.
+  // Picks the question `command` names (pickOf) and shows the Notifications page on it, clearing
+  // the bell mode's filters when they hide it; a command that is not the top bar's is left alone.
   openPage(command) {
-    const pick = pickOf(command, shared(SHARED));
+    const pick = pickOf(command, shared(SHARED), Date.now(), shared(FILTER) ?? ALL);
     if (!pick) return;
+    const cleared = revealing(shared(FILTER), shared(SHARED), pick.id);
+    if (cleared) setShared(FILTER, cleared);
     setShared(PICKED, pick);
     run(OPEN_PAGE);
   }

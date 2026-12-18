@@ -8,20 +8,25 @@
 // tool-tabs.test.mjs holds this.
 
 // What the tool panes report: { [tab]: { key, has, at, mark? } }, `key` the terminal address they
-// follow, or q:<question id> for a question with no live terminal. `mark`, when present, is what
+// follow, q:<question id> for a question with no live terminal, or r:<owner/name>#<number> for a
+// pull request's page. `mark`, when present, is what
 // the tab's title carries beside its name (tabMark).
 export const CONTENT = "backlog.toolContent";
 
 // The key the tool panes' content is reported under: the picked terminal; q:<id> for a question
-// picked in Notifications with no live terminal (the panes follow nothing then); else the focused
-// agent's address, which the panes follow when nothing is picked.
+// picked in Notifications with no live terminal, r:<owner/name>#<number> for a pull request picked in
+// Reviews (the panes follow nothing then, but Changes shows its diff); else the focused agent's
+// address, which the panes follow when nothing is picked.
 export function toolKey(selected, focusedAddress) {
   if (selected?.terminal) return selected.terminal;
   if (selected?.from === "notifications" && selected.question != null) return `q:${selected.question}`;
+  if (selected?.from === "review" && selected.review != null) return `r:${selected.review}`;
   return focusedAddress ?? null;
 }
 
-const isQuestionKey = (key) => typeof key === "string" && key.startsWith("q:");
+// A page's key: a question's or a pull request's, which follows no session. Only the tabs its own
+// evidence supports are drawn for it.
+const isQuestionKey = (key) => typeof key === "string" && (key.startsWith("q:") || key.startsWith("r:"));
 
 // How long a tab may be pending before the header warms it: long enough for a pane that is already
 // running to report for a newly followed session on its own tick.
@@ -118,9 +123,9 @@ export function tabMark(content, tab, key) {
 
 // What the Tool panes header says when it draws no tab.
 export function emptyLabel(selected) {
-  return selected?.from === "notifications" && selected.question != null
-    ? "Nothing to show for this question"
-    : "Nothing to show for this session";
+  if (selected?.from === "notifications" && selected.question != null) return "Nothing to show for this question";
+  if (selected?.from === "review" && selected.review != null) return "Nothing to show for this pull request";
+  return "Nothing to show for this session";
 }
 
 // Decision N1: the Tool panes collapse to their rail when no tab has content, and reopen when one

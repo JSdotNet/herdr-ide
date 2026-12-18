@@ -1,7 +1,8 @@
 // node --test plugins/backlog-herdr/mods/backlog-notify/notifications.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FROM, PART, reviewTabs, rowsFrom, pageShown, pageOrder, currentOf, settledPick, leftPick, linkTarget, nextAfterAnswer, evidenceOf } from "./notifications.js";
+import { FROM, PART, EMPTY, NOTHING_MATCHES, reviewTabs, listOf, pageShown, pageOrder, currentOf, settledPick, leftPick, linkTarget, nextAfterAnswer, evidenceOf } from "./notifications.js";
+import { ALL, publish } from "./needs-you.js";
 
 const NOW = Date.parse("2026-12-04T12:00:00Z");
 const S1 = "11111111-1111-1111-1111-111111111111";
@@ -28,7 +29,7 @@ const tree = (over = {}) => ({
     ] },
     { id: "session-rail", hidden: over.rail ?? true },
     { id: "sidebar", type: "column", hidden: over.sidebar ?? false, children: [
-      { id: "sidebar-lists", type: "column", children: [{ id: "backlog-notifications" }] },
+      { id: "menu-modes", type: "stack", active: "menu-work", children: [{ id: "menu-work" }, { id: "backlog-notifications" }] },
     ] },
   ],
 });
@@ -38,30 +39,110 @@ test("the part's node and the selection's origin", () => {
   assert.equal(FROM, "notifications");
 });
 
-test("the rows list every open question oldest first, the picked one highlighted", () => {
-  const list = rowsFrom(published, { id: "q2", at: NOW }, NOW);
+const rowIds = (list) => list.groups.flatMap((g) => g.rows.map((r) => r.id));
+
+test("with one project the rows read oldest first, the picked one highlighted", () => {
+  const list = listOf(published, ALL, { id: "q2", at: NOW }, NOW);
   assert.equal(list.count, 3);
-  assert.deepEqual(list.rows.map((r) => r.id), ["q1", "q2", "q3"]);
-  assert.deepEqual(list.rows.map((r) => r.selected), [false, true, false]);
-  assert.deepEqual(list.rows.map((r) => r.age), ["3h", "1h", "2m"]);
-  assert.equal(list.rows[0].title, "Oldest");
+  assert.deepEqual(list.groups.map((g) => [g.name, g.count]), [["No project", 3]]);
+  const rows = list.groups[0].rows;
+  assert.deepEqual(rows.map((r) => r.id), ["q1", "q2", "q3"]);
+  assert.deepEqual(rows.map((r) => r.selected), [false, true, false]);
+  assert.deepEqual(rows.map((r) => r.age), ["3h", "1h", "2m"]);
+  assert.equal(rows[0].title, "Oldest");
+  assert.equal(rows[0].kind, "Question", "an entry without a kind reads as a question");
   assert.equal(list.empty, null);
+  assert.equal(list.filters, true);
 });
 
-test("nothing open reads as nothing waiting", () => {
-  assert.deepEqual(rowsFrom({ count: 0, questions: [], error: false }, null, NOW), { count: 0, rows: [], empty: "Nothing waiting on you.", error: false });
-  assert.equal(rowsFrom(undefined, null, NOW).empty, "Nothing waiting on you.");
+test("nothing open reads as nothing waiting, with the filters hidden", () => {
+  const list = listOf({ count: 0, questions: [], error: false }, ALL, null, NOW);
+  assert.deepEqual(list.groups, []);
+  assert.equal(list.empty, EMPTY);
+  assert.equal(list.empty, "Nothing waiting on you.");
+  assert.equal(list.filters, false);
+  assert.equal(listOf(undefined, undefined, null, NOW).empty, EMPTY);
 });
 
 test("an unreachable Backlog keeps the rows it last had", () => {
-  const list = rowsFrom({ ...published, error: true }, null, NOW);
+  const list = listOf({ ...published, error: true }, ALL, null, NOW);
   assert.equal(list.error, true);
-  assert.equal(list.rows.length, 3);
+  assert.equal(rowIds(list).length, 3);
 });
 
 test("an untitled question still has a row", () => {
-  const list = rowsFrom({ count: 1, questions: [{ id: "x", title: "", askedAt: "2026-12-04T11:59:30Z" }] }, null, NOW);
-  assert.deepEqual(list.rows, [{ id: "x", title: "Backlog needs you", age: "just now", selected: false }]);
+  const list = listOf({ count: 1, questions: [{ id: "x", title: "", askedAt: "2026-12-04T11:59:30Z" }] }, ALL, null, NOW);
+  assert.deepEqual(list.groups[0].rows, [{ id: "x", title: "Backlog needs you", kind: "Question", source: null, age: "just now", selected: false }]);
+});
+
+// list_needs_you's questions over three projects and none, newest first, as the bell publishes them.
+const ask = (id, at, over = {}) => ({ id, title: id, createdAt: `2026-12-04T${at}:00Z`, subject: { context: "sessions", type: "session", id: S1 }, ...over });
+const run = { subject: { context: "sessions", type: "run", id: "run-1" } };
+const asked = [
+  ask("dev-late", "11:50", { repository: "JSdotNet/devbook" }),
+  ask("loose-early", "08:00"),
+  ask("bl-run", "11:18", { ...run, repository: "JSdotNet/Backlog" }),
+  ask("dev-early", "10:00", { repository: "JSdotNet/devbook" }),
+  ask("bl-early", "09:30", { repository: "jsdotnet/backlog" }),
+  ask("fin", "11:00", { ...run, repository: "innovadis-dev/Fincent" }),
+];
+const many = publish(asked, false, { aliases: { "jsdotnet/backlog": "backlog", "jsdotnet/devbook": "devbook" }, names: { [S1]: "Prep" } });
+
+test("one group per project, named by its alias, by its oldest question; No project last", () => {
+  const list = listOf(many, ALL, null, NOW);
+  assert.deepEqual(list.groups.map((g) => [g.name, g.count]), [["backlog", 2], ["devbook", 2], ["innovadis-dev/Fincent", 1], ["No project", 1]],
+    "the questions without a project are oldest of all and still go last; a project without an alias goes by owner/name");
+  assert.deepEqual(rowIds(list), ["bl-early", "bl-run", "dev-early", "dev-late", "fin", "loose-early"], "oldest first inside a group");
+  assert.deepEqual(list.groups[0].rows.map((r) => [r.kind, r.source]), [["Question", "Prep"], ["Approval", "Delivery run"]]);
+});
+
+test("the project dropdown lists All projects, then each project in the list's order", () => {
+  const list = listOf(many, { project: "jsdotnet/devbook", kind: "all" }, null, NOW);
+  assert.deepEqual(list.projects.map((p) => [p.key, p.label, p.on]), [
+    [null, "All projects", false], ["jsdotnet/backlog", "backlog", false], ["jsdotnet/devbook", "devbook", true],
+    ["innovadis-dev/fincent", "innovadis-dev/Fincent", false], ["", "No project", false],
+  ]);
+  assert.deepEqual(rowIds(list), ["dev-early", "dev-late"]);
+});
+
+test("All, Approvals and Questions count the chosen project, and the kind narrows the list", () => {
+  const all = listOf(many, ALL, null, NOW);
+  assert.deepEqual(all.kinds.map((k) => [k.label, k.count, k.on]), [["All", 6, true], ["Approvals", 2, false], ["Questions", 4, false]]);
+  const approvals = listOf(many, { project: null, kind: "approval" }, null, NOW);
+  assert.deepEqual(rowIds(approvals), ["bl-run", "fin"]);
+  assert.deepEqual(approvals.kinds.map((k) => k.count), [6, 2, 4], "the counts ignore the kind chosen");
+  const backlog = listOf(many, { project: "jsdotnet/backlog", kind: "question" }, null, NOW);
+  assert.deepEqual(backlog.kinds.map((k) => k.count), [2, 1, 1]);
+  assert.deepEqual(rowIds(backlog), ["bl-early"]);
+  assert.deepEqual(rowIds(listOf(many, { project: "", kind: "all" }, null, NOW)), ["loose-early"]);
+});
+
+test("nothing left after filtering says so, and the filters stay", () => {
+  const list = listOf(many, { project: "", kind: "approval" }, null, NOW);
+  assert.deepEqual(list.groups, []);
+  assert.equal(list.empty, NOTHING_MATCHES);
+  assert.equal(list.empty, "Nothing matches these filters.");
+  assert.equal(list.filters, true);
+  const gone = listOf(many, { project: "jsdotnet/gone", kind: "all" }, null, NOW);
+  assert.equal(gone.empty, NOTHING_MATCHES);
+  assert.equal(gone.projects.at(-1).on, true, "a chosen project with nothing left stays in the dropdown");
+});
+
+test("the page pages in the list's order, through what the filters let through", () => {
+  assert.deepEqual(pageOrder(asked).map((q) => q.id), ["bl-early", "bl-run", "dev-early", "dev-late", "fin", "loose-early"]);
+  assert.deepEqual(pageOrder(asked, { project: null, kind: "approval" }).map((q) => q.id), ["bl-run", "fin"]);
+  assert.deepEqual(pageOrder(asked, { project: "jsdotnet/devbook", kind: "all" }).map((q) => q.id), ["dev-early", "dev-late"]);
+});
+
+test("Next, Previous and the move after an answer follow the filtered order", () => {
+  const open = pageOrder(asked, { project: null, kind: "approval" });
+  const at = currentOf(open, { id: "bl-run", at: 1 });
+  assert.equal(at.index, 0);
+  // Next from bl-run is fin, not dev-early: the questions the filters hide are skipped.
+  assert.equal(open[(at.index + 1) % open.length].id, "fin");
+  assert.equal(open[(at.index - 1 + open.length) % open.length].id, "fin", "Previous wraps within the filtered list");
+  assert.equal(nextAfterAnswer(open.map((q) => q.id), "bl-run", at.index), "fin");
+  assert.deepEqual(currentOf(open, { id: "dev-early", at: 1 }).question.id, "bl-run", "a pick the filters hide shows the first they let through");
 });
 
 test("the page shows only while it is the Session area's view and the area shows", () => {
@@ -79,7 +160,7 @@ const full = [
   { id: "q2", createdAt: "2026-12-04T11:00:00Z" },
 ];
 
-test("the page pages oldest first, as the part lists them", () => {
+test("with no repository at all the page pages oldest first", () => {
   assert.deepEqual(pageOrder(full).map((q) => q.id), ["q1", "q2", "q3"]);
   assert.deepEqual(pageOrder(undefined), []);
 });

@@ -42,10 +42,11 @@ export function runsFinalCheck(terminal) {
 // Whether a terminal belongs to another part of the menu: a long-running agent (Agents), or a
 // session a plan started (Projects, under its project) — a child of the plan's terminal, labelled
 // with the entry it runs. A `+PLAN` session itself stays here, even one the orchestrator started
-// (labelled `backlog.request`).
+// (labelled `backlog.request`). A pull request's review session (labelled `backlog.review`) is in no
+// part of the menu: it is reached from the pull request's page.
 export function elsewhere(terminal) {
   const labels = labelsOf(terminal);
-  return Boolean(terminal?.parent) || Boolean(labels["backlog.agent"]) || Boolean(labels["backlog.entry"]);
+  return Boolean(terminal?.parent) || Boolean(labels["backlog.agent"]) || Boolean(labels["backlog.entry"]) || Boolean(labels["backlog.review"]);
 }
 
 // A session's state for its row: needs you while herdr reports it blocked or `backlog.needsYou`

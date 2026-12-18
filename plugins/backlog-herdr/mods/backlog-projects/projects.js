@@ -16,6 +16,9 @@ import { awaitsValidation, hasEnded, isOpen, isValidation, labelledSession, land
 export const AGENT_LABEL = "backlog.agent";
 // The label execute-plan gives each entry session it starts as a child of the plan's terminal.
 export const ENTRY_LABEL = "backlog.entry";
+// A pull request's review session (backlog-reviews' review-session.js): reached from the pull
+// request's page alone, so no row of Projects.
+export const REVIEW_LABEL = "backlog.review";
 // A project manager is a long-running agent of one repository (local ADR 0080 §2): its terminal
 // carries `backlog.agent=project-manager` and `backlog.repository=<owner/name>`, and heads its
 // repository's group here rather than standing in the Agents part.
@@ -268,10 +271,10 @@ export function pullRequestOf(stdout) {
 
 // Whether a terminal is a session the menu lists: a Claude (or other agent) terminal — one that
 // reports a status, or carries a transcript id — that no long-running agent claims, by label or
-// argv (isAgentTerminal).
+// argv (isAgentTerminal), and no pull request's review session.
 export function isSession(terminal, reporting = new Set()) {
   const labels = labelsOf(terminal);
-  if (labels[AGENT_LABEL] || isAgentTerminal(terminal)) return false;
+  if (labels[AGENT_LABEL] || labels[REVIEW_LABEL] || isAgentTerminal(terminal)) return false;
   return reporting.has(terminal?.address) || Boolean(terminal?.status) || Boolean(labels["claude.session"]);
 }
 
@@ -352,7 +355,7 @@ export function groupsOf(terminals, { reporting = new Set(), waiting = null, rep
     groups.set(repo, group);
   }
   for (const t of all) {
-    if (t.state !== "live" || labelsOf(t)[AGENT_LABEL] || isAgentTerminal(t)) continue;
+    if (t.state !== "live" || labelsOf(t)[AGENT_LABEL] || labelsOf(t)[REVIEW_LABEL] || isAgentTerminal(t)) continue;
     // A sub-session shows under its plan while the plan runs; one whose plan is gone stands alone.
     if (childAddresses.has(t.address) && all.some((p) => p.address === t.parent && p.state === "live")) continue;
     const tag = planTagOf(t, info(t)?.title);

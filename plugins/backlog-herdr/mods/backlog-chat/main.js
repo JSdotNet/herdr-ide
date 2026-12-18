@@ -33,6 +33,8 @@ import { queuePick, cancelPick, queuedFor, statusOf, idleSince, canApply, nextPi
 import { ANNOTATED, annotatedFor, attachmentsFrom, clipboardResult, clipboardScript, composeMessage, containerTarget, dockerCopyArgs, viewerRequestId, nameOf, withAttachments, withReplacedAttachment, withoutAttachment } from "./attachments.js";
 import ImageViewer from "./image-viewer.js";
 import { hostPath, imagePathsIn, imagePathsOfTool } from "./image-view.js";
+import { AGENT_TOOLS, BUTTON, CHIP, GROUPS, GROUP_DEFAULTS, HEADER, TERMINAL, chipTip, chipsFit, chipsRoom, collapseRuns, forgetRuns, groupsChanged, headerReserved, lookGroups, lookReset, runKey, runSummary, seekRows } from "./filter.js";
+import { closesFence, fenceOpener, hardBreaks } from "./markdown.js";
 
 // Backlog's open questions are read at most this often while the chat shows; after a failure (the
 // app closed, the grant revoked) it backs off. Titles change rarely.
@@ -50,7 +52,8 @@ const claudeFoldersNow = claudeFoldersReader({ read: (path) => readTextFile(path
 const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
 // The chat's look, shared by every copy and kept across restarts; the ⚙ popup changes it.
 // size: the message text in px (the rest scales with it); font: "ui", "mono" (the terminals') or a family on this computer;
-// width: "full" or "narrow" (a readable column); tools: "show" or "hide" the tool-call rows;
+// width: "full" or "narrow" (a readable column); groups: each tool group's rows "show" or
+// "collapse" (./filter.js GROUPS; the header's chips change them);
 // accent: a key of ACCENTS; mine (your messages): "box", "tint" or "bar"; bg: the color
 // behind the messages, "theme" or a "#rrggbb"; fg: the text color, "theme" or a "#rrggbb" (a picked
 // accent, "#rrggbb" background or text color is the whole app's: syncColors);
@@ -60,7 +63,7 @@ const LOOK = "chat.look";
 const VIEWS = "chat.views";
 const FLIPPED = "chat.flipped";
 // history: earlier turns "fold" (one row each) or "show".
-const LOOK_DEFAULT = { size: 13, font: "ui", width: "full", tools: "show", history: "fold", accent: "theme", mine: "box", bg: "theme", fg: "theme", space: "normal" };
+const LOOK_DEFAULT = { size: 13, font: "ui", width: "full", history: "fold", accent: "theme", mine: "box", bg: "theme", fg: "theme", space: "normal" };
 const HEX = /^#[0-9a-f]{6}$/i;
 // Ready-made picks beside the hex boxes: dark and light backgrounds, and text for either.
 // Four each, so a row stays one line: the dial (the last swatch) does any other color.
@@ -70,9 +73,13 @@ const ACCENTS = { "#d97757": "Claude", "#4f8cff": "Blue", "#3fb950": "Green", "#
 // An accent saved by name (until 2026-11-17 it was one of these keys, never a hex).
 const ACCENT_NAMES = { claude: "#d97757", blue: "#4f8cff", green: "#3fb950", purple: "#a371f7", pink: "#f778ba" };
 // A bg saved as a theme surface ("chrome", "canvas": pills dropped 2026-11-17) reads as the theme's.
-// accent, bg and fg come out as "theme" or a "#rrggbb".
+// accent, bg and fg come out as "theme" or a "#rrggbb". groups comes out whole (lookGroups),
+// from a look saved before them (until 2026-12-16: `tools` "show" or "hide") too; `tools` is
+// dropped, so the next save keeps the groups instead.
 const chatLook = () => {
-  const look = { ...LOOK_DEFAULT, ...(shared(LOOK) ?? {}) };
+  const stored = shared(LOOK) ?? {};
+  const look = { ...LOOK_DEFAULT, ...stored, groups: lookGroups(stored) };
+  delete look.tools;
   look.accent = ACCENT_NAMES[look.accent] ?? look.accent;
   for (const key of ["accent", "bg", "fg"]) if (!HEX.test(look[key])) look[key] = "theme";
   return look;
@@ -123,6 +130,11 @@ const GLOBAL = ["fg", "bg", "accent"];
 const setLook = (change) => {
   setShared(LOOK, change ? { ...chatLook(), ...change } : null);
   if (!change || GLOBAL.some((key) => key in change)) syncColors();
+};
+// The ⚙ Reset: every choice back to its default but the tool groups (./filter.js lookReset).
+const resetLook = () => {
+  setShared(LOOK, lookReset(shared(LOOK)));
+  syncColors();
 };
 const mix = (a, b, k) => "#" + [1, 3, 5].map((i) =>
   Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("");
@@ -371,9 +383,8 @@ function caretAfter(was, now) {
   return now.length - b;
 }
 
-// The tool that starts a sub-agent ("Task" in older Claude Codes). Its rows are cards that open
-// the sub-agent's own conversation, read from <session>/subagents/agent-<id>.jsonl.
-const AGENT_TOOLS = new Set(["Agent", "Task"]);
+// AGENT_TOOLS (./filter.js) start a sub-agent; its card opens the sub-agent's own conversation,
+// read from <session>/subagents/agent-<id>.jsonl.
 // Shared: how many sub-agents each Claude agent has at work, { "<address>": n }, for my-status.
 const SUBS = "chat.subs";
 const CONTEXT = "chat.context";
@@ -711,15 +722,14 @@ function markInline(s, mark, test, color) {
   return out + mark(s.slice(last));
 }
 // Claude's markdown with the hits of `re` (global) marked, line by line after any list, quote
-// or heading marker.
+// or heading marker; never in a fenced block (./markdown.js fenceOpener, closesFence).
 function markMarkdown(md, re, color) {
   const test = new RegExp(re.source, "i");
   const mark = marker(re, color);
   let fence = null;
   return md.split("\n").map((l) => {
-    const f = /^\s*(`{3,}|~{3,})/.exec(l);
-    if (fence) { if (f && f[1][0] === fence[0] && f[1].length >= fence.length) fence = null; return l; }
-    if (f) { fence = f[1]; return l; }
+    if (fence) { if (closesFence(l, fence)) fence = null; return l; }
+    if ((fence = fenceOpener(l))) return l;
     if (/^\s*\|/.test(l) || !test.test(l)) return l;
     const [, head, rest] = /^(\s*(?:>\s*)*(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|#{1,6}\s+)?)(.*)$/.exec(l);
     return head + markInline(rest, mark, test, color);
@@ -738,14 +748,13 @@ function codeParts(item) {
   let text = [], block = null, fence = null;
   const flush = () => { if (text.join("").trim()) parts.push({ md: text.join("\n") }); text = []; };
   for (const l of item.text.split("\n")) {
-    const f = /^(`{3,}|~{3,})/.exec(l);
     if (fence) {
       block.push(l);
-      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !l.slice(f[1].length).trim()) {
+      if (closesFence(l, fence, { atStart: true })) {
         parts.push({ md: block.join("\n"), code: block.slice(1, -1).join("\n") });
         fence = null;
       }
-    } else if (f) { flush(); fence = f[1]; block = [l]; }
+    } else if ((fence = fenceOpener(l, { atStart: true }))) { flush(); block = [l]; }
     else text.push(l);
   }
   if (fence) parts.push({ md: block.join("\n"), code: block.slice(1).join("\n") });
@@ -836,6 +845,10 @@ export default class ClaudeChat extends View {
     this.open = new Set();
     // Earlier turns whose work was clicked open, as "<address>:<index of its first item>".
     this.unfolded = new Set();
+    // Runs of collapsed calls clicked open: the key of each of their calls, by its id (./filter.js
+    // runKey), so what is left of a run a failed call splits stays open. Forgotten for an agent
+    // when its rows start over (forgetRuns).
+    this.runsOpen = new Set();
     // The files the next message attaches, by agent address (./attachments.js): dropped on the chat,
     // copied in Explorer and pasted, or a clipboard image saved as a PNG (see pasteOther).
     this.attached = new Map();
@@ -1711,17 +1724,46 @@ export default class ClaudeChat extends View {
   // The header's title line: the tab name a dispatcher gave its session, else Backlog's title for
   // it (`sessionTitle`), its prefix coloured as the design's Chat artboard draws it — a plan's bare
   // `+tag` is the prefix alone, truncated in the rest's place; then the session's repository as
-  // Backlog knows it, else herdr's space, and herdr's state.
-  headerTitle(t, agent) {
+  // Backlog knows it, else herdr's space, and herdr's state; the group chips at the subtitle's right
+  // when `chips` is given (render puts them on a line of their own in a narrow pane). With the chips
+  // the column keeps their room (./filter.js chipsRoom), so a fork note beside it gives way instead.
+  headerTitle(t, agent, chips) {
     const terminal = terminals().find((x) => x.address === agent.address);
     const id = this.sessionId();
     const { prefix, rest } = titleParts(sessionTitle(this.titles, id, agent.title, { agent, terminal }));
-    return v_flex().flex_1().min_w(0)
+    return v_flex().flex_1().min_w(chips ? chipsRoom() : 0)
       .child(h_flex().min_w(0).gap(6).font_family(backlogFonts.heading).text_size(design.titleSize).font_semibold().text_color(t.foreground)
         .when(Boolean(prefix), (el) => el.child((rest ? div().flex_none() : div().flex_1().min_w(0).truncate()).text_color(t.accent).child(prefix)))
         .when(!prefix || Boolean(rest), (el) => el.child(div().flex_1().min_w(0).truncate().child(rest || "Claude"))))
-      .child(div().min_w(0).truncate().text_size(12).text_color(t.muted)
-        .child(subtitle(repositoryFor(this.titles, id) ?? agent.space_name, agent.status, this.bq.length > 0)));
+      .child(h_flex().min_w(0).gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted)
+          .child(subtitle(repositoryFor(this.titles, id) ?? agent.space_name, agent.status, this.bq.length > 0)))
+        .when(Boolean(chips), (el) => el.child(chips)));
+  }
+
+  // The tool groups' chips (./filter.js GROUPS), in the header: lit in the accent for Show, dim for
+  // Collapse, a click flips the group for every chat at once (the shared look's `groups`); a
+  // stretch of collapsed calls is one row that opens in place. Messages always show and have none.
+  // The Reset, back to the groups' defaults, shows only while one differs. Sized by ./filter.js CHIP,
+  // which chipsFit measures them by. `wrap`, on their own line: the row takes the line and wraps
+  // its chips onto more lines, each right-aligned, rather than cut one.
+  groupChips(t, wrap = false) {
+    const groups = chatLook().groups;
+    const chip = (id, label, tip, on, click) => div().id(`chip-${id}`).flex_none().h(CHIP.height).px(CHIP.padX).flex().items_center()
+      .rounded(CHIP.height / 2).border(CHIP.border).text_size(CHIP.text).cursor_pointer().tooltip(tip)
+      .when(on, (el) => el.bg(fade(t.accent, "26")).border_color(fade(t.accent, "80")).text_color(t.accent))
+      .when(!on, (el) => el.border_color(t.border).text_color(t.dim).hover((s) => s.text_color(t.foreground)))
+      .on_click((_e, cx) => { click(); cx.notify(); })
+      .child(label);
+    return h_flex().gap(CHIP.gap).items_center()
+      .when(wrap, (el) => el.flex_1().min_w(0).flex_wrap().justify_end())
+      .when(!wrap, (el) => el.flex_none())
+      .children(GROUPS.map(({ id, label }) => chip(id, label, chipTip(id, groups[id]), groups[id] === "show",
+        () => setLook({ groups: { ...chatLook().groups, [id]: chatLook().groups[id] === "show" ? "collapse" : "show" } }))))
+      .when(groupsChanged(groups), (el) => el.child(div().id("chip-reset").flex_none().h(CHIP.height).px(CHIP.padX + CHIP.border).flex().items_center()
+        .text_size(CHIP.text).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
+        .tooltip("Every group back to its default")
+        .on_click((_e, cx) => { setLook({ groups: { ...GROUP_DEFAULTS } }); cx.notify(); }).child("Reset")));
   }
 
   // Every 2 s: which session the agent is on now (/clear and /resume change it), and while
@@ -1798,7 +1840,7 @@ export default class ClaudeChat extends View {
             const file = where.container ? `projects/${folderName(session.cwd)}/${session.sessionId}.jsonl` : await transcriptOf(session, where.claude);
             if (this.address !== address) return;
             this.items = []; this.tools = new Map(); this.skills = new Map(); this.subs = new Map(); this.trail = []; this.pos = 0; this.limit = PAGE;
-            this.fill = null;
+            this.fill = null; forgetRuns(this.runsOpen, address);
             this.session = session; this.file = file; this.problem = file ? null : "No transcript yet: say something.";
             if (file) { await this.load(cx); if (!where.container) this.watch(file, cx); }
           } else if (where.container || this.stale || !claudeFs.inHome(this.file)) {
@@ -1903,7 +1945,7 @@ export default class ClaudeChat extends View {
         if (file !== this.file) return;
         if (text === null) {
           this.items = []; this.tools = new Map(); this.skills = new Map(); this.subs = new Map(); this.trail = []; this.pos = 0;
-          this.fill = null;
+          this.fill = null; forgetRuns(this.runsOpen, this.address);
           this.again = true;
         } else {
           // A part skipped (one line over a read's limit outside home, or not UTF-8) still moves `pos` on.
@@ -2648,17 +2690,20 @@ export default class ClaudeChat extends View {
         .when(images.length > 0, (el) => el.child(this.imageLinks(t, images, `me-${i}`))));
     }
     if (item.kind === "claude") {
-      const marked = (md) => this.markIn(i) ? markMarkdown(md, this.marks.re, this.markIn(i)) : md;
+      // Hits marked first, then each of Claude's line breaks kept (./markdown.js hardBreaks): a
+      // single newline in markdown joins the lines, so a report's lines ran together. Unmarked,
+      // the result is kept on the text's holder (`o`: the item, or a piece of it).
+      const shown = (o, md) => this.markIn(i) ? hardBreaks(markMarkdown(md, this.marks.re, this.markIn(i))) : (o.broken ??= hardBreaks(md));
       const parts = codeParts(item);
       return h_flex().w_full().gap(8).items_start()
         .on_mouse_down("right", (e) => this.ctxHit(e, item))
         .child(div().mt(4).size(8).flex_none().rounded(4).bg(t.accent))
         .when(!parts, (el) => el.child(div().flex_1().min_w(0).text_color(t.foreground)
-          .child(this.selView(`md-${i}`, marked(item.text)))))
+          .child(this.selView(`md-${i}`, shown(item, item.text)))))
         // With code blocks: a TextView per piece, each block with its copy button on top.
         .when(Boolean(parts), (el) => el.child(v_flex().flex_1().min_w(0).gap(8).text_color(t.foreground)
           .children(parts.map((p, k) => {
-            const view = this.selView(`md-${i}-${k}`, p.code === undefined ? marked(p.md) : p.md);
+            const view = this.selView(`md-${i}-${k}`, p.code === undefined ? shown(p, p.md) : p.md);
             if (p.code === undefined) return div().w_full().child(view);
             const id = `copy-${i}-${k}`, done = this.copied === id;
             return div().relative().w_full().child(view)
@@ -2747,44 +2792,56 @@ export default class ClaudeChat extends View {
   // The chat cut at each of your messages. The last turn is all open; in each earlier one your
   // message and Claude's last reply stay, and the work between them (tool calls, messages along
   // the way) is one row until clicked open, so scrolling up reads like the conversation and a
-  // redraw builds less markdown.
-  turns(all, visible) {
+  // redraw builds less markdown. `runs` (see render) folds the collapsed calls of what shows: the
+  // last turn, each reply, and an earlier turn's work once opened.
+  turns(all, runs) {
     const turns = [];
     for (const entry of all) {
       if (entry[0].kind === "user" || !turns.length) turns.push([]);
       turns.at(-1).push(entry);
     }
     return turns.flatMap((turn, n) => {
-      if (n === turns.length - 1) return turn.filter(visible);
+      if (n === turns.length - 1) return runs(turn);
       const from = turn[0][0].kind === "user" ? 1 : 0;
       let to = turn.findLastIndex(([x]) => x.kind === "claude");
       // No reply (interrupted): all of it is work.
       if (to < from) to = turn.length;
       const work = turn.slice(from, to);
-      if (!work.length) return turn.filter(visible);
+      if (!work.length) return runs(turn);
       const key = `${this.address}:${turn[0][1]}`;
       const open = this.unfolded.has(key);
-      return [...turn.slice(0, from), { work, key, open }, ...(open ? work.filter(visible) : []), ...turn.slice(to).filter(visible)];
+      return [...turn.slice(0, from), { work, key, open }, ...(open ? runs(work) : []), ...runs(turn.slice(to))];
     });
   }
 
-  // The row standing for a turn's work, like a tool row: "▸ 12 tools · 3 messages".
-  turnRow(t, { work, key, open }, found) {
-    const count = (kind, one, many) => {
-      const n = work.filter(([x]) => x.kind === kind).length;
-      return n ? `${n} ${n === 1 ? one : many}` : null;
-    };
-    // Search hits folded away in it.
-    const hits = !open && found.size ? work.filter(([, id]) => found.has(id)).length : 0;
-    const about = [count("tool", "tool", "tools"), count("claude", "message", "messages")].filter(Boolean).join(" · ") || `${work.length} more`;
+  // A row standing for rows folded away, like a tool row: "▸ <about>", "▾ Fold <about>" once open,
+  // and the search hits folded away in it. Clicked, `key` goes in or out of `opened` (`keys`: the
+  // keys that do); the row stays where it is and the rows open below it (see log's on_size_change).
+  foldRow(t, { key, open }, rows, about, found, opened, keys = [key]) {
+    const hits = !open && found.size ? rows.filter(([, id]) => found.has(id)).length : 0;
     return v_flex().w_full().pl(16)
-      .child(h_flex().id(`turn-${key}`).gap(8).items_center().py(2).px(6).rounded(6).cursor_pointer()
+      .child(h_flex().id(`fold-${key}`).gap(8).items_center().py(2).px(6).rounded(6).cursor_pointer()
         .text_size(px(12)).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
-        // The row stays where it is and the work opens below it (see log's on_size_change).
-        .on_click((_e, cx) => { open ? this.unfolded.delete(key) : this.unfolded.add(key); this.holdTop = true; cx.notify(); })
+        .on_click((_e, cx) => { for (const k of keys) open ? opened.delete(k) : opened.add(k); this.holdTop = true; cx.notify(); })
         .child(h_flex().w(12).flex_none().justify_center().text_size(px(10)).child(open ? "▾" : "▸"))
         .child(div().flex_1().min_w(0).truncate().child(open ? `Fold ${about}` : about))
         .when(hits > 0, (el) => el.child(div().flex_none().text_color(t.accent).child(hits === 1 ? "1 match" : `${hits} matches`))));
+  }
+
+  // The row standing for a turn's work: "▸ 12 tools · 3 messages".
+  turnRow(t, fold, found) {
+    const count = (kind, one, many) => {
+      const n = fold.work.filter(([x]) => x.kind === kind).length;
+      return n ? `${n} ${n === 1 ? one : many}` : null;
+    };
+    const about = [count("tool", "tool", "tools"), count("claude", "message", "messages")].filter(Boolean).join(" · ") || `${fold.work.length} more`;
+    return this.foldRow(t, fold, fold.work, about, found, this.unfolded);
+  }
+
+  // The row standing for a run of collapsed calls: "▸ 7 steps · 3 commands · 4 reading". Opening
+  // it opens each of its calls' keys, so the run stays open as it grows or a failed call splits it.
+  runRow(t, run, found) {
+    return this.foldRow(t, run, run.run, runSummary(run.run), found, this.runsOpen, run.run.map((e) => runKey(this.address, e)));
   }
 
   // The bar over an opened sub-agent's conversation: back to the chat (or the sub-agent that started it).
@@ -3085,7 +3142,7 @@ export default class ClaudeChat extends View {
   mono() { return monoFace(); }
 
   button(t, id, label, onClick, strong) {
-    return div().id(id).px(10).py(4).rounded(6).text_size(px(12)).cursor_pointer()
+    return div().id(id).px(BUTTON.padX).py(4).rounded(6).text_size(px(BUTTON.text)).cursor_pointer()
       .bg(strong ? t.solid : t.raised).text_color(strong ? t.solid_foreground : t.foreground)
       .hover((s) => s.opacity(0.85))
       .on_click(onClick)
@@ -3312,12 +3369,11 @@ export default class ClaudeChat extends View {
       .child(h_flex().px(8).pt(4).pb(4).items_center().justify_between()
         .child(div().text_size(11).text_color(t.dim).child("Chat"))
         .child(div().id("look-reset").text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
-          .on_click((_e, cx) => { setLook(null); this.dial = null; this.fontList = false; for (const s of Object.values(this.hex)) s.set_value(""); cx.notify(); }).child("Reset")))
+          .on_click((_e, cx) => { resetLook(); this.dial = null; this.fontList = false; for (const s of Object.values(this.hex)) s.set_value(""); cx.notify(); }).child("Reset")))
       .child(row("Text size", pills(step("look-smaller", "A−", -1), div().w(28).text_center().text_color(t.foreground).child(String(look.size)), step("look-bigger", "A+", 1))))
       .child(row("Font", pills(seg("font", "ui", "Sans"), seg("font", "mono", "Mono"), fontPill)))
       .when(this.fontList, (el) => el.child(fontList()))
       .child(row("Width", pills(seg("width", "full", "Full"), seg("width", "narrow", "Narrow"))))
-      .child(row("Tool calls", pills(seg("tools", "show", "Show"), seg("tools", "hide", "Hide"))))
       .child(row("Earlier turns", pills(seg("history", "fold", "Fold"), seg("history", "show", "Show"))))
       .child(row("Your messages", pills(seg("mine", "box", "Box"), seg("mine", "tint", "Tint"), seg("mine", "bar", "Bar"))))
       // "(all of Herdr)" was in each label until 2026-11-18: with it the rows were wider than the
@@ -3623,38 +3679,46 @@ export default class ClaudeChat extends View {
     const sub = this.subs.get(this.trail[this.trail.length - 1]) ?? null;
     if (!sub) this.trail = [];
     this.agentNow = sub ? null : agent;
-    // Each item with its index, which its row ids use; tool calls left out if hidden (not sub-agents).
-    const visible = ([item]) => look.tools === "show" || ["user", "claude", "note"].includes(item.kind) || AGENT_TOOLS.has(item.name) || item.name === "AskUserQuestion";
-    // Questions a hook sent back are left out: Claude asks again at once.
+    // Each item with its index, which its row ids use. Questions a hook sent back are left out:
+    // Claude asks again at once.
     const all = (sub ? sub.items : this.items).map((item, i) => [item, sub ? `${sub.name}-${i}` : i])
       .filter(([item]) => !ask.rejected(item));
-    const found = this.findings(all.filter(visible), sub);
+    const found = this.findings(all, sub);
     const current = this.findList[this.findAt]?.id;
     this.marks = found.size ? { re: findRe(this.findQ, "gi"), found, current } : null;
-    let listed = sub || look.history === "show" ? all.filter(visible) : this.turns(all, visible);
-    // The hit being sought: inside a folded turn, the turn opens; above the loaded rows, more load.
-    if (this.seek !== null && !this.seekShown) {
+    // The rows: an entry ([item, row id]), a folded turn ({ work, key, open }) or a run of collapsed
+    // calls ({ run, key, open }, ./filter.js collapseRuns) — in the last turn, each reply, an
+    // opened turn, every row with earlier turns shown, and a sub-agent's conversation.
+    const runs = (entries) => collapseRuns(entries, look.groups, this.runsOpen, (e) => runKey(this.address, e));
+    const build = () => (sub || look.history === "show" ? runs(all) : this.turns(all, runs));
+    let listed;
+    // The hit being sought: inside a folded turn the turn opens, then inside a folded run the run
+    // (./filter.js seekRows); above the loaded rows, more load.
+    if (this.seek === null || this.seekShown) listed = build();
+    else {
       this.seekShown = true;
-      const fold = listed.find((x) => x.work && !x.open && x.work.some(([, id]) => id === this.seek));
-      if (fold) { this.unfolded.add(fold.key); listed = this.turns(all, visible); }
-      const at = listed.findIndex((x) => !x.work && x[1] === this.seek);
+      listed = seekRows(build, this.seek, (fold) => {
+        if (fold.work) this.unfolded.add(fold.key);
+        else for (const e of fold.run) this.runsOpen.add(runKey(this.address, e));
+      });
+      const at = listed.findIndex((x) => Array.isArray(x) && x[1] === this.seek);
       if (at >= 0 && listed.length - at > this.limit) this.limit = listed.length - at + 10;
     }
     const shown = listed.slice(-this.limit);
     const hidden = listed.length - shown.length;
     this.agentWorking = agent.status === "working";
     // Each row measured, so ↑ Previous message knows where your messages are (see prevMine).
-    this.rowList = shown.map((x) => ({ id: x.work ? x.key : x[1], mine: !x.work && x[0].kind === "user" }));
+    this.rowList = shown.map((x) => (Array.isArray(x) ? { id: x[1], mine: x[0].kind === "user" } : { id: x.key, mine: false }));
     const rows = shown.map((x, k) => {
       const id = this.rowList[k].id;
-      const hit = !x.work && found.has(id);
+      const hit = Array.isArray(x) && found.has(id);
       return div().id(`row-${id}`).w_full()
         .on_size_change((s) => { this.rowH.set(id, s.height); })
         // Search hits tinted, the current one outlined (the same padding on all, so moving between
         // them doesn't shift the rows).
         .when(hit, (el) => el.p(3).rounded(8).border(1).bg(fade(t.accent, id === current ? "1f" : "0d"))
           .border_color(id === current ? t.accent : fade(t.accent, "33")))
-        .child(x.work ? this.turnRow(t, x, found) : this.bubble(t, x[0], x[1]));
+        .child(Array.isArray(x) ? this.bubble(t, x[0], x[1]) : x.work ? this.turnRow(t, x, found) : this.runRow(t, x, found));
     });
     if (this.seek !== null) this.resolveSeek(cx);
     // Messages sent while Claude works, waiting in its prompt (not in a sub-agent's view).
@@ -3674,9 +3738,16 @@ export default class ClaudeChat extends View {
     if (hidden > 0) rows.unshift(h_flex().w_full().justify_center().child(
       this.button(t, "earlier", `Show earlier (${hidden})`, (_e, cx) => { this.limit += PAGE; cx.notify(); })));
 
+    // The group chips go on the header's subtitle line while the pane leaves the subtitle room
+    // beside them (./filter.js chipsFit): the header's padding, state dot and gaps, search and ⚙,
+    // and the Terminal button when shown take the rest of its width (headerReserved, from the
+    // HEADER measures the header below is built with). A fork note is not counted: it truncates
+    // before the title column goes under the chips' room, so it never moves them between lines.
+    const terminalShown = !props()?.stack;
+    const chipsInline = chipsFit(this.rootW, headerReserved({ terminal: terminalShown ? TERMINAL : null }));
     // Ctrl+F from anywhere in the chat (the box, the search box) opens the search, or goes back to it.
     return root.id("chat-root").track_focus(this.rootKeys)
-      .on_size_change((s, cx) => { if (s.height !== this.rootH) { this.rootH = s.height; cx.notify(); } })
+      .on_size_change((s, cx) => { if (s.height !== this.rootH || s.width !== this.rootW) { this.rootH = s.height; this.rootW = s.width; cx.notify(); } })
       // Files dropped on the chat attach to the next message (not on a sub-agent's read-only view).
       // herdr reports no drag hovering a mod, so nothing lights up while dragging.
       .on_drop((e, cx) => { if (!sub) this.dropFiles(e?.paths ?? [], cx); })
@@ -3686,23 +3757,29 @@ export default class ClaudeChat extends View {
         cx.stop_propagation();
         this.openFind(cx);
       })
-      .child(h_flex().h(48).flex_none().text_size(13).px(12).gap(8).items_center().border_b(1).border_color(t.border).bg(t.chrome)
-        .child(div().size(8).flex_none().rounded(4).bg(this.bq.length ? t.blocked : t[agent.status] ?? t.dim))
-        .child(this.headerTitle(t, agent))
-        .when(Boolean(this.forkNote), (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child(this.forkNote)))
-        .child(div().id("chat-find").flex_none().p(4).rounded(6).cursor_pointer()
+      .child(h_flex().h(48).flex_none().text_size(13).px(HEADER.padX).gap(HEADER.gap).items_center().border_b(1).border_color(t.border).bg(t.chrome)
+        .child(div().size(HEADER.dot).flex_none().rounded(HEADER.dot / 2).bg(this.bq.length ? t.blocked : t[agent.status] ?? t.dim))
+        .child(this.headerTitle(t, agent, chipsInline ? this.groupChips(t) : null))
+        .when(Boolean(this.forkNote), (el) => el.child(div().id("fork-note").flex_shrink_1().min_w(0).truncate()
+          .text_size(11).text_color(t.accent).tooltip(this.forkNote).child(this.forkNote)))
+        // HEADER.icons counts these two (search, ⚙).
+        .child(div().id("chat-find").flex_none().p(HEADER.iconPad).rounded(6).cursor_pointer()
           .text_color(this.findOpen ? t.foreground : t.dim).when(this.findOpen, (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .tooltip("Search this chat (Ctrl+F)")
           .on_click((_e, cx) => (this.findOpen ? this.closeFind(cx) : this.openFind(cx)))
-          .child(svg("mods/workspace-chrome/search.svg").size(14)))
-        .child(div().id("chat-settings").flex_none().p(4).rounded(6).text_color(t.dim).cursor_pointer()
+          .child(svg("mods/workspace-chrome/search.svg").size(HEADER.icon)))
+        .child(div().id("chat-settings").flex_none().p(HEADER.iconPad).rounded(6).text_color(t.dim).cursor_pointer()
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .tooltip("Chat settings")
           .on_click(() => openOverlay({ mod: "backlog-chat", kind: "popup", width: 360, height: 680, props: { settings: true } }))
-          .child(svg("mods/workspace-chrome/settings.svg").size(14)))
+          .child(svg("mods/workspace-chrome/settings.svg").size(HEADER.icon)))
         // Stacked, the session area's header (backlog-area) carries the Chat / Terminal switch.
-        .when(!props()?.stack, (el) => el.child(this.button(t, "terminal", "Terminal", () => this.toTerminal(agent.address)))))
+        .when(terminalShown, (el) => el.child(this.button(t, "terminal", TERMINAL, () => this.toTerminal(agent.address)))))
+      // Too narrow for the chips beside the subtitle: a line of their own under the header, as tall
+      // as their rows, which wrap right-aligned so every chip stays whole and clickable.
+      .when(!chipsInline, (el) => el.child(h_flex().flex_none().px(HEADER.padX).py(5).items_center()
+        .border_b(1).border_color(t.border).bg(t.chrome).child(this.groupChips(t, true))))
       .when(Boolean(sub), (el) => el.child(this.subBar(t, sub)))
       .when(this.findOpen, (el) => el.child(this.findBar(t)))
       .child(font(this.log(t, agent, rows, sub)))

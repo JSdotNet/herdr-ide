@@ -38,11 +38,13 @@ import { guard } from "./git-guard.js";
 import FilePicker, { FILE_PICK } from "./file-picker.js";
 import ReviewNotes from "./notes.js";
 import ChangeNote from "./change-note.js";
+import OwnRemark from "./own-remark.js";
 import { fonts, message, palette } from "./backlog-theme.js";
 import {
   SELECTED, NOTES, repositoryOf, choicesOf, notesFor, markedSent, deliveryText, countText,
   followedSession, worktreeOf, latestCwd, sessionCwd, baseRefOf, branchSource, countStatus, partsOf,
-  MANAGER_NOTE, planBranchOf, planBaseOf, planSource, hasContent,
+  MANAGER_NOTE, planBranchOf, planBaseOf, planSource, hasContent, REVIEW_CHANGES, reviewOf, reviewShown,
+  REVIEW_JUMP, jumpRows, rowMarked, withRemark,
 } from "./changes.js";
 import { CONTENT, reported } from "./tool-tabs.js";
 
@@ -128,6 +130,11 @@ export default class GitDiff extends View {
       this.note.init(p, cx);
       return;
     }
+    if (p.ownRemark) {
+      this.own = new OwnRemark();
+      this.own.init(p, cx);
+      return;
+    }
     if (p.filePicker) {
       this.picker = new FilePicker();
       this.picker.init(p, cx);
@@ -188,6 +195,8 @@ export default class GitDiff extends View {
   // With nothing picked and no agent focused — this pane has the focus — the session shown stays.
   follow(cx) {
     if (checking()) return;
+    const picked = reviewOf(shared(SELECTED));
+    if (picked) { this.followReview(picked, cx); return; }
     const rows = terminals();
     const agent = focused()?.agent ?? agents().find((a) => a.focused)?.address ?? null;
     const kept = this.session?.terminal && rows.some((t) => t.address === this.session.terminal) ? this.session.terminal : null;
@@ -214,6 +223,25 @@ export default class GitDiff extends View {
       this.report();
       cx.notify();
     });
+  }
+
+  // A pull request's page: its head, fetched by the page, against its base, else what the page says
+  // instead (fetching, not cloned, a failure). Reported as content under the page's key, r:<pick>,
+  // so the Tool panes header draws Changes for it whatever it shows.
+  followReview(picked, cx) {
+    const shown = reviewShown(picked, shared(REVIEW_CHANGES));
+    const key = JSON.stringify(["review", picked, shown.note ?? null, shown.root ?? null, shown.source?.branch ?? null, shown.source?.base ?? null, shown.parts?.parts[0]?.count ?? null, shown.sha ?? null]);
+    if (key !== this.followed) {
+      this.req = null; this.groups = []; this.cur = null; this.doc = null; this.reviewKey = null; this.range = null;
+      this.followed = key; this.part = null; this.shownPart = null;
+      if (this.mark?.review !== picked) { this.mark = null; this.markGoal = null; }
+      this.session = { terminal: null, review: picked, root: shown.root ?? null, repository: picked.split("#")[0] };
+      this.sessionError = shown.note ?? null;
+      this.parts = shown.parts ?? null;
+      if (shown.source) { this.shownPart = "branch"; this.take({ root: shown.root, on: null, source: shown.source }, cx); }
+    }
+    const next = reported(shared(CONTENT), "changes", `r:${picked}`, true);
+    if (next) setShared(CONTENT, next);
   }
 
   // The title of a terminal's tab, where execute-plan writes `<tag>:execute-plan`: the agent's
@@ -404,6 +432,9 @@ export default class GitDiff extends View {
 
   notesBar(t) {
     const s = this.session;
+    // A pull request's diff: a click adds a remark of the person's own, kept in its Remarks tab.
+    if (s?.review && this.doc) return h_flex().flex_none().px(8).py(6).gap(8).items_center().border_t(1).border_color(t.border).text_size(11.5).text_color(t.dim)
+      .child(div().flex_1().min_w(0).truncate().child("Click a line to add a remark of your own."));
     if (!s?.terminal) return div();
     const notes = notesFor(shared(NOTES), s.terminal);
     return v_flex().flex_none().max_h(220).px(8).pt(6).pb(8).gap(6).border_t(1).border_color(t.border)
@@ -610,10 +641,54 @@ export default class GitDiff extends View {
     this.styleRows(doc);
     if (s.kind === "branch") doc.anchors = review.anchors({ hunks });
     this.doc = doc;
+    if (this.scrollToMark(doc)) return;
     if (fresh) {
       this.scrollGoal = this.wrap ? { doc, index: 0 } : null;
       this.scroll.scroll_to_item(0, "top");
     }
+  }
+
+  // A walkthrough step clicked on a pull request's page (REVIEW_JUMP): its file shown, scrolled to
+  // its lines on their side and those marked. Taken once the page's diff is listed; a file the diff
+  // does not list says so.
+  jumped(cx) {
+    const j = shared(REVIEW_JUMP);
+    const review = this.session?.review;
+    // The same jump republished with the remark's new decision or words: redrawn, not scrolled again.
+    if (j && j.at === this.jumpSeen && j.remark && this.mark?.remark?.id === j.remark.id && JSON.stringify(j.remark) !== JSON.stringify(this.mark.remark)) this.mark = { ...this.mark, remark: j.remark };
+    if (!j || j.at === this.jumpSeen || !review || j.review !== review || !this.loaded || this.req?.root !== this.session.root) return;
+    this.jumpSeen = j.at;
+    // A jump left from before, met by a pane that started following later, is not replayed.
+    if (Date.now() - j.at > FRESH) return;
+    const f = this.all().find((x) => x.path === j.file);
+    // A remark's pick carries the remark, drawn under its line (withRemark).
+    this.mark = f && j.start ? { review, path: j.file, start: j.start, end: j.end, side: j.side === "old" ? "old" : "new", ...(j.remark ? { remark: j.remark } : {}) } : null;
+    this.markGoal = this.mark;
+    if (!f) { this.actionError = `${j.file} is not in this pull request's diff.`; return; }
+    this.actionError = null;
+    if (this.cur?.path === f.path && this.cur?.group === f.group) { if (this.doc) this.scrollToMark(this.doc); }
+    else this.select(f, cx);
+  }
+
+  // Whether the mark is on the file shown.
+  markShown() {
+    return Boolean(this.mark) && this.cur?.path === this.mark.path;
+  }
+
+  // Scrolls `doc` to the first marked row, a little above it, once per jump. False when nothing waits
+  // to be scrolled to there.
+  scrollToMark(doc) {
+    const goal = this.markGoal;
+    if (!goal || !doc || this.cur?.path !== goal.path) return false;
+    this.markGoal = null;
+    // The rows drawn, a picked remark's among them, so the wrap plan's rows are the same ones.
+    const side = this.layout() === "split", rows = this.shownRows(side ? doc.split : doc.unified, side);
+    const { first } = jumpRows(rows, goal, side);
+    if (first < 0) return false;
+    const index = Math.max(0, first - 2);
+    this.scrollGoal = this.wrap ? { doc, rows, index } : null;
+    this.scroll.scroll_to_item(index, "top");
+    return true;
   }
 
   buildRows(doc) {
@@ -817,7 +892,22 @@ export default class GitDiff extends View {
     } });
   }
 
+  // A click on a line of a pull request's diff, while its page is shown: a remark of the person's own,
+  // never a Backlog change note.
+  ownRemark(row, split) {
+    const f = this.file(), review = this.session?.review;
+    if (!review || !f) return;
+    const choices = choicesOf(row, split);
+    if (!choices.length) return;
+    const changes = shared(REVIEW_CHANGES);
+    openOverlay({ mod: MOD, kind: "dialog", width: 550, height: 280, props: {
+      ownRemark: { choices, path: f.path, review, head: changes?.review === review ? changes.headSha ?? null : null },
+    } });
+  }
+
   noteLine(row, split) {
+    if (row?.kind === "remark") return;
+    if (this.session?.review) { this.ownRemark(row, split); return; }
     if (this.req?.source.kind === "work") { this.changeNote(row, split); return; }
     if (!this.range || !row || !this.doc?.anchors) return;
     const { anchors } = this.doc, choices = [];
@@ -900,7 +990,8 @@ export default class GitDiff extends View {
   // The file as it is now, in the tab's editor, at the first line that changed.
   edit() {
     const f = this.file(), r = this.req;
-    if (!f || !this.tab) return;
+    // A pull request's page shows refs fetched into the clone: its working tree is another branch.
+    if (!f || !this.tab || this.session?.review) return;
     const here = panes().filter((p) => p.tab === this.tab), editor = here.find((p) => p.mod === EDITOR);
     const me = here.find((p) => p.mod === MOD) ?? here[0];
     if (!editor && !me) return;
@@ -956,8 +1047,10 @@ export default class GitDiff extends View {
 
   head(t) {
     const s = this.req?.source, all = this.all(), seen = all.filter((f) => this.isViewed(f)).length;
-    const title = !s ? "Diff" : s.kind === "work" ? "Uncommitted changes" : s.kind === "branch" ? review.branchName(s.branch) : s.title || s.sha.slice(0, 7);
-    const sub = !s ? "" : s.kind === "work" ? base(this.req.root) : s.kind === "branch" ? "against " + review.branchName(s.base) : s.sub ?? "";
+    // A pull request's page names the pull request and its base, not the review refs it was fetched into.
+    const pr = s?.kind === "branch" && this.session?.review ? this.parts?.parts?.[0] ?? null : null;
+    const title = pr ? `#${this.session.review.split("#")[1]}` : !s ? "Diff" : s.kind === "work" ? "Uncommitted changes" : s.kind === "branch" ? review.branchName(s.branch) : s.title || s.sha.slice(0, 7);
+    const sub = pr ? pr.label.replace(/ · \d+$/, "") : !s ? "" : s.kind === "work" ? base(this.req.root) : s.kind === "branch" ? "against " + review.branchName(s.base) : s.sub ?? "";
     const side = this.layout() === "split", compact = this.width() < 490;
     const parts = this.session?.root && this.req?.root === this.session.root ? this.parts?.parts ?? [] : [];
     return h_flex().flex_none().h(40).px(12).gap(8).items_center().border_b(1).border_color(t.border)
@@ -1043,7 +1136,7 @@ export default class GitDiff extends View {
       .when(all.length > 1 && !compact, (e) => e
         .child(this.button(t, "gd-prev", CHROME("chevron-left"), "The previous file (K)", "prev"))
         .child(this.button(t, "gd-next", CHROME("chevron-right"), "The next file (J)", "next")))
-      .when(f.mark !== "D", (e) => e.child(this.button(t, "gd-edit", ICON("edit"), "Open the file in the editor (O)", "edit")))
+      .when(f.mark !== "D" && !this.session?.review, (e) => e.child(this.button(t, "gd-edit", ICON("edit"), "Open the file in the editor (O)", "edit")))
       .when(Boolean(this.doc?.hunks.length), (e) => e.child(this.button(t, "gd-wrap", null,
         this.wrap ? "Turn off line wrapping" : "Wrap long lines to fit the pane", "wrap", { label: "Wrap", on: this.wrap })))
       .child(this.button(t, "gd-viewed", CHROME("check"), viewed ? "Viewed: click to take the mark back (V)" : "Mark as viewed, and go to the next file (V)", "viewed", { label: "Viewed", on: viewed }));
@@ -1088,14 +1181,39 @@ export default class GitDiff extends View {
   // The design's added and removed line backgrounds: the success and error tints.
   tint(kind, t) { return kind === "+" ? t.success : kind === "-" ? t.error : null; }
 
+  // A walkthrough step's lines (REVIEW_JUMP): the accent, faint, over whatever the line was.
+  lit(t) { return `${t.accent}38`; }
+
+  // A picked remark's rows under its line: the head (kind, line, decision), then its words.
+  remarkRow(row, t) {
+    const ink = row.decision === "approved" ? t.successText : row.decision === "rejected" ? t.muted : t.blocked;
+    return h_flex().w_full().h(ROW).flex_none().items_center().bg(t.raised).border_l(3).border_color(t.accent)
+      .pl(NUMBER).pr(10).font_family(fonts.base).text_size(11.5)
+      .child(div().min_w(0).truncate().text_color(row.head ? ink : t.foreground).when(row.head, (e) => e.font_semibold())
+        .when(!row.head && row.decision === "rejected", (e) => e.line_through()).child(hard(row.words)));
+  }
+
+  // The rows drawn: a picked remark's rows put under its line, kept while the same rows and mark show.
+  shownRows(rows, side) {
+    if (!this.markShown() || !this.mark?.remark) return rows;
+    const columns = Math.max(40, Math.floor((this.width() - (this.narrow() ? 0 : LIST) - NUMBER - 20) / CHAR));
+    const c = this.remarkRows;
+    if (c?.rows === rows && c.mark === this.mark && c.columns === columns) return c.out;
+    const out = withRemark(rows, this.mark, side, columns);
+    this.remarkRows = { rows, mark: this.mark, columns, out };
+    return out;
+  }
+
   number(n, t) {
     return div().w(NUMBER).flex_none().pr(8).text_right().text_color(t.dim).child(n === undefined || n === null ? "" : String(n));
   }
 
   unifiedRow(doc, row, t, part, ends) {
+    if (row.kind === "remark") return this.remarkRow(row, t);
     if (row.kind === "gap") return this.gap(doc, row, t);
     if (row.kind === "hunk") return this.hunk(doc, row, t);
-    const bg = this.tint(row.kind, t);
+    const lit = this.markShown() && rowMarked(row, this.mark, false);
+    const bg = lit ? this.lit(t) : this.tint(row.kind, t);
     return h_flex().w_full().h(ROW).flex_none().items_center().when(Boolean(bg), (e) => e.bg(bg))
       .child(this.number(part ? null : row.old, t)).child(this.number(part ? null : row.next, t))
       .child(div().w(SIGN).flex_none().text_color(row.kind === "+" ? t.successText : row.kind === "-" ? t.errorText : t.dim).child(part || row.kind === " " ? "" : row.kind === "-" ? "−" : "+"))
@@ -1103,12 +1221,16 @@ export default class GitDiff extends View {
   }
 
   splitRow(doc, row, t, part, ends) {
+    if (row.kind === "remark") return this.remarkRow(row, t);
     if (row.kind === "gap") return this.gap(doc, row, t);
     if (row.kind === "hunk") return this.hunk(doc, row, t);
+    // A jump's lines are on one side: the left half for removed code, the right one else.
+    const onSide = (half, mark) => (half === row.left ? mark.side === "old" : mark.side !== "old") && rowMarked(row, mark, true);
     const half = (side, cuts) => {
       const el = h_flex().flex_1().flex_basis(0).min_w(0).h_full().overflow_hidden().items_center();
       if (!side) return el.bg(t.raised + "70");
-      const bg = this.tint(side.kind, t);
+      const lit = this.markShown() && onSide(side, this.mark);
+      const bg = lit ? this.lit(t) : this.tint(side.kind, t);
       return el.when(Boolean(bg), (e) => e.bg(bg)).child(this.number(part ? null : side.n, t)).child(this.text(doc, side, t, part, cuts));
     };
     return h_flex().w_full().h(ROW).flex_none().child(half(row.left, ends?.[0])).child(div().w(1).h_full().flex_none().bg(t.border)).child(half(row.right, ends?.[1]));
@@ -1169,7 +1291,7 @@ export default class GitDiff extends View {
     if (!doc) return say(this.sessionError ?? this.error ?? (!this.req ? "Pick a session in the menu, or focus a Claude tab, to see what it changed" : this.cur || !this.loaded ? "Reading…" : "Nothing changed here"));
     if (doc.note) return say(doc.note);
     if (doc.binary) return say("A binary file: there are no lines to compare");
-    const side = this.layout() === "split", rows = side ? doc.split : doc.unified;
+    const side = this.layout() === "split", rows = this.shownRows(side ? doc.split : doc.unified, side);
     if (!rows.length) return say(f?.mark === "D" ? "The file was deleted, and it was empty" : "No lines changed (only the file's mode, or it is empty)");
     const plan = this.wrapPlan(rows, side, cx);
     this.drawn = { rows, plan, height: ROW };
@@ -1201,6 +1323,7 @@ export default class GitDiff extends View {
     if (this.picker) return this.picker.render(cx);
     if (this.notes) return this.notes.render(cx);
     if (this.note) return this.note.render(cx);
+    if (this.own) return this.own.render(cx);
     this.reviewState = this.reviewKey ? shared(this.reviewKey) : null;
     fit();
     this.title(cx);
@@ -1208,6 +1331,7 @@ export default class GitDiff extends View {
     this.pending = {};
     this.requests(cx);
     this.follow(cx);
+    this.jumped(cx);
     this.filePicked(cx);
     this.arrived(cx);
     const t = palette(theme());

@@ -19,6 +19,7 @@ import {
 } from "../mods/backlog-area/layout-settings.js";
 import { AGENT_SETTINGS_COMMAND, SETTINGS_TAB, SETTINGS_TABS, settingsTabFrom } from "../mods/backlog-area/buttons.js";
 import { AGENTS } from "../mods/backlog-agents/agents.js";
+import { MENU_MODES, MENU_STACK, MENU_STRIP } from "../mods/backlog-area/menu-modes.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const AREA = path.join(ROOT, "mods", "backlog-area");
@@ -78,9 +79,34 @@ test("the Notifications part is no switch of its own: it goes with the Menu", ()
   assert.ok(find(LAYOUT, "backlog-notifications"), "the part is in the layout");
 });
 
+test("the Menu's parts are Work's lists; the switcher, its stack and the modes are no parts", () => {
+  const menu = PARTS.filter((p) => p.parent === "sidebar").map((p) => p.id);
+  assert.deepEqual(menu, ["backlog-shaping", "backlog-agents", "backlog-projects"]);
+  for (const id of menu) assert.ok(find(find(LAYOUT, "menu-work"), id), `${id} sits in Work`);
+  for (const id of [MENU_STRIP, MENU_STACK, ...MENU_MODES.map((m) => m.child)]) {
+    assert.equal(PARTS.some((p) => p.id === id || p.stack === id), false, `${id} has no switch`);
+  }
+});
+
+test("Layout settings leave the menu's mode alone, in either mode", () => {
+  for (const active of MENU_MODES.map((m) => m.child)) {
+    const tree = fresh();
+    find(tree, MENU_STACK).active = active;
+    const all = [settingsFrom(null), off("backlog-shaping", "backlog-agents"), off("sidebar")];
+    for (const s of all) {
+      for (const c of layoutCommands(s, tree)) {
+        assert.notEqual(c.args.stack, MENU_STACK, "no select on the menu stack");
+        assert.ok(![MENU_STRIP, MENU_STACK, ...MENU_MODES.map((m) => m.child)].includes(c.args.id), `${c.command} ${c.args.id}`);
+      }
+    }
+    assert.equal(find(applyTo(tree, layoutCommands(off("sidebar"), tree)), MENU_STACK).active, active);
+  }
+  assert.equal(canTurnOff(off("backlog-shaping", "backlog-agents"), "backlog-projects"), false, "the last Work list stays");
+});
+
 test("the Top bar's switch says that it carries the notifications", () => {
   const topbar = PARTS.find((p) => p.id === "topbar");
-  assert.equal(topbar.note, "Turning the Top bar off also stops notifications and the menu's needs-you badges.");
+  assert.equal(topbar.note, "Turning the Top bar off also stops notifications, the menu's needs-you badges and the Reviews poll.");
   assert.deepEqual(PARTS.filter((p) => p.note).map((p) => p.id), ["topbar"]);
 });
 

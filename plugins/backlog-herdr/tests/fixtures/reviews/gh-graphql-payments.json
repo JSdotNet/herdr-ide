@@ -1,0 +1,47 @@
+{
+  "data": {
+    "viewer": {
+      "login": "me-private"
+    },
+    "search": {
+      "nodes": []
+    },
+    "repository": {
+      "pullRequests": {
+        "nodes": [
+          {
+            "number": 7,
+            "title": "Log refund ids",
+            "url": "https://github.com/acme/payments/pull/7",
+            "isDraft": false,
+            "createdAt": "2026-12-17T07:00:00.000Z",
+            "headRefOid": "h7",
+            "author": {
+              "login": "Ada",
+              "__typename": "User"
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "oid": "h7",
+                    "committedDate": "2026-12-17T07:00:00.000Z",
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "timelineItems": {
+              "nodes": []
+            }
+          }
+        ]
+      }
+    }
+  }
+}

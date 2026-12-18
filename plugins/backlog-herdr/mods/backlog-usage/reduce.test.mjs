@@ -322,7 +322,7 @@ test('accounts: rows, sessions and the biggest carry their account, Default when
     top: [{ agent: 'claude', sessionId: 'w', project: '/fixtures/u/a', where: 'host', box: null, title: 'On work', first: now - H, last: now - H, n: 1, tok: 40, cost: 4, account: 'work' }],
   };
   const d = prepare([{ machine: null, doc }], now);
-  assert.deepEqual(d.accounts, [{ id: 'default', name: 'Default' }, { id: 'work', name: 'Work' }]);
+  assert.deepEqual(d.accounts, [{ id: 'default', name: 'Default' }, { id: 'work', name: 'Work', at: now, week: { pct: 70, resets }, refusal: null, source: null }]);
   assert.deepEqual(d.rows.map((r) => r.ac), ['default', 'work']);
   const work = forAccount(d, 'work');
   assert.deepEqual(work.rows.map((r) => r.cost), [4]);
@@ -343,10 +343,24 @@ test('accounts: Codex rows, sessions and biggest sessions belong to no Claude ac
     top: [{ agent: 'codex', sessionId: 'x', project: '/fixtures/u/a', where: 'host', box: null, title: 'Codex', first: now - H, last: now - H, n: 1, tok: 40, cost: 5 }],
   };
   const d = prepare([{ machine: null, doc }], now);
-  assert.deepEqual(d.accounts, [{ id: 'default', name: 'Default' }, { id: 'work', name: 'Work' }]);
+  assert.deepEqual(d.accounts, [{ id: 'default', name: 'Default' }, { id: 'work', name: 'Work', at: now, week: { pct: 70, resets }, refusal: null, source: null }]);
   const def = forAccount(d, 'default');
   assert.deepEqual(def.rows.map((r) => r.cost), [3]);
   assert.deepEqual(def.sessions.map((s) => s.n), [1]);
   assert.equal(def.top.length, 0);
   assert.equal(forAccount(d, null).rows.length, 2);
+});
+
+test('accounts: each account carries what its week is known by, Default from limits.claudeAccount, this machine first', () => {
+  const at = now - 2 * H;
+  const doc = (accounts, claudeAccount) => ({ tz: 'Europe/Rome', limits: { claude: null, codex: null, claudeAccount, accounts }, rows: [row({ d: day(0), h: 10, project: '/fixtures/u/a', cost: 1 })] });
+  const local = doc(
+    { work: { name: 'Work', at: null, fiveHour: null, week: null, refusal: { kind: 'fable-week', at, resets }, source: '/w/statusline/.usage-cache.json' } },
+    { name: 'Default', week: null, refusal: null, source: '/h/.claude/statusline/.usage-cache.json' });
+  const remote = doc({ work: { name: 'Work', week: { pct: 5, resets }, refusal: null, source: '/r' } }, null);
+  const d = prepare([{ machine: 'box', doc: remote }, { machine: null, doc: local }], now);
+  assert.deepEqual(d.accounts, [
+    { id: 'default', name: 'Default', at: null, week: null, refusal: null, source: '/h/.claude/statusline/.usage-cache.json' },
+    { id: 'work', name: 'Work', at: null, week: null, refusal: { kind: 'fable-week', at, resets }, source: '/w/statusline/.usage-cache.json' },
+  ]);
 });

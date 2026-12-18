@@ -279,3 +279,57 @@ test("Changes has none for a clean checkout level with its base, and unknown bef
   assert.equal(hasContent(partsOf({ work: 0, branch: null, base: null })), false);
   assert.equal(hasContent(null), null);
 });
+
+// ---- a walkthrough step's jump (REVIEW_JUMP)
+
+test("a jump marks its lines on the side it names, and scrolls to the first", async () => {
+  const { jumpRows, rowMarked } = await import("./changes.js");
+  const diff = await import("./diff.js");
+  // Line 17 replaced by two lines; line 40 removed further down.
+  const patch = "@@ -15,4 +15,5 @@ class SignIn\n var guest = 1;\n context();\n-var basket = Basket.Empty(account);\n+await baskets.Delete(guest);\n+await baskets.Save(merged);\n done();\n@@ -38,3 +39,2 @@\n a();\n-b();\n c();\n";
+  const parsed = diff.parse(patch, true);
+  const unified = diff.unified(parsed), split = diff.split(parsed);
+  const texts = (rows, marked, pick) => [...marked].map((i) => pick(rows[i]));
+  const added = jumpRows(unified, { start: 17, end: 18, side: "new" });
+  assert.deepEqual(texts(unified, added.marked, (r) => `${r.kind}${r.text}`), ["+await baskets.Delete(guest);", "+await baskets.Save(merged);"]);
+  assert.equal(unified[added.first].text, "await baskets.Delete(guest);");
+  const removed = jumpRows(unified, { start: 17, end: 17, side: "old" });
+  assert.deepEqual(texts(unified, removed.marked, (r) => `${r.kind}${r.text}`), ["-var basket = Basket.Empty(account);"]);
+  assert.deepEqual(texts(unified, jumpRows(unified, { start: 39, end: 39, side: "old" }).marked, (r) => `${r.kind}${r.text}`), ["-b();"]);
+  // Side by side: the half on the jump's side.
+  const left = jumpRows(split, { start: 17, end: 17, side: "old" }, true);
+  assert.deepEqual(texts(split, left.marked, (r) => r.left.text), ["var basket = Basket.Empty(account);"]);
+  const right = jumpRows(split, { start: 17, end: 18, side: "new" }, true);
+  assert.deepEqual(texts(split, right.marked, (r) => r.right.text), ["await baskets.Delete(guest);", "await baskets.Save(merged);"]);
+  // Nothing drawn there, no lines, or a header: nothing marked.
+  assert.equal(jumpRows(unified, { start: 90, end: 95, side: "new" }).first, -1);
+  assert.equal(jumpRows(unified, { file: "a.png" }).first, -1);
+  assert.equal(rowMarked({ kind: "hunk", old: 17, next: 17 }, { start: 17, end: 17, side: "new" }), false);
+});
+
+// ---- a picked remark under its line, and a remark of your own
+
+test("a picked remark is drawn under its line, its words never a line of code", async () => {
+  const { withRemark, remarkLines } = await import("./changes.js");
+  const rows = [{ kind: " ", old: 16, next: 16, text: "a" }, { kind: "-", old: 17, next: null, text: "b" }, { kind: "+", old: null, next: 17, text: "c" }, { kind: " ", old: 18, next: 18, text: "d" }];
+  const remark = { id: "r1", kind: "Problem", text: "Save first, then delete.", decision: null, line: 17, side: "new" };
+  const out = withRemark(rows, { start: 17, end: 17, side: "new", remark }, false, 80);
+  assert.deepEqual(out.map((r) => r.kind), [" ", "-", "+", "remark", "remark", " "]);
+  assert.deepEqual(out.slice(3, 5).map((r) => [r.head, r.words, r.text]), [[true, "Problem on line 17, to decide", undefined], [false, "Save first, then delete.", undefined]]);
+  const old = withRemark(rows, { start: 17, end: 17, side: "old", remark: { ...remark, side: "old", decision: "rejected" } });
+  assert.deepEqual(old.map((r) => r.kind), [" ", "-", "remark", "remark", "+", " "]);
+  assert.equal(old[2].words, "Problem on removed line 17, rejected");
+  // No remark, or its line not drawn: the rows as they are.
+  assert.equal(withRemark(rows, { start: 17, end: 17, side: "new" }), rows);
+  assert.equal(withRemark(rows, { start: 90, end: 90, side: "new", remark }), rows);
+  assert.deepEqual(remarkLines("one two three four", 9), ["one two", "three", "four"]);
+});
+
+test("a remark of your own is added through remarks.mjs, never as a change note", async () => {
+  const { ownRemarkArgs } = await import("./changes.js");
+  assert.deepEqual(ownRemarkArgs({ review: "acme/webshop#412", path: "Basket/MergeBasket.cs", choice: { side: "old", line: 29 }, kind: "Question", text: " Why? ", head: "abc" }),
+    ["add", "--repository", "acme/webshop", "--number", "412", "--kind", "Question", "--file", "Basket/MergeBasket.cs", "--line", "29", "--side", "old", "--head", "abc", "--text", "Why?"]);
+  assert.throws(() => ownRemarkArgs({ review: "acme/webshop", path: "a", choice: { line: 1 }, kind: "Problem", text: "x" }), /names no pull request/);
+  assert.throws(() => ownRemarkArgs({ review: "a/b#1", path: "a", choice: { line: 1 }, kind: "Nit", text: "x" }), /kind is one of/);
+  assert.throws(() => ownRemarkArgs({ review: "a/b#1", path: "a", choice: { line: 1 }, kind: "Problem", text: "" }), /text is empty/);
+});

@@ -3,7 +3,7 @@
 //
 // "new": New session (props.newSession), which shows backlog-sessions' New session view.
 // "activity": shows or hides the Activity pane (props.activity, the Session header only, and not
-// `onPage`, the Notifications page), which stays while the area is full screen. "full": full screen, or its way out while the area is full screen;
+// `onPage`, the Notifications page or a pull request's page), which stays while the area is full screen. "full": full screen, or its way out while the area is full screen;
 // props.full false leaves it off (the Menu, whose column is the way to every session and is never
 // wanted alone). "collapse": to the rail, while the area is not full screen.
 export function headerButtons({ full = true, newSession = false, activity = false, isFull = false, onPage = false } = {}) {
@@ -45,21 +45,36 @@ export function restorableIds(shown, exists) {
 export const NEW_SESSION_VIEW = Object.freeze({ stack: "views", child: "new" });
 
 // The Notifications page: backlog-notify's view, a child of the Session area's stack. The top bar's
-// bell, a toast's click, the palette and a row of the Menu's Notifications part write the picked
+// bell, a toast's click, the palette and a row of the Menu's bell mode write the picked
 // question (backlog.selectedQuestion) and then run backlog-area's own command
 // (`backlog-area.notifications`), which expands a collapsed Session area — leaving full screen —
-// and shows the page, as New session does: some backlog-area copy always shows to run it.
+// shows the page and switches the Menu to its bell mode (./menu-modes.js), as New session does:
+// some backlog-area copy always shows to run it.
 export const NOTIFICATIONS_VIEW = Object.freeze({ stack: "views", child: "question" });
 export const NOTIFICATIONS_COMMAND = "notifications";
 
-// Whether the Session area's stack is on the Notifications page. The page is about a question, not
-// one session, so the Session header draws no Chat, Terminal or Activity there.
+// A pull request's page: backlog-reviews' view, a child of the Session area's stack. A row of the
+// Menu's Reviews mode writes the pull request (backlog.selectedReview) and then runs backlog-area's
+// own command (`backlog-area.review`), which expands a collapsed Session area — leaving full screen —
+// and shows the page; the Menu stays in its Reviews mode.
+export const REVIEW_VIEW = Object.freeze({ stack: "views", child: "review" });
+export const REVIEW_COMMAND = "review";
+
+// The Session area's pages: views about something other than one running session — a question
+// (the Notifications page) or a pull request — on which the Session header draws no Chat, Terminal
+// or Activity, and the Activity pane is hidden (activityOnPage).
+export const PAGES = Object.freeze([NOTIFICATIONS_VIEW.child, REVIEW_VIEW.child]);
+
+// Whether the Session area's stack is on the Notifications page.
 export const onNotifications = (tree) => findNode(tree, NOTIFICATIONS_VIEW.stack)?.active === NOTIFICATIONS_VIEW.child;
 
-// The views the Session header draws as tabs: Chat and Terminal, none on the Notifications page or
-// in a layout without the stack.
+// Whether the Session area's stack is on one of its pages (PAGES).
+export const onPage = (tree) => PAGES.includes(findNode(tree, NOTIFICATIONS_VIEW.stack)?.active);
+
+// The views the Session header draws as tabs: Chat and Terminal, none on a page or in a layout
+// without the stack.
 export function sessionTabs(tree) {
-  if (!findNode(tree, NOTIFICATIONS_VIEW.stack) || onNotifications(tree)) return [];
+  if (!findNode(tree, NOTIFICATIONS_VIEW.stack) || onPage(tree)) return [];
   return [{ child: "chat", text: "Chat" }, { child: "main", text: "Terminal" }];
 }
 
@@ -67,16 +82,16 @@ export function sessionTabs(tree) {
 // hidden state, so a restart on the page still brings the pane back once it is left.
 export const ACTIVITY_HELD = "backlog.activityHeld";
 
-// What keeps the Activity pane off the Notifications page: hidden there, and shown again once the
-// page is left, only when the page hid it (`held`), so a pane the person hid stays hidden. The
-// pane's own state counts, not its column's. Answers { held, command }, command null when the
-// layout already agrees.
+// What keeps the Activity pane off the Session area's pages (PAGES): hidden there, and shown again
+// once the pages are left, only when a page hid it (`held`), so a pane the person hid stays hidden —
+// also while moving from one page to the other. The pane's own state counts, not its column's.
+// Answers { held, command }, command null when the layout already agrees.
 export function activityOnPage(tree, held) {
   const pane = findNode(tree, ACTIVITY_PANE);
   if (!pane) return { held: false, command: null };
   const hidden = pane.hidden === true;
   const set = (name) => ({ command: name, args: { id: ACTIVITY_PANE } });
-  if (onNotifications(tree)) {
+  if (onPage(tree)) {
     return hidden ? { held: held === true, command: null } : { held: true, command: set("layout.hide") };
   }
   return { held: false, command: held === true && hidden ? set("layout.show") : null };
@@ -143,11 +158,12 @@ export function commandCopy(tree) {
   return COPIES.find((id) => shownIn(tree, id) === true) ?? null;
 }
 
-// The views a session picked in the menu leaves for the chat: New session and the Notifications
-// page (backlog-notify's view "question"), neither of which shows the picked session.
-const LEFT_ON_PICK = [NEW_SESSION_VIEW.child, NOTIFICATIONS_VIEW.child];
+// The views a session picked in the menu leaves for the chat: New session and the pages (the
+// Notifications page, backlog-notify's view "question"; a pull request's, backlog-reviews' "review"),
+// none of which shows the picked session.
+export const LEFT_ON_PICK = Object.freeze([NEW_SESSION_VIEW.child, ...PAGES]);
 
-// A session picked in the menu while the Session area shows New session or the Notifications page:
+// A session picked in the menu while the Session area shows New session or a page:
 // the chat, where the picked session is. Null when another view shows (a Terminal picked by hand
 // stays).
 export function viewAfterPick(tree) {

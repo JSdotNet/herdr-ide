@@ -13,7 +13,8 @@ export const SELECTED = "backlog.selectedSession";
 export function followedSessionName(selected, focusedAgent, agentList, focusedTabName = null, focusedTab = null) {
   // A question picked in Notifications with no live terminal (backlog-notify's review.js
   // selection()): no session to name, never the focused agent's.
-  if (selected?.from === "notifications" && !selected.terminal) return null;
+  // So does a pull request's page (backlog-reviews' view "review", from "review").
+  if ((selected?.from === "notifications" || selected?.from === "review") && !selected.terminal) return null;
   const list = agentList ?? [];
   const picked = selected?.terminal ? list.find((a) => a.address === selected.terminal) ?? null : null;
   const left = picked && focusedTab != null && picked.tab != null && focusedTab !== picked.tab;
@@ -33,15 +34,46 @@ export const NEW_SESSION_CHILD = "new";
 export const NOTIFICATIONS = "Notifications";
 export const NOTIFICATIONS_CHILD = "question";
 
-export function sessionHeaderName(activeView, followedName) {
+// And a pull request's page (backlog-reviews' view "review") is named by the pull request picked in
+// the Menu's Reviews mode (backlog.selectedReview, { repository, alias, number, at }): its project's
+// alias and number, `webshop #412`, with REVIEW beside it.
+export const REVIEW = "Review";
+export const REVIEW_CHILD = "review";
+export const PICKED_REVIEW = "backlog.selectedReview";
+
+// `webshop #412` for a picked pull request, null without one.
+export function reviewName(review) {
+  if (!review || !Number.isInteger(review.number)) return null;
+  const alias = typeof review.alias === "string" && review.alias.trim() ? review.alias.trim()
+    : String(review.repository ?? "").split("/")[1] || null;
+  return alias ? `${alias} #${review.number}` : `#${review.number}`;
+}
+
+export function sessionHeaderName(activeView, followedName, review = null) {
   if (activeView === NEW_SESSION_CHILD) return NEW_SESSION;
   if (activeView === NOTIFICATIONS_CHILD) return NOTIFICATIONS;
+  if (activeView === REVIEW_CHILD) return reviewName(review) ?? REVIEW;
   return followedName ?? null;
 }
+
+// While the chat shows a pull request's review session that its page's Show progress picked
+// (`backlog.selectedSession` from "review", naming the session's terminal and the pull request), the
+// Session header offers the way back to that page: the picked pull request's name, else null. Not
+// on the page itself, and not once another pull request is picked.
+export function backToReview(activeView, selected, review) {
+  if (activeView === REVIEW_CHILD || selected?.from !== "review" || !selected?.terminal) return null;
+  if (!review || !Number.isInteger(review.number) || typeof review.repository !== "string") return null;
+  const key = `${review.repository}#${review.number}`.toLowerCase();
+  return String(selected.review ?? "").toLowerCase() === key ? reviewName(review) : null;
+}
+
+// What the Session header draws beside its name: REVIEW on a pull request's page, else nothing.
+export const sessionHeaderKind = (activeView) => (activeView === REVIEW_CHILD ? REVIEW : null);
 
 // The tip on the Session header's name.
 export function sessionHeaderTip(activeView, name) {
   if (activeView === NEW_SESSION_CHILD) return "Starting a new session";
   if (activeView === NOTIFICATIONS_CHILD) return "Answering what Backlog is waiting on";
+  if (activeView === REVIEW_CHILD) return name ? `Reviewing the pull request ${name}` : "Reviewing a pull request";
   return name ? `Shows the session ${name}` : null;
 }

@@ -6,13 +6,16 @@
 // The top bar's bell (backlog-topbar) polls list_needs_you, publishes backlog.needsYou and raises
 // the toasts; its click, a toast's click and the palette open the page. This mod polls nothing on
 // its own. One mod, two copies:
-// - props { role: "menu" }: the Menu's fourth part, "4 · NOTIFICATIONS". Its header carries the
-//   bell's count and tooltip; one row per open question from backlog.needsYou, oldest first, the
-//   picked one (backlog.selectedQuestion) highlighted. A row's click picks its question and runs
+// - props { role: "menu" }: the Menu's bell mode, "NOTIFICATIONS" (backlog-area's menu-modes.js). Its header carries the
+//   bell's count and tooltip; then the filters (a project dropdown; All, Approvals, Questions),
+//   kept in backlog.notificationFilter; then the open questions from backlog.needsYou in one
+//   foldable group per project (./notifications.js listOf), the picked one
+//   (backlog.selectedQuestion) highlighted. A row's click picks its question and runs
 //   backlog-area's notifications command, which expands the Session area and shows the page.
 // - props { view: "question" }: the Notifications page, a child of the Session area's views stack.
 //   It reads list_needs_you for the full questions only while it shows, and shows the picked one:
-//   the pager (Previous and Next move the pick), the meta line, the title, the summary, the Markdown
+//   the pager (Previous and Next move the pick through the list's order and filters), the meta
+//   line (project, source, age), the title, the summary, the Markdown
 //   body with a delivery run's stages drawn as steps (./stages.js), the choices, a free-text answer
 //   and Answer, sent through answer_question so the phone app and the Backlog app see the question
 //   answered. After an answer it moves to the next open question. The question it shows selects its
@@ -22,14 +25,14 @@
 //   ./review.js). A run question also offers its tool tabs, which show beside the page.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextView, Toggle } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, Popover, TextView, Toggle } from "gpui-base";
 import { theme, props, shared, setShared, checking, layout, panes, run, terminals, agents, focused, window as app } from "herdr";
 import { SELECTED, candidates, findNode, reviewSteps, runOf, selection, terminalOf } from "./review.js";
 import { CONTENT, shownTabs, toolKey } from "./tool-tabs.js";
 import { BacklogClient } from "./backlog.js";
-import { badge, design, fonts, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
-import { SHARED, MOD, PICKED, OPEN_PAGE, without, answerArgs, bellLabel, sessionOf, metaOf, CLAUDE_CODE, MAX_DOTS } from "./needs-you.js";
-import { FROM, currentOf, evidenceOf, reviewTabs, leftPick, linkTarget, nextAfterAnswer, pageOrder, pageShown, rowsFrom, settledPick } from "./notifications.js";
+import { badge, chip, design, fonts, message, palette, sectionHeader, state } from "./backlog-theme.js";
+import { SHARED, MOD, PICKED, OPEN_PAGE, FILTER, ALL, LABELS, firstListed, passes, without, answerArgs, bellLabel, kindOf, metaOf, projectOf, sourceOf, CLAUDE_CODE, MAX_DOTS } from "./needs-you.js";
+import { FROM, NO_PROJECT, NOTHING_MATCHES, currentOf, evidenceOf, reviewTabs, leftPick, linkTarget, listOf, nextAfterAnswer, pageOrder, pageShown, settledPick } from "./notifications.js";
 import { openAtFirst, splitBody, toggled } from "./stages.js";
 
 // How often the page reads Backlog while it shows, and how long after a failure.
@@ -44,12 +47,16 @@ export default class Notifications extends View {
   init(_props, cx) {
     const p = props() ?? {};
     this.role = p.role === "menu" ? "menu" : p.view === "question" ? "page" : null;
+    // The bell mode's folded groups, by project key, and whether its project dropdown is open.
+    this.folded = new Set();
+    this.dropping = false;
     if (this.role === "menu" && !checking()) {
       cx.timer.every(AGES_MS, (cx) => { if (app()?.visible !== false) cx.notify(); });
     }
     if (this.role !== "page") return;
     this.client = new BacklogClient(p.build);
-    this.open = [];
+    // Every question list_needs_you answered; `open` is those the filters let through, in the list's order.
+    this.all = [];
     this.loaded = false;
     this.problem = null;
     this.sending = false;
@@ -74,6 +81,11 @@ export default class Notifications extends View {
     return pageShown(layout());
   }
 
+  // The questions the page pages through: the list's, in its order, as the Menu's filters leave it.
+  get open() {
+    return pageOrder(this.all, shared(FILTER) ?? ALL);
+  }
+
   // While the page shows: reads Backlog when due or when the pick is not among what it read, and
   // selects the shown question's session once per question. Hidden, it forgets the question it
   // selected for, so coming back selects again, and releases a selection that follows nothing.
@@ -85,7 +97,7 @@ export default class Notifications extends View {
       return;
     }
     const pick = shared(PICKED);
-    const missing = pick?.id != null && !this.open.some((q) => q.id === pick.id);
+    const missing = pick?.id != null && !this.all.some((q) => q.id === pick.id);
     const due = Date.now() - this.readAt >= POLL_MS || (missing && Date.now() - this.readAt >= TICK_MS);
     if (due && Date.now() >= this.nextAt) this.read(cx);
     this.follow(cx);
@@ -100,7 +112,7 @@ export default class Notifications extends View {
     cx.spawn(async (cx) => {
       try {
         const listed = await this.client.call("list_needs_you");
-        this.open = pageOrder(listed?.questions ?? []);
+        this.all = listed?.questions ?? [];
         if (!this.sending) this.problem = null;
         // A pick answered elsewhere, or none: the page settles it on the question it shows, so the
         // highlighted row is that one and the next read waits its turn.
@@ -216,7 +228,7 @@ export default class Notifications extends View {
       try {
         await this.client.call("answer_question", made.args);
         // Settled in Backlog: the bell's next read drops it; the page moves on to the next one.
-        this.open = this.open.filter((o) => o.id !== q.id);
+        this.all = this.all.filter((o) => o.id !== q.id);
         this.problem = null;
         const published = shared(SHARED);
         if (published) setShared(SHARED, without(published, q.id));
@@ -234,10 +246,11 @@ export default class Notifications extends View {
 
   // Previous and Next move the pick, so the Menu's highlighted row is the question shown.
   move(step, cx) {
-    const n = this.open.length;
+    const open = this.open;
+    const n = open.length;
     const { index } = this.current();
     if (n < 2 || index < 0) return;
-    setShared(PICKED, { id: this.open[(index + step + n) % n].id, at: Date.now() });
+    setShared(PICKED, { id: open[(index + step + n) % n].id, at: Date.now() });
     this.problem = null;
     this.follow(cx);
     cx.notify();
@@ -264,7 +277,8 @@ export default class Notifications extends View {
 
   // The phone's pager row: Previous, "n / total" with a dot per question, Next.
   pager(t, at) {
-    const n = this.open.length;
+    const open = this.open;
+    const n = open.length;
     const step = (id, icon, label, by) => div().id(id).w(28).h(28).flex().items_center().justify_center().rounded(8)
       .text_color(n > 1 ? t.foreground : t.dim)
       .when(n > 1, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
@@ -275,28 +289,30 @@ export default class Notifications extends View {
       .child(step("page-previous", "chevron-left", "Previous", -1))
       .child(v_flex().items_center().gap(4)
         .child(div().text_size(12).text_color(t.muted).child(`${at + 1} / ${n}`))
-        .when(n > 1 && n <= MAX_DOTS, (el) => el.child(h_flex().gap(4).items_center().children(this.open.map((q, i) => i === at
+        .when(n > 1 && n <= MAX_DOTS, (el) => el.child(h_flex().gap(4).items_center().children(open.map((q, i) => i === at
           ? div().w(8).h(8).rounded(4).border(1).border_color(t.foreground).bg(t.accent)
           : div().w(6).h(6).rounded(3).bg(t.strong))))))
       .child(step("page-next", "chevron-right", "Next", 1));
   }
 
-  // The phone card's meta line: kind and severity as glyphs, where it came from, then its age.
+  // The meta line: kind and severity as glyphs, the system, then the project, the source (the
+  // session the question comes from) and its age — as the bell mode's row names them.
   meta(t, q) {
     const m = metaOf(q);
-    const tone = m.severity === "critical" ? t.errorText : m.severity === "warning" ? t.warning : t.muted;
+    const tone = m.severity === "critical" ? t.errorText : m.severity === "warning" ? t.blocked : t.muted;
     const tag = (id, icon, word, color) => div().id(id).w(24).h(22).flex().items_center().justify_center().rounded(6)
       .border(1).border_color(t.border).text_color(color).tooltip(word).child(svg(`mods/${MOD}/${icon}.svg`).size(14));
-    const session = sessionOf(q);
-    const place = m.origin?.place ?? (session ? `Session ${session}` : null);
+    const listed = (shared(SHARED)?.questions ?? []).find((x) => x.id === q.id);
+    const project = listed?.project ?? projectOf(q.repository) ?? NO_PROJECT;
+    const source = listed?.source ?? sourceOf(q);
+    const where = `${project}, ${source}`;
     return h_flex().id("page-meta").gap(6).items_center().text_size(12).text_color(t.muted)
-      .child(tag("page-kind", "question", "Question", t.blocked))
+      .child(tag("page-kind", "question", LABELS[kindOf(q)], t.blocked))
       .child(tag("page-severity", m.severity, m.severityLabel, tone))
       .when(Boolean(m.origin), (el) => el.child(m.origin.system === CLAUDE_CODE
         ? tag("page-system", "sparkles", m.origin.system, t.foreground)
         : div().h(22).px(8).flex().items_center().rounded(6).border(1).border_color(t.border).child(m.origin.system)))
-      .when(Boolean(place), (el) => el.child(div().flex_1().min_w(0).truncate().tooltip(place).child(place)))
-      .when(!place, (el) => el.child(div().flex_1()))
+      .child(div().id("page-where").flex_1().min_w(0).truncate().tooltip(where).child(where))
       .child(div().flex_none().child(m.age));
   }
 
@@ -348,7 +364,7 @@ export default class Notifications extends View {
         .child(title("Notifications"))
         .child(this.problem
           ? message(h_flex(), { marker: div() }).child(div().flex_1().min_w(0).child(this.problem))
-          : div().text_color(t.muted).child(this.loaded ? "Nothing is waiting on you." : "Reading Backlog…"));
+          : div().text_color(t.muted).child(!this.loaded ? "Reading Backlog…" : this.all.length ? NOTHING_MATCHES : "Nothing is waiting on you."));
     }
     const spec = q.answer;
     const summary = q.summary && q.summary !== q.title ? q.summary : null;
@@ -384,9 +400,76 @@ export default class Notifications extends View {
     run(OPEN_PAGE);
   }
 
+  // The filters move the pager too, so they live in shared state (needs-you.js FILTER).
+  // A pick the new filters hide moves to the list's first row, so the highlighted row stays the
+  // question the page shows.
+  setFilter(change, cx) {
+    const filter = { ...ALL, ...(shared(FILTER) ?? {}), ...change };
+    setShared(FILTER, filter);
+    const published = shared(SHARED);
+    const picked = (published?.questions ?? []).find((q) => q.id === shared(PICKED)?.id);
+    if (picked && !passes(filter, picked)) {
+      const first = firstListed(published, filter);
+      if (first && passes(filter, first)) setShared(PICKED, { id: first.id, at: Date.now() });
+    }
+    this.dropping = false;
+    cx.notify();
+  }
+
+  // Above the list: the project dropdown, then All, Approvals and Questions with their counts.
+  filters(t, list) {
+    const chosen = list.projects.find((p) => p.on) ?? list.projects[0];
+    const option = (p, i) => h_flex().id(`notifications-project-${i}`).gap(8).px(8).h(26).items_center().rounded(5).text_size(12).cursor_pointer()
+      .text_color(p.on ? t.foreground : t.muted)
+      .when(p.on, (el) => el.bg(t.selected))
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => this.setFilter({ project: p.key }, cx))
+      .child(div().w(12).flex_none().text_color(t.accent).child(p.on ? "✓" : ""))
+      .child(div().flex_1().min_w(0).truncate().child(p.label));
+    const trigger = h_flex().id("notifications-project").w_full().gap(4).px(8).h(28).items_center().rounded(6)
+      .border(1).border_color(this.dropping ? t.accent : t.border).bg(t.background).cursor_pointer().text_size(12)
+      .tooltip("Project")
+      .child(div().flex_1().min_w(0).truncate().child(chosen.label))
+      .child(div().flex_none().text_color(t.dim).child("▾"));
+    return v_flex().id("notifications-filters").flex_none().px(4).pb(6).gap(6)
+      .child(Popover.new("notifications-project-drop").anchor("top_left")
+        .open(this.dropping)
+        .on_open_change((o, cx) => { this.dropping = o; cx.notify(); })
+        .trigger(trigger)
+        .content(v_flex().w(220).p(4).gap(1).mt(4).rounded(8).bg(t.popover).border(1).border_color(t.border)
+          .children(list.projects.map(option))))
+      .child(h_flex().flex_wrap().gap(6).children(list.kinds.map((k) => chip(h_flex().id(`notifications-kind-${k.id}`), { selected: k.on })
+        .cursor_pointer()
+        .on_click((_e, cx) => this.setFilter({ kind: k.id }, cx))
+        .child(`${k.label} ${k.count}`))));
+  }
+
+  // One project's group: its name and count, foldable, then its questions.
+  group(t, g) {
+    const open = !this.folded.has(g.key);
+    return v_flex().id(`notifications-group-${g.key || "none"}`).flex_none().gap(2).mb(6)
+      .child(h_flex().id(`notifications-fold-${g.key || "none"}`).h(28).px(8).gap(6).items_center().rounded(6).cursor_pointer()
+        .font_semibold().hover((s) => s.bg(t.hover))
+        .tooltip(open ? `Fold ${g.name}` : `Unfold ${g.name}`)
+        .on_click((_e, cx) => { if (open) this.folded.add(g.key); else this.folded.delete(g.key); cx.notify(); })
+        .child(div().w(12).flex_none().text_color(t.muted).child(open ? "▾" : "▸"))
+        .child(div().flex_1().min_w(0).truncate().child(g.name))
+        .child(div().flex_none().text_size(11).text_color(t.blocked).child(String(g.count))))
+      // Two lines a row: the title, then its kind, source and age.
+      .when(open, (el) => el.children(g.rows.map((r) => v_flex().id(`notification-${r.id}`).py(6).pl(26).pr(8).gap(2).rounded(design.rowRadius)
+        .when(r.selected, (s) => s.bg(t.selected))
+        .hover((s) => s.bg(t.hover))
+        .cursor_pointer()
+        .on_click(() => this.openPage(r.id))
+        .child(div().w_full().min_w(0).truncate().tooltip(r.title).child(r.title))
+        .child(h_flex().w_full().gap(8).text_size(11).text_color(t.muted)
+          .child(div().flex_1().min_w(0).truncate().child(r.source ? `${r.kind}, ${r.source}` : r.kind))
+          .child(div().flex_none().child(r.age))))));
+  }
+
   menuView(t) {
     const published = shared(SHARED);
-    const list = rowsFrom(published, shared(PICKED));
+    const list = listOf(published, shared(FILTER) ?? ALL, shared(PICKED));
     const label = bellLabel(published, list.error ? "showing the last list read" : null);
     return v_flex()
       .id("backlog-notifications")
@@ -399,18 +482,13 @@ export default class Notifications extends View {
       .text_size(13)
       .text_color(t.foreground)
       .child(sectionHeader(h_flex().id("notifications-head").tooltip(label))
-        .child(div().flex_1().child("4 · NOTIFICATIONS"))
+        .child(div().flex_1().child("NOTIFICATIONS"))
         .child(div().flex_none().text_color(list.error ? t.dim : t.muted).child(svg(`mods/${MOD}/bell.svg`).size(12)))
         .when(list.count > 0, (el) => el.child(badge(div()).child(String(list.count)))))
+      .when(list.filters, (el) => el.child(this.filters(t, list)))
       .child(v_flex().id("notifications-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
         .when(Boolean(list.empty), (el) => el.child(div().px(8).py(4).text_size(11).text_color(t.muted).child(list.empty)))
-        .children(list.rows.map((r) => rowStyle(h_flex().id(`notification-${r.id}`), { selected: r.selected })
-          .cursor_pointer()
-          .on_click(() => this.openPage(r.id))
-          // The design's needs-you dot: the state colour ringed in its own tint.
-          .child(div().w(10).h(10).rounded(5).flex_none().bg(t.blocked).border(2).border_color(t.warning))
-          .child(div().flex_1().min_w(0).truncate().tooltip(r.title).child(r.title))
-          .child(div().flex_none().text_size(11).text_color(t.muted).child(r.age)))));
+        .children(list.groups.map((g) => this.group(t, g))));
   }
 
   render() {

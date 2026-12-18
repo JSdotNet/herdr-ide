@@ -4,7 +4,7 @@ The herdr half of the Backlog tooling. Install it under herdr beside
 [`backlog-tools`](../backlog-tools/README.md), the shared plugin, which it declares as a
 dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md); both may share one `~/.claude`.
 
-It holds four skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager), [`execute-plan`](#execute-plan) and [`sequencer`](#the-sequencer), beside the herdr layout and mods below,
+It holds six skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager), [`execute-plan`](#execute-plan), [`sequencer`](#the-sequencer), [`pr-walkthrough`](#pr-walkthrough) and [`pr-review`](#pr-review), beside the herdr layout and mods below,
 the `start-claude.ps1` launcher and the [pull-request hook](#pull-requests). It is the home of
 the parts that only work in herdr — the herdr side of the session-host port local ADR 0038 names —
 so a herdr counterpart of `backlog-desktop`'s `execute-plan` or `dispatch-sessions` lands here,
@@ -291,6 +291,68 @@ On unavailable the runner walks `.devbook/factory.json` with its local sequencer
 gate in the session. `tests/sequencer.test.mjs` drives the relay against a stand-in listener,
 settings file and headers helper.
 
+## pr-walkthrough
+
+`skills/pr-walkthrough` walks the person through a teammate's pull request before they review it:
+what changed and why, as three to seven ordered steps tied to files and lines, talked through in
+chat one step at a time. It is user-invoked (`/backlog-herdr:pr-walkthrough <pull request>`),
+explains and never judges, posts nothing to GitHub, and never checks out, edits or runs the branch,
+so it is no flow and never meets the delivery gate.
+
+`assets/walkthrough.mjs <command> <pull request>` does every read and write; the skill names only
+its commands, and a bare number means the checkout's `origin`, read with git, not gh:
+
+| Command | Does |
+| --- | --- |
+| `read` | the title, description, commits, closed issues, `head`, each changed file's hunks, and whether a walkthrough is saved for `head` |
+| `diff [path]` | the diff, put together from the pull request's file list, so it also works past the 300 files GitHub's diff endpoint refuses; a binary or too large file says it has no patch |
+| `issues` | the closed issues with their comments, the conversation, the reviews with a body and the line threads |
+| `file <path>` | one file at `head`, its lines numbered, from the contents API |
+| `save @<file>` | checks every step's lines lie in one hunk and every hunk is in a step or `rest`, then stores the walkthrough |
+| `show <step>` | one saved step with its diff lines |
+| `remark @<file>` | checks and appends a remark, `from` `"person"` (the default) or `"review"`, for the `pr-review` skill's own |
+| `review @<file>` | checks a [`pr-review`](#pr-review) run's remarks, each on a line of the diff, replaces that skill's undecided remarks with them, keeps every decided one and every remark of the person, records the run at `head`, and answers how many undecided remarks of each kind wait |
+
+Every gh call goes through `runGh` in its copy of `github-accounts.mjs`, as the
+[account chosen for the repository](#github-account-per-repository), and only reads: `pr view`,
+`issue view` and `api` GETs. It stores, outside every repository, where the herdr tabs read them:
+
+```text
+<herdr app home>/backlog/reviews/<owner>__<name>/<number>/   lower case; the app home is $HERDR_APP_HOME, else ~/.config/herdr-app
+  walkthrough.json   { repository, number, head, writtenAt, gist, steps, rest }
+  remarks.json       [{ id, head, from, decision: null | "approved" | "rejected", kind, file, line, side, text, drafted?, editedAt?, posted? }]
+  review.json        { repository, number, head, ranAt, remarks }   the last pr-review run, written also when it found nothing
+```
+
+Each file is written beside and renamed, so a tab that polls never reads half of one.
+`remarks.json` is changed only through `assets/remarks-store.mjs`, which takes the file's lock
+(`remarks.json.lock`, created only when none is there; one older than 15 seconds is taken over),
+reads the file again, applies the change to what it read, writes and lets go. The
+[Remarks tab](#the-remarks-tab) changes it through a byte-for-byte copy of that module, so a remark
+the session saves while the person decides one is never lost. The walk
+and its primer idea are adapted from two MIT-licensed skills; `NOTICE` names them, and no code was
+taken from either. `tests/pr-walkthrough.test.mjs` holds the checks, the commands against a stand-in
+gh and the storage folder.
+
+## pr-review
+
+`skills/pr-review` reviews a teammate's pull request and drafts the remarks for the person to
+decide in the Remarks tab. It is user-invoked (`/backlog-herdr:pr-review <pull request>`), posts
+nothing to GitHub, and never checks out, edits or runs the branch, so it is no flow and never meets
+the delivery gate. It reads through [`pr-walkthrough`](#pr-walkthrough)'s `walkthrough.mjs`, as the
+same account, and saves with its `review` command.
+
+It reads the changed files whole at the head commit with their callers and the repository's own
+`AGENTS.md`, `CLAUDE.md` and decision records, and looks, in order, for wrong behaviour and missed
+edge cases, broken contracts, security problems, broken repository rules, and tests that no longer
+prove what they should; style only under a repository rule the remark names. It skips what an open
+thread already says, checks each remark once more against the code, and drops one that cannot
+name what goes wrong. Each remark is a Problem, Question or Suggestion on a line of the diff, in one
+to three sentences, saved `from: "review"` and undecided, most serious first. A rerun replaces the
+skill's own undecided remarks; decided ones and the person's stay. `review.json` records each run
+and its head commit, an empty one too, and `read` answers `reviewed`: `none`, `current` or
+`outdated`.
+
 ## Install
 
 Under herdr, inside a session started at the repository root, after `backlog-tools`:
@@ -362,7 +424,7 @@ Apache-2.0 project) and says in `CHANGES.md` where it came from and what changed
 
 | Copy | Derived from | Why |
 | --- | --- | --- |
-| `mods/backlog-usage` | Power Tools `agent-usage` at `a611f0b` | Windows paths put every project in "Other folders" and left each worktree a project of its own |
+| `mods/backlog-usage` | Power Tools `agent-usage` at `a611f0b` | Windows paths put every project in "Other folders" and left each worktree a project of its own; Backlog adds the Claude accounts, each account's week as far as it is known, and `statusline.mjs`, the statusline reading's writer |
 | `mods/backlog-chat` | Herdr Zoo `claude-chat` at `b5f79d4` | Backlog's header and question card ([The chat](#the-chat)); it worked on Windows as it was |
 | `mods/backlog-changes` | Power Tools `git-diff` at `a611f0b` | The selected session's diff, and notes on its lines a session reads from Backlog ([The Changes tab](#the-changes-tab)) |
 | `mods/backlog-artifacts` | Power Tools `file-editor` at `a611f0b`, its HTML preview alone | The Artifacts tab ([Artifacts](#artifacts)); its `html-preview.py` found no Chrome on Windows, which keeps it off `PATH` |
@@ -395,6 +457,22 @@ The committed part shows by default when nothing is uncommitted, and is left out
 branch itself and on a detached HEAD; a part the person picked stays picked while the same session
 is followed. Nothing followed leaves the pane empty. Commits, stage and revert are upstream's.
 
+A [pull request's page](#a-pull-requests-page) is followed instead of any session: the pane shows
+`refs/backlog/reviews/<number>` against `refs/backlog/review-bases/<number>` from their merge base,
+the branch source above, titled `#<number>` and *Pull request vs <base>*, once the page has fetched
+it into the clone (`backlog.reviewChanges`). Until then it says *Fetching the pull request…*; without
+a clone folder *This repository has to be cloned to see the diff here. Set its clone folder in
+Backlog.*; a failed fetch, or Backlog not answering for the clone folder, says why (`changes.js`
+`reviewShown`). A re-pick fetches again and a new head is shown again; **Edit file** is not offered,
+since the clone's working tree holds another branch. A step clicked in the page's
+[Walkthrough tab](#the-walkthrough-tab) (`backlog.reviewJump`) shows its file scrolled to its lines,
+marked in the accent colour, on the old side for removed code (`changes.js` `jumpRows`); a remark
+picked in the [Remarks tab](#the-remarks-tab) does the same for its line and draws the remark under
+it — its kind, line and decision, then its words (`withRemark`). A click on a line of the pull
+request's diff opens *Your remark*: the line, its side when a split row has two, a kind (Problem,
+Question or Suggestion) and the words; **Add remark** saves it already approved into `remarks.json`
+through `backlog-reviews`' `remarks.mjs` (`own-remark.js`). It never becomes a Backlog change note.
+
 A plan session — its tab titled `<tag>:execute-plan`, or its command running `execute-plan +<tag>`
 — does its work in its entries, so its own checkout is no guide. It gets a third part, preferred
 while nothing is uncommitted: **Plan · N**, what `origin/plan/<slug>` (the `integrationBranch` in
@@ -403,7 +481,7 @@ else `origin/main`; it appears once that branch exists on `origin`. A project ma
 (`backlog.agent=project-manager`) changes no files, and the pane says so instead of showing the
 clone's diff.
 
-A click on a line of the uncommitted diff opens a note editor: the line, the side when a split
+A click on a line of a session's uncommitted diff opens a note editor: the line, the side when a split
 row has two, and the note. **Save note** posts it to the listener's `POST /change-notes` under the
 Herdr mods grant, which keeps it as a Backlog note on that file and line — `chapterPath` the
 file's repository path, the line its index, the quoted line in its body — at the repository's
@@ -546,6 +624,37 @@ rules, held by `deferred-picks.test.mjs`. Leaving Don't ask changes what
 `gh pr create` it denied there now asks the person. `screen.js` reads the footer and the command
 line and lists the choices, held by `screen.test.mjs`.
 
+The chips at the right of the chat header's subtitle line, before search and ⚙, set per group of
+tool calls whether its rows show (the chip lit in the accent) or collapse (dim); a click flips one,
+its tooltip names the group's tools, and nothing is hidden. Every chat follows them (`chat.look`'s
+`groups`). In a pane too narrow for them beside the title, they move to a line of their own
+under the header, wrapping right-aligned onto more lines rather than cutting a chip. A fork note
+in the header truncates instead of moving them.
+
+| Chip | Calls | By default |
+| --- | --- | --- |
+| (none) | messages: yours, Claude's, notes and its questions | always shown |
+| Failed | any call whose result is an error, whatever its tool | Show |
+| Changes | Edit, Write, MultiEdit, NotebookEdit | Show |
+| Agents | Agent (Task) | Show |
+| Commands | Bash, PowerShell, BashOutput, KillShell | Collapse |
+| MCP | every `mcp__` tool, Backlog's included | Collapse |
+| Reading | Read, Grep, Glob, WebFetch, WebSearch, LSP, NotebookRead, the MCP resource tools | Collapse |
+| Other | the rest: Skill, ToolSearch, Monitor, the Task list tools, … | Collapse |
+
+Consecutive collapsed calls fold into one row, `▸ 7 steps · 3 commands · 4 reading`, that a
+click opens in place, in the last turn, each earlier turn's reply, an earlier turn once opened, and
+a sub-agent's conversation. A search hit inside one opens it, and a folded one says how many hits
+it holds. The Reset at the chips' end, there while a group differs from its default, takes the
+defaults for the groups alone; the ⚙ Reset leaves them. A look saved with the old Tool calls: Hide
+collapses every group. `filter.js` holds the groups, the chips' words and placement, and the runs,
+held by `filter.test.mjs`.
+
+Claude's text keeps its line breaks, as the terminal shows them: a multi-line report, such as the
+orchestrator's end-of-tick report, reads a line each. Code blocks (in a list item too), code spans,
+HTML blocks, tables, lists and headings are left as written (`markdown.js`, held by
+`markdown.test.mjs`).
+
 `mods/backlog-chat/CHANGES.md` lists every change to the original.
 
 ## The Activity pane
@@ -645,17 +754,25 @@ lists arc42 chapters 1, 2 and 10, the ones it reads.
 
 | Part | Shows | Through |
 | --- | --- | --- |
-| Search | filters the tree to the chapters whose name or path holds every word | — |
-| Areas | one chip per area — All, Domain, arc42, ADR, C4, Quality, Tech, Design, AI — with its chapter count; the selected one, filled in the brand, narrows the tree; C4 also opens the C4 view. Domain, arc42, Tech, Design and AI lead with the desktop's `DevbookAreaIcon` glyph — Lucide's boxes, landmark, cpu, palette and sparkles — drawn at 14 px as a stroke SVG in the chip's ink | `area-<key>.svg` beside the mod |
-| States | Built, Building, Planned and Drift toggles with their counts; a state toggled off is struck through and its chapters, requirements and invariants leave the tree | the delivery states below |
-| This session | pinned above the tree: a teal dot, "This session", the session's name and its entry's title, an "Only these" toggle that narrows the tree to the chapters below, then each chapter related to the session with an 8 px dot in its sync verdict's ink — the header badge's verdict, none when it has none — and a chip per reason | see below |
-| Tree | each devbook folder (under All, led by its area's glyph after the chevron), its subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), each chapter read with `readTextFile`; read again every 30 seconds and after a note is posted |
+| Bar | one 40 px row, the design's Compact artboard: the area menu's button (the picked area's glyph, name and count), the search, and the delivery-state filter's button, badged with how many states are off; the filter is not drawn for a view area | — |
+| Area menu | Domain, arc42, ADR, C4, Quality, Tech, Design, AI, each with its chapter count — C4 and Quality marked as views. One area is always picked, and there is none of everything: the tab opens on the area of the session's first related chapter, else Domain, until the reader picks one. Only the picked area's chapters are read; the others are counted from the file list, and while a search is typed only the picked area is counted. Domain, arc42, Tech, Design and AI lead with the desktop's `DevbookAreaIcon` glyph — Lucide's boxes, landmark, cpu, palette and sparkles — drawn at 14 px as a stroke SVG | `area-<key>.svg` beside the mod |
+| Search | filters the picked area's list to the chapters whose name or path holds every word | — |
+| States | the filter's popover: Built, Building, Planned and Drift toggles with their counts; a state toggled off is struck through and its chapters, requirements and invariants leave the list | the delivery states below |
+| This session | a 30 px strip under the bar: a teal dot, "This session", the session's name and its entry's title and how many chapters relate, and an "Only these" toggle that narrows the list to them. Pressed, it unfolds into each chapter related to the session with an 8 px dot in its sync verdict's ink — the header badge's verdict, none when it has none — and a chip per reason | see below |
+| Body | one region under the strip, its scrollbar always drawn: the picked area's list; an open chapter, under a back bar that returns to the area; the C4 view; or Quality's proof per boundary | — |
+| List | the picked area's subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); arc42 holds its C4 chapters and its quality chapter, ADR its decision records; each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), the picked area's chapters read with `readTextFile`; read again every 30 seconds, after a note is posted and when another area is picked |
+| Quality | the desktop's Quality tab: a boundary picker — Architecture, then each bounded context, each with how many of its claims block the next testing level — over the boundary's proof: the trace's commit, run and testing level, the blocking count, the testing-level ladder, a bar per kind of claim by highest linked level, its shape, then its claims grouped by the first flag that blocks them, each row with its level chips, proof mark and level-tagged flags. A claim opens its chapter's Requirement view at that rule, its card shown | the latest `trace.json` on `origin/evidence/main` (else `evidence/main`), `git show` from the session's checkout; the domain requirements and invariants files and arc42 10 with `readTextFile`; `mods/backlog-devbook/quality-proof.js` ports `Backlog.Modules.Devbook/Quality`, held by `quality-proof.test.mjs`; an untraced claim carries no `no run` or `stale run` flag, since herdr has no scenario catalog to check runs against |
 | Notes | each chapter's open notes, the default branch's; in the reading pane, each section's too — see below | `list_knowledge_chapters`; a section's with `devbook_list_notes` |
 | Chapter header | the chapter's path in mono 11 px, its kind tag and title, then a chip row: its status, its sync verdict, the session's reasons and its open notes — see below | the chapter's own `meta`, the verdicts, "This session" and the note counts |
 | Chapter | the chosen chapter's body as Markdown, selectable, below the title and `meta` block the header draws; above it, a "changed here" mark for each heading the session's worktree added or renamed | `readTextFile` from the worktree into `TextView.markdown`; the headings against `git show <merge-base>:<path>`, a renamed chapter's at its old path |
 | Links | LINKS at the chapter's foot: a chip per C4 element, citing decision, related and depends-on chapter and referencing entry, then Open in Backlog — see below | the tree's chapter models, the in-progress entries and the session's |
 | Note box | opens on a selection; Post note sends the selected words quoted, then the note, to the section the selection starts in. Notes land on the default branch, so the box first checks that address against the chapter's copy where the worktree's HEAD left the default branch, whenever the worktree's text differs from it — committed, uncommitted or unpushed, whatever *This session* lists (`note-target.js` `defaultCopy`): a chapter new on the branch, or a section whose heading that copy lacks, says so in the box before Post note, and the note goes to the nearest enclosing heading the copy has, else to the chapter; a renamed chapter's note goes to its path there | `devbook_post_note`, kind `comment`, with the session's `sessionId`; the address against `git show <merge-base>:<path>` |
-| Footer | the repository and where the tree was read: `worktree <folder>`, or `Default branch` | — |
+| Footer | the repository and where the list was read: `worktree <folder>`, or `Default branch` | — |
+
+What reaches across areas — a decision record's touches, the quality chapter's journeys, the C4
+view's DOCUMENTED BY and the LINKS row's reverse scan — reads every chapter of the worktree on its
+first need (opening a record or the quality chapter, picking C4) and holds them five minutes; until
+then the LINKS row scans the picked area alone.
 
 A session with no worktree, or one with no chapter under `.devbook/`, falls back to the app under
 the Herdr mods grant: the tree from `list_knowledge_chapters`, a chapter from
@@ -871,13 +988,14 @@ file is `~/.claude/backlog/sync-verdicts.json`, the branch's files are its diff 
 entries are `list_entries` then `read_item`, read again every five minutes.
 
 `mods/backlog-devbook/navigator.js` turns the tree, the delivery and the reader's choices into the
-chips, the toggles and the rows, held by `navigator.test.mjs`. An area is a chapter's folder, with
-arc42 split into `adr/` (ADR), `c4/` (C4), `10-quality…` (Quality) and the rest. A toggle counts
+area menu, the toggles and the rows, held by `navigator.test.mjs`. An area is a chapter's folder,
+with arc42 split into `adr/` (ADR) and the rest; C4 and Quality are views and hold no chapter. A
+toggle counts
 each requirement and invariant, and a chapter as one in its own state when it has none or when no
 rule of it carries that state (a verdict on the file). The kind tags are
 CTX (`context.md`, `dependencies.md`), DOM, MOD, INV, FEAT and REQ in the domain, and ADR, C4, QS
 and ARC in arc42. Every colour is a token of `backlog-theme.js`: `delivery` for the scale, the
-track and a hidden state's dot, `statusTones` for the pills, and `chip()` for the area chips.
+track and a hidden state's dot, and `statusTones` for the pills.
 
 The diagram views draw on one surface, the design's Model and C4 artboards, in gpui-kit with no
 browser and no image: a `#18181B` panel with a 1 px `#353539` edge holding boxes (a stereotype
@@ -937,7 +1055,7 @@ finds and parses the blocks, lays a sequence out and finds the changed steps as 
 held by `diagram-blocks.test.mjs`; `diagram-block-view.js` draws them.
 
 The C4 view, the design's C4 artboard, takes the reading pane in place of a chapter; opening a
-chapter closes it. The C4 area chip opens it where it was last left, at Context the first time; a
+chapter closes it, and that chapter's back bar opens it again. The C4 area opens it where it was last left, at Context the first time; a
 C4 card's Open view at its view; a C4 link chip at its element — a component at Components, a
 container at Containers, anything else at Context. Top to bottom:
 
@@ -955,7 +1073,10 @@ A press on a box focuses its element, the boundary its scope, so a container pic
 is the one Components draws; a level that has nothing inside its boundary says so and offers the
 containers that hold components. The model is the Structurizr DSL the repository keeps:
 `.devbook/arc42/workspace.dsl` and every `!include` it names, the generated
-`c4/generated/containers.dsl`, `components.dsl` and `code.dsl` among them, read from the worktree
+`c4/generated/containers.dsl`, `components.dsl` and `code.dsl` among them, read from the worktree —
+or, for a session without one, such as a project manager's, from the remote's default branch in its
+checkout (`git show origin/HEAD:<path>`, else `origin/main`), the level switch saying
+`workspace from <ref>` (`c4-source.js`, held by `c4-source.test.mjs`) —
 with `!identifiers hierarchical` — each element's id, kind, name, description, technology, tags and
 parent, the relationships and the views; deployment environments are skipped. A relationship is
 lifted to the box each end is drawn as at that level, and the ones between the same two boxes are
@@ -1225,9 +1346,10 @@ reads it through its own copy of `mods/backlog-agents/agent-settings.js`, held b
 | Setting | For | Launches with |
 | --- | --- | --- |
 | Folder, chosen with the folder picker | each of the four long-running agents | its tab's folder. Never the home folder, where Claude Code asks for workspace trust on every start: a chosen folder asks once at most |
-| Permission mode: Accept edits, Auto or Don't ask | the long-running agents and project managers; separately, the entry sessions the orchestrator and execute-plan start in their worktrees | `--permission-mode acceptEdits`, `auto` or `dontAsk`; `auto` when nothing is set. `bypassPermissions` is never offered, a stored one reads as `auto`, and the launcher refuses it |
+| Permission mode: Accept edits, Auto or Don't ask | the long-running agents and project managers; separately, the entry sessions the orchestrator and execute-plan start in their worktrees, and a pull request's [review session](#the-review-session) | `--permission-mode acceptEdits`, `auto` or `dontAsk`; `auto` when nothing is set. `bypassPermissions` is never offered, a stored one reads as `auto`, and the launcher refuses it |
 | Read installed plugin files without asking, off by default | the same two profiles | `--settings <herdr app home>/backlog/plugin-cache-read.json`, a file allowing `Read(~/.claude/plugins/cache/**)` and nothing else, so a skill reads its plugin's files with the file-read tool without a prompt; under another account `plugin-cache-read-<id>.json`, allowing that account's `plugins/cache/**` |
 | Model and effort: Claude's, or an alias (Opus, Fable, Sonnet, Haiku) and a level (Low to Max) | each of the four long-running agents | `--model <alias>` and `--effort <level>` after the profile's flags, so a Start, a resume and a restored terminal keep them; none for Claude's, which is the account's own default. A pick in the chat's dropdown lasts for that session alone |
+| GitHub account per repository | the review features' gh calls, see [GitHub account per repository](#github-account-per-repository) | `GH_TOKEN` for that gh child process alone; nothing for any other start |
 | Accounts, and who runs under which | see [Accounts](#accounts) | `--config-dir <the account's folder>`, before the mode; `--default-account` for Default chosen on purpose while accounts exist; nothing with no account |
 
 The switch is a settings file rather than `--add-dir`: an added folder the workspace trust does not
@@ -1258,6 +1380,7 @@ folder other than `~/.claude`, anywhere on disk.
 | A dispatched session or fixer | the account of its clone's `origin` repository; the entry sessions' account; Default |
 | A plan entry (execute-plan) | the plan repository's account; the account whose folder the plan session runs under (its `CLAUDE_CONFIG_DIR`); the entry sessions' account; Default |
 | New session | the account picked on its Account chip, shown once an account exists; else as a dispatched session, for the chosen repository |
+| A pull request's [review session](#the-review-session) | as a dispatched session, for the pull request's repository |
 
 The choice is configuration: no start picks an account by its remaining limit. A second account's
 folder needs, before a start uses it:
@@ -1281,6 +1404,32 @@ through their copy of `mods/backlog-agents/claude-files.js`, held byte for byte 
 herdr's `readTextFile`. An account folder anywhere on disk is read, and one that cannot be read
 leaves the others as they were.
 
+### GitHub account per repository
+
+gh can be signed in with several GitHub accounts, and a review must read and post as the right one.
+The Agents tab lists each repository `list_repositories` answers that is not archived, read under
+the Herdr mods grant through backlog-area's copy of `backlog.js`, with a dropdown of **Active
+account** — whichever account gh has active, the default — and each github.com account
+`gh auth status --json hosts` reports. The choice is kept in
+`<herdr app home>/backlog/github-accounts.json` as `{ "<owner/name>": "<login>" }`; Active account is
+no entry. A chosen account gh no longer has, or has with a failing token, stays chosen and reads
+*no longer signed in*: it is never replaced by another.
+
+Only the review features use the choice; every other gh call runs as gh's active account, as
+before. They run gh through `runGh(repository, args)` in `mods/backlog-area/github-accounts.js`,
+copied as `scripts/github-accounts.mjs` for Node and into each mod or skill that needs it, all held
+byte for byte by `tests/shared-copies.test.mjs`:
+
+| Step | Does |
+| --- | --- |
+| Look up | the repository's login in `github-accounts.json`, without regard to case; none runs gh as it is |
+| Token | `gh auth token --hostname github.com --user <login>`, passed to that one child process as `GH_TOKEN` (and `GITHUB_TOKEN` dropped from it). Never `gh auth switch`, so no other session's gh changes account |
+| Answer | `{ ok, code, stdout, stderr, repository, account, error }`; `error` names the account and the repository and what to do — sign the account in with `gh auth login`, or choose another here |
+
+No token is stored, logged, shown or answered: output that holds one, or anything shaped like a
+GitHub token, reads `[token hidden]`. `tests/github-accounts.test.mjs` holds the lookup, a
+signed-out account and the output.
+
 ## The Backlog layout
 
 `layouts/backlog.json` is the whole window: the top bar above, then left to right the menu, the
@@ -1291,18 +1440,18 @@ tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
 | Top bar | `topbar` | the window's title bar: the Backlog mark, Claude's weekly limit, today's token budget, the notifications bell — the [needs-you](#needs-you) poll — Stop all agents and, on Windows and Linux, the window buttons | `backlog-topbar` |
-| Menu | `sidebar` | shaping sessions, the long-running agents, the sessions by repository, then the open questions (Notifications); New session and the session menu, over a one-row footer: Add machine with the layout settings and Settings buttons beside it | `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-notify` (`props.role: "menu"`), `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
-| Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session, or the Notifications page | `backlog-chat`, the tab, `backlog-sessions` (New session) and `backlog-notify` (`props.view: "question"`) in a `views` stack: `chat`, `main`, `new`, `question` |
-| Activity, inside Session | `activity` | that session's entry, branch, pull request, tasks, context and artifacts, on the right of the `views` stack; shown and hidden by the Session header's Activity button, and hidden on the Notifications page | `backlog-session` |
+| Menu | `sidebar` | the mode switcher under the header, then one mode at a time in the `menu-modes` stack: Work — shaping sessions, the long-running agents, the sessions by repository — or the bell, the open questions; New session and the session menu, over a one-row footer: Add machine with the layout settings and Settings buttons beside it | `backlog-area` (`props.modes`, the switcher), `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-notify` (`props.role: "menu"`), `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
+| Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session, or one of its two pages: the Notifications page or a [pull request's page](#a-pull-requests-page) | `backlog-chat`, the tab, `backlog-sessions` (New session), `backlog-notify` (`props.view: "question"`) and `backlog-reviews` (`props.view: "review"`) in a `views` stack: `chat`, `main`, `new`, `question`, `review` |
+| Activity, inside Session | `activity` | that session's entry, branch, pull request, tasks, context and artifacts, on the right of the `views` stack; shown and hidden by the Session header's Activity button, and hidden on both pages | `backlog-session` |
 | Tool panes | `tools` | a `tool-tabs` stack, a tab each — drawn only while it has content: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Plan, a plan session's entries in waves; Delivery, a task session's delivery run; Evidence, the files its runs left in `.evidence/` | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` (`props.view: "plan"`); `backlog-delivery`; `backlog-evidence` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
 Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`, pinned at that
 width by `min` and `max` since herdr's `resizable` covers the whole body row, not one boundary.
 The header names no area — its content already does — so `props.label` is the rail's text and the buttons'
-tooltips. Collapse toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
+tooltips; the Menu's rail draws its modes' icons in place of the text ([The menu column](#the-menu-column)). Collapse toggles both (`layout.toggle`); the session and tool columns are weights, so they take the width.
 Full screen hides every other area and rail (`layout.hide`) and shows them again on the way out
-(`layout.show`); the Menu and the Queue have none (`props.full: false`); the Menu's header draws New session and Collapse (`newSession`, `mods/backlog-area/buttons.js`), New session showing the Session area's `new` view; the Session header draws Chat, Terminal and Activity before Full screen and Collapse (`activity`), and on the Notifications page only the last two. The session's full screen also zooms the focused pane of a split tab
+(`layout.show`); the Menu and the Queue have none (`props.full: false`); the Menu's header draws New session and Collapse (`newSession`, `mods/backlog-area/buttons.js`), New session showing the Session area's `new` view; the Session header draws Chat, Terminal and Activity before Full screen and Collapse (`activity`), and on either page — the Notifications page, a pull request's — only the last two (`onPage`, `sessionTabs` and `headerButtons` in `mods/backlog-area/buttons.js`). Each page hides the Activity pane and shows it again once the pages are left, only when a page hid it (`activityOnPage`): a pane the person hid stays hidden, also while moving from one page to the other. The session's full screen also zooms the focused pane of a split tab
 (`pane.zoom`); a fixed-width area is given a weight while full screen
 (`layout.resize`) and its width back after. The Queue starts open, unlike the design, so its mod
 starts polling at once and keeps the rail's count current once collapsed.
@@ -1312,11 +1461,12 @@ per child `title`, `layout.select` on click): herdr-app 0.1.20 takes a stack's `
 object naming a mod, and refuses the whole layout on the `"tabs"` shorthand. `tests/layout.test.mjs`
 holds every `header` in the layout to the fields that version accepts.
 
-It draws only the tabs that have content for what the panes follow, for a session picked in the menu
-and for a question picked in Notifications alike. Each pane says whether it has content for the
+It draws only the tabs that have content for what the panes follow, for a session picked in the menu,
+a question picked in Notifications and a pull request picked in Reviews alike. Each pane says whether it has content for the
 terminal it follows in herdr shared state `backlog.toolContent` (`{ [tab]: { key, has, at, mark } }`), and
 the header draws a tab when Layout settings has it on and its pane said yes for the current key: the
-picked terminal, `q:<question id>` for a question with no live terminal, else the focused agent. A
+picked terminal, `q:<question id>` for a question with no live terminal, `r:<owner/name>#<number>` for
+a pull request's page, else the focused agent. A
 tab whose pane has not said yet for that key is pending and is not drawn, so no tab shows only to
 vanish once clicked. A herdr mod copy starts only the first time its block shows, so a pane never
 selected would never say: the header warms it instead. Once a tab has been pending for three
@@ -1327,7 +1477,7 @@ per session followed. The copy then keeps running hidden and reports for every l
 person sees a brief flicker per warmed tab once per window or layout start. A pending active tab
 keeps its place until its pane says. For a question with no live terminal the panes follow nothing,
 and only the tabs its own evidence supports are drawn — Delivery for a run question, Devbook when it
-names the devbook. A tab the evidence supports is drawn whatever its pane said. A tab is hidden by
+names the devbook; for a pull request's page the panes follow nothing too, and Changes alone is drawn. A tab the evidence supports is drawn whatever its pane said. A tab is hidden by
 not drawing it, never by `layout.hide`, so it never fights Layout settings; when the active tab is
 not drawn, the first drawn one is selected. With no tab to draw the header says *Nothing to show for
 this session* (or *… for this question*), and the Tool panes collapse to their rail on their own,
@@ -1387,7 +1537,7 @@ resolves it, never the repository. Settings beside it still opens herdr's own se
 | Part | Node ids |
 | --- | --- |
 | Top bar | `topbar` |
-| Menu, and each of its parts: Shaping, Agents, Projects (Notifications goes with the Menu) | `sidebar`; `backlog-shaping`, `backlog-agents`, `backlog-projects` |
+| Menu, and each of its Work mode's parts: Shaping, Agents, Projects (the bell mode goes with the Menu) | `sidebar`; `backlog-shaping`, `backlog-agents`, `backlog-projects` |
 | Tool panes, and each tab: Changes, Devbook, Artifacts, Plan, Delivery, Evidence | `tools`; `changes`, `devbook`, `artifacts`, `plan`, `delivery`, `evidence` |
 | Queue | `queue` |
 
@@ -1399,9 +1549,12 @@ be turned off — turn off the column instead — and hiding the shown tab selec
 A part inside a column that is off keeps its own switch for when the column comes back. With the
 Menu off, the palette's **Backlog layout settings** is the way back. With the top bar off the
 window has no title bar to drag and, on Windows and Linux, no window buttons; the switch says that
-it also stops notifications and the menu's needs-you badges, since the top bar's bell is the
-[needs-you](#needs-you) poll. The palette's **Answer what Backlog is waiting on** still opens the
-Notifications page. The Menu's Notifications part has no switch of its own: it goes with the Menu. `mods/backlog-area/layout-settings.js`
+it also stops notifications, the menu's needs-you badges and the Reviews poll, since the top bar's
+bell is the [needs-you](#needs-you) poll and the bar runs the [Reviews](#reviews) poll. The palette's **Answer what Backlog is waiting on** still opens the
+Notifications page. The Menu's bell mode has no switch of its own: it goes with the Menu. The
+[menu's modes](#the-menu-column) are no parts either: switching one selects a child of the
+`menu-modes` stack and never hides or shows a part, so a part turned off stays off in every mode.
+`mods/backlog-area/layout-settings.js`
 holds the rules, held by `tests/layout-settings.test.mjs` against the layout's own ids.
 
 #### Mods update
@@ -1491,10 +1644,21 @@ lights stay, at the root's `traffic_lights`, and the brand leaves them room insi
 The weekly meter runs Agent Usage's limits step — `collect.mjs --limits` in the installed
 `backlog-usage`, the same light poll its glance makes — every minute while the window is visible,
 and takes the reading the Agent Usage dialog publishes in `backlog-usage.limits` when that one is
-newer. It reads *—* until Claude Code's statusline has written a reading. A click opens the Agent
+newer. It reads *—* until a statusline has written a reading into
+`<account folder>/statusline/.usage-cache.json`; nothing Backlog installs writes one, and
+`backlog-usage`'s `statusline.mjs` is the writer to wire in by hand (below). A click opens the Agent
 Usage dialog. The meter is the Default account's (`~/.claude`); once another
 [account](#accounts)'s folder holds a statusline reading, a short line beside it names each, as
-`Work 70%`, and the Agent Usage dialog offers a choice of account over its ranges.
+`Work 70%`. The Agent Usage dialog offers a choice of account over its ranges, and shows a row for
+each account under the verdict: its reading, else the weekly limit its transcripts say it hit and
+when that resets, else why there is nothing — never a percentage no reading gave.
+
+`statusline.mjs` takes the document Claude Code pipes to an account's `statusLine` command, writes
+its `rate_limits` to that account's cache file, and hands the same document on to the command given
+after `--`, printing what that prints. To wire it, put it in front of the account's own command in
+its `settings.json`:
+`"statusLine": { "type": "command", "command": "node <herdr app home>/mods/backlog-usage/statusline.mjs -- <the command there before>" }`.
+Claude Code passes `rate_limits` only to claude.ai subscribers, after a session's first reply.
 
 The budget meter and Stop all agents read `get_agent_limits` every 30 seconds while the window is
 visible (local ADR 0080 §4, §6). The meter is today's uncached spend — the figure
@@ -1509,6 +1673,9 @@ and shows the count `backlog.needsYou` holds, from byte copies of `backlog-notif
 `backlog-queue`'s `backlog.js` (`tests/shared-copies.test.mjs` holds them). A click opens the
 Notifications page in the Session area on the oldest open question.
 
+The bar also runs the [Reviews](#reviews) poll every 2 minutes while the window is visible, from its
+copy of `backlog-reviews`' `reviews-poll.js`, and publishes `backlog.reviews`.
+
 ## Needs you
 
 The top bar's bell reads `list_needs_you` every 5 seconds while the window is visible, backing off to
@@ -1517,37 +1684,52 @@ through the question relay (local ADR 0041), a delivery run's gate, a long-runni
 raises a herdr notification through `notify()` for each new one and shows the count on the bell.
 With the top bar off nothing polls: the chat's question card reads Backlog itself only while `backlog.needsYou` was never published; turned off mid-session, the last list stays until the next restart.
 
-The questions are listed in the Menu's fourth part, **4 · NOTIFICATIONS** (`backlog-notify`, props
-`{ "role": "menu" }`): the bell's count and tooltip in its header, then one row per open question,
-oldest first, with a needs-you dot, its title and its age, the picked one highlighted; with none,
-*Nothing waiting on you.* It polls nothing itself.
+The questions are listed in the Menu's bell mode, **NOTIFICATIONS** (`backlog-notify`, props
+`{ "role": "menu" }`), the last child of the [menu's](#the-menu-column) `menu-modes` stack: the bell's
+count and tooltip in its header, then the filters, then the list. It polls nothing itself.
+
+- **Groups.** One foldable group per project, with its count, named by the repository's alias from
+  `list_repositories`, else its owner/name. The questions without a repository sit under *No
+  project*, last; the other groups are ordered by their oldest open question, so a filter never
+  reorders them, and the questions inside a group oldest first.
+- **Rows.** The title, then its kind, where it came from and its age; the picked one highlighted. A
+  delivery run's question (subject `sessions/run/<runId>`) is an *Approval*, every other one a
+  *Question*. Where it came from: *Delivery run*, the name of the session it waits in (its herdr
+  tab's, else its terminal's; *Claude session* when it runs nowhere here), else the place or system
+  its origin names.
+- **Filters.** A project dropdown, *All projects* first, then *All*, *Approvals* and *Questions*
+  with their counts in the chosen project. They live in `backlog.notificationFilter`
+  (`{ project, kind }`), so the page's pager reads them too. With nothing waiting they are hidden and
+  the list says *Nothing waiting on you.*; with nothing let through, *Nothing matches these filters.*
 
 A question is answered on the **Notifications page**, the Session area's `question` view
 (`backlog-notify`, props `{ "view": "question" }`), the phone's card filling the area: on top the
 pager — Previous, *n / total* with a dot per question, Next — then the meta line — the kind and
-severity as glyphs, where the question came from and its age — then the whole title, the summary and
+severity as glyphs, the system, then the project, the source and the age — then the whole title, the summary and
 the question's Markdown body, the evidence the asker gave, scrolling above the answers. A delivery run's
 stages in that body (its `run-stages` fence) are a row of steps, as on the Backlog app's cards: a press
 opens what a stage reported, and a blocked stage or one without evidence starts open. It answers
 through `answer_question`, as this desktop, so the phone app and the Backlog app see the same
 question answered, then moves to the next open question; with none left it says *Nothing is waiting
-on you* and stays. It reads `list_needs_you` for the full questions only while it shows. The Session
+on you* and stays. It reads `list_needs_you` for the full questions only while it shows. Previous,
+Next and the move after an answer follow the list: its order, through what its filters let through. The Session
 header names it *Notifications* and draws no Chat, Terminal or Activity there, and the Activity pane
 is hidden; picking a session in the menu or New session leaves it.
 
 Everything that opens the page writes the question to show to `backlog.selectedQuestion`
 (`{ id, at }`) and runs `backlog-area.notifications`, which expands a collapsed Session area — leaving
-full screen — and selects the page:
+full screen — selects the page, and switches the Menu to its bell mode:
 
 | From | Question |
 | --- | --- |
-| A row of the Notifications part | that one |
-| The bell | the oldest open one |
+| A row of the Menu's bell mode | that one |
+| The bell | the list's first row under its filters, else the first row unfiltered |
 | A toast's click (`backlog-topbar.notification-<id>`) | the one it raised |
 | The palette's **Answer what Backlog is waiting on** (`backlog-area.answer-notifications`) | the first open one; it works with the top bar off |
 
 Previous, Next and an answer move the pick, so the highlighted row is always the question shown; a
-pick no longer open settles on the question shown. herdr delivers a `<mod>.<command>` to shown copies
+pick no longer open settles on the question shown. A toast or the bell that opens a question the
+filters hide clears the filters first, so the list shows it. herdr delivers a `<mod>.<command>` to shown copies
 only, which is why the toasts go to the top bar, always on screen while it is on.
 
 The question shown sets the session the tool panes follow
@@ -1561,13 +1743,17 @@ also offers **Changes**, **Delivery**, **Artifacts**, **Evidence** and, when its
 each expands the Tool panes and selects that tab, and the page stays. `mods/backlog-notify/` holds
 the logic in `needs-you.js`, `notifications.js`, `review.js` and `stages.js`, each with its tests.
 
-The bell publishes what waits in herdr's shared state, for the menu mods' badges and the
-Notifications part:
+The bell publishes what waits in herdr's shared state, for the menu mods' badges, the switcher's
+bell and the bell mode:
 
 ```js
-shared("backlog.needsYou") // { count, sessions: [transcript id], questions: [{ id, title, session, askedAt }], error }
+shared("backlog.needsYou") // { count, sessions: [transcript id], questions: [{ id, title, session, askedAt, repository, project, kind, source }], error }
 ```
 
+Each question carries its `repository` (owner/name, null without one), the `project` it is listed
+under (the alias, else the owner/name), its `kind` (`approval` or `question`) and its `source`; the
+bell reads `list_repositories` for the aliases at most every five minutes. Every copy of
+`needs-you.js` — `backlog-notify`'s, `backlog-topbar`'s and `backlog-chat`'s — stays byte-equal.
 `sessions` holds each Claude session with an open question once, by the transcript id its
 `link_session` carries and the orchestrator labels its terminal with (`claude.session=<id>`);
 `error` is true while Backlog cannot be read, so a menu keeps its badges rather than clearing
@@ -1575,19 +1761,237 @@ them.
 
 ## The menu column
 
-The menu column is four mods stacked, each installed, updated and restyled on its own: Shaping,
-Agents, Projects and [Notifications](#needs-you). They replace herdr's shipped sidebar (its `spaces`
+The menu column is a mode switcher over one mode at a time. The switcher is a 42 px strip under the
+Menu header (`sidebar-modes`, `backlog-area` with `props.modes`): **Work**, **Reviews**, then a bell.
+Under it the `menu-modes` stack holds one child per mode — `menu-work`, a column of Shaping, Agents
+and Projects, `backlog-reviews`, the team members' [pull requests](#reviews), and
+`backlog-notifications`, the [Notifications](#needs-you) list. A click selects that child
+(`layout.select`), as the Session header switches its `views`; it never hides or shows a part, so
+[Layout settings](#layout-settings) keeps its switches, and it changes the menu alone: the Session
+area and the tool panes stay as they were. The window starts in Work — the Session header selects it
+once per start, since herdr keeps a stack's child across restarts — and keeps the chosen mode until
+it closes. The bell draws no word, only its icon and the count `backlog.needsYou` holds; Reviews
+draws its word and the count of pull requests waiting on the person that `backlog.reviews` holds.
+Every count shows in every mode; a tooltip, herdr's accessible name, reads *Notifications, 4
+waiting* or *Reviews, 3 for you*. The top bar's bell, a
+toast's click and the palette's **Answer what Backlog is waiting on** switch the menu to the bell
+mode as they open the page. Each mode is as wide as its word, or its icon and count, with the strip's
+spare width shared out, and none wraps, so at the Menu's 200 px minimum every mode stays readable. Collapsed, the Menu's rail shows Expand, then one
+icon per mode with its count under it; an icon opens the Menu in that mode.
+`mods/backlog-area/menu-modes.js` holds the rules, held by `menu-modes.test.mjs` and, against the
+layout, `tests/layout.test.mjs`.
+
+The lists are five mods, each installed, updated and restyled on its own: Shaping,
+Agents, Projects, [Reviews](#reviews) and [Notifications](#needs-you). They replace herdr's shipped sidebar (its `spaces`
 and `agents` lists) and share the session selected in the menu, as herdr shared state
 `backlog.selectedSession` (`{ terminal, tab, from }`; a pick from Notifications adds `question` and
 `evidence`, and may have `terminal: null`), the question picked, as `backlog.selectedQuestion`
 (`{ id, at }`), and the rows marked unread, as `backlog.unread`; the tool panes report their content
-as `backlog.toolContent`. Every key they share starts `backlog.`. A fifth, `backlog-sessions`, draws in none of them: it is the [New
+as `backlog.toolContent`. Every key they share starts `backlog.`. A sixth, `backlog-sessions`, draws in none of them: it is the [New
 session](#new-session) view the Menu header's + shows in the Session area, and the [session
 menu](#the-session-menu) they open.
 
-### Shaping
+### Reviews
 
-`backlog-shaping` is part 1, at the top: one row per session a person marked as shaping work by
+`backlog-reviews` is the Reviews mode: every pull request still open in Backlog's repositories that
+are not archived, by someone else, also when nobody asked for the person's review. Drafts, bots
+and anything opened by one of the accounts gh is signed in with are left out. It reads GitHub
+through gh, not Backlog's own pull request contract: `reviews.mjs`, a Node script beside the mod,
+reads each repository with one `gh api graphql` call as the account chosen for it ([GitHub account
+per repository](#github-account-per-repository)) and asks the same call which pull requests ask for
+the viewer (`review-requested:@me`, by name or through a team).
+
+One foldable group per project, named by its alias, with the number waiting on the person. Inside
+a group, by place and then longest waiting first:
+
+| Place | When | Row says |
+| --- | --- | --- |
+| 1 | the person's review is requested | *asked 2d ago* |
+| 2 | new commits since the person's last review | *changed 1d ago* |
+| 3 | nobody asked and the person has not reviewed it | *open 3d* |
+| 4 | the person commented or asked for changes, and nothing is new | *waiting on author* |
+| 5 | the person approved it, and nothing is new | *approved* |
+
+A row also shows the author, the number and, in red, *checks failing*, else what its review stands at — *reviewing* or *3 to decide* ([the Remarks tab](#the-remarks-tab)); a click opens [its
+page](#a-pull-requests-page) in the Session area, and the row stays highlighted while it shows.
+The count on the switcher, the rail and each group is places 1 and 2 only. Two filters, a project
+and a team member, sit above the groups, hidden while there is nothing to filter; with nothing open
+the mode reads *No team member is waiting for your review.*, and with nothing left by the filters
+*Nothing matches these filters.*
+
+The read runs every 2 minutes while the window is visible, from the [top bar](#the-top-bar), so it
+runs in every mode and with the Menu collapsed, as the bell's does, and once more when the mode
+opens on a list older than 30 seconds. Each read asks Backlog for its repositories
+(`list_repositories`) and publishes the script's answer as `backlog.reviews`. The script keeps the
+repository list and the rows in `<herdr app home>/backlog/reviews.json`, so with Backlog closed the
+kept list is read again and the mode still works. A project that cannot be read keeps its last rows
+and says *Could not be read from GitHub.* with **Try again**, which reads that project alone; the
+others are unaffected. When GitHub answers for no project at all, the mode shows *Pull requests
+could not be read from GitHub. Check your GitHub sign-in, then try again.* and **Try again**. The
+mode raises no toast. `reviews.mjs` (the read), `reviews.js` (the groups, filters and words) and
+`reviews-poll.js` (the poll, copied byte for byte into `backlog-topbar`) are held by
+`reviews.test.mjs` on recorded gh answers in `tests/fixtures/reviews`.
+
+### A pull request's page
+
+A click on a row of Reviews writes the pull request to `backlog.selectedReview`
+(`{ repository, alias, number, at }`), makes the tool panes follow nothing
+(`backlog.selectedSession` `{ terminal: null, from: "review", review: "<owner/name>#<number>",
+evidence: ["changes"] }`) and runs `backlog-area.review`, which expands a collapsed Session area —
+leaving full screen — and selects the `review` view: `backlog-reviews` with `props.view: "review"`.
+The Menu stays in Reviews. The Session header reads `webshop #412` — the project's alias and the
+number — with *Review* beside it, and draws no Chat, Terminal or Activity; the Activity pane is
+hidden as on the Notifications page ([the Backlog layout](#the-backlog-layout)). Picking a session,
+a question or New session leaves the page.
+
+The page opens with the title and why it is listed, from the row's place: *Sanne asked for your
+review 2 days ago*, *… pushed changes after your review*, *… opened it …; nobody asked you yet*,
+*Waiting on … since your review …*, *You approved this …*. Its tabs are **Overview** and
+**Walkthrough** ([the Walkthrough tab](#the-walkthrough-tab)) and **Remarks** ([the Remarks
+tab](#the-remarks-tab)). The Overview shows, above the [skill cards](#the-review-session):
+
+| Line | From |
+| --- | --- |
+| the description's first paragraph | plain text: a template's `<!-- -->` dropped, cut at 600 characters |
+| Checks | the head commit's: *14 of 14 passed*, *1 of 9 failing* (red), *2 of 9 running*, *No checks* |
+| Other reviewers | each one's latest review but yours, then the open requests: *Milan approved, team web is asked*; *None yet* |
+| Since your review | *You have not reviewed this yet*, *Nothing new*, *2 commits since your review*, or that the branch was pushed again |
+| Reviews posted as | the account chosen for the repository ([GitHub account per repository](#github-account-per-repository)), else gh's active one |
+| **Open on GitHub** | `https://github.com/<owner/name>/pull/<number>`, built from the pick, never an address GitHub gave |
+
+Every word from GitHub is drawn as text: nothing is rendered as Markdown, run or followed.
+
+On each pick the page runs `review.mjs` once: one `gh api graphql` call as the repository's account,
+then, when `list_repositories` names a clone folder for the repository, one `git fetch` there of
+`refs/pull/<number>/head` into `refs/backlog/reviews/<number>` and the base branch into
+`refs/backlog/review-bases/<number>`, from `https://github.com/<owner/name>.git`. The account's token
+reaches that one git process as an HTTP header in git's environment (`GIT_CONFIG_*`), never in an
+argument, a file or the clone's config. The fetch writes those two refs and their objects only — no
+tag, no `FETCH_HEAD`, never the working tree, a branch or the index. The page publishes the result
+as `backlog.reviewChanges` for [the Changes tab](#the-changes-tab). Without a clone folder the
+overview still shows. `review.mjs` and `review-page.js` are held by `review.test.mjs`, the fetch on a
+temporary repository.
+
+### The Walkthrough tab
+
+The tab draws the stored `walkthrough.json` ([pr-walkthrough](#pr-walkthrough)), read again with the
+session's status every 5 seconds while the page shows, so it reads finished as soon as the skill
+saves the file, without a reload. While the walkthrough runs the tab title says *running*.
+
+| State | Shows |
+| --- | --- |
+| Not started | what the skill does and **Walk me through it**, which starts it as the card does; off, saying why, while it cannot start |
+| Running | *Claude is reading 3 files for the walkthrough.* — the files the fetch counted — and **Stop**; *Claude is waiting for your permission or an answer.* with **Show progress** while it waits on the person |
+| Finished | the gist, then the numbered steps — title, text, and file with its lines — and under them the files in `rest`, folded, each with why it can be skimmed |
+| Older head | the same, under *The pull request changed since this walkthrough: its lines may have moved.* with **Walk me through it again** |
+| Cannot be read | that the stored walkthrough cannot be read and why — not JSON, or no gist or steps — with **Walk me through it again** |
+
+A step's click publishes `backlog.reviewJump` (`{ review, file, start, end, side, at }`) and opens the
+Changes tab, which shows its file at its lines, on the old side for removed code, marked. **Walk me
+through it again** sends the skill to the session again; sent after the stored file was written and
+neither stopped nor its session gone, the walkthrough reads running until the new file is saved
+(`review-session.js` `skillState`, from the file times `review-session.mjs status` answers).
+
+Under the steps, **Ask Claude about this change** sends the question typed to the pull request's
+session — resuming or starting it as a card does — and shows its chat, where the answer appears;
+it is no skill run, so no card changes. Beside it, while the installed `backlog-herdr` has
+`pr-review`, **Review it** starts the review, **Show progress** shows it while it runs, and **See
+remarks** shows the [Remarks tab](#the-remarks-tab) once the review is done. `walkthrough-tab.js`
+holds the rules, held by `walkthrough-tab.test.mjs`.
+
+### The Remarks tab
+
+The tab draws the stored `remarks.json` ([pr-walkthrough](#pr-walkthrough)): the remarks
+[`pr-review`](#pr-review) drafted, those the person made in a walkthrough, and the person's own from the
+Changes tab, read again with the session's status every 5 seconds. Only a press on the bar under the
+remarks posts them, as one GitHub review; no skill or session posts.
+
+| State | Shows |
+| --- | --- |
+| Not started | what the skill does and **Review it**, which starts it as the card does; off, saying why, while it cannot start |
+| Running | *Claude is reviewing 3 files. Its remarks appear here.* — the files the fetch counted — and **Stop**; *Claude is waiting for your permission or an answer.* with **Show progress** while it waits on the person |
+| Finished, nothing found | *Claude found nothing to remark on.* |
+| Finished | each remark: its kind, file and line, words, and **Approve**, **Reject** and **Edit**; a posted one says *Posted* with **Show the review on GitHub** instead |
+| Older head | the same, under *The pull request changed since this review: its remarks may be on lines that moved.* with **Review it again**, when the last review ran at another head commit; a remark kept from an earlier head says *on an older commit* on its row |
+| Cannot be read | that the stored remarks cannot be read and why, with **Review it again** |
+
+| Action | Does |
+| --- | --- |
+| **Approve**, **Reject** | records the decision (`approved`, `rejected`); the one chosen, pressed again, takes it back. A rejected remark stays, struck through |
+| **Edit** | opens a box with the words; what is typed is saved 0.4 seconds after the last key, keeping the drafted words as `drafted`, and does not approve; a rerun of the review keeps an edited remark. **Done** closes it |
+| a remark's click | publishes `backlog.reviewJump` with the remark and opens the Changes tab, which shows its line, marked, with the remark under it |
+
+The tab's title says *3 to decide* while remarks wait and *running* while the review runs; the
+Reviews row says *reviewing* while it runs and *3 to decide* while remarks wait — `review-session.mjs
+marks`, read every 5 seconds while the mode shows and at once after a remark is saved
+(`backlog.reviewRemarks`). A rerun of the review replaces only its own undecided remarks. Every change
+runs `remarks.mjs` (`decide`, `edit`, `add`), which writes through the shared store.
+`remarks-tab.js` holds the rules, held by `remarks.test.mjs` with the store, two writers at once and
+the script.
+
+#### Posting the review
+
+The bar under the remarks says what will be posted and to whose pull request — *2 approved remarks
+will be posted to sanne's pull request. 1 still to decide and 1 rejected stay here.* — with an optional
+message and **Comment only**, **Request changes** and **Approve pull request**. A press runs
+`post-review.mjs`, which posts one review through gh as the account chosen for the repository, pinned
+to the head commit the remarks were made for:
+
+| Part | Goes to GitHub as |
+| --- | --- |
+| each approved remark not posted before, on a line | a review comment on that line; on a removed line the diff's old side (`LEFT`) |
+| one on a whole file | the review's body, under the file's name, after the message: a review holds no comment on a whole file |
+| a remark Claude drafted | its words after `AI: `, also when the person edited them |
+| the person's own remarks and the message | their words, unlabelled |
+
+Rejected and undecided remarks stay in the tab, and so does one approved at an older head commit,
+since its line may have moved; the bar counts each. **Comment only** and **Request changes** are off
+until a remark is approved or a message typed; **Approve pull request** posts without either. While a
+review posts, all three are off, so a double press posts once.
+
+| What happens | The bar |
+| --- | --- |
+| GitHub takes it | marks each posted remark `posted: { id, url, at }` in `remarks.json`, clears the message, reads the list again and says *The review is posted.* with **Open on GitHub** |
+| GitHub's head is not the one the remarks were made for (read again right before posting) | posts nothing, says so, and offers **Review it again** |
+| GitHub refuses it (HTTP 4xx) | shows GitHub's reason and keeps every remark and the message |
+| the answer is lost (a timeout, a dropped connection, a 5xx) | reads the pull request's reviews first: one by the same account with the same head, kind and body since the press is taken as posted; none says to post it again; reviews that cannot be read say to look on the pull request before posting again |
+
+`post-review.test.mjs` holds the request each button sends, the label, the moved head, the lost answer
+and a refusal against recorded gh answers, and the bar's rules; nothing is sent to GitHub.
+
+### The review session
+
+The walkthrough and the review of a pull request run in one Claude session. The Overview ends on
+its skill cards: **Walkthrough** (`/backlog-herdr:pr-walkthrough`) and, only while the installed
+`backlog-herdr` has a `skills/pr-review/SKILL.md` (read from the account's
+`plugins/installed_plugins.json`), **Review** (`/backlog-herdr:pr-review`).
+
+| Card | When | Offers |
+| --- | --- | --- |
+| Not started | never sent, stopped since, or its session is gone | *Walk me through it* or *Review it*; off, saying why, while the other skill runs |
+| Running | sent to the live session | **Show progress** and **Stop**; *Claude is waiting for your permission or an answer.* while herdr reports it blocked or `backlog.needsYou` lists its conversation |
+| Done | the walkthrough is stored (`walkthrough.json`), or a review ran (`review.json`, written also when it found nothing) | **Open**, which shows the session as Show progress does, while the session is there |
+
+| Step | Does |
+| --- | --- |
+| Start | `tab.new` in the repository's clone folder (`list_repositories`), in the background (`focus: false`), named `Review <alias> #<number>`, running `bin/start-claude.ps1 --session-id <new id>` under the entry sessions' permission mode and the repository's account ([Launch settings](#launch-settings), [Accounts](#accounts)), with `--disallowedTools Edit,NotebookEdit`, so no file is changed in place — Write stays for the scratch file `pr-walkthrough` saves through; its first message is the skill and `https://github.com/<owner/name>/pull/<number>`. No worktree: the session reads the clone and the review refs. No card starts before the session's record has been read |
+| Label | the terminal whose argv names the conversation gets `backlog.review=<owner/name>#<number>` and `claude.session=<id>`. Shaping, Agents and Projects leave a terminal with `backlog.review` out, so Work does not change; the session is reached from its page alone |
+| The other skill | `hc send` to the labelled terminal; an unlabelled one herdr restored on the same conversation is labelled and sent to; with none, the launcher on `--resume <id>`, under the account recorded at the start, with that skill as its first message, labelled again |
+| Show progress | picks the terminal (`backlog.selectedSession` from `review`), shows the chat and focuses the tab; the Session header then offers *← webshop #412*, back to the page |
+| Stop | Esc to the session, as the chat's Stop: the skill is interrupted, the session kept, and the card reads not started; an Esc that did not reach it says so and leaves the card running |
+| A failed start or resume | no terminal within 30 seconds, a label refused, or Claude not reporting within 90: the card says why, the tab is closed — found by its name among the tabs new since the start when its terminal never showed — and the record is dropped, so the next click starts a new conversation |
+
+The session's record is `session.json` in the pull request's [stored review folder](#pr-walkthrough),
+`{ transcriptId, configDir, sent, stopped }`, written by `review-session.mjs`. After a Reviews read,
+at most every 10 minutes, the mode asks GitHub (`gh pr view --json state`, as the repository's
+account) about each stored pull request the read no longer listed in a repository it did read;
+merged or closed, `refs/backlog/reviews/<number>` and `refs/backlog/review-bases/<number>` are
+deleted from the clone, the stored folder is removed, and its session is ended once idle (`tab.close`,
+else `terminal.kill`); one still working is ended on a later tick, the keys kept across window restarts.
+`review-session.js` holds the rules and `review-session.mjs` the file and git work, both held by
+`review-session.test.mjs`: the state rules, the label filter and the clean-up on a temporary repository.
+
+`backlog-shaping` is part 1, at the top of Work: one row per session a person marked as shaping work by
 starting its name with `ARTIFACT`, `DESIGN`, `RESEARCH`, `PLAN` or `+PLAN` (a colon, dash or space
 after it), and one per final-check run, which reads `CHECK`. The name is the first of the pane's
 name, the tab's name and the terminal's title that carries a prefix, Claude's spinner left off; a
@@ -1603,9 +2007,10 @@ final-check run is also known by its argv naming the skill.
 A click focuses the session (`agent.focus`) and writes it to `backlog.selectedSession`. Long-running
 agents (`backlog.agent`) belong to Agents, and the sessions a plan starts (children of its terminal,
 labelled `backlog.entry`) to Projects, under their project; the `+PLAN` session itself stays here.
+A pull request's [review session](#the-review-session) (`backlog.review`) is listed nowhere in Work.
 
 With no row the section collapses to its header (`1 · SHAPING`, 34 px, `COLLAPSED_PX`), so
-Agents, Projects and Notifications take the height, and it takes its weight of 1 back when a row
+Agents and Projects take Work's height, and it takes its weight of 1 back when a row
 appears. A one-second tick compares the rows with the block's size in herdr's `layout()` and runs
 `layout.resize` only when the section empties or fills; a height dragged open while it is empty
 goes back to the header, and one dragged while it has rows stays. The layout's `min` for the block
@@ -1689,7 +2094,7 @@ Agents, and a group with only a project manager still shows.
 | Row | Is | Shows |
 | --- | --- | --- |
 | Repository | every session whose folder is in a clone or one of its worktrees, named by the clone's folder (two clones with one folder name share a group) | its name and how many live sessions; folded, a needs-you badge |
-| Session | a live terminal that reports an agent status or carries `claude.session`, not a long-running agent: one labelled `backlog.agent`, or whose launch argv runs `/loop` of an Agents skill (a label cleared or not yet written) | its delivery state's dot, the reason as its tooltip, its tab's name, the provider, the needs-you badge |
+| Session | a live terminal that reports an agent status or carries `claude.session`, not a long-running agent: one labelled `backlog.agent`, or whose launch argv runs `/loop` of an Agents skill (a label cleared or not yet written), and not a [review session](#the-review-session) (`backlog.review`) | its delivery state's dot, the reason as its tooltip, its tab's name, the provider, the needs-you badge |
 | Plan | the terminal execute-plan starts its entry sessions under (their `parent`, labelled `backlog.entry`), or one whose tab execute-plan titled `<tag>:execute-plan` or whose launch argv runs `execute-plan +<tag>` | its plan state's dot, `done / total`, and a bar marked as the plan-based task list marks it: done green, in a session yellow, ready teal |
 | Sub-session | one of the plan's entry sessions, live or finished | its delivery state's dot, its entry's status read from the plan's `get_plan_items` answer by its `backlog.entry` label; a finished one dimmed |
 

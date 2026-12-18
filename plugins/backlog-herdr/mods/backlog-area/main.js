@@ -3,11 +3,12 @@
 // full?, activity? } — full: false drops the full screen button (the Queue); activity: true (the
 // Session header) adds the Activity button, which shows or hides the Activity pane on the right of
 // the Session column (`layout.toggle`, ./buttons.js activityButton) and reads as active while it
-// shows. On the Notifications page that header draws no Chat, Terminal or Activity, and the pane is
-// hidden until the page is left (activityOnPage). The strip names no area: what the area shows
+// shows. On the Session area's pages — the Notifications page and a pull request's — that header draws
+// no Chat, Terminal or Activity, and the pane is hidden until the pages are left (activityOnPage). The strip names no area: what the area shows
 // already says it, so `label` is the rail's text and the buttons' tooltips. With props.footer it is
 // instead the Menu's footer: one row, Add machine with the layout settings and Settings buttons
-// beside it.
+// beside it. With props.modes it is the Menu's mode switcher under that header (./menu-modes.js), and the
+// Menu's rail draws one icon per mode with its count.
 // Opened as an overlay it is the Backlog settings dialog, in three tabs (./buttons.js SETTINGS_TABS).
 // Layout (that button, or the palette's "Backlog layout settings", the way back while the Menu is
 // off): a switch per part of the layout (./layout-settings.js), kept in
@@ -16,7 +17,8 @@
 // settings"): each long-running agent's folder, the accounts — Claude config folders a start runs
 // under, with the account each agent, each repository and each profile uses — and the permission
 // profiles, kept in <app home>/backlog/agent-settings.json (./agent-settings.js, backlog-agents'
-// copy). Mods: the mods'
+// copy) — and the GitHub account gh runs as per Backlog repository, kept in
+// <app home>/backlog/github-accounts.json (./github-accounts.js). Mods: the mods'
 // self-update (./mods-update.js), offered when the installed backlog-herdr plugin is newer than the
 // stamp the last copy left: one click runs the plugin's scripts/install-mods.mjs. Never on its own.
 // With props.stack the strip also draws one tab per child of that stack, by its `title`: herdr-app
@@ -34,7 +36,7 @@
 // request (DISPATCH), since only that mod talks to Backlog.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Input, InputState } from "gpui-base";
+import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
 import { exists as fileExists, mkdir, readdir, readFile } from "fs/promises";
 import os from "os";
 import { agents, appHome, checking, closeOverlay, exec, home, layout, nextCommand, panes, pickFolder, focused, props, readTextFile, run, shared, setShared, spaces, theme, updates, window as app, writeTextFile } from "herdr";
@@ -46,12 +48,15 @@ import {
   settingsText as agentSettingsText, withAccount, withAgentAccount, withAgentModel, withFolder, withProfile, withRepositoryAccount, withoutAccount,
 } from "./agent-settings.js";
 import { claudeFiles } from "./claude-files.js";
-import { SELECTED, followedSessionName, sessionHeaderName, sessionHeaderTip } from "./scope.js";
+import { BacklogClient } from "./backlog.js";
+import { accountsFromStatus, activeRepositories, choiceFor, choiceState, choicesFrom, choicesText, githubAccountsPath, withChoice } from "./github-accounts.js";
+import { railButtons, selectMode, startCommand, switcherButtons } from "./menu-modes.js";
+import { PICKED_REVIEW, SELECTED, backToReview, followedSessionName, sessionHeaderKind, sessionHeaderName, sessionHeaderTip } from "./scope.js";
 import { CONTENT, autoCollapse, emptyLabel, holdsOpen, shownTabs, tabMark, toolKey, warmTab } from "./tool-tabs.js";
 import {
   AGENT_SETTINGS_COMMAND, ANSWER_COMMAND, PICKED_QUESTION, answerPick, NEW_SESSION_COMMAND, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW,
   TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS,
-  ACTIVITY_HELD, activityButton, activityOnPage, onNotifications, sessionTabs, commandCopy, headerButtons, restorableIds, settingsTabFrom,
+  REVIEW_COMMAND, REVIEW_VIEW, ACTIVITY_HELD, activityButton, activityOnPage, onPage, sessionTabs, commandCopy, headerButtons, restorableIds, settingsTabFrom,
 } from "./buttons.js";
 
 export const AREAS = ["sidebar", "session", "tools", "queue"];
@@ -59,6 +64,10 @@ export const AREAS = ["sidebar", "session", "tools", "queue"];
 const FULL = "backlog.full";
 // What backlog-queue publishes for the rail's count.
 const QUEUE = "backlog.queue";
+// What the top bar's bell publishes: the menu's bell counts its `count` (./menu-modes.js).
+const NEEDS_YOU = "backlog.needsYou";
+// What the top bar's Reviews poll publishes: the Reviews mode counts its `count` (./menu-modes.js).
+const REVIEWS = "backlog.reviews";
 // The Dispatch switch's click, for backlog-queue to carry out: { paused, at }.
 const DISPATCH = "backlog.queue.dispatch";
 const VIEWS = { stack: "views" };
@@ -79,8 +88,8 @@ const TOOLS_TICK_MS = 1_000;
 // How long a warmed tab stays selected: at least one frame, so herdr shows its block and starts its
 // copy, which then keeps running hidden and reports for every later session.
 const WARM_DWELL_MS = 50;
-// How often the Session header checks whether the Notifications page was opened or left (./buttons.js
-// activityOnPage): any mod's layout.select does either, so there is no one call to hook.
+// How often the Session header checks whether a page (the Notifications page, a pull request's) was
+// opened or left (./buttons.js activityOnPage): any mod's layout.select does either, so there is no one call to hook.
 const PAGE_TICK_MS = 250;
 
 const tree = () => layout();
@@ -114,14 +123,33 @@ export function openNewSession() {
 }
 
 // Shows backlog-notify's Notifications page in the Session area, expanding the area first (and
-// leaving full screen). The question it shows is the one written to backlog.selectedQuestion just
-// before by whoever ran the command: the top bar's bell, a toast, the palette, a Notifications row.
+// leaving full screen), and switches the Menu to its bell mode. The question it shows is the one
+// written to backlog.selectedQuestion just before by whoever ran the command: the top bar's bell, a
+// toast, the palette, a Notifications row.
 export function openNotifications() {
   expand("session");
   run("layout.select", { ...NOTIFICATIONS_VIEW });
+  runCommand(selectMode("notifications"));
 }
 
-// Keeps the Activity pane off the Notifications page and brings it back after (./buttons.js).
+// Shows backlog-reviews' page of the pull request written to backlog.selectedReview just before by a
+// row of the Menu's Reviews mode, expanding the Session area first (and leaving full screen). The
+// Menu stays in its Reviews mode.
+export function openReview() {
+  expand("session");
+  run("layout.select", { ...REVIEW_VIEW });
+}
+
+const runCommand = (c) => { if (c) run(c.command, c.args); };
+
+// Shows one of the Menu's modes (./menu-modes.js): the stack's child, nothing else, so the Session
+// area and the tool panes stay as they are. From the rail it opens the Menu first.
+function showMode(id, { open = false } = {}) {
+  if (open) expand("sidebar");
+  runCommand(selectMode(id));
+}
+
+// Keeps the Activity pane off the pages and brings it back after (./buttons.js).
 function fitActivity() {
   if (app()?.visible === false) return;
   const was = shared(ACTIVITY_HELD) === true;
@@ -271,6 +299,33 @@ async function accountWarningsOf(settings) {
   return out;
 }
 
+// The GitHub account chosen per repository, as stored (`text`, the snapshot a write must still
+// match) and read (./github-accounts.js).
+async function loadGithubChoices() {
+  const text = await readTextFile(githubAccountsPath(appHome())).catch(() => null);
+  return { text, choices: choicesFrom(text) };
+}
+
+// Keeps the choices, unless the file changed since `text` was read (rejects then).
+async function saveGithubChoices(text, choices) {
+  const next = choicesText(choices);
+  await mkdir(`${appHome()}/backlog`, { recursive: true });
+  await writeTextFile(githubAccountsPath(appHome()), next, text);
+  return next;
+}
+
+// The accounts gh is signed in with on github.com. `gh auth status --json hosts` answers no token;
+// its stderr is never shown. Rejects when gh cannot be run.
+async function loadGithubAccounts() {
+  const r = await exec("gh", ["auth", "status", "--json", "hosts"], { timeout: 20000 });
+  const accounts = accountsFromStatus(r.stdout);
+  if (accounts.length === 0 && r.code !== 0) {
+    const plain = await exec("gh", ["auth", "status"], { timeout: 20000 });
+    return accountsFromStatus(`${plain.stdout ?? ""}\n${plain.stderr ?? ""}`);
+  }
+  return accounts;
+}
+
 // The long-running agents whose folder the Agents tab sets: backlog-agents' agents.js AGENTS, by
 // key and title (tests/layout-settings.test.mjs holds the two lists together).
 export const AGENT_FOLDERS = Object.freeze([
@@ -328,6 +383,8 @@ export default class Area extends View {
     }
     if (p.area === "session" && !p.rail && !p.footer && shared(APPLIED) !== START) {
       setShared(APPLIED, START);
+      // herdr keeps a stack's child across restarts; the Menu starts in Work all the same.
+      runCommand(startCommand(tree()));
       // A start that cannot apply them leaves the layout as herdr restored it.
       cx.spawn(async () => {
         try {
@@ -343,6 +400,7 @@ export default class Area extends View {
         if (mine && commandCopy(tree()) === mine) {
           if (command === NEW_SESSION_COMMAND) openNewSession();
           else if (command === NOTIFICATIONS_COMMAND) openNotifications();
+          else if (command === REVIEW_COMMAND) openReview();
           else if (command === ANSWER_COMMAND) { setShared(PICKED_QUESTION, answerPick()); openNotifications(); }
           else if (command === AGENT_SETTINGS_COMMAND) openSettings("agents");
         }
@@ -421,6 +479,9 @@ export default class Area extends View {
     this.newRepository = InputState.new({ placeholder: "owner/name" });
     this.accountNames = new Map();
     this.mods = { loaded: false, plugin: null, state: updateState(null, null), busy: false, error: null, info: null };
+    // GitHub account per repository: Backlog's repositories (null until read, [] when Backlog could
+    // not be read), gh's accounts (null when gh could not be read: choices show unchecked) and the stored choices; `drop` is the repository whose dropdown is open.
+    this.github = { text: null, choices: {}, repositories: null, accounts: null, loaded: false, busy: false, error: null, drop: null };
     if (checking()) return;
     this.tab = settingsTabFrom(shared(SETTINGS_TAB));
     setShared(SETTINGS_TAB, { tab: null, at: 0 });
@@ -436,6 +497,7 @@ export default class Area extends View {
       this.agentSettings.warnings = await accountWarningsOf(this.agentSettings.settings).catch(() => ({}));
       cx.notify();
     });
+    cx.spawn(async (cx) => this.loadGithub(cx));
     cx.spawn(async (cx) => {
       try {
         Object.assign(this.mods, await loadModsUpdate());
@@ -746,6 +808,116 @@ export default class Area extends View {
         .child(buttonStyle(div().id("repository-add-button")).flex_none().h(24).text_size(11).on_click((_e, cx) => this.addRepository(cx)).child("Add")));
   }
 
+  // Reads the stored choices, Backlog's repositories and gh's accounts; each failure says which
+  // and leaves the rest drawn.
+  async loadGithub(cx) {
+    const g = this.github;
+    const problems = [];
+    try {
+      Object.assign(g, await loadGithubChoices());
+    } catch (e) {
+      problems.push(`the stored choices could not be read: ${message(e)}`);
+    }
+    try {
+      g.repositories = activeRepositories(await new BacklogClient().call("list_repositories"));
+    } catch (e) {
+      g.repositories = [];
+      problems.push(`Backlog's repositories could not be read (${message(e)}); open Backlog and reopen this dialog`);
+    }
+    try {
+      g.accounts = await loadGithubAccounts();
+    } catch (e) {
+      g.accounts = null;
+      problems.push(`gh's accounts could not be read (${message(e)}); check that gh is installed and on PATH`);
+    }
+    g.error = problems.length > 0 ? `GitHub accounts: ${problems.join("; ")}.` : null;
+    g.loaded = true;
+    cx.notify();
+  }
+
+  // Sets one repository's GitHub account, null for the active account. A file changed elsewhere
+  // since it was read is read again, and the change is not kept.
+  chooseGithub(cx, repository, login) {
+    const g = this.github;
+    g.drop = null;
+    if (g.busy || !g.loaded) return;
+    let next;
+    try {
+      next = withChoice(g.choices, repository, login);
+    } catch (e) {
+      g.error = message(e);
+      cx.notify();
+      return;
+    }
+    g.busy = true;
+    g.error = null;
+    cx.spawn(async (cx) => {
+      try {
+        g.text = await saveGithubChoices(g.text, next);
+        g.choices = next;
+      } catch (e) {
+        try {
+          Object.assign(g, await loadGithubChoices());
+        } catch {}
+        g.error = `Not kept: ${message(e)}. The choices were read again; try once more.`;
+      }
+      g.busy = false;
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  // One repository: its name and a dropdown of Active account and each account gh reports. A chosen
+  // account gh no longer has stays chosen and says so.
+  githubRow(t, repository) {
+    const g = this.github;
+    const login = choiceFor(g.choices, repository);
+    const state = choiceState(login, g.accounts);
+    const open = g.drop === repository;
+    const pick = (id, label, on, value, note = null) => h_flex().id(id).gap(8).px(8).h(26).items_center().rounded(5).text_size(12).cursor_pointer()
+      .text_color(on ? t.foreground : t.muted)
+      .when(on, (el) => el.bg(t.selected))
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => this.chooseGithub(cx, repository, value))
+      .child(div().w(12).flex_none().text_color(t.accent).child(on ? "✓" : ""))
+      .child(div().flex_1().min_w(0).truncate().child(label))
+      .when(note !== null, (el) => el.child(div().flex_none().text_size(11).text_color(t.errorText).child(note)));
+    const accounts = g.accounts ?? [];
+    const options = [pick(`github-${repository}-active`, choiceState(null, accounts).label, login === null, null)]
+      .concat(accounts.map((a) => pick(`github-${repository}-user-${a.login}`, a.login, login !== null && a.login.toLowerCase() === login.toLowerCase(), a.login, a.signedIn ? null : "not signed in")));
+    if (login !== null && !accounts.some((a) => a.login.toLowerCase() === login.toLowerCase())) {
+      options.push(pick(`github-${repository}-user-${login}`, login, true, login, state.signedIn === null ? "not checked" : "not signed in"));
+    }
+    const chip = h_flex().id(`github-chip-${repository}`).flex_none().max_w(220).gap(4).px(8).h(24).items_center().rounded(6)
+      .border(1).border_color(open ? t.accent : state.signedIn === false ? t.errorText : t.border).bg(t.background).cursor_pointer()
+      .text_size(12).text_color(state.signedIn === false ? t.errorText : state.signedIn === null ? t.muted : t.foreground)
+      .child(div().min_w(0).truncate().child(state.label))
+      .child(div().flex_none().text_color(t.dim).child("▾"));
+    return h_flex().id(`github-${repository}`).flex_none().h(32).px(8).gap(8).items_center()
+      .child(div().flex_1().min_w(0).truncate().child(repository))
+      .child(Popover.new(`github-drop-${repository}`).anchor("top_right")
+        .open(open)
+        .on_open_change((o, cx) => { g.drop = o ? repository : null; cx.notify(); })
+        .trigger(chip)
+        .content(v_flex().w(240).p(4).gap(1).mt(4).rounded(8).bg(t.popover).border(1).border_color(t.border).children(options)));
+  }
+
+  // GitHub account per repository: which account gh runs as for each of Backlog's repositories that
+  // is not archived. Only the review features read it; every other gh call runs as gh's active account.
+  githubBlock(t) {
+    const g = this.github;
+    const unsigned = g.loaded ? (g.repositories ?? []).filter((r) => choiceState(choiceFor(g.choices, r), g.accounts).signedIn === false) : [];
+    return v_flex().id("github-accounts").flex_none()
+      .child(sectionHeader(h_flex().flex_none(), "GitHub account per repository"))
+      .child(hint(t, "The gh account reviews read and post as. Active account is whichever gh has active. A token is never stored here: it is read from gh for each call."))
+      .when(!g.loaded, (el) => el.child(hint(t, "Reading Backlog's repositories and gh's accounts…")))
+      .when(g.loaded && (g.repositories ?? []).length === 0 && g.error === null, (el) => el.child(hint(t, "Backlog lists no repository that is not archived.")))
+      .when(g.loaded, (el) => el.children((g.repositories ?? []).map((r) => this.githubRow(t, r))))
+      .when(unsigned.length > 0, (el) => el.child(div().flex_none().px(8).pb(4).text_size(11).text_color(t.errorText)
+        .child(`Not signed in to gh: the account chosen for ${unsigned.join(", ")}. Sign it in with gh auth login, or choose another; it is not replaced on its own.`)))
+      .when(g.error !== null, (el) => el.child(div().flex_none().px(8).pb(4).text_size(11).text_color(t.errorText).child(g.error)));
+  }
+
   // The model and effort each long-running agent starts on (`--model`, `--effort`): Claude's own
   // default when none is chosen. A pick in the chat's dropdown lasts for that session alone.
   modelsBlock(t) {
@@ -803,6 +975,7 @@ export default class Area extends View {
         .children(AGENT_FOLDERS.map((a) => this.folderRow(t, a))))
       .child(this.accountsBlock(t))
       .when(choices !== null, (el) => el.child(choices))
+      .child(this.githubBlock(t))
       .child(this.modelsBlock(t))
       .child(this.profileBlock(t, "agents"))
       .child(this.profileBlock(t, "entries"))
@@ -874,7 +1047,43 @@ export default class Area extends View {
       .child(div().text_size(12).text_color(on ? t.muted : t.errorText).child(on ? "Dispatch on" : "Dispatch paused"));
   }
 
+  // The Menu's mode switcher, under its header: Work, Reviews, then the bell — icon and count only,
+  // each count shown in every mode. A click selects that child of the menu-modes stack.
+  modesView(t) {
+    const buttons = switcherButtons(tree(), shared(NEEDS_YOU), shared(REVIEWS));
+    return div().id("menu-modes-strip").size_full().pt(2).px(8).pb(8).bg(t.chrome).font_family(fonts.base)
+      .child(h_flex().id("menu-modes-switch").w_full().p(2).gap(2).rounded(8).bg(t.background)
+        .children(buttons.map((b) => h_flex().id(`menu-mode-${b.id}`).flex_auto().min_w(0).h(28).px(4).gap(6)
+          .items_center().justify_center().rounded(6).whitespace_nowrap().text_size(12).cursor_pointer()
+          .tooltip(b.label)
+          .when(b.on, (el) => el.bg(t.selected).text_color(t.foreground).font_semibold())
+          .when(!b.on, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
+          .on_click((_e, cx) => { cx.stop_propagation(); showMode(b.id); })
+          .when(b.word === null, (el) => el.child(svg(`mods/backlog-area/${b.icon}.svg`).size(15)))
+          .when(b.word !== null, (el) => el.child(b.word))
+          .when(b.count > 0, (el) => el.child(badge(div(), { tone: "needsYou" }).child(String(b.count)))))));
+  }
+
+  // The collapsed Menu's icons under Expand: one per mode, its count under it; a click opens the
+  // Menu in that mode.
+  menuRailModes(t) {
+    return railButtons(tree(), shared(NEEDS_YOU), shared(REVIEWS)).map((b) => v_flex().id(`rail-mode-${b.id}`).w(28).py(4).gap(2)
+      .items_center().rounded(6).cursor_pointer().tooltip(b.label)
+      .when(b.on, (el) => el.bg(t.selected).text_color(t.foreground))
+      .when(!b.on, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
+      .on_click((_e, cx) => { cx.stop_propagation(); showMode(b.id, { open: true }); })
+      .child(svg(`mods/backlog-area/${b.icon}.svg`).size(15))
+      .when(b.count > 0, (el) => el.child(div().text_size(11).font_bold().text_color(t.blocked).child(String(b.count)))));
+  }
+
   railView(t, area, label) {
+    if (area === "sidebar") {
+      return v_flex().id("rail-sidebar").size_full().pt(4).gap(6).items_center().bg(t.chrome).font_family(fonts.base)
+        .cursor_pointer()
+        .on_click(() => expand(area))
+        .child(this.button(t, "rail-open-sidebar", "rail", `Expand ${label}`, () => expand(area), t.accent))
+        .children(this.menuRailModes(t));
+    }
     const queue = area === "queue" ? shared(QUEUE) : null;
     const count = queue ? (queue.requests ?? 0) + (queue.deliveries ?? 0) : 0;
     return v_flex()
@@ -931,15 +1140,16 @@ export default class Area extends View {
   render() {
     if (this.dialog) return this.renderDialog();
     const t = palette(theme());
-    const { area, label = area ?? "", rail: isRail, stack, scope, full: fullScreen, newSession, activity, footer } = props() ?? {};
+    const { area, label = area ?? "", rail: isRail, stack, scope, full: fullScreen, newSession, activity, footer, modes } = props() ?? {};
     if (footer) return this.footerView(t);
+    if (modes) return this.modesView(t);
     if (!area) return div();
     if (isRail) return this.railView(t, area, label);
 
     const full = shared(FULL);
     const isFull = full?.area === area;
     const views = area === "session" ? find(tree(), VIEWS.stack) : null;
-    const onPage = area === "session" && onNotifications(tree());
+    const page = area === "session" && onPage(tree());
     // A tool tab's title may carry its pane's mark (./tool-tabs.js tabMark): a count chip, a live dot.
     const tab = (node, id, child, text, mark = null) => h_flex()
       .id(`view-${id}-${child}`)
@@ -968,7 +1178,11 @@ export default class Area extends View {
     const tabName = here ? spaces().flatMap((s) => s.tabs ?? []).find((tb) => tb.id === here.tab)?.name ?? null : null;
     const followed = ofSession ? followedSessionName(shared(SELECTED), here?.agent, agents(), tabName, here?.tab ?? null) : null;
     // The Session area's own header says New session while that view shows.
-    const sessionName = area === "session" ? sessionHeaderName(views?.active, followed) : followed;
+    const sessionName = area === "session" ? sessionHeaderName(views?.active, followed, shared(PICKED_REVIEW)) : followed;
+    // A pull request's page says "Review" beside its name.
+    const sessionKind = area === "session" ? sessionHeaderKind(views?.active) : null;
+    // A review session opened from its pull request's page (Show progress) offers the way back.
+    const back = area === "session" ? backToReview(views?.active, shared(SELECTED), shared(PICKED_REVIEW)) : null;
 
     return h_flex()
       .id(`head-${area}`)
@@ -983,13 +1197,24 @@ export default class Area extends View {
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
         .when(Boolean(sessionName), (el) => el.child(div().id(`scope-${area}`).min_w(0).truncate().text_size(11)
           .text_color(t.foreground).tooltip(sessionHeaderTip(area === "session" ? views?.active : null, sessionName)).child(sessionName)))
+        .when(Boolean(sessionKind), (el) => el.child(div().id(`kind-${area}`).flex_none().text_size(11).text_color(t.muted).child(sessionKind)))
+        .when(Boolean(back), (el) => el.child(div().id(`back-${area}`).flex_none().px(6).h(20).flex().items_center().rounded(4).cursor_pointer()
+          .text_size(11).text_color(t.accent).hover((s) => s.bg(t.hover))
+          .tooltip(`Back to the pull request ${back}`)
+          .on_click((_e, cx) => {
+            const review = shared(SELECTED)?.review ?? null;
+            setShared(SELECTED, { terminal: null, tab: null, from: "review", review, evidence: ["changes"], at: Date.now() });
+            openReview();
+            cx.notify();
+          })
+          .child(`← ${back}`)))
         .when(shown.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
           .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id, toolTabs ? tabMark(shared(CONTENT), c.id, toolTabs.key) : null)))))
         .when(Boolean(nothing), (el) => el.child(div().id("tools-nothing").min_w(0).truncate().text_size(11).text_color(t.muted).child(nothing))))
       .when(sessionViews.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
         .children(sessionViews.map((v) => tab(views, VIEWS.stack, v.child, v.text)))))
       .when(area === "queue", (el) => { const sw = this.dispatchSwitch(t); return sw ? el.child(sw) : el; })
-      .children(headerButtons({ full: fullScreen, newSession, activity, isFull, onPage }).map((b) => this.headerButton(t, b, area, label, isFull)));
+      .children(headerButtons({ full: fullScreen, newSession, activity, isFull, onPage: page }).map((b) => this.headerButton(t, b, area, label, isFull)));
   }
 
   headerButton(t, kind, area, label, isFull) {

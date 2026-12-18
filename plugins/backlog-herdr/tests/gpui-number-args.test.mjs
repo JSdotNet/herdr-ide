@@ -34,3 +34,14 @@ test("no mod calls a number-taking gpui-kit style method without its number", ()
       [...text.matchAll(empty)].map((m) => `${path.relative(MODS, file).replaceAll("\\", "/")}:${i + 1} .${m[1]}()`)));
   assert.deepEqual(found, []);
 });
+
+// herdr-app's colour parser takes a theme colour or a #rgb, #rrggbb or #rrggbbaa literal, and throws
+// "`transparent` is not a color value" on a CSS name — the overlay then shows "This view could not
+// be rendered". Clear is "#00000000".
+test("no mod passes a CSS colour name where herdr takes a colour literal", () => {
+  const named = /\b(?:bg|border_color|text_color|color)\([^)]*["'](transparent|white|black|red|none)["']/g;
+  const found = modSources(MODS).flatMap((file) =>
+    fs.readFileSync(file, "utf8").split(/\r?\n/).flatMap((text, i) =>
+      [...text.matchAll(named)].map((m) => `${path.relative(MODS, file).replaceAll("\\", "/")}:${i + 1} "${m[1]}"`)));
+  assert.deepEqual(found, []);
+});

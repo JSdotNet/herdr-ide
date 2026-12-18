@@ -152,7 +152,8 @@ export function countText(n) {
 export function followedAddress(selected, focusedAgent, liveAddresses) {
   // A question picked in Notifications with no live terminal (backlog-notify's review.js
   // selection()): nothing to follow, never the focused agent.
-  if (selected?.from === "notifications" && !selected.terminal) return null;
+  // A pull request's page (from "review") follows nothing either.
+  if ((selected?.from === "notifications" || selected?.from === "review") && !selected.terminal) return null;
   const picked = selected?.terminal ?? null;
   if (picked && liveAddresses.has(picked)) return picked;
   return focusedAgent ?? null;
@@ -274,9 +275,110 @@ export function partsOf({ work, branch, base, plan = null }) {
   return { parts, preferred };
 }
 
+// A pull request's page (backlog-reviews' view "review", `backlog.selectedSession` from "review"):
+// the pane shows that pull request's head, fetched by the page into the repository's clone, against
+// its base — the branch source it already draws. The page publishes the fetch as REVIEW_CHANGES:
+// { review, state: "fetching" | "ready" | "no-clone" | "failed", root, head, base, baseName, files,
+// error }. A copy of backlog-reviews' review-page.js words, since a mod imports only its own folder.
+export const REVIEW_CHANGES = "backlog.reviewChanges";
+export const REVIEW_FETCHING = "Fetching the pull request…";
+export const REVIEW_NO_CLONE = "This repository has to be cloned to see the diff here. Set its clone folder in Backlog.";
+
+// The pull request a selection picks: its `owner/name#412`, or null for anything else.
+export const reviewOf = (selected) => (selected?.from === "review" && !selected.terminal && selected.review ? selected.review : null);
+
+// What the pane shows for a picked pull request: { note } instead of a diff, or { root, source,
+// parts, sha } — one part, the pull request against its base, counted; `sha` the fetched head, so a
+// new push fetched on a re-pick is taken again though the refs keep their names.
+export function reviewShown(review, changes) {
+  const c = changes?.review === review ? changes : null;
+  if (!c || c.state === "fetching") return { note: REVIEW_FETCHING };
+  if (c.state === "no-clone") return { note: REVIEW_NO_CLONE };
+  if (c.state !== "ready" || !c.root || !c.head || !c.base) return { note: c.error ?? "The pull request could not be fetched." };
+  const count = Number.isInteger(c.files) ? c.files : 0;
+  const source = { kind: "branch", branch: c.head, base: c.base };
+  return {
+    root: c.root, source, sha: c.headSha ?? null,
+    parts: { parts: [{ kind: "branch", count, label: `Pull request vs ${c.baseName ?? "base"} · ${count}` }], preferred: "branch", source, planSource: null },
+  };
+}
+
 // Whether the Changes tab has content for the followed checkout (partsOf's answer): uncommitted
 // files, or files on the branch against its base. Null before the checkout is read.
 export function hasContent(parts) {
   if (!parts) return null;
   return (parts.parts ?? []).some((p) => p.count > 0);
+}
+
+// A walkthrough step's click on a pull request's page (backlog-reviews' walkthrough-tab.js
+// jumpOf): { review, file, start, end, side: "old" | "new", at }. The pane shows that file and
+// scrolls to its lines, marked, on the side named: the old file's lines for removed code.
+export const REVIEW_JUMP = "backlog.reviewJump";
+
+// Whether a drawn row holds one of the jump's lines: a unified row by its number on that side
+// (a removed line has only an old one, an added line only a new one), a split row by its half.
+export function rowMarked(row, jump, split = false) {
+  if (!row || !jump?.start || row.kind === "gap" || row.kind === "hunk") return false;
+  const within = (n) => Number.isInteger(n) && n >= jump.start && n <= jump.end;
+  const old = jump.side === "old";
+  if (split) return within((old ? row.left : row.right)?.n);
+  return old ? row.kind !== "+" && within(row.old) : row.kind !== "-" && within(row.next);
+}
+
+// The rows a jump marks, by index, and the first, where the pane scrolls: { first, marked }, first
+// -1 when none of its lines is drawn (a file without hunks, or lines the diff does not show).
+export function jumpRows(rows, jump, split = false) {
+  const marked = new Set();
+  (rows ?? []).forEach((row, i) => { if (rowMarked(row, jump, split)) marked.add(i); });
+  return { first: marked.size ? Math.min(...marked) : -1, marked };
+}
+
+// ---- the remarks of a pull request (backlog-reviews' remarks-tab.js)
+
+// Published when a remark is saved (backlog-reviews' remarks-tab.js REMARKS_CHANGED): { review, at }.
+export const REMARKS_CHANGED = "backlog.reviewRemarks";
+export const REMARK_KINDS = Object.freeze(["Problem", "Question", "Suggestion"]);
+const DECIDED = { approved: "approved", rejected: "rejected" };
+
+// The words of a remark cut into pieces of at most `columns` characters, at a space where it can.
+export function remarkLines(text, columns) {
+  const out = [];
+  for (const para of String(text ?? "").split(/\r?\n/)) {
+    let rest = para.trim();
+    while (rest.length > columns) {
+      const space = rest.lastIndexOf(" ", columns);
+      const cut = space > columns / 2 ? space : columns;
+      out.push(rest.slice(0, cut));
+      rest = rest.slice(cut).trimStart();
+    }
+    out.push(rest);
+  }
+  return out;
+}
+
+// The drawn rows with a picked remark under its line: a jump that carries `remark` gets a head row
+// ("Problem on line 17, to decide") and its words after the last row it marks. The words are held as
+// `words`, not `text`, so they are never wrapped, styled or clicked as a line of code.
+export function withRemark(rows, jump, split = false, columns = 80) {
+  const remark = jump?.remark;
+  if (!remark || !Array.isArray(rows)) return rows;
+  const { marked } = jumpRows(rows, jump, split);
+  if (!marked.size) return rows;
+  const after = Math.max(...marked) + 1;
+  const where = remark.line ? ` on ${remark.side === "old" ? "removed " : ""}line ${remark.line}` : "";
+  const head = { kind: "remark", head: true, words: `${remark.kind}${where}, ${DECIDED[remark.decision] ?? "to decide"}`, decision: remark.decision ?? null };
+  const body = remarkLines(remark.text, Math.max(20, columns)).map((words) => ({ kind: "remark", head: false, words, decision: remark.decision ?? null }));
+  return [...rows.slice(0, after), head, ...body, ...rows.slice(after)];
+}
+
+// The remarks.mjs arguments that add a remark of the person's own on a line of a pull request's diff:
+// `review` is `owner/name#412`, `choice` choicesOf's { side, line }.
+export function ownRemarkArgs({ review, path, choice, kind, text, head = null }) {
+  const at = String(review ?? "").lastIndexOf("#");
+  const repository = at > 0 ? review.slice(0, at) : "", number = at > 0 ? review.slice(at + 1) : "";
+  if (!repository || !/^\d+$/.test(number)) throw new Error(`${review} names no pull request`);
+  if (!REMARK_KINDS.includes(kind)) throw new Error(`kind is one of ${REMARK_KINDS.join(", ")}`);
+  if (!String(text ?? "").trim()) throw new Error("text is empty");
+  return ["add", "--repository", repository, "--number", number, "--kind", kind, "--file", path, "--line", String(choice.line),
+    "--side", choice.side === "old" ? "old" : "new", ...(head ? ["--head", head] : []), "--text", String(text).trim()];
 }

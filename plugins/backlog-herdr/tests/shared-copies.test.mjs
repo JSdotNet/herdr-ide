@@ -42,7 +42,7 @@ for (const [own, shared] of copies) {
 
 // A mod imports only from its own folder, so each mod that calls Backlog carries backlog-queue's
 // client.
-for (const mod of ["backlog-notify", "backlog-chat", "backlog-session", "backlog-changes", "backlog-devbook", "backlog-delivery", "backlog-topbar", "backlog-sessions"]) {
+for (const mod of ["backlog-notify", "backlog-chat", "backlog-session", "backlog-changes", "backlog-devbook", "backlog-delivery", "backlog-topbar", "backlog-sessions", "backlog-reviews"]) {
   test(`mods/${mod}/backlog.js is mods/backlog-queue/backlog.js, unchanged`, () => {
     const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "backlog.js"), "utf8").replace(/\r\n/g, "\n");
     assert.equal(read(mod), read("backlog-queue"), `edit mods/backlog-queue/backlog.js and copy it to mods/${mod}/backlog.js`);
@@ -51,7 +51,7 @@ for (const mod of ["backlog-notify", "backlog-chat", "backlog-session", "backlog
 
 // Every launch site reads the person's agent settings by the same rules: the Agents mod's
 // agent-settings.js, copied into the Projects mod, into backlog-area for the settings dialog's Agents
-// tab, into New session for its account chip, into the chat, Activity, artifacts and Devbook mods for the
+// tab, into New session for its account chip, into Reviews for a review session's start, into the chat, Activity, artifacts and Devbook mods for the
 // accounts' Claude folders a transcript may be under, and beside the orchestrator's and
 // execute-plan's node steps (as .mjs, so node loads it as a module there).
 for (const copy of [
@@ -62,6 +62,7 @@ for (const copy of [
   "mods/backlog-session/agent-settings.js",
   "mods/backlog-artifacts/agent-settings.js",
   "mods/backlog-devbook/agent-settings.js",
+  "mods/backlog-reviews/agent-settings.js",
   `${ADAPTER}/agent-settings.mjs`,
   "skills/execute-plan/assets/agent-settings.mjs",
 ]) {
@@ -80,6 +81,26 @@ for (const mod of ["backlog-area", "backlog-sessions", "backlog-chat", "backlog-
     assert.equal(read(mod), read("backlog-agents"), `edit mods/backlog-agents/claude-files.js and copy it to mods/${mod}/claude-files.js`);
   });
 }
+
+// Every gh call for a repository runs as the account the settings dialog chose for it, through one
+// module: backlog-area's github-accounts.js, copied as .mjs beside the Node scripts, and into every
+// other mod and skill that runs gh for a repository (each copy below mods/ or skills/ is found here).
+const GITHUB_ACCOUNTS = "mods/backlog-area/github-accounts.js";
+const githubCopies = (folder) => fs.readdirSync(path.join(ROOT, folder), { recursive: true })
+  .map((f) => `${folder}/${String(f).replace(/\\/g, "/")}`)
+  .filter((f) => /(^|\/)github-accounts\.m?js$/.test(f) && f !== GITHUB_ACCOUNTS);
+for (const copy of ["scripts/github-accounts.mjs", ...githubCopies("mods"), ...githubCopies("skills")]) {
+  test(`${copy} is ${GITHUB_ACCOUNTS}, unchanged`, () => {
+    const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8").replace(/\r\n/g, "\n");
+    assert.equal(read(copy), read(GITHUB_ACCOUNTS), `edit ${GITHUB_ACCOUNTS} and copy it to ${copy}`);
+  });
+}
+
+// The settings dialog reads Backlog's repositories for the GitHub account per repository.
+test("mods/backlog-area/backlog.js is mods/backlog-queue/backlog.js, unchanged", () => {
+  const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "backlog.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("backlog-area"), read("backlog-queue"), "edit mods/backlog-queue/backlog.js and copy it to mods/backlog-area/backlog.js");
+});
 
 // The Queue draws a plan request's progress as the Projects menu draws a plan's.
 test("mods/backlog-queue/progress.js is mods/backlog-projects/progress.js, unchanged", () => {
@@ -102,6 +123,12 @@ for (const mod of ["backlog-chat", "backlog-topbar"]) {
     assert.equal(read(mod), read("backlog-notify"), `edit mods/backlog-notify/needs-you.js and copy it to mods/${mod}/needs-you.js`);
   });
 }
+
+// The top bar runs the Reviews poll as the Reviews mode does, from its own copy.
+test("mods/backlog-topbar/reviews-poll.js is mods/backlog-reviews/reviews-poll.js, unchanged", () => {
+  const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "reviews-poll.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("backlog-topbar"), read("backlog-reviews"), "edit mods/backlog-reviews/reviews-poll.js and copy it to mods/backlog-topbar/reviews-poll.js");
+});
 
 // The chat's composer attaches files as New session does, from its own copy of the logic
 // (held by mods/backlog-sessions/attachments.test.mjs).
@@ -151,3 +178,11 @@ for (const mod of ["backlog-notify", "backlog-changes", "backlog-delivery", "bac
     assert.equal(read(mod), read("backlog-area"), `edit mods/backlog-area/tool-tabs.js and copy it to mods/${mod}/tool-tabs.js`);
   });
 }
+
+// The one module that changes a pull request's remarks.json: pr-walkthrough's walkthrough.mjs writes
+// through it, and the Reviews mod's remarks.mjs through its copy, so neither loses the other's change.
+test("mods/backlog-reviews/remarks-store.mjs is skills/pr-walkthrough/assets/remarks-store.mjs, unchanged", () => {
+  const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("mods/backlog-reviews/remarks-store.mjs"), read("skills/pr-walkthrough/assets/remarks-store.mjs"),
+    "edit skills/pr-walkthrough/assets/remarks-store.mjs and copy it to mods/backlog-reviews/remarks-store.mjs");
+});

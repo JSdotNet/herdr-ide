@@ -5,9 +5,13 @@ export const storeKey = (req) => "backlog-changes.review." + JSON.stringify([req
 export const oid = (s) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(s || "");
 export const patchArgs = (from, tip, path) => ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "-U3", from, tip, "--", path];
 
+// A branch, or the refs a pull request's page fetched its head and base into (backlog-reviews
+// review.mjs REVIEW_REF and BASE_REF).
+const READABLE = /^refs\/(?:(?:heads|remotes)\/|backlog\/(?:reviews|review-bases)\/\d+$)/;
+
 export async function range(git, source, checkpoint, scope = "auto") {
   const resolve = async (ref) => {
-    if (!/^refs\/(heads|remotes)\//.test(ref)) throw new Error("Choose a local or remote branch.");
+    if (!READABLE.test(ref)) throw new Error("Choose a local or remote branch.");
     const result = await git(["rev-parse", "--verify", "--end-of-options", ref + "^{commit}"]);
     if (result.code || !oid(result.stdout.trim())) throw new Error("Branch is unavailable: " + branchName(ref));
     return result.stdout.trim();

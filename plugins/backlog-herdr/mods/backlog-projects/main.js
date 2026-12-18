@@ -89,10 +89,10 @@ function readFolded() {
 
 
 // A session picked in the menu while the Session area shows New session (backlog-sessions) or the
-// Notifications page (backlog-notify): the area turns to the chat, where the picked session is
+// Notifications page (backlog-notify) or a pull request's page (backlog-reviews): the area turns to the chat, where the picked session is
 // (backlog-area/buttons.js viewAfterPick).
 // The views a pick leaves for the chat (backlog-area/buttons.js LEFT_ON_PICK).
-const LEFT_ON_PICK = ["new", "question"];
+const LEFT_ON_PICK = ["new", "question", "review"];
 function showPicked() {
   const find = (node) => (node?.id === "views" ? node : (node?.children ?? []).map(find).find(Boolean));
   if (LEFT_ON_PICK.includes(find(layout())?.active)) run("layout.select", { stack: "views", child: "chat" });

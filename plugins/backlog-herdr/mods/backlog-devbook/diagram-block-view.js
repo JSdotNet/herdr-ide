@@ -72,7 +72,7 @@ function tabs(t, id, s, count, steps = "Steps") {
   const tab = (key, text) => {
     const on = s.tab === key;
     return div().id(`${id}-tab-${key}`).px(10).py(6).text_size(12).cursor_pointer()
-      .border_b(2).border_color(on ? colors.primary : "transparent")
+      .border_b(2).border_color(on ? colors.primary : "#00000000")
       .text_color(on ? t.foreground : colors.textSecondary)
       .when(on, (e) => e.font_weight(fontWeight.medium))
       .when(!on, (e) => e.hover((st) => st.text_color(t.foreground)))
