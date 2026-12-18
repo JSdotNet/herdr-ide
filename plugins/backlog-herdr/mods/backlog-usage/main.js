@@ -741,10 +741,11 @@ export default class Usage extends View {
     const el = v_flex().id("usage-accounts").flex_none().px(PAD).pb(ACCOUNTS_PAD);
     for (const a of this.accountList()) {
       const w = accountWords(a, now);
+      const textColor = w.state === "none" ? t.muted : t.foreground;
       el.child(h_flex().flex_none().h(ROW_H).gap(10).items_center().text_size(BODY)
         .child(div().size(8).rounded(4).flex_none().bg(levelColor(w.level, t)))
         .child(div().w(ACCOUNT_NAME_W).flex_none().truncate().font_semibold().child(a.name))
-        .child(div().flex_1().min_w(0).truncate().text_color(w.state === "none" ? t.muted : t.foreground).child(w.text)));
+        .child(div().flex_1().min_w(0).truncate().text_color(textColor).child(w.text)));
     }
     return el;
   }
