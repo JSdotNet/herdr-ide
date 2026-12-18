@@ -584,8 +584,9 @@ export default class Projects extends View {
       .when(used < 1, (el) => el.child(div().h(4).flex_basis(0).flex_grow(1 - used)));
   }
 
-  // A plan card rests on the hover surface, the same colour as selected, so the picked one is
-  // outlined in the brand colour; the others keep a border in their own background, so none shifts.
+  // A plan card rests on the panel's own surface inside a quiet raised outline and fills on hover;
+  // only the picked one takes the raised fill, the colour a selected row has, and the brand outline.
+  // The border is 1px in both states, so picking a card shifts nothing.
   plan(t, row, selected) {
     const key = `plan:${row.address}`;
     const open = !this.folded.has(key);
@@ -599,9 +600,10 @@ export default class Projects extends View {
       .pl(28)
       .pr(8)
       .rounded(6)
-      .bg(t.hover)
       .border(1)
-      .border_color(picked ? colors.primary : t.hover)
+      .border_color(picked ? colors.primary : t.raised)
+      .when(picked, (s) => s.bg(t.raised))
+      .when(!picked, (s) => s.hover((h) => h.bg(t.hover)))
       .child(h_flex().gap(8).items_center()
         .child(div().id(`fold-${row.address}`).on_click((_e, cx) => { cx.stop_propagation(); this.fold(key); cx.notify(); }).child(this.chevron(t, open, t.foreground)))
         .child(this.dot(t, row))
