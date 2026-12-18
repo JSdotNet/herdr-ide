@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { anchorOf, chapterOf, chapterPaths, devbookOf, folderOf, headingTree, statusOf, subjectStatusOf } from "./devbook-source.js";
+import { anchorOf, chapterOf, chapterPaths, devbookOf, folderOf, headingTree, headingsOf, sectionLinesOf, statusOf, subjectStatusOf } from "./devbook-source.js";
 import { treeOf } from "./devbook.js";
 
 const ROOT = fileURLToPath(new URL("../../tests/fixtures/devbook/", import.meta.url));
@@ -119,4 +119,14 @@ test("the devbook in the tree's shape: folders in order, the default branch's no
   ]);
   assert.deepEqual(treeOf(devbookOf(chapters), "desktop").map((f) => f.label), ["Tech"]);
   assert.deepEqual(devbookOf([]).contexts, []);
+});
+
+test("sectionLinesOf gives a section's lines, its heading left out, up to the next heading at its level or above", () => {
+  const markdown = "# T\n\n## A\n\none\n### A.1\n\ntwo\n## B\n\nthree";
+  const lines = markdown.split("\n");
+  const headings = headingsOf(markdown);
+  assert.deepEqual(sectionLinesOf(lines, headings, 1), { lines: ["", "one", "### A.1", "", "two"], start: 3, end: 8 });
+  assert.deepEqual(sectionLinesOf(lines, headings, 2).lines, ["", "two"]);
+  assert.deepEqual(sectionLinesOf(lines, headings, 3).lines, ["", "three"]);
+  assert.deepEqual(sectionLinesOf(lines, headings, -1), { lines: [], start: -1, end: -1 });
 });

@@ -7,7 +7,7 @@
 
 import { state as stateInk } from "./backlog-theme.js";
 import { canonicalPath } from "./delivery-state.js";
-import { anchorOf, chapterOf, headingsOf, sectionSpan, unfenced } from "./devbook-source.js";
+import { anchorOf, chapterOf, headingsOf, sectionLinesOf, unfenced } from "./devbook-source.js";
 import { kindTagOf } from "./navigator.js";
 import { plainText } from "./requirement-view.js";
 
@@ -53,8 +53,7 @@ function sectionLines(markdown, model) {
   const section = sectionOf(model);
   if (!section) return [];
   const lines = String(markdown ?? "").split(/\r?\n/);
-  const { start, end } = sectionSpan(model.headings, model.headings.indexOf(section), lines.length);
-  return unfenced(lines.slice(start, end));
+  return unfenced(sectionLinesOf(lines, model.headings, model.headings.indexOf(section)).lines);
 }
 
 // A table row's cells, the outer pipes dropped; an escaped pipe stays in its cell.
@@ -152,8 +151,7 @@ export function journeysOf(files, chapterPath) {
     const headings = headingsOf(markdown);
     headings.forEach((h, i) => {
       if (!journeyPointsAt(h, chapterPath)) return;
-      const { start, end } = sectionSpan(headings, i, lines.length);
-      const body = unfenced(lines.slice(start, end));
+      const body = unfenced(sectionLinesOf(lines, headings, i).lines);
       out.push({ path, anchor: h.slug, title: h.text, text: [h.text, ...body].join("\n") });
     });
   }
