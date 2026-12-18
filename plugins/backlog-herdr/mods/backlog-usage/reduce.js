@@ -138,6 +138,17 @@ export function prepare(docs, now) {
   let claude = null, codex = null, older = null, firstClaude = null, firstDay = null, tz = null, blocked = false;
   // The Claude accounts the documents name, Default first: { id → name }.
   const accounts = new Map([["default", "Default"]]);
+  // What each account's weekly limit is known by (collector v3 limits.accounts and
+  // limits.claudeAccount): { id → { at, week, refusal, source } }, `at` the statusline file's time
+  // (null without one), this machine's over another's.
+  const known = new Map();
+  const know = (id, a, machine) => {
+    if (!a || typeof a !== "object" || (known.has(id) && machine !== null)) return;
+    const week = a.week && typeof a.week.pct === "number" ? { pct: a.week.pct, resets: typeof a.week.resets === "number" ? a.week.resets : null } : null;
+    const r = a.refusal;
+    const refusal = r && typeof r.at === "number" ? { kind: r.kind === "fable-week" ? "fable-week" : "week", at: r.at, resets: typeof r.resets === "number" ? r.resets : null } : null;
+    known.set(id, { at: typeof a.at === "number" ? a.at : null, week, refusal, source: typeof a.source === "string" ? a.source : null });
+  };
   // A Claude row's account, Default when none; Codex's belong to no Claude account (null), so only
   // "All accounts" shows them.
   const ac = (x) => (x?.agent === "codex" ? null : typeof x?.account === "string" && x.account ? x.account : "default");
@@ -149,7 +160,11 @@ export function prepare(docs, now) {
     const lc = doc.limits?.claude, lx = doc.limits?.codex;
     if (lc && (!claude || lc.at > claude.at)) claude = lc;
     if (lx && (!codex || lx.at > codex.at)) codex = lx;
-    for (const [id, a] of Object.entries(doc.limits?.accounts ?? {})) if (!accounts.has(id)) accounts.set(id, typeof a?.name === "string" ? a.name : id);
+    for (const [id, a] of Object.entries(doc.limits?.accounts ?? {})) {
+      if (!accounts.has(id)) accounts.set(id, typeof a?.name === "string" ? a.name : id);
+      know(id, a, machine);
+    }
+    know("default", doc.limits?.claudeAccount, machine);
     for (const r of doc.rows) {
       const p = project(machine, r.project ?? "");
       const dm = day(r.d);
@@ -224,7 +239,7 @@ export function prepare(docs, now) {
   return {
     now, rows, sessions, projects: Object.fromEntries(projects), claude, codex, older, firstClaude, firstDay, tz, blocked,
     top, docker, hasRecent: docs.some(({ doc }) => Array.isArray(doc?.recent)),
-    accounts: [...accounts].map(([id, name]) => ({ id, name })),
+    accounts: [...accounts].map(([id, name]) => ({ id, name, ...(known.get(id) ?? {}) })),
     recent: [...recent.values()].sort((a, b) => b.tok60 - a.tok60 || b.n60 - a.n60 || (a.p < b.p ? -1 : a.p > b.p ? 1 : 0))
       .map((x) => ({ ...x, cost60: round2(x.cost60) })),
   };

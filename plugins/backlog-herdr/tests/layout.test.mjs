@@ -557,3 +557,17 @@ test("the Activity header and the panes follow nothing on a pull request's page"
     assert.match(source, /selected\?\.from === "notifications" \|\| selected\?\.from === "review"\) && !selected\.terminal\) return null;/, mod);
   }
 });
+
+test("the Terminal view's panes sit flat, edge to edge, with a 1 px rule between splits", () => {
+  const block = find(layout, "main");
+  assert.equal(block.padding, undefined, "no inset around the panes");
+  assert.equal(block.background, "border", "the gap between split panes shows as a border-coloured rule");
+  const pane = block.content.pane;
+  assert.equal(pane.radius, undefined, "square corners");
+  assert.equal(pane.corners, undefined, "no rounded cut");
+  assert.equal(pane.gap, 1);
+  assert.equal(pane.border.color, pane.background, "the resting outline is invisible");
+  assert.equal(pane.focus_lone, false, "a lone or zoomed pane shows no focus outline");
+  assert.equal(pane.lone, true, "a lone pane keeps its header");
+  assert.ok(pane.header, "the pane header stays");
+});

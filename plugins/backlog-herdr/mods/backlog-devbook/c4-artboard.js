@@ -3,7 +3,8 @@
 // Components / Code, the diagram on the diagram surface (./diagram-view.js) — the focused
 // element's boundary dashed around its children — a legend of the delivery states, and DOCUMENTED
 // BY: the chapters whose `c4` names the focused element. ./c4-model.js reads the DSL and lays each
-// level out; this file reads the worktree and draws. ./c4-open.js opens it; main.js shows it in
+// level out; ./c4-source.js picks where the inputs are read — the session's worktree, else the
+// checkout's remote default branch, named in the level bar — and this file reads them and draws. ./c4-open.js opens it; main.js shows it in
 // place of a chapter while `tab.c4` is set, and opening a chapter closes it.
 //
 // A press on a box focuses its element (the boundary its scope); on a connector it lists the
@@ -16,6 +17,7 @@
 // for an element.
 
 import { exec, readTextFile } from "herdr";
+import { NO_SOURCE, c4SourceOf } from "./c4-source.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { colors, fontWeight, fonts } from "./backlog-theme.js";
@@ -35,34 +37,33 @@ const HEIGHT = 520;
 // The legend, the artboard's words.
 const LEGEND = [["built", "built · code maps"], ["building", "building · this branch"], ["planned", "planned · no code yet"]];
 
-// The workspace and its includes, the elements' states against the worktree and the branch.
-async function readC4(tab, root) {
+// The workspace and its includes, the elements' states against the worktree and the branch, read
+// through `source` (./c4-source.js). Read from a ref, nothing counts as changed on a branch.
+async function readC4(tab, source) {
   const files = {};
   const want = [WORKSPACE];
   while (want.length) {
     const path = want.shift();
     if (path in files) continue;
-    const text = await readTextFile(`${root}/${path}`).catch(() => null);
+    const text = await source.read(path);
     if (text === null) {
-      if (path === WORKSPACE) throw new Error(`This worktree has no ${WORKSPACE}.`);
+      if (path === WORKSPACE) throw new Error(`${source.from === "worktree" ? "This worktree" : source.label} has no ${WORKSPACE}.`);
       continue;
     }
     files[path] = text;
     want.push(...includesOf(text, path));
   }
   const model = parseWorkspace(files);
-  const chapters = tab.local ?? [];
+  const chapters = tab.everything ?? tab.local ?? [];
   const codePaths = codePathsOf(model, chapters);
   const paths = allCodePaths(codePaths);
   const [listed, changed] = await Promise.all([
-    paths.length
-      ? exec("git", ["-C", root, "-c", "core.quotePath=false", "ls-files", "--cached", "--others", "--exclude-standard", "--", ...paths], { timeout: 20_000 }).catch(() => null)
-      : null,
-    tab.changedFiles(root).catch(() => []),
+    paths.length ? source.list(paths) : null,
+    source.from === "worktree" ? tab.changedFiles(source.root).catch(() => []) : [],
   ]);
-  const existing = listed?.code === 0 ? listed.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean) : [];
+  const existing = listed ?? [];
   // The listing is kept for Code, which reads the focused element's C# out of it.
-  const listing = listed?.code === 0 || !paths.length ? existing : null;
+  const listing = listed || !paths.length ? existing : null;
   return { model, chapters, codePaths, listing, states: elementStates(model, { codePaths, existing, changed }) };
 }
 
@@ -83,21 +84,22 @@ async function readCode(c4) {
   c4.code = code;
   try {
     const paths = c4.codePaths?.get(focus) ?? [];
-    if (paths.length && c4.root) {
-      if (!c4.listing) throw new Error("git ls-files could not list the worktree's code paths.");
+    const source = c4.reader;
+    if (paths.length && source) {
+      if (!c4.listing) throw new Error(`git could not list the code paths of ${source.label}.`);
       const all = codeFilesOf(c4.listing, paths);
       const files = all.slice(0, CODE_FILES);
       const texts = [];
       for (let i = 0; i < files.length; i += READ_BATCH) {
-        texts.push(...await Promise.all(files.slice(i, i + READ_BATCH).map(async (path) => ({ path, text: await readTextFile(`${c4.root}/${path}`).catch(() => "") }))));
+        texts.push(...await Promise.all(files.slice(i, i + READ_BATCH).map(async (path) => ({ path, text: (await source.read(path)) ?? "" }))));
       }
       const level = readCSharp(texts);
       if (level.types.length) Object.assign(code, { source: "csharp", level, folders: paths, files: files.length, truncated: all.length > files.length });
     }
     const view = code.level ? null : codeViewOf(c4.model, focus);
-    if (view && c4.root) {
-      const text = await readTextFile(`${c4.root}/${view.source}`).catch(() => null);
-      if (text === null) throw new Error(`The code view's ${view.source} is not in this worktree.`);
+    if (view && source) {
+      const text = await source.read(view.source);
+      if (text === null) throw new Error(`The code view's ${view.source} is not in ${source.label}.`);
       const level = codeFromMermaid(text, view.source);
       if (level.types.length) Object.assign(code, { source: "mermaid", level, folders: [view.source], files: 1 });
     }
@@ -133,11 +135,13 @@ function targetOf(model, request, held) {
 // `otherwise(cx)` runs when a view's key opens no level here, or the workspace cannot be read.
 // The level and focus last shown are kept for the area chip, even after a chapter closed the view.
 export function openC4(tab, request, cx, otherwise = null) {
-  const root = tab.source === "worktree" ? tab.root : null;
+  const root = tab.root ?? null;
+  const worktree = tab.source === "worktree";
   const prev = tab.c4 ?? tab.c4Last ?? null;
-  const held = prev?.root === root ? prev : null;
+  const held = prev?.root === root && (prev.from === "worktree") === worktree ? prev : null;
   const c4 = {
-    root, model: held?.model ?? null, chapters: held?.chapters ?? [], states: held?.states ?? new Map(), codePaths: held?.codePaths ?? new Map(), listing: held?.listing ?? null,
+    // `reader` is where the inputs are read (./c4-source.js), `from` "worktree" or the ref read.
+    root, reader: held?.reader ?? null, from: held?.from ?? (worktree ? "worktree" : null), model: held?.model ?? null, chapters: held?.chapters ?? [], states: held?.states ?? new Map(), codePaths: held?.codePaths ?? new Map(), listing: held?.listing ?? null,
     code: null, codeDetail: held?.codeDetail ?? DEFAULT_DETAIL,
     level: held?.level ?? "context", focus: held?.focus ?? null, picked: null, notice: null,
     surfaces: held?.surfaces ?? new Map(), diagrams: new Map(), error: null, loading: true,
@@ -152,12 +156,19 @@ export function openC4(tab, request, cx, otherwise = null) {
       otherwise(cx);
       return;
     }
-    Object.assign(c4, { loading: false, error: "The C4 view reads the workspace from the session's worktree, and this session has none with a devbook." });
+    Object.assign(c4, { loading: false, error: NO_SOURCE });
     return;
   }
   cx.spawn(async (cx) => {
     try {
-      const read = await readC4(tab, root);
+      const source = await c4SourceOf(tab, { exec, readTextFile });
+      if (tab.c4 !== c4) return;
+      if (!source) throw new Error(NO_SOURCE);
+      Object.assign(c4, { reader: source, from: source.from });
+      // DOCUMENTED BY and the element states name chapters of every area, not the picked one's.
+      if (typeof tab.allModels === "function") await tab.allModels(cx);
+      if (tab.c4 !== c4) return;
+      const read = await readC4(tab, source);
       if (tab.c4 !== c4) return;
       const target = targetOf(read.model, request, held);
       if (!target && otherwise) {
@@ -212,13 +223,17 @@ function segmented(id, items, current, onPick) {
   return row;
 }
 
-function levelSwitch(c4) {
-  return h_flex().child(segmented("c4-levels", LEVELS, c4.level, (key, cx) => {
+// The level switch and, read off a ref rather than the worktree, where the workspace came from.
+function levelSwitch(t, c4) {
+  return h_flex().gap(10).items_center().child(segmented("c4-levels", LEVELS, c4.level, (key, cx) => {
     c4.level = key;
     c4.picked = null;
     if (key === "code") showCode(c4, cx);
     else cx.notify();
-  }));
+  }))
+    .when(Boolean(c4.from) && c4.from !== "worktree", (el) => el.child(div().id("c4-from").text_size(11).text_color(t.muted)
+      .tooltip("This session has no worktree: the view reads the repository's remote default branch.")
+      .child(`workspace from ${c4.from}`)));
 }
 
 function legend(t) {
@@ -448,7 +463,7 @@ export function c4Pane(tab, t) {
     .child(h_flex().gap(10).items_center()
       .child(div().flex_none().text_size(10).font_weight(fontWeight.semibold).text_color(t.dim).child("C4"))
       .child(div().flex_1().min_w(0).text_size(22).font_weight(fontWeight.medium).truncate().child(`${scope?.name ?? "C4"} — ${noun}`)))
-    .child(levelSwitch(c4))
+    .child(levelSwitch(t, c4))
     .when(Boolean(c4.notice), (el) => el.child(quiet(t, c4.notice)))
     .when(Boolean(focus), (el) => el.child(v_flex().id("c4-focus").gap(2)
       .child(h_flex().gap(8).items_center()

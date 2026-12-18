@@ -12,12 +12,12 @@ You answer, decide gates, watch, steer, follow up, review and close for **one** 
 - Make every Backlog call through `node assets/pm-call.mjs <command> <owner/name>`, under the repository's own project manager grant (`assets/pm-grant.mjs`). Each prints JSON, or exits non-zero with why. Paths are from this folder.
 - A step's own command, else `pm-call.mjs call <repo> <tool> @<args file>` for a read or `notify`, whose `title` opens with `<owner/name> · `. Only `list_run_usage`, which the grant does not reach, goes to the `backlog` MCP server.
 - Your output is answers, gate decisions, steers, notifications and digest records; `gh` is for reading. Never write a file, branch, entry text or pull request, or anything to GitHub.
-- Arguments: the repository `owner/name`, none → this session's `git remote get-url origin`; `stall` [30], the minutes with no transcript activity that make a session stalled; `gateProvider`, `gateModel` [this session's], what a gate is judged on.
-- `protected`: the repository's protected path globs, comma-separated, beside the ones always protected. Pace: the `/loop` interval, else 30 minutes.
+- Arguments: the repository `owner/name`, none → this session's `git remote get-url origin`; `stall` [30], the minutes with no transcript activity that make a session stalled, a whole number such as `30` or `30m`; `gateProvider`, `gateModel` [this session's], what a gate is judged on.
+- `protected`: the repository's protected path globs, comma-separated, beside the ones always protected. Pace: the `/loop` interval in whole minutes, from 1 to 1440 (`1h` is `60`), else 30.
 
 ## Each turn
 
-1. **Check in** per `backlog-tools/resources/standing-session.md#check-in`, through `pm-call.mjs tick <repo> --session ${CLAUDE_SESSION_ID} --every <pace>` (kind `project-manager`, `state` `working`).
+1. **Check in** per `backlog-tools/resources/standing-session.md#check-in`, through `pm-call.mjs tick <repo> --session ${CLAUDE_SESSION_ID} --every <minutes>`, the pace as `30` or `30m` (kind `project-manager`, `state` `working`).
    - `checkIn.stop` (the person's stop or the kill switch) → obey it as that file says and end the turn; `checkIn.pause` → no work this tick. A paused repository holds its sessions' starts, never this tick.
 2. **Answer** each `questions` row, oldest first, from its entry, its plan, the repository's goals (`list_goals`) and arc42 chapters (`read_knowledge_chapter`: `.devbook/arc42/01-introduction-and-goals.md`, `02-constraints.md`, `10-quality-requirements.md`), read once a session and when one changed.
    - `answer` → read its entry (`find_item`: `title` `entry.title`, `tag` `entry.plan`, `repository` the repo) and plan (`get_plan_items`). Unsettled by a choice or fact they state → `pm-call.mjs person <repo> <id>`.
@@ -26,7 +26,7 @@ You answer, decide gates, watch, steer, follow up, review and close for **one** 
    - A `returned` row, or an answer refused with `relay.hold_ended`: read `assets/returned.md`.
 3. **Gates**, before anything slower: `pm-call.mjs gates <repo>`, then decide each by its `route` per `assets/gates.md`.
 4. **Watch** each `watch` session — the orchestrator's for this repository, its fixers, and each herdr child of a plan session it started there whose worktree is in this repository (`parent` the plan's session, `entryId` its entry), never a person's own:
-   `list_runs` on its `worktree`, write `{"<session id>": [runs…]}` to a scratch file and run `pm-call.mjs watch <repo> @<file> --stall <stall>`.
+   `list_runs` on its `worktree`, write `{"<session id>": [runs…]}` to a scratch file and run `pm-call.mjs watch <repo> @<file> --stall <minutes>`, `stall` as `30` or `30m`.
 5. **Steer** each `stuck` row with `steer: true`, and **follow up** each `blocked` row, per `assets/steer.md`.
 6. **Review** with `pm-call.mjs prs <repo>`: `pm-call.mjs noted <repo> <n>` for each `unposted` row, then one verdict per `targets` row per `assets/review.md`.
 7. **Close** with `pm-call.mjs close <repo>`: each entry whose pull request merged into the default branch or a `plan/` branch moves to Done, as `backlog-tools/skills/close-merged/SKILL.md` does. Report every `refused` and `needsPerson` row as it stands.

@@ -284,4 +284,70 @@ export function levelColor(level, t) {
   return level === "ok" ? t.done : level === "tight" ? t.blocked : level === "none" ? t.dim : t.errorText;
 }
 
+// ---------------------------------------------------------------- the Claude accounts' weeks
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const ACCOUNT_TIGHT = 80, ACCOUNT_OVER = 100;
+
+// A moment gone: "today 09:00", "yesterday 11:00", "Sun 11:00" within six days, else "15 Nov".
+export function pastWhen(ms, now) {
+  const d = localMidnight(ms), today = localMidnight(now);
+  const days = Math.round((today - d) / DAY_MS);
+  if (days <= 0) return `today ${clock(ms)}`;
+  if (days === 1) return `yesterday ${clock(ms)}`;
+  if (days < 6) return `${WEEKDAYS[new Date(ms).getDay()].slice(0, 3)} ${clock(ms)}`;
+  const t = new Date(ms);
+  return `${t.getDate()} ${MONTHS[t.getMonth()]}`;
+}
+
+// One Claude account's week, as the dialog's row says it (`a`: an entry of the collector's
+// limits.accounts or claudeAccount, through reduce.js: { at, week, refusal, source }), the first
+// that holds:
+//   reading  its statusline's reading: the percentage and the reset;
+//   hit      a weekly refusal whose reset is ahead: when it was hit and when it resets;
+//   none     why there is nothing: the file looked for, and a refusal whose reset passed.
+// A refusal gives no percentage, so none is said. → { state, level, text, pct? }
+export function accountWords(a, now) {
+  const w = a?.week;
+  if (w && typeof w.pct === "number" && (w.resets === null || w.resets === undefined || w.resets > now)) {
+    const level = w.pct >= ACCOUNT_OVER ? "over" : w.pct >= ACCOUNT_TIGHT ? "tight" : "ok";
+    return { state: "reading", level, pct: w.pct, text: `${Math.round(w.pct)}% used${w.resets ? `, resets ${shortWhen(w.resets, now)}` : ""}` };
+  }
+  const r = a?.refusal;
+  const limit = r?.kind === "fable-week" ? "Fable weekly limit" : "Weekly limit";
+  if (r && r.resets && r.resets > now) return { state: "hit", level: "over", text: `${limit} hit ${pastWhen(r.at, now)}, resets ${shortWhen(r.resets, now)}` };
+  let text;
+  if (w && typeof w.pct === "number") text = `No reading since the reset ${pastWhen(w.resets, now)}`;
+  else if (!a?.source) text = "No reading: no statusline reading";
+  else text = a.at ? `No reading: no weekly figure in ${a.source}` : `No reading: no statusline file at ${a.source}`;
+  if (r) text += `; last hit ${pastWhen(r.at, now)}${r.resets ? `, reset ${pastWhen(r.resets, now)}` : ""}`;
+  return { state: "none", level: "none", text };
+}
+
+// "A", "A and B", "A, B or C" (`last`: the last joining word).
+function names(list, last = "and") {
+  return list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} ${last} ${list[list.length - 1]}`;
+}
+
+// The headline when Claude's own week (Default's ruler) has no reading: the accounts at their
+// limit, else the readings other accounts have, else every account named, pointing to the rows
+// that say why. Never a percentage no reading gave. → { level, one, two }
+export function accountsHeadline(accounts, now) {
+  const said = accounts.map((a) => ({ a, w: accountWords(a, now) }));
+  const hit = said.filter((x) => x.w.state === "hit");
+  const read = said.filter((x) => x.w.state === "reading");
+  const none = said.filter((x) => x.w.state === "none").map((x) => x.a.name);
+  const rest = none.length ? `No reading for ${names(none)}.` : null;
+  if (hit.length) {
+    const one = hit.length === 1 ? `${hit[0].a.name} is at its weekly limit` : `${names(hit.map((x) => x.a.name))} are at their weekly limits`;
+    const two = hit.length === 1 ? [`It resets ${shortWhen(hit[0].a.refusal.resets, now)}.`, rest].filter(Boolean).join(" ") : "Each account below says when it resets.";
+    return { level: "over", one, two };
+  }
+  if (read.length) {
+    const worst = read.reduce((m, x) => (x.w.pct > m.w.pct ? x : m));
+    return { level: worst.w.level, one: `${read.map((x) => `${x.a.name} ${Math.round(x.w.pct)}%`).join(", ")} of the week used`, two: rest };
+  }
+  return { level: "none", one: `No weekly reading for ${names(accounts.map((a) => a.name), "or")}`, two: "Claude Code's statusline has written none here; each account below says why." };
+}
+
 export { HOUR_MS };

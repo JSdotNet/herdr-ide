@@ -476,7 +476,9 @@ test('an empty home is an empty document, not an error', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-empty-'));
   for (const mode of ['file', 'norg']) {
     const d = run(home, [], mode);
-    assert.deepEqual([d.rows, d.sessions, d.limits, d.older, d.top, d.punch, d.punchDays, d.recent, d.took.docker], [[], [], { claude: null, codex: null }, { activity: [], tokens: [] }, [], [], 0, [], 'ok']);
+    // The Default account's entry says where its reading is looked for, and that there is none.
+    const claudeAccount = { name: 'Default', at: null, fiveHour: null, week: null, refusal: null, source: path.join(home, '.claude', 'statusline', '.usage-cache.json').replace(/\\/g, '/') };
+    assert.deepEqual([d.rows, d.sessions, d.limits, d.older, d.top, d.punch, d.punchDays, d.recent, d.took.docker], [[], [], { claude: null, claudeAccount, codex: null }, { activity: [], tokens: [] }, [], [], 0, [], 'ok']);
   }
   assert.ok(fs.existsSync(path.join(home, '.local', 'state', 'herdr-usage', 'history.json')));
 });

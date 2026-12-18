@@ -412,7 +412,7 @@ Apache-2.0 project) and says in `CHANGES.md` where it came from and what changed
 
 | Copy | Derived from | Why |
 | --- | --- | --- |
-| `mods/backlog-usage` | Power Tools `agent-usage` at `a611f0b` | Windows paths put every project in "Other folders" and left each worktree a project of its own |
+| `mods/backlog-usage` | Power Tools `agent-usage` at `a611f0b` | Windows paths put every project in "Other folders" and left each worktree a project of its own; Backlog adds the Claude accounts, each account's week as far as it is known, and `statusline.mjs`, the statusline reading's writer |
 | `mods/backlog-chat` | Herdr Zoo `claude-chat` at `b5f79d4` | Backlog's header and question card ([The chat](#the-chat)); it worked on Windows as it was |
 | `mods/backlog-changes` | Power Tools `git-diff` at `a611f0b` | The selected session's diff, and notes on its lines a session reads from Backlog ([The Changes tab](#the-changes-tab)) |
 | `mods/backlog-artifacts` | Power Tools `file-editor` at `a611f0b`, its HTML preview alone | The Artifacts tab ([Artifacts](#artifacts)); its `html-preview.py` found no Chrome on Windows, which keeps it off `PATH` |
@@ -612,6 +612,37 @@ rules, held by `deferred-picks.test.mjs`. Leaving Don't ask changes what
 `gh pr create` it denied there now asks the person. `screen.js` reads the footer and the command
 line and lists the choices, held by `screen.test.mjs`.
 
+The chips at the right of the chat header's subtitle line, before search and ⚙, set per group of
+tool calls whether its rows show (the chip lit in the accent) or collapse (dim); a click flips one,
+its tooltip names the group's tools, and nothing is hidden. Every chat follows them (`chat.look`'s
+`groups`). In a pane too narrow for them beside the title, they move to a line of their own
+under the header, wrapping right-aligned onto more lines rather than cutting a chip. A fork note
+in the header truncates instead of moving them.
+
+| Chip | Calls | By default |
+| --- | --- | --- |
+| (none) | messages: yours, Claude's, notes and its questions | always shown |
+| Failed | any call whose result is an error, whatever its tool | Show |
+| Changes | Edit, Write, MultiEdit, NotebookEdit | Show |
+| Agents | Agent (Task) | Show |
+| Commands | Bash, PowerShell, BashOutput, KillShell | Collapse |
+| MCP | every `mcp__` tool, Backlog's included | Collapse |
+| Reading | Read, Grep, Glob, WebFetch, WebSearch, LSP, NotebookRead, the MCP resource tools | Collapse |
+| Other | the rest: Skill, ToolSearch, Monitor, the Task list tools, … | Collapse |
+
+Consecutive collapsed calls fold into one row, `▸ 7 steps · 3 commands · 4 reading`, that a
+click opens in place, in the last turn, each earlier turn's reply, an earlier turn once opened, and
+a sub-agent's conversation. A search hit inside one opens it, and a folded one says how many hits
+it holds. The Reset at the chips' end, there while a group differs from its default, takes the
+defaults for the groups alone; the ⚙ Reset leaves them. A look saved with the old Tool calls: Hide
+collapses every group. `filter.js` holds the groups, the chips' words and placement, and the runs,
+held by `filter.test.mjs`.
+
+Claude's text keeps its line breaks, as the terminal shows them: a multi-line report, such as the
+orchestrator's end-of-tick report, reads a line each. Code blocks (in a list item too), code spans,
+HTML blocks, tables, lists and headings are left as written (`markdown.js`, held by
+`markdown.test.mjs`).
+
 `mods/backlog-chat/CHANGES.md` lists every change to the original.
 
 ## The Activity pane
@@ -711,17 +742,25 @@ lists arc42 chapters 1, 2 and 10, the ones it reads.
 
 | Part | Shows | Through |
 | --- | --- | --- |
-| Search | filters the tree to the chapters whose name or path holds every word | — |
-| Areas | one chip per area — All, Domain, arc42, ADR, C4, Quality, Tech, Design, AI — with its chapter count; the selected one, filled in the brand, narrows the tree; C4 also opens the C4 view. Domain, arc42, Tech, Design and AI lead with the desktop's `DevbookAreaIcon` glyph — Lucide's boxes, landmark, cpu, palette and sparkles — drawn at 14 px as a stroke SVG in the chip's ink | `area-<key>.svg` beside the mod |
-| States | Built, Building, Planned and Drift toggles with their counts; a state toggled off is struck through and its chapters, requirements and invariants leave the tree | the delivery states below |
-| This session | pinned above the tree: a teal dot, "This session", the session's name and its entry's title, an "Only these" toggle that narrows the tree to the chapters below, then each chapter related to the session with an 8 px dot in its sync verdict's ink — the header badge's verdict, none when it has none — and a chip per reason | see below |
-| Tree | each devbook folder (under All, led by its area's glyph after the chevron), its subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), each chapter read with `readTextFile`; read again every 30 seconds and after a note is posted |
+| Bar | one 40 px row, the design's Compact artboard: the area menu's button (the picked area's glyph, name and count), the search, and the delivery-state filter's button, badged with how many states are off; the filter is not drawn for a view area | — |
+| Area menu | Domain, arc42, ADR, C4, Quality, Tech, Design, AI, each with its chapter count — C4 and Quality marked as views. One area is always picked, and there is none of everything: the tab opens on the area of the session's first related chapter, else Domain, until the reader picks one. Only the picked area's chapters are read; the others are counted from the file list, and while a search is typed only the picked area is counted. Domain, arc42, Tech, Design and AI lead with the desktop's `DevbookAreaIcon` glyph — Lucide's boxes, landmark, cpu, palette and sparkles — drawn at 14 px as a stroke SVG | `area-<key>.svg` beside the mod |
+| Search | filters the picked area's list to the chapters whose name or path holds every word | — |
+| States | the filter's popover: Built, Building, Planned and Drift toggles with their counts; a state toggled off is struck through and its chapters, requirements and invariants leave the list | the delivery states below |
+| This session | a 30 px strip under the bar: a teal dot, "This session", the session's name and its entry's title and how many chapters relate, and an "Only these" toggle that narrows the list to them. Pressed, it unfolds into each chapter related to the session with an 8 px dot in its sync verdict's ink — the header badge's verdict, none when it has none — and a chip per reason | see below |
+| Body | one region under the strip, its scrollbar always drawn: the picked area's list; an open chapter, under a back bar that returns to the area; the C4 view; or Quality's proof per boundary | — |
+| List | the picked area's subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); arc42 holds its C4 chapters and its quality chapter, ADR its decision records; each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), the picked area's chapters read with `readTextFile`; read again every 30 seconds, after a note is posted and when another area is picked |
+| Quality | the desktop's Quality tab: a boundary picker — Architecture, then each bounded context, each with how many of its claims block the next testing level — over the boundary's proof: the trace's commit, run and testing level, the blocking count, the testing-level ladder, a bar per kind of claim by highest linked level, its shape, then its claims grouped by the first flag that blocks them, each row with its level chips, proof mark and level-tagged flags. A claim opens its chapter's Requirement view at that rule, its card shown | the latest `trace.json` on `origin/evidence/main` (else `evidence/main`), `git show` from the session's checkout; the domain requirements and invariants files and arc42 10 with `readTextFile`; `mods/backlog-devbook/quality-proof.js` ports `Backlog.Modules.Devbook/Quality`, held by `quality-proof.test.mjs`; an untraced claim carries no `no run` or `stale run` flag, since herdr has no scenario catalog to check runs against |
 | Notes | each chapter's open notes, the default branch's; in the reading pane, each section's too — see below | `list_knowledge_chapters`; a section's with `devbook_list_notes` |
 | Chapter header | the chapter's path in mono 11 px, its kind tag and title, then a chip row: its status, its sync verdict, the session's reasons and its open notes — see below | the chapter's own `meta`, the verdicts, "This session" and the note counts |
 | Chapter | the chosen chapter's body as Markdown, selectable, below the title and `meta` block the header draws; above it, a "changed here" mark for each heading the session's worktree added or renamed | `readTextFile` from the worktree into `TextView.markdown`; the headings against `git show <merge-base>:<path>`, a renamed chapter's at its old path |
 | Links | LINKS at the chapter's foot: a chip per C4 element, citing decision, related and depends-on chapter and referencing entry, then Open in Backlog — see below | the tree's chapter models, the in-progress entries and the session's |
 | Note box | opens on a selection; Post note sends the selected words quoted, then the note, to the section the selection starts in. Notes land on the default branch, so the box first checks that address against the chapter's copy where the worktree's HEAD left the default branch, whenever the worktree's text differs from it — committed, uncommitted or unpushed, whatever *This session* lists (`note-target.js` `defaultCopy`): a chapter new on the branch, or a section whose heading that copy lacks, says so in the box before Post note, and the note goes to the nearest enclosing heading the copy has, else to the chapter; a renamed chapter's note goes to its path there | `devbook_post_note`, kind `comment`, with the session's `sessionId`; the address against `git show <merge-base>:<path>` |
-| Footer | the repository and where the tree was read: `worktree <folder>`, or `Default branch` | — |
+| Footer | the repository and where the list was read: `worktree <folder>`, or `Default branch` | — |
+
+What reaches across areas — a decision record's touches, the quality chapter's journeys, the C4
+view's DOCUMENTED BY and the LINKS row's reverse scan — reads every chapter of the worktree on its
+first need (opening a record or the quality chapter, picking C4) and holds them five minutes; until
+then the LINKS row scans the picked area alone.
 
 A session with no worktree, or one with no chapter under `.devbook/`, falls back to the app under
 the Herdr mods grant: the tree from `list_knowledge_chapters`, a chapter from
@@ -937,13 +976,14 @@ file is `~/.claude/backlog/sync-verdicts.json`, the branch's files are its diff 
 entries are `list_entries` then `read_item`, read again every five minutes.
 
 `mods/backlog-devbook/navigator.js` turns the tree, the delivery and the reader's choices into the
-chips, the toggles and the rows, held by `navigator.test.mjs`. An area is a chapter's folder, with
-arc42 split into `adr/` (ADR), `c4/` (C4), `10-quality…` (Quality) and the rest. A toggle counts
+area menu, the toggles and the rows, held by `navigator.test.mjs`. An area is a chapter's folder,
+with arc42 split into `adr/` (ADR) and the rest; C4 and Quality are views and hold no chapter. A
+toggle counts
 each requirement and invariant, and a chapter as one in its own state when it has none or when no
 rule of it carries that state (a verdict on the file). The kind tags are
 CTX (`context.md`, `dependencies.md`), DOM, MOD, INV, FEAT and REQ in the domain, and ADR, C4, QS
 and ARC in arc42. Every colour is a token of `backlog-theme.js`: `delivery` for the scale, the
-track and a hidden state's dot, `statusTones` for the pills, and `chip()` for the area chips.
+track and a hidden state's dot, and `statusTones` for the pills.
 
 The diagram views draw on one surface, the design's Model and C4 artboards, in gpui-kit with no
 browser and no image: a `#18181B` panel with a 1 px `#353539` edge holding boxes (a stereotype
@@ -1003,7 +1043,7 @@ finds and parses the blocks, lays a sequence out and finds the changed steps as 
 held by `diagram-blocks.test.mjs`; `diagram-block-view.js` draws them.
 
 The C4 view, the design's C4 artboard, takes the reading pane in place of a chapter; opening a
-chapter closes it. The C4 area chip opens it where it was last left, at Context the first time; a
+chapter closes it, and that chapter's back bar opens it again. The C4 area opens it where it was last left, at Context the first time; a
 C4 card's Open view at its view; a C4 link chip at its element — a component at Components, a
 container at Containers, anything else at Context. Top to bottom:
 
@@ -1021,7 +1061,10 @@ A press on a box focuses its element, the boundary its scope, so a container pic
 is the one Components draws; a level that has nothing inside its boundary says so and offers the
 containers that hold components. The model is the Structurizr DSL the repository keeps:
 `.devbook/arc42/workspace.dsl` and every `!include` it names, the generated
-`c4/generated/containers.dsl`, `components.dsl` and `code.dsl` among them, read from the worktree
+`c4/generated/containers.dsl`, `components.dsl` and `code.dsl` among them, read from the worktree —
+or, for a session without one, such as a project manager's, from the remote's default branch in its
+checkout (`git show origin/HEAD:<path>`, else `origin/main`), the level switch saying
+`workspace from <ref>` (`c4-source.js`, held by `c4-source.test.mjs`) —
 with `!identifiers hierarchical` — each element's id, kind, name, description, technology, tags and
 parent, the relationships and the views; deployment environments are skipped. A relationship is
 lifted to the box each end is drawn as at that level, and the ones between the same two boxes are
@@ -1589,10 +1632,21 @@ lights stay, at the root's `traffic_lights`, and the brand leaves them room insi
 The weekly meter runs Agent Usage's limits step — `collect.mjs --limits` in the installed
 `backlog-usage`, the same light poll its glance makes — every minute while the window is visible,
 and takes the reading the Agent Usage dialog publishes in `backlog-usage.limits` when that one is
-newer. It reads *—* until Claude Code's statusline has written a reading. A click opens the Agent
+newer. It reads *—* until a statusline has written a reading into
+`<account folder>/statusline/.usage-cache.json`; nothing Backlog installs writes one, and
+`backlog-usage`'s `statusline.mjs` is the writer to wire in by hand (below). A click opens the Agent
 Usage dialog. The meter is the Default account's (`~/.claude`); once another
 [account](#accounts)'s folder holds a statusline reading, a short line beside it names each, as
-`Work 70%`, and the Agent Usage dialog offers a choice of account over its ranges.
+`Work 70%`. The Agent Usage dialog offers a choice of account over its ranges, and shows a row for
+each account under the verdict: its reading, else the weekly limit its transcripts say it hit and
+when that resets, else why there is nothing — never a percentage no reading gave.
+
+`statusline.mjs` takes the document Claude Code pipes to an account's `statusLine` command, writes
+its `rate_limits` to that account's cache file, and hands the same document on to the command given
+after `--`, printing what that prints. To wire it, put it in front of the account's own command in
+its `settings.json`:
+`"statusLine": { "type": "command", "command": "node <herdr app home>/mods/backlog-usage/statusline.mjs -- <the command there before>" }`.
+Claude Code passes `rate_limits` only to claude.ai subscribers, after a session's first reply.
 
 The budget meter and Stop all agents read `get_agent_limits` every 30 seconds while the window is
 visible (local ADR 0080 §4, §6). The meter is today's uncached spend — the figure
