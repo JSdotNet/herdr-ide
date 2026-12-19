@@ -6,13 +6,13 @@
 //   codeFilesOf(listed, paths)            the C# files of `listed` under `paths`, bin/ and obj/ left out
 //   readCSharp(files)                     the level read from C# sources: [{ path, text }]
 //   codeFromMermaid(source, path)         the level read from a generated Mermaid classDiagram
-//   defaultLens(level)                    domain when a base list names a domain marker, else application
+//   defaultLens(level)                    domain when a type plays a domain part, else application
 //   codeTabs(level, lens, detail)         [{ id, title, fullTitle, types: [{ type, stub, referenced }], uses }]
 //   codeDiagram(tab, detail)              the tab laid out for the diagram surface
 //   tabOwning(tabs, id), membersAt(type, detail)  the tab drawing a type in full, its member lines
 //
-// stripCSharp, typeHeader, memberOf, roleOf, splitTop and sharedNamespace are the reader's and the
-// lenses' parts, exported for the tests.
+// stripCSharp, typeHeader, memberOf, roleOf, partRoleOf, splitTop and sharedNamespace are the
+// reader's and the lenses' parts, exported for the tests.
 //
 // A level is { types, uses }. A type is { id, name, namespace, kind, stereotype, role, isPublic,
 // isNested, isEnum, files, publicMembers, allMembers }, `role` root, entity, valueObject or none;
@@ -243,7 +243,7 @@ export function memberOf(header, { typeName, inInterface = false, body = "statem
     if (!type && name !== typeName) return null;
     if (type && /^(return|new|await|throw|yield|var|if|while|for|foreach|switch|using|lock)$/.test(type)) return null;
     const kind = type ? "method" : "constructor";
-    return { kind, access, name, type, params, line: `${mark}${name}${generic}(${params})${type ? ` ${type}` : ""}` };
+    return { kind, access, isStatic: mods.includes("static"), name, type, params, line: `${mark}${name}${generic}(${params})${type ? ` ${type}` : ""}` };
   }
   // An explicit implementation names its interface before the member: `int IAuditable.Version`.
   const pm = /^(.+?)\s+@?((?:[A-Za-z_][\w<>, ]*\.)?[A-Za-z_]\w*)$/.exec(rest);
@@ -259,17 +259,37 @@ const nameOfWritten = (written) => {
   return name.slice(Math.max(name.lastIndexOf("."), name.lastIndexOf(":")) + 1);
 };
 
-// The part a base list names a type for, the root marker winning over the others.
+// The part a base list names a type for, the root marker winning over the others. A value object
+// carries no marker, so no base name reads as one; partRoleOf infers it from the type.
 export function roleOf(bases = []) {
   let role = "none";
   for (const b of bases) {
     const name = nameOfWritten(b);
-    const named = name === "IAggregateRoot" || name === "AggregateRoot" ? "root"
-      : name === "IEntity" || name === "Entity" ? "entity"
-        : name === "IValueObject" || name === "ValueObject" ? "valueObject" : "none";
+    const named = name === "IAggregateRoot" || name === "AggregateRoot" || name === "ImmutableAggregateRoot" ? "root"
+      : name === "IEntity" || name === "Entity" ? "entity" : "none";
     if (named === "root" || (named !== "none" && role === "none")) role = named;
   }
   return role;
+}
+
+// `static Create(…) : Result<Self>`, the return type read as written, a namespace and a trailing
+// `?` taken off.
+function isFactoryOf(member, self) {
+  if (member.kind !== "method" || member.name !== "Create" || !member.isStatic) return false;
+  const returned = String(member.type ?? "").trim().replace(/\?$/, "");
+  const open = returned.indexOf("<");
+  if (open < 0 || !returned.endsWith(">") || nameOfWritten(returned) !== "Result") return false;
+  const inner = returned.slice(open + 1, -1).trim();
+  return !inner.endsWith("?") && nameOfWritten(inner) === self;
+}
+
+// The part a type plays: the one its base list names, else a value object by the record
+// convention of local ADR 0079 §11, which carries no marker — a record or record struct with a
+// static Create that returns Result<T> of itself. The desktop's C4DevbookCode.RoleOf reads the same.
+export function partRoleOf(part) {
+  const named = roleOf(part.bases);
+  if (named !== "none") return named;
+  return String(part.kind).startsWith("record") && part.members.some((m) => isFactoryOf(m, part.ident)) ? "valueObject" : "none";
 }
 
 const IDENT = /[A-Za-z_]\w*/g;
@@ -482,7 +502,7 @@ export function readCSharp(files = []) {
   }
 
   const types = merged.map((p) => {
-    const role = roleOf(p.bases);
+    const role = partRoleOf(p);
     const isPublic = p.mods.includes("public");
     const kindWords = [...p.mods.filter((m) => m === "static" || m === "abstract" || m === "sealed"), p.kind].join(" ");
     const stereotype = `«${ROLE_WORDS[role] ?? kindWords}»${p.bases.length ? ` : ${p.bases.join(", ")}` : ""}`;

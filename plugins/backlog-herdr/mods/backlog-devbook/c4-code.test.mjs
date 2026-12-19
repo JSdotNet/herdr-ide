@@ -58,13 +58,13 @@ public sealed class Order : AggregateRoot<Guid>
   {
     path: "src/Shop/Kernel/Money.cs",
     text: `namespace Shop.Kernel;
-public sealed record Money(decimal Amount, string Currency) : IValueObject
+public sealed record Money(decimal Amount, string Currency)
 {
     public static Money Zero => new(0m, $"EUR{1 + 1}");
+    public static Result<Money> Create(decimal amount, string currency) => new Money(amount, currency);
 }
 public abstract class AggregateRoot<TId> { public TId Id { get; protected set; } = default!; }
 public interface IEntity { }
-public interface IValueObject { }
 public sealed record Result(bool Ok) { public static Result Ok() => new(true); }`,
   },
   {
@@ -80,7 +80,7 @@ public sealed class Customer : IAggregateRoot
     path: "src/Shop/Catalog/Product.cs",
     text: `namespace Shop.Catalog;
 public sealed class Product : IAggregateRoot { public Guid Id { get; } public Money Price { get; set; } }
-public sealed class Tag : IValueObject { public string Name { get; } }
+public readonly record struct Tag(string Name) { public static Result<Tag>? Create(string name) => new Tag(name); }
 internal sealed class Cache { private readonly Dictionary<Guid, Product> _items = new(); }
 public static class ProductService { public static Product Find(Guid id) => throw new(); }`,
   },
@@ -99,8 +99,8 @@ var b = @"a ""{"" b"; var c = $"v{(x ? "}" : "{")}w"; var d = '{';
 });
 
 test("a type header reads its kind, name, type parameters, positional parameters and base list", () => {
-  assert.deepEqual(typeHeader("[Obsolete] public sealed record Money(decimal Amount, string Currency) : IValueObject, IEquatable<Money>"), {
-    mods: ["public", "sealed"], kind: "record", name: "Money", typeParams: [], params: "decimal Amount, string Currency", bases: ["IValueObject", "IEquatable<Money>"],
+  assert.deepEqual(typeHeader("[Obsolete] public sealed record Money(decimal Amount, string Currency) : IComparable<Money>, IEquatable<Money>"), {
+    mods: ["public", "sealed"], kind: "record", name: "Money", typeParams: [], params: "decimal Amount, string Currency", bases: ["IComparable<Money>", "IEquatable<Money>"],
   });
   assert.equal(typeHeader("public abstract class Repo<T, TId> : Base<T>(x) where T : class")?.bases[0], "Base<T>");
   assert.deepEqual(typeHeader("public abstract class Repo<T, TId> where T : class")?.typeParams, ["T", "TId"]);
@@ -129,9 +129,25 @@ test("a member reads as a property, a field, a method or a constructor, with its
 
 test("a base list names the role, a root marker winning", () => {
   assert.equal(roleOf(["global::Shop.Kernel.AggregateRoot<Guid>"]), "root");
-  assert.equal(roleOf(["IEquatable<X>", "IValueObject"]), "valueObject");
+  assert.equal(roleOf(["global::Kernel.ImmutableAggregateRoot<Order, Guid>"]), "root");
+  assert.equal(roleOf(["IEquatable<X>", "IValueObject"]), "none", "the retired value-object markers are not read");
+  assert.equal(roleOf(["ValueObject"]), "none");
   assert.equal(roleOf(["Entity<Guid>", "IAggregateRoot"]), "root");
   assert.equal(roleOf(["IDisposable"]), "none");
+});
+
+test("a value object is a record or record struct with a static Create returning Result of itself", () => {
+  const roleIn = (text) => readCSharp([{ path: "x.cs", text: `namespace X; ${text}` }]).types.find((t) => t.name === "V")?.role;
+  assert.equal(roleIn("public sealed record V(int A) { public static Result<V> Create(int a) => new V(a); }"), "valueObject");
+  assert.equal(roleIn("public readonly record struct V(int A) { public static global::K.Result<X.V>? Create(int a) => new V(a); }"), "valueObject");
+  assert.equal(roleIn("public record class V { public static Result<V> Create() => new V(); }"), "valueObject");
+  assert.equal(roleIn("public sealed class V { public static Result<V> Create() => new V(); }"), "none", "a class is not");
+  assert.equal(roleIn("public sealed record V { public Result<V> Create() => this; }"), "none", "an instance Create is not");
+  assert.equal(roleIn("public sealed record V { public static Result<W> Create() => default; }"), "none", "a Create of another type is not");
+  assert.equal(roleIn("public sealed record V { public static V Create() => new V(); }"), "none", "a Create without Result is not");
+  assert.equal(roleIn("public record struct V { public static Result<V?> Create() => default; }"), "none", "a Result of the nullable self is not");
+  assert.equal(roleIn("public sealed record V : IValueObject { }"), "none", "the retired marker is not read");
+  assert.equal(roleIn("public sealed record V : IEntity { public static Result<V> Create() => new V(); }"), "entity", "a marker wins");
 });
 
 test("C# reads into types with their namespace, visibility, nesting, role and members", () => {
