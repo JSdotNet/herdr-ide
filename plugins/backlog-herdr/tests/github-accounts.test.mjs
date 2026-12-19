@@ -170,6 +170,17 @@ test("a gh too old to read one account's token says to update gh", async () => {
   assert.match(r.error, /JSdotNet, chosen for JSdotNet\/Backlog, cannot be used: this gh is too old .* Update gh\./);
 });
 
+test("with an account chosen, a gh that cannot be started says so, never that the account is not signed in", async () => {
+  const gh = fakeGh({ choices: { "JSdotNet/Backlog": "JSdotNet" } });
+  gh.deps.run = async () => ({ code: null, stdout: "", stderr: "spawn gh ENOENT" });
+  const r = await runGh("JSdotNet/Backlog", ["pr", "list"], gh.deps);
+  assert.equal(r.ok, false);
+  assert.equal(r.code, null);
+  assert.equal(r.account, "JSdotNet");
+  assert.equal(r.error, "gh could not be started for JSdotNet/Backlog as GitHub account JSdotNet (spawn gh ENOENT). Check that gh is installed and on the PATH.");
+  assert.doesNotMatch(r.error, /not signed in|gh auth login/);
+});
+
 test("a gh failure names the account and the repository it ran for", async () => {
   const gh = fakeGh({
     choices: { "JSdotNet/Backlog": "JSdotNet" },

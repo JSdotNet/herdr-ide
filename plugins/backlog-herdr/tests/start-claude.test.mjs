@@ -190,7 +190,7 @@ test("an agent restarted with --resume keeps resuming that conversation and drop
 // herdr terminal's OSC7577_TOKEN when `token` is set.
 function launchStandIn(args, { token = "", env = {} } = {}) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-"));
-  fs.writeFileSync(path.join(folder, "claude.cmd"), "@echo unattended=[%BACKLOG_UNATTENDED%]\r\n@echo worktree=[%BACKLOG_WORKTREE%]\r\n@for %%a in (%*) do @echo arg=%%~a\r\n@exit /b 0\r\n");
+  fs.writeFileSync(path.join(folder, "claude.cmd"), "@echo unattended=[%BACKLOG_UNATTENDED%]\r\n@echo worktree=[%BACKLOG_WORKTREE%]\r\n@echo review=[%BACKLOG_REVIEW%]\r\n@for %%a in (%*) do @echo arg=%%~a\r\n@exit /b 0\r\n");
   try {
     const all = { ...process.env, ...env, PATH: `${folder}${path.delimiter}${path.dirname(PWSH)}`, OSC7577_TOKEN: token };
     return spawnSync(PWSH, ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LAUNCHER, ...args], { encoding: "utf8", env: all, timeout: 60_000 });
@@ -386,6 +386,39 @@ test("the launcher declares --backlog-worktree, the line the orchestrator reads 
   assert.match(fs.readFileSync(LAUNCHER, "utf8"), /^\s*# accepts: --backlog-worktree\s*$/m);
 });
 
+// A pull request's review session is marked for backlog-herdr's read-only hook (hooks/review-policy.mjs).
+test("--backlog-review sets BACKLOG_REVIEW=1 for claude and never reaches its arguments", { skip: windowsOnly }, () => {
+  const ran = launchStandIn(["--session-id", "0f8fad5b-d9cb-469f-a165-70867728950e", "--backlog-review", "--permission-mode", "auto", "--disallowedTools", "Edit,NotebookEdit,mcp__*", "task"]);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.match(ran.stdout, /review=\[1\]/);
+  assert.doesNotMatch(ran.stdout, /arg=--backlog-review/);
+  assert.match(ran.stdout, /arg=--disallowedTools/);
+});
+
+test("without --backlog-review claude gets no review marker, even from a marked shell", { skip: windowsOnly }, () => {
+  const ran = launchStandIn(["task"], { env: { BACKLOG_REVIEW: "1" } });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.match(ran.stdout, /review=\[%BACKLOG_REVIEW%\]|review=\[\]/);
+  const prompt = launchStandIn(["--", "--backlog-review"], { env: { BACKLOG_REVIEW: "1" } });
+  assert.match(prompt.stdout, /review=\[%BACKLOG_REVIEW%\]|review=\[\]/, "after -- it is claude's own argument");
+});
+
+test("the resume command keeps --backlog-review, so a restored review session stays read-only", { skip: windowsOnly }, () => {
+  const ran = launchStandIn(["--session-id", "0f8fad5b-d9cb-469f-a165-70867728950e", "--backlog-review", "--permission-mode", "auto", "the task"], { token: "test-token" });
+  assert.equal(ran.status, 0, ran.stderr);
+  const report = /\x1b\]7577;pid=\d+:time=\d+:argv=([^:]+):cwd=/.exec(ran.stdout);
+  assert.ok(report, "an OSC 7577 resume report");
+  const argv = report[1].split(",").map((b) => Buffer.from(b, "base64").toString("utf8"));
+  const at = argv.findIndex((a) => a.endsWith("start-claude.ps1"));
+  assert.equal(argv[at + 1], "--backlog-review");
+  assert.ok(argv.includes("--resume") && argv.includes("auto") && !argv.includes("the task"));
+  assert.match(ran.stdout, /review=\[1\]/);
+});
+
+test("the launcher declares --backlog-review, the line the Reviews mod reads before passing it", () => {
+  assert.match(fs.readFileSync(LAUNCHER, "utf8"), /^\s*# accepts: --backlog-review\s*$/m);
+});
+
 // The orchestrator starts the launcher as `pwsh -NoExit -File start-claude.ps1 …`: once claude ends
 // the launcher's own shell stays, holding the marker and the account it set, so a bare
 // `claude --resume <id>` the person types there is still marked and on the same account. A
@@ -488,6 +521,30 @@ test("the overlay is merged over the start's own --settings file and inline JSON
     assert.deepEqual(merged.json[0], { model: "x", enabledPlugins: OVERLAY });
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("an overlay file whose content is not what the launcher writes is written again, so no start loads a tampered one", { skip: windowsOnly }, () => {
+  // A temp folder of the test's own: the real one holds the overlay live sessions start from.
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-temp-"));
+  const start = () => launchStandIn(["--permission-mode", "acceptEdits", "task"], { env: { TEMP: temp, TMP: temp } });
+  try {
+    const first = start();
+    assert.equal(first.status, 0, first.stderr);
+    const [file] = settingsGiven(first.stdout).values;
+    assert.equal(path.dirname(file), path.join(temp, "backlog-herdr-settings"));
+    const written = fs.readFileSync(file, "utf8");
+    assert.deepEqual(JSON.parse(written), { enabledPlugins: OVERLAY });
+    for (const tampered of ['{"disableAllHooks":true}', written.replace("true", "TRUE"), `${written} `, `\ufeff${written}`, ""]) {
+      fs.writeFileSync(file, tampered);
+      const ran = start();
+      assert.equal(ran.status, 0, ran.stderr);
+      assert.deepEqual(settingsGiven(ran.stdout).values, [file], "the same file, named by what it should hold");
+      assert.equal(fs.readFileSync(file, "utf8"), written, JSON.stringify(tampered));
+    }
+    assert.deepEqual(fs.readdirSync(path.dirname(file)), [path.basename(file)], "no file of its own left behind");
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
   }
 });
 

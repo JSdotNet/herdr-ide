@@ -9,11 +9,12 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  LOOKING, NO_BACKLOG_CARD, NO_CLONE_CARD, READING_SESSION, REVIEW_LABEL, STARTING, WAITING, WITHHELD_TOOLS,
-  accountOf, cardsOf, openedTab, cleanupCandidates, deliveryOf, isReviewTerminal, keyParts, recordOf, sessionKey, sessionLabels, sessionTabName,
-  sessionTerminal, sessionsToEnd, skillMessage, skillState, startArguments, startedTerminal, undoStart,
+  HELD_LABEL, LOOKING, NO_BACKLOG_CARD, NO_CLONE_CARD, NO_POLICY_CARD, OLD_LAUNCHER, READING_SESSION, REVIEW_LABEL, REVIEW_OPTION, STARTING, WAITING, WITHHELD_TOOLS,
+  accountOf, cardsOf, openedTab, cleanupCandidates, deliveryOf, isReviewTerminal, keyParts, launcherHolds, recordOf, sessionKey, sessionLabels, sessionTabName,
+  sessionTerminal, sessionsToEnd, skillMessage, skillState, startArguments, startRefusal, startedTerminal, undoStart,
 } from "./review-session.js";
-import { REVIEW_REFS, cleanup, installedSkills, mergedRecord, readDoc, reviewFolder, storedKeys } from "./review-session.mjs";
+import { CLEANUP_LOG_LINES, REVIEW_REFS, cleanup, cleanupLog, installedPolicy, installedSkills, mergedRecord, readDoc, reviewFolder, storedKeys } from "./review-session.mjs";
+import { AGENTS, terminalOf } from "../backlog-agents/agents.js";
 import { elsewhere } from "../backlog-shaping/shaping.js";
 import { groupsOf, isSession } from "../backlog-projects/projects.js";
 import { backToReview } from "../backlog-area/scope.js";
@@ -121,9 +122,55 @@ test("a start runs the launcher in the clone, in the background, read-only, its 
   assert.equal(args.focus, false);
   assert.equal(args.name, "Review webshop #412");
   assert.equal(args.task, "/backlog-herdr:pr-walkthrough https://github.com/acme/webshop/pull/412");
-  assert.deepEqual(args.argv.slice(6), ["C:/h/bin/start-claude.ps1", "--session-id", ID, "--permission-mode", "auto", "--disallowedTools", WITHHELD_TOOLS]);
-  // Nothing changes a file in place; Write stays for the walkthrough's scratch file.
-  assert.equal(WITHHELD_TOOLS, "Edit,NotebookEdit");
+  assert.deepEqual(args.argv.slice(6), ["C:/h/bin/start-claude.ps1", "--session-id", ID, "--backlog-review", "--permission-mode", "auto", "--disallowedTools", "Edit,NotebookEdit,mcp__*"]);
+});
+
+test("a start and a resume are both marked for the review hook and lose Edit, NotebookEdit and every MCP tool", () => {
+  for (const resume of [false, true]) {
+    const { argv } = startArguments({ clone: "D:/c", launcher: "l.ps1", transcriptId: ID, resume, profileArgs: ["--permission-mode", "acceptEdits", "--settings", "s.json"] });
+    assert.ok(argv.includes(REVIEW_OPTION), `resume ${resume}`);
+    assert.equal(REVIEW_OPTION, "--backlog-review");
+    assert.deepEqual(argv.slice(-2), ["--disallowedTools", WITHHELD_TOOLS], `resume ${resume}`);
+    assert.deepEqual(argv.slice(7, 9), [resume ? "--resume" : "--session-id", ID]);
+  }
+  // Write stays, for the skills' scratch file: the hook holds it to the temp folder.
+  assert.equal(WITHHELD_TOOLS, "Edit,NotebookEdit,mcp__*");
+});
+
+test("an installed plugin without the review hook starts no session, and the card says why", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "review-session-"));
+  try {
+    const exists = async (f) => fs.existsSync(f);
+    const installed = (...roots) => JSON.stringify({ version: 2, plugins: { "backlog-herdr@jsdotnet-backlog": roots.map((installPath) => ({ installPath })), "other@x": [{ installPath: "/nowhere" }] } });
+    const older = path.join(root, "0.51.0");
+    const newer = path.join(root, "0.52.0");
+    fs.mkdirSync(path.join(older, "hooks"), { recursive: true });
+    fs.mkdirSync(path.join(newer, "hooks"), { recursive: true });
+    fs.writeFileSync(path.join(newer, "hooks", "review-policy.mjs"), "");
+    assert.equal(await installedPolicy(installed(newer), { exists }), true);
+    assert.equal(await installedPolicy(installed(older), { exists }), false);
+    assert.equal(await installedPolicy(installed(newer, older), { exists }), false, "any install without it: which one Claude loads is not known here");
+    assert.equal(await installedPolicy(installed(), { exists }), false, "not installed");
+    assert.equal(await installedPolicy("not json", { exists }), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+  const [walk, review] = cardsOf({ clone: "D:/c", skills: ["pr-review"], policy: false });
+  assert.equal(walk.disabled, NO_POLICY_CARD);
+  assert.deepEqual([walk.actions, review.actions], [[], []]);
+  assert.match(NO_POLICY_CARD, /read-only/);
+  assert.equal(startRefusal({ policy: false, launcherText: "# accepts: --backlog-review\n" }), NO_POLICY_CARD, "Ask starts no session either");
+  assert.equal(startRefusal({ policy: true, launcherText: "# accepts: --backlog-review\n" }), null);
+});
+
+test("an installed launcher that does not take --backlog-review starts no session, and the card says why", () => {
+  assert.equal(launcherHolds(fs.readFileSync(path.join(HERE, "..", "..", "scripts", "start-claude.ps1"), "utf8")), true);
+  const older = "<#\n  # accepts: --backlog-unattended\n  # accepts: --backlog-worktree\n#>\n";
+  assert.equal(launcherHolds(older), false);
+  assert.equal(launcherHolds(null), false);
+  assert.equal(startRefusal({ policy: true, launcherText: older }), OLD_LAUNCHER);
+  assert.equal(startRefusal({ policy: true, launcherText: null }), OLD_LAUNCHER, "no launcher to read");
+  assert.match(OLD_LAUNCHER, /--backlog-review/);
 });
 
 test("a resume runs under the account recorded at the start, a start under the repository's", () => {
@@ -149,15 +196,31 @@ test("a resume names the recorded conversation; no clone, no launcher or bypassP
   assert.throws(() => startArguments({ clone: "D:/c", launcher: "l", transcriptId: ID, profileArgs: ["--permission-mode", "bypassPermissions"] }), /bypassPermissions/);
 });
 
+const held = { [REVIEW_LABEL]: KEY, [HELD_LABEL]: "1", "herdr.tab": "tab-1" };
+
 test("the second skill goes to the live session; with its terminal gone the conversation is resumed", () => {
-  assert.deepEqual(deliveryOf({ record: sent(), terminal: { state: "live", address: "t1" } }), { how: "send", address: "t1" });
+  assert.deepEqual(deliveryOf({ record: sent(), terminal: { state: "live", address: "t1", labels: held } }), { how: "send", address: "t1" });
   assert.deepEqual(deliveryOf({ record: sent(), terminal: null }), { how: "resume", transcriptId: ID });
   assert.deepEqual(deliveryOf({ record: null, terminal: null }), { how: "start" });
 });
 
 test("a terminal herdr restored on the recorded conversation without its labels is adopted, not resumed twice", () => {
-  const restored = { address: "t9", state: "live", argv: ["pwsh", "-File", "l.ps1", "--resume", ID] };
+  const restored = { address: "t9", state: "live", argv: ["pwsh", "-File", "l.ps1", "--resume", ID, REVIEW_OPTION] };
   assert.deepEqual(deliveryOf({ record: sent(), terminal: null, terminals: [restored] }), { how: "adopt", address: "t9", transcriptId: ID });
+});
+
+test("a live session not labelled as held is never sent to: it is stopped and its conversation resumed, marked", () => {
+  const unheld = { state: "live", address: "t1", labels: { [REVIEW_LABEL]: KEY, "claude.session": ID, "herdr.tab": "tab-1" } };
+  assert.deepEqual(deliveryOf({ record: sent(), terminal: unheld }),
+    { how: "restart", address: "t1", stop: { command: "tab.close", args: { id: "tab-1" } }, transcriptId: ID });
+  const noTab = { state: "live", address: "t2", labels: { [REVIEW_LABEL]: KEY, [HELD_LABEL]: "0" } };
+  assert.deepEqual(deliveryOf({ record: sent(), terminal: noTab }),
+    { how: "restart", address: "t2", stop: { command: "terminal.kill", args: { terminal: "t2" } }, transcriptId: ID });
+  assert.equal(deliveryOf({ record: null, terminal: noTab }).transcriptId, null, "no conversation recorded: a new one starts");
+  // One herdr restored, started before the launcher marked a review session.
+  const restored = { address: "t9", state: "live", argv: ["pwsh", "-File", "l.ps1", "--resume", ID], labels: { "herdr.tab": "tab-9" } };
+  assert.deepEqual(deliveryOf({ record: sent(), terminal: null, terminals: [restored] }),
+    { how: "restart", address: "t9", stop: { command: "tab.close", args: { id: "tab-9" } }, transcriptId: ID });
 });
 
 test("a start finds its terminal by the conversation its argv names", () => {
@@ -178,7 +241,7 @@ test("a failed start closes its tab and drops a record it made, never one that w
 // ---- the label and the filter
 
 test("the terminal is labelled with the pull request and its conversation, and found by it", () => {
-  assert.deepEqual(sessionLabels(KEY, ID), [`backlog.review=${KEY}`, `claude.session=${ID}`]);
+  assert.deepEqual(sessionLabels(KEY, ID), [`backlog.review=${KEY}`, `claude.session=${ID}`, "backlog.review.held=1"]);
   assert.equal(sessionKey("acme/webshop", 412), KEY);
   assert.deepEqual(keyParts(KEY), { repository: "acme/webshop", number: 412 });
   assert.equal(sessionKey("acme", 412), null);
@@ -198,6 +261,8 @@ test("Shaping, Agents and Projects leave review sessions out", () => {
   assert.equal(isSession(ownSession), true);
   const rows = groupsOf([reviewTerminal, ownSession], { reporting: new Set(["r", "s"]), repoOf: () => "webshop" }).flatMap((g) => g.rows.map((r) => r.address));
   assert.deepEqual(rows, ["s"]);
+  // Agents lists a terminal by its backlog.agent label alone, which a review session never carries.
+  for (const agent of AGENTS) assert.equal(terminalOf(agent.key, [reviewTerminal, ownSession]), null, agent.key);
 });
 
 test("the Session header offers the way back to the page Show progress came from", () => {
@@ -287,6 +352,83 @@ test("GitHub not answering keeps the stored review and says why", async () => {
   }
 });
 
+test("a closed pull request whose clone is not known keeps its stored folder until its refs are removed", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "review-session-"));
+  try {
+    const appHome = path.join(root, "app").replace(/\\/g, "/");
+    const clone = path.join(root, "clone");
+    fs.mkdirSync(clone);
+    git(clone, "init", "-q");
+    git(clone, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x");
+    for (const ref of REVIEW_REFS(9)) git(clone, "update-ref", ref, "HEAD");
+    const folder = reviewFolder(appHome, "acme/webshop", 9);
+    fs.mkdirSync(folder, { recursive: true });
+    const deps = {
+      list: listDirs, git: runGit, remove: async (f) => fs.rmSync(f, { recursive: true, force: true }),
+      runGh: async () => ({ ok: true, stdout: JSON.stringify({ state: "MERGED" }) }),
+    };
+    const unknown = await cleanup({ appHome, open: [], read: ["acme/webshop"] }, deps);
+    assert.deepEqual(unknown.closed, []);
+    assert.deepEqual(unknown.kept, ["acme/webshop#9"]);
+    assert.equal(unknown.errors.length, 1);
+    assert.match(unknown.errors[0], /acme\/webshop#9.*clone/);
+    assert.equal(fs.existsSync(folder), true, "the stored folder stays");
+    assert.equal(git(clone, "for-each-ref", "--format=%(refname)", "refs/backlog").split("\n").filter(Boolean).length, 2, "and so do its refs");
+
+    const known = await cleanup({ appHome, open: [], read: ["acme/webshop"], clones: { "acme/webshop": clone } }, deps);
+    assert.deepEqual(known, { v: 1, closed: ["acme/webshop#9"], kept: [], errors: [] });
+    assert.equal(fs.existsSync(folder), false);
+    assert.equal(git(clone, "for-each-ref", "--format=%(refname)", "refs/backlog"), "");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a ref git could not remove keeps the stored folder too", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "review-session-"));
+  try {
+    const appHome = root.replace(/\\/g, "/");
+    fs.mkdirSync(reviewFolder(appHome, "acme/webshop", 9), { recursive: true });
+    const out = await cleanup({ appHome, open: [], read: ["acme/webshop"], clones: { "acme/webshop": "D:/gone" } }, {
+      list: listDirs, remove: async () => assert.fail("nothing is removed"),
+      runGh: async () => ({ ok: true, stdout: JSON.stringify({ state: "CLOSED" }) }),
+      git: async () => ({ code: 128, stdout: "", stderr: "fatal: cannot change to 'D:/gone': No such file or directory" }),
+    });
+    assert.deepEqual(out.closed, []);
+    assert.deepEqual(out.kept, ["acme/webshop#9"]);
+    assert.match(out.errors[0], /cannot change to/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the clean-up's errors are logged, each with its time, the log kept to its newest lines", () => {
+  const at = Date.parse("2026-12-18T09:00:00Z");
+  assert.equal(cleanupLog("", ["a failed", "b failed"], at), "2026-12-18T09:00:00.000Z a failed\n2026-12-18T09:00:00.000Z b failed\n");
+  assert.equal(cleanupLog("old line\n", ["two\nlines"], at), "old line\n2026-12-18T09:00:00.000Z two lines\n");
+  assert.equal(cleanupLog("old line\n", [], at), null, "nothing to log: the file is left alone");
+  const long = Array.from({ length: CLEANUP_LOG_LINES + 5 }, (_v, i) => `line ${i}`).join("\n");
+  const kept = cleanupLog(`${long}\n`, ["newest"], at).trimEnd().split("\n");
+  assert.equal(kept.length, CLEANUP_LOG_LINES);
+  assert.match(kept.at(-1), /newest$/);
+});
+
+test("a clean-up error a pull request's last logged line already says is not logged again", () => {
+  const at = Date.parse("2026-12-18T09:00:00Z");
+  const noClone = "acme/webshop#9 is merged, but no clone folder is known for acme/webshop: its review refs and stored folder are kept.";
+  const once = cleanupLog("", [noClone], at);
+  assert.equal(cleanupLog(once, [noClone], at + 60_000), null, "the same line a minute later");
+  const other = "acme/webshop#10 is closed, but no clone folder is known for acme/webshop: its review refs and stored folder are kept.";
+  const two = cleanupLog(once, [noClone, other], at + 60_000);
+  assert.equal(two, `${once}2026-12-18T09:01:00.000Z ${other}\n`, "another pull request's line is added");
+  assert.equal(cleanupLog(two, [noClone, other], at + 120_000), null, "each compared with its own last line");
+  const changed = "git update-ref -d refs/backlog/reviews/9 failed in D:/c for acme/webshop#9: locked";
+  const three = cleanupLog(two, [changed], at + 120_000);
+  assert.match(three, /locked\n$/);
+  assert.match(cleanupLog(three, [noClone], at + 180_000), /stored folder are kept\.\n$/, "said again once something else was said of it since");
+  assert.equal(cleanupLog("2026-12-18T09:00:00.000Z gh failed\n", ["gh failed"], at + 60_000), null, "a line that names no pull request, by its text");
+});
+
 // ---- the script
 
 test("the installed plugin's skills come from installed_plugins.json", async () => {
@@ -326,8 +468,15 @@ test("record, status and forget keep and drop the session's record beside the wa
     assert.ok(Number.isFinite(walked.outputsAt.walk));
     fs.writeFileSync(`${folder}/walkthrough.json`, "{ half");
     assert.match(node("status", ...pr, "--config-dir", path.join(root, "no-claude")).walkthrough.error, /^walkthrough\.json is not JSON/);
+    fs.writeFileSync(`${folder}/walkthrough.json`, "");
+    const empty = node("status", ...pr, "--config-dir", path.join(root, "no-claude"));
+    assert.equal(empty.outputs.walk, true, "an empty walkthrough.json is an output that cannot be read, not no output");
+    assert.ok(Number.isFinite(empty.outputsAt.walk));
+    assert.match(empty.walkthrough.error, /^walkthrough\.json is not JSON/);
+    assert.equal(cardsOf({ skills: [], clone: "D:/c", record: empty.record, outputs: empty.outputs, outputsAt: empty.outputsAt })[0].state, "done", "so its card is not Not started");
     fs.rmSync(`${folder}/walkthrough.json`);
     assert.deepEqual(status.skills, []);
+    assert.equal(status.policy, false, "no installed plugin: no review hook");
     fs.rmSync(`${folder}/review.json`);
     node("forget", ...pr);
     assert.equal(fs.existsSync(folder), false);

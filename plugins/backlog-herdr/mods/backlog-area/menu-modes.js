@@ -6,8 +6,8 @@
 // holds Shaping, Agents and Projects; Reviews the team members' open pull requests (backlog-reviews),
 // counting those waiting on the person from `backlog.reviews`; the bell holds the questions Backlog
 // waits on (backlog-notify, role "menu"). The bell draws no word, only its icon and the count
-// `backlog.needsYou` publishes. Every count shows in every mode. The window starts in Work (startCommand) and keeps the chosen mode until it closes;
-// whatever opens the Notifications page also switches the menu to the bell (./buttons.js).
+// `backlog.needsYou` publishes. Every count shows in every mode. The window starts in Work (startReset) and keeps the chosen mode until it closes;
+// whatever opens the Notifications page also switches the menu to the bell (./buttons.js notificationsCommands).
 
 export const MENU_STACK = "menu-modes";
 export const MENU_STRIP = "sidebar-modes";
@@ -85,4 +85,18 @@ export function startCommand(tree) {
   const stack = findNode(tree, MENU_STACK);
   if (!stack || stack.active === BY_ID.get(START_MODE).child) return null;
   return selectMode(START_MODE);
+}
+
+// The shared flag naming the app start whose menu was reset. herdr persists shared state, so it
+// holds a token of that start rather than `true`: a restart resets again.
+export const MENU_STARTED = "backlog.menuStarted";
+
+// The reset every backlog-area copy asks for as it starts, so it runs whichever copy herdr starts
+// first: a hidden block starts no copy, and the Session header's is hidden while its area is
+// collapsed. `started` is the flag as read, `start` this start's token. Answers { started, command }:
+// the flag to keep and the command to run, null for a later copy of the same start or a menu already
+// in Work. A layout without the menu stack leaves the flag as it is, for the copy that sees the stack.
+export function startReset(tree, started, start) {
+  if (started === start || !findNode(tree, MENU_STACK)) return { started, command: null };
+  return { started: start, command: startCommand(tree) };
 }

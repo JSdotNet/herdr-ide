@@ -1,6 +1,7 @@
 // The buttons an area header draws, left to right, from its props (layouts/backlog.json). Pure, so
 // the tests load it without herdr.
-//
+import { selectMode } from "./menu-modes.js";
+
 // "new": New session (props.newSession), which shows backlog-sessions' New session view.
 // "activity": shows or hides the Activity pane (props.activity, the Session header only, and not
 // `onPage`, the Notifications page or a pull request's page), which stays while the area is full screen. "full": full screen, or its way out while the area is full screen;
@@ -53,6 +54,12 @@ export const NEW_SESSION_VIEW = Object.freeze({ stack: "views", child: "new" });
 export const NOTIFICATIONS_VIEW = Object.freeze({ stack: "views", child: "question" });
 export const NOTIFICATIONS_COMMAND = "notifications";
 
+// What opening the Notifications page selects once the Session area is expanded: the page, then the
+// Menu's bell mode.
+export function notificationsCommands() {
+  return [{ command: "layout.select", args: { ...NOTIFICATIONS_VIEW } }, selectMode("notifications")];
+}
+
 // A pull request's page: backlog-reviews' view, a child of the Session area's stack. A row of the
 // Menu's Reviews mode writes the pull request (backlog.selectedReview) and then runs backlog-area's
 // own command (`backlog-area.review`), which expands a collapsed Session area — leaving full screen —
@@ -101,6 +108,10 @@ export function activityOnPage(tree, held) {
 // command, so it works with the top bar off. It writes a pick naming no question, which the page
 // shows as the first open one (backlog-notify's notifications.js currentOf) and settles on.
 export const ANSWER_COMMAND = "answer-notifications";
+
+// Whether a backlog-area command opens the Notifications page: the openers' own command and the
+// palette's Answer, which writes its pick first.
+export const opensNotifications = (command) => command === NOTIFICATIONS_COMMAND || command === ANSWER_COMMAND;
 export const PICKED_QUESTION = "backlog.selectedQuestion";
 export const answerPick = (now = Date.now()) => ({ id: null, at: now });
 

@@ -11,12 +11,13 @@
 // <app home>/backlog/reviews/<owner>__<name>/<number>/, lower case. Beside walkthrough.json and
 // remarks.json it keeps session.json, the session's record (review-session.js recordOf).
 //
-//   status   { v, record, outputs: { walk, review }, outputsAt, walkthrough, remarks, reviewed, skills }: the record;
-//            whether the walkthrough is stored and whether a review ran (review.json, written also
+//   status   { v, record, outputs: { walk, review }, outputsAt, walkthrough, remarks, reviewed, skills, policy }: the record;
+//            whether a walkthrough.json is there, readable or not, and whether a review ran (review.json, written also
 //            when it found nothing), and when each file was last written (ms); the stored walkthrough
 //            as storedWalkthrough reads it, for the Walkthrough tab; remarks.json as storedRemarks reads
 //            it and review.json's head commit, for the Remarks tab; the skills the installed
-//            backlog-herdr carries, from <config dir>/plugins/installed_plugins.json (~/.claude by default).
+//            backlog-herdr carries, from <config dir>/plugins/installed_plugins.json (~/.claude by default),
+//            and whether it carries the review hook (hooks/review-policy.mjs) a session is held by.
 //   marks    { v, marks: { <key>: { undecided, record, outputs: { review }, outputsAt: { review } } } }:
 //            what the Reviews mode's rows say of each listed pull request ("3 to decide", "reviewing").
 //   record   merges --set ({ transcriptId, configDir, sent, stopped }) into the record.
@@ -24,8 +25,11 @@
 //            nothing behind.
 //   cleanup  for each stored pull request the Reviews read (--open, --read) did not list, asks
 //            GitHub its state, as the account chosen for the repository; merged or closed, removes
-//            refs/backlog/reviews/<n> and refs/backlog/review-bases/<n> from its clone and its stored
-//            folder. { v, closed: [key], kept: [key], errors: [text] }.
+//            refs/backlog/reviews/<n> and refs/backlog/review-bases/<n> from its clone, then its
+//            stored folder. With no --clone for its repository, or a ref git could not remove, the
+//            folder stays and the pull request is kept for a later run.
+//            { v, closed: [key], kept: [key], errors: [text] }; the errors are also appended, each
+//            with its time, to <app home>/backlog/reviews-cleanup.log, kept to its newest lines.
 //
 // Every file is written beside and renamed, so a tab that polls never reads half of one. Exit 1 only
 // for arguments it cannot use.
@@ -111,6 +115,17 @@ export async function installedSkills(installedText, { list, exists }) {
   return [...names].sort();
 }
 
+// Whether every installed backlog-herdr carries the review hook (hooks/review-policy.mjs): false
+// with none installed, and with any install without it, since which one Claude loads is not known.
+export async function installedPolicy(installedText, { exists }) {
+  let doc = null;
+  try { doc = JSON.parse(installedText ?? ""); } catch { return false; }
+  const roots = Object.entries(doc?.plugins ?? {}).filter(([k]) => k.startsWith(PLUGIN)).flatMap(([, v]) => (Array.isArray(v) ? v : [])).map((i) => slashed(i?.installPath));
+  if (roots.length === 0) return false;
+  for (const root of roots) if (!root || !(await exists(`${root}/hooks/review-policy.mjs`))) return false;
+  return true;
+}
+
 // The keys of every stored pull request, `owner__name/<n>` folders read back as `owner/name#n`.
 export async function storedKeys(appHome, list) {
   const keys = [];
@@ -137,7 +152,9 @@ export function readDoc(open, read) {
   return { projects };
 }
 
-// The clean-up: for each candidate, its state from gh; merged or closed, its refs and its folder go.
+// The clean-up: for each candidate, its state from gh; merged or closed, its refs go and then its
+// folder. The folder is what names the pull request on the next run, so it stays — the key reported
+// kept, with a line in errors — until the refs are removed: with no clone known, or a git failure.
 // deps: { runGh(repository, args), git(clone, args), remove(folder), list(folder) }.
 export async function cleanup({ appHome, open, read, clones = {} }, deps) {
   const out = { v: VERSION, closed: [], kept: [], errors: [] };
@@ -150,17 +167,53 @@ export async function cleanup({ appHome, open, read, clones = {} }, deps) {
     if (!r.ok || !state) { out.errors.push(r.error ?? `GitHub gave no state for ${key}.`); out.kept.push(key); continue; }
     if (state !== "MERGED" && state !== "CLOSED") { out.kept.push(key); continue; }
     const clone = Object.entries(clones).find(([repo]) => repo.toLowerCase() === repository.toLowerCase())?.[1] ?? null;
-    if (clone) {
-      for (const ref of REVIEW_REFS(number)) {
-        const g = await deps.git(clone, ["update-ref", "-d", ref]);
-        // A ref that was never fetched is no failure.
-        if (g.code !== 0 && !/not a valid|does not exist|unable to resolve/i.test(`${g.stderr}`)) out.errors.push(`git update-ref -d ${ref} failed in ${clone}: ${String(g.stderr).trim()}`);
+    if (!clone) {
+      out.errors.push(`${key} is ${state.toLowerCase()}, but no clone folder is known for ${repository}: its review refs and stored folder are kept.`);
+      out.kept.push(key);
+      continue;
+    }
+    let removed = true;
+    for (const ref of REVIEW_REFS(number)) {
+      const g = await deps.git(clone, ["update-ref", "-d", ref]);
+      // A ref that was never fetched is no failure.
+      if (g.code !== 0 && !/not a valid|does not exist|unable to resolve/i.test(`${g.stderr}`)) {
+        out.errors.push(`git update-ref -d ${ref} failed in ${clone}: ${String(g.stderr).trim()}`);
+        removed = false;
       }
     }
+    if (!removed) { out.kept.push(key); continue; }
     await deps.remove(reviewFolder(appHome, repository, number));
     out.closed.push(key);
   }
   return out;
+}
+
+export const CLEANUP_LOG = "backlog/reviews-cleanup.log";
+export const CLEANUP_LOG_LINES = 200;
+
+// The clean-up log with `errors` appended, one line each under the time `now` (ms), cut to its
+// newest CLEANUP_LOG_LINES lines. An error is left out when the last line logged of its pull
+// request — of its own text, where it names none — says the same: every pass meets it again.
+// Null when there is nothing to add.
+export function cleanupLog(previous, errors, now) {
+  if (!Array.isArray(errors) || errors.length === 0) return null;
+  const at = new Date(now).toISOString();
+  const lines = String(previous ?? "").split(/\r?\n/).filter(Boolean);
+  const subject = (text) => (/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+/.exec(text)?.[0] ?? text).toLowerCase();
+  const last = new Map();
+  for (const line of lines) {
+    const text = line.slice(line.indexOf(" ") + 1);
+    last.set(subject(text), text);
+  }
+  let added = 0;
+  for (const e of errors) {
+    const text = String(e).replace(/\s+/g, " ").trim();
+    if (last.get(subject(text)) === text) continue;
+    last.set(subject(text), text);
+    lines.push(`${at} ${text}`);
+    added++;
+  }
+  return added === 0 ? null : `${lines.slice(-CLEANUP_LOG_LINES).join("\n")}\n`;
 }
 
 export function argsOf(argv) {
@@ -224,12 +277,17 @@ async function main() {
   const print = (doc) => process.stdout.write(`${JSON.stringify(doc)}\n`);
 
   if (args.command === "cleanup") {
-    print(await cleanup({ appHome, open: args.open, read: args.read, clones: args.clones }, {
+    const out = await cleanup({ appHome, open: args.open, read: args.read, clones: args.clones }, {
       list,
       runGh: (repository, list) => runGh(repository, list, { appHome, run, readText }),
       git: (clone, list) => run("git", ["-C", clone, ...list]),
       remove: (folder) => fs.rm(folder, { recursive: true, force: true }),
-    }));
+    });
+    const logFile = `${appHome}/${CLEANUP_LOG}`;
+    const log = cleanupLog(await readText(logFile), out.errors, Date.now());
+    // The answer does not wait on the log: a log that cannot be written loses its lines only.
+    if (log !== null) await fs.mkdir(`${appHome}/backlog`, { recursive: true }).then(() => fs.writeFile(logFile, log)).catch(() => {});
+    print(out);
     return;
   }
   const at = (file) => fs.stat(file).then((s) => s.mtimeMs, () => null);
@@ -264,15 +322,18 @@ async function main() {
     const configDir = slashed(args["config-dir"] ?? `${os.homedir()}/.claude`);
     const walk = await readText(`${folder}/walkthrough.json`);
     const review = await readText(`${folder}/review.json`);
+    const installed = await readText(`${configDir}/plugins/installed_plugins.json`);
     print({
       v: VERSION,
       record: recordOf(await stored()),
-      outputs: { walk: Boolean(walk), review: Boolean(review) },
-      outputsAt: { walk: walk ? await at(`${folder}/walkthrough.json`) : null, review: review ? await at(`${folder}/review.json`) : null },
+      // An empty walkthrough.json is an output too: one that cannot be read (storedWalkthrough).
+      outputs: { walk: walk !== null, review: Boolean(review) },
+      outputsAt: { walk: walk !== null ? await at(`${folder}/walkthrough.json`) : null, review: review ? await at(`${folder}/review.json`) : null },
       walkthrough: storedWalkthrough(walk),
       remarks: storedRemarks(await readText(`${folder}/remarks.json`)),
       reviewed: reviewedHead(review),
-      skills: await installedSkills(await readText(`${configDir}/plugins/installed_plugins.json`), { list, exists }),
+      skills: await installedSkills(installed, { list, exists }),
+      policy: await installedPolicy(installed, { exists }),
     });
   }
 }

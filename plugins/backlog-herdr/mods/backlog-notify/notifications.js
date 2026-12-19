@@ -1,12 +1,13 @@
-// Notifications without herdr: the Menu's Notifications part lists the open questions, and the
-// Notifications page (the Session area's view "question") shows the picked one. These are the rows
-// the part draws, whether the page shows, the order it pages in and the question it shows, the
-// session a question is linked to, the question it moves to after an answer, and the tool tabs a
-// question's own evidence supports. Opening the page is backlog-area's command (buttons.js
+// Notifications without herdr: the menu's bell mode lists the open questions, and the
+// Notifications page (the Session area's view "question") shows the picked one. These are the
+// sections and rows the mode draws, the pick a filter change leaves, whether the page shows, the
+// order it pages in, the question it shows and the one Previous and Next move to, its answer field,
+// the session a question is linked to, the question it moves to after an answer, and the tool tabs
+// a question's own evidence supports. Opening the page is backlog-area's command (buttons.js
 // NOTIFICATIONS_COMMAND); the pick is needs-you.js PICKED. main.js draws and runs these;
 // notifications.test.mjs holds them.
 
-import { ALL, KINDS, LABELS, ageOf, kindOf, listOrder, passes, projectKey, projectOf } from "./needs-you.js";
+import { ALL, KINDS, LABELS, ageOf, firstListed, kindOf, listOrder, passes, projectKey, projectOf } from "./needs-you.js";
 import { findNode, runOf, tabsFor } from "./review.js";
 
 // backlog.selectedSession's `from` for a pick made here (review.js selection()).
@@ -20,6 +21,13 @@ const PAGE = Object.freeze({ stack: "views", child: "question" });
 
 export const EMPTY = "Nothing waiting on you.";
 export const NOTHING_MATCHES = "Nothing matches these filters.";
+const READING = "Reading Backlog…";
+// The size, in px, the bell mode and the page draw their empty text at: the body's.
+const EMPTY_SIZE = 13;
+// The label above the page's answer field.
+export const ANSWER_LABEL = "Or answer in your words";
+// What the empty answer field reads.
+export const ANSWER_PLACEHOLDER = "Type your answer";
 export const NO_PROJECT = "No project";
 export const ALL_PROJECTS = "All projects";
 const UNTITLED = "Backlog needs you";
@@ -36,7 +44,7 @@ const grouped = listOrder;
 // - `filters`: whether they show, only while something waits;
 // - `empty`: "Nothing waiting on you." with nothing open, "Nothing matches these filters." with
 //   nothing let through, else null.
-// An unreachable Backlog keeps what it last published, flagged by `error`.
+// An unreachable Backlog keeps what it last published.
 export function listOf(published, filter, pick, now = Date.now()) {
   const f = filter ?? ALL;
   const all = (published?.questions ?? []).map((q) => ({ ...q, kind: q.kind ?? "question" }));
@@ -64,7 +72,29 @@ export function listOf(published, filter, pick, now = Date.now()) {
     })),
   }));
   const empty = all.length === 0 ? EMPTY : groups.length === 0 ? NOTHING_MATCHES : null;
-  return { count: all.length, groups, projects, kinds, filters: all.length > 0, empty, error: Boolean(published?.error) };
+  return { count: all.length, groups, projects, kinds, filters: all.length > 0, empty };
+}
+
+// What the bell mode draws under the menu's mode switcher, top to bottom, from listOf's `list`:
+// { part: "filters" } while something waits, then { part: "empty", text, size } or
+// { part: "groups", groups }. The mode has no header row of its own: the switcher's bell names it.
+export function sectionsOf(list) {
+  const sections = list.filters ? [{ part: "filters" }] : [];
+  if (list.empty) sections.push({ part: "empty", text: list.empty, size: EMPTY_SIZE });
+  else sections.push({ part: "groups", groups: list.groups });
+  return sections;
+}
+
+// The filters and the pick after `change` ({ project } or { kind }) to `filter` (FILTER's, or none
+// yet): { filter, pick }. `pick` is the list's first row when the new filters hide the picked
+// question and show another, so the highlighted row stays the question the page shows; else null,
+// to leave the pick as it is. `published` is backlog.needsYou, `picked` PICKED's.
+export function refiltered(filter, change, published, picked, now = Date.now()) {
+  const next = { ...ALL, ...(filter ?? {}), ...change };
+  const shown = (published?.questions ?? []).find((q) => q.id === picked?.id);
+  if (!shown || passes(next, shown)) return { filter: next, pick: null };
+  const first = firstListed(published, next);
+  return { filter: next, pick: first && passes(next, first) ? { id: first.id, at: now } : null };
 }
 
 // Whether a node shows: neither it nor any node above it hidden, and on every stack's active child.
@@ -109,6 +139,30 @@ export function currentOf(open, pick) {
   const at = pick?.id != null ? list.findIndex((q) => q.id === pick.id) : -1;
   const index = at >= 0 ? at : 0;
   return { question: list[index], index };
+}
+
+// The pick Previous (`step` -1) and Next (1) write among `open` (pageOrder's), wrapping at either
+// end; null with fewer than two questions open, where there is nowhere to move.
+export function moved(open, pick, step, now = Date.now()) {
+  const list = open ?? [];
+  const { index } = currentOf(list, pick);
+  if (list.length < 2 || index < 0) return null;
+  return { id: list[(index + step + list.length) % list.length].id, at: now };
+}
+
+// What the page says in place of a question: that it is reading until its first read answers, then
+// that the filters hide every one of the `total` open, else the list's own empty text.
+export function pageEmpty({ loaded, total }) {
+  return { text: !loaded ? READING : total ? NOTHING_MATCHES : EMPTY, size: EMPTY_SIZE };
+}
+
+// The page's free-text field for `question`: { label } where words can be sent — its spec takes
+// text, or one of its choices does; null for any other question, one that offers only choices
+// included, whose words answer_question refuses (needs-you.js answerArgs).
+export function answerField(question) {
+  const spec = question?.answer;
+  const worded = Boolean(spec?.takesText) || (spec?.choices ?? []).some((c) => c.takesText);
+  return worded ? { label: ANSWER_LABEL } : null;
 }
 
 // What the page writes to the pick after a read, so the Menu's highlighted row is the question shown

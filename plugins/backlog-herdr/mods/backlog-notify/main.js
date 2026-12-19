@@ -6,20 +6,20 @@
 // The top bar's bell (backlog-topbar) polls list_needs_you, publishes backlog.needsYou and raises
 // the toasts; its click, a toast's click and the palette open the page. This mod polls nothing on
 // its own. One mod, two copies:
-// - props { role: "menu" }: the Menu's bell mode, "NOTIFICATIONS" (backlog-area's menu-modes.js). Its header carries the
-//   bell's count and tooltip; then the filters (a project dropdown; All, Approvals, Questions),
-//   kept in backlog.notificationFilter; then the open questions from backlog.needsYou in one
-//   foldable group per project (./notifications.js listOf), the picked one
-//   (backlog.selectedQuestion) highlighted. A row's click picks its question and runs
-//   backlog-area's notifications command, which expands the Session area and shows the page.
+// - props { role: "menu" }: the menu's bell mode (backlog-area's menu-modes.js), with no header of
+//   its own under the mode switcher (./notifications.js sectionsOf): the filters (a project
+//   dropdown; All, Approvals, Questions), kept in backlog.notificationFilter; then the open
+//   questions from backlog.needsYou in one foldable group per project (./notifications.js listOf),
+//   the picked one (backlog.selectedQuestion) highlighted. A row's click picks its question and
+//   runs backlog-area's notifications command, which expands the Session area and shows the page.
 // - props { view: "question" }: the Notifications page, a child of the Session area's views stack.
 //   It reads list_needs_you for the full questions only while it shows, and shows the picked one:
 //   the pager (Previous and Next move the pick through the list's order and filters), the meta
-//   line (project, source, age), the title, the summary, the Markdown
-//   body with a delivery run's stages drawn as steps (./stages.js), the choices, a free-text answer
-//   and Answer, sent through answer_question so the phone app and the Backlog app see the question
-//   answered. After an answer it moves to the next open question. The question it shows selects its
-//   session for the tool panes
+//   line (project, source, age), the title, the summary, the Markdown body with a delivery run's
+//   stages drawn as steps (./stages.js), the choices, a labelled free-text answer where the
+//   question or one of its choices takes words, and Answer, sent through answer_question so the
+//   phone app and the Backlog app see the question answered. After an answer it moves to the next
+//   open question. The question it shows selects its session for the tool panes
 //   (backlog.selectedSession, from "notifications"): the session it waits in, the terminal running
 //   its delivery run, or — with no live terminal — nothing to follow (./notifications.js,
 //   ./review.js). A run question also offers its tool tabs, which show beside the page.
@@ -30,9 +30,9 @@ import { theme, props, shared, setShared, checking, layout, panes, run, terminal
 import { SELECTED, candidates, findNode, reviewSteps, runOf, selection, terminalOf } from "./review.js";
 import { CONTENT, shownTabs, toolKey } from "./tool-tabs.js";
 import { BacklogClient } from "./backlog.js";
-import { badge, chip, design, fonts, message, palette, sectionHeader, state } from "./backlog-theme.js";
-import { SHARED, MOD, PICKED, OPEN_PAGE, FILTER, ALL, LABELS, firstListed, passes, without, answerArgs, bellLabel, kindOf, metaOf, projectOf, sourceOf, CLAUDE_CODE, MAX_DOTS } from "./needs-you.js";
-import { FROM, NO_PROJECT, NOTHING_MATCHES, currentOf, evidenceOf, reviewTabs, leftPick, linkTarget, listOf, nextAfterAnswer, pageOrder, pageShown, settledPick } from "./notifications.js";
+import { chip, design, fonts, message, palette, state } from "./backlog-theme.js";
+import { SHARED, MOD, PICKED, OPEN_PAGE, FILTER, ALL, LABELS, without, answerArgs, kindOf, metaOf, projectOf, sourceOf, CLAUDE_CODE, MAX_DOTS } from "./needs-you.js";
+import { ANSWER_PLACEHOLDER, FROM, NO_PROJECT, answerField, currentOf, evidenceOf, reviewTabs, leftPick, linkTarget, listOf, moved, nextAfterAnswer, pageEmpty, pageOrder, pageShown, refiltered, sectionsOf, settledPick } from "./notifications.js";
 import { openAtFirst, splitBody, toggled } from "./stages.js";
 
 // How often the page reads Backlog while it shows, and how long after a failure.
@@ -40,7 +40,7 @@ const POLL_MS = 5_000;
 const RETRY_MS = 30_000;
 const STUCK_MS = 60_000;
 const TICK_MS = 1_000;
-// How often the Menu's part redraws so its rows' ages ("2m", "1h") stay current.
+// How often the menu's bell mode redraws so its rows' ages ("2m", "1h") stay current.
 const AGES_MS = 30_000;
 
 export default class Notifications extends View {
@@ -69,7 +69,7 @@ export default class Notifications extends View {
     this.linked = null;
     // The stage steps open on the shown question: { id, open }, null until one is pressed.
     this.steps = null;
-    this.input = InputState.new({ placeholder: "Or answer in your words" });
+    this.input = InputState.new({ placeholder: ANSWER_PLACEHOLDER });
     this.input.on("change", (_e, cx) => { this.problem = null; cx.notify(); });
     this.input.on("submit", (_e, cx) => this.send(cx));
     if (checking()) return;
@@ -246,11 +246,9 @@ export default class Notifications extends View {
 
   // Previous and Next move the pick, so the Menu's highlighted row is the question shown.
   move(step, cx) {
-    const open = this.open;
-    const n = open.length;
-    const { index } = this.current();
-    if (n < 2 || index < 0) return;
-    setShared(PICKED, { id: open[(index + step + n) % n].id, at: Date.now() });
+    const pick = moved(this.open, shared(PICKED), step);
+    if (!pick) return;
+    setShared(PICKED, pick);
     this.problem = null;
     this.follow(cx);
     cx.notify();
@@ -360,13 +358,15 @@ export default class Notifications extends View {
       .font_family(fonts.base).text_size(13).text_color(t.foreground);
     const title = (text) => div().font_family(fonts.heading).text_size(design.headingSize).font_semibold().child(text);
     if (!q) {
+      const empty = pageEmpty({ loaded: this.loaded, total: this.all.length });
       return root
         .child(title("Notifications"))
         .child(this.problem
           ? message(h_flex(), { marker: div() }).child(div().flex_1().min_w(0).child(this.problem))
-          : div().text_color(t.muted).child(!this.loaded ? "Reading Backlog…" : this.all.length ? NOTHING_MATCHES : "Nothing is waiting on you."));
+          : div().text_size(empty.size).text_color(t.muted).child(empty.text));
     }
     const spec = q.answer;
+    const field = answerField(q);
     const summary = q.summary && q.summary !== q.title ? q.summary : null;
     const body = (q.bodyMarkdown ?? "").trim();
     return root
@@ -379,9 +379,10 @@ export default class Notifications extends View {
         .when(Boolean(body), (el) => el.child(this.evidence(t, q, body)))))
       .when(Boolean(spec?.choices.length), (el) => el.child(h_flex().flex_wrap().gap(8)
         .children(spec.choices.map((c) => this.button(t, `choice-${c.id}`, c.label, { on: this.picked.includes(c.id) }, (cx) => this.pick(c.id, cx))))))
-      .when(Boolean(spec?.takesText || spec?.choices.some((c) => c.takesText)), (el) => el.child(
-        div().h(36).px(10).flex().items_center().rounded(8).border(1).border_color(t.strong).bg(t.chrome)
-          .child(Input.new(this.input).flex_1().text_size(13).text_color(t.foreground))))
+      .when(Boolean(field), (el) => el.child(v_flex().id("page-answer").gap(4)
+        .child(div().text_size(12).text_color(t.muted).child(field.label))
+        .child(div().h(36).px(10).flex().items_center().rounded(8).border(1).border_color(t.strong).bg(t.chrome)
+          .child(Input.new(this.input).flex_1().text_size(13).text_color(t.foreground)))))
       .when(!spec, (el) => el.child(div().text_size(12).text_color(t.muted).child("This one takes no answer here: answer it in Backlog.")))
       .when(Boolean(this.problem), (el) => el.child(message(h_flex(), { marker: div() })
         .child(div().flex_1().min_w(0).child(this.problem))))
@@ -392,7 +393,7 @@ export default class Notifications extends View {
         .when(Boolean(spec), (el) => el.child(this.button(t, "page-send", this.sending ? "Sending…" : "Answer", { primary: true }, (cx) => this.send(cx)))));
   }
 
-  // --- The Menu's part -------------------------------------------------------------------------
+  // --- The menu's bell mode --------------------------------------------------------------------
 
   // A row's click: pick the question and show the page on it.
   openPage(id) {
@@ -400,18 +401,12 @@ export default class Notifications extends View {
     run(OPEN_PAGE);
   }
 
-  // The filters move the pager too, so they live in shared state (needs-you.js FILTER).
-  // A pick the new filters hide moves to the list's first row, so the highlighted row stays the
-  // question the page shows.
+  // The filters move the pager too, so they live in shared state (needs-you.js FILTER); a pick
+  // they hide moves with them (./notifications.js refiltered).
   setFilter(change, cx) {
-    const filter = { ...ALL, ...(shared(FILTER) ?? {}), ...change };
+    const { filter, pick } = refiltered(shared(FILTER), change, shared(SHARED), shared(PICKED));
     setShared(FILTER, filter);
-    const published = shared(SHARED);
-    const picked = (published?.questions ?? []).find((q) => q.id === shared(PICKED)?.id);
-    if (picked && !passes(filter, picked)) {
-      const first = firstListed(published, filter);
-      if (first && passes(filter, first)) setShared(PICKED, { id: first.id, at: Date.now() });
-    }
+    if (pick) setShared(PICKED, pick);
     this.dropping = false;
     cx.notify();
   }
@@ -468,9 +463,9 @@ export default class Notifications extends View {
   }
 
   menuView(t) {
-    const published = shared(SHARED);
-    const list = listOf(published, shared(FILTER) ?? ALL, shared(PICKED));
-    const label = bellLabel(published, list.error ? "showing the last list read" : null);
+    const list = listOf(shared(SHARED), shared(FILTER) ?? ALL, shared(PICKED));
+    const sections = sectionsOf(list);
+    const rows = sections.find((s) => s.part !== "filters");
     return v_flex()
       .id("backlog-notifications")
       .size_full()
@@ -481,14 +476,10 @@ export default class Notifications extends View {
       .font_family(fonts.base)
       .text_size(13)
       .text_color(t.foreground)
-      .child(sectionHeader(h_flex().id("notifications-head").tooltip(label))
-        .child(div().flex_1().child("NOTIFICATIONS"))
-        .child(div().flex_none().text_color(list.error ? t.dim : t.muted).child(svg(`mods/${MOD}/bell.svg`).size(12)))
-        .when(list.count > 0, (el) => el.child(badge(div()).child(String(list.count)))))
-      .when(list.filters, (el) => el.child(this.filters(t, list)))
+      .when(sections[0].part === "filters", (el) => el.child(this.filters(t, list)))
       .child(v_flex().id("notifications-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
-        .when(Boolean(list.empty), (el) => el.child(div().px(8).py(4).text_size(11).text_color(t.muted).child(list.empty)))
-        .children(list.groups.map((g) => this.group(t, g))));
+        .when(rows.part === "empty", (el) => el.child(div().px(8).py(4).text_size(rows.size).text_color(t.muted).child(rows.text)))
+        .when(rows.part === "groups", (el) => el.children(rows.groups.map((g) => this.group(t, g)))));
   }
 
   render() {

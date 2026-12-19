@@ -193,8 +193,9 @@ test("a toast's command picks its own question", () => {
   assert.deepEqual(pickOf("notification-q7", publish([relay, gate]), 5), { id: "q7", at: 5 });
 });
 
-test("the bell and the palette pick the oldest open question", () => {
-  // list_needs_you answers newest first; the page pages oldest first.
+test("the bell's command picks the oldest open question when none has a project", () => {
+  // list_needs_you answers newest first; the page pages oldest first. The palette's command is
+  // backlog-area's, not the top bar's, so pickOf is never asked for it.
   assert.deepEqual(pickOf("notifications", publish([sameSession, relay, gate]), 5), { id: "q1", at: 5 });
 });
 

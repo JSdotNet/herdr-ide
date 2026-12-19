@@ -1,4 +1,4 @@
-// The pr-walkthrough skill's script: reading a pull request's hunks, checking a walkthrough and a
+// The script of the pr-walkthrough and pr-review skills: reading a pull request's hunks, checking a walkthrough and a
 // remark against them, the diff, file and issues commands, and where it all is stored.
 //   node --test plugins/backlog-herdr/tests/pr-walkthrough.test.mjs
 import assert from "node:assert/strict";
@@ -123,6 +123,10 @@ test("numbers a file's lines, padded to the widest", () => {
   assert.equal(numbered(Array.from({ length: 10 }, (_, n) => n).join("\n")).split("\n")[0], " 1  0");
 });
 
+// One page of a pull request's review threads as GitHub's GraphQL answers it; `next` is the cursor
+// of the page after it.
+const threadsPage = (nodes, next = null) => ({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: next !== null, endCursor: next }, nodes } } } } });
+
 // A fake gh for one pull request: answers by the call's arguments and records every call.
 function fakeGh(calls) {
   const rows = [{ filename: "a.cs", status: "modified", additions: 2, deletions: 1, patch: "@@ -1,2 +1,3 @@\n a\n-b\n+B\n+C" }];
@@ -136,7 +140,14 @@ function fakeGh(calls) {
     [/^pr view /, { title: "T", body: "B", url: "u", author: { login: "ann" }, state: "MERGED", isDraft: false, baseRefName: "main",
       headRefName: "f", headRefOid: "abc", closingIssuesReferences: [], commits: [{ messageHeadline: "fix", messageBody: "" }] }],
     [/^api repos\/o\/r\/pulls\/1\/files/, [rows]],
-    [/^api repos\/o\/r\/pulls\/1\/comments/, [[{ user: { login: "dee" }, path: "a.cs", line: 2, created_at: "t", id: 9, body: "Why B?" }]]],
+    [/^api graphql .*-f after=c1$/, threadsPage([
+      { isResolved: false, isOutdated: true, path: "a.cs", line: null, originalLine: 3, comments: { nodes: [{ author: null, createdAt: "t3", body: "Gone." }] } },
+    ])],
+    [/^api graphql /, threadsPage([
+      { isResolved: false, isOutdated: false, path: "a.cs", line: 2, originalLine: 2, comments: { nodes: [{ author: { login: "dee" }, createdAt: "t", body: "Why B?" }] } },
+      { isResolved: true, isOutdated: false, path: "a.cs", line: 1, originalLine: 1,
+        comments: { nodes: [{ author: { login: "dee" }, createdAt: "t1", body: "Rename a." }, { author: { login: "ann" }, createdAt: "t2", body: "Done." }] } },
+    ], "c1")],
     [/^issue view 5 -R o\/other/, { url: "iu", title: "Basket lost", state: "CLOSED", body: "Steps", comments: [] }],
   ];
   return async (repository, args) => {
@@ -159,7 +170,7 @@ test("every command runs gh through the account module, read only, for the pull 
   const issues = await main(["issues", "o/r#1"], deps);
   assert.deepEqual(issues.issues.map((i) => i.title), ["Basket lost"]);
   assert.deepEqual(issues.reviews.map((r) => r.author), ["cy"]);
-  assert.deepEqual(issues.threads[0], { author: "dee", file: "a.cs", line: 2, at: "t", id: 9, body: "Why B?" });
+  assert.deepEqual(issues.threads[0], { file: "a.cs", line: 2, resolved: false, outdated: false, comments: [{ author: "dee", at: "t", body: "Why B?" }] });
   assert.equal((await main(["read", "o/r#1"], deps)).saved, "none");
 
   const fs = await import("node:fs"), path = await import("node:path");
@@ -170,9 +181,26 @@ test("every command runs gh through the account module, read only, for the pull 
   assert.deepEqual(stored.map((r) => [r.id, r.from, r.head]), [["r1", "review", "abc"]]);
 
   assert.ok(calls.every((c) => c.repository === "o/r" || c.repository === "o/other"));
-  assert.ok(calls.every((c) => /^(pr view|issue view|api (-H \S+ \S+ )?repos\/)/.test(c.line)), "only reads");
-  assert.ok(calls.every((c) => !/(-X|--method)\b|-f |--field|--raw-field/.test(c.line)), "no write method or body");
+  assert.ok(calls.every((c) => /^(pr view|issue view|api (-H \S+ \S+ )?repos\/|api graphql -f query=query\b)/.test(c.line)), "only reads");
+  // A GraphQL read carries its query and variables as fields, so it is held to being a query instead.
+  const rest = calls.filter((c) => !c.line.startsWith("api graphql "));
+  assert.ok(rest.every((c) => !/(-X|--method)\b|-f |--field|--raw-field/.test(c.line)), "no write method or body");
+  assert.ok(calls.every((c) => !/(-X|--method)\b|\bmutation\b|--input/.test(c.line)), "no mutation");
   fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("issues answers each line thread with whether it is resolved and outdated, across pages", async () => {
+  const calls = [];
+  const { threads } = await main(["issues", "o/r#1"], { gh: fakeGh(calls), env: {}, home: "/none", currentRepository: () => "o/r" });
+  assert.deepEqual(threads.map((t) => [t.file, t.line, t.resolved, t.outdated, t.comments.map((c) => c.author ?? null)]), [
+    ["a.cs", 2, false, false, ["dee"]],
+    ["a.cs", 1, true, false, ["dee", "ann"]],
+    ["a.cs", 3, false, true, [null]],
+  ]);
+  assert.deepEqual(threads[1].comments[1], { author: "ann", at: "t2", body: "Done." });
+  const asked = calls.filter((c) => c.line.startsWith("api graphql "));
+  assert.equal(asked.length, 2, "one call per page");
+  assert.ok(asked.every((c) => /reviewThreads/.test(c.line) && /-f owner=o -f name=r -F number=1/.test(c.line)));
 });
 
 test("numbers the next remark past the highest, passing over an id it does not know", () => {
@@ -184,11 +212,11 @@ test("a review replaces its own undecided remarks and keeps the decided ones and
   const earlier = [
     { id: "r1", from: "person", decision: null, kind: "Question", file: "a.cs", line: 11, text: "Mine." },
     { id: "r2", from: "review", decision: null, kind: "Problem", file: "a.cs", line: 12, text: "Old draft." },
-    { id: "r3", from: "review", decision: "post", kind: "Suggestion", file: "a.cs", line: 13, text: "Kept." },
+    { id: "r3", from: "review", decision: "approved", kind: "Suggestion", file: "a.cs", line: 13, text: "Kept." },
   ];
   const next = mergeReview(earlier, [{ kind: "Problem", file: "a.cs", line: 41, text: "New." }], "def");
   assert.deepEqual(next.map((r) => [r.id, r.from, r.decision, r.text]), [
-    ["r1", "person", null, "Mine."], ["r3", "review", "post", "Kept."], ["r4", "review", null, "New."],
+    ["r1", "person", null, "Mine."], ["r3", "review", "approved", "Kept."], ["r4", "review", null, "New."],
   ]);
   assert.equal(next[2].head, "def");
   assert.deepEqual(mergeReview(earlier, [], "def").map((r) => r.id), ["r1", "r3"]);

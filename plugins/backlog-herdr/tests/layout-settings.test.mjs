@@ -74,9 +74,9 @@ test("every part, rail and stack names a node of layouts/backlog.json, and the s
   }
 });
 
-test("the Notifications part is no switch of its own: it goes with the Menu", () => {
+test("the menu's bell mode is no switch of its own: it goes with the Menu", () => {
   assert.equal(PARTS.some((p) => p.id === "backlog-notifications"), false);
-  assert.ok(find(LAYOUT, "backlog-notifications"), "the part is in the layout");
+  assert.ok(find(LAYOUT, "backlog-notifications"), "the mode is in the layout");
 });
 
 test("the Menu's parts are Work's lists; the switcher, its stack and the modes are no parts", () => {
@@ -257,7 +257,7 @@ test("hiding the active tool tab selects the first shown tab", () => {
   assert.deepEqual(layoutCommands(off("evidence"), fresh()), [cmd("layout.hide", { id: "evidence" })]);
 });
 
-test("the last shown tool tab and the last shown menu mod cannot be turned off", () => {
+test("the last shown tool tab and the last Work list cannot be turned off", () => {
   const tabs = off("changes", "devbook", "artifacts", "plan", "delivery");
   assert.equal(canTurnOff(tabs, "evidence"), false);
   assert.throws(() => withPart(tabs, "evidence", false), /last/);
@@ -265,7 +265,7 @@ test("the last shown tool tab and the last shown menu mod cannot be turned off",
   assert.equal(canTurnOff(tabs, "tools"), true, "the column itself may go");
   const menu = off("backlog-shaping", "backlog-agents");
   assert.equal(canTurnOff(menu, "backlog-projects"), false);
-  assert.throws(() => withPart(menu, "backlog-projects", false), /last/);
+  assert.throws(() => withPart(menu, "backlog-projects", false), /Projects is the last Work list shown; turn Menu off instead\./);
   assert.equal(canTurnOff(menu, "sidebar"), true);
   assert.equal(canTurnOff(settingsFrom(null), "changes"), true);
   // Turning one back on lifts the guard.

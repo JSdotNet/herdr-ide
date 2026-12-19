@@ -1,7 +1,7 @@
 // node --test plugins/backlog-herdr/mods/backlog-notify/notifications.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FROM, PART, EMPTY, NOTHING_MATCHES, reviewTabs, listOf, pageShown, pageOrder, currentOf, settledPick, leftPick, linkTarget, nextAfterAnswer, evidenceOf } from "./notifications.js";
+import { FROM, PART, EMPTY, NOTHING_MATCHES, ANSWER_LABEL, ANSWER_PLACEHOLDER, reviewTabs, listOf, sectionsOf, pageEmpty, answerField, moved, refiltered, pageShown, pageOrder, currentOf, settledPick, leftPick, linkTarget, nextAfterAnswer, evidenceOf } from "./notifications.js";
 import { ALL, publish } from "./needs-you.js";
 
 const NOW = Date.parse("2026-12-04T12:00:00Z");
@@ -66,8 +66,8 @@ test("nothing open reads as nothing waiting, with the filters hidden", () => {
 
 test("an unreachable Backlog keeps the rows it last had", () => {
   const list = listOf({ ...published, error: true }, ALL, null, NOW);
-  assert.equal(list.error, true);
-  assert.equal(rowIds(list).length, 3);
+  assert.deepEqual(rowIds(list), ["q1", "q2", "q3"]);
+  assert.equal("error" in list, false, "nothing draws the flag, so the list carries none");
 });
 
 test("an untitled question still has a row", () => {
@@ -128,19 +128,121 @@ test("nothing left after filtering says so, and the filters stay", () => {
   assert.equal(gone.projects.at(-1).on, true, "a chosen project with nothing left stays in the dropdown");
 });
 
+test("the bell mode draws no header of its own: the filters come first, under the switcher", () => {
+  assert.deepEqual(sectionsOf(listOf(many, ALL, null, NOW)).map((s) => s.part), ["filters", "groups"]);
+});
+
+test("with nothing open the bell mode draws the empty text alone, at 13 px", () => {
+  assert.deepEqual(sectionsOf(listOf(publish([]), ALL, null, NOW)), [{ part: "empty", text: EMPTY, size: 13 }]);
+});
+
+test("with nothing let through the bell mode keeps the filters above the text", () => {
+  const list = listOf(many, { project: "", kind: "approval" }, null, NOW);
+  assert.deepEqual(sectionsOf(list), [{ part: "filters" }, { part: "empty", text: NOTHING_MATCHES, size: 13 }]);
+});
+
+test("the page with nothing open reads as the list does, at 13 px", () => {
+  assert.deepEqual(pageEmpty({ loaded: true, total: 0 }), { text: EMPTY, size: 13 });
+});
+
+test("the page says it is reading until its first read answers", () => {
+  assert.equal(pageEmpty({ loaded: false, total: 0 }).text, "Reading Backlog…");
+});
+
+test("the page with every question filtered out says nothing matches", () => {
+  assert.equal(pageEmpty({ loaded: true, total: 2 }).text, NOTHING_MATCHES);
+});
+
+// answer specs as list_needs_you sends them.
+const choice = (id, takesText = false) => ({ id, label: id, takesText });
+const spec = (over = {}) => ({ choices: [], allowMultiple: false, takesText: false, takesNote: false, ...over });
+
+test("the answer field's label reads Or answer in your words", () => {
+  assert.equal(ANSWER_LABEL, "Or answer in your words");
+});
+
+test("the answer field's placeholder reads Type your answer", () => {
+  assert.equal(ANSWER_PLACEHOLDER, "Type your answer");
+});
+
+test("a question whose spec takes text has the labelled answer field", () => {
+  assert.deepEqual(answerField({ id: "q", answer: spec({ takesText: true }) }), { label: ANSWER_LABEL });
+});
+
+test("a question with a choice that takes text has the labelled answer field", () => {
+  assert.deepEqual(answerField({ id: "q", answer: spec({ choices: [choice("ok"), choice("other", true)] }) }), { label: ANSWER_LABEL });
+});
+
+test("a choices-only question has no answer field: its words could not be sent", () => {
+  assert.equal(answerField({ id: "q", answer: spec({ choices: [choice("ok"), choice("no")] }) }), null);
+});
+
+test("a question that takes no answer here has no answer field", () => {
+  assert.equal(answerField({ id: "q" }), null);
+});
+
+test("no question has no answer field", () => {
+  assert.equal(answerField(null), null);
+});
+
+// Three open questions in the order the page pages them.
+const three = [{ id: "q1" }, { id: "q2" }, { id: "q3" }];
+
+test("Next moves the pick to the question after the one shown", () => {
+  assert.deepEqual(moved(three, { id: "q1", at: 1 }, 1, 9), { id: "q2", at: 9 });
+});
+
+test("Previous from the first question wraps to the last", () => {
+  assert.deepEqual(moved(three, { id: "q1", at: 1 }, -1, 9), { id: "q3", at: 9 });
+});
+
+test("Next from the last question wraps to the first", () => {
+  assert.deepEqual(moved(three, { id: "q3", at: 1 }, 1, 9), { id: "q1", at: 9 });
+});
+
+test("Next skips the questions the filters hide", () => {
+  const open = pageOrder(asked, { project: null, kind: "approval" });
+  assert.deepEqual(moved(open, { id: "bl-run", at: 1 }, 1, 9), { id: "fin", at: 9 });
+});
+
+test("with one question open Previous and Next move nothing", () => {
+  assert.equal(moved(three.slice(0, 1), { id: "q1", at: 1 }, 1, 9), null);
+});
+
+test("with no question open Previous and Next move nothing", () => {
+  assert.equal(moved([], null, 1, 9), null);
+});
+
+test("a filter that hides the picked question moves the pick to the list's first row", () => {
+  const next = refiltered(ALL, { kind: "approval" }, many, { id: "dev-early", at: 1 }, 9);
+  assert.deepEqual(next, { filter: { project: null, kind: "approval" }, pick: { id: "bl-run", at: 9 } });
+});
+
+test("a filter that still shows the picked question leaves the pick", () => {
+  const next = refiltered(ALL, { project: "jsdotnet/devbook" }, many, { id: "dev-late", at: 1 }, 9);
+  assert.deepEqual(next, { filter: { project: "jsdotnet/devbook", kind: "all" }, pick: null });
+});
+
+test("a filter that hides every question leaves the pick", () => {
+  const next = refiltered({ project: "", kind: "all" }, { kind: "approval" }, many, { id: "loose-early", at: 1 }, 9);
+  assert.deepEqual(next, { filter: { project: "", kind: "approval" }, pick: null });
+});
+
+test("a filter change with no filter kept yet starts from every project and kind", () => {
+  assert.deepEqual(refiltered(undefined, { kind: "question" }, many, null, 9), { filter: { project: null, kind: "question" }, pick: null });
+});
+
 test("the page pages in the list's order, through what the filters let through", () => {
   assert.deepEqual(pageOrder(asked).map((q) => q.id), ["bl-early", "bl-run", "dev-early", "dev-late", "fin", "loose-early"]);
   assert.deepEqual(pageOrder(asked, { project: null, kind: "approval" }).map((q) => q.id), ["bl-run", "fin"]);
   assert.deepEqual(pageOrder(asked, { project: "jsdotnet/devbook", kind: "all" }).map((q) => q.id), ["dev-early", "dev-late"]);
 });
 
-test("Next, Previous and the move after an answer follow the filtered order", () => {
+test("Previous and the move after an answer follow the filtered order", () => {
   const open = pageOrder(asked, { project: null, kind: "approval" });
   const at = currentOf(open, { id: "bl-run", at: 1 });
   assert.equal(at.index, 0);
-  // Next from bl-run is fin, not dev-early: the questions the filters hide are skipped.
-  assert.equal(open[(at.index + 1) % open.length].id, "fin");
-  assert.equal(open[(at.index - 1 + open.length) % open.length].id, "fin", "Previous wraps within the filtered list");
+  assert.deepEqual(moved(open, { id: "bl-run", at: 1 }, -1, 9), { id: "fin", at: 9 }, "Previous wraps within the filtered list");
   assert.equal(nextAfterAnswer(open.map((q) => q.id), "bl-run", at.index), "fin");
   assert.deepEqual(currentOf(open, { id: "dev-early", at: 1 }).question.id, "bl-run", "a pick the filters hide shows the first they let through");
 });
