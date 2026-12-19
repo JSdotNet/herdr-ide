@@ -345,7 +345,8 @@ test("the hook that ships beside the skill lets a marked session run that skill'
 });
 
 test("every command the two skills name passes, in both shells, and so does their scratch file", () => {
-  const own = path.join(ROOT, "skills", "pr-walkthrough", "assets", "walkthrough.mjs");
+  // A Windows path on every machine: the hook is asked as win32 below.
+  const own = "C:\\plugins\\backlog-herdr\\skills\\pr-walkthrough\\assets\\walkthrough.mjs";
   const tmp = "C:/Users/me/AppData/Local/Temp";
   const scratchFile = `${tmp}/${SCRATCH_FOLDER}/walkthrough.json`;
   const named = new Set();
