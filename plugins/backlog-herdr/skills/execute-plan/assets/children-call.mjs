@@ -4,7 +4,8 @@
 //   node children-call.mjs start <entry id> <entry branch> <cut-from|-> <title> @<brief file>
 //       one entry session, a child of this terminal, in its own worktree ("-": the branch exists)
 //   node children-call.mjs children
-//       this terminal's children, each with the entry its worktree names
+//       this plan session's children, those started under a terminal it was resumed away from
+//       included, each with the entry its worktree names
 //   node children-call.mjs manager [owner/name]
 //       whether a project manager is checked in for the repository (this checkout's origin when
 //       none is named), from the heartbeats its pm-call.mjs writes: { repository, checkedIn, at }
@@ -24,6 +25,8 @@ import { readHeartbeats } from "./manager-heartbeats.mjs";
 import { launcherMarks, managerOf, planChildren } from "./plan-children.mjs";
 
 const LAUNCHER = path.join(os.homedir(), ".config", "herdr-app", "bin", "start-claude.ps1").replace(/\\/g, "/");
+// What the orchestrator started, this plan session included when it did: herdr-call.mjs keeps it.
+const ORCHESTRATED = path.join(os.homedir(), ".config", "herdr-app", "backlog", "orchestrator-sessions.json");
 const ROOT = process.env.BACKLOG_HERDR_WORKTREES ?? "D:/worktrees/herdr";
 
 const run = (command, args, { timeout = 120_000 } = {}) => {
@@ -62,11 +65,25 @@ const marks = () => {
     }
 };
 
+// The orchestrator's records; none kept is none, and one that cannot be read is said on stderr, the
+// children of this terminal still listed.
+const records = () => {
+    if (!fs.existsSync(ORCHESTRATED)) return [];
+    try {
+        const held = JSON.parse(fs.readFileSync(ORCHESTRATED, "utf8"));
+        if (Array.isArray(held)) return held;
+        throw new Error("no list");
+    } catch (failure) {
+        console.error(`Children started before a resume may be missing: ${ORCHESTRATED}: ${failure.message}`);
+        return [];
+    }
+};
+
 const textOf = (value) => (String(value ?? "").startsWith("@") ? fs.readFileSync(String(value).slice(1), "utf8") : String(value ?? ""));
 
 async function main([command, ...rest]) {
     const cwd = process.cwd();
-    const plan = planChildren({ run, newId: randomUUID, newTab: () => `tb${randomBytes(16).toString("hex")}`, launcher: LAUNCHER, self: process.env.HC_TERMINAL_ID, root: ROOT, launch, marks: marks() });
+    const plan = planChildren({ run, newId: randomUUID, newTab: () => `tb${randomBytes(16).toString("hex")}`, launcher: LAUNCHER, self: process.env.HC_TERMINAL_ID, root: ROOT, launch, marks: marks(), records });
     switch (command) {
         case "start": {
             const [entryId, branch, cutFrom, title, brief] = rest;

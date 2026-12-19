@@ -446,6 +446,23 @@ test("planLoad counts the plan sessions still running and their working children
     assert.deepEqual(planLoad({ records, rows, now: 1 }), { plans: 1, children: 1 });
 });
 
+test("planLoad counts a resumed plan's working children, those started under a terminal it left too", () => {
+    const rows = [
+        { address: "t1", state: "live", agent: "pwsh.exe", cwd: "D:\\w\\plan" },
+        { address: "t5", state: "live", agent: "pwsh.exe", cwd: "D:\\w\\plan" },
+        { address: "t9", state: "live", agent: "claude-code", status: "working", cwd: "D:\\w\\plan" },
+        { address: "c1", parent: "t1", state: "live", agent: "claude-code", status: "working" },
+        { address: "c5", parent: "t5", state: "live", agent: "claude-code", status: "working" },
+        { address: "c9", parent: "t9", state: "live", agent: "claude-code", status: "working" },
+        { address: "c8", parent: "t8", state: "live", agent: "claude-code", status: "working" },
+    ];
+    const plan = { transcriptId: "p1", kind: "plan", folder: "D:/w/plan", previousTerminal: "t5", formerTerminals: ["t1", "t5"], startedAt: 0 };
+    assert.deepEqual(planLoad({ records: memoryRecords([{ ...plan, terminal: "t9" }]), rows, now: 1 }), { plans: 1, children: 3 });
+    assert.deepEqual(planLoad({ records: memoryRecords([{ ...plan, terminal: null }]), rows, now: 1 }), { plans: 1, children: 3 }, "resumed this tick, its new terminal not recorded yet");
+    const beside = [{ address: "t30", state: "live", agent: "pwsh.exe", cwd: "D:\\w\\plan" }, ...rows];
+    assert.deepEqual(planLoad({ records: memoryRecords([{ ...plan, terminal: null }]), rows: beside, now: 200_000 }), { plans: 1, children: 3 }, "nor recordable, a shell of the person's beside it");
+});
+
 // ── The room left is code, not prose (ADR 0080 §4) ─────────────────────────────────────────
 
 test("mend starts at most two fixers a tick by default, within the room left; a given max only lowers that", () => {

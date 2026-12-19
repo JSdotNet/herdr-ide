@@ -13,7 +13,7 @@
 // first means a held request is never claimed, and a fixer, which no claim covers, never starts.
 
 import { dispatchRequest, mendBackground } from "./dispatcher-logic.mjs";
-import { shellOnly, stateOf } from "./herdr-host.mjs";
+import { planParentsOf, runningRowOf, shellOnly, stateOf } from "./herdr-host.mjs";
 import { checkState, fixTitle, isFixer, isUpdater, MAX_FIXERS, updateTitle } from "./mend-logic.mjs";
 import { portSession, sessionHost } from "./session-host-port.mjs";
 
@@ -204,11 +204,12 @@ export function endedByRepository(sessions) {
 // ── Plans and their children (ADR 0080 §4) ──────────────────────────────────────────────────
 //
 // A plan session runs execute-plan, which starts each entry as a child of its own tab (`hc run
-// --bg`): rows of `hc ls` whose `parent` is the plan's terminal. Those children are no request the
-// orchestrator started, so the host's list leaves them out; they still count toward `sessions`.
+// --bg`): rows of `hc ls` whose `parent` is the plan's terminal, or one it was resumed away from
+// (planParentsOf). Those children are no request the orchestrator started, so the host's list leaves
+// them out; they still count toward `sessions`.
 
 const liveRow = (record, rows, now) => {
-    const row = record?.terminal ? rows.find((r) => r.address === record.terminal) : null;
+    const row = runningRowOf(record, rows, now);
     return row && row.state === "live" && !shellOnly(row, record, now) ? row : null;
 };
 
@@ -217,11 +218,12 @@ const liveRow = (record, rows, now) => {
 export function planLoad({ records, rows, now = Date.now() }) {
     let plans = 0;
     let children = 0;
-    for (const record of records.all().filter((r) => r.kind === "plan")) {
-        const row = liveRow(record, rows, now);
-        if (!row) continue;
+    const held = records.all();
+    const parents = planParentsOf(held, rows);
+    for (const record of held.filter((r) => r.kind === "plan")) {
+        if (!liveRow(record, rows, now)) continue;
         plans += 1;
-        children += rows.filter((r) => r.parent === row.address && r.state === "live" && stateOf(r) === "working").length;
+        children += rows.filter((r) => r.parent && parents.get(String(r.parent)) === record && r.state === "live" && stateOf(r) === "working").length;
     }
     return { plans, children };
 }

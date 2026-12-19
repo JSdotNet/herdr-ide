@@ -19,6 +19,7 @@ Those assets are shared with Claude Desktop's `execute-plan`; where they name a 
 - An entry session's `local_…` id: its terminal (`t7`), from that answer or `children-call.mjs children`; `SendMessage`: `hc send <terminal> "<message>"`, never `--force`: a blocked child waits on the person.
 - `list_sessions`, `list_events`: `children-call.mjs children`; `hc read <terminal> --lines 80`.
 - `wake_when_done`, the 2-hour wake-up: `hc wait --children any --json --timeout 3600` in the background, so its exit wakes this session; re-run it on a check-in (`ended: false`) and after each wake.
+  After this session was resumed in a new tab it covers only children started since: for each other `parent` `children-call.mjs children` names with a live child, run `hc wait <parent> --children any --json --timeout 3600` beside it.
 - Titling a session: `herdr-app do tab.rename` with `id` this terminal's `herdr.tab` label (`hc get $HC_TERMINAL_ID --json`), per **Names**; `/backlog-desktop:execute-plan` in a handoff: `/backlog-herdr:execute-plan`.
 - A project manager checked in: `children-call.mjs manager <owner/name>` answers `checkedIn: true` when it ticked in the last 40 minutes.
 
@@ -34,7 +35,7 @@ Those assets are shared with Claude Desktop's `execute-plan`; where they name a 
    - Read each entry's pull request (`gh pr list --head <entry-branch> --state all --json number,state,isDraft,baseRefName,headRefName,body`).
    - *Done*: Done/Archived, or merged (into `<integration>` in branch mode). *Ready*: a `prompt` of this repository, not done, running or blocked, its `after:` edges met per the landing mode.
    - Check every entry's sources per **Sources** in `assets/plan-checks.md`. Show the graph, mode, branches and first frontier, then go.
-2. **Resume.** When an earlier run left pull requests, held or In progress entries, act on them first per **Resume** in `assets/plan-checks.md`; a child of this terminal still live on an entry gets `hc send`, not a second start.
+2. **Resume.** When an earlier run left pull requests, held or In progress entries, act on them first per **Resume** in `assets/plan-checks.md`; a child `children-call.mjs children` lists still live on an entry gets `hc send`, not a second start.
 3. **Dispatch.** Per ready entry: re-read it, `transition` it to In progress, run `children-call.mjs manager <its repository>`, write its brief — step 3 replaced by **Gates with a project manager** when `checkedIn` is true, as written otherwise — and start it.
    - `tab: false` in the answer: this terminal has no herdr tab, so the child has none either; say so once. `tabNamed: false`: the child started, its tab still on herdr's number. A ready entry of another repository goes per **Handoff**.
    - A failed start blocks the entry with its error; where no child can start at all (`children-call.mjs` refuses outside a herdr terminal), stop the run and tell the person.

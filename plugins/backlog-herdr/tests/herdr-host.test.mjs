@@ -764,6 +764,51 @@ test("relaunch opens a new tab in the recorded worktree and finds that tab, not 
     await assert.rejects(host.relaunch("nobody"), /No recorded worktree/);
 });
 
+test("a session resumed twice, both old shells still open, has its new terminal recorded", async () => {
+    const clock = { now: 1_000_000 };
+    const { records, host } = herdr({ clock });
+    const { transcriptId } = await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "6 - Put" });
+    for (const terminal of ["t20", "t21", "t22"]) {
+        await host.list();
+        assert.equal(records.all()[0].terminal, terminal);
+        clock.now += 10 * 60_000;
+        if (terminal !== "t22") await host.relaunch(transcriptId);
+    }
+});
+
+for (const [how, change] of [
+    ["gone from the list", (terminals, at) => terminals.splice(at, 1)],
+    ["finished", (terminals, at) => Object.assign(terminals[at], { state: "finished" })],
+    ["a bare shell", () => {}],
+]) test(`a left terminal where the person resumed Claude by hand is the session's again, never cleaned up under it: its last one ${how}`, async () => {
+    const clock = { now: 1_000_000 };
+    const { calls, terminals, records, host } = herdr({ clock });
+    const { transcriptId } = await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "6 - Put" });
+    for (let resumes = 0; resumes < 2; resumes += 1) {
+        await host.list();
+        await host.relaunch(transcriptId);
+    }
+    await host.list();
+    clock.now += 10 * 60_000;
+    change(terminals, terminals.findIndex((t) => t.address === "t22"));
+    Object.assign(terminals.find((t) => t.address === "t20"), { agent: "claude-code", status: "working" });
+    assert.deepEqual(await host.cleanUp(transcriptId), { outcome: "skipped", reason: "its tab is still running" });
+    assert.equal((await host.deliver(transcriptId, "go")).delivered, true);
+    assert.equal(calls.find((c) => c[1] === "send")[3], "t20");
+    assert.equal(records.all()[0].terminal, "t20");
+    assert.ok(records.all()[0].formerTerminals.includes("t22"), "its children still name t22 as their parent");
+});
+
+test("Clean Up never removes a worktree any Claude still runs in, whichever is the session's", async () => {
+    const { terminals, host } = herdr();
+    const { transcriptId } = await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "6 - Put" });
+    await host.list();
+    const own = terminals.find((t) => t.address === "t20");
+    own.state = "finished";
+    for (const address of ["t30", "t31"]) terminals.push({ ...own, address, state: "live", agent: "claude-code", status: "working" });
+    assert.deepEqual(await host.cleanUp(transcriptId), { outcome: "skipped", reason: "its tab is still running" });
+});
+
 test("a resumed session keeps the worktree its Docker resources are labelled with", () => {
     const argv = resumeTabArguments({ title: "T", folder: "D:/w/x", launcher: LAUNCHER, transcriptId: "i", marks: true, labelWorktree: true }).argv;
     assert.deepEqual(argv.slice(argv.indexOf("--backlog-worktree"), argv.indexOf("--backlog-worktree") + 4), ["--backlog-worktree", "D:/w/x", "--resume", "i"]);

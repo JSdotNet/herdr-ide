@@ -162,6 +162,59 @@ export function terminalsOf(stdout) {
     return parsed.terminals;
 }
 
+// ── A session's terminals, across its resumes ───────────────────────────────────────────────
+//
+// A resume opens a new terminal in the same worktree and leaves the old one open, a shell. The
+// record keeps every terminal left (formerTerminals): herdr counts its addresses up and saves the
+// counter with its terminals (terminals.json, next_id), so a kept one names no later terminal
+// unless that state is deleted.
+
+// The live terminals in a record's worktree its session may run in: none it was resumed away from,
+// unless Claude runs there again — the person resumed it by hand in the shell it left.
+export function liveTerminalsOf(record, rows) {
+    const left = new Set([record?.previousTerminal, ...(record?.formerTerminals ?? [])].filter(Boolean));
+    return (rows ?? []).filter((r) => r.state === "live" && samePath(r.cwd, record?.folder) && (!left.has(r.address) || r.agent === "claude-code"));
+}
+
+const isClaude = (row) => row.state === "live" && row.agent === "claude-code";
+
+// The hc ls row a record's terminal is: the terminal recorded while hc still lists it, unless it
+// holds no Claude and the one Claude in its worktree runs in another — the person resumed it there
+// by hand. Else the one live terminal in its worktree — a tab.new terminal starts there, and no
+// other start shares it; two there (the person opened another) match none.
+export function terminalRowOf(record, rows) {
+    const there = liveTerminalsOf(record, rows);
+    const kept = record?.terminal ? (rows ?? []).find((r) => r.address === record.terminal) : null;
+    if (kept) {
+        const claudes = isClaude(kept) ? [] : there.filter(isClaude);
+        return claudes.length === 1 ? claudes[0] : kept;
+    }
+    return there.length === 1 ? there[0] : null;
+}
+
+// The terminal a recorded session's state is read from, whether it can be recorded or not: its own
+// (terminalRowOf) while that runs. Else, where several live ones in its worktree may be it, one
+// running Claude comes before a bare shell, so a running session is still counted, and never
+// relaunched beside itself nor cleaned up under itself.
+export function runningRowOf(record, rows, now = Date.now()) {
+    const there = liveTerminalsOf(record, rows);
+    const own = terminalRowOf(record, rows);
+    if (own && own.state === "live" && !shellOnly(own, record, now)) return own;
+    return there.find(isClaude) ?? own ?? there.find((r) => !shellOnly(r, record, now)) ?? there[0] ?? null;
+}
+
+// The plan record each terminal address is a parent for: the plan's own terminal, and every one it
+// was resumed away from, since a child keeps the parent it was started under. Between a resume and
+// the orchestrator recording the new terminal, the live terminals in the plan's worktree stand in.
+export function planParentsOf(records = [], rows = []) {
+    const parents = new Map();
+    for (const r of records.filter((x) => x?.kind === "plan")) {
+        const found = r.terminal ? [] : liveTerminalsOf(r, rows).map((row) => row.address);
+        for (const address of [r.terminal, r.previousTerminal, ...(r.formerTerminals ?? []), ...found].filter(Boolean)) parents.set(String(address), r);
+    }
+    return parents;
+}
+
 // How long a started tab may stay a shell before Claude's first report; longer, Claude never came
 // up or has exited and the shell tab.new wrapped it in is all that is left.
 export const START_GRACE_MS = 120_000;
@@ -351,17 +404,14 @@ export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT,
     // The record a port id names: a transcript id this adapter started, or none.
     const recordOf = (id) => records.all().find((r) => r.transcriptId === id) ?? null;
 
-    // The hc ls row a record's terminal is: the terminal recorded while hc still lists it, else the
-    // one live terminal in its worktree — a tab.new terminal starts there, and no other start shares
-    // it; two there (the person opened another) match none. Records the match.
+    // A record's terminal row (terminalRowOf), recorded when it was not yet; the terminal it takes
+    // the place of is kept among the left ones, as at a relaunch.
     const rowOf = (record, rows) => {
-        const kept = record.terminal ? rows.find((r) => r.address === record.terminal) : null;
-        if (kept) return kept;
-        // A terminal the session was resumed away from — the shell its Claude ended in — is not it.
-        const there = rows.filter((r) => r.state === "live" && samePath(r.cwd, record.folder) && r.address !== record.previousTerminal);
-        if (there.length !== 1) return null;
-        records.put({ transcriptId: record.transcriptId, terminal: there[0].address });
-        return there[0];
+        const row = terminalRowOf(record, rows);
+        if (!row || row.address === record.terminal) return row;
+        const left = record.terminal ? { formerTerminals: [...new Set([...(record.formerTerminals ?? []), record.terminal])] } : {};
+        records.put({ transcriptId: record.transcriptId, terminal: row.address, ...left });
+        return row;
     };
 
     // The row behind a port id, and its record: a recorded session's terminal, or a terminal address itself.
@@ -479,8 +529,10 @@ export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT,
             const record = recordOf(id);
             if (!record?.folder) return { outcome: "skipped", reason: "not started by this orchestrator" };
             if (record.cleanedAt) return { outcome: "skipped", reason: "already cleaned up" };
-            const row = rowOf(record, await terminals());
-            if (row && row.state === "live" && !shellOnly(row, record, now())) return { outcome: "skipped", reason: "its tab is still running" };
+            const rows = await terminals();
+            const row = rowOf(record, rows);
+            const running = runningRowOf(record, rows, now());
+            if (running && running.state === "live" && !shellOnly(running, record, now())) return { outcome: "skipped", reason: "its tab is still running" };
             const listed = await call("git", ["-C", record.cwd, "worktree", "list", "--porcelain"]);
             if (listed.status !== 0) return { outcome: "skipped", reason: `git worktree list failed: ${(listed.stderr || listed.stdout).trim()}` };
             const present = listed.status === 0 && lines(listed.stdout).some((l) => l.startsWith("worktree ") && samePath(l.slice("worktree ".length), record.folder));

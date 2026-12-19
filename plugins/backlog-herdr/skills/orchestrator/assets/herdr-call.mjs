@@ -52,7 +52,7 @@ import { fileURLToPath } from "node:url";
 
 import { launchFrom, repositoryOfOrigin } from "./agent-settings.mjs";
 import { countSessions, deliverAnswers, releaseHeld } from "./dispatcher-logic.mjs";
-import { deliveryTarget, herdrHost, launcherMarks, launcherTakesWorktree, terminalsOf } from "./herdr-host.mjs";
+import { deliveryTarget, herdrHost, launcherMarks, launcherTakesWorktree, runningRowOf, terminalsOf } from "./herdr-host.mjs";
 import {
     backlogHoldOf,
     BEHIND_FIELDS,
@@ -479,7 +479,7 @@ async function step(command, rest, given, plans = DEFAULTS.plans, sessions = DEF
                     if (r.usageLimit) records.put({ transcriptId: r.transcriptId, usageLimit: null });
                     continue;
                 }
-                const row = r.terminal ? rows.find((t) => t.address === r.terminal) : rows.find((t) => t.state === "live" && String(t.cwd ?? "").replace(/\\/g, "/").toLowerCase() === r.folder.toLowerCase() && t.address !== r.previousTerminal) ?? null;
+                const row = runningRowOf(r, rows, now);
                 const decision = resumeDecision({ record: r, limit, row, now });
                 if (decision.action === "done") continue;
                 const base = { transcriptId: r.transcriptId, title: r.title ?? null, repository: r.repository ?? null };
