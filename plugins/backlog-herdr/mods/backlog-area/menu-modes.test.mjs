@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  MENU_MODES, MENU_STACK, MENU_STRIP, START_MODE, activeMode, modeCount, modeLabel, railButtons, selectMode, startCommand, switcherButtons,
+  MENU_MODES, MENU_STACK, MENU_STRIP, MENU_STARTED, START_MODE, activeMode, modeCount, modeLabel, railButtons, selectMode, startCommand, startReset, switcherButtons,
 } from "./menu-modes.js";
 
 const tree = (active) => ({ id: "root", children: [{ id: "sidebar", children: [{ id: MENU_STACK, type: "stack", active, children: [{ id: "menu-work" }, { id: "backlog-reviews" }, { id: "backlog-notifications" }] }] }] });
@@ -82,4 +82,24 @@ test("a start goes back to Work, and does nothing once there", () => {
   assert.deepEqual(startCommand(tree("gone")), selectMode("work"));
   assert.equal(startCommand(tree("menu-work")), null);
   assert.equal(startCommand({ id: "root" }), null, "no menu stack, nothing to do");
+});
+
+test("the first copy to start resets the menu to Work, whichever copy it is", () => {
+  // No copy is named: the Menu's rail or footer runs the same reset as the Session header, so a
+  // collapsed Session area, whose header never starts, changes nothing.
+  assert.deepEqual(startReset(tree("backlog-notifications"), "an earlier start", "this start"), { started: "this start", command: selectMode("work") });
+  assert.deepEqual(startReset(tree("backlog-reviews"), undefined, "this start"), { started: "this start", command: selectMode("work") });
+  assert.equal(MENU_STARTED, "backlog.menuStarted");
+});
+
+test("a copy that starts later in the same start leaves the chosen mode", () => {
+  assert.deepEqual(startReset(tree("backlog-notifications"), "this start", "this start"), { started: "this start", command: null });
+});
+
+test("a start already in Work is marked and selects nothing", () => {
+  assert.deepEqual(startReset(tree("menu-work"), "an earlier start", "this start"), { started: "this start", command: null });
+});
+
+test("a layout without the menu stack leaves the start unmarked, for the copy that sees the stack", () => {
+  assert.deepEqual(startReset({ id: "root" }, "an earlier start", "this start"), { started: "an earlier start", command: null });
 });

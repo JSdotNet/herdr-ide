@@ -61,6 +61,14 @@
   without a folder is refused with exit code 2. The orchestrator reads the line below:
   # accepts: --backlog-worktree
 
+  --backlog-review is the launcher's own flag as well: the Reviews mod passes it for a pull request's
+  review session. The launcher takes it out of claude's arguments, sets BACKLOG_REVIEW to 1 in
+  claude's environment — the marker backlog-herdr's review hook (hooks/review-policy.mjs) reads to
+  hold such a session read-only and unable to post — and keeps it in the resume command, so a
+  restored review session stays held. Without it, BACKLOG_REVIEW is cleared, so a marked shell
+  passes no marker on. The Reviews mod reads the line below:
+  # accepts: --backlog-review
+
   The orchestrator starts this script as pwsh -NoExit -File: when claude ends, this script's own
   PowerShell stays as the tab's shell, with the BACKLOG_UNATTENDED and CLAUDE_CONFIG_DIR it set, so
   a bare `claude --resume <id>` the person types there stays marked and on the same account. A start
@@ -278,6 +286,17 @@ for ($i = 0; $i -lt $claudeArguments.Count; $i++) {
 }
 $claudeArguments = $ownArguments.ToArray()
 
+# --backlog-review, the launcher's own flag (see above), taken out the same way.
+$review = $false
+$ownArguments = New-Object System.Collections.Generic.List[string]
+$positional = $false
+foreach ($argument in $claudeArguments) {
+  if (-not $positional -and $argument -eq '--backlog-review') { $review = $true; continue }
+  if ($argument -eq '--') { $positional = $true }
+  $ownArguments.Add($argument)
+}
+$claudeArguments = $ownArguments.ToArray()
+
 for ($i = 0; $i -lt $claudeArguments.Count; $i++) {
   $argument = $claudeArguments[$i]
   $next = if ($i + 1 -lt $claudeArguments.Count) { $claudeArguments[$i + 1] } else { $null }
@@ -322,6 +341,7 @@ if ($resumable) {
   $own = if ($configDir) { @('--config-dir', $configDir) } elseif ($defaultAccount) { @('--default-account') } else { @() }
   $marker = if ($unattended) { @('--backlog-unattended', $unattended) } else { @() }
   if ($worktree) { $marker += @('--backlog-worktree', $worktree) }
+  if ($review) { $marker += @('--backlog-review') }
   $resume = @($shell, '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass') + @(Get-ShellKeptOpen) + @('-File', $PSCommandPath) +
     $own + $marker + (Get-ResumeArguments -Arguments $claudeArguments)
   $argv = ($resume | ForEach-Object { ConvertTo-Base64 -Text $_ }) -join ','
@@ -382,13 +402,22 @@ function Get-HostSettingsArguments {
   $folder = Join-Path ([System.IO.Path]::GetTempPath()) 'backlog-herdr-settings'
   [void](New-Item -ItemType Directory -Path $folder -Force)
   $file = Join-Path $folder "$name.json"
-  # Named by its content, so a file already there is this one: written once, through a file of its
-  # own moved into place, never rewritten under a claude another start is reading it in.
-  if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+  # Named by its content, yet a file already there is this one only when it holds these bytes: the
+  # temp folder is writable by anything, and claude loads whatever the file says. A missing or
+  # different one is written through a file of its own moved into place; one that then still
+  # differs stops the start.
+  $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($text)
+  $expected = [Convert]::ToBase64String($bytes)
+  $same = {
+    try { (Test-Path -LiteralPath $file -PathType Leaf) -and [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($file)) -ceq $expected }
+    catch { $false }
+  }
+  if (-not (& $same)) {
     $own = Join-Path $folder "$name.$PID.tmp"
-    [System.IO.File]::WriteAllText($own, $text, (New-Object System.Text.UTF8Encoding $false))
-    try { Move-Item -LiteralPath $own -Destination $file -ErrorAction Stop }
-    catch { Remove-Item -LiteralPath $own -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw } }
+    [System.IO.File]::WriteAllBytes($own, $bytes)
+    try { Move-Item -LiteralPath $own -Destination $file -Force -ErrorAction Stop }
+    catch { Remove-Item -LiteralPath $own -ErrorAction SilentlyContinue; if (-not (& $same)) { throw } }
+    if (-not (& $same)) { throw "The settings overlay $file could not be written." }
   }
   return , (@('--settings', $file) + $rest.ToArray())
 }
@@ -405,6 +434,10 @@ else { Remove-Item -Path Env:BACKLOG_UNATTENDED -ErrorAction SilentlyContinue }
 # The worktree that owns what the session's Docker runs create, likewise only from here.
 if ($worktree) { $env:BACKLOG_WORKTREE = $worktree }
 else { Remove-Item -Path Env:BACKLOG_WORKTREE -ErrorAction SilentlyContinue }
+
+# The review marker, likewise only from here.
+if ($review) { $env:BACKLOG_REVIEW = '1' }
+else { Remove-Item -Path Env:BACKLOG_REVIEW -ErrorAction SilentlyContinue }
 
 & $claude.Source @claudeArguments
 $code = $LASTEXITCODE

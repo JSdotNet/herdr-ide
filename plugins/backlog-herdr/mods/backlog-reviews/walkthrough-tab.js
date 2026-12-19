@@ -6,10 +6,12 @@
 //
 //   not-started  what the skill does and Walk me through it
 //   running      "Claude is reading 3 files for the walkthrough." and Stop
-//   done         the gist, the numbered steps, the files in `rest` folded under them
+//   done         the gist, the numbered steps — the one whose lines Changes shows marked — and the
+//                files in `rest` folded under them
 //   outdated     done, for an older head commit: still readable, saying the pull request changed since,
 //                with Walk me through it again
-//   unreadable   the stored file cannot be read: says so, with Walk me through it again
+//   unreadable   the stored file cannot be read, an empty one included: says so, with Walk me through
+//                it again
 //
 // Every word of the walkthrough is drawn as text: nothing is rendered as Markdown, run or followed.
 
@@ -71,6 +73,23 @@ export function jumpOf(review, step, at = Date.now()) {
   return step.start ? { ...jump, start: step.start, end: step.end, side: step.side === "old" ? "old" : "new" } : jump;
 }
 
+// Whether `jump`, the published REVIEW_JUMP, is this step's of the pull request `review`: the same
+// file and lines on the same side, and no remark's pick. Two steps on the same lines are both shown.
+function stepShown(step, jump, review) {
+  if (!jump || !review || jump.review !== review || jump.remark || jump.file !== step.file) return false;
+  if (!step.start) return !jump.start;
+  return jump.start === step.start && jump.end === step.end && (jump.side === "old" ? "old" : "new") === step.side;
+}
+
+// What opening the finished tab publishes: the first step's jump, so Changes shows where the
+// walkthrough begins; null while one of its steps is shown already, or there is no walkthrough to
+// show. `view` is walkTabOf's answer.
+export function openJumpOf(view, review, at = Date.now()) {
+  const steps = view?.walk?.steps ?? [];
+  if (!steps.length || steps.some((s) => s.on)) return null;
+  return jumpOf(review, steps[0], at);
+}
+
 // The folded list under the steps: "4 files you can skim", null when there are none.
 export const restLabel = (rest) => (rest?.length ? `${count(rest.length, "file")} you can skim` : null);
 
@@ -89,8 +108,10 @@ export function nextOf(reviewCard) {
 
 // The tab: { state, text, note, actions: [{ id, label, primary }], disabled, error, walk, next }.
 // `card` is the Walkthrough card, `stored` the status's walkthrough, `head` the pull request's head
-// commit (null while unknown), `files` the number of changed files, `reviewCard` the Review card or null.
-export function walkTabOf({ card, stored = null, head = null, files = null, reviewCard = null } = {}) {
+// commit (null while unknown), `files` the number of changed files, `reviewCard` the Review card or
+// null, `review` the pull request's key and `jump` the published REVIEW_JUMP: each step of `walk`
+// carries `on`, true for the one Changes shows.
+export function walkTabOf({ card, stored = null, head = null, files = null, reviewCard = null, review = null, jump = null } = {}) {
   const base = { state: "not-started", text: WALK.what, note: null, actions: [], disabled: null, error: card?.error ?? null, walk: null, next: null };
   if (!card) return { ...base, disabled: "Reading this pull request's session…" };
   // A start or a send under way, a first one or a rerun.
@@ -101,10 +122,16 @@ export function walkTabOf({ card, stored = null, head = null, files = null, revi
   }
   if (card.state !== "done") {
     const start = card.actions?.find((a) => a.id === "start");
+    // A file that is there and is not JSON — an empty one, which the status does not count as the
+    // skill's output, so the card is not done — is still a walkthrough that cannot be read.
+    if (stored?.error) {
+      return { ...base, state: "unreadable", text: `The stored walkthrough cannot be read. ${stored.error}`, actions: start ? [{ id: "start", label: WALK_AGAIN, primary: true }] : [], disabled: card.disabled ?? null };
+    }
     return { ...base, text: card.text ?? WALK.what, actions: start ? [{ id: "start", label: WALK.act, primary: true }] : [], disabled: card.disabled ?? null };
   }
   const again = card.again ? [] : [{ id: "start", label: WALK_AGAIN, primary: true }];
-  const walk = walkthroughOf(stored);
+  const read = walkthroughOf(stored);
+  const walk = read && !read.error ? { ...read, steps: read.steps.map((s) => ({ ...s, on: stepShown(s, jump, review) })) } : read;
   if (!walk || walk.error) {
     return { ...base, state: "unreadable", text: `The stored walkthrough cannot be read. ${walk?.error ?? "walkthrough.json is gone."}`, actions: again, disabled: card.again ?? null };
   }

@@ -5,21 +5,32 @@
 //
 // - A card's skill starts the session in the repository's registered clone, through the launcher New
 //   session uses, under the entry sessions' profile and the repository's account, in a background tab
-//   (focus false), its first message the skill with the pull request's URL. Edit and NotebookEdit
-//   are withheld (--disallowedTools), so no file of the clone is changed in place, and it never gets
-//   a worktree; Write stays, for the scratch file the skills save their result through.
+//   (focus false), its first message the skill with the pull request's URL. It never gets a worktree.
+// - The session is read-only and cannot post: Edit, NotebookEdit and every MCP tool are withheld
+//   (--disallowedTools), and the launcher's --backlog-review marks it for the plugin's hook
+//   (hooks/review-policy.mjs), which holds Write to its one scratch folder under the temp folder
+//   and the shell to the plugin's own walkthrough.mjs. An installed plugin without that hook, or a launcher that does
+//   not take the option, starts no session (startRefusal).
 // - The other skill goes to the same session (`hc send`); with its terminal gone the recorded
 //   conversation is resumed first (--resume), that skill its first message.
 // - The terminal is labelled REVIEW_LABEL=<owner/name>#<number> and claude.session=<id>: Shaping,
 //   Agents and Projects leave it out (isReviewTerminal), so it is reached only from the page.
+// - A terminal started or resumed marked is labelled HELD_LABEL=1 too. A live one without it — a
+//   session started before the launcher marked one — is never sent to: it is stopped and its
+//   conversation resumed marked (deliveryOf "restart").
 // - A card is "not-started", "running" or "done"; running may be waiting on the person.
-// - Merged or closed, the pull request's idle session is ended and its refs and stored folder removed.
+// - Merged or closed, the pull request's refs and stored folder are removed and its idle session
+//   ended; while its clone is not known, or a ref could not be removed, the folder is kept.
 
 export const REVIEW_LABEL = "backlog.review";
 export const SESSION_LABEL = "claude.session";
-// What the session may not do: change a file in place. Write stays: pr-walkthrough writes its
-// walkthrough to a scratch file before `walkthrough.mjs save` stores it.
-export const WITHHELD_TOOLS = "Edit,NotebookEdit";
+// Set to "1" on a terminal whose claude was started with REVIEW_OPTION, so the review hook holds it.
+export const HELD_LABEL = "backlog.review.held";
+// The tools a review session starts without: it changes no file in place, and an MCP connector the
+// person configured could post. Write stays, held by the hook to the skills' scratch file.
+export const WITHHELD_TOOLS = "Edit,NotebookEdit,mcp__*";
+// The launcher's option that marks the session for the review hook (BACKLOG_REVIEW=1).
+export const REVIEW_OPTION = "--backlog-review";
 
 // The skills a card runs, in card order. `output` is what marks it done (review-session.mjs status).
 export const SKILLS = Object.freeze([
@@ -29,6 +40,8 @@ export const SKILLS = Object.freeze([
 
 export const NO_CLONE_CARD = "Clone this repository first: Backlog has no clone folder for it, and the session works there.";
 export const NO_BACKLOG_CARD = "Backlog could not be asked where this repository is cloned. Open Backlog, then pick the pull request again.";
+export const NO_POLICY_CARD = "Update the backlog-herdr plugin for this account first: the installed one has no review hook, so the session could not be held read-only.";
+export const OLD_LAUNCHER = "Update the Backlog mods first, from the Mods tab: the installed launcher does not take --backlog-review, so the session could not be held read-only.";
 export const LOOKING = "Looking up where this repository is cloned…";
 export const READING_SESSION = "Reading this pull request's session…";
 export const WAITING = "Claude is waiting for your permission or an answer.";
@@ -56,7 +69,10 @@ export function keyParts(key) {
 const sameKey = (a, b) => typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
 
 // The labels a review session's terminal gets.
-export const sessionLabels = (key, transcriptId) => [`${REVIEW_LABEL}=${key}`, `${SESSION_LABEL}=${transcriptId}`];
+export const sessionLabels = (key, transcriptId) => [`${REVIEW_LABEL}=${key}`, `${SESSION_LABEL}=${transcriptId}`, `${HELD_LABEL}=1`];
+
+// Whether a review session's terminal was started marked for the review hook.
+export const isHeld = (terminal) => labelsOf(terminal)[HELD_LABEL] === "1";
 
 // Whether a terminal is a pull request's review session: Shaping, Agents and Projects leave it out.
 export const isReviewTerminal = (terminal) => Boolean(labelsOf(terminal)[REVIEW_LABEL]);
@@ -115,10 +131,24 @@ export function openedTab(tabs, before, name) {
   return (tabs ?? []).find((t) => t && !was.has(String(t.id)) && t.name === name)?.id ?? null;
 }
 
+// Whether the installed launcher takes --backlog-review (the "# accepts: --backlog-review" line of
+// start-claude.ps1). An older one would hand the option to claude, which stops on it.
+export function launcherHolds(text) {
+  return /^\s*# accepts: --backlog-review\s*$/m.test(String(text ?? ""));
+}
+
+// Why no session may start or be resumed, or null when one may: `policy` is review-session.mjs
+// status's answer on the installed plugin's hook, `launcherText` the installed launcher as read.
+export function startRefusal({ policy, launcherText }) {
+  if (policy !== true) return NO_POLICY_CARD;
+  return launcherHolds(launcherText) ? null : OLD_LAUNCHER;
+}
+
 // The tab.new arguments a card's start (or, with `resume`, a resume of the recorded conversation)
-// runs: the launcher in the clone, on a conversation named up front, under the entry sessions'
-// launch profile (profileArguments of agent-settings.js, handed in as `profileArgs`), Edit and Write
-// withheld, in a background tab. Throws without a clone, a launcher or a conversation id.
+// runs: the launcher in the clone, on a conversation named up front, marked for the review hook,
+// under the entry sessions' launch profile (profileArguments of agent-settings.js, handed in as
+// `profileArgs`), WITHHELD_TOOLS withheld, in a background tab. Throws without a clone, a launcher
+// or a conversation id.
 export function startArguments({ clone, launcher, transcriptId, profileArgs = [], message, name, resume = false, shell = "pwsh" }) {
   const folder = slashed(clone);
   if (!folder) throw new Error(NO_CLONE_CARD);
@@ -128,7 +158,7 @@ export function startArguments({ clone, launcher, transcriptId, profileArgs = []
     throw new Error("A review session never starts in bypassPermissions.");
   }
   const argv = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, resume ? "--resume" : "--session-id", transcriptId,
-    ...profileArgs, "--disallowedTools", WITHHELD_TOOLS];
+    REVIEW_OPTION, ...profileArgs, "--disallowedTools", WITHHELD_TOOLS];
   return { name, folder, argv, ...(message ? { task: message } : {}), focus: false };
 }
 
@@ -170,7 +200,8 @@ export const hasSkill = (skills, name) => Array.isArray(skills) && skills.includ
 // skill. Each: { id, title, command, what, state, waiting, text, actions: [{ id, label, primary }],
 // disabled, again } — `again`, on a done card, why it cannot be run again now, else null. `clone` is the clone folder, `false` when Backlog could not be asked, null when it has
 // none, undefined while it is asked. `ready` is false until the session's record has been read. `busy` is the id of a skill whose start or send is under way, `error` a failed one's reason.
-export function cardsOf({ skills = [], clone, ready = true, record = null, outputs = {}, outputsAt = {}, session = null, waiting = false, busy = null, error = null } = {}) {
+// `policy` is false when the installed plugin has no review hook.
+export function cardsOf({ skills = [], clone, ready = true, policy = true, record = null, outputs = {}, outputsAt = {}, session = null, waiting = false, busy = null, error = null } = {}) {
   const shown = SKILLS.filter((s) => s.id === "walk" || hasSkill(skills, s.skill));
   const states = Object.fromEntries(shown.map((s) => [s.id, skillState(s.id, { record, outputs, outputsAt, session, waiting })]));
   const running = shown.find((s) => states[s.id].state === "running");
@@ -183,17 +214,19 @@ export function cardsOf({ skills = [], clone, ready = true, record = null, outpu
         actions: [{ id: "show", label: "Show progress", primary: asks }, { id: "stop", label: "Stop", primary: false }] };
     }
     // Done, Open shows the session while it is there; its result stays on the page's own tabs.
-    if (state === "done") return { ...card, actions: session?.live ? [{ id: "show", label: "Open", primary: false }] : [], again: startBlocked({ ready, clone, busy, running }) };
-    const blocked = startBlocked({ ready, clone, busy, running });
+    if (state === "done") return { ...card, actions: session?.live ? [{ id: "show", label: "Open", primary: false }] : [], again: startBlocked({ ready, policy, clone, busy, running }) };
+    const blocked = startBlocked({ ready, policy, clone, busy, running });
     if (blocked) return { ...card, disabled: blocked };
     return { ...card, actions: [{ id: "start", label: s.act, primary: s.id === "walk" }] };
   });
 }
 
 // Why a skill cannot be started (or started again) now, or null when it can: the record not read,
-// the clone folder unknown or missing, or another start or skill under way.
-export function startBlocked({ ready = true, clone, busy = null, running = null } = {}) {
+// the installed plugin without its review hook, the clone folder unknown or missing, or another
+// start or skill under way.
+export function startBlocked({ ready = true, policy = true, clone, busy = null, running = null } = {}) {
   if (!ready) return READING_SESSION;
+  if (policy === false) return NO_POLICY_CARD;
   if (clone === undefined) return LOOKING;
   if (clone === null) return NO_CLONE_CARD;
   if (clone === false) return NO_BACKLOG_CARD;
@@ -201,15 +234,22 @@ export function startBlocked({ ready = true, clone, busy = null, running = null 
   return null;
 }
 
-// How a card's start reaches Claude: a live session gets the message (`hc send`); an unlabelled live
-// terminal already running the recorded conversation — one herdr restored without its labels — is
-// labelled and gets it (`adopt`); a recorded one with no terminal is resumed with it; else a new
-// session starts with it. `terminals` is herdr's list, for the restored one.
+// How a card's start reaches Claude: a live held session gets the message (`hc send`); an unlabelled
+// live terminal already running the recorded conversation — one herdr restored without its labels —
+// whose launch argv carries REVIEW_OPTION is labelled and gets it (`adopt`); a live one of either
+// kind that is not held is stopped (`stop`, a herdr command) and its conversation resumed marked,
+// a new one started where none is recorded (`restart`); a recorded conversation with no terminal is
+// resumed with the message; else a new session starts with it. `terminals` is herdr's list, for
+// the restored one.
 export function deliveryOf({ record, terminal, terminals = [] }) {
   const r = recordOf(record);
-  if (terminal?.state === "live") return { how: "send", address: terminal.address };
+  const restart = (t) => ({ how: "restart", address: t.address, stop: undoStart({ terminal: t, tab: labelsOf(t)["herdr.tab"] ?? null }).steps[0], transcriptId: r.transcriptId });
+  if (terminal?.state === "live") return isHeld(terminal) ? { how: "send", address: terminal.address } : restart(terminal);
   const restored = r.transcriptId ? startedTerminal(terminals, r.transcriptId) : null;
-  if (restored) return { how: "adopt", address: restored.address, transcriptId: r.transcriptId };
+  if (restored) {
+    const marked = [restored.argv, restored.foreground?.argv].some((argv) => argvWords(argv).includes(REVIEW_OPTION));
+    return marked ? { how: "adopt", address: restored.address, transcriptId: r.transcriptId } : restart(restored);
+  }
   if (r.transcriptId) return { how: "resume", transcriptId: r.transcriptId };
   return { how: "start" };
 }

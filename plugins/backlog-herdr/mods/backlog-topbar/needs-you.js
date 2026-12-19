@@ -4,8 +4,7 @@
 
 // Read by the menu mods for their badges and by the answer card.
 export const SHARED = "backlog.needsYou";
-// The mod that lists the open questions (the Menu's Notifications part) and shows the
-// Notifications page.
+// The mod that lists the open questions (the menu's bell mode) and shows the Notifications page.
 export const MOD = "backlog-notify";
 
 // The mod that polls Backlog, raises the toasts and opens the page: the top bar's bell, which is
@@ -13,7 +12,7 @@ export const MOD = "backlog-notify";
 // only).
 export const TOPBAR = "backlog-topbar";
 
-// The question the Menu's part highlights and the page shows: { id, at }. The top bar's bell, a
+// The question the menu's bell mode highlights and the page shows: { id, at }. The top bar's bell, a
 // toast, the palette, a row's click, and the page's Previous, Next and answer write it.
 export const PICKED = "backlog.selectedQuestion";
 

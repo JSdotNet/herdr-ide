@@ -8,14 +8,14 @@
 // - Off hides the part's node and, for an area, the rail it collapses to.
 // - On (a toggle) shows the node and hides its rail. On start only the parts that are off are
 //   applied, so an area the person collapsed stays collapsed.
-// - The last shown tool tab and the last shown menu mod cannot be turned off; turning their
+// - The last shown tool tab and the last Work list cannot be turned off; turning their
 //   column off covers "none". A child keeps its own setting while its column is off.
 // - When the active tool tab is hidden, the first shown one is selected.
 // - The session area is never a part.
 
 export const PARTS = Object.freeze([
   // The top bar's bell polls Backlog for what waits on the person, raises the toasts and feeds the
-  // menu's needs-you badges and the Notifications part (needs-you.js), so its switch says so. The
+  // menu's needs-you badges and the menu's bell mode (needs-you.js), so its switch says so. The
   // palette's Answer what Backlog is waiting on is backlog-area's, and opens the page either way.
   { id: "topbar", label: "Top bar", group: "Window", note: "Turning the Top bar off also stops notifications, the menu's needs-you badges and the Reviews poll." },
   { id: "sidebar", label: "Menu", group: "Menu", rail: "sidebar-rail" },
@@ -88,7 +88,7 @@ export function withPart(settings, id, on) {
   const part = BY_ID.get(id);
   if (!part) throw new Error(`${id} is not a part of the Backlog layout that can be turned off.`);
   if (!on && !canTurnOff(settings, id)) {
-    throw new Error(`${part.label} is the last ${part.group === "Menu" ? "menu list" : "tool tab"} shown; turn ${BY_ID.get(part.parent).label} off instead.`);
+    throw new Error(`${part.label} is the last ${part.group === "Menu" ? "Work list" : "tool tab"} shown; turn ${BY_ID.get(part.parent).label} off instead.`);
   }
   return { parts: { ...settingsFrom(settings).parts, [id]: on === true } };
 }

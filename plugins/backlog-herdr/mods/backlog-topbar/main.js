@@ -7,8 +7,8 @@
 //   takes the dialog's published reading when that is newer (./topbar.js). A click opens the
 //   Agent Usage dialog.
 // - The bell is the needs-you poller: it reads list_needs_you every POLL_MS under the Herdr mods
-//   grant (./backlog.js), publishes backlog.needsYou for the menu mods' badges, the Menu's
-//   Notifications part and the chat (./needs-you.js, backlog-notify's own, byte for byte), raises a
+//   grant (./backlog.js), publishes backlog.needsYou for the menu mods' badges, the menu's
+//   bell mode and the chat (./needs-you.js, backlog-notify's own, byte for byte), raises a
 //   herdr notification for each new question and shows the count. Its click and a toast's click
 //   (notification-<id>) pick the question (pickOf: the toast's own, else the list's first row) and
 //   open backlog-notify's Notifications page in the Session area. The bar is always on screen while
@@ -19,7 +19,8 @@
 //   open pull requests (backlog-reviews' reviews.mjs, through gh as the account per repository) and
 //   publishes them as backlog.reviews, for the Menu's Reviews mode and the counts on its switcher and
 //   rail (./reviews-poll.js, backlog-reviews' own, byte for byte). It sits here, as the bell's poll
-//   does, so it runs in every mode and with the Menu collapsed. It raises no toast.
+//   does, so it runs in every mode and with the Menu collapsed. It raises no toast. Until the
+//   first read of a herdr start answers, it publishes the list reviews.mjs kept on disk.
 // - The budget meter and Stop all agents read get_agent_limits every LIMITS_MS under the same
 //   grant (local ADR 0080 §4, §6). The meter is today's uncached spend over the daily budget set
 //   in Backlog's Settings, Agent limits; a click opens Agent Usage. Stop all agents sets the kill
@@ -32,11 +33,11 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, props, shared, setShared, notify, checking, nextCommand, exec, appHome, run, terminals, panes, spaces, window as app } from "herdr";
+import { theme, props, shared, setShared, notify, checking, nextCommand, exec, appHome, run, terminals, panes, spaces, readTextFile, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { badge, fonts, palette } from "./backlog-theme.js";
 import { SHARED, PICKED, OPEN_PAGE, FILTER, ALL, publish, unreachable, fresh, toast, bellLabel, pickOf, aliasesOf, sessionNames, revealing } from "./needs-you.js";
-import { REVIEWS, POLL_MS as REVIEWS_POLL_MS, readReviews } from "./reviews-poll.js";
+import { REVIEWS, POLL_MS as REVIEWS_POLL_MS, readKept, readReviews } from "./reviews-poll.js";
 import { USAGE_SHARED, USAGE_MOD, accountsLine, claudeWeek, level, weekTip, budgetDay, budgetTip, stopButton, windowButtons, brandInset } from "./topbar.js";
 
 const POLL_MS = 5_000;
@@ -85,6 +86,7 @@ export default class TopBar extends View {
     this.refresh(cx);
     this.readWeek(cx);
     this.readLimits(cx);
+    this.publishKeptReviews(cx);
     this.readReviews(cx);
     cx.timer.every(REVIEWS_POLL_MS, (cx) => {
       if (app()?.visible === false) return;
@@ -131,6 +133,20 @@ export default class TopBar extends View {
   }
 
   // --- Team members' pull requests -------------------------------------------------------------
+
+  // After a herdr start nothing is published until the first read answers, which takes a gh call
+  // per repository: the kept list stands in, for the Reviews mode's rows and the switcher's count.
+  // The read's own answer replaces it, and is never replaced by it.
+  publishKeptReviews(cx) {
+    if (shared(REVIEWS)) return;
+    cx.spawn(async (cx) => {
+      const kept = await readKept({ read: (path) => readTextFile(path), appHome: appHome() });
+      if (kept && !shared(REVIEWS)) {
+        setShared(REVIEWS, kept);
+        cx.notify();
+      }
+    });
+  }
 
   readReviews(cx) {
     if (this.reviewsReading) return;

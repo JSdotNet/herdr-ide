@@ -1,7 +1,8 @@
 // The Reviews poll: running reviews.mjs and publishing its document as backlog.reviews. The top bar
 // runs it every POLL_MS while the window is visible, so it runs in every mode and with the Menu
 // collapsed, as the bell's poll does; the Reviews mode runs it when it opens on a list older than
-// STALE_MS, and for a group's Try again. Free of herdr: the caller passes herdr's exec and the
+// STALE_MS, and for a group's Try again. Until the first read of a herdr start answers, the list
+// reviews.mjs kept on disk stands in (readKept). Free of herdr: the caller passes herdr's exec and the
 // Backlog client. The canonical copy lives in mods/backlog-reviews; backlog-topbar holds a byte for
 // byte copy, held by tests/shared-copies.test.mjs.
 
@@ -45,6 +46,19 @@ export function documentFrom(stdout) {
   try {
     const doc = JSON.parse(String(stdout ?? "").trim());
     return doc?.v === 1 && Array.isArray(doc.projects) ? doc : null;
+  } catch {
+    return null;
+  }
+}
+
+// Where reviews.mjs keeps its last document (its REVIEWS_FILE).
+export const keptPath = (appHome) => `${slashed(appHome)}/backlog/reviews.json`;
+
+// The kept document, read through `read(path)` (herdr's readTextFile), or null: no file yet, or one
+// that is no document.
+export async function readKept({ read, appHome }) {
+  try {
+    return documentFrom(await read(keptPath(appHome)));
   } catch {
     return null;
   }
