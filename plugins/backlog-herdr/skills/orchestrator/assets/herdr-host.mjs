@@ -406,8 +406,10 @@ export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT,
             const { profile, pluginCacheFile, configDir = null, defaultAccount = false } = await launch({ cwd: record.cwd });
             const tab = await call("herdr-app", ["do", "tab.new", JSON.stringify(resumeTabArguments({ title: record.title, folder: record.folder, launcher, transcriptId: record.transcriptId, shell, profile, pluginCacheFile, configDir, defaultAccount, marks, labelWorktree }))]);
             if (tab.status !== 0) throw failed("herdr-app do tab.new", tab);
-            // The new terminal is found again in its worktree, as at a start.
-            records.put({ transcriptId: record.transcriptId, terminal: null, previousTerminal: record.terminal ?? null, startedAt: now() });
+            // The new terminal is found again in its worktree, as at a start. Every terminal it left
+            // is kept: a plan's children still name the one they were started under as their parent.
+            const formerTerminals = [...new Set([...(record.formerTerminals ?? []), record.previousTerminal, record.terminal].filter(Boolean))];
+            records.put({ transcriptId: record.transcriptId, terminal: null, previousTerminal: record.terminal ?? record.previousTerminal ?? null, formerTerminals, startedAt: now() });
             return { transcriptId: record.transcriptId };
         },
         async sessionId(handle) {

@@ -189,9 +189,22 @@ export function childStateOf(row) {
   return CHILD_STATE_OF_STATUS[String(row.status ?? "").toLowerCase()] ?? null;
 }
 
+// The plan record each terminal address is a parent for: the plan's own terminal, and every one it
+// was resumed away from, since a child keeps the parent it was started under. Between a resume and
+// the orchestrator recording the new terminal, the live terminals in the plan's worktree stand in.
+const pathKey = (cwd) => String(cwd ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+export function planParentsOf(records = [], rows = []) {
+  const parents = new Map();
+  for (const r of records.filter((x) => x?.kind === "plan")) {
+    const found = r.terminal || !r.folder ? [] : (rows ?? []).filter((row) => row?.address && row.state === "live" && pathKey(row.cwd) === pathKey(r.folder)).map((row) => row.address);
+    for (const address of [r.terminal, r.previousTerminal, ...(r.formerTerminals ?? []), ...found].filter(Boolean)) parents.set(String(address), r);
+  }
+  return parents;
+}
+
 export function planChildRecordsOf({ records = [], rows = [], labels = {}, repositories = {}, repository }) {
   const known = new Set(records.filter((r) => r?.transcriptId).map((r) => String(r.transcriptId)));
-  const plans = new Map(records.filter((r) => r?.kind === "plan" && r.terminal).map((r) => [String(r.terminal), r]));
+  const plans = planParentsOf(records, rows);
   const out = [];
   for (const row of rows ?? []) {
     const plan = row?.parent ? plans.get(String(row.parent)) : null;

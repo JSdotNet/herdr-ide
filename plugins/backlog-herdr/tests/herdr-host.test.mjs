@@ -757,6 +757,10 @@ test("relaunch opens a new tab in the recorded worktree and finds that tab, not 
     assert.equal(terminals.filter((t) => t.state === "live" && /6-put-00000001/.test(t.cwd)).length, 2);
     await host.list();
     assert.equal(records.all()[0].terminal, "t21");
+    // Every terminal it was resumed away from is kept: a plan's children still name theirs as parent.
+    await host.relaunch(transcriptId);
+    await host.relaunch(transcriptId);
+    assert.deepEqual(records.all()[0].formerTerminals, ["t20", "t21"]);
     await assert.rejects(host.relaunch("nobody"), /No recorded worktree/);
 });
 

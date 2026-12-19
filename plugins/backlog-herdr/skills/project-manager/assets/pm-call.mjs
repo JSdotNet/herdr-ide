@@ -82,6 +82,7 @@ import {
     mergedSinceOf,
     passUpOf,
     planChildRecordsOf,
+    planParentsOf,
     pullRequestOfRecord,
     releaseEnded,
     releaseLine,
@@ -251,10 +252,11 @@ async function release(repository, rest = []) {
 }
 
 // The herdr children of its recorded plan sessions whose worktree is in this repository, each with
-// its transcript's last write: `hc ls --all` for the rows whose parent is a plan's terminal, `hc get`
-// for each child's labels, its worktree's origin for its repository. herdr not answering adds none.
+// its transcript's last write: `hc ls --all` for the rows whose parent is a plan's terminal, one it was
+// resumed away from included (planParentsOf), `hc get` for each child's labels, its worktree's origin
+// for its repository. herdr not answering adds none.
 function planChildren(repository, records) {
-    if (!records.some((r) => r.kind === "plan" && r.terminal)) return [];
+    if (!records.some((r) => r.kind === "plan")) return [];
     const listed = run("hc", ["ls", "--json", "--all"]);
     let rows;
     try {
@@ -263,7 +265,7 @@ function planChildren(repository, records) {
         rows = null;
     }
     if (!Array.isArray(rows)) return [];
-    const parents = new Set(records.filter((r) => r.kind === "plan" && r.terminal).map((r) => String(r.terminal)));
+    const parents = planParentsOf(records, rows);
     const children = rows.filter((row) => row?.address && parents.has(String(row.parent)));
     const labels = {};
     const repositories = {};

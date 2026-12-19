@@ -318,6 +318,19 @@ test("a recorded plan's herdr children in its repository are its own; another re
   assert.deepEqual(planChildRecordsOf({ records: [{ ...planRecords[0], terminal: null }], rows: planRows, labels: planLabels, repositories: planRepositories, repository: REPO }), []);
 });
 
+test("a resumed plan keeps the children it started before: under the terminal it left, and under its new tab before the orchestrator records it", () => {
+  const found = (plan, rows = planRows) => planChildRecordsOf({ records: [{ ...planRecords[0], ...plan }], rows, labels: planLabels, repositories: planRepositories, repository: REPO }).map((c) => c.transcriptId);
+  const both = [CHILD, "done-child"];
+  // Resumed away from t1: no terminal yet, then t8, then resumed once more.
+  assert.deepEqual(found({ terminal: null, previousTerminal: "t1" }), both);
+  assert.deepEqual(found({ terminal: "t8", previousTerminal: "t1" }), both);
+  assert.deepEqual(found({ terminal: "t9", previousTerminal: "t8", formerTerminals: ["t1", "t8"] }), [...both, "unrecorded-plans-child"]);
+  // Not recorded yet, the new tab is a live terminal in the plan's worktree; an ended one is not.
+  const resumed = { terminal: null, previousTerminal: "t0", folder: "D:\\w\\plan" };
+  assert.deepEqual(found(resumed, [...planRows, { address: "t9", parent: null, cwd: "D:/w/plan", state: "live" }]), ["unrecorded-plans-child"]);
+  assert.deepEqual(found(resumed, [...planRows, { address: "t9", parent: null, cwd: "D:/w/plan", state: "exited" }]), []);
+});
+
 test("herdr's state of a child stands in where Backlog lists none: ended, waiting on the person, or working", () => {
   assert.deepEqual(
     [{ state: "exited" }, { state: "live", status: "done" }, { state: "live", status: "idle" }, { state: "live", status: "blocked" }, { state: "live", status: "working" }, { state: "live" }].map(childStateOf),
@@ -1120,6 +1133,17 @@ test("release releases nothing when the limits cannot be read now, whatever the 
   assert.deepEqual(r.out.outcomes, []);
   assert.match(r.out.held, /limits/);
   assert.ok(!h.toolCalls().some((a) => a.join(" ").includes("worktree remove") || a.join(" ").includes("tab.close")));
+});
+
+test("tick watches a resumed plan's child while the orchestrator has recorded no new terminal", () => {
+  const h = withTools(harness({ check_in: { command: null } }, [{ transcriptId: PLAN, repository: REPO, kind: "plan", folder: "D:/w/plan", terminal: null, previousTerminal: "t1" }]), {
+    "ls --json --all": { terminals: [{ address: "t1", parent: null, cwd: "D:/w/plan", state: "exited" }, { address: "t2", parent: "t1", cwd: "D:/w/child", state: "live", status: "working" }] },
+    "get t2 --json": { address: "t2", labels: planLabels.t2 },
+    "remote get-url origin": "https://github.com/JSdotNet/Backlog.git\n",
+  });
+  const r = h.pm("tick", REPO, "--session", "pm");
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual(r.out.watch.filter((w) => w.parent).map((w) => [w.id, w.parent]), [[CHILD, PLAN]]);
 });
 
 test("a resumed session — no terminal yet, the one it left behind ended — is live: release takes nothing of it", () => {
