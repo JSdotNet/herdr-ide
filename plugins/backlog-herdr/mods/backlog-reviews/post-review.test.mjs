@@ -7,10 +7,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { AI_LABEL, argsOf, arrivedOf, isRefusal, labelled, offReason, post, refusalOf, reviewRequest } from "./post-review.mjs";
-import { CHANGED_SINCE, NEEDS_WORDS, NO_HEAD, POSTING, POST_ACTIONS, postBarOf, postNoteOf, remarksOf, rowOf } from "./remarks-tab.js";
+import { AI_LABEL, IN_REVIEW_SESSION, argsOf, arrivedOf, isPending, isRefusal, labelled, offReason, post, refusalOf, reviewRequest } from "./post-review.mjs";
+import { CHANGED_SINCE, NEEDS_WORDS, NOT_POSTED_SESSION, NO_HEAD, POSTING, POST_ACTIONS, postAnswerOf, postBarOf, postNoteOf, remarksOf, rowOf, toPostOf } from "./remarks-tab.js";
 
 const HEAD = "c3c3c3c";
 const REPO = "acme/webshop";
@@ -192,6 +192,24 @@ test("a refusal shows GitHub's reason and keeps every remark", async () => {
   assert.equal(refusalOf({ stdout: "", stderr: "gh: Forbidden (HTTP 403)\n" }), "gh: Forbidden (HTTP 403)");
 });
 
+test("what the bar reads from a run of post-review.mjs: its answer, a refusal as not posted, else unknown", () => {
+  const answer = { v: 1, outcome: "moved", error: null, review: null, head: HEAD, remarks: [] };
+  assert.deepEqual(postAnswerOf({ code: 0, stdout: `${JSON.stringify(answer)}\n`, stderr: "" }), answer);
+  // Exit 2: the script refused before it read or sent anything, so nothing is on GitHub.
+  const refused = postAnswerOf({ code: 2, stdout: "", stderr: `${IN_REVIEW_SESSION}\n` });
+  assert.deepEqual(refused, { outcome: "session", error: null });
+  const note = postNoteOf(refused, "https://github.com/acme/webshop/pull/412");
+  assert.deepEqual(note, { tone: "warning", text: NOT_POSTED_SESSION, again: false, url: null });
+  assert.equal(NOT_POSTED_SESSION, "The review was not posted: herdr was started from a review session's shell. Start herdr from another shell, then post again.");
+  assert.doesNotMatch(note.text, /Look on the pull request/);
+  // No answer, and no refusal: whether GitHub took the review is not known.
+  for (const r of [{ code: 1, stdout: "", stderr: "boom\n" }, { code: 0, stdout: "not json" }, { code: null, stderr: "timed out" }, null]) {
+    assert.equal(postAnswerOf(r).outcome, "unknown");
+  }
+  assert.equal(postAnswerOf({ code: 1, stdout: "", stderr: "boom\n" }).error, "post-review.mjs gave no answer (boom).");
+  assert.equal(postAnswerOf(null).error, "post-review.mjs gave no answer (no output).");
+});
+
 test("the head that cannot be read posts nothing", async () => {
   const f = folder();
   const gh = recorded([{ code: 1, stderr: "gh: Bad credentials (HTTP 401)" }]);
@@ -223,6 +241,48 @@ test("the bar: what is posted and to whom, how many stay, which buttons are off 
   const posted = rowOf(remarksOf({ list: REMARKS }).list.find((r) => r.id === "r7"));
   assert.deepEqual(posted.posted, { label: "Posted", url: "x" });
   assert.deepEqual(postNoteOf({ outcome: "posted", review: { url: URL } }), { tone: "info", text: "The review is posted.", again: false, url: URL });
+});
+
+test("the bar counts the comments the press sends: an approved remark without a file, without words or of no kind is in neither", () => {
+  const approved = (id, over) => ({ id, head: HEAD, from: "review", decision: "approved", kind: "Problem", file: "src/Basket.cs", line: 3, side: "new", text: "Words.", ...over });
+  const left = [approved("n1", { file: "" }), approved("n2", { text: "  " }), approved("n3", { kind: "Nit" }), approved("n4", { head: "a1a1a1a" })];
+  for (const r of left) {
+    assert.equal(isPending(r, HEAD), false, r.id);
+    assert.deepEqual(toPostOf([r], HEAD), [], r.id);
+  }
+  const stored = [...REMARKS, ...left];
+  const request = reviewRequest({ remarks: stored, event: "COMMENT", head: HEAD });
+  // What GitHub is sent: each line comment, and each whole-file remark in the body under its file's name.
+  const sent = [...request.comments.map((c) => c.body), ...request.body.split("\n\n").filter((p) => !p.startsWith("`"))];
+  const list = remarksOf({ list: stored }).list;
+  assert.equal(sent.length, 4);
+  assert.equal(toPostOf(list, HEAD).length, sent.length);
+  assert.deepEqual(toPostOf(list, HEAD).map((r) => r.id), stored.filter((r) => isPending(r, HEAD)).map((r) => r.id));
+  const drafted = sent.filter((body) => body.startsWith(AI_LABEL)).length;
+  assert.ok(postBarOf({ list, head: HEAD, author: "sanne" }).line.startsWith(`${sent.length} approved remarks will be posted to sanne's pull request, ${drafted} marked "AI: " as Claude drafted them.`));
+});
+
+test("in a marked review session post sends nothing: gh is not asked and the remarks stay as they are", async () => {
+  const f = folder();
+  const before = fs.readFileSync(f.file, "utf8");
+  const gh = recorded([headAnswer(), postedAnswer]);
+  await assert.rejects(
+    post({ repository: REPO, number: 412, event: "COMMENT", head: HEAD }, { ...f, runGh: gh.runGh, env: { BACKLOG_REVIEW: "1" } }),
+    /review session/,
+  );
+  assert.equal(gh.calls.length, 0);
+  assert.equal(fs.readFileSync(f.file, "utf8"), before);
+});
+
+test("the script run in a marked review session exits non-zero and answers nothing", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "post-review-home-"));
+  const script = path.join(path.dirname(fileURLToPath(import.meta.url)), "post-review.mjs");
+  // Nothing stored and Comment only: without the marker this answers `off`, so no gh runs either way.
+  const r = spawnSync(process.execPath, [script, "--repository", REPO, "--number", "412", "--event", "COMMENT", "--head", HEAD, "--app-home", home], { encoding: "utf8", env: { ...process.env, BACKLOG_REVIEW: "1" } });
+  assert.equal(r.status, 2);
+  assert.equal(r.stdout, "");
+  assert.match(r.stderr, /review session/);
+  assert.deepEqual(fs.readdirSync(home), [], "nothing is written under the app home");
 });
 
 test("the script refuses arguments it cannot use, and answers on stdout", () => {

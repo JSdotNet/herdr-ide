@@ -24,7 +24,9 @@
 //   unknown  the answer did not come, and GitHub could not be read to tell whether it arrived
 //   failed   GitHub's head could not be read: nothing was posted
 //   off      nothing to post for this event: Comment only and Request changes need a remark or words
-// Exit 1 only for arguments it cannot use.
+// Exit 1 for arguments it cannot use. Exit 2, with nothing read, sent or answered, when BACKLOG_REVIEW
+// is 1 in its environment: start-claude.ps1 sets that for a pull request's review session, which never
+// posts. The bar runs this script through herdr, where the variable is not set.
 
 import fs from "node:fs";
 import { resolve } from "node:path";
@@ -32,11 +34,12 @@ import { fileURLToPath } from "node:url";
 import { isRepository, runGh } from "./github-accounts.mjs";
 import { readRemarks, updateRemarks } from "./remarks-store.mjs";
 import { reviewFolder } from "./review-session.mjs";
-import { AI_LABEL } from "./remarks-tab.js";
+import { AI_LABEL, isPending } from "./remarks-tab.js";
 
 export const VERSION = 1;
 export const EVENTS = Object.freeze(["COMMENT", "REQUEST_CHANGES", "APPROVE"]);
-export { AI_LABEL };
+// isPending(remark, head): what a press posts, the rule the bar counts by.
+export { AI_LABEL, isPending };
 export const GH_CALL_MS = 30_000;
 // How far before the press a review found on GitHub may say it was submitted, for the clocks' drift.
 export const SKEW_MS = 120_000;
@@ -47,9 +50,9 @@ const filled = (v) => typeof v === "string" && v.trim() !== "";
 const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 const firstLine = (text) => String(text ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
 
-// An approved remark not posted before, with a file and words, made for `head` — or made by the person
-// with no head recorded. One approved at an older head stays here: its line may have moved.
-export const isPending = (r, head) => r?.decision === "approved" && !r.posted && filled(r.file) && filled(r.text) && (!filled(r.head) || r.head === head);
+// Why nothing may be posted from this environment, or null: a marked review session never posts.
+export const IN_REVIEW_SESSION = "post-review.mjs does not run in a pull request's review session: only a press in the Remarks tab posts a review.";
+export const sessionRefusal = (env) => (env?.BACKLOG_REVIEW === "1" ? IN_REVIEW_SESSION : null);
 
 // A remark's words as GitHub shows them: "AI: " before a remark Claude drafted, also when edited.
 export function labelled(remark) {
@@ -117,8 +120,11 @@ export function arrivedOf(stdout, request, since, login = null) {
 }
 
 // Posts the review. `deps`: runGh(repository, args), file (remarks.json), temp (a file path for the
-// request), now() — tests pass recorded gh answers.
+// request), now(), env (process.env when left out) — tests pass recorded gh answers. Throws, before
+// anything is read or sent, in a marked review session.
 export async function post({ repository, number, event, head, message = "" }, deps) {
+  const refusal = sessionRefusal(deps.env ?? process.env);
+  if (refusal) throw new Error(refusal);
   const now = deps.now ?? Date.now;
   const answer = (outcome, extra = {}) => ({ v: VERSION, outcome, error: null, review: null, head, remarks: readRemarks(deps.file), ...extra });
   const remarks = readRemarks(deps.file);
@@ -180,6 +186,11 @@ export function argsOf(argv) {
 }
 
 async function main() {
+  const refusal = sessionRefusal(process.env);
+  if (refusal) {
+    process.stderr.write(`${refusal}\n`);
+    process.exit(2);
+  }
   const os = await import("node:os");
   const { execFile } = await import("node:child_process");
   let args;

@@ -12,7 +12,7 @@ import { addOwn, decide, edit, mergeReview, readRemarks, updateRemarks } from ".
 import { reviewFolder } from "./review-session.mjs";
 import { STARTING, WAITING, cardsOf } from "./review-session.js";
 import {
-  CHANGED_SINCE, NOTHING, NO_SKILL, OLDER, REVIEW_AGAIN, placeOf, remarkJumpOf, remarksOf, remarksTabOf, reviewingText, rowNoteOf, tabNoteOf, toDecideText,
+  ALL_DECIDED, CHANGED_SINCE, NOTHING, NO_SKILL, OLDER, REVIEW_AGAIN, placeOf, remarkJumpOf, remarksOf, remarksTabOf, reviewingText, rowNoteOf, tabNoteOf, toDecideText,
 } from "./remarks-tab.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -94,6 +94,41 @@ test("a lock a dead writer left behind is taken over; a live one makes the chang
     assert.throws(() => updateRemarks(file, (now) => now, { wait: 50 }), /being changed by another writer/);
     assert.equal(readRemarks(file).length, 3);
     assert.equal(fs.readFileSync(`${file}.lock`, "utf8"), "1\n");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a left lock is taken over by one writer at a time: while another holds the takeover it stays", () => {
+  const root = temp();
+  const aged = (name, ms) => {
+    fs.writeFileSync(name, "1\n");
+    const old = new Date(Date.now() - ms);
+    fs.utimesSync(name, old, old);
+  };
+  try {
+    const file = path.join(root, "remarks.json");
+    const [lock, guard] = [`${file}.lock`, `${file}.lock.takeover`];
+    // Another writer is taking the left lock over right now: this one neither removes it nor writes.
+    aged(lock, 60_000);
+    fs.writeFileSync(guard, "2\n");
+    const since = Date.now();
+    assert.throws(() => updateRemarks(file, () => drafted, { wait: 60, stale: 1_000 }), /being changed by another writer/);
+    assert.ok(Date.now() - since < 5_000, "it gives up within the wait");
+    assert.equal(fs.readFileSync(lock, "utf8"), "1\n");
+    assert.equal(fs.readFileSync(guard, "utf8"), "2\n");
+    assert.equal(fs.existsSync(file), false);
+
+    // No takeover under way: the left lock goes, the change lands, and nothing stays beside the file.
+    fs.rmSync(guard);
+    assert.equal(updateRemarks(file, () => drafted, { wait: 60, stale: 1_000 }).length, 3);
+    assert.deepEqual(fs.readdirSync(root), ["remarks.json"]);
+
+    // A takeover a writer died in, ten times older than a left lock: it is cleared, then the lock.
+    aged(lock, 60_000);
+    aged(guard, 60_000);
+    assert.equal(updateRemarks(file, (now) => decide(now, "r1", "approved"), { wait: 60, stale: 1_000 })[0].decision, "approved");
+    assert.deepEqual(fs.readdirSync(root), ["remarks.json"]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -253,8 +288,8 @@ test("the counts: the tab's title and the Reviews row say 3 to decide, the row r
   const [, review] = cards(ran);
   assert.equal(tabNoteOf(review, { list: drafted }), "3 to decide");
   assert.equal(tabNoteOf(review, { list: decide(drafted, "r1", "approved") }), "2 to decide");
-  const all = ["r1", "r2", "r3"].reduce((l, id) => decide(l, id, "rejected"), drafted);
-  assert.equal(tabNoteOf(review, { list: all }), "");
+  assert.equal(tabNoteOf(review, { list: [] }), "");
+  assert.equal(tabNoteOf(review, null), "");
   assert.equal(tabNoteOf(cards({ record: record(1_000), session: live() })[1], { list: drafted }), "running");
   assert.equal(toDecideText(0), null);
 
@@ -265,6 +300,39 @@ test("the counts: the tab's title and the Reviews row say 3 to decide, the row r
   assert.deepEqual(rowNoteOf({ ...mark, record: record(3_000) }, null), { text: "3 to decide", tone: "blocked" });
   assert.equal(rowNoteOf({ ...mark, undecided: 0 }, null), null);
   assert.equal(rowNoteOf(null), null);
+});
+
+test("the tab's title says all decided when remarks exist and none is undecided", () => {
+  const [, review] = cards(ran);
+  const all = ["r1", "r2"].reduce((l, id) => decide(l, id, "rejected"), decide(drafted, "r3", "approved"));
+  assert.equal(tabNoteOf(review, { list: all }), ALL_DECIDED);
+  assert.equal(ALL_DECIDED, "all decided");
+  assert.equal(tabNoteOf(cards({ record: record(1_000), session: live() })[1], { list: all }), "running", "a rerun under way says so first");
+  // An older review is a finished one too.
+  assert.equal(remarksTabOf({ card: review, stored: { list: all }, reviewed: "0ld", head: HEAD }).state, "outdated");
+});
+
+test("the tab's title stays empty while no review is finished, whatever the person's own remarks", () => {
+  const mine = addOwn([], { head: HEAD, kind: "Suggestion", file: "a.cs", line: 4, text: "Mine." });
+  const [, never] = cards();
+  assert.equal(never.state === "done", false);
+  assert.equal(tabNoteOf(never, { list: mine }), "", "no review ran: nothing was decided");
+  assert.equal(tabNoteOf(null, { list: mine }), "", "no pr-review skill: no review to finish");
+  assert.equal(tabNoteOf(cards(ran)[1], { list: mine }), ALL_DECIDED, "a finished review, and the person's remark waits on nothing");
+});
+
+test("the bar is drawn whenever a remark waits to be posted, the person's own with no finished review included", () => {
+  const mine = addOwn([], { head: HEAD, kind: "Suggestion", file: "a.cs", line: 4, text: "Mine." });
+  const own = tab({}, { stored: { list: mine } });
+  assert.equal(own.state, "not-started");
+  assert.equal(own.bar, true, "no review ran, one remark of the person's own");
+  assert.equal(tab({ record: record(1_000), session: live() }, { stored: { list: mine } }).bar, true, "while the review runs");
+  assert.equal(remarksTabOf({ card: null, stored: { list: mine }, head: HEAD }).bar, true, "without the pr-review skill");
+  assert.equal(tab().bar, false, "nothing to post and no review");
+  assert.equal(tab({}, { stored: { list: drafted } }).bar, false, "undecided remarks post nothing");
+  assert.equal(tab({}, { stored: { list: addOwn([], { head: "0ld", kind: "Problem", file: "a.cs", line: 1, text: "Mine." }) } }).bar, false, "approved at an older head: it stays here");
+  assert.equal(tab(ran, { stored: { list: [] } }).bar, true, "a finished review: Approve pull request needs no remark");
+  assert.equal(tab(ran, { stored: { list: drafted }, reviewed: "0ld" }).bar, true, "an older review: the bar says why it is off");
 });
 
 test("picking a remark publishes its line for Changes, with the remark to draw under it", () => {

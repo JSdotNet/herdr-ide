@@ -5,7 +5,9 @@
 // the person decides one is never lost, and a tab that polls never reads half a file.
 //
 //   remarks.json  [{ id, head, from: "person" | "review", decision: null | "approved" | "rejected",
-//                    kind, file, line, side, text, drafted?, editedAt? }]
+//                    kind, file, line, side, text, drafted?, editedAt?, posted?: { id, url, at } }]
+//
+// `posted` is set by the Reviews mod's post-review.mjs once GitHub took the remark in a review.
 //
 // Node only: no herdr import, so node runs it from either folder.
 
@@ -79,9 +81,48 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 const BUSY = new Set(["EEXIST", "EPERM", "EACCES", "EBUSY"]);
 const token = () => `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}`;
 
+// How many times older than a left lock a left takeover guard is before it is cleared.
+const GUARD_STALE = 10;
+
+// Whether `at` is there and last written more than `ms` ago.
+function olderThan(at, ms) {
+  try {
+    return Date.now() - fs.statSync(at).mtimeMs > ms;
+  } catch {
+    return false;
+  }
+}
+
+// Removes a lock left behind, one writer at a time: under `${at}.takeover`, created only when none is
+// there, the lock's age is read again and the lock removed only if it is still old. A second writer
+// that saw the same old lock so never removes the fresh one the first then took. Answers whether
+// this writer held the guard. A guard already there means another writer is at it: nothing is removed.
+function takeOver(at, stale) {
+  const guard = `${at}.takeover`;
+  try {
+    fs.writeFileSync(guard, `${token()}\n`, { flag: "wx" });
+  } catch (e) {
+    if (!BUSY.has(e?.code)) throw e;
+    if (olderThan(guard, stale * GUARD_STALE)) fs.rmSync(guard, { force: true });
+    return false;
+  }
+  try {
+    if (olderThan(at, stale)) fs.rmSync(at, { force: true });
+  } finally {
+    fs.rmSync(guard, { force: true });
+  }
+  return true;
+}
+
 // Takes the file's lock: a file created only when none is there, holding this writer's token. One
-// older than STALE_MS was left by a writer that died: it is renamed aside first, so of two writers
-// that find it only the one whose rename worked takes it over, and never a lock just taken anew.
+// older than `stale` was left by a writer that died and is taken over (takeOver). What that costs: a
+// writer that dies between creating the guard and removing it leaves the guard, and every takeover
+// then fails closed — "being changed by another writer", nothing lost — until the guard is
+// GUARD_STALE times older than a left lock and is cleared. Clearing it is unguarded, so a change can
+// still be lost when a guard and a lock were both left and three writers meet at that instant. And a
+// writer that lives but holds the lock longer than `stale` is taken for dead: no scheme on plain
+// files tells the two apart. The file is never half written: every change is written beside and
+// renamed (updateRemarks).
 function lock(file, { wait = WAIT_MS, stale = STALE_MS } = {}) {
   const at = `${file}.lock`;
   const mine = token();
@@ -94,14 +135,10 @@ function lock(file, { wait = WAIT_MS, stale = STALE_MS } = {}) {
       if (!BUSY.has(e?.code)) throw e;
     }
     try {
-      if (Date.now() - fs.statSync(at).mtimeMs > stale) {
-        const aside = `${at}.${mine}.stale`;
-        fs.renameSync(at, aside);
-        fs.rmSync(aside, { force: true });
-        continue;
-      }
-    } catch {
-      // Gone, or another writer moved it aside first: try to take it again.
+      if (olderThan(at, stale) && takeOver(at, stale)) continue;
+    } catch (e) {
+      // Windows holds the lock or the guard for a moment: wait and try again.
+      if (!BUSY.has(e?.code)) throw e;
     }
     if (Date.now() - since > wait) throw new Error(`${path.basename(file)} is being changed by another writer: try again`);
     sleep(STEP_MS);

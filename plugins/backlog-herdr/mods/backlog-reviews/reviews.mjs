@@ -12,14 +12,20 @@
 //   --only          read this one repository (its group's Try again) and keep the others as kept.
 //   --now           the time ages are counted from (tests).
 //
-// Each repository is read with one `gh api graphql` call, as the GitHub account the Backlog settings
-// dialog chose for it (./github-accounts.mjs runGh, never `gh auth switch`). A repository that cannot
-// be read keeps its last rows and says why; the others are unaffected. Prints the document on stdout
-// and keeps it on disk; exit 1 only for arguments it cannot use.
+// Each repository is read with `gh api graphql`, as the GitHub account the Backlog settings dialog
+// chose for it (./github-accounts.mjs runGh, never `gh auth switch`): one call while it has at most
+// 100 open pull requests and 100 that ask for the viewer, else one call a page, each under
+// GH_CALL_MS, up to PAGES pages of either. A list cut short would be wrong, not only short: a pull
+// request past the first 100 requests would stand in place 3. A repository that cannot be read, on
+// any page, keeps its last rows and says why; the others are unaffected. Prints the document on
+// stdout and keeps it on disk; exit 1 only for arguments it cannot use.
 //
 // The document (v 1):
-//   { v, readAt, count, error, projects: [{ repository, alias, readAt, error, rows: [row] }] }
+//   { v, readAt, count, error, projects: [{ repository, alias, readAt, error, rows: [row], cut? }] }
 //   row: { number, title, url, author, place, since, checksFailing }
+//   author the login, or DELETED_AUTHOR where the account is gone
+//   cut    true when the repository has more than was read (the PAGES bound, or GitHub's search
+//          handing out fewer hits than it counted); left out otherwise
 //   place  1 your review is requested, by name or through a team (review-requested:@me)
 //          2 new commits since your last review
 //          3 nobody asked you and you have not reviewed it
@@ -40,27 +46,48 @@ import { accountsFromStatus, isRepository, runGh } from "./github-accounts.mjs";
 export const REVIEWS_FILE = "backlog/reviews.json";
 export const GH_CALL_MS = 30_000;
 export const VERSION = 1;
+// The pages read of each connection, 100 a page; GitHub's search hands out 1000 hits at most.
+export const PAGES = 10;
+// The author of a pull request whose account is gone (GitHub answers no author).
+export const DELETED_AUTHOR = "deleted account";
 export const PLACES = Object.freeze({ ASKED: 1, CHANGED: 2, OPEN: 3, AUTHOR: 4, APPROVED: 5 });
 // What waits on the person: the switcher's, the rail's and each group's count.
 export const forYou = (row) => row?.place === PLACES.ASKED || row?.place === PLACES.CHANGED;
 
-export const QUERY = `query($owner: String!, $name: String!, $q: String!) {
-  viewer { login }
-  search(query: $q, type: ISSUE, first: 100) { nodes { ... on PullRequest { number } } }
-  repository(owner: $owner, name: $name) {
-    pullRequests(states: OPEN, first: 100, orderBy: { field: CREATED_AT, direction: ASC }) {
-      nodes {
-        number title url isDraft createdAt headRefOid
+const PULL_REQUEST = `number title url isDraft createdAt headRefOid
         author { login __typename }
         commits(last: 1) { nodes { commit { oid committedDate statusCheckRollup { state } } } }
         reviews(last: 100) { nodes { author { login } state submittedAt commit { oid } } }
         timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 20) {
           nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { __typename ... on User { login } ... on Team { slug } } } }
-        }
+        }`;
+
+// The query of one page: the open pull requests (`prs`) and the ones that ask for the viewer
+// (`asked`), each from its cursor when one is given. Only the connections still being read are
+// asked for, and only the variables the query uses are declared, which GraphQL requires.
+export function queryOf({ prs = true, asked = true, prsAfter = null, askedAfter = null } = {}) {
+  const variables = ["$owner: String!", "$name: String!"];
+  if (asked) variables.push("$q: String!");
+  if (prs && prsAfter) variables.push("$prsAfter: String!");
+  if (asked && askedAfter) variables.push("$askedAfter: String!");
+  const search = `search(query: $q, type: ISSUE, first: 100${askedAfter ? ", after: $askedAfter" : ""}) { issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { number } } }`;
+  const pullRequests = `pullRequests(states: OPEN, first: 100${prsAfter ? ", after: $prsAfter" : ""}, orderBy: { field: CREATED_AT, direction: ASC }) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        ${PULL_REQUEST}
       }
-    }
+    }`;
+  return `query(${variables.join(", ")}) {
+  viewer { login }
+  ${asked ? search : ""}
+  repository(owner: $owner, name: $name) {
+    id
+    ${prs ? pullRequests : ""}
   }
 }`;
+}
+
+export const QUERY = queryOf();
 
 const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 const same = (a, b) => typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
@@ -71,11 +98,16 @@ const time = (iso) => {
 
 export const reviewsPath = (appHome) => `${slashed(appHome)}/${REVIEWS_FILE}`;
 
-// The gh arguments that read one repository: its open pull requests and which ask for the viewer.
-export function queryArgs(repository) {
+// The gh arguments that read one page of a repository (`page` as queryOf takes it; the first page
+// of both without it): its open pull requests and which ask for the viewer.
+export function queryArgs(repository, page = {}) {
+  const { prs = true, asked = true, prsAfter = null, askedAfter = null } = page;
   const [owner, name] = repository.split("/");
-  return ["api", "graphql", "-f", `query=${QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`,
-    "-f", `q=repo:${repository} is:pr is:open review-requested:@me`];
+  const args = ["api", "graphql", "-f", `query=${queryOf({ prs, asked, prsAfter, askedAfter })}`, "-f", `owner=${owner}`, "-f", `name=${name}`];
+  if (asked) args.push("-f", `q=repo:${repository} is:pr is:open review-requested:@me`);
+  if (prs && prsAfter) args.push("-f", `prsAfter=${prsAfter}`);
+  if (asked && askedAfter) args.push("-f", `askedAfter=${askedAfter}`);
+  return args;
 }
 
 export const isBot = (author) => author?.__typename === "Bot" || /\[bot\]$/i.test(author?.login ?? "");
@@ -110,8 +142,9 @@ export function placeOf(pr, viewer, requested) {
 // Rows by place, then longest waiting first, then number.
 export const byPlace = (a, b) => a.place - b.place || a.since - b.since || a.number - b.number;
 
-// The rows of one repository's answer (`data` of gh api graphql). `signedIn`: every login gh is
-// signed in with; the viewer is left out too, whichever account it is.
+// The rows of one repository's answer (`data` of gh api graphql, every page joined). `signedIn`:
+// every login gh is signed in with; the viewer is left out too, whichever account it is. A pull
+// request without an author — its account is gone — is someone else's, listed under DELETED_AUTHOR.
 export function rowsFrom(data, signedIn = []) {
   const viewer = data?.viewer?.login ?? null;
   const asked = new Set((data?.search?.nodes ?? []).map((n) => n?.number).filter(Number.isInteger));
@@ -119,12 +152,12 @@ export function rowsFrom(data, signedIn = []) {
   const rows = [];
   for (const pr of data?.repository?.pullRequests?.nodes ?? []) {
     if (!pr || pr.isDraft || !Number.isInteger(pr.number)) continue;
-    const author = pr.author ?? null;
-    if (!author?.login || isBot(author) || own(author.login)) continue;
+    const author = pr.author?.login ? pr.author : null;
+    if (author && (isBot(author) || own(author.login))) continue;
     const { place, since } = placeOf(pr, viewer, asked.has(pr.number));
     const rollup = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null;
     rows.push({
-      number: pr.number, title: String(pr.title ?? ""), url: String(pr.url ?? ""), author: author.login,
+      number: pr.number, title: String(pr.title ?? ""), url: String(pr.url ?? ""), author: author?.login ?? DELETED_AUTHOR,
       place, since, checksFailing: rollup === "FAILURE" || rollup === "ERROR",
     });
   }
@@ -167,6 +200,39 @@ export function repositoriesOf(given, kept) {
   return out;
 }
 
+// Reads one repository to its end, a page a call: { data, cut, error }. `data` joins every page as
+// one answer; `cut` says the PAGES bound was reached with more to read, or that the search counted
+// more hits than it handed out. Any page that cannot be read fails the whole read: half a list
+// would put pull requests in the wrong place.
+export async function readRepository(repository, runGh) {
+  const prs = { want: true, after: null, nodes: [], pages: 0 };
+  const asked = { want: true, after: null, nodes: [], pages: 0, counted: 0 };
+  let viewer = null;
+  let cut = false;
+  while (prs.want || asked.want) {
+    const args = queryArgs(repository, { prs: prs.want, asked: asked.want, prsAfter: prs.after, askedAfter: asked.after });
+    const r = await runGh(repository, args).catch((e) => ({ ok: false, error: String(e?.message ?? e) }));
+    // gh exits 1 when GraphQL reports any error, also beside a repository it did answer (a field the
+    // token may not read): the answer is used whenever it holds the repository.
+    const parsed = answerOf(r.stdout);
+    if (!parsed.data) return { data: null, cut: false, error: (r.ok ? parsed.error : (r.error ?? firstLine(r.stderr))) || "GitHub could not be read" };
+    viewer = parsed.data.viewer ?? viewer;
+    const answers = [[prs, parsed.data.repository.pullRequests], [asked, parsed.data.search]];
+    for (const [connection, answer] of answers) {
+      if (!connection.want) continue;
+      connection.nodes.push(...(answer?.nodes ?? []));
+      connection.pages++;
+      if (Number.isInteger(answer?.issueCount)) connection.counted = answer.issueCount;
+      const more = answer?.pageInfo?.hasNextPage === true && typeof answer.pageInfo.endCursor === "string" && answer.pageInfo.endCursor !== "";
+      connection.after = more ? answer.pageInfo.endCursor : null;
+      connection.want = more && connection.pages < PAGES;
+      if (more && !connection.want) cut = true;
+    }
+  }
+  if (asked.counted > asked.nodes.length) cut = true;
+  return { data: { viewer, search: { nodes: asked.nodes }, repository: { pullRequests: { nodes: prs.nodes } } }, cut, error: null };
+}
+
 const firstLine = (text) => String(text ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
 
 // Reads what is due and answers the new document. `deps`: runGh(repository, args), run(command,
@@ -189,16 +255,12 @@ export async function collect({ repositories, kept, only = null, now = Date.now(
       projects.push(last ? { ...last, alias } : { repository, alias, readAt: 0, error: null, rows: [] });
       continue;
     }
-    const r = await deps.runGh(repository, queryArgs(repository)).catch((e) => ({ ok: false, error: String(e?.message ?? e) }));
-    // gh exits 1 when GraphQL reports any error, also beside a repository it did answer (a field the
-    // token may not read): the answer is used whenever it holds the repository.
-    const parsed = answerOf(r.stdout);
-    const { data, error } = parsed.data ? parsed : { data: null, error: r.ok ? parsed.error : (r.error ?? firstLine(r.stderr)) };
+    const { data, cut, error } = await readRepository(repository, deps.runGh);
     if (data) {
       answered++;
-      projects.push({ repository, alias, readAt: now, error: null, rows: rowsFrom(data, logins) });
+      projects.push({ repository, alias, readAt: now, error: null, rows: rowsFrom(data, logins), ...(cut ? { cut: true } : {}) });
     } else {
-      projects.push({ repository, alias, readAt: last?.readAt ?? 0, error: error || "GitHub could not be read", rows: last?.rows ?? [] });
+      projects.push({ repository, alias, readAt: last?.readAt ?? 0, error, rows: last?.rows ?? [], ...(last?.cut ? { cut: true } : {}) });
     }
   }
   const tried = only ? projects.filter((p) => same(p.repository, only)).length : projects.length;

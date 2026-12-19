@@ -8,9 +8,9 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { PLACES, collect, keptFrom, placeOf, queryArgs, repositoriesOf, reviewsPath, rowsFrom } from "./reviews.mjs";
-import { ALL_PROJECTS, EVERYONE, FAILURE, NO_MATCH, NO_REVIEWS, PROJECT_FAILURE, READING, ageOf, filtersOf, viewOf } from "./reviews.js";
-import { REVIEWS, POLL_MS, STALE_MS, documentFrom, isStale, readReviews, repositoriesFrom, scriptArgs, scriptPath } from "./reviews-poll.js";
+import { DELETED_AUTHOR, PAGES, PLACES, collect, keptFrom, placeOf, queryArgs, repositoriesOf, reviewsPath, rowsFrom } from "./reviews.mjs";
+import { ALL_PROJECTS, CUT, EVERYONE, FAILURE, NO_MATCH, NO_REVIEWS, PROJECT_FAILURE, READING, UNREAD, ageOf, filtersOf, viewOf } from "./reviews.js";
+import { REVIEWS, POLL_MS, STALE_MS, documentFrom, isStale, keptPath, readKept, readReviews, repositoriesFrom, scriptArgs, scriptPath } from "./reviews-poll.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES = path.join(HERE, "..", "..", "tests", "fixtures", "reviews");
@@ -231,6 +231,146 @@ test("nothing to review says so and hides the filters; nothing read yet says it 
   assert.equal(view.filters.shown, false);
   assert.equal(viewOf(null).message, READING);
   assert.equal(viewOf(null, {}, {}, NOW, true).failure, FAILURE, "a read that gave nothing, with nothing kept");
+});
+
+// ---- more than one page
+
+const openPr = (number, author = { login: "Ada", __typename: "User" }) => ({
+  number, title: `Change ${number}`, url: `https://github.com/acme/big/pull/${number}`, isDraft: false, createdAt: new Date(NOW - number * 60_000).toISOString(),
+  headRefOid: `h${number}`, author, commits: { nodes: [] }, reviews: { nodes: [] }, timelineItems: { nodes: [] },
+});
+const BIG = [{ repository: "acme/big", alias: "big" }];
+
+// gh as GitHub pages it: 100 pull requests and 100 review-requested hits a call, each connection
+// from the cursor the call names, and only the connections the query asks for.
+function pagedGh({ prs = [], asked = [], size = 100 } = {}) {
+  const calls = [];
+  const variable = (args, name) => args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1) ?? null;
+  const page = (list, after) => {
+    const from = after ? Number(after) : 0;
+    const nodes = list.slice(from, from + size);
+    return { pageInfo: { hasNextPage: from + nodes.length < list.length, endCursor: String(from + nodes.length) }, nodes };
+  };
+  return {
+    calls,
+    run: async () => ({ code: 0, stdout: recorded("gh-auth-status.json"), stderr: "" }),
+    runGh: async (_repository, args) => {
+      const query = variable(args, "query");
+      const call = { prs: query.includes("pullRequests("), asked: query.includes("search("), prsAfter: variable(args, "prsAfter"), askedAfter: variable(args, "askedAfter") };
+      calls.push(call);
+      const data = { viewer: { login: "me-work" }, repository: { id: "R_1" } };
+      if (call.prs) data.repository.pullRequests = page(prs, call.prsAfter);
+      if (call.asked) data.search = { issueCount: asked.length, ...page(asked.map((number) => ({ number })), call.askedAfter) };
+      return { ok: true, code: 0, stdout: JSON.stringify({ data }), stderr: "" };
+    },
+  };
+}
+
+test("a repository with more than 100 open pull requests lists them all", async () => {
+  const gh = pagedGh({ prs: Array.from({ length: 250 }, (_v, i) => openPr(i + 1)) });
+  const [project] = (await collect({ repositories: BIG, kept: keptFrom(null), now: NOW }, gh)).projects;
+  assert.equal(project.error, null);
+  assert.equal(project.rows.length, 250);
+  assert.ok(project.rows.some((r) => r.number === 250), "one from the third page");
+  assert.equal(project.cut, undefined, "read to its end");
+  assert.deepEqual(gh.calls.map((c) => c.prsAfter), [null, "100", "200"]);
+  assert.deepEqual(gh.calls.map((c) => c.asked), [true, false, false], "a connection read to its end is not asked for again");
+});
+
+test("a pull request past the first 100 review-requested hits is still listed as asked of you", async () => {
+  const prs = Array.from({ length: 130 }, (_v, i) => openPr(i + 1));
+  const gh = pagedGh({ prs, asked: prs.map((p) => p.number) });
+  const doc = await collect({ repositories: BIG, kept: keptFrom(null), now: NOW }, gh);
+  const [project] = doc.projects;
+  assert.equal(project.rows.length, 130);
+  assert.ok(project.rows.every((r) => r.place === PLACES.ASKED), "also the 30 the first page of hits did not hold");
+  assert.equal(doc.count, 130, "the switcher's count follows");
+  assert.deepEqual(gh.calls.map((c) => [c.prsAfter, c.askedAfter]), [[null, null], ["100", "100"]]);
+});
+
+test("a repository at the paging bound says its list was cut, and the mode says so under its group", async () => {
+  const gh = pagedGh({ prs: Array.from({ length: PAGES * 100 + 50 }, (_v, i) => openPr(i + 1)) });
+  const doc = await collect({ repositories: BIG, kept: keptFrom(null), now: NOW }, gh);
+  const [project] = doc.projects;
+  assert.equal(gh.calls.length, PAGES, "no call past the bound");
+  assert.equal(project.rows.length, PAGES * 100);
+  assert.equal(project.cut, true);
+  assert.equal(doc.v, 1, "an added field, the same document");
+  const [group] = viewOf(doc, {}, {}, NOW).groups;
+  assert.equal(group.cut, CUT);
+  assert.match(CUT, /not complete/);
+  const whole = await collect({ repositories: REPOS, kept: keptFrom(null), now: NOW }, fakeGh({ answers: ANSWERS }));
+  assert.deepEqual(viewOf(whole, {}, {}, NOW).groups.map((g) => g.cut), [null, null]);
+});
+
+test("more review-requested hits than GitHub's search hands out cut the list too", async () => {
+  const prs = Array.from({ length: 120 }, (_v, i) => openPr(i + 1));
+  const gh = pagedGh({ prs, asked: prs.map((p) => p.number) });
+  const short = { ...gh, runGh: async (repository, args) => {
+    const r = await gh.runGh(repository, args);
+    const json = JSON.parse(r.stdout);
+    if (json.data.search) json.data.search.pageInfo.hasNextPage = false;
+    return { ...r, stdout: JSON.stringify(json) };
+  } };
+  const [project] = (await collect({ repositories: BIG, kept: keptFrom(null), now: NOW }, short)).projects;
+  assert.equal(project.cut, true, "120 hits counted, 100 handed out");
+});
+
+test("a page that cannot be read fails the repository, which keeps its last rows", async () => {
+  const gh = pagedGh({ prs: Array.from({ length: 150 }, (_v, i) => openPr(i + 1)) });
+  const first = await collect({ repositories: BIG, kept: keptFrom(null), now: NOW - HOUR }, gh);
+  const failing = { ...gh, runGh: async (repository, args) => (args.some((a) => a === "prsAfter=100") ? { ok: false, code: 1, stdout: "", stderr: "HTTP 502", error: "gh api graphql failed: HTTP 502" } : gh.runGh(repository, args)) };
+  const [project] = (await collect({ repositories: BIG, kept: first, now: NOW }, failing)).projects;
+  assert.match(project.error, /HTTP 502/);
+  assert.equal(project.rows.length, 150, "the rows of the last whole read, never half a list");
+});
+
+test("a pull request whose author's account is gone is listed under a fixed word, never as the viewer's own", async () => {
+  const gh = pagedGh({ prs: [openPr(1, null), openPr(2, { login: "me-work", __typename: "User" }), openPr(3)] });
+  const doc = await collect({ repositories: BIG, kept: keptFrom(null), now: NOW }, gh);
+  assert.deepEqual(doc.projects[0].rows.map((r) => [r.number, r.author]).sort(), [[1, "deleted account"], [3, "Ada"]]);
+  assert.equal(DELETED_AUTHOR, "deleted account");
+  assert.deepEqual(filtersOf(doc, {}).people, [EVERYONE, "Ada", "deleted account"]);
+  assert.deepEqual(viewOf(doc, { person: "deleted account" }, {}, NOW).groups[0].rows.map((r) => r.number), [1]);
+});
+
+// ---- the kept list
+
+test("with a kept list and nothing published yet the mode draws the kept rows, not that it is reading", async () => {
+  const kept = await collect({ repositories: REPOS, kept: keptFrom(null), now: NOW - HOUR }, fakeGh({ answers: ANSWERS }));
+  const view = viewOf(null, {}, {}, NOW, false, kept);
+  assert.equal(view.message, null);
+  assert.deepEqual(view.groups.map((g) => [g.alias, g.rows.length]), [["webshop", 6], ["payments", 1]]);
+  assert.equal(view.count, 3);
+  assert.equal(view.filters.shown, true);
+  assert.equal(viewOf(null, {}, {}, NOW, true, kept).failure, null, "a read that gave nothing leaves the kept rows");
+});
+
+test("the poll's answer replaces the kept rows", async () => {
+  const kept = await collect({ repositories: REPOS, kept: keptFrom(null), now: NOW - HOUR }, fakeGh({ answers: ANSWERS }));
+  const published = await collect({ repositories: [REPOS[1]], kept, now: NOW }, fakeGh({ answers: ANSWERS }));
+  assert.deepEqual(viewOf(published, {}, {}, NOW, false, kept).groups.map((g) => g.alias), ["payments"]);
+});
+
+test("with no kept file the mode says it is reading; while the file is still being looked for it says nothing", () => {
+  assert.equal(viewOf(null, {}, {}, NOW, false, null).message, READING);
+  const unread = viewOf(null, {}, {}, NOW, false, UNREAD);
+  assert.equal(unread.message, null);
+  assert.deepEqual(unread.groups, []);
+  assert.equal(viewOf(null, {}, {}, NOW, true, UNREAD).failure, FAILURE, "a failed read is still said");
+});
+
+test("the kept list is the document reviews.mjs left on disk, or nothing", async () => {
+  assert.equal(keptPath("C:\\h\\"), "C:/h/backlog/reviews.json");
+  assert.equal(keptPath("C:/h"), reviewsPath("C:/h"));
+  const doc = { v: 1, readAt: 5, count: 0, error: null, projects: [] };
+  const seen = [];
+  assert.deepEqual(await readKept({ appHome: "C:/h", read: async (file) => { seen.push(file); return `${JSON.stringify(doc)}\n`; } }), doc);
+  assert.deepEqual(seen, ["C:/h/backlog/reviews.json"]);
+  assert.equal(await readKept({ appHome: "C:/h", read: async () => { throw new Error("no such file"); } }), null);
+  assert.equal(await readKept({ appHome: "C:/h", read: () => { throw new Error("no such file"); } }), null);
+  assert.equal(await readKept({ appHome: "C:/h", read: async () => "{ half" }), null);
+  assert.equal(await readKept({ appHome: "C:/h", read: async () => '{"v":2,"projects":[]}' }), null);
 });
 
 test("the poll reads every 2 minutes, and again on opening a list older than 30 seconds", () => {

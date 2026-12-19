@@ -9,10 +9,11 @@ import { NEW_SESSION, PICKED_REVIEW, followedSessionName, sessionHeaderKind, ses
 import {
   ACTIVITY_HELD, ACTIVITY_PANE, ANSWER_COMMAND, NEW_SESSION_COMMAND, NEW_SESSION_VIEW, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW, PICKED_QUESTION, TOOLS_FULL_COMMAND,
   LEFT_ON_PICK, PAGES, REVIEW_COMMAND, REVIEW_VIEW,
-  activityButton, activityOnPage, answerPick, onNotifications, onPage, sessionTabs, commandCopy, restorableIds, headerButtons, viewAfterPick,
+  activityButton, activityOnPage, answerPick, notificationsCommands, onNotifications, onPage, opensNotifications, sessionTabs, commandCopy, restorableIds, headerButtons, viewAfterPick,
 } from "../mods/backlog-area/buttons.js";
 import { FULL as DIAGRAM_FULL, TOOLS_FULL } from "../mods/backlog-devbook/diagram.js";
-import { MENU_MODES, MENU_STACK, MENU_STRIP, selectMode, startCommand } from "../mods/backlog-area/menu-modes.js";
+import { MENU_MODES, MENU_STACK, MENU_STRIP, activeMode, selectMode, startCommand, startReset } from "../mods/backlog-area/menu-modes.js";
+import { applyTo } from "../mods/backlog-area/layout-settings.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const layout = JSON.parse(fs.readFileSync(path.join(ROOT, "layouts", "backlog.json"), "utf8"));
@@ -331,6 +332,30 @@ test("switching a mode, the window's start and opening the page select only the 
   const shown = structuredClone(layout);
   find(shown, MENU_STACK).active = "backlog-notifications";
   assert.deepEqual(startCommand(shown), selectMode("work"));
+});
+
+test("a start resets the shipped layout to Work from any backlog-area copy, the Session area collapsed included", () => {
+  const kept = structuredClone(layout);
+  find(kept, MENU_STACK).active = "backlog-notifications";
+  find(kept, "session").hidden = true;
+  find(kept, "session-rail").hidden = false;
+  const { started, command } = startReset(kept, "an earlier start", "this start");
+  assert.equal(activeMode(applyTo(kept, [command])), "work");
+  assert.equal(startReset(applyTo(kept, [command]), started, "this start").command, null, "the next copy of this start selects nothing");
+});
+
+test("opening the Notifications page selects the page and the Menu's bell mode", () => {
+  const work = structuredClone(layout);
+  const opened = applyTo(work, notificationsCommands());
+  assert.equal(activeMode(work), "work");
+  assert.equal(activeMode(opened), "notifications");
+  assert.equal(onNotifications(opened), true);
+});
+
+test("each opener of the Notifications page runs those commands: the command and the palette's Answer", () => {
+  assert.equal(opensNotifications(NOTIFICATIONS_COMMAND), true);
+  assert.equal(opensNotifications(ANSWER_COMMAND), true);
+  for (const other of [NEW_SESSION_COMMAND, REVIEW_COMMAND, TOOLS_FULL_COMMAND, "nope"]) assert.equal(opensNotifications(other), false, other);
 });
 
 test("the Notifications page is a view of the Session area, opened by backlog-area's command", () => {

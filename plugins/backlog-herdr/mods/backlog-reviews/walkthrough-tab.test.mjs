@@ -3,8 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { STARTING, WAITING, cardsOf } from "./review-session.js";
+import { storedWalkthrough } from "./review-session.mjs";
 import {
-  CHANGED_SINCE, SEE_REMARKS, WALK_AGAIN, askText, jumpOf, nextOf, placeOf, readingText, restLabel, walkTabOf, walkthroughOf,
+  CHANGED_SINCE, SEE_REMARKS, WALK_AGAIN, askText, jumpOf, nextOf, openJumpOf, placeOf, readingText, restLabel, walkTabOf, walkthroughOf,
 } from "./walkthrough-tab.js";
 
 const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -126,6 +127,38 @@ test("a stored file that cannot be read says so and offers to run the walkthroug
   const off = walkTabOf({ card: busy[0], stored: { error: "x" } });
   assert.deepEqual(off.actions, [], "not while the review runs");
   assert.match(off.disabled, /Waits for review/);
+});
+
+test("an empty walkthrough.json cannot be read and offers to run the walkthrough again", () => {
+  // A zero-byte file: the status answers its error and counts no output, so the card is not done.
+  const v = tab({}, { stored: storedWalkthrough("") });
+  assert.equal(v.state, "unreadable");
+  assert.match(v.text, /^The stored walkthrough cannot be read\. walkthrough\.json is not JSON/);
+  assert.deepEqual(v.actions, [{ id: "start", label: WALK_AGAIN, primary: true }]);
+  assert.equal(v.walk, null);
+});
+
+test("the step whose lines Changes shows is marked, and no other", () => {
+  const done = { record: sent(), outputs: { walk: true }, session: live("idle") };
+  const { steps } = walkthroughOf(saved());
+  const marks = (jump, review = KEY) => tab(done, { stored: saved(), review, jump }).walk.steps.map((s) => s.on);
+  assert.deepEqual(marks(null), [false, false, false]);
+  assert.deepEqual(marks(jumpOf(KEY, steps[1], 5)), [false, true, false]);
+  assert.deepEqual(marks(jumpOf(KEY, steps[2], 5)), [false, false, true], "a step on a whole file");
+  assert.deepEqual(marks(jumpOf("acme/webshop#9", steps[1], 5)), [false, false, false], "another pull request's jump");
+  assert.deepEqual(marks({ ...jumpOf(KEY, steps[1], 5), remark: { id: "r1" } }), [false, false, false], "a remark's pick on the same lines");
+  const older = tab(done, { stored: saved({ head: "0ld" }), review: KEY, jump: jumpOf(KEY, steps[0], 5) });
+  assert.deepEqual(older.walk.steps.map((s) => s.on), [true, false, false], "an older walkthrough marks its step too");
+});
+
+test("opening the finished tab shows the first step's file, unless one of its steps is shown", () => {
+  const done = { record: sent(), outputs: { walk: true }, session: live("idle") };
+  const { steps } = walkthroughOf(saved());
+  const open = (o, extra = {}) => openJumpOf(tab(o, { stored: saved(), review: KEY, ...extra }), KEY, 9);
+  assert.deepEqual(open(done), { review: KEY, file: "Basket/SignInHandler.cs", start: 17, end: 17, side: "old", at: 9 });
+  assert.equal(open(done, { jump: jumpOf(KEY, steps[2], 5) }), null, "the step picked before stays shown");
+  assert.equal(open({ record: sent(), session: live() }, { stored: null }), null, "still running: nothing to show yet");
+  assert.equal(open(done, { stored: { error: "x" } }), null, "a walkthrough that cannot be read shows nothing");
 });
 
 test("a step's lines are kept only when they are lines", () => {

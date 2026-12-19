@@ -2,11 +2,13 @@
 // requests in Backlog's repositories that are not archived — also when nobody asked for the
 // person's review. The document is reviews.mjs's, read through gh as the account chosen per
 // repository, published by the top bar's poll as backlog.reviews (./reviews-poll.js) and kept on
-// disk, so the mode works while Backlog is closed.
+// disk, so the mode works while Backlog is closed, and draws the kept list after a herdr start
+// until the first read answers.
 //
 // - Two filters, a project and a team member, hidden while there is nothing to filter.
 // - One foldable group per project, named by its alias, with the number waiting on the person; a
-//   group that could not be read keeps its last rows and offers Try again, which reads it alone.
+//   group that could not be read keeps its last rows and offers Try again, which reads it alone;
+//   one whose repository has more open pull requests than are read says the list is not complete.
 // - A row: the title; the author and number, "checks failing" in red, and its place ("asked 2d
 //   ago", "changed 1d ago", "open 3d", "waiting on author", "approved"). A click opens its page.
 // - Opening the mode on a list older than STALE_MS reads it again. The mode raises no toast.
@@ -17,21 +19,24 @@
 // Backlog keeps — and publishes what the Changes tab shows (backlog.reviewChanges).
 //
 // The page's Overview holds the Walkthrough and Review cards (./review-session.js): one Claude session
-// per pull request, started in the clone, labelled backlog.review=<owner/name>#<number>, followed on
-// the cards and ended when the pull request is merged or closed (review-session.mjs cleanup, run by
-// the mode after a Reviews read).
+// per pull request, started in the clone, read-only and unable to post (the launcher's
+// --backlog-review and the plugin's hooks/review-policy.mjs), labelled
+// backlog.review=<owner/name>#<number>, followed on the cards and ended when the pull request is
+// merged or closed (review-session.mjs cleanup, run by the mode after a Reviews read).
 //
 // Its Walkthrough tab (./walkthrough-tab.js) draws the stored walkthrough.json, read again with the
 // session's status, so it shows finished once the file is saved. A step's click publishes
-// backlog.reviewJump and opens the Changes tab, which shows the step's lines; Ask sends a question to
-// the session and opens its chat.
+// backlog.reviewJump and opens the Changes tab, which shows the step's lines, and the step shown is
+// marked; opening the tab on a finished walkthrough shows its first step. Ask sends a question to the
+// session and opens its chat.
 //
 // Its Remarks tab (./remarks-tab.js) draws the stored remarks.json, read with the same status: Approve,
 // Reject and Edit change it through remarks.mjs, which writes through the store the skills write
 // through (./remarks-store.mjs), and a remark's pick shows its line in Changes with the remark under
 // it. In the mode, each row says "3 to decide" or "reviewing" (review-session.mjs marks). The bar
 // under the remarks posts the approved ones as one GitHub review through post-review.mjs — only a press
-// on Comment only, Request changes or Approve pull request runs it, one at a time.
+// on Comment only, Request changes or Approve pull request runs it, one at a time. It is drawn once a
+// review is finished and whenever a remark waits to be posted (remarksTabOf `bar`).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popover, Textarea, TextareaState } from "gpui-base";
@@ -41,12 +46,12 @@ import { theme, props, shared, setShared, checking, layout, exec, run, appHome, 
 import { launchProfile, profileArguments } from "./agent-settings.js";
 import { BacklogClient } from "./backlog.js";
 import { button as buttonStyle, fonts, message as messageStyle, palette, row as rowStyle } from "./backlog-theme.js";
-import { REVIEWS, isStale, readReviews } from "./reviews-poll.js";
-import { viewOf } from "./reviews.js";
+import { REVIEWS, isStale, readKept, readReviews } from "./reviews-poll.js";
+import { UNREAD, viewOf } from "./reviews.js";
 import { OPEN_PAGE, PICKED_REVIEW, REVIEW_CHANGES, SELECTED, changesOf, cloneFrom, pageOf, pickOf, reviewKey, rowOf } from "./review-page.js";
-import { FIND_MS, NO_CLONE_CARD, REPORT_MS, keyParts, accountOf, cardsOf, deliveryOf, openedTab, recordOf, sessionKey, sessionLabels, sessionTabName, sessionTerminal, sessionsToEnd, skillMessage, startArguments, startedTerminal, undoStart } from "./review-session.js";
-import { ASK_LABEL, REVIEW_JUMP, askText, jumpOf, placeOf, restLabel, walkTabOf } from "./walkthrough-tab.js";
-import { MESSAGE_LABEL, REMARKS_CHANGED, REVIEW_AGAIN, postBarOf, remarkJumpOf, remarksOf, remarksTabOf, rowNoteOf, tabNoteOf } from "./remarks-tab.js";
+import { FIND_MS, NO_CLONE_CARD, REPORT_MS, keyParts, accountOf, cardsOf, deliveryOf, openedTab, recordOf, sessionKey, sessionLabels, sessionTabName, sessionTerminal, sessionsToEnd, skillMessage, startArguments, startRefusal, startedTerminal, undoStart } from "./review-session.js";
+import { ASK_LABEL, REVIEW_JUMP, askText, jumpOf, openJumpOf, placeOf, restLabel, walkTabOf } from "./walkthrough-tab.js";
+import { ALL_DECIDED, MESSAGE_LABEL, REMARKS_CHANGED, REVIEW_AGAIN, postAnswerOf, postBarOf, remarkJumpOf, remarksOf, remarksTabOf, rowNoteOf, tabNoteOf } from "./remarks-tab.js";
 
 const MENU_STACK = "menu-modes";
 const CHILD = "backlog-reviews";
@@ -133,6 +138,8 @@ export default class Reviews extends View {
     this.reading = null;
     this.failed = false;
     this.wasShown = false;
+    // The list kept on disk, drawn until a document is published: UNREAD until it has been looked for.
+    this.kept = UNREAD;
     // Clean-up: the read it last ran after, when it last ran, and the closed pull requests whose
     // sessions are still to end once idle.
     this.cleanedAfter = 0;
@@ -143,6 +150,10 @@ export default class Reviews extends View {
     this.marksAt = 0;
     this.marksReading = false;
     if (checking()) return;
+    cx.spawn(async (cx) => {
+      this.kept = await readKept({ read: (path) => readTextFile(path), appHome: appHome() });
+      cx.notify();
+    });
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     cx.timer.every(AGES_MS, (cx) => { if (app()?.visible !== false && this.wasShown) cx.notify(); });
   }
@@ -188,7 +199,9 @@ export default class Reviews extends View {
 
   // After a Reviews read, at most every CLEANUP_MS: the stored pull requests it no longer lists are
   // asked about, and the merged or closed ones lose their refs and stored folder (review-session.mjs
-  // cleanup); their sessions end once idle (endClosed).
+  // cleanup); their sessions end once idle (endClosed). One whose clone is not known here — Backlog
+  // closed, or no clone folder — is kept for a later pass; the script logs why (its `errors`) to
+  // backlog/reviews-cleanup.log under the app home.
   cleanup(cx) {
     const doc = shared(REVIEWS);
     const now = Date.now();
@@ -300,7 +313,8 @@ export default class Reviews extends View {
         .child(h_flex().w_full().gap(6).items_center().text_size(11).text_color(t.muted)
           .child(div().flex_none().child(`${r.author} #${r.number}`))
           .child(div().flex_1().min_w(0).truncate().text_color(r.warn ? t.errorText : r.note?.tone === "working" ? t.working ?? t.accent : t.blocked).child(r.warn ?? r.note?.text ?? ""))
-          .child(div().flex_none().text_color(r.forYou ? t.blocked : t.muted).child(r.state))))));
+          .child(div().flex_none().text_color(r.forYou ? t.blocked : t.muted).child(r.state))))))
+      .when(g.open && g.cut !== null, (el) => el.child(div().id(`reviews-cut-${g.repository}`).pl(26).pr(8).py(4).text_size(11).text_color(t.muted).child(g.cut)));
   }
 
   // A row's click: the pull request picked, the tool panes following none — the Changes tab shows its
@@ -339,6 +353,8 @@ export default class Reviews extends View {
     // The tab shown, the walkthrough's folded `rest` list, and the Ask box.
     this.tab = "overview";
     this.restOpen = false;
+    // True from the Walkthrough tab's opening until its first step was shown in Changes (followWalk).
+    this.walkOpening = false;
     this.ask = InputState.new({ placeholder: "What does this change do to…" });
     this.ask.on("submit", (_e, cx) => { if (cx) this.sendAsk(cx); });
     // The Remarks tab: the remark picked and the one being edited, its box, the words typed and not yet
@@ -365,7 +381,7 @@ export default class Reviews extends View {
     this.posting = false;
     this.postLast = null;
     if (checking()) return;
-    cx.timer.every(TICK_MS, (cx) => { this.followPick(cx); this.followSession(cx); this.saveEdit(cx); this.followRemarks(); });
+    cx.timer.every(TICK_MS, (cx) => { this.followPick(cx); this.followSession(cx); this.saveEdit(cx); this.followRemarks(); this.followWalk(cx); });
     cx.timer.every(AGES_MS, (cx) => { if (app()?.visible !== false) cx.notify(); });
   }
 
@@ -383,6 +399,7 @@ export default class Reviews extends View {
       this.status = null;
       this.statusAt = 0;
       this.tab = "overview";
+      this.walkOpening = false;
       this.restOpen = false;
       // Words typed for the pull request left are still saved, under its own key.
       if (this.dirty) cx.spawn(async (cx) => { await this.flushEdit(cx); });
@@ -463,7 +480,7 @@ export default class Reviews extends View {
     const record = recordOf(doc?.record);
     const waiting = Boolean(record.transcriptId) && (shared(NEEDS_YOU)?.sessions ?? []).includes(record.transcriptId);
     return cardsOf({
-      skills: doc?.skills ?? [], clone: this.clone, ready: Boolean(doc), record: doc?.record ?? null, outputs: doc?.outputs ?? {}, outputsAt: doc?.outputsAt ?? {}, session, waiting,
+      skills: doc?.skills ?? [], clone: this.clone, ready: Boolean(doc), policy: doc ? doc.policy === true : true, record: doc?.record ?? null, outputs: doc?.outputs ?? {}, outputsAt: doc?.outputsAt ?? {}, session, waiting,
       busy: this.busy?.key === key ? this.busy.id : null, error: this.failure?.key === key ? this.failure : null,
     });
   }
@@ -503,7 +520,8 @@ export default class Reviews extends View {
   }
 
   // Sends a skill to the pull request's session, adopting a restored terminal or resuming its
-  // conversation when its own terminal is gone, or starts the session with it. A failed start or
+  // conversation when its own terminal is gone, or starts the session with it. A live terminal that
+  // is not held read-only is stopped and its conversation resumed marked, never sent to. A failed start or
   // resume says why and leaves nothing behind: its tab closed, its record dropped. `ask`, the
   // question Ask sends instead of a skill: not recorded as a skill sent, and its chat shown after.
   startSkill(key, id, cx, ask = null) {
@@ -516,7 +534,7 @@ export default class Reviews extends View {
     const record = recordOf(doc.record);
     const { terminal } = this.sessionNow(key);
     const way = deliveryOf({ record, terminal, terminals: terminals() });
-    if (!clone && (way.how === "start" || way.how === "resume")) {
+    if (!clone && way.how !== "send" && way.how !== "adopt") {
       if (ask) { this.failure = { key, id, text: NO_CLONE_CARD }; cx.notify(); }
       return;
     }
@@ -541,6 +559,13 @@ export default class Reviews extends View {
       const name = sessionTabName(pick.alias, pick.repository, pick.number);
       try {
         const message = ask ?? skillMessage(id, pick.repository, pick.number);
+        // Never a session that could not be held read-only: an installed plugin without the review
+        // hook, or a launcher that would hand --backlog-review to claude. Nothing was started or
+        // sent, so nothing is undone and a recorded conversation stays.
+        const launcher = props()?.launcher ?? `${appHome()}/bin/start-claude.ps1`;
+        const launcherText = await Promise.resolve().then(() => readTextFile(launcher)).catch(() => null);
+        const refusal = startRefusal({ policy: doc.policy, launcherText });
+        if (refusal) throw new Error(refusal);
         if (way.how === "send" || way.how === "adopt") {
           if (way.how === "adopt") await label(way.address, way.transcriptId);
           const r = await hc(["send", way.address, message]).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
@@ -549,14 +574,22 @@ export default class Reviews extends View {
           else this.asked(key, sessionTerminal(terminals(), key) ?? { address: way.address, labels: {} });
           return;
         }
+        if (way.how === "restart") {
+          run(way.stop.command, way.stop.args);
+          const since = Date.now();
+          while (terminals().some((t) => t.address === way.address && t.state === "live")) {
+            if (Date.now() - since > FIND_MS) throw new Error("This pull request's session is not held read-only and could not be stopped, so nothing was sent to it.");
+            await cx.sleep(500);
+          }
+        }
         fresh = true;
-        const resume = way.how === "resume";
+        const resume = way.how === "resume" || (way.how === "restart" && Boolean(way.transcriptId));
         const launch = await entryProfile(pick.repository);
         if (launch.warning) this.notice = launch.warning;
         const transcriptId = resume ? way.transcriptId : randomUUID();
         const account = accountOf(record, launch, resume);
         const args = startArguments({
-          clone, launcher: props()?.launcher ?? `${appHome()}/bin/start-claude.ps1`, transcriptId, message, resume, name,
+          clone, launcher, transcriptId, message, resume, name,
           profileArgs: profileArguments(launch.profile, { pluginCacheFile: resume ? null : launch.pluginCacheFile, ...account }),
         });
         const saved = await remember({ transcriptId, configDir: account.configDir, ...sent });
@@ -617,6 +650,39 @@ export default class Reviews extends View {
     run("layout.select", { stack: "tool-tabs", child: "changes" });
   }
 
+  // A page tab's click. The Walkthrough tab opened shows its first step in Changes (followWalk).
+  openTab(id, cx) {
+    this.tab = id;
+    this.walkOpening = id === "walk";
+    this.followWalk(cx);
+    cx.notify();
+  }
+
+  // The Walkthrough tab as drawn (./walkthrough-tab.js walkTabOf), its steps marked by the jump published.
+  walkView(key, cards) {
+    const status = this.status?.key === key ? this.status.doc : null;
+    return walkTabOf({
+      card: status ? cards.find((c) => c.id === "walk") : null, stored: status?.walkthrough ?? null,
+      head: this.doc?.pr?.head ?? this.doc?.changes?.headSha ?? null, files: this.doc?.changes?.files ?? null,
+      reviewCard: cards.find((c) => c.id === "review") ?? null, review: key, jump: shared(REVIEW_JUMP) ?? null,
+    });
+  }
+
+  // Once per opening of the Walkthrough tab, when its walkthrough is there — at the click, or on the
+  // tick that finds the file saved: Changes shows the first step, unless a step is shown already.
+  followWalk(cx) {
+    const key = this.pickedKey();
+    if (!this.walkOpening || this.tab !== "walk" || !key) return;
+    const view = this.walkView(key, this.cards(key));
+    if (!view.walk) return;
+    this.walkOpening = false;
+    const jump = openJumpOf(view, key);
+    if (!jump) return;
+    setShared(REVIEW_JUMP, jump);
+    run("layout.select", { stack: "tool-tabs", child: "changes" });
+    cx.notify();
+  }
+
   // The tab's buttons: the Walkthrough card's (start, Stop, Show progress) and the one beside Ask.
   walkAct(key, id, cx, page) {
     if (id === "start") return this.startSkill(key, "walk", cx);
@@ -625,7 +691,7 @@ export default class Reviews extends View {
     if (id === "review") return this.startSkill(key, "review", cx);
     if (id === "show-review") return this.act("review", "show", cx);
     // See remarks: the Remarks tab.
-    if (id === "remarks") { this.tab = page.tabs.some((x) => x.id === "remarks") ? "remarks" : "overview"; cx.notify(); }
+    if (id === "remarks") this.openTab(page.tabs.some((x) => x.id === "remarks") ? "remarks" : "overview", cx);
   }
 
   // ---- the Remarks tab
@@ -752,12 +818,7 @@ export default class Reviews extends View {
         const argv = [`${home}/mods/${CHILD}/post-review.mjs`, "--repository", pr.repository, "--number", String(pr.number),
           "--event", event, "--head", head, "--app-home", home, ...(message.trim() ? ["--message", message] : [])];
         const r = await exec("node", argv, { timeout: POST_TIMEOUT_MS }).catch((e) => ({ code: null, stderr: String(e?.message ?? e) }));
-        let doc = null;
-        try { doc = r?.code === 0 ? JSON.parse(String(r.stdout).trim()) : null; } catch { doc = null; }
-        if (!doc?.outcome) {
-          // No answer from the script: whether GitHub took the review is not known here.
-          doc = { outcome: "unknown", error: `post-review.mjs gave no answer (${String(r?.stderr ?? "").trim() || "no output"}).` };
-        }
+        const doc = postAnswerOf(r);
         this.postLast = { key, doc };
         if (Array.isArray(doc.remarks) && this.status?.key === key && this.status.doc) this.status = { key, doc: { ...this.status.doc, remarks: { list: doc.remarks } } };
         if (doc.outcome === "posted") {
@@ -855,18 +916,13 @@ export default class Reviews extends View {
             .hover((s) => s.text_color(t.foreground))
             .on_click((_e, cx) => { cx.stop_propagation(); this.toggleEdit(key, r, cx); })
             .child(this.editing === r.id ? "Done" : "Edit")))))))
-      .when(view.state === "done" || view.state === "outdated", (el) => el.child(this.postBar(t, key, view)))
+      .when(view.bar, (el) => el.child(this.postBar(t, key, view)))
       .when(Boolean(this.remarkError), (el) => el.child(messageStyle(div().id("review-remarks-save-error"), { tone: "error" }).child(div().flex_1().child(this.remarkError))))
       .when(Boolean(view.error), (el) => el.child(messageStyle(div().id("review-remarks-error"), { tone: "error" }).child(div().flex_1().child(view.error))));
   }
 
   walkTab(t, key, page, cards) {
-    const status = this.status?.key === key ? this.status.doc : null;
-    const view = walkTabOf({
-      card: status ? cards.find((c) => c.id === "walk") : null, stored: status?.walkthrough ?? null,
-      head: this.doc?.pr?.head ?? this.doc?.changes?.headSha ?? null, files: this.doc?.changes?.files ?? null,
-      reviewCard: cards.find((c) => c.id === "review") ?? null,
-    });
+    const view = this.walkView(key, cards);
     const askError = this.failure?.key === key && this.failure.id === "ask" ? this.failure.text : null;
     const button = (a, id) => buttonStyle(div().id(id), { primary: a.primary }).flex_none().cursor_pointer()
       .when(Boolean(a.disabled), (el) => el.opacity(0.6).tooltip(a.disabled))
@@ -886,9 +942,11 @@ export default class Reviews extends View {
       .when(Boolean(w), (el) => el
         .child(div().id("review-walk-gist").child(w.gist))
         .child(v_flex().id("review-walk-steps").gap(4).children(w.steps.map((step) => h_flex().id(`review-walk-step-${step.no}`)
-          .px(10).py(8).gap(12).items_start().rounded(8).cursor_pointer().hover((s) => s.bg(t.hover))
+          .px(10).py(8).gap(12).items_start().rounded(8).cursor_pointer()
+          .when(step.on, (el) => el.bg(t.selected))
+          .when(!step.on, (el) => el.hover((s) => s.bg(t.hover)))
           .tooltip(step.start ? `Show ${placeOf(step)} in Changes` : `Show ${step.file} in Changes`)
-          .on_click(() => this.jump(key, step))
+          .on_click((_e, cx) => { this.walkOpening = false; this.jump(key, step); cx.notify(); })
           .child(div().w(16).flex_none().text_color(t.muted).child(String(step.no)))
           .child(v_flex().flex_1().min_w(0).gap(4)
             .child(div().font_semibold().child(step.title))
@@ -948,10 +1006,10 @@ export default class Reviews extends View {
           return h_flex().id(`review-tab-${tab.id}`).h(32).gap(6).items_center().cursor_pointer()
             .when(on, (el) => el.border_b_2().border_color(t.accent).font_semibold())
             .when(!on, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
-            .on_click((_e, cx) => { this.tab = tab.id; cx.notify(); })
+            .on_click((_e, cx) => this.openTab(tab.id, cx))
             .child(tab.text)
             .when(tab.id === "walk" && walkRuns, (el) => el.child(div().text_size(11).text_color(t.muted).child("running")))
-            .when(tab.id === "remarks" && Boolean(remarksNote), (el) => el.child(div().text_size(11).text_color(remarksNote === "running" ? t.muted : t.blocked).child(remarksNote)));
+            .when(tab.id === "remarks" && Boolean(remarksNote), (el) => el.child(div().text_size(11).text_color(remarksNote === "running" || remarksNote === ALL_DECIDED ? t.muted : t.blocked).child(remarksNote)));
         }))))
       .when(shown === "walk" && Boolean(o) && Boolean(key), (el) => el.child(v_flex().id("review-walk-pane").flex_1().min_h(0).px(20).pt(18).pb(20).overflow_y_scrollbar()
         .child(this.walkTab(t, key, page, cards))))
@@ -978,7 +1036,7 @@ export default class Reviews extends View {
     const t = palette(theme());
     if (props()?.view === "review") return this.renderPage(t);
     const doc = shared(REVIEWS) ?? null;
-    const view = viewOf(doc, this.picked, this.folded, Date.now(), this.failed);
+    const view = viewOf(doc, this.picked, this.folded, Date.now(), this.failed, this.kept);
     const f = view.filters;
     return v_flex()
       .id("backlog-reviews")

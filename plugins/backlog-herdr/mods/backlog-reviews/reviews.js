@@ -4,6 +4,8 @@
 // One foldable group per project, named by its alias, with the number waiting on the person (places
 // 1 and 2); inside it the rows in the document's order — by place, longest waiting first. Two
 // filters, a project and a team member; a filter's pick that no longer exists falls back to all.
+// A group whose repository has more than was read says so under its rows (CUT). Until a document
+// is published, the list kept on disk is drawn in its place.
 
 export const ALL_PROJECTS = "All projects";
 export const EVERYONE = "Everyone";
@@ -13,6 +15,9 @@ export const NO_MATCH = "Nothing matches these filters.";
 export const FAILURE = "Pull requests could not be read from GitHub. Check your GitHub sign-in, then try again.";
 export const PROJECT_FAILURE = "Could not be read from GitHub.";
 export const CHECKS_FAILING = "checks failing";
+export const CUT = "This list is not complete: the repository has more open pull requests than are read.";
+// `kept` while the kept list has not been looked for yet.
+export const UNREAD = "unread";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -62,22 +67,25 @@ export function filtersOf(doc, picked = {}) {
 // The rows, groups and states the mode draws. `picked`: { project, person } as chosen; `folded`:
 // { <repository>: true } for a group folded shut; `failed`: a read ended with no document (no node,
 // the script not installed or stopped), so with nothing kept the mode says GitHub was not read.
-export function viewOf(doc, picked = {}, folded = {}, now = Date.now(), failed = false) {
+// `kept`: the document kept on disk (reviews-poll.js readKept), drawn while none is published —
+// null when there is none, UNREAD while it has not been looked for, when nothing is said yet.
+export function viewOf(published, picked = {}, folded = {}, now = Date.now(), failed = false, kept = null) {
+  const doc = published ?? (kept && kept !== UNREAD ? kept : null);
   const filters = filtersOf(doc, picked);
   const projects = projectsOf(doc);
   const total = projects.reduce((n, p) => n + (p.rows ?? []).length, 0);
   const base = { filters, groups: [], count: 0, message: null, failure: null };
-  if (!doc) return failed ? { ...base, failure: FAILURE } : { ...base, message: READING };
+  if (!doc) return failed ? { ...base, failure: FAILURE } : { ...base, message: kept === UNREAD ? null : READING };
   if (total === 0 && (doc.error || (projects.length > 0 && projects.every((p) => p.error)))) return { ...base, failure: FAILURE };
   const groups = [];
   for (const p of projects) {
     if (filters.project !== ALL_PROJECTS && p.alias !== filters.project) continue;
     const rows = (p.rows ?? []).filter((r) => filters.person === EVERYONE || r.author === filters.person);
-    if (rows.length === 0 && !p.error) continue;
+    if (rows.length === 0 && !p.error && !p.cut) continue;
     if (rows.length === 0 && filters.person !== EVERYONE) continue;
     const open = folded[p.repository] !== true;
     groups.push({
-      repository: p.repository, alias: p.alias, open, error: p.error ? PROJECT_FAILURE : null, why: p.error ?? null,
+      repository: p.repository, alias: p.alias, open, error: p.error ? PROJECT_FAILURE : null, why: p.error ?? null, cut: p.cut ? CUT : null,
       count: rows.filter(forYou).length,
       rows: rows.map((r) => {
         const state = stateOf(r, now);

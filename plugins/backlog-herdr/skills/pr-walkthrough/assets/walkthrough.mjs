@@ -1,5 +1,6 @@
-// Reads a pull request for the pr-walkthrough skill, checks a walkthrough or remark against its
-// diff, and stores both outside every repository, where the herdr Reviews menu reads them.
+// Reads a pull request for the pr-walkthrough and pr-review skills, checks a walkthrough, a remark
+// or a review's remarks against its diff, and stores them outside every repository, where the
+// herdr Reviews menu reads them.
 //   node walkthrough.mjs read <pr> | diff <pr> [path] | issues <pr> | file <pr> <path>
 //                      | save <pr> @<file> | show <pr> <step> | remark <pr> @<file> | review <pr> @<file>
 // Every gh call runs through github-accounts.mjs, as the account chosen for the repository. Nothing
@@ -176,6 +177,17 @@ export function reviewProblems(review, files) {
 export const waitingByKind = (remarks) => Object.fromEntries(KINDS.map((k) =>
   [k, remarks.filter((r) => r?.kind === k && (r.decision ?? null) === null).length]));
 
+// Only GraphQL says whether a line thread is resolved; the REST comments list does not. A query,
+// so it reads like every other call here.
+const THREADS_QUERY = "query($owner: String!, $name: String!, $number: Int!, $after: String) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { isResolved isOutdated path line originalLine comments(first: 100) { nodes { author { login } createdAt body } } } } } } }";
+
+// The line threads of a `reviewThreads` page, each with its comments in order. `line` is the
+// line the thread stood on when its code has since changed (`outdated`).
+export const threadsOf = (nodes) => (nodes ?? []).map((t) => ({
+  file: t.path, line: t.line ?? t.originalLine, resolved: t.isResolved === true, outdated: t.isOutdated === true,
+  comments: (t.comments?.nodes ?? []).map((c) => ({ author: c.author?.login, at: c.createdAt, body: c.body })),
+}));
+
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8").replace(/^﻿/, ""));
 const readIf = (file) => (fs.existsSync(file) ? readJson(file) : null);
 function writeJson(file, value) {
@@ -238,12 +250,21 @@ export async function main([command, target, source], deps = {}) {
       issues.push({ url: i.url, title: i.title, state: i.state, body: i.body,
         comments: (i.comments ?? []).map((c) => ({ author: c.author?.login, at: c.createdAt, body: c.body })) });
     }
-    const threads = (await json(pr.repository, "api", `repos/${pr.repository}/pulls/${pr.number}/comments?per_page=100`, "--paginate", "--slurp")).flat();
+    const [owner, name] = pr.repository.split("/");
+    const threads = [];
+    for (let after = null, more = true; more;) {
+      const answer = await json(pr.repository, "api", "graphql", "-f", `query=${THREADS_QUERY}`,
+        "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${pr.number}`, ...(after ? ["-f", `after=${after}`] : []));
+      const page = answer.data?.repository?.pullRequest?.reviewThreads;
+      threads.push(...threadsOf(page?.nodes));
+      after = page?.pageInfo?.endCursor ?? null;
+      more = page?.pageInfo?.hasNextPage === true && after !== null;
+    }
     return {
       issues,
       comments: (facts.comments ?? []).map((c) => ({ author: c.author?.login, at: c.createdAt, body: c.body })),
       reviews: (facts.reviews ?? []).filter((r) => filled(r.body)).map((r) => ({ author: r.author?.login, state: r.state, at: r.submittedAt, body: r.body })),
-      threads: threads.map((c) => ({ author: c.user?.login, file: c.path, line: c.line ?? c.original_line, at: c.created_at, ...(c.in_reply_to_id ? { replyTo: c.in_reply_to_id } : {}), id: c.id, body: c.body })),
+      threads,
     };
   }
 

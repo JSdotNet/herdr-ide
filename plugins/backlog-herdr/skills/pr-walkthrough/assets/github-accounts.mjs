@@ -213,6 +213,14 @@ export async function runGh(repository, args, deps = {}) {
   const tokenRun = await run("gh", ["auth", "token", "--hostname", GITHUB_HOST, "--user", login], { env: baseEnv });
   const token = tokenRun.code === 0 ? firstLine(tokenRun.stdout) : "";
   if (!token) {
+    // gh did not run at all, so it said nothing about the account: not a sign-in to repair.
+    if (tokenRun.code === null) {
+      const detail = withoutTokens(firstLine(tokenRun.stderr));
+      return {
+        ok: false, code: null, stdout: "", stderr: "", repository, account: login,
+        error: `gh could not be started for ${repository} as ${as}${detail ? ` (${detail})` : ""}. Check that gh is installed and on the PATH.`,
+      };
+    }
     const why = withoutTokens(firstLine(tokenRun.stderr)) || "gh has no token for it";
     if (/unknown flag/i.test(why)) {
       return {

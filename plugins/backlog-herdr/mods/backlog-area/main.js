@@ -50,11 +50,11 @@ import {
 import { claudeFiles } from "./claude-files.js";
 import { BacklogClient } from "./backlog.js";
 import { accountsFromStatus, activeRepositories, choiceFor, choiceState, choicesFrom, choicesText, githubAccountsPath, withChoice } from "./github-accounts.js";
-import { railButtons, selectMode, startCommand, switcherButtons } from "./menu-modes.js";
+import { MENU_STARTED, railButtons, selectMode, startReset, switcherButtons } from "./menu-modes.js";
 import { PICKED_REVIEW, SELECTED, backToReview, followedSessionName, sessionHeaderKind, sessionHeaderName, sessionHeaderTip } from "./scope.js";
 import { CONTENT, autoCollapse, emptyLabel, holdsOpen, shownTabs, tabMark, toolKey, warmTab } from "./tool-tabs.js";
 import {
-  AGENT_SETTINGS_COMMAND, ANSWER_COMMAND, PICKED_QUESTION, answerPick, NEW_SESSION_COMMAND, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW,
+  AGENT_SETTINGS_COMMAND, ANSWER_COMMAND, PICKED_QUESTION, answerPick, NEW_SESSION_COMMAND, notificationsCommands, opensNotifications,
   TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS,
   REVIEW_COMMAND, REVIEW_VIEW, ACTIVITY_HELD, activityButton, activityOnPage, onPage, sessionTabs, commandCopy, headerButtons, restorableIds, settingsTabFrom,
 } from "./buttons.js";
@@ -72,7 +72,9 @@ const REVIEWS = "backlog.reviews";
 const DISPATCH = "backlog.queue.dispatch";
 const VIEWS = { stack: "views" };
 // The app start whose session header last applied the layout settings. shared() is persisted, so
-// the flag holds a token of this start rather than `true`: a restart applies them again.
+// the flag holds a token of this start rather than `true`: a restart applies them again. The
+// module runs once for every copy, so START is one token per app start (./menu-modes.js startReset
+// compares it too).
 const APPLIED = "backlog.layoutApplied";
 const START = `${Date.now()}-${Math.random()}`;
 // An account's Claude folder, read wherever it is (./claude-files.js, backlog-agents' copy).
@@ -128,8 +130,7 @@ export function openNewSession() {
 // toast, the palette, a Notifications row.
 export function openNotifications() {
   expand("session");
-  run("layout.select", { ...NOTIFICATIONS_VIEW });
-  runCommand(selectMode("notifications"));
+  for (const c of notificationsCommands()) runCommand(c);
 }
 
 // Shows backlog-reviews' page of the pull request written to backlog.selectedReview just before by a
@@ -147,6 +148,15 @@ const runCommand = (c) => { if (c) run(c.command, c.args); };
 function showMode(id, { open = false } = {}) {
   if (open) expand("sidebar");
   runCommand(selectMode(id));
+}
+
+// Puts the Menu back in Work once per app start, from whichever copy starts first
+// (./menu-modes.js startReset): herdr keeps a stack's child across restarts.
+function resetMenu() {
+  const was = shared(MENU_STARTED);
+  const { started, command } = startReset(tree(), was, START);
+  if (started !== was) setShared(MENU_STARTED, started);
+  runCommand(command);
 }
 
 // Keeps the Activity pane off the pages and brings it back after (./buttons.js).
@@ -351,17 +361,18 @@ const switchView = (t, on) => div().w(34).h(18).flex_none().rounded(9).p(2).flex
   .child(div().size(12).rounded(6).bg(on ? t.background : t.muted));
 
 // Where a switch that cannot go off says why.
-const GUARD = { sidebar: "The last menu list shown: turn the Menu off instead.", tools: "The last tool tab shown: turn Tool panes off instead." };
+const GUARD = { sidebar: "The last Work list shown: turn the Menu off instead.", tools: "The last tool tab shown: turn Tool panes off instead." };
 
 export default class Area extends View {
   // A dialog copy (props.overlay) is the Backlog settings dialog. Every other copy hears the palette's
   // New session and Backlog agents settings (mod.json), and only the first header or rail shown
-  // (./buttons.js commandCopy) runs them; the session header also applies the stored layout settings
-  // once per app start.
+  // (./buttons.js commandCopy) runs them, and the first to start puts the Menu back in Work; the
+  // session header also applies the stored layout settings once per app start.
   init(_props, cx) {
     const p = props() ?? {};
     if (p.overlay) return this.initDialog(cx);
     if (checking()) return;
+    resetMenu();
     // The tools header keeps the active tab among the ones drawn, and collapses the area to its rail
     // while no tab has content (Decision N1, ./tool-tabs.js autoCollapse).
     if (p.area === "tools" && !p.rail && p.stack === TOOL_TABS) {
@@ -383,8 +394,6 @@ export default class Area extends View {
     }
     if (p.area === "session" && !p.rail && !p.footer && shared(APPLIED) !== START) {
       setShared(APPLIED, START);
-      // herdr keeps a stack's child across restarts; the Menu starts in Work all the same.
-      runCommand(startCommand(tree()));
       // A start that cannot apply them leaves the layout as herdr restored it.
       cx.spawn(async () => {
         try {
@@ -399,9 +408,11 @@ export default class Area extends View {
         const mine = area ? `${area}-${isRail ? "rail" : "head"}` : null;
         if (mine && commandCopy(tree()) === mine) {
           if (command === NEW_SESSION_COMMAND) openNewSession();
-          else if (command === NOTIFICATIONS_COMMAND) openNotifications();
+          else if (opensNotifications(command)) {
+            if (command === ANSWER_COMMAND) setShared(PICKED_QUESTION, answerPick());
+            openNotifications();
+          }
           else if (command === REVIEW_COMMAND) openReview();
-          else if (command === ANSWER_COMMAND) { setShared(PICKED_QUESTION, answerPick()); openNotifications(); }
           else if (command === AGENT_SETTINGS_COMMAND) openSettings("agents");
         }
         // Full screen changes which copies show, so the first shown copy could change between two
