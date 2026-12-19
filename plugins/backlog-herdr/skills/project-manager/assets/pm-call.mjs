@@ -6,12 +6,15 @@
 //   node pm-call.mjs steer <owner/name> <session id> @file              send a steer to its terminal (hc send)
 //   node pm-call.mjs followed <owner/name> <run id> @file               record a blocked run's follow-up
 //   node pm-call.mjs close <owner/name>                                 move entries whose pull request merged to Done
+//   node pm-call.mjs release <owner/name> --session <id>                release what its finished sessions used
 //   node pm-call.mjs prs <owner/name>                                   its open pull requests with a new head, and the merge order
 //   node pm-call.mjs verdict <owner/name> <number> @file                record one verdict for a pull request's head commit
 //   node pm-call.mjs noted <owner/name> <number>                        record its verdict note against the entry (comment)
 //   node pm-call.mjs gates <owner/name>                                 the gates Backlog holds for it, each routed
-//   node pm-call.mjs facts <owner/name> <run id> @file                  a held gate's scripted checks, for its judge
-//   node pm-call.mjs decide <owner/name> <run id> [@judge]              approve the gate, or pass it to the person
+//   node pm-call.mjs facts <owner/name> <run id> @file [--gate-provider <p>] [--gate-model <m>]
+//                                                                       a held gate's scripted checks, for its judge
+//   node pm-call.mjs decide <owner/name> <run id> [@judge] [--gate-provider <p>] [--gate-model <m>]
+//                                                                       approve the gate, or pass it to the person
 //   node pm-call.mjs answer <owner/name> <question id> @file            answer through Backlog's answer flow
 //   node pm-call.mjs up <owner/name> <question id>                      pass a question up: the orchestrator's inbox
 //   node pm-call.mjs settle <owner/name> <question id>                  remove an inbox file once acted on
@@ -31,14 +34,19 @@
 // shows: the app records each answer, with its settledBy line, and each gate approved from the call
 // itself, and this records each steer, verdict — with its pull request, head commit and the merge
 // order then, which the orchestrator's mend reads back (local ADR 0038 §6) — gate passed to the
-// person and follow-up. Per repository, ~/.config/herdr-app/backlog/project-manager/ keeps only what
-// it routed, steered and followed up (<owner__name>.json), so nothing is weighed or sent twice, and
-// its heartbeat (checked-in/<owner__name>.json, which the orchestrator's liveness reads). Nothing
-// here writes into a repository, and nothing here writes to GitHub: `gh` is only read.
+// person and follow-up. Per repository, ~/.config/herdr-app/backlog/project-manager/<owner__name>.json
+// keeps what it routed, steered and followed up, so nothing is weighed or sent twice, the limits its
+// last check-in read, and the sessions it released (`released`, by transcript id); beside it, its
+// heartbeat (checked-in/<owner__name>.json, which the orchestrator's liveness reads). It reads the
+// orchestrator's orchestrator-sessions.json to find its repository's sessions and never writes it.
+// Release (local ADR 0080 §2 item 9) runs herdr-host.mjs' cleanUp — `git worktree remove`,
+// `docker` and `herdr-app do tab.close` — on its own repository's finished sessions; beyond that,
+// nothing here writes into a repository, and nothing here writes to GitHub: `gh` is only read.
 //
 // BACKLOG_HERDR_PM_CALL, a script run as `node <script> <tool> <arguments as JSON>` that prints
-// the result, stands in for the grant in tests; BACKLOG_HERDR_PM_GH, BACKLOG_HERDR_PM_GIT and
-// BACKLOG_HERDR_PM_HC, scripts run as `node <script> <arguments…>`, for `gh`, `git` and `hc`.
+// the result, stands in for the grant in tests; BACKLOG_HERDR_PM_GH, BACKLOG_HERDR_PM_GIT,
+// BACKLOG_HERDR_PM_HC, BACKLOG_HERDR_PM_DOCKER and BACKLOG_HERDR_PM_HERDR_APP, scripts run as
+// `node <script> <arguments…>`, for `gh`, `git`, `hc`, `docker` and `herdr-app`.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -47,7 +55,7 @@ import path from "node:path";
 
 import { claudeFolders, repositoryOfOrigin, settingsFrom, settingsPath } from "../../execute-plan/assets/agent-settings.mjs";
 import { labelsOf } from "../../execute-plan/assets/plan-children.mjs";
-import { sendOutcome } from "../../orchestrator/assets/herdr-host.mjs";
+import { herdrHost, sendOutcome } from "../../orchestrator/assets/herdr-host.mjs";
 import { limitsFrom } from "../../orchestrator/assets/orchestrator-logic.mjs";
 import { callAsProjectManager } from "./pm-grant.mjs";
 import {
@@ -57,8 +65,10 @@ import {
     closingPullRequests,
     answerArgsOf,
     digestLineOf,
+    decideGateArgsOf,
     filesOf,
     gateChecksOf,
+    gateJudgeOf,
     gateDecisionOf,
     gateRouteOf,
     MAX_HEARTBEAT_MINUTES,
@@ -72,6 +82,9 @@ import {
     mergedSinceOf,
     passUpOf,
     planChildRecordsOf,
+    pullRequestOfRecord,
+    releaseEnded,
+    releaseLine,
     returnedOf,
     routeAll,
     sessionOf,
@@ -88,14 +101,16 @@ const CHECKED_IN = path.join(STATE_DIR, "checked-in");
 // What the orchestrator started, fixers included: the sessions list_sessions may not place in the clone.
 const ORCHESTRATED = path.join(CONFIG, "orchestrator-sessions.json");
 
-// `gh` and `git` may be stood in for by a script (tests); everything else runs as named.
-const STAND_IN = { gh: "BACKLOG_HERDR_PM_GH", git: "BACKLOG_HERDR_PM_GIT", hc: "BACKLOG_HERDR_PM_HC" };
+// `gh`, `git`, `hc`, `docker` and `herdr-app` may be stood in for by a script (tests).
+const STAND_IN = { gh: "BACKLOG_HERDR_PM_GH", git: "BACKLOG_HERDR_PM_GIT", hc: "BACKLOG_HERDR_PM_HC", docker: "BACKLOG_HERDR_PM_DOCKER", "herdr-app": "BACKLOG_HERDR_PM_HERDR_APP" };
 
 const run = (command, args) => {
     const fake = STAND_IN[command] ? process.env[STAND_IN[command]] : null;
     if (fake) [command, args] = [process.execPath, [fake, ...args]];
     const answer = spawnSync(command, args, { encoding: "utf8", windowsHide: true, timeout: 120_000 });
-    if (answer.error) return { status: 127, stdout: "", stderr: answer.error.message };
+    // 127 only for a program that is not there; a timeout or any other spawn failure is 124, so
+    // Release never reads a docker that hangs as no docker at all.
+    if (answer.error) return { status: answer.error.code === "ENOENT" ? 127 : 124, stdout: "", stderr: answer.error.message };
     return { status: answer.status ?? 1, stdout: answer.stdout ?? "", stderr: answer.stderr ?? "" };
 };
 
@@ -164,6 +179,75 @@ function orchestrated(repository) {
     return (Array.isArray(records) ? records : [])
         .filter((r) => r?.transcriptId && String(r.repository ?? "").toLowerCase() === repository.toLowerCase())
         .map((r) => ({ ...r, lastActivityAt: transcriptWrite(r) }));
+}
+
+// The orchestrator's records of this repository's sessions, read only: herdr-host.mjs' cleanUp
+// runs over them, and each write it makes — the terminal it found, the session released — goes to
+// this project manager's own state (`released`, `terminals`), never to orchestrator-sessions.json.
+// A terminal it found is kept with when it was found, and stands for the record's only while the
+// orchestrator records none, it is not the one the session was resumed away from
+// (`previousTerminal`), and it was found after the session last started (`startedAt`). A record
+// resumed — `previousTerminal` written — whose new terminal the orchestrator has not recorded yet
+// is live: it is left out, so nothing of it is released.
+function keptTerminal(record, kept) {
+    const found = typeof kept === "string" ? { address: kept, at: null } : kept;
+    if (!found?.address || found.address === record.previousTerminal) return null;
+    if (Number.isFinite(record.startedAt) && !(Number.isFinite(found.at) && found.at >= record.startedAt)) return null;
+    return found.address;
+}
+
+function releaseRecords(repository) {
+    const recorded = () => {
+        if (!fs.existsSync(ORCHESTRATED)) return [];
+        const held = JSON.parse(fs.readFileSync(ORCHESTRATED, "utf8"));
+        return (Array.isArray(held) ? held : []).filter((r) => r?.transcriptId && String(r.repository ?? "").toLowerCase() === repository.toLowerCase());
+    };
+    return {
+        all() {
+            const { released = {}, terminals = {} } = readState(repository);
+            return recorded()
+                .map((r) => ({ ...r, terminal: r.terminal ?? keptTerminal(r, terminals[r.transcriptId]) ?? null }))
+                .filter((r) => r.terminal || !("previousTerminal" in r))
+                .map((r) => ({ ...r, ...(released[r.transcriptId]?.cleanedAt ? { cleanedAt: released[r.transcriptId].cleanedAt } : {}) }));
+        },
+        put({ transcriptId, terminal, cleanedAt }) {
+            const state = readState(repository);
+            if (terminal) state.terminals = { ...(state.terminals ?? {}), [transcriptId]: { address: terminal, at: Date.now() } };
+            if (cleanedAt) state.released = { ...(state.released ?? {}), [transcriptId]: { cleanedAt, at: new Date().toISOString() } };
+            writeState(repository, state);
+        },
+        // A terminal kept for a record the orchestrator has since given its own is dropped.
+        prune() {
+            const state = readState(repository);
+            const own = new Set(recorded().filter((r) => r.terminal).map((r) => r.transcriptId));
+            const kept = Object.entries(state.terminals ?? {}).filter(([id]) => !own.has(id));
+            if (kept.length === Object.keys(state.terminals ?? {}).length) return;
+            state.terminals = Object.fromEntries(kept);
+            writeState(repository, state);
+        },
+    };
+}
+
+// Release (local ADR 0080 §2 item 9): each of its repository's sessions whose pull request merged or
+// closed and whose tab ended, through herdr-host.mjs' cleanUp. The limits are read now, by a check-in
+// under its grant — never the last tick's — and nothing is released while the kill switch is on or
+// when they cannot be read.
+async function release(repository, rest = []) {
+    const sessionId = optionOf(rest, "session", process.env.CLAUDE_CODE_SESSION_ID ?? null);
+    const held = (why) => ({ repository, stopped: false, held: why, outcomes: [], line: null });
+    if (!sessionId) return held("the limits cannot be read: release needs --session <this session's id> to check in");
+    let limits;
+    try {
+        limits = limitsFrom({ checkIn: await call(repository, "check_in", { kind: "project-manager", sessionId, state: "working", repository }) });
+    } catch (failure) {
+        return held(`the limits cannot be read: ${failure?.message ?? String(failure)}`);
+    }
+    if (!limits) return held("the limits cannot be read: the check-in answered none");
+    const records = releaseRecords(repository);
+    records.prune();
+    const host = herdrHost({ run, records, newId: () => { throw new Error("Release starts no session."); }, launcher: "" });
+    const answer = await releaseEnded({ host, records, repository, limits, pullRequestOf: (record) => pullRequestOfRecord(record, { run, repositoryOf: () => repository }) });
+    return { repository, ...answer, line: releaseLine(answer.outcomes) };
 }
 
 // The herdr children of its recorded plan sessions whose worktree is in this repository, each with
@@ -605,7 +689,15 @@ function headAt(repository, worktree) {
     return { pr, head: pr?.headRefOid ?? (local.status === 0 ? local.stdout.trim() : null), branch: name || null };
 }
 
-function facts(repository, runId, spec) {
+// The gate judge's provider and model from --gate-provider and --gate-model (the skill's
+// gateProvider and gateModel), or null when neither is given: then facts' own, else this session's.
+const judgeOnOf = (rest) => {
+    const provider = optionOf(rest, "gate-provider");
+    const model = optionOf(rest, "gate-model");
+    return provider === null && model === null ? null : gateJudgeOf({ provider, model });
+};
+
+function facts(repository, runId, spec, rest = []) {
     const { worktree = null, stages = null, protectedPaths = [], base = null, itemSpentTokens = null } = spec ? readFileArg(spec) : {};
     const state = readState(repository);
     const gate = state.held.find((g) => String(g.runId) === String(runId));
@@ -618,7 +710,8 @@ function facts(repository, runId, spec) {
     }
     const failures = gateChecksOf({ files, protectedPaths, pr, stages, limits: state.limits, entryId: gate.entryId, itemSpentTokens });
     if (!head) failures.push("its head commit could not be read, so the checks cannot be tied to what is approved");
-    state.facts[gateKey(gate)] = { failures, pr: pr?.number ?? null, head, worktree };
+    const judgeOn = judgeOnOf(rest) ?? gateJudgeOf();
+    state.facts[gateKey(gate)] = { failures, pr: pr?.number ?? null, head, worktree, judgeOn };
     writeState(repository, state);
     return {
         runId: gate.runId,
@@ -633,21 +726,27 @@ function facts(repository, runId, spec) {
         // Otherwise `decide` with no judge passes it to the person now.
         judge: failures.length === 0 && Boolean(gate.approval),
         brief: path.join(import.meta.dirname, "gate-judge.md"),
+        // What the judge runs on: null is this session's provider or model.
+        gateProvider: judgeOn.provider,
+        gateModel: judgeOn.model,
     };
 }
 
 // The gate decided: decide_gate approves it — the app records that in its digest, delegated under
 // the person's queue approval — only when gateDecisionOf allows; otherwise it is the person's, with
 // every reason, recorded here. It never revises or declines a gate.
-async function decide(repository, runId, spec) {
-    const judge = spec ? readFileArg(spec) : null;
+async function decide(repository, runId, spec, rest = []) {
+    const reported = spec ? readFileArg(spec) : null;
     const state = readState(repository);
     const gate = state.held.find((g) => String(g.runId) === String(runId));
     if (!gate) throw new Error(`Run ${runId} stands at no gate held for ${repository} in the last gates.`);
     const key = gateKey(gate);
     if (state.gates[key]) throw new Error(`The gate ${gate.gate} of run ${runId} was decided already.`);
     const checked = state.facts[key];
-    if (gate.approval && judge && !checked) throw new Error(`Run facts for run ${runId} first: a gate is never approved unchecked.`);
+    if (gate.approval && reported && !checked) throw new Error(`Run facts for run ${runId} first: a gate is never approved unchecked.`);
+    // What judged it: this call's settings, else facts', else this session's as the judge reported it.
+    const judgeOn = judgeOnOf(rest) ?? checked?.judgeOn ?? gateJudgeOf();
+    const judge = reported ? { ...reported, provider: judgeOn.provider ?? reported.provider ?? null, model: judgeOn.model ?? reported.model ?? null } : null;
     let outcome = gateDecisionOf({ gate, failures: checked?.failures ?? [], judge });
     // The change moved since its checks were read: they no longer speak for it.
     if (outcome.decision === "approve" && headAt(repository, checked.worktree).head !== checked.head) {
@@ -655,7 +754,7 @@ async function decide(repository, runId, spec) {
     }
     if (outcome.decision === "approve") {
         try {
-            const answered = await call(repository, "decide_gate", { runId: gate.runId, gate: gate.gate, decision: "approve", note: outcome.note });
+            const answered = await call(repository, "decide_gate", decideGateArgsOf({ gate, note: outcome.note, judgeOn, judge }));
             if (answered?.by === "project-manager" && answered?.decision === "approve") {
                 state.gates[key] = { decision: "approve", at: new Date().toISOString() };
                 writeState(repository, state);
@@ -666,6 +765,11 @@ async function decide(repository, runId, spec) {
             writeState(repository, state);
             return { runId: gate.runId, gate: gate.gate, decision: "elsewhere", answered };
         } catch (failure) {
+            // The checks are still running, or no pull request is open yet: nothing is decided, and
+            // the next tick tries again while Backlog still holds the gate for this project manager.
+            if (/sequencer\.checks_pending/.test(failure?.message ?? "")) {
+                return { runId: gate.runId, gate: gate.gate, decision: "pending", reasons: [failure.message] };
+            }
             // Backlog refused it — not queued work, say: the person's after all.
             outcome = { decision: "person", reasons: [`Backlog refused the approval: ${failure?.message ?? failure}`] };
         }
@@ -740,9 +844,11 @@ async function passThrough(repository, tool, spec) {
     return call(repository, tool, spec ? readFileArg(spec) : {});
 }
 
+const GATE_OPTIONS = new Set(["--gate-provider", "--gate-model"]);
+
 async function main([command, repository, ...rest]) {
     if (!command || !repository || !/^[^/\s]+\/[^/\s]+$/.test(repository)) {
-        throw new Error("Usage: node pm-call.mjs <tick|watch|steer|followed|close|prs|verdict|noted|gates|facts|decide|answer|up|settle|person|digest|call> <owner/name> [...]");
+        throw new Error("Usage: node pm-call.mjs <tick|watch|steer|followed|close|release|prs|verdict|noted|gates|facts|decide|answer|up|settle|person|digest|call> <owner/name> [...]");
     }
     switch (command) {
         case "tick":
@@ -755,6 +861,8 @@ async function main([command, repository, ...rest]) {
             return followed(repository, rest[0], rest[1]);
         case "close":
             return close(repository);
+        case "release":
+            return release(repository, rest);
         case "prs":
             return prs(repository);
         case "verdict":
@@ -764,9 +872,14 @@ async function main([command, repository, ...rest]) {
         case "gates":
             return gates(repository);
         case "facts":
-            return facts(repository, rest[0], rest[1]);
-        case "decide":
-            return decide(repository, rest[0], rest[1]);
+        case "decide": {
+            // The judge file, when given, comes before the --gate-provider and --gate-model options;
+            // any other option is refused, so a misspelt one never passes for this session's judge.
+            const spec = rest[1] && !String(rest[1]).startsWith("--") ? rest[1] : null;
+            const unknown = rest.slice(1).filter((a, i, all) => String(a).startsWith("--") && !GATE_OPTIONS.has(a) && !GATE_OPTIONS.has(all[i - 1]));
+            if (unknown.length) throw new Error(`${command} takes --gate-provider and --gate-model; not ${unknown.join(", ")}.`);
+            return (command === "facts" ? facts : decide)(repository, rest[0], spec, rest.slice(1));
+        }
         case "answer": {
             // Its settling line is checked before the call and travels with it: the app records the
             // answer, with that line, in its digest from the call itself.

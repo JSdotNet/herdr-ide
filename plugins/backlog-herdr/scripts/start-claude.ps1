@@ -56,7 +56,7 @@
   worktree it started the session in. The launcher takes it out of claude's arguments, sets
   BACKLOG_WORKTREE to it in claude's environment — the path the session's compose, devcontainer and
   Aspire runs label their containers, volumes and networks with (backlog.worktree=<folder>), so the
-  orchestrator's Clean Up removes only what this worktree owns — and keeps it in the resume command.
+  project manager's Release removes only what this worktree owns — and keeps it in the resume command.
   Without it, BACKLOG_WORKTREE is cleared, so a labelled shell passes no worktree on. The option
   without a folder is refused with exit code 2. The orchestrator reads the line below:
   # accepts: --backlog-worktree

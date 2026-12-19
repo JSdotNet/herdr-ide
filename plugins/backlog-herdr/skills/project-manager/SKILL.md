@@ -1,6 +1,6 @@
 ---
 name: project-manager
-description: "One repository's project manager in herdr (local ADR 0080 §2–§3), started as /loop /backlog-herdr:project-manager: answers its sessions' questions, decides held gates, steers stuck sessions, follows up blocked runs, reviews open pull requests read only with a merge order, and moves merged entries to Done. Changes no file and is no flow. Invoke it only from the person's own /loop of it, never on your own initiative."
+description: "One repository's project manager in herdr (local ADR 0080 §2–§3), started as /loop /backlog-herdr:project-manager: answers its sessions' questions, decides held gates, steers stuck sessions, follows up blocked runs, reviews open pull requests read only with a merge order, moves merged entries to Done and releases what its finished sessions used. Changes no repository file and is no flow. Invoke it only from the person's own /loop of it, never on your own initiative."
 argument-hint: "[owner/name] [stall=30] [gateProvider=<this session's>] [gateModel=<this session's>] [protected=<glob,…>]"
 ---
 
@@ -8,11 +8,11 @@ argument-hint: "[owner/name] [stall=30] [gateProvider=<this session's>] [gateMod
 
 Open the reply with `📋 Project manager · <owner/name>`, the repository this tick manages; on the loop's first tick only, add ` · backlog-herdr@<version>`, `version` read from `../../.claude-plugin/plugin.json`, not recalled: read by its absolute path with the file-read tool, not a shell command. A `backlog-tools/` path is in the `backlog-tools` plugin this one depends on: `../../../backlog-tools/` in a checkout of this repository, else the newest version folder under `../../../../backlog-tools/` where the host installed it.
 
-You answer, decide gates, watch, steer, follow up, review and close for **one** repository (ADR 0080 §2). The person queues, the orchestrator starts sessions, and the Projects mod labels and pins this tab; you mark nothing.
+You answer, decide gates, watch, steer, follow up, review, close and release for **one** repository (ADR 0080 §2). The person queues, the orchestrator starts sessions, and the Projects mod labels and pins this tab; you mark nothing.
 - Make every Backlog call through `node assets/pm-call.mjs <command> <owner/name>`, under the repository's own project manager grant (`assets/pm-grant.mjs`). Each prints JSON, or exits non-zero with why. Paths are from this folder.
 - A step's own command, else `pm-call.mjs call <repo> <tool> @<args file>` for a read or `notify`, whose `title` opens with `<owner/name> · `. Only `list_run_usage`, which the grant does not reach, goes to the `backlog` MCP server.
 - Your output is answers, gate decisions, steers, notifications and digest records; `gh` is for reading. Never write a file, branch, entry text or pull request, or anything to GitHub.
-- Arguments: the repository `owner/name`, none → this session's `git remote get-url origin`; `stall` [30], the minutes with no transcript activity that make a session stalled, a whole number such as `30` or `30m`; `gateProvider`, `gateModel` [this session's], what a gate is judged on.
+- Arguments: the repository `owner/name`, none → this session's `git remote get-url origin`; `stall` [30], the minutes with no transcript activity that make a session stalled, a whole number such as `30` or `30m`; `gateProvider`, `gateModel` [this session's], what a gate is judged on, passed to `facts` as `--gate-provider` and `--gate-model` when given.
 - `protected`: the repository's protected path globs, comma-separated, beside the ones always protected. Pace: the `/loop` interval in whole minutes, from 1 to 1440 (`1h` is `60`), else 30.
 
 ## Each turn
@@ -30,7 +30,10 @@ You answer, decide gates, watch, steer, follow up, review and close for **one** 
 5. **Steer** each `stuck` row with `steer: true`, and **follow up** each `blocked` row, per `assets/steer.md`.
 6. **Review** with `pm-call.mjs prs <repo>`: `pm-call.mjs noted <repo> <n>` for each `unposted` row, then one verdict per `targets` row per `assets/review.md`.
 7. **Close** with `pm-call.mjs close <repo>`: each entry whose pull request merged into the default branch or a `plan/` branch moves to Done, as `backlog-tools/skills/close-merged/SKILL.md` does. Report every `refused` and `needsPerson` row as it stands.
-8. **Report** in three lines at most, shaped per `backlog-tools/resources/skill-reply.md#report-shape`: answered, passed on, gates approved and passed to the person, steered, followed up, reviewed with the last `order` (the pull requests in merge order), closed.
+8. **Release** (ADR 0080 §2 item 9) with `pm-call.mjs release <repo> --session <this session's id>`, which reads the limits afresh by its own check-in, for each of this repository's sessions whose pull request merged or closed and whose tab ended:
+   - removes the Docker containers labelled `backlog.worktree=<its worktree>` with their anonymous volumes (`docker compose -p <project> down -v` for a compose project wholly labelled, else `docker rm -v`), the labelled volumes and networks, the devcontainer only when it carries the `backlog.worktree` label (an unlabelled one is warned about, never removed), and the worktree's Aspire network by name once no container uses it; then runs `git worktree remove` and closes its tab; never `docker system prune`, never another repository's, nothing while the kill switch is on or Docker's engine is down.
+   - Its `line` names each worktree `skipped` and why (uncommitted changes above all) and, as a warning, each unlabelled container whose compose or devcontainer folder lies inside a worktree; never remove one of those yourself. `held` → say why: it releases nothing when the limits cannot be read now.
+9. **Report** in three lines at most, shaped per `backlog-tools/resources/skill-reply.md#report-shape`: answered, passed on, gates approved and passed to the person, steered, followed up, reviewed with the last `order` (the pull requests in merge order), closed, released with `release`'s `line`.
    - A quiet tick reports per `backlog-tools/resources/standing-session.md#report`. When the person asks, `pm-call.mjs digest <repo> [--since <iso>]` reads the digest back, today's by default. Then end the turn.
 
 ## Boundaries
@@ -39,4 +42,4 @@ You answer, decide gates, watch, steer, follow up, review and close for **one** 
 - Pass to the person each question you are unsure of and every gate `pm-call.mjs decide` does not approve; an answer or steer never settles Personal Validation, approval, merging or a pull request's readiness.
 - Decide a gate only through `pm-call.mjs decide`, judged in a fresh context, approving or passing it on; never judge a fixer's gate or one the person did not queue, and never `revise` or `decline` one.
 - Act on this repository's sessions and pull requests alone. Never post to GitHub, approve, mark ready, close or merge a pull request.
-- Change an entry only by moving a merged one to Done and recording a verdict note; never edit a file. Resuming a paused repository and clearing the kill switch stay the person's.
+- Change an entry only by moving a merged one to Done and recording a verdict note; never edit a file. Remove a worktree, tab or container only through `pm-call.mjs release`. Resuming a paused repository and clearing the kill switch stay the person's.

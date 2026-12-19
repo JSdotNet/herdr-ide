@@ -20,14 +20,19 @@
 //               (`hc get`'s status kind) is preceded by `hc interrupt`, Esc, which ends the dialog
 //               as the person's own Esc does — Claude records the question as declined — so the
 //               send lands as the next turn (local ADR 0041 §3)
-//   Clean Up    once the session's tab ended (its terminal gone, finished or back to a bare shell)
+//   Clean Up    the project manager's Release (pm-call.mjs release, local ADR 0080 §2 item 9):
+//               once the session's tab ended (its terminal gone, finished or back to a bare shell)
 //               and its worktree holds no uncommitted change (`git status --porcelain`): the
 //               Docker resources labelled backlog.worktree=<worktree> — `docker compose -p <project>
 //               down -v` for a compose project all of whose containers carry the label, then
-//               `docker rm -f`, `docker volume rm` and `docker network rm` for what is left with
-//               it, never `docker system prune` — then `git worktree remove <worktree>` (never
-//               forced) and `herdr-app do tab.close` on the terminal's `herdr.tab`
-//               (`terminal.kill` where it has none); the record keeps `cleanedAt`
+//               `docker rm -f -v`, `docker volume rm` and `docker network rm` for what is left
+//               with it, and the Aspire networks those containers used, by name, once no container
+//               uses them; never `docker system prune` — then `git worktree remove <worktree>`
+//               (never forced) and `herdr-app do tab.close` on the terminal's `herdr.tab`
+//               (`terminal.kill` where it has none); the record keeps `cleanedAt`. It names, and
+//               leaves, each unlabelled container whose compose folder or devcontainer folder lies
+//               inside the worktree. The project manager runs it (pm-call.mjs release, local ADR
+//               0080 §2 item 9) over records whose writes go to its own state, never the orchestrator's
 //
 // A tab.new terminal has no parent, so stopping the orchestrator never stops a session it
 // started: the `--outlive-parent` semantics hold without the flag, which only `hc run` takes.
@@ -99,8 +104,8 @@ export function launcherMarks(text) {
 
 // Whether a launcher's text declares it takes --backlog-worktree (start-claude.ps1's
 // "# accepts: --backlog-worktree" line), which sets BACKLOG_WORKTREE for claude. An older launcher
-// is passed none, as with the marker: its session's resources then carry no label, and Clean Up
-// leaves them.
+// is passed none, as with the marker: its session's resources then carry no label, and the project
+// manager's Release leaves them.
 export function launcherTakesWorktree(text) {
     return /^\s*# accepts: --backlog-worktree\s*$/m.test(String(text ?? ""));
 }
@@ -213,13 +218,37 @@ export function worktreeLabelValues(folder) {
 
 const lines = (text) => String(text ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
+// What the unlabelled-container read asks docker for, one tab-separated row per container.
+const UNLABELLED_FORMAT = `{{.ID}}\t{{.Names}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "devcontainer.local_folder"}}\t{{.Label "${WORKTREE_LABEL}"}}`;
+
+// The containers `rows` (UNLABELLED_FORMAT's) names that carry no backlog.worktree label yet whose
+// compose project's working folder or devcontainer folder lies inside `folder`: what a release
+// cannot take as the worktree's, and says. { id, name, via: "compose" | "devcontainer", path }.
+export function unlabelledInside(rows, folder) {
+    const norm = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+    const root = norm(folder).toLowerCase();
+    if (!root) return [];
+    const inside = (p) => norm(p) !== "" && (norm(p).toLowerCase() === root || norm(p).toLowerCase().startsWith(`${root}/`));
+    const found = [];
+    for (const row of rows ?? []) {
+        const [id = "", name = "", workingDir = "", localFolder = "", label = ""] = String(row).split("\t").map((c) => c.trim());
+        if (!id || label) continue;
+        if (inside(workingDir)) found.push({ id, name, via: "compose", path: norm(workingDir) });
+        else if (inside(localFolder)) found.push({ id, name, via: "devcontainer", path: norm(localFolder) });
+    }
+    return found;
+}
+
 // Removes the Docker resources one worktree owns — those labelled backlog.worktree=<folder> — and
 // nothing else. A compose project goes with `docker compose -p <project> down -v` only when every
 // container in it carries the label; whatever still carries it after that goes one by one. Never
-// `docker system prune`. `call(command, args)` answers { status, stdout, stderr }. Answers what
-// it removed, `available: false` when docker cannot be asked — `installed: false` when there is no
-// docker at all, else its engine is not running — and `failed` with each command that did not
-// succeed.
+// `docker system prune`. A container's anonymous volumes go with it (`docker rm -v`); the Aspire
+// networks its containers used, which carry no label, go by name once no container uses them.
+// `call(command, args)` answers { status, stdout, stderr }. Answers what it removed, the unlabelled
+// containers inside the worktree it left (unlabelledInside) — `unlabelledUnread`, docker's reason,
+// when that read failed — `available: false` when docker cannot
+// be asked — `installed: false` when there is no docker at all, else its engine is not running —
+// and `failed` with each command that did not succeed.
 export async function removeWorktreeDocker({ call, folder }) {
     const removed = { projects: 0, containers: 0, volumes: 0, networks: 0 };
     const failed = [];
@@ -242,6 +271,16 @@ export async function removeWorktreeDocker({ call, folder }) {
         return { id: id.trim(), project: project.trim() };
     });
     const owned = new Set(containers.map((c) => c.id));
+    // Read before anything goes: the unlabelled containers inside it, and the Aspire networks its own used.
+    const everyContainer = await call("docker", ["ps", "-a", "--no-trunc", "--format", UNLABELLED_FORMAT]);
+    const unlabelled = everyContainer.status === 0 ? unlabelledInside(String(everyContainer.stdout).split(/\r?\n/).filter((l) => l.trim()), folder) : [];
+    // A read that failed is said, so the release line never reads it as no unlabelled container.
+    const unlabelledUnread = everyContainer.status === 0 ? null : (everyContainer.stderr || everyContainer.stdout || `docker exited ${everyContainer.status}`).trim();
+    const aspireNetworks = new Set();
+    if (owned.size) {
+        const inspected = await call("docker", ["inspect", "--format", "{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}", ...owned]);
+        if (inspected.status === 0) for (const name of String(inspected.stdout).split(/\s+/)) if (/^aspire-/i.test(name)) aspireNetworks.add(name);
+    }
     for (const project of [...new Set(containers.map((c) => c.project).filter(Boolean))]) {
         const all = await call("docker", ["ps", "-a", "-q", "--no-trunc", "--filter", `label=com.docker.compose.project=${project}`]);
         if (all.status !== 0 || !lines(all.stdout).every((id) => owned.has(id))) continue;
@@ -272,7 +311,14 @@ export async function removeWorktreeDocker({ call, folder }) {
         if (rm.status === 0) removed[key] = found.ids.length;
         else failed.push(`docker ${kind} rm`);
     }
-    return { available: true, removed, failed };
+    for (const name of aspireNetworks) {
+        const using = await call("docker", ["ps", "-a", "-q", "--no-trunc", "--filter", `network=${name}`]);
+        if (using.status !== 0 || lines(using.stdout).length) continue;
+        const rm = await call("docker", ["network", "rm", name]);
+        if (rm.status === 0) removed.networks += 1;
+        else failed.push(`docker network rm ${name}`);
+    }
+    return { available: true, removed, failed, unlabelled, ...(unlabelledUnread ? { unlabelledUnread } : {}) };
 }
 
 // A record store held in memory, for tests; herdr-call.mjs keeps one in a file.
@@ -477,6 +523,8 @@ export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT,
                 outcome: cleaned ? "cleaned" : "partial",
                 ...(failed.length ? { reason: `failed: ${failed.join(", ")}` } : {}),
                 removed: { ...docker.removed, worktree: present, tab },
+                ...(docker.unlabelled?.length ? { unlabelled: docker.unlabelled } : {}),
+                ...(docker.unlabelledUnread ? { unlabelledUnread: docker.unlabelledUnread } : {}),
             };
         },
     });

@@ -151,6 +151,13 @@ export function sectionSpan(headings, index, total) {
   return { start: h.line, end: next ? next.line - 1 : total };
 }
 
+// The lines of the section under headings[index] in a chapter's lines, by sectionSpan:
+// { lines, start, end }, unfiltered. { lines: [], start: -1, end: -1 } when there is no such heading.
+export function sectionLinesOf(lines, headings, index) {
+  const span = sectionSpan(headings, index, lines.length);
+  return span ? { lines: lines.slice(span.start, span.end), ...span } : { lines: [], start: -1, end: -1 };
+}
+
 // The headings as a tree: each one's children are the deeper headings under it.
 export function headingTree(headings) {
   const roots = [];

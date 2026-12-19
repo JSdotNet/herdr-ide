@@ -1,12 +1,12 @@
 ---
 name: herdr-host
-description: How the orchestrator's herdr adapter launches, delivers to, routes for, resumes, mends and cleans up after its sessions; read when a herdr-call.mjs answer needs explaining.
+description: How the orchestrator's herdr adapter launches, delivers to, routes for, resumes and mends its sessions, and what it claims at a start for the project manager to release; read when a herdr-call.mjs answer needs explaining.
 ---
 
 # The herdr session host
 
 Read when a `herdr-call.mjs` answer about a launch, an account, a delivery, a resume, a red branch,
-a mend or a clean-up needs explaining. `../assets/herdr-host.mjs` and `../assets/orchestrator-logic.mjs`
+a mend or what a start claims needs explaining. `../assets/herdr-host.mjs` and `../assets/orchestrator-logic.mjs`
 do each; this says what they do.
 
 ## Start and deliver
@@ -37,7 +37,7 @@ do each; this says what they do.
   checked out, or recorded against a session it started until that session's tab ends, is
   `watched`. Each fixer is recorded as a fixer, so its project manager passes its gate to the person.
 
-## Resume and clean up
+## Resume, claim and release
 
 - **Resume**: a session this orchestrator started whose transcript ends on Claude Code's usage-limit
   message `wait`s until the reset it names (`resetsAt`), else five hours. Then, unless the kill
@@ -45,7 +45,8 @@ do each; this says what they do.
   worktree through `../../../scripts/start-claude.ps1 --resume <transcript id>`, account and marker
   kept — or, while Claude still runs in its tab, `sent` one line to carry on, since a second Claude
   would fork the conversation. A session that ended any other way is not resumed.
-- **Clean up**, for a session whose tab ended and whose pull request merged or closed: every start
-  and resume passes its worktree to the launcher as `--backlog-worktree`, which sets
-  `BACKLOG_WORKTREE` for its runs to label by, so devcontainer and Aspire `--isolated` runs are
-  removed with it; `herdr-app do tab.close` closes the tab after `git worktree remove`.
+- **Claim**: every start and resume passes its worktree to the launcher as `--backlog-worktree`,
+  which sets `BACKLOG_WORKTREE` for its runs to label by, so devcontainer and Aspire `--isolated`
+  containers carry `backlog.worktree=<path>`. The orchestrator releases none of it (ADR 0080 §1).
+- **Release** is the repository's project manager's (ADR 0080 §2 item 9): its `pm-call.mjs release`
+  runs this adapter's `cleanUp` on its own repository's finished sessions; see its SKILL.md.

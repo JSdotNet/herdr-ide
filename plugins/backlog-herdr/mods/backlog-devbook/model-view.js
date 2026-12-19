@@ -7,7 +7,7 @@
 
 import { state as stateInk, colors } from "./backlog-theme.js";
 import { rulesOf } from "./delivery-state.js";
-import { headingsOf, sectionSpan, unfenced } from "./devbook-source.js";
+import { headingsOf, sectionLinesOf, unfenced } from "./devbook-source.js";
 import { plainText } from "./requirement-view.js";
 
 // How many of a root's members its box lists before "+ N fields".
@@ -294,7 +294,7 @@ export function fieldGroupsOf(path, markdown) {
   for (let i = at + 1; i < headings.length && headings[i].level > 2; i++) {
     const h = headings[i];
     if (h.level !== 3) continue;
-    const { start, end } = sectionSpan(headings, i, lines.length);
+    const section = sectionLinesOf(lines, headings, i).lines;
     const fields = [];
     const rules = [];
     const seen = new Set();
@@ -318,7 +318,7 @@ export function fieldGroupsOf(path, markdown) {
         if (!seen.has(key)) { seen.add(key); rules.push(target); }
       }
     };
-    for (const line of unfenced(lines.slice(start, end))) {
+    for (const line of unfenced(section)) {
       const b = BULLET.exec(line);
       if (b) {
         close();

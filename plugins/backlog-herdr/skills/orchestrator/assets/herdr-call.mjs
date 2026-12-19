@@ -5,6 +5,7 @@
 //   node herdr-call.mjs release                       give back what a restart left claimed
 //   node herdr-call.mjs deliver                       deliver every pending answer (ADR 0041)
 //   node herdr-call.mjs count                         {"working","fixers","plans","children"} started here
+//   node herdr-call.mjs room                          the room left under --sessions, from count and the check-in
 //   node herdr-call.mjs red <clone folder> [max]      read its default branch; red → its fixer first (ADR 0080 §1)
 //   node herdr-call.mjs dispatch <id> <title|@file>   claim, start and report one request (ADR 0038)
 //   node herdr-call.mjs resume [max]                  resume the sessions whose usage limit reset (ADR 0080 §1)
@@ -12,16 +13,18 @@
 //                                                     fixer per pull request a merge left behind (ADR 0038 §6)
 //   node herdr-call.mjs idle [minutes]                the sessions idle that long where no project manager runs
 //   node herdr-call.mjs route                         answer the questions project managers passed up
-//   node herdr-call.mjs cleanup                       remove what merged or closed sessions left behind
 //   node herdr-call.mjs sessions                      the requests' sessions started here, running or ended
 //   node herdr-call.mjs report                        the tick's short report, from what the commands did
 //   node herdr-call.mjs list | state <id>             the port's List and Read state, to look
 //
 // `--limits <file>` before the command gives it the check-in answer (or its `limits`) as JSON: the
 // day's budget, the entries at their cap, the paused repositories and the kill switch (local ADR
-// 0080). deliver, dispatch, mend, route, cleanup and report read it, and each reads the kill switch and the
+// 0080). deliver, dispatch, mend, route and report read it, and each reads the kill switch and the
 // paused repositories again from list_session_requests. Without it, only those two hold.
 // `--plans <n>` before the command is the plans limit dispatch holds a plan request at (2).
+// `--sessions <n>` before the command is the sessions limit (10): dispatch, red, resume and mend
+// start nothing beyond the room left under it (orchestrator-logic.mjs' roomLeft), a given [max]
+// only lowering it — working sessions, fixers and a plan's working children all count.
 // The default branches `red` read are kept in orchestrator-red.json, so every later start of a
 // repository whose branch is red is held until a read finds it green.
 //
@@ -54,24 +57,26 @@ import {
     backlogHoldOf,
     BEHIND_FIELDS,
     branchFixerFor,
-    cleanUpEnded,
     DEFAULTS,
     dispatchedSessions,
     dispatchWithinLimits,
+    holdOf,
     idleOf,
     limitsFrom,
     managersCheckedIn,
     mayDeliver,
     planLoad,
-    pullRequestOfRecord,
     recordWatchedPullRequests,
     redBranchOf,
     reportedMergeOrder,
     RESUME_MESSAGE,
     resumeDecision,
+    mendMax,
+    roomLeft,
     routeInbox,
     startBranchFixer,
     startFixerWithinLimits,
+    startsThisTick,
     startUpdater,
     tickReport,
     updatersFor,
@@ -102,7 +107,7 @@ const ROOT = process.env.BACKLOG_HERDR_WORKTREES ?? "D:/worktrees/herdr";
 const run = (command, args) => {
     const answer = spawnSync(command, args, { encoding: "utf8", windowsHide: true, timeout: 120_000 });
     // 127 only for a program that is not there; a timeout or any other spawn failure is 124, so
-    // Clean Up never reads a docker that hangs as no docker at all.
+    // no step reads a program that hangs as no program at all.
     if (answer.error) return { status: answer.error.code === "ENOENT" ? 127 : 124, stdout: "", stderr: answer.error.message };
     return { status: answer.status ?? 1, stdout: answer.stdout ?? "", stderr: answer.stderr ?? "" };
 };
@@ -155,6 +160,10 @@ const tickLog = {
         fs.mkdirSync(path.dirname(TICK), { recursive: true });
         fs.appendFileSync(TICK, `${JSON.stringify({ command, result })}\n`);
     },
+    peek() {
+        if (!fs.existsSync(TICK)) return [];
+        return fs.readFileSync(TICK, "utf8").split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+    },
     take() {
         if (!fs.existsSync(TICK)) return [];
         const lines = fs.readFileSync(TICK, "utf8").split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
@@ -202,9 +211,6 @@ const dispatcher = dispatcherName(os.hostname());
 const own = (row) => row.requestId !== null || records.all().some((r) => r.transcriptId === row.id);
 // A dispatched session, recorded against its request, that request's repository and its kind.
 const record = (transcriptId, request) => records.put({ transcriptId, requestId: request.id, repository: request.repository, kind: request.kind ?? null });
-
-// The pull request a recorded session opened, for Clean Up (orchestrator-logic.mjs).
-const pullRequestOf = (record) => pullRequestOfRecord(record, { run, repositoryOf });
 
 // herdr's terminals, live and finished.
 const terminals = () => {
@@ -331,8 +337,29 @@ async function watchPullRequests(folder) {
     return recordWatchedPullRequests({ repository, pullRequests, host, records, branchOf });
 }
 
-// The arguments with `--limits <file>` and `--plans <n>` taken out, what that file holds (or null)
-// and the plans limit.
+// The sessions counted against `sessions`: the working ones started here, the working fixers —
+// update fixers among them — and the plans' working children.
+async function counts() {
+    const counted = await countSessions({ host, own });
+    const updaters = await updatersWorking(host);
+    return { working: Math.max(0, counted.working - updaters), fixers: counted.fixers + updaters, ...planLoad({ records, rows: terminals() }) };
+}
+
+// The room left now under `sessions` (roomLeft), with what it was worked out from.
+async function roomNow(given, sessions) {
+    const counted = await counts();
+    const startsSince = startsThisTick(tickLog.peek());
+    return { ...counted, startsSince, room: roomLeft({ sessions, capacity: given?.capacity ?? null, ...counted, startsSince }) };
+}
+
+// A step's [max]: the room left, a given max only lowering it.
+async function maxOf(given, sessions, max) {
+    const { room } = await roomNow(given, sessions);
+    return max === undefined ? room : Math.min(room, Number(max));
+}
+
+// The arguments with `--limits <file>`, `--plans <n>` and `--sessions <n>` taken out, what that
+// file holds (or null), the plans limit and the sessions limit.
 function optionsOf(argv) {
     let args = [...argv];
     let given = null;
@@ -343,14 +370,17 @@ function optionsOf(argv) {
         given = file ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
         args = [...args.slice(0, at), ...args.slice(at + 2)];
     }
-    const p = args.indexOf("--plans");
-    if (p >= 0) {
+    const whole = (name) => {
+        const p = args.indexOf(name);
+        if (p < 0) return null;
         const n = Number(args[p + 1]);
-        if (!Number.isInteger(n) || n < 0) throw new Error("--plans takes a whole number, 0 or more.");
-        plans = n;
+        if (!Number.isInteger(n) || n < 0) throw new Error(`${name} takes a whole number, 0 or more.`);
         args = [...args.slice(0, p), ...args.slice(p + 2)];
-    }
-    return { args, given, plans };
+        return n;
+    };
+    plans = whole("--plans") ?? plans;
+    const sessions = whole("--sessions") ?? DEFAULTS.sessions;
+    return { args, given, plans, sessions };
 }
 
 // Backlog's limits now: the check-in's, with the kill switch and the pauses list_session_requests
@@ -361,14 +391,14 @@ async function currentLimits(given, listed = null) {
 }
 
 async function main(argv) {
-    const { args, given, plans } = optionsOf(argv);
+    const { args, given, plans, sessions } = optionsOf(argv);
     const [command, ...rest] = args;
-    const result = await step(command, rest, given, plans);
-    if (["deliver", "dispatch", "mend", "route", "cleanup", "sessions", "red", "resume", "idle"].includes(command)) tickLog.add(command, result);
+    const result = await step(command, rest, given, plans, sessions);
+    if (["deliver", "dispatch", "mend", "route", "sessions", "red", "resume", "idle"].includes(command)) tickLog.add(command, result);
     return result;
 }
 
-async function step(command, rest, given, plans = DEFAULTS.plans) {
+async function step(command, rest, given, plans = DEFAULTS.plans, sessions = DEFAULTS.sessions) {
     switch (command) {
         case "release":
             return { released: await releaseHeld({ backlog, dispatcher }) };
@@ -395,15 +425,14 @@ async function step(command, rest, given, plans = DEFAULTS.plans) {
             };
             return { outcomes: outcomes.map((o) => ({ ...o, repository: repositoryOf(o.id) })) };
         }
-        case "count": {
+        case "count":
             // A plan's children are no request started here, yet they count toward `sessions`.
             // An update fixer is no request either: it counts among the fixers, as a red pull request's does.
-            const counted = await countSessions({ host, own });
-            const updaters = await updatersWorking(host);
-            return { working: Math.max(0, counted.working - updaters), fixers: counted.fixers + updaters, ...planLoad({ records, rows: terminals() }) };
-        }
+            return counts();
+        case "room":
+            return roomNow(given, sessions);
         case "red": {
-            const [folder, max = "1"] = rest;
+            const [folder, maxGiven] = rest;
             const repo = gh(folder, ["repo", "view", "--json", "nameWithOwner,defaultBranchRef"]);
             const repository = repo.nameWithOwner;
             const branch = repo.defaultBranchRef?.name ?? "main";
@@ -415,7 +444,7 @@ async function step(command, rest, given, plans = DEFAULTS.plans) {
             if (!reading.red) return { ...reading, outcome: "green" };
             const fixer = branchFixerFor(reading, await host.list());
             if (fixer.skip) return { ...reading, outcome: fixer.skip };
-            if (Number(max) < 1) return { ...reading, outcome: "no-room" };
+            if ((await maxOf(given, sessions, maxGiven)) < 1) return { ...reading, outcome: "no-room" };
             const started = withStartAccount(await startBranchFixer(fixer, { host, folder, limits: await currentLimits(given) }), records);
             if (started.sessionId) records.put({ transcriptId: started.sessionId, repository, kind: "fixer" });
             return { ...reading, ...started };
@@ -431,11 +460,13 @@ async function step(command, rest, given, plans = DEFAULTS.plans) {
             const request = (listed?.requests ?? []).find((r) => r.id === id);
             if (!request) return { id, outcome: "gone" };
             const limits = await currentLimits(given, listed);
+            // A request Backlog holds answers its hold; any other starts only into the room left.
+            if (!holdOf(request, limits) && (await roomNow(given, sessions)).room < 1) return { id, outcome: "no-room" };
             const running = request.kind === "plan" ? planLoad({ records, rows: terminals() }).plans : 0;
             return withStartAccount(await dispatchWithinLimits(request, { backlog, host, dispatcher, title: title ?? "", limits, plans: { plans, running }, record }), records);
         }
         case "resume": {
-            const [max = "1"] = rest;
+            const max = await maxOf(given, sessions, rest[0]);
             const rows = terminals();
             const limits = await currentLimits(given);
             const now = Date.now();
@@ -500,7 +531,9 @@ async function step(command, rest, given, plans = DEFAULTS.plans) {
             return { idle };
         }
         case "mend": {
-            const [folder, max = "2"] = rest;
+            const [folder, maxGiven] = rest;
+            // Two fixers a tick at most, within the room left; a given max only lowers that.
+            const max = mendMax((await roomNow(given, sessions)).room, maxGiven);
             // First each session this orchestrator started learns the pull request its worktree has
             // checked out, working or parked, so the mend below reads it as watched until its tab ends.
             // A read that fails is said once; the mend still runs.
@@ -568,8 +601,6 @@ async function step(command, rest, given, plans = DEFAULTS.plans) {
         }
         case "route":
             return routeInbox({ inbox: fileInbox(INBOX), limits: await currentLimits(given), capacity: given?.capacity ?? null });
-        case "cleanup":
-            return cleanUpEnded({ host, records, limits: await currentLimits(given), pullRequestOf });
         case "sessions":
             return { sessions: await dispatchedSessions({ host, records }) };
         case "report": {
@@ -582,7 +613,6 @@ async function step(command, rest, given, plans = DEFAULTS.plans) {
                 delivered: of("deliver").flatMap((r) => r.outcomes ?? []),
                 mended: of("mend").flatMap((r) => r.outcomes ?? []),
                 routed: of("route").flatMap((r) => r.routed ?? []),
-                cleaned: of("cleanup").flatMap((r) => r.outcomes ?? []),
                 sessions: of("sessions").at(-1)?.sessions ?? (await dispatchedSessions({ host, records })),
                 red: of("red"),
                 resumed: of("resume").flatMap((r) => r.outcomes ?? []),
@@ -595,7 +625,7 @@ async function step(command, rest, given, plans = DEFAULTS.plans) {
         case "state":
             return { id: rest[0], state: await host.state(rest[0]) };
         default:
-            throw new Error("usage: herdr-call.mjs [--limits <file>] [--plans <n>] release | deliver | count | red <clone folder> [max] | dispatch <request id> <title>|@<file> | resume [max] | mend <clone folder> [max] | idle [minutes] | route | cleanup | sessions | report | list | state <id>");
+            throw new Error("usage: herdr-call.mjs [--limits <file>] [--plans <n>] [--sessions <n>] release | deliver | count | room | red <clone folder> [max] | dispatch <request id> <title>|@<file> | resume [max] | mend <clone folder> [max] | idle [minutes] | route | sessions | report | list | state <id>");
     }
 }
 

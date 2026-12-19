@@ -22,7 +22,7 @@
 // `path` and `anchor` are what a click opens: the chapter as the tab lists it, at that heading.
 
 import { canonicalPath } from "./delivery-state.js";
-import { anchorOf, headingsOf } from "./devbook-source.js";
+import { anchorOf, headingsOf, sectionLinesOf } from "./devbook-source.js";
 
 // ---------------------------------------------------------------------------------------------
 // Levels (DevbookQualityLevels.cs)
@@ -325,8 +325,7 @@ export function claimsOfChapter(path, markdown, { trace = null, testingLevel = 1
     const quality = folder === "arc42" && h.level === 2 && linkLevels.some((l) => QUALITY_LEVELS.includes(l));
     const kind = quality ? "quality" : ["requirement", "invariant"].includes(lower(h.meta?.type)) ? lower(h.meta.type) : null;
     if (!kind) return;
-    const next = headings.slice(i + 1).find((x) => x.level <= h.level);
-    const journeys = journeyCount(lines.slice(h.line, next ? next.line - 1 : lines.length));
+    const journeys = journeyCount(sectionLinesOf(lines, headings, i).lines);
     const linked = journeys > 0 ? [...linkLevels, E2E] : linkLevels;
     claims.push(claimOf({
       path, anchor, title, kind, boundary, folder,

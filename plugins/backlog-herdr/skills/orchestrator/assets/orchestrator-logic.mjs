@@ -15,7 +15,7 @@
 import { dispatchRequest, mendBackground } from "./dispatcher-logic.mjs";
 import { shellOnly, stateOf } from "./herdr-host.mjs";
 import { checkState, fixTitle, isFixer, isUpdater, MAX_FIXERS, updateTitle } from "./mend-logic.mjs";
-import { canCleanUp, portSession, sessionHost } from "./session-host-port.mjs";
+import { portSession, sessionHost } from "./session-host-port.mjs";
 
 // The holds, in the order the app's AgentLimitsReading.HoldOf checks them.
 export const HOLDS = Object.freeze(["kill-switch", "paused", "budget", "cap"]);
@@ -200,67 +200,6 @@ export function endedByRepository(sessions) {
     return [...byRepository.values()].map(({ counting, ...row }) => row);
 }
 
-// ── Clean up (ADR 0080 §1) ──────────────────────────────────────────────────────────────────
-//
-// After merged or closed work, the orchestrator removes what each session it started left behind:
-// its worktree, its tab, and the Docker containers, volumes and networks — a devcontainer and an
-// Aspire --isolated run's included — labelled with that worktree. A session qualifies once its
-// tab ended (the host lists it archived) and its pull request merged or closed; the host's
-// cleanUp then skips a worktree with uncommitted changes, which the report names. The kill switch
-// holds it like every other step.
-
-export const FINISHED_PR_STATES = Object.freeze(["MERGED", "CLOSED"]);
-
-// Cleans up every session in `records` this orchestrator started — a request's or a fixer's — that
-// is not yet cleaned, whose tab ended and whose pull request `pullRequestOf(record)` answers
-// { number, state } MERGED or CLOSED. One outcome per session it acted on or skipped for a reason
-// the person should hear: { transcriptId, title, folder, pr, outcome, reason?, removed? }. A
-// session still running, or whose pull request is open or not found, is passed over in silence.
-export async function cleanUpEnded({ host, records, limits = null, pullRequestOf }) {
-    sessionHost(host);
-    if (limits?.killSwitch) return { stopped: true, outcomes: [] };
-    if (!canCleanUp(host)) return { stopped: false, outcomes: [] };
-    const listed = await host.list();
-    const outcomes = [];
-    for (const record of records.all().filter((r) => r.folder && !r.cleanedAt)) {
-        const row = listed.find((s) => s.id === record.transcriptId);
-        if (row && !row.archived) continue;
-        let pr = null;
-        try {
-            pr = await pullRequestOf(record);
-        } catch (failure) {
-            outcomes.push({ transcriptId: record.transcriptId, title: record.title ?? "", folder: record.folder, pr: null, outcome: "error", reason: failure?.message ?? String(failure) });
-            continue;
-        }
-        if (!pr || !FINISHED_PR_STATES.includes(String(pr.state ?? "").toUpperCase())) continue;
-        let answer;
-        try {
-            answer = await host.cleanUp(record.transcriptId);
-        } catch (failure) {
-            answer = { outcome: "error", reason: failure?.message ?? String(failure) };
-        }
-        outcomes.push({ transcriptId: record.transcriptId, title: record.title ?? "", folder: record.folder, pr: { number: pr.number ?? null, state: String(pr.state).toUpperCase() }, ...answer });
-    }
-    return { stopped: false, outcomes };
-}
-
-// The tick report's clean-up line, or null when nothing was cleaned or skipped: how many were
-// cleaned up and what they freed, and each worktree left behind and why — uncommitted changes
-// above all, which only the person resolves.
-export function cleanupLine(outcomes) {
-    const all = outcomes ?? [];
-    if (!all.length) return null;
-    const cleaned = all.filter((o) => o.outcome === "cleaned");
-    const sum = (key) => cleaned.reduce((n, o) => n + (o.removed?.[key] ?? 0), 0);
-    const parts = [`removed ${cleaned.length}`];
-    const freed = [["projects", "compose projects"], ["containers", "containers"], ["volumes", "volumes"], ["networks", "networks"]].filter(([key]) => sum(key) > 0).map(([key, word]) => `${sum(key)} ${word}`);
-    if (freed.length) parts[0] += ` (${freed.join(", ")})`;
-    const left = all.filter((o) => o.outcome !== "cleaned");
-    if (left.length) parts.push(`skipped ${left.length}: ${left.map((o) => `${folderOf(o.folder)} (${o.reason ?? o.outcome})`).join(", ")}`);
-    return `Clean up: ${parts.join("; ")}`;
-}
-
-const folderOf = (folder) => String(folder ?? "").replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || String(folder ?? "");
 
 // ── Plans and their children (ADR 0080 §4) ──────────────────────────────────────────────────
 //
@@ -285,6 +224,37 @@ export function planLoad({ records, rows, now = Date.now() }) {
         children += rows.filter((r) => r.parent === row.address && r.state === "live" && stateOf(r) === "working").length;
     }
     return { plans, children };
+}
+
+// The room left under `sessions` (ADR 0080 §4): `sessions` less the working sessions, the working
+// fixers and the plans' working children. `capacity` is the check-in answer's: when it counted the
+// working sessions, that figure plus `startsSince`, the starts made since it, stands for the host's
+// `working`; `hasRoom: false` leaves none. Never below zero.
+export function roomLeft({ sessions = DEFAULTS.sessions, capacity = null, working = 0, fixers = 0, children = 0, startsSince = 0 } = {}) {
+    if (capacity?.hasRoom === false) return 0;
+    const counted = Number.isFinite(capacity?.workingSessions);
+    const busy = (counted ? capacity.workingSessions + startsSince : working) + fixers + children;
+    return Math.max(0, sessions - busy);
+}
+
+// The fixers a mend starts in one tick: two at most, never past the room left; a given max only
+// lowers that.
+export function mendMax(room, max) {
+    const cap = Math.min(Math.max(0, Number(room) || 0), 2);
+    return max === undefined || max === null ? cap : Math.min(cap, Number(max));
+}
+
+// The sessions this tick started that the check-in's count predates: each dispatch that holds a
+// claim and each resume. A fixer is counted among the working fixers instead, never also here.
+// `refused` counts too: it is a session already started whose `started` mark Backlog then refused
+// (dispatcher-logic.mjs' dispatchRequest), so it runs and takes room all the same.
+export function startsThisTick(log) {
+    let starts = 0;
+    for (const { command, result } of log ?? []) {
+        if (command === "dispatch" && ["started", "double", "unreported", "refused"].includes(result?.outcome)) starts += 1;
+        if (command === "resume") starts += (result?.outcomes ?? []).filter((o) => o.outcome === "relaunched" || o.outcome === "sent").length;
+    }
+    return starts;
 }
 
 // ── A red default branch comes first (ADR 0080 §1, ADR 0038 §6) ────────────────────────────
@@ -408,31 +378,6 @@ export async function recordWatchedPullRequests({ repository, pullRequests = [],
         put.push(found);
     }
     return put;
-}
-
-// The pull request a recorded session opened, for Clean Up: an update fixer's is the one it was
-// started on — it pushes to a pull request it did not open, from a branch of its own; any other
-// session's is the newest on the branch its worktree has checked out — a session switches off its
-// herdr/ branch to its own — else on the herdr/ branch it started on. `run(command, args)` answers
-// { status, stdout, stderr }; `repositoryOf(cwd)` the owner/name of a clone. { number, state } as gh
-// answers it (OPEN, MERGED, CLOSED), or null when it opened none.
-export async function pullRequestOfRecord(record, { run, repositoryOf }) {
-    const repository = record.repository ?? repositoryOf(record.cwd);
-    if (!repository) return null;
-    if (record.kind === "fixer" && Number.isInteger(record.pullRequest)) {
-        const viewed = await run("gh", ["pr", "view", String(record.pullRequest), "-R", repository, "--json", "number,state"]);
-        if (viewed.status !== 0) throw new Error(`gh pr view: ${viewed.stderr.trim() || `exit ${viewed.status}`}`);
-        return JSON.parse(viewed.stdout);
-    }
-    const current = await run("git", ["-C", record.folder, "branch", "--show-current"]);
-    const branches = [...new Set([current.status === 0 ? current.stdout.trim() : "", record.branch ?? ""].filter(Boolean))];
-    for (const branch of branches) {
-        const found = await run("gh", ["pr", "list", "-R", repository, "--head", branch, "--state", "all", "--limit", "1", "--json", "number,state"]);
-        if (found.status !== 0) throw new Error(`gh pr list: ${found.stderr.trim() || `exit ${found.status}`}`);
-        const pr = JSON.parse(found.stdout || "[]")[0];
-        if (pr) return pr;
-    }
-    return null;
 }
 
 // The whole prompt of an update fixer. Fixed: only the repository, the number and the commit vary.
@@ -749,9 +694,9 @@ const perRepository = (list) => (repositoryCounts(list) ? ` (${repositoryCounts(
 // commands answered: dispatch outcomes, deliver outcomes, mend outcomes, routed questions, the
 // dispatched sessions' reading, and the queue's hold when one stopped it.
 // `red` holds what the red-branch step answered, `resumed` the resume step's outcomes, `idle` the
-// sessions liveness flagged, `cleaned` the clean-up outcomes, and `now` the time the budget
-// forecast is read at.
-export function tickReport({ at = null, limits = null, dispatched = [], delivered = [], mended = [], routed = [], sessions = [], cleaned = [], queueHeld = null, red = [], resumed = [], idle = [], now = Date.now() } = {}) {
+// sessions liveness flagged, and `now` the time the budget forecast is read at. Releasing a
+// finished session's resources is its repository's project manager's (ADR 0080 §2), never reported here.
+export function tickReport({ at = null, limits = null, dispatched = [], delivered = [], mended = [], routed = [], sessions = [], queueHeld = null, red = [], resumed = [], idle = [], now = Date.now() } = {}) {
     const lines = [];
     const budget = limits?.budget;
     const forecast = budgetForecast(budget, now);
@@ -793,8 +738,6 @@ export function tickReport({ at = null, limits = null, dispatched = [], delivere
         lines.push(`Usage limit: resumed ${back}${waiting.length ? `, ${waiting.length} waiting${next ? ` (first reset ${String(next).slice(11, 16)} UTC)` : ""}` : ""}`);
     }
     if ((idle ?? []).length) lines.push(`Idle, no project manager: ${idle.map((i) => `${i.title ?? i.transcriptId} ${i.idleMinutes} min`).join(", ")}`);
-    const cleanup = cleanupLine(cleaned);
-    if (cleanup) lines.push(cleanup);
     const ended = endedByRepository(sessions).filter((r) => r.endedInRow > 0);
     if (ended.length) lines.push(`Ended: ${ended.map((r) => `${r.repository} ${r.endedInRow}`).join(", ")}`);
     // Each account the started sessions run under, with why it was chosen and how many.
