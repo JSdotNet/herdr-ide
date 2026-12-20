@@ -7,7 +7,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  KEEP_RESOLVED, MAX_BODY, MAX_QUOTE, addArgs, countText, deliveryText, isInside, noteFrom, notesFile, notesFor, withNote, withResolved,
+  KEEP_RESOLVED, MAX_BODY, MAX_QUOTE, addArgs, chapterArgs, countText, kindOf, deliveryText, isInside, noteFrom, notesFile, notesFor, withNote, withResolved,
 } from "./change-notes.js";
 import { argsOf, run } from "./change-notes.mjs";
 
@@ -178,4 +178,55 @@ test("no file of the mod calls the Backlog app", () => {
     const source = fs.readFileSync(path.join(HERE, file), "utf8");
     assert.doesNotMatch(source, /\bfetch\(|127\.0\.0\.1|localhost|BacklogClient|["']\.\/backlog\.js|list_annotations|resolve_annotation/, file);
   }
+});
+
+// A note on a section of a devbook chapter, left in the Devbook tab: the same list and script.
+const chapter = { path: ".devbook/arc42/05-building-block-view.md", section: "queue-a-plan", heading: "Queue a plan", quote: "The queue holds plans." };
+const saveChapter = (home, over = {}, at = 2000) =>
+  run([...chapterArgs({ session, ...chapter, body: "Who empties it?", head, ...over }), "--app-home", home], {}, at).note;
+
+test("a chapter note holds its chapter, its section and the words it is on, and no line", (t) => {
+  const home = appHome(t);
+  const line = save(home);
+  const note = saveChapter(home);
+  assert.deepEqual(stored(home), [line, {
+    id: note.id, kind: "chapter", repository: "acme/webshop", worktree: "D:/work/a b", branch: "fix/total", head: "c0ffee",
+    path: chapter.path, section: "queue-a-plan", heading: "Queue a plan", side: null, line: null, quote: "The queue holds plans.",
+    body: "Who empties it?", terminal: "t7", session: "0b7c", entry: "aa02", createdAt: 2000, sentAt: null, state: "open", resolvedAt: null,
+  }]);
+  const whole = saveChapter(home, { section: null, heading: null, quote: "" });
+  assert.deepEqual([whole.section, whole.heading, whole.quote], [null, null, null]);
+});
+
+test("a chapter note with a wrong section or path is refused", () => {
+  const chapterGiven = { ...given, kind: "chapter", path: chapter.path, line: undefined, side: undefined };
+  for (const [over, reason] of [[{ section: "a b" }, /section/], [{ section: "a`b" }, /section/], [{ path: "../x.md" }, /inside/], [{ kind: "page" }, /kind is line or chapter/]]) {
+    assert.throws(() => noteFrom({ ...chapterGiven, ...over }, "n1", 1), reason, JSON.stringify(over));
+  }
+  assert.equal(noteFrom({ ...chapterGiven, section: "two", heading: "Two\nlines" }, "n1", 1).heading, "Two lines");
+});
+
+test("each tab lists its own kind: a note kept before chapter notes is a line note", () => {
+  const old = { ...noteFrom({ ...given, worktree: session.root, terminal: "t7" }, "old", 1) };
+  const onChapter = noteFrom({ ...given, kind: "chapter", path: chapter.path, section: "x", worktree: session.root, terminal: "t7" }, "ch", 2);
+  assert.equal(kindOf(old), "line");
+  assert.equal(kindOf(onChapter), "chapter");
+  assert.deepEqual(notesFor([old, onChapter], session).map((n) => n.id), ["old"]);
+  assert.deepEqual(notesFor([old, onChapter], session, "chapter").map((n) => n.id), ["ch"]);
+});
+
+test("Send to session names a chapter note's chapter and section, never its words", () => {
+  const home = "/home/a/.config/herdr-app";
+  const text = deliveryText({ id: "n2", kind: "chapter", path: chapter.path, section: "queue-a-plan", body: "secret", quote: "secret" }, home);
+  assert.equal(text, `A review note waits on ${chapter.path}#queue-a-plan: note n2. `
+    + `Read it with \`node "${home}/mods/backlog-changes/change-notes.mjs" read --id n2 --app-home "${home}"\`, act on it, `
+    + `then mark it handled with \`node "${home}/mods/backlog-changes/change-notes.mjs" resolve --id n2 --app-home "${home}"\`.`);
+  assert.match(deliveryText({ id: "n3", kind: "chapter", path: chapter.path, section: null }, home), /waits on \.devbook\/arc42\/05-building-block-view\.md: note n3/);
+});
+
+test("a chapter note is read and resolved by the same commands", (t) => {
+  const home = appHome(t);
+  const note = saveChapter(home);
+  assert.equal(run(["read", "--id", note.id, "--app-home", home]).note.section, "queue-a-plan");
+  assert.equal(run(["resolve", "--id", note.id, "--app-home", home], {}, 3000).note.state, "resolved");
 });

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { VERDICTS, backlogLinkOf, bodyStart, chapterLabel, chapterVerdict, headerOf, linksOf } from "./reading-header.js";
 import { chapterOf } from "./devbook-source.js";
 import { colors, state } from "./backlog-theme.js";
-import { sectionAt } from "./devbook.js";
+import { noteSection } from "./devbook.js";
 
 const meta = (lines) => ["```meta", ...lines, "```"].join("\n");
 const file = (title, lines = [], body = "## Context\n\nText.\n") => `# ${title}\n\n${meta(lines)}\n\n${body}`;
@@ -42,7 +42,7 @@ test("a selection in the body still finds its section once the body's start is a
   const md = file("Desktop", [], "## Desktop App\n\nThe client.\n\n## Mobile App\n\nThe phone.\n");
   const start = bodyStart(md);
   const body = md.slice(start);
-  assert.equal(sectionAt(md, start + body.indexOf("The phone")), "mobile-app");
+  assert.equal(noteSection(md, { start: start + body.indexOf("The phone") }).section, "mobile-app");
 });
 
 test("the header carries the path, the kind tag, the title and the status", () => {

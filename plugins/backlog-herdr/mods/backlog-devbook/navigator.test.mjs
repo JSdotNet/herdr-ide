@@ -29,9 +29,8 @@ const PATHS = [
   ".devbook/design/color-scheme.md",
   ".devbook/ai/agents.md",
 ];
-const tree = devbookOf(PATHS.map((p) => chapter(p, p.endsWith("context.md") ? "active" : null)), {
-  contexts: [{ chapters: [{ path: ".devbook/domain/work/requirements.task.md", openNotes: 3 }] }],
-});
+const tree = devbookOf(PATHS.map((p) => chapter(p, p.endsWith("context.md") ? "active" : null)),
+  (p) => (p === ".devbook/domain/work/requirements.task.md" ? 3 : 0));
 const counts = (built, building, planned, drift) => ({ built, building, planned, drift, total: built + building + planned + drift });
 const DELIVERY = new Map([
   [".devbook/domain/work/requirements.task.md", { state: "building", counts: counts(50, 2, 25, 0) }],

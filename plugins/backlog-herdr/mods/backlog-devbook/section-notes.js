@@ -1,8 +1,10 @@
-// The open notes on a chapter's sections, for the orange count badge the reading pane draws on
-// each section heading that has any (design artboard Alignment, row Notes) — the badge the tree
-// row already carries for the whole chapter. Pure functions, no herdr import, so node --test reads
-// them; main.js asks devbook_list_notes and draws what they answer.
+// The open chapter notes the Devbook tab counts, from the notes kept on this computer
+// (./change-notes.js): per chapter for the tree, and per section for the orange count badge the
+// reading pane draws on each section heading that has any (design artboard Alignment, row Notes).
+// Pure functions, no herdr import, so node --test reads them; main.js reads the notes and draws
+// what they answer.
 
+import { kindOf } from "./change-notes.js";
 import { canonicalPath } from "./delivery-state.js";
 import { sectionHeadings } from "./devbook.js";
 import { plainText } from "./requirement-view.js";
@@ -10,18 +12,37 @@ import { plainText } from "./requirement-view.js";
 // A heading's text size in the reading pane, by its level: the Markdown view's own steps.
 export const HEADING_SIZES = Object.freeze({ 1: 22, 2: 18, 3: 15, 4: 14, 5: 13, 6: 13 });
 
-// The open notes per section: Map slug → count, from devbook_list_notes' `notes` at a chapter.
-// `paths` are the chapter's spellings — its path here and, for a chapter the branch renamed, its
-// path on the default branch — so a note filed at either counts. A note on the chapter as a whole
-// (no anchor), a resolved one, or one on another chapter counts for no section.
+// The open chapter notes on this repository's devbook, left from any of its worktrees: `repository`
+// is owner/name, null for a worktree with no GitHub remote, whose own notes are then the ones left
+// in `worktree`.
+export function openChapterNotes(notes, { repository = null, worktree = null } = {}) {
+  const here = String(worktree ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+  return (Array.isArray(notes) ? notes : []).filter((n) => kindOf(n) === "chapter" && n.state !== "resolved"
+    && typeof n.path === "string" && (repository ? n.repository === repository : Boolean(here) && n.worktree === here));
+}
+
+const key = (path) => canonicalPath(path).toLowerCase();
+
+// The open notes per chapter, a section's and the chapter's own alike: Map path → count, the path in
+// its canonical spelling, lower case (chapterNoteCount reads it).
+export function chapterNoteCounts(notes) {
+  const counts = new Map();
+  for (const n of notes ?? []) counts.set(key(n.path), (counts.get(key(n.path)) ?? 0) + 1);
+  return counts;
+}
+
+// A chapter's open notes from chapterNoteCounts' Map.
+export const chapterNoteCount = (counts, path) => counts?.get(key(path)) ?? 0;
+
+// The open notes per section: Map slug → count, from openChapterNotes' list. `paths` are the
+// chapter's spellings, so a note left at any of them counts. A note on the chapter as a whole, a
+// resolved one, or one on another chapter counts for no section.
 export function sectionNoteCounts(notes, paths = []) {
-  const own = new Set(paths.filter(Boolean).map((p) => canonicalPath(p).toLowerCase()));
+  const own = new Set(paths.filter(Boolean).map(key));
   const counts = new Map();
   for (const n of Array.isArray(notes) ? notes : []) {
-    if (n?.status !== "open" || typeof n.address !== "string") continue;
-    const hash = n.address.indexOf("#");
-    if (hash < 0 || !own.has(canonicalPath(n.address.slice(0, hash)).toLowerCase())) continue;
-    const slug = n.address.slice(hash + 1).trim().toLowerCase();
+    if (kindOf(n) !== "chapter" || n.state === "resolved" || typeof n.path !== "string" || !own.has(key(n.path))) continue;
+    const slug = String(n.section ?? "").trim().toLowerCase();
     if (slug) counts.set(slug, (counts.get(slug) ?? 0) + 1);
   }
   return counts;

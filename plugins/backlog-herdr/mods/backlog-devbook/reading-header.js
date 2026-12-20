@@ -42,7 +42,7 @@ const FENCE_OPEN =/^\s*```meta\s*$/;
 
 // Where the body starts in a chapter's Markdown: after the level-1 title and the `meta` block
 // under it, which the header draws, when the file opens with them; 0 otherwise. A string index,
-// so a selection in the body adds it back before sectionAt reads the whole chapter.
+// so a selection in the body adds it back before noteSection reads the whole chapter.
 export function bodyStart(markdown) {
   const text = String(markdown ?? "");
   const lines = text.split("\n");

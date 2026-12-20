@@ -35,12 +35,12 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Read the session queue and the answers waiting delivery | `list_session_requests`, `list_deliveries` |
 | Read session states | `list_sessions` |
 | Read delivery runs and their stages. No mod calls them: they read [the run files](#the-run-files); mods installed before 0.58.0 still do | `list_runs`, `get_run` |
-| Read devbook chapters, their notes and a record's workflow state; the last is asked by no mod since 0.57.0 | `devbook_list_contexts`, `devbook_list_chapters`, `devbook_read_chapter`, `devbook_list_notes`, `list_annotations`, `devbook_get_state` |
+| Read devbook chapters, their notes and a record's workflow state. No mod calls them: the Devbook tab reads git and [its own notes](#chapter-notes); mods installed before 0.59.0 still do | `devbook_list_contexts`, `devbook_list_chapters`, `devbook_read_chapter`, `devbook_list_notes`, `list_annotations`, `devbook_get_state` |
 | Read the needs-you list | `list_needs_you`: the open questions |
 | Read Backlog's repositories: owner/name, alias, clone folder, archived — never a token. No mod calls it: they read [the IDE's own list](#repositories); mods installed before 0.55.0 still do | `list_repositories` |
 | Answer a question | `answer_question`, as this desktop |
 | Start a session for a prompt entry | `start_session` |
-| Post a Devbook note | `devbook_post_note` |
+| Post a Devbook note. No mod calls it since 0.59.0 | `devbook_post_note` |
 | Pause or resume dispatching | `set_dispatch_paused` |
 | Read Backlog's limits on the agents: today's budget, the kill switch, the paused repositories | `get_agent_limits` |
 | Stop or release every orchestrating agent | `set_kill_switch` |
@@ -48,9 +48,8 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Note a changed line for a session | `POST /change-notes`, for a Changes mod older than 0.54.0; no mod here calls it |
 
 `devbook_list_contexts`, `devbook_list_chapters` and `devbook_read_chapter` need a Backlog app newer
-than v0.1.172: an older one refuses them as `served under no scope`, so the Devbook tab shows no note counts and the
-`project-manager` skill reads no arc42 chapter until the app updates. The Devbook tab calls Backlog for its notes alone: its
-note counts, a chapter's notes and Post note.
+than v0.1.172: an older one refuses them as `served under no scope`, so the `project-manager` skill
+reads no arc42 chapter until the app updates. The Devbook tab calls Backlog for nothing.
 
 Every other tool, every route but `/mcp` and `/change-notes`, and `request_access` answer 403.
 `/change-notes` admits `herdr:mods` alone.
@@ -504,21 +503,27 @@ clone's diff.
 
 A click on a line of a session's uncommitted diff opens a note editor: the line, the side when a split
 row has two, and the note. The mod keeps its notes itself: it needs neither the Backlog app nor a
-GitHub remote, only `node`. **Save note** adds it to one file, outside every repository:
+GitHub remote, only `node`. **Save note** adds it to one file, outside every repository, which also
+holds the notes the [Devbook tab](#chapter-notes) leaves on a chapter:
 
 ```text
 <herdr app home>/backlog/change-notes.json
-  [{ id, repository, worktree, branch, head, path, side: "old" | "new", line, quote, body,
-     terminal, session, entry, createdAt, sentAt, state: "open" | "resolved", resolvedAt }]
+  [{ id, kind?, repository, worktree, branch, head, path, side, line, section?, heading?, quote,
+     body, terminal, session, entry, createdAt, sentAt, state: "open" | "resolved", resolvedAt }]
 ```
 
-`head` is the commit the diff was read at and `quote` the line's text. The file is changed only
-through the mod's `change-notes.mjs`, with the lock and rename of [pr-walkthrough](#pr-walkthrough)'s
-`remarks-store.mjs`, copied byte for byte. Every open note is kept, and the last 200 resolved ones.
+A note on a line has no `kind`, as every note kept before 0.59.0, `side` `"old"` or `"new"` and a
+`line`; `head` is the commit the diff was read at and `quote` the line's text. A note on a chapter
+has `kind: "chapter"`, `side` and `line` null, `section` its heading's slug and `heading` its text
+(both null for the chapter as a whole), and `quote` the words it was left on. Each tab lists its own
+kind. The file is changed only through the mod's `change-notes.mjs`, with the lock and rename of
+[pr-walkthrough](#pr-walkthrough)'s `remarks-store.mjs`, copied byte for byte. Every open note is
+kept, and the last 200 resolved ones.
 
 | `node change-notes.mjs` | Does |
 | --- | --- |
 | `add` | keeps a note; refuses a path outside the repository, a line under 1, a side not `new` or `old`, and an empty note or one over 8000 characters |
+| `add --kind chapter` | keeps a note on a chapter, at `--section <slug>` (with `--heading`) or the chapter as a whole; refuses a section that is no heading's slug |
 | `read --id <id>` | prints the note as JSON |
 | `sent --id <id>` | marks it sent |
 | `resolve --id <id>` | marks it resolved |
@@ -534,7 +539,8 @@ In the branch part a click on a changed line keeps upstream's review notes, copi
 clipboard, instead.
 
 The model is `changes.js` and `change-notes.js`, each held by its test file; `CHANGES.md` lists
-what differs from upstream.
+what differs from upstream. `backlog-devbook` carries a copy of `change-notes.js`, byte for byte,
+held by `tests/shared-copies.test.mjs`.
 
 ## The chat
 
@@ -784,9 +790,8 @@ desktop app does, from the Markdown in the session's worktree (its pane's folder
 terminal's), and draws it as soon as it opens. Its tab is drawn while *This session* lists a
 chapter for any reason — Referenced, Changed or Noted, or, for a project manager, read by it
 (`session-list.js` `hasContent`) — and, for a question,
-when its evidence names the devbook. With no folder known it says so rather than waiting, and
-every Backlog read gives up after 20 seconds (timed with `cx.sleep`: herdr has no `setTimeout`),
-so one that hangs never stops the next read. Parsing the chapters and their delivery states runs
+when its evidence names the devbook. With no folder known it says so rather than waiting. It calls
+the Backlog app for nothing; where the app is installed, its links open it. Parsing the chapters and their delivery states runs
 in slices of 10 ms: herdr stops a script turn that runs too long, and a whole devbook in one turn
 is more than that; a read still busy after two minutes was stopped, and the next tick starts again.
 
@@ -803,14 +808,15 @@ lists arc42 chapters 1, 2 and 10, the ones it reads.
 | States | the filter's popover: Built, Building, Planned and Drift toggles with their counts; a state toggled off is struck through and its chapters, requirements and invariants leave the list | the delivery states below |
 | This session | a 30 px strip under the bar: a teal dot, "This session", the session's name and its entry's title and how many chapters relate, and an "Only these" toggle that narrows the list to them. Pressed, it unfolds into each chapter related to the session with an 8 px dot in its sync verdict's ink — the header badge's verdict, none when it has none — and a chip per reason | see below |
 | Body | one region under the strip, its scrollbar always drawn: the picked area's list; an open chapter, under a back bar that returns to the area; the C4 view; or Quality's proof per boundary | — |
-| List | the picked area's subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); arc42 holds its C4 chapters and its quality chapter, ADR its decision records; each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), the picked area's chapters read with `readTextFile`; read again every 30 seconds, after a note is posted and when another area is picked |
+| List | the picked area's subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); arc42 holds its C4 chapters and its quality chapter, ADR its decision records; each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), the picked area's chapters read with `readTextFile`; read again every 30 seconds and when another area is picked |
 | Quality | the desktop's Quality tab: a boundary picker — Architecture, then each bounded context, each with how many of its claims block the next testing level — over the boundary's proof: the trace's commit, run and testing level, the blocking count, the testing-level ladder, a bar per kind of claim by highest linked level, its shape, then its claims grouped by the first flag that blocks them, each row with its level chips, proof mark and level-tagged flags. A claim opens its chapter's Requirement view at that rule, its card shown | the latest `trace.json` on `origin/evidence/main` (else `evidence/main`), `git show` from the session's checkout; the domain requirements and invariants files and arc42 10 with `readTextFile`; `mods/backlog-devbook/quality-proof.js` ports `Backlog.Modules.Devbook/Quality`, held by `quality-proof.test.mjs`; an untraced claim carries no `no run` or `stale run` flag, since herdr has no scenario catalog to check runs against |
-| Notes | each chapter's open notes, the default branch's; in the reading pane, each section's too — see below | `devbook_list_chapters`; a section's with `devbook_list_notes`; the only Backlog calls the tab makes, beside Post note |
+| Notes | each chapter's open notes, left from any worktree of the repository; in the reading pane, each section's too — see [Chapter notes](#chapter-notes) | `<herdr app home>/backlog/change-notes.json`, read every 2 seconds and at once after a note is saved or sent |
 | Chapter header | the chapter's path in mono 11 px, its kind tag and title, then a chip row: its status, its sync verdict, the session's reasons and its open notes — see below | the chapter's own `meta`, the verdicts, "This session" and the note counts |
 | Chapter | the chosen chapter's body as Markdown, selectable, below the title and `meta` block the header draws; above it, a "changed here" mark for each heading the session's worktree added or renamed | `readTextFile` from the worktree, else `git cat-file blob` from the default branch, into `TextView.markdown`; the headings against `git show <merge-base>:<path>`, a renamed chapter's at its old path |
-| Links | LINKS at the chapter's foot: a chip per C4 element, citing decision, related and depends-on chapter and referencing entry, then Open in Backlog — see below | the tree's chapter models, the open entries of the sessions in herdr and the session's |
-| Note box | opens on a selection; Post note sends the selected words quoted, then the note, to the section the selection starts in. Notes land on the default branch, so the box first checks that address against the chapter's copy where the worktree's HEAD left the default branch, whenever the worktree's text differs from it — committed, uncommitted or unpushed, whatever *This session* lists (`note-target.js` `defaultCopy`): a chapter new on the branch, or a section whose heading that copy lacks, says so in the box before Post note, and the note goes to the nearest enclosing heading the copy has, else to the chapter; a renamed chapter's note goes to its path there | `devbook_post_note`, kind `comment`, with the session's `sessionId`; the address against `git show <merge-base>:<path>` |
-| Footer | the repository, where the list was read — `worktree <folder>`, or `Default branch · origin/main as of <date time>`, when the remote's branch last moved here — and whether notes reach Backlog: `no notes: Backlog does not answer` when its last call failed, `no notes: Backlog is not set up here` without the app, which also draws no note box | the reflog of `refs/remotes/origin/<branch>` |
+| Links | LINKS at the chapter's foot: a chip per C4 element, citing decision, related and depends-on chapter and referencing entry, then Open in Backlog — see below | the tree's chapter models, the open entries of the sessions in herdr and the session's; an entry chip and Open in Backlog only where the Backlog app is installed: its `settings.json` is in `%LOCALAPPDATA%\Backlog` or `Backlog.Debug` (`backlog-app.js`) |
+| Note box | opens on a selection while the tab follows a session in a worktree; it names the section the selection starts in, and Save note keeps the note for that session — see [Chapter notes](#chapter-notes) | `change-notes.mjs add --kind chapter` |
+| Notes bar | over the footer, while the session followed has chapter notes: each note's words and place, with Send to session, then *Sent* or *Resolved*; a click on the place opens its chapter | the same file |
+| Footer | the repository and where the list was read — `worktree <folder>`, or `Default branch · origin/main as of <date time>`, when the remote's branch last moved here | the reflog of `refs/remotes/origin/<branch>` |
 
 What reaches across areas — a decision record's touches, the quality chapter's journeys, the C4
 view's DOCUMENTED BY and the LINKS row's reverse scan — reads every chapter of the worktree on its
@@ -824,7 +830,7 @@ fetched, never newer. The footer says `Default branch` and when that ref last mo
 `.devbook/` folder there, and the tab says so in place of the list. Only `.devbook/` is read,
 not a root-level legacy folder. `mods/backlog-devbook/default-branch.js` holds it, held by
 `default-branch.test.mjs`. The repository is the worktree's GitHub `origin`; a worktree without
-one still draws its devbook but takes no note.
+one still draws its devbook and takes notes, counted for that worktree alone.
 
 A chapter is related to the session for any of three reasons, each a chip in its own colour; one
 the session only read is not:
@@ -833,24 +839,18 @@ the session only read is not:
 | --- | --- | --- |
 | Referenced | the session's Backlog entry names it in its Devbook references, a `#brain:` one never | `#F2C14E` |
 | Changed | the worktree changes it against where it left the default branch: `git diff --name-status -M <merge-base> -- .devbook` (committed or not) and `git ls-files --others --exclude-standard -- .devbook`, the merge base taken with `origin/HEAD`, else `origin/main`; with no merge base, the untracked files alone | `#7FD1C1` |
-| Noted | an open note on it was posted with this session's id | `#F0A868` |
+| Noted | an open note on it was left for this session | `#F0A868` |
 
 The entry is the one the session's transcript names, by its `link_session` call, else a pasted
 `entry` marker with the title on the line under it; its title, status and Devbook references are
 those its `read_item`, `transition` and `set_devbook_references` calls last answered, so the tab
 never asks Backlog for it. `mods/backlog-devbook/session-facts.js` folds each transcript, held by
 `session-facts.test.mjs`. The session is the
-terminal's `claude.session` label, else the Claude in its process tree. A note carries the
-session's id when the session posted it — its `devbook_post_note` calls and the ids they answered,
-read off its transcript — or when this tab posted it, which passes `sessionId` and records the
-note's id in `<appHome>/backlog/devbook-session-notes.json`, since `devbook_list_notes` answers no
-session id; either counts while `devbook_list_notes` lists it open. The list is read just after
-the tree, then every 30 seconds and after a note is posted — each tick while a long transcript is
-still being read, 4 MB at a time — and the open chapter and its marks are read again with it. A
-Backlog that does not answer leaves the list as it is; the footer says notes are down, and the
-Noted and note counts wait for it. Entry and chapter text is drawn as text, never run.
-`mods/backlog-devbook/backlog-notes.js` holds every Backlog call the tab makes, held by
-`backlog-notes.test.mjs`. `mods/backlog-devbook/session-list.js` holds the
+terminal's `claude.session` label, else the Claude in its process tree. The list is read just after
+the tree, then every 30 seconds and after a note is saved, sent or resolved — each tick while a
+long transcript is still being read, 4 MB at a time — and the open chapter and its marks are read
+again with it. Entry and chapter text is drawn as text, never run.
+`mods/backlog-devbook/session-list.js` holds the
 reasons and each row's verdict dot (`rowVerdict`, the header's `chapterVerdict` in `verdictTones`'
 ink), held by `session-list.test.mjs`; `claude-session.js` finds the session and its transcript.
 
@@ -862,15 +862,33 @@ other kind reads as Markdown. In the arc42 view and in Markdown, Mermaid sequenc
 draw in place of their source, and class diagrams outside a model chapter (the Diagram artboard,
 below).
 
-A section with open notes on the default branch carries their count in the orange badge the tree
-row carries for the whole chapter: in Markdown, the body is drawn a section at a time from each such
-heading, the heading as a row at its level's size with the badge beside it and the words under it
-still selectable Markdown; in the arc42 view, on its row of IN THIS CHAPTER. The counts are a
-section's open notes, a note on the chapter as a whole counting for none, asked with
-`devbook_list_notes` when the chapter opens and with each re-read, only of a chapter the tree counts
-notes on or one the branch renamed, whose notes are at its default-branch path.
-`mods/backlog-devbook/section-notes.js` counts them and splits the body as pure functions, held by
-`section-notes.test.mjs`.
+A section with open notes carries their count in the orange badge the tree row carries for the
+whole chapter: in Markdown, the body is drawn a section at a time from each such heading, the
+heading as a row at its level's size with the badge beside it and the words under it still
+selectable Markdown; in the arc42 view, on its row of IN THIS CHAPTER. The counts are a section's
+open notes, a note on the chapter as a whole counting for none. A note stays on the path it was
+left at: a chapter renamed afterwards starts with none. `mods/backlog-devbook/section-notes.js`
+counts them and splits the body as pure functions, held by `section-notes.test.mjs`.
+
+### Chapter notes
+
+A note on a chapter is for a session: the one the tab follows, which handles it as it handles a
+note on a line in [the Changes tab](#the-changes-tab). It never reaches the Backlog app, and
+Backlog's own Devbook notes do not show here. Selecting words opens the note box; it names the
+section the selection starts in (`devbook.js` `noteSection`: the last heading at or before it, else
+the chapter as a whole). **Save note** runs `backlog-changes`' `change-notes.mjs add --kind chapter`
+with the session's terminal, transcript, entry, worktree, repository, branch and HEAD commit and the
+selected words as its quote, into the Changes tab's file, so both tabs keep one list through one
+script. With no session followed, or none in a worktree, the box says so instead.
+
+The session's chapter notes list in the notes bar over the footer: open ones first, then the
+resolved. **Send to session** types one line into its terminal (`hc send`), naming the chapter and
+its section (`<path>#<slug>`) and the note id, with the `read` and `resolve` commands in full, then
+marks the note sent; the note's words never go through the terminal, and a send that fails says
+why under the notes. Once the session resolves it, the bar says *Resolved* within 2 seconds. A project manager follows the same rule for the notes left
+on its own session. Counts in the tree, the header and on each section are the open chapter notes
+of the repository, left from any of its worktrees; *Noted* marks the chapters an open note left for
+this session is on.
 
 The header's
 verdict badge is the chapter's latest sync verdict — its file's own, else the most serious of its
@@ -917,7 +935,7 @@ without its `ADR nnnn:` prefix. The body, top to bottom:
 | DECISION | each `### n.` subsection of `## Decision` as a numbered row, marked amending (`#7FD1C1`) when the session's branch changes its text against the merge base, else built (`#72C086`) once the record is Built or Superseded, else planned (`#8595AD`) | `git show <merge-base>:<path>` |
 | CONTEXT | the Context section's first paragraph; a debt record's "The debt" | the record |
 | TOUCHES | `c4` elements in the accent, `c4-touches` plain, each domain chapter `related` names with the built/total of the section or rule it points at, then "builds on" the records `related` names and "cited by" the records whose `related` names this one; a chip opens its chapter in the tab | the tree's chapter models and their delivery |
-| Whole record | a toggle that shows the record's Markdown, where a selection still posts a note | — |
+| Whole record | a toggle that shows the record's Markdown, where a selection still opens the note box | — |
 
 The track is the record's own Status section; the tab asks Backlog for no workflow state.
 `mods/backlog-devbook/adr-view.js` holds the record's facts, track, rows, context and touches as
@@ -944,7 +962,7 @@ entry in Backlog's Tasks and the feature chip its chapter in the tab.
 A numbered arc42 chapter, `.devbook/arc42/NN-*.md` with NN from 01 to 12 — the quality chapter
 only when it does not open as the Quality artboard below — opens as the arc42 view,
 the design's Arc42 artboard; an arc42 / Markdown switch under the header reads it as Markdown
-again. A selection takes a note in either, posted to the section it starts in:
+again. A selection takes a note in either, left on the section it starts in:
 
 | Part | Shows |
 | --- | --- |
@@ -968,7 +986,7 @@ scenarios, proved and unproved, then one card per table row: the id in the accen
 attribute, its state, and the target, with the scenario as the card's tooltip. A bullet under the
 table that opens with a scenario's id in bold (`- **Q9:** …`) shows inside that card; the
 section's other words follow the cards, and a toggle shows the whole chapter, where a selection
-still posts a note.
+still opens the note box.
 
 | State | When | Colour |
 | --- | --- | --- |
@@ -991,7 +1009,7 @@ opens as the design's Model artboard, four tabs under the header:
 | Diagram | the chapter's Mermaid `classDiagram` on the diagram surface below, laid out from a graph: each aggregate root in the accent with its first four members (`name : Type`) and "+ N fields" (and "+ N methods"), the first root in the top rank; entities on a solid edge and value objects in teal in the ranks under it, any other stereotype solid and a class with none (another context's type) dashed; each relation between two of them a connector labelled with its far end's cardinality and its words ("0..*  contains"), an arrow on `-->` and `..>` only; each enumeration a dashed tag. Picking a box or a tag shows all its members under the surface | the `mermaid` block under `## Model diagram`, else the first `classDiagram` |
 | Fields · n | one row per `###` group of `## Fields` — its name, its field count and how many of the invariants its `Rules:` links name are enforced: "n enforced" in `#72C086`, "e/n enforced · k open" in `#F0A868`, "—" when it links none; a row opens to the group's question and each field with its meaning | the invariants pages the links point at, a link to a heading naming every invariant under it |
 | Invariants · e/n | the matching invariants page's invariants under their headings, each enforced (`#72C086`) or open (`#F0A868`) by its `Enforced at:`; a row, or "Open the invariants page", opens that page in the tab | `domain.invariants.md` beside `model.md`, `domain.<aggregate>.invariants.md` beside `model.<aggregate>.md` |
-| Source | the chapter as Markdown, where a selection still posts a note | — |
+| Source | the chapter as Markdown, where a selection still opens the note box | — |
 
 The arrows read are `*--`, `o--`, `-->`, `..>`, `<|--` and `<|..`, each also written the other way
 round (`--*`, `--o`, `<--`, `<..`, `--|>`, `..|>`), and the plain `--` and `..`, each with its
@@ -1001,16 +1019,16 @@ worktree, else from the default branch with git. `mods/backlog-devbook/model-vie
 diagram, the graph, the groups and the tallies as pure functions, held by `model-view.test.mjs`,
 which also reads Backlog's own Task model; `model-artboard.js` reads the pages and draws it.
 
-A posted note is a default-branch Devbook note, so `handle-remarks` finds it with
-`devbook_list_notes` and answers it there. The Instructions folder, whose root is the whole clone,
-is not listed, and an archived repository takes no note.
+A note saved here is the session's to handle ([Chapter notes](#chapter-notes)), never a Backlog
+Devbook note, so `handle-remarks` does not see it. The Instructions folder, whose root is the whole
+clone, is not listed.
 
 `mods/backlog-devbook/devbook-source.js` holds the chapter model — the folder, the display name,
 the fenced `meta` block under each heading (`type`, `status`, `tests`, `related`, `depends-on`,
 `c4`, `c4-touches`, `code`, `date`), the heading tree with its slugs — and the status words and
 tones ported from `DevbookStatus.cs`, held by `devbook-source.test.mjs` over the fixture devbook in
-`tests/fixtures/devbook/`. `mods/backlog-devbook/devbook.js` holds the tree, the section and the
-note body, held by `devbook.test.mjs`.
+`tests/fixtures/devbook/`. `mods/backlog-devbook/devbook.js` holds the tree and the sections a
+note is left on, held by `devbook.test.mjs`.
 
 Every requirement, invariant and chapter has one delivery state, on one scale every view of the tab
 draws; Drift outranks Built, and Built outranks Building:
