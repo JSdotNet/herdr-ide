@@ -34,8 +34,8 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Read goals | `list_goals` |
 | Read the session queue and the answers waiting delivery | `list_session_requests`, `list_deliveries` |
 | Read session states | `list_sessions` |
-| Read delivery runs and their stages | `list_runs`, `get_run` |
-| Read devbook chapters, their notes and a record's workflow state | `devbook_list_contexts`, `devbook_list_chapters`, `devbook_read_chapter`, `devbook_list_notes`, `list_annotations`, `devbook_get_state` |
+| Read delivery runs and their stages. No mod calls them: they read [the run files](#the-run-files); mods installed before 0.58.0 still do | `list_runs`, `get_run` |
+| Read devbook chapters, their notes and a record's workflow state; the last is asked by no mod since 0.57.0 | `devbook_list_contexts`, `devbook_list_chapters`, `devbook_read_chapter`, `devbook_list_notes`, `list_annotations`, `devbook_get_state` |
 | Read the needs-you list | `list_needs_you`: the open questions |
 | Read Backlog's repositories: owner/name, alias, clone folder, archived — never a token. No mod calls it: they read [the IDE's own list](#repositories); mods installed before 0.55.0 still do | `list_repositories` |
 | Answer a question | `answer_question`, as this desktop |
@@ -48,8 +48,9 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Note a changed line for a session | `POST /change-notes`, for a Changes mod older than 0.54.0; no mod here calls it |
 
 `devbook_list_contexts`, `devbook_list_chapters` and `devbook_read_chapter` need a Backlog app newer
-than v0.1.172: an older one refuses them as `served under no scope`, so the Devbook tab shows no note counts and no
-default-branch chapters, and the project manager reads no arc42 chapter, until the app updates.
+than v0.1.172: an older one refuses them as `served under no scope`, so the Devbook tab shows no note counts and the
+`project-manager` skill reads no arc42 chapter until the app updates. The Devbook tab calls Backlog for its notes alone: its
+note counts, a chapter's notes and Post note.
 
 Every other tool, every route but `/mcp` and `/change-notes`, and `request_access` answer 403.
 `/change-notes` admits `herdr:mods` alone.
@@ -786,7 +787,7 @@ chapter for any reason — Referenced, Changed or Noted, or, for a project manag
 when its evidence names the devbook. With no folder known it says so rather than waiting, and
 every Backlog read gives up after 20 seconds (timed with `cx.sleep`: herdr has no `setTimeout`),
 so one that hangs never stops the next read. Parsing the chapters and their delivery states runs
-in slices of 25 ms: herdr stops a script turn that runs too long, and a whole devbook in one turn
+in slices of 10 ms: herdr stops a script turn that runs too long, and a whole devbook in one turn
 is more than that; a read still busy after two minutes was stopped, and the next tick starts again.
 
 For a plan session, "This session" lists the `.devbook` files `origin/plan/<slug>` changed since its
@@ -804,23 +805,26 @@ lists arc42 chapters 1, 2 and 10, the ones it reads.
 | Body | one region under the strip, its scrollbar always drawn: the picked area's list; an open chapter, under a back bar that returns to the area; the C4 view; or Quality's proof per boundary | — |
 | List | the picked area's subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); arc42 holds its C4 chapters and its quality chapter, ADR its decision records; each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), the picked area's chapters read with `readTextFile`; read again every 30 seconds, after a note is posted and when another area is picked |
 | Quality | the desktop's Quality tab: a boundary picker — Architecture, then each bounded context, each with how many of its claims block the next testing level — over the boundary's proof: the trace's commit, run and testing level, the blocking count, the testing-level ladder, a bar per kind of claim by highest linked level, its shape, then its claims grouped by the first flag that blocks them, each row with its level chips, proof mark and level-tagged flags. A claim opens its chapter's Requirement view at that rule, its card shown | the latest `trace.json` on `origin/evidence/main` (else `evidence/main`), `git show` from the session's checkout; the domain requirements and invariants files and arc42 10 with `readTextFile`; `mods/backlog-devbook/quality-proof.js` ports `Backlog.Modules.Devbook/Quality`, held by `quality-proof.test.mjs`; an untraced claim carries no `no run` or `stale run` flag, since herdr has no scenario catalog to check runs against |
-| Notes | each chapter's open notes, the default branch's; in the reading pane, each section's too — see below | `devbook_list_chapters`; a section's with `devbook_list_notes` |
+| Notes | each chapter's open notes, the default branch's; in the reading pane, each section's too — see below | `devbook_list_chapters`; a section's with `devbook_list_notes`; the only Backlog calls the tab makes, beside Post note |
 | Chapter header | the chapter's path in mono 11 px, its kind tag and title, then a chip row: its status, its sync verdict, the session's reasons and its open notes — see below | the chapter's own `meta`, the verdicts, "This session" and the note counts |
-| Chapter | the chosen chapter's body as Markdown, selectable, below the title and `meta` block the header draws; above it, a "changed here" mark for each heading the session's worktree added or renamed | `readTextFile` from the worktree into `TextView.markdown`; the headings against `git show <merge-base>:<path>`, a renamed chapter's at its old path |
-| Links | LINKS at the chapter's foot: a chip per C4 element, citing decision, related and depends-on chapter and referencing entry, then Open in Backlog — see below | the tree's chapter models, the in-progress entries and the session's |
+| Chapter | the chosen chapter's body as Markdown, selectable, below the title and `meta` block the header draws; above it, a "changed here" mark for each heading the session's worktree added or renamed | `readTextFile` from the worktree, else `git cat-file blob` from the default branch, into `TextView.markdown`; the headings against `git show <merge-base>:<path>`, a renamed chapter's at its old path |
+| Links | LINKS at the chapter's foot: a chip per C4 element, citing decision, related and depends-on chapter and referencing entry, then Open in Backlog — see below | the tree's chapter models, the open entries of the sessions in herdr and the session's |
 | Note box | opens on a selection; Post note sends the selected words quoted, then the note, to the section the selection starts in. Notes land on the default branch, so the box first checks that address against the chapter's copy where the worktree's HEAD left the default branch, whenever the worktree's text differs from it — committed, uncommitted or unpushed, whatever *This session* lists (`note-target.js` `defaultCopy`): a chapter new on the branch, or a section whose heading that copy lacks, says so in the box before Post note, and the note goes to the nearest enclosing heading the copy has, else to the chapter; a renamed chapter's note goes to its path there | `devbook_post_note`, kind `comment`, with the session's `sessionId`; the address against `git show <merge-base>:<path>` |
-| Footer | the repository and where the list was read: `worktree <folder>`, or `Default branch` | — |
+| Footer | the repository, where the list was read — `worktree <folder>`, or `Default branch · origin/main as of <date time>`, when the remote's branch last moved here — and whether notes reach Backlog: `no notes: Backlog does not answer` when its last call failed, `no notes: Backlog is not set up here` without the app, which also draws no note box | the reflog of `refs/remotes/origin/<branch>` |
 
 What reaches across areas — a decision record's touches, the quality chapter's journeys, the C4
 view's DOCUMENTED BY and the LINKS row's reverse scan — reads every chapter of the worktree on its
 first need (opening a record or the quality chapter, picking C4) and holds them five minutes; until
 then the LINKS row scans the picked area alone.
 
-A session with no worktree, or one with no chapter under `.devbook/`, falls back to the app under
-the Herdr mods grant: the tree from `devbook_list_chapters`, a chapter from
-`devbook_read_chapter`, both the default branch's, and the footer says `Default branch`. The
-repository is the worktree's GitHub `origin`; a worktree without one still draws its devbook but
-takes no note.
+A project manager, and a worktree with no chapter under `.devbook/`, read the default branch with
+git instead: `git ls-tree -r <origin/HEAD, else origin/main> -- .devbook` for the tree and
+`git cat-file blob` for each chapter, held per commit and per blob, so the list is what was last
+fetched, never newer. The footer says `Default branch` and when that ref last moved; neither has a
+`.devbook/` folder there, and the tab says so in place of the list. Only `.devbook/` is read,
+not a root-level legacy folder. `mods/backlog-devbook/default-branch.js` holds it, held by
+`default-branch.test.mjs`. The repository is the worktree's GitHub `origin`; a worktree without
+one still draws its devbook but takes no note.
 
 A chapter is related to the session for any of three reasons, each a chip in its own colour; one
 the session only read is not:
@@ -831,8 +835,11 @@ the session only read is not:
 | Changed | the worktree changes it against where it left the default branch: `git diff --name-status -M <merge-base> -- .devbook` (committed or not) and `git ls-files --others --exclude-standard -- .devbook`, the merge base taken with `origin/HEAD`, else `origin/main`; with no merge base, the untracked files alone | `#7FD1C1` |
 | Noted | an open note on it was posted with this session's id | `#F0A868` |
 
-The entry is the one the session's transcript names, by its
-`link_session` call, else a pasted `entry` marker, read with `read_item`; the session is the
+The entry is the one the session's transcript names, by its `link_session` call, else a pasted
+`entry` marker with the title on the line under it; its title, status and Devbook references are
+those its `read_item`, `transition` and `set_devbook_references` calls last answered, so the tab
+never asks Backlog for it. `mods/backlog-devbook/session-facts.js` folds each transcript, held by
+`session-facts.test.mjs`. The session is the
 terminal's `claude.session` label, else the Claude in its process tree. A note carries the
 session's id when the session posted it — its `devbook_post_note` calls and the ids they answered,
 read off its transcript — or when this tab posted it, which passes `sessionId` and records the
@@ -840,7 +847,10 @@ note's id in `<appHome>/backlog/devbook-session-notes.json`, since `devbook_list
 session id; either counts while `devbook_list_notes` lists it open. The list is read just after
 the tree, then every 30 seconds and after a note is posted — each tick while a long transcript is
 still being read, 4 MB at a time — and the open chapter and its marks are read again with it. A
-Backlog that cannot be read says so above the list. `mods/backlog-devbook/session-list.js` holds the
+Backlog that does not answer leaves the list as it is; the footer says notes are down, and the
+Noted and note counts wait for it. Entry and chapter text is drawn as text, never run.
+`mods/backlog-devbook/backlog-notes.js` holds every Backlog call the tab makes, held by
+`backlog-notes.test.mjs`. `mods/backlog-devbook/session-list.js` holds the
 reasons and each row's verdict dot (`rowVerdict`, the header's `chapterVerdict` in `verdictTones`'
 ink), held by `session-list.test.mjs`; `claude-session.js` finds the session and its transcript.
 
@@ -880,12 +890,12 @@ The LINKS row lists, in this order:
 | C4 · element | the chapter's `c4` and `c4-touches` | the C4 view at that element |
 | ADR nnnn | each decision record whose `related` names this chapter, the reverse scan; an org record under `adr/guidelines/` reads Guideline nnnn | that record |
 | related, depends-on | the chapter's own `related` and `depends-on`, a citing decision not twice | that chapter |
-| Entry · title | each in-progress entry, and the session's own, whose Devbook references name it; a `#brain:` one never | the entry in Backlog's Tasks |
+| Entry · title | each open entry of a session in herdr, and the session's own, whose Devbook references name it; a `#brain:` one never | the entry in Backlog's Tasks |
 | Open in Backlog | — | this chapter in Backlog's Devbook |
 
-A chip whose target the tree does not hold is drawn faded and opens nothing. The app's fallback
-tree has no Markdown, so there the reverse scan and the C4 lookups find nothing, while related and
-depends-on chips still open. A chip opens a
+A chip whose target the tree does not hold is drawn faded and opens nothing. An entry chip opens,
+and Open in Backlog is drawn, only where the Backlog app is set up — its `settings.json` carries
+the Herdr mods grant, read from disk without a call. A chip opens a
 chapter in the tab; an entry and Open in Backlog go to the app through its `backlog://window/…`
 link (local ADR 0098 §10), handed to the system with `open_url`, since the Herdr mods grant may not
 call `open_window`. A selection in the body still posts its note to the section it starts in: its
@@ -901,7 +911,7 @@ without its `ADR nnnn:` prefix. The body, top to bottom:
 
 | Part | Shows | From |
 | --- | --- | --- |
-| Track | Proposed → Decided → Built → Superseded, the current step filled in `#72C086` on `#1A3A22`, the ones before it in `#202023` | Superseded when the Status section, its dated amendment blockquotes included, says the record is superseded by another (a part superseded is not); Built when its own words, the blockquotes left out, say built or merged, not negated or still to come; else the workflow state Backlog keeps — a decision proposed, decided or declined, a debt identified, planned, in progress or resolved; else the Status section's first word (Accepted is Decided), and an org record's lead (Inherited is Decided) |
+| Track | Proposed → Decided → Built → Superseded, the current step filled in `#72C086` on `#1A3A22`, the ones before it in `#202023` | Superseded when the Status section, its dated amendment blockquotes included, says the record is superseded by another (a part superseded is not); Built when its own words, the blockquotes left out, say built or merged, not negated or still to come; else the Status section's first word (Accepted is Decided), and an org record's lead (Inherited is Decided) |
 | Line | the date (`meta` `date`), Local or Org, Declined when it was, each plan the Status section names (`+tag` or `plan/<tag>`) and each pull request (`PR #n`, which opens on GitHub) | the Status section |
 | Amendment | the sentence that says an amendment lands with its code, in `#7FD1C1` on `#0A2C31`, "open on this session's branch" when the branch changes the record | the Status section |
 | DECISION | each `### n.` subsection of `## Decision` as a numbered row, marked amending (`#7FD1C1`) when the session's branch changes its text against the merge base, else built (`#72C086`) once the record is Built or Superseded, else planned (`#8595AD`) | `git show <merge-base>:<path>` |
@@ -909,11 +919,7 @@ without its `ADR nnnn:` prefix. The body, top to bottom:
 | TOUCHES | `c4` elements in the accent, `c4-touches` plain, each domain chapter `related` names with the built/total of the section or rule it points at, then "builds on" the records `related` names and "cited by" the records whose `related` names this one; a chip opens its chapter in the tab | the tree's chapter models and their delivery |
 | Whole record | a toggle that shows the record's Markdown, where a selection still posts a note | — |
 
-The workflow state is read with `devbook_get_state` under the Herdr mods grant and kept a minute. A
-debt record is keyed by its path; a decision by its path and the pull request it is decided in, so
-the session branch's own pull request (`gh pr view`) is asked first when the branch changes the
-record, then the ones the Status section names, newest first, three asked at most. A record Backlog keeps no state for,
-or a worktree with no GitHub remote, falls back to the Status section's word.
+The track is the record's own Status section; the tab asks Backlog for no workflow state.
 `mods/backlog-devbook/adr-view.js` holds the record's facts, track, rows, context and touches as
 pure functions, held by `adr-view.test.mjs`; `adr-artboard.js` draws them.
 
@@ -927,7 +933,7 @@ header reads it as Markdown again, where a selection still takes a note:
 | Count and bar | how many requirements (invariants) it lists, a 10 px bar stacked built, building and planned (and drift when one drifts), and each count in its state's colour with its meaning: tests linked (enforced), open entry or branch change, no tests yet (not enforced yet) |
 | Sections | one row per `##` heading that holds rules: its name, the 7 px teal dot when the session's entry names it, a heading or a rule in it, or the session's worktree changes a heading in it, a 90 px built/building bar and `built/total`; rules above every `##` go under the title. The section picked, else the session's, else the first, is open |
 | Rules | the open section's requirements (invariants), each with its 8 px state square and state word |
-| Card | the rule picked: `Requirement: <title>` (`Invariant: …`) and its state chip, the SHALL sentence (the invariant's statement and its `Enforced at:` line), each `#### Scenario:` with **Given**, **When**, **Then**, **And** in the accent, and chips for each in-progress entry, or the session's own, whose Devbook references name the rule, a heading over it or its file; its tests (`Tests · n linked`, or "none linked yet"); and its feature — the first `related` of the rule or the nearest heading over it that lists one, a features chapter first |
+| Card | the rule picked: `Requirement: <title>` (`Invariant: …`) and its state chip, the SHALL sentence (the invariant's statement and its `Enforced at:` line), each `#### Scenario:` with **Given**, **When**, **Then**, **And** in the accent, and chips for each open entry of a session in herdr, or the session's own, whose Devbook references name the rule, a heading over it or its file; its tests (`Tests · n linked`, or "none linked yet"); and its feature — the first `related` of the rule or the nearest heading over it that lists one, a features chapter first |
 
 The states are the tab's delivery states below, from the same tree read; an entry chip opens the
 entry in Backlog's Tasks and the feature chip its chapter in the tab.
@@ -950,8 +956,8 @@ again. A selection takes a note in either, posted to the section it starts in:
 
 Open view opens the C4 view below at the view's level and scope. A dynamic or deployment view,
 a key the workspace does not define, or a session with no worktree still reads as Markdown: the
-chapter under `arc42/c4/` named for the view, or whose `c4` lists it (the app's fallback tree has
-no `meta`, so there by name alone), else this chapter switched to its Markdown.
+chapter under `arc42/c4/` named for the view, or whose `c4` lists it, else this chapter switched
+to its Markdown.
 `mods/backlog-devbook/arc42-view.js` reads the strip, sections, breadcrumb, blocks and modules as
 pure functions, held by `arc42-view.test.mjs`, which also reads Backlog's own chapter 05;
 `arc42-pane.js` draws them.
@@ -972,8 +978,8 @@ still posts a note.
 An id is matched as a whole word, so Q1 is not named by Q10. There is no partly state: the chapter
 holds nothing that would set one. The test lines are `git grep -n -i -F <chapter file name>` over
 the worktree's test files (`tests/`, `test/`, `*Tests/`, `*.test.*`, `*.spec.*`, `*Tests.cs`, `*_test.*`,
-`.devbook/_tools/` left out), kept a minute; the app's fallback tree has no worktree, so there only
-the chapter's own `tests:` prove a scenario. `mods/backlog-devbook/quality-view.js` reads the
+`.devbook/_tools/` left out), kept a minute; the default branch read with git has no worktree to
+grep, so there only the chapter's own `tests:` and journeys prove a scenario. `mods/backlog-devbook/quality-view.js` reads the
 chapter, the journeys and the test lines as pure functions, held by `quality-view.test.mjs`, which
 also reads Backlog's own chapter 10; `quality-artboard.js` reads the worktree and draws it.
 
@@ -991,7 +997,7 @@ The arrows read are `*--`, `o--`, `-->`, `..>`, `<|--` and `<|..`, each also wri
 round (`--*`, `--o`, `<--`, `<..`, `--|>`, `..|>`), and the plain `--` and `..`, each with its
 cardinalities and label; the whole of a composition, the source of an association and the parent
 of an inheritance is its top end. A two-way arrow is not drawn. The invariants pages are read from the
-worktree, else with `devbook_read_chapter`. `mods/backlog-devbook/model-view.js` reads the
+worktree, else from the default branch with git. `mods/backlog-devbook/model-view.js` reads the
 diagram, the graph, the groups and the tallies as pure functions, held by `model-view.test.mjs`,
 which also reads Backlog's own Task model; `model-artboard.js` reads the pages and draws it.
 
@@ -1012,7 +1018,7 @@ draws; Drift outranks Built, and Built outranks Building:
 | State | When | Colour |
 | --- | --- | --- |
 | Built | a requirement's `meta` lists `tests:`; an invariant's `Enforced at:` names a place, not `open` | `#72C086` |
-| Building | an in-progress entry's Devbook references name it, a heading over it or its file (`list_entries`, then `read_item`), or the session's branch changes its file | `#7FD1C1` |
+| Building | an open entry of a session in herdr — its status as `read_item` or `transition` last answered it, anything but done or archived, not only in progress — names it in its Devbook references, a heading over it or its file, or the session's branch changes its file | `#7FD1C1` |
 | Planned | neither | `#8595AD` |
 | Drift | its latest sync verdict is `code-ahead`, `spec-ahead` or `conflict` | `#F0A868` |
 
@@ -1023,11 +1029,12 @@ repository, each chapter path keyed the way `DevbookChapterKey` keys it (`.devbo
 invariants, rolls them up as built / building / total: built is the requirements whose `meta` lists
 `tests:`, out of every requirement.
 `mods/backlog-devbook/delivery-state.js` derives the states as pure functions, held by
-`delivery-state.test.mjs`. The tab reads them from the worktree's Markdown only: the app's
-fallback tree has no Markdown, so its chapters are never counted and never hidden. The verdicts
-file is `~/.claude/backlog/sync-verdicts.json`, the branch's files are its diff against
-`origin/HEAD` (else its upstream), uncommitted and untracked files included, and the in-progress
-entries are `list_entries` then `read_item`, read again every five minutes.
+`delivery-state.test.mjs`. The tab reads them from the Markdown it shows, the worktree's or the
+default branch's. The verdicts file is `~/.claude/backlog/sync-verdicts.json`, the branch's files
+are its diff against `origin/HEAD` (else its upstream), uncommitted and untracked files included,
+for a worktree only, and the open entries are those of the agents herdr runs on the same
+repository, each read off its transcript at most every five minutes, no new one begun once a tick has spent a second. An
+entry in progress that no session open in herdr works on marks nothing.
 
 `mods/backlog-devbook/navigator.js` turns the tree, the delivery and the reader's choices into the
 area menu, the toggles and the rows, held by `navigator.test.mjs`. An area is a chapter's folder,
@@ -1205,27 +1212,48 @@ a time. `mods/backlog-artifacts/artifacts.js` folds the transcript, held by `art
 
 `backlog-delivery` is the Delivery tab of the tool panes, the design's Delivery artboard: the one
 delivery run of the task session picked in the menu (`backlog.selectedSession`), else of the
-focused tab's agent, as Backlog's delivery surface records it. Its tab is drawn while `list_runs`
-for the worktree has a run naming the session — not merely the newest run there — or the pick is a
-run question (`delivery.js` `hasContent`), and its title carries a working dot while that run is in
-progress.
+focused tab's agent, read from [the run files](#the-run-files), so it works with the Backlog app
+closed. Its tab is drawn while the worktree has a run naming the session — not merely the newest run
+there — or the pick is a run question (`delivery.js` `hasContent`), and its title carries a working
+dot while that run is in progress.
 
 | Shows | From |
 | --- | --- |
-| A header: the run's title, flow · kind · branch → base, time elapsed and a status chip (Running, Needs you, Landing — Personal Validation parked on a draft into a `plan/` branch, which execute-plan merges itself —, Blocked, Parked, Done) | `list_runs` for the terminal's worktree (`git rev-parse --show-toplevel` of its folder, a drive path spelled with backslashes as the surface files it) under the Herdr mods grant: the newest run naming the terminal's `claude.session`, else the newest still open, else the newest; the kind from the run context, else the change kind; the branch from `git branch --show-current` and its base from the branch's pull request (`gh pr list --head`), every minute |
-| A phase stepper in the run's engine order — Update Base, Scope, Plan, Implement ⇄ Review (Implement and Review folded into one loop step with its slice and round), Build & Test, Verify, Spec Check, Ready, Personal Validation (a dashed gate in the needs-you colour), Create Pull Request, Report Back, Summary — each done, skipped, under way or to do, with the time a finished step took | `get_run`, read again every 3 seconds while the window shows, so a stage that moves redraws the tab; the run list is read again every 15 seconds |
-| The detail of the step the run stands at: who ran it, model, effort, round and mode as chips; the slices its executions name; the run's latest moves; and **Open in Backlog** (`backlog://window/sessions`) | each stage's recorded `execution` (`agent` or `skill`, `model`, `effort`, `round`, `mode`, `slice`, `runs`); nothing the run did not record is drawn |
+| A header: the run's title, flow · kind · branch → base, time elapsed and a status chip (Running, Needs you, Landing — Personal Validation parked on a draft into a `plan/` branch, which execute-plan merges itself —, Blocked, Parked, Done) | the run files of the terminal's worktree (`git rev-parse --show-toplevel` of its folder): the newest run naming the terminal's `claude.session`, else the newest still open, else the newest; the kind from the run context, else the change kind; the branch from `git branch --show-current` and its base from the branch's pull request (`gh pr list --head`), every minute |
+| A phase stepper in the run's engine order — Update Base, Scope, Plan, Implement ⇄ Review (Implement and Review folded into one loop step with its slice and round), Build & Test, Verify, Spec Check, Ready, Personal Validation (a dashed gate in the needs-you colour), Create Pull Request, Report Back, Summary — each done, skipped, under way or to do, with the time a finished step took | the shown run's files, read again every 3 seconds while the window shows, so a stage that moves redraws the tab; the worktree's runs are listed again every 15 seconds |
+| The detail of the step the run stands at: who ran it, model, effort, round and mode as chips; the slices its executions name; the run's latest moves; and **Open in Backlog** (`backlog://window/sessions`), only where the Backlog app is set up: its `settings.json` holds the Herdr mods grant | each stage's recorded `execution` (`agent` or `skill`, `model`, `effort`, `round`, `mode`, `slice`, `runs`); nothing the run did not record is drawn |
 | A callout while Personal Validation waits on the person; its **Approve** types `Approved: open the pull request.` into the session's chat (`hc send`) while the session is idle with no question box open, else says why in the callout, and its **Open session** selects the session in the menu (`backlog.selectedSession`) and focuses its terminal | its stage under way or blocked, or a pending decision recorded, with no approval or rejection yet and the run not done or cancelled |
 
 Below 560 px the stepper stacks above the detail, so the tab reads at the tool column's 280 px
 minimum. A plan session runs no flow itself, so this tab has no content for it — its entries are
 [the Plan tab](#the-plan-tab)'s — and a project manager runs none either. A session whose pane has
-no folder is read at its terminal's. Token counts and a pull request's checks have no source under
-the Herdr mods grant and are not drawn.
+no folder is read at its terminal's. Token counts and a pull request's checks are not drawn.
 
 A delivery run's sub-agent card in the chat opens this tab ([The chat](#the-chat)).
 `mods/backlog-delivery/delivery.js` picks the run, folds its stages into the stepper and reads the
 header and detail, held by `delivery.test.mjs`.
+
+### The run files
+
+`mods/backlog-delivery/runs.js` answers a worktree's delivery runs, and one run by id, from the
+files the delivery surfaces write on this computer. The Delivery and Plan tabs, Projects and
+Notifications read through it, the last two through byte for byte copies
+(`tests/shared-copies.test.mjs`). It only reads: no file is written, moved or deleted.
+
+| Written by | File |
+| --- | --- |
+| The Backlog app | `~/.claude/backlog/<key>/runs/<runId>.json` |
+| The dashboard plugin | `~/.claude/delivery-surface-dashboard/<key>/runs/<runId>.json`, or `runs/<runId>.json` in the folder `DELIVERY_SURFACE_DASHBOARD_STATE_DIR` names |
+
+`<key>` is the worktree's folder name and eight hex digits of its path's SHA-1. The dashboard files a
+run under the folder it was started in, so the clone's folder is read beside the worktree's: a run
+there counts when it names a session of this worktree. In the clone itself, a run only the dashboard
+wrote counts when it names one of the clone's own sessions, or none. A run both surfaces wrote is
+shown once: the two files hold the same skill, start within five minutes of each other and share a
+session, or lie in the same folder and name none. An unknown field is ignored, and a file that cannot
+be read is skipped alone. Not read: the dashboard's folder under another Claude account's
+`CLAUDE_CONFIG_DIR`, and the older `orch-dashboard` folder.
+`runs.test.mjs` holds it against recorded files.
 
 ## The Plan tab
 
@@ -1236,16 +1264,15 @@ entry sessions hang under it). Its title carries done/total, e.g. *4/9*.
 | Shows | From |
 | --- | --- |
 | A header: the plan's name, its `plan/` branch → base when the entries' pull requests target one, the current wave of all, and a status chip (Running, Needs you, Waiting, Done) | `get_plan_items` for the plan's `+tag` under the Herdr mods grant, every minute; the base from the plan checkout's `origin/HEAD` |
-| A segmented progress bar and its counts — done or merged, working, needs you, waiting — in the state colours | each entry's Backlog status, its run (`list_runs` on its session's worktree) and its pull request |
+| A segmented progress bar and its counts — done or merged, working, needs you, waiting — in the state colours | each entry's Backlog status, its run ([the run files](#the-run-files) of its session's worktree) and its pull request |
 | A callout per entry whose Personal Validation waits on the person, naming its draft pull request; **Approve**, for an entry that is a herdr session, answers the gate the same way, and **Open session** selects that entry's session in the menu (`backlog.selectedSession`) and focuses it. A run parked on an open draft into a `plan/` branch is no such wait unless execute-plan blocked the entry: branch landing marks it ready and merges it itself once its checks pass, so the entry counts as working and the closing pull request stays the person's gate | the entry's run and its pull request (`run-state.js` `landsOnPlanBranch`) |
 | The entries in waves — an entry waits for the latest wave it depends on, plus one — each with its state dot, title, flow · stage (with slice and round) · what it needs, points while nothing runs it, and its pull request (`draft #n`, `#n open`, `#n merged`) or *queued* | `dependsOn` resolved against the plan's own entries by id or plan item id (an edge outside the plan does not count); the session from the herdr terminal whose `backlog.entry` label is the entry's id, else the plan transcript's sub-agent named `<n> - <Title>` for it — an exact title first, a name cut to 60 characters only as a prefix, each session given to one entry — and a session that matches no entry listed under *Other sessions*, counted in no total; the pull request from `gh pr list --head <branch>` in that worktree, every minute until merged |
 
 A plan's sessions are the plan transcript's sub-agents that worked in a worktree
 (`subagents/agent-<id>.meta.json`, `backlog-desktop`'s `execute-plan`) and the herdr terminals
 whose `parent` is the plan and that carry `backlog.entry` (`backlog-herdr`'s). While Backlog has no
-entries for the tag, the tab lists those sessions in one group. Rows are display only: a click on one
-moves to no session, so the menu's pick and the focused tab stay together. Token counts and pull request checks are not drawn: nothing answers them under
-the grant. `mods/backlog-delivery/plan.js` builds the waves and rows, held by `plan.test.mjs`.
+entries for the tag, or does not answer, the tab lists those sessions, with their runs, in one group. Rows are display only: a click on one
+moves to no session, so the menu's pick and the focused tab stay together. Token counts and pull request checks are not drawn. `mods/backlog-delivery/plan.js` builds the waves and rows, held by `plan.test.mjs`.
 
 ## The Evidence tab
 
@@ -1827,9 +1854,9 @@ only, which is why the toasts go to the top bar, always on screen while it is on
 The question shown sets the session the tool panes follow
 (`backlog.selectedSession`, `from: "notifications"`, with the question's `id` and its `evidence`): a
 session's question (subject `sessions/session/<transcript id>`) the terminal labelled
-`claude.session=<id>`; a delivery run's (subject `sessions/run/<runId>`) the terminal found by asking
-`get_run` in every live terminal's worktree and matching the run's `sessionIds` (the only terminal
-there when none matches). A question with no live terminal selects `terminal: null`, which every
+`claude.session=<id>`; a delivery run's (subject `sessions/run/<runId>`) the terminal found by looking
+the run up in [the run files](#the-run-files) of every live terminal's worktree and matching its
+`sessionIds` (the only terminal there when none matches). A question with no live terminal selects `terminal: null`, which every
 pane reads as nothing to follow — never the focused agent — until the page is left. A run question
 also offers **Changes**, **Delivery**, **Artifacts**, **Evidence** and, when its evidence names the devbook, **Devbook** — only those the Tool panes draw:
 each expands the Tool panes and selects that tab, and the page stays. `mods/backlog-notify/` holds
@@ -2306,13 +2333,12 @@ for its folder, read once per folder; until git answers, a worktree folder under
 entries from `get_plan_items` under the Herdr mods grant every 30 seconds while the window is
 visible (archived entries left out) once the plan's tag is known; without it, or without Backlog,
 it counts the sub-sessions, a finished terminal as done. A row's delivery facts are one batched
-poll a tick (every 5 seconds while the window is visible): `list_runs` under the same grant for at
-most four of the listed rows' worktrees (`git rev-parse --show-toplevel`, keyed as the delivery
-surface keys runs), the longest unread first, each again after 30 seconds; and `gh pr view --json
+poll a tick (every 5 seconds while the window is visible): [the run files](#the-run-files) of at
+most four of the listed rows' worktrees (`git rev-parse --show-toplevel`), the longest unread first,
+each again after 30 seconds; and `gh pr view --json
 number,state,isDraft` in the worktree of a row whose turn ended, at most every two minutes per
-worktree — `gh` missing or failing means no pull request known. While Backlog does not answer
-(the same two-minute back-off as the plan read) or has not answered for a worktree yet, a row
-reads as herdr says alone: blocked or asked needs you, working, idle, a turn ended unseen green
+worktree — `gh` missing or failing means no pull request known. Neither waits on Backlog. Until
+a worktree's runs are first read, a row reads as herdr says alone: blocked or asked needs you, working, idle, a turn ended unseen green
 (done), a finished terminal ended; a plan row takes its most urgent session's state. A click opens
 the session's tab (`agent.focus`, else `tab.select`) and selects it in the menu
 (`backlog.selectedSession`); the chevron folds a group or a plan, kept across window restarts.

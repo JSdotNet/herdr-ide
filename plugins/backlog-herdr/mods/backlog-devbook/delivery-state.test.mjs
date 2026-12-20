@@ -170,16 +170,20 @@ test("an invariant is built when Enforced at names a place, not open", () => {
   assert.equal(enforcedPlace("`DevbookSubjectStateRules.Next`"), "DevbookSubjectStateRules.Next");
 });
 
-test("building: an in-progress entry's reference names it, or the branch changes its file", () => {
+test("building: an open session's entry names it, or the branch changes its file", () => {
   const tick = rulesOf(REQUIREMENTS)[1];
   const entries = [
     { status: "in_progress", devbookReferences: [`${PATH}#requirement-a-tick-on-the-phone-is-the-desktops-tick`, "#brain:notes/x.md"] },
-    { status: "ready", devbookReferences: [`${PATH}#requirement-focus-counts-down`] },
     { status: "done", devbookReferences: [`${PATH}#requirement-focus-counts-down`] },
+    { status: "archived", devbookReferences: [`${PATH}#requirement-focus-counts-down`] },
   ];
   const focus = rulesOf(REQUIREMENTS)[2];
   assert.equal(stateOf(PATH, tick, deliveryContext({ entries })), "building");
   assert.equal(stateOf(PATH, focus, deliveryContext({ entries })), "planned");
+  // An entry whose status its session never read, or read as ready, is still worked on.
+  for (const status of [null, "ready", "draft"]) {
+    assert.equal(stateOf(PATH, focus, deliveryContext({ entries: [{ status, devbookReferences: [`${PATH}#requirement-focus-counts-down`] }] })), "building");
+  }
   assert.equal(stateOf(PATH, focus, deliveryContext({ changedFiles: [".devbook/domain/work/requirements.task.md"] })), "building");
   assert.equal(stateOf(PATH, focus, deliveryContext({ changedFiles: [".devbook/domain/work/features.task.md"] })), "planned");
 });

@@ -295,7 +295,7 @@ test("a session question whose session runs nowhere here has no link", () => {
   assert.equal(linkTarget({ id: "q1", subject: { context: "sessions", type: "session", id: "not-a-guid" } }, groups), null);
 });
 
-test("a run question names its run, for get_run to find its terminal", () => {
+test("a run question names its run, for the run files to find its terminal", () => {
   assert.deepEqual(linkTarget({ id: "q2", subject: { context: "sessions", type: "run", id: "run-7" } }, groups), { run: "run-7" });
 });
 

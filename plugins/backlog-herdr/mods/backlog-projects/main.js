@@ -18,19 +18,22 @@
 // belongs to (`git rev-parse --git-common-dir --show-toplevel`, once per folder), its clone's
 // GitHub owner/name (`git remote get-url origin`, once per repository), a plan's entries from
 // Backlog's `get_plan_items` under the Herdr mods grant (./backlog.js, a copy of backlog-queue's),
-// once it shows and every POLL_MS after, each listed worktree's delivery runs (`list_runs`, at
-// most LIST_MAX worktrees a tick, each again after POLL_MS), all while the window is visible, and
-// the pull request of a worktree whose row's turn ended (`gh pr view`, at most every PR_MS).
-// Without Backlog a plan's bar counts its sub-sessions and every row reads as herdr says.
+// once it shows and every POLL_MS after, each listed worktree's delivery runs from the run files on
+// this computer (./runs.js, at most LIST_MAX worktrees a tick, each again after POLL_MS), all while
+// the window is visible, and the pull request of a worktree whose row's turn ended (`gh pr view`, at
+// most every PR_MS). Without Backlog a plan's bar counts its sub-sessions; the rows still read their
+// runs and pull requests.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { mkdir } from "fs/promises";
+import { exists, mkdir, readdir, readFile } from "fs/promises";
 import { agents, appHome, checking, exec, hc, home, layout, openOverlay, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile, window as app } from "herdr";
 import { launchProfile } from "./agent-settings.js";
 import { BacklogClient } from "./backlog.js";
+import { claudeFiles } from "./claude-files.js";
+import { RunFiles } from "./runs.js";
 import { badge, button, colors, fonts, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
-import { worktreeKey } from "./run-state.js";
+import { labelledSession, worktreeKey } from "./run-state.js";
 import { AGENT_LABEL, PENDING_STARTS, UNREAD, cloneFolderOf, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, markedRead, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
@@ -50,7 +53,7 @@ const FOLDED = "backlog-projects.folded";
 const TICK_MS = 5_000;
 const POLL_MS = 30_000;
 const RETRY_MS = 120_000;
-// A tick asks list_runs for at most LIST_MAX worktrees; gh for at most PR_MAX pull requests, each
+// A tick lists the runs of at most LIST_MAX worktrees; gh for at most PR_MAX pull requests, each
 // worktree's again after PR_MS.
 const LIST_MAX = 4;
 const PR_MAX = 2;
@@ -59,7 +62,7 @@ const PR_MS = 120_000;
 const START_MS = 30_000;
 const PIN_MS = 120_000;
 // A state's dot: the palette key of its colour. Parked takes the brand yellow, the plan bar's "in a
-// session" mark (dotColor); herdr's own states stand while Backlog has not answered for a row.
+// session" mark (dotColor); herdr's own states stand until a row's runs are read.
 const DOT = { needs: "blocked", running: "working", working: "working", starting: "working", idle: "idle", landed: "done", done: "done", ended: "dim" };
 const dotColor = (t, state) => (state === "parked" ? colors.primary : t[DOT[state]] ?? t.unknown);
 // The task list's marks: done green, in a session yellow, ready teal.
@@ -106,8 +109,10 @@ export default class Projects extends View {
     this.repos = new Map();
     // cwd → its worktree as the delivery surface keys runs, once git has answered.
     this.tops = new Map();
-    // worktree → { listedAt, runs } from list_runs; → { listedAt, pr, busy } from gh pr view.
+    // worktree → { listedAt, runs } from the run files; → { listedAt, pr, busy } from gh pr view.
+    // worktree → the clone it belongs to, whose folder may hold its runs too.
     this.runs = new Map();
+    this.cloneOfWorktree = new Map();
     this.prs = new Map();
     this.listing = false;
     // repository name → its clone folder, from git's common dir.
@@ -125,6 +130,7 @@ export default class Projects extends View {
     this.plans = new Map();
     this.client = new BacklogClient(props()?.build);
     this.backlogDown = 0;
+    this.runFiles = new RunFiles({ files: claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() }), exec, home: home() });
     this.polledAt = Date.now();
     if (checking()) return;
     cx.timer.after(0, (cx) => this.tick(cx));
@@ -132,9 +138,9 @@ export default class Projects extends View {
     cx.timer.every(1_000, (cx) => this.claimStarts(cx));
   }
 
-  // Asks git for the folders not seen yet, and Backlog for the plans not read yet — or for every
-  // plan once POLL_MS has passed — and for the runs of the worktrees due, and gh for the pull
-  // requests due: one batched poll a tick.
+  // Asks git for the folders not seen yet, Backlog for the plans not read yet — or for every plan
+  // once POLL_MS has passed —, the run files for the worktrees due, and gh for the pull requests due:
+  // one batched poll a tick.
   tick(cx) {
     this.resolveRepos(cx);
     if (app()?.visible === false) return;
@@ -147,7 +153,7 @@ export default class Projects extends View {
     this.readPullRequests(cx, listed);
   }
 
-  // The worktree a terminal works in, as list_runs keys it; null until git has answered.
+  // The worktree a terminal works in, as the run files key it; null until git has answered.
   worktreeOf(terminal) {
     return terminal?.cwd ? this.tops.get(terminal.cwd) ?? null : null;
   }
@@ -160,9 +166,10 @@ export default class Projects extends View {
   }
 
   // Lists the delivery runs of the worktrees due this tick, LIST_MAX at most, one after another;
-  // a worktree no row lists any more is forgotten. A failure backs off as readPlans does.
+  // a worktree no row lists any more is forgotten. A run of another worktree that names one of the
+  // sessions working here is listed too.
   readRuns(cx, listed) {
-    if (checking() || Date.now() < this.backlogDown || this.listing) return;
+    if (checking() || this.listing) return;
     const { due, gone } = dueWorktrees(listed.map((t) => this.worktreeOf(t)), this.runs, Date.now(), POLL_MS, LIST_MAX);
     for (const w of gone) this.runs.delete(w);
     if (due.length === 0) return;
@@ -170,12 +177,10 @@ export default class Projects extends View {
     cx.spawn(async (cx) => {
       try {
         for (const worktree of due) {
-          const answer = await this.client.call("list_runs", { worktree });
-          this.runs.set(worktree, { listedAt: Date.now(), runs: Array.isArray(answer?.runs) ? answer.runs : [] });
+          const sessions = listed.filter((t) => this.worktreeOf(t) === worktree).map(labelledSession).filter(Boolean);
+          const runs = await this.runFiles.list(worktree, { sessions, clone: this.cloneOfWorktree.get(worktree) ?? null });
+          this.runs.set(worktree, { listedAt: Date.now(), runs });
         }
-      } catch {
-        this.client.forget();
-        this.backlogDown = Date.now() + RETRY_MS;
       } finally {
         this.listing = false;
       }
@@ -186,7 +191,7 @@ export default class Projects extends View {
   // Asks gh for the pull request of each worktree due whose row's turn ended, PR_MAX at most;
   // gh missing or failing leaves that worktree with none known, never an error line.
   readPullRequests(cx, listed) {
-    if (checking() || Date.now() < this.backlogDown) return;
+    if (checking()) return;
     const ended = listed.filter((t) => t.status === "idle" || t.status === "done");
     const { gone } = dueWorktrees(listed.map((t) => this.worktreeOf(t)), this.prs, Date.now(), PR_MS, 0);
     for (const w of gone) this.prs.delete(w);
@@ -229,6 +234,7 @@ export default class Projects extends View {
         const repo = repositoryOf(cwd, common);
         this.repos.set(cwd, repo);
         const clone = cloneFolderOf(common);
+        if (clone) this.cloneOfWorktree.set(worktreeKey(top || cwd), worktreeKey(clone));
         if (repo && clone && !this.clones.has(repo)) {
           this.clones.set(repo, clone);
           this.resolveOrigin(repo, clone, cx);
@@ -247,8 +253,8 @@ export default class Projects extends View {
     });
   }
 
-  // The menu's groups. While Backlog answers, a row reads its worktree's runs — its own, by
-  // ownRun — and pull request, and a plan its entries; while it does not, herdr's states alone.
+  // The menu's groups. A row reads its worktree's runs — its own, by ownRun — and pull request once
+  // they are read, herdr's states before; a plan reads its entries while Backlog answers.
   groups() {
     const reported = new Map(agents().map((a) => [a.address, a]));
     const tabs = this.tabsById();
@@ -260,7 +266,7 @@ export default class Projects extends View {
       facts: (t) => {
         const worktree = this.worktreeOf(t);
         const held = worktree ? this.runs.get(worktree) : null;
-        const known = up && Array.isArray(held?.runs);
+        const known = Array.isArray(held?.runs);
         return { known, run: known ? ownRun(held.runs, t) : null, pr: known ? this.prs.get(worktree)?.pr ?? null : null };
       },
       entries: (tag) => (up ? this.plans.get(tag)?.entries ?? null : null),

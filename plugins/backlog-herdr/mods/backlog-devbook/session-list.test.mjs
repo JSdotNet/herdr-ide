@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  REASONS, RELATED_COLOUR, changedChapters, managerChapters, planBranches, changedHeadings, diffChanges, emptySessionFacts, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
+  REASONS, RELATED_COLOUR, changedChapters, managerChapters, planBranches, changedHeadings, diffChanges, emptySessionFacts, entryOf, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
   rowVerdict, sessionLine, withPostedNote, hasContent, contentReport,
 } from "./session-list.js";
 import { colors, state, verdictTones } from "./backlog-theme.js";
@@ -40,6 +40,37 @@ test("the entry: a pasted entry marker, until a link_session call names it", () 
   assert.equal(facts.entryId, ENTRY);
   foldSessionText(facts, lines({ type: "user", message: { content: `entry \`${OTHER}\`` } }));
   assert.equal(facts.entryId, ENTRY, "a later marker does not replace a linked entry");
+});
+
+test("the entry's title and references: read_item's answer, its status as transition last moved it", () => {
+  const facts = foldSessionText(emptySessionFacts(), lines(
+    { type: "user", message: { content: `/backlog-tools:run-plan-item entry \`${ENTRY}\`:\n# 3 - Read chapters from git\n\`prompt\` \`!ready\`` } },
+  ));
+  assert.deepEqual(entryOf(facts), { id: ENTRY, title: "3 - Read chapters from git", status: null, devbookReferences: [] });
+  foldSessionText(facts, lines(
+    use("r1", "mcp__backlog__read_item", { id: ENTRY }),
+    result("r1", JSON.stringify({ id: ENTRY.toUpperCase(), title: "Read chapters from git", status: "ready", devbookReferences: [".devbook/arc42/05.md#x", 7], markdown: "# x" })),
+    use("t1", "mcp__backlog__transition", { id: ENTRY, status: "in_progress" }),
+    result("t1", JSON.stringify({ id: ENTRY, status: "in_progress", changed: true })),
+    use("r2", "mcp__backlog__read_item", { id: OTHER }),
+    result("r2", JSON.stringify({ id: OTHER, title: "Another", status: "done", devbookReferences: [] })),
+    use("t2", "mcp__backlog__transition", { id: ENTRY, status: "done" }),
+    result("t2", "Backlog is not running", true),
+  ));
+  assert.deepEqual(entryOf(facts), { id: ENTRY, title: "Read chapters from git", status: "in_progress", devbookReferences: [".devbook/arc42/05.md#x"] });
+  // A refused move answers the status the entry stays in.
+  foldSessionText(facts, lines(use("t3", "transition", { id: ENTRY, status: "done" }), result("t3", JSON.stringify({ id: ENTRY, status: "in_progress", changed: false, refusal: "no" }))));
+  assert.equal(entryOf(facts).status, "in_progress");
+});
+
+test("a pasted entry's title: the line under the marker, with or without its heading mark", () => {
+  const titled = (text) => entryOf(foldSessionText(emptySessionFacts(), lines({ type: "user", message: { content: text } })))?.title ?? null;
+  assert.equal(titled(`entry \`${ENTRY}\`:\n\n12 - Give prose check a mode\n\nBacklog plan item`), "12 - Give prose check a mode");
+  assert.equal(titled(`entry \`${ENTRY}\`:`), null);
+  assert.equal(entryOf(emptySessionFacts()), null);
+  // A linked entry other than the pasted one does not take the pasted title.
+  const facts = foldSessionText(emptySessionFacts(), lines({ type: "user", message: { content: `entry \`${OTHER}\`:\n# Pasted` } }, use("l", "link_session", { id: ENTRY })));
+  assert.equal(entryOf(facts).title, null);
 });
 
 test("a sub-agent's lines and lines that are not JSON count for nothing", () => {
@@ -171,4 +202,12 @@ test("Devbook reports the list under the session it was read for", () => {
 test("Devbook reports nothing when its session changed while the list was read", () => {
   assert.equal(contentReport("t1", "t2", { rows: [{ path: "a.md" }] }, false), null);
   assert.equal(contentReport(null, null, null, false), null, "no session");
+});
+
+test("the entry's references as set_devbook_references and list_devbook_references answer them", () => {
+  const answer = (refs) => JSON.stringify({ id: ENTRY, repository: "o/r", references: refs.map((reference) => ({ reference, path: reference.split("#")[0] })) });
+  const facts = foldSessionText(emptySessionFacts(), lines(use("l", "link_session", { id: ENTRY }), use("s1", "set_devbook_references", { id: ENTRY }), result("s1", answer([".devbook/a.md#x"]))));
+  assert.deepEqual(entryOf(facts).devbookReferences, [".devbook/a.md#x"]);
+  foldSessionText(facts, lines(use("s2", "list_devbook_references", { id: ENTRY }), result("s2", answer([".devbook/b.md"]))));
+  assert.deepEqual(entryOf(facts).devbookReferences, [".devbook/b.md"]);
 });

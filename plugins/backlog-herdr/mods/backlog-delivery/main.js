@@ -15,19 +15,23 @@
 // entry whose Personal Validation waits on the person, and a row per entry: its state, flow and
 // stage, what it waits on and its pull request.
 //
-// The runs come from Backlog's delivery surface under the Herdr mods grant (./backlog.js): list_runs
-// for a worktree finds the run, get_run re-reads it every TICK_MS. A plan's sessions are the
+// The runs come from the run files on this computer (./runs.js), so both tabs work while the Backlog
+// app is closed: a worktree's runs are listed every LIST_MS, and the shown run's files re-read every
+// TICK_MS. Only the plan's items come from Backlog, get_plan_items under the Herdr mods grant
+// (./backlog.js), and Open in Backlog is drawn only where the app is set up. A plan's sessions are the
 // sub-agents its transcript holds (backlog-desktop execute-plan,
 // ~/.claude/projects/<folder>/<session>/subagents/agent-*.meta.json) and the herdr terminals under it
-// labelled backlog.entry (backlog-herdr execute-plan); each one's run is list_runs on its worktree,
-// re-read every LIST_MS. A pull request is `gh pr list --head <branch>` in the worktree, every PR_MS.
-// Nothing without a source is drawn: no token counts or pull request checks.
+// labelled backlog.entry (backlog-herdr execute-plan); each one's runs are listed every LIST_MS. A
+// pull request is `gh pr list --head <branch>` in the worktree, every PR_MS. Nothing without a source
+// is drawn: no token counts or pull request checks.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { readFile, readdir, exists } from "fs/promises";
-import { agents, appHome, checking, exec, focused, hc, home, panes, props, run, settings, setShared, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, hc, home, panes, props, readTextFile, run, settings, setShared, shared, terminals, theme, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
+import { claudeFiles } from "./claude-files.js";
+import { RunFiles, placesOf } from "./runs.js";
 import { design, fonts, message, palette, state as stateColors } from "./backlog-theme.js";
 import {
   APPROVAL, APPROVAL_SHOWN_MS, SELECTED, agentIdsOf, approveBlocker, claudeFoldersFrom, claudeProjectFolder, currentStepIndex, dueEntries, elapsedOf, entryAgents, entryChildren, executionChips,
@@ -45,6 +49,8 @@ const PR_MS = 60_000;
 // After Backlog fails to answer, it is asked again only this much later: each try may start the
 // token helper.
 const RETRY_MS = 30_000;
+// How often whether the Backlog app is set up here is looked at again, for Open in Backlog.
+const SETUP_MS = 60_000;
 // A plan's sessions whose runs are listed per tick, the rest on later ticks; likewise pull requests.
 const ENTRY_LISTS = 3;
 // A plan whose transcript has no subagents folder (backlog-herdr's runs its entries as tabs) is
@@ -56,11 +62,28 @@ const NARROW = 560;
 const failure = (e) => String(e?.message ?? e);
 const slash = (path) => String(path).replace(/\\/g, "/");
 
-// The worktree a folder sits in: a session may have moved into a subfolder.
-async function worktreeOf(cwd) {
-  const r = await exec("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { timeout: 10_000 }).catch(() => null);
-  const top = r?.code === 0 ? r.stdout.trim() : "";
-  return worktreeKey(top || cwd);
+const runFiles = new RunFiles({ files: claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() }), exec, home: home() });
+
+// The worktree a folder sits in — a session may have moved into a subfolder — and the clone it
+// belongs to: { worktree, clone }, clone null outside git. Held per folder: neither moves.
+const placesHeld = new Map();
+function placesOfFolder(cwd) {
+  if (!placesHeld.has(cwd)) {
+    placesHeld.set(cwd, exec("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], { timeout: 10_000 })
+      .catch(() => null)
+      .then((r) => {
+        const got = r?.code === 0 ? placesOf(r.stdout) : { worktree: null, clone: null };
+        if (r?.code !== 0) placesHeld.delete(cwd);
+        return { worktree: worktreeKey(got.worktree || cwd), clone: got.clone ? worktreeKey(got.clone) : null };
+      }));
+  }
+  return placesHeld.get(cwd);
+}
+
+// A session's runs in a worktree, the last updated first.
+async function runsOf(cwd, sessionId) {
+  const { worktree, clone } = await placesOfFolder(cwd);
+  return runFiles.list(worktree, { sessions: sessionId ? [sessionId] : [], clone });
 }
 
 // A worktree's branch and its pull request: { branch, pr } — pr null when gh finds none or fails.
@@ -132,8 +155,8 @@ export default class DeliveryTab extends View {
     this.view = (props() ?? {}).view === "plan" ? "plan" : "run";
     this.tab = this.view === "plan" ? "plan" : "delivery";
     this.backlog = new BacklogClient();
-    // Delivery: { mode: "task", address, cwd, worktree, sessionId, listedAt, runId, run, runs, branch, pr, prAt };
-    // Plan: { mode: "plan", address, tag, cwd, sessionId, subagents, metasAt, agentEntries, entries, runs, prs, items, itemsAt, base, key };
+    // Delivery: { mode: "task", address, cwd, worktree, sessionId, listedAt, run, runs, branch, pr, prAt };
+    // Plan: { mode: "plan", address, tag, cwd, sessionId, subagents, metasAt, agentEntries, entries, runs, prs, items, itemsAt, itemsFailedAt, itemsProblem, base, key };
     // neither: { mode: "none", address, reason }.
     this.shown = null;
     // Terminal → when Approve typed into it: its callout reads "Approval sent" for APPROVAL_SHOWN_MS.
@@ -143,6 +166,9 @@ export default class DeliveryTab extends View {
     this.problem = null;
     this.busy = false;
     this.failedAt = 0;
+    // Whether the Backlog app is set up here, which Open in Backlog needs; null until looked at.
+    this.setUp = null;
+    this.setUpAt = 0;
     this.size = null;
     if (checking()) return;
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
@@ -163,10 +189,10 @@ export default class DeliveryTab extends View {
     cx.spawn(async (cx) => {
       try {
         if (await this.refresh()) cx.notify();
+        if (await this.lookForBacklog()) cx.notify();
         this.failedAt = 0;
         this.report();
       } catch (e) {
-        this.backlog.forget();
         this.failedAt = Date.now();
         const was = this.problem;
         this.problem = failure(e);
@@ -175,6 +201,15 @@ export default class DeliveryTab extends View {
         this.busy = false;
       }
     });
+  }
+
+  // Looks whether the Backlog app is set up; answers whether that changed.
+  async lookForBacklog() {
+    if (Date.now() - this.setUpAt < SETUP_MS) return false;
+    this.setUpAt = Date.now();
+    const was = this.setUp;
+    this.setUp = await this.backlog.locate().then(() => true, () => false);
+    return was !== this.setUp;
   }
 
   // Answers whether anything shown changed.
@@ -215,7 +250,7 @@ export default class DeliveryTab extends View {
   async refreshTask(address, cwd, sessionId) {
     let changed = false;
     if (this.shown?.mode !== "task" || this.shown.address !== address || this.shown.cwd !== cwd || this.shown.sessionId !== sessionId) {
-      this.shown = { mode: "task", address, cwd, worktree: cwd ? await worktreeOf(cwd) : null, sessionId, listedAt: 0, runId: null, run: null, runs: undefined, branch: null, pr: null, prAt: 0 };
+      this.shown = { mode: "task", address, cwd, worktree: cwd ? (await placesOfFolder(cwd)).worktree : null, sessionId, listedAt: 0, run: null, runs: undefined, branch: null, pr: null, prAt: 0 };
       this.problem = null;
       changed = true;
     }
@@ -223,22 +258,22 @@ export default class DeliveryTab extends View {
     if (!s.worktree) return changed;
     const before = JSON.stringify([s.run, s.branch, s.pr]);
     let fresh = null;
-    if (s.runId && Date.now() - s.listedAt <= LIST_MS) {
-      fresh = await this.backlog.call("get_run", { worktree: s.worktree, runId: s.runId });
+    let picked = s.run;
+    if (s.run && Date.now() - s.listedAt <= LIST_MS) {
+      fresh = await runFiles.again(s.run);
       // The run is gone: keep what is shown until the list is read again.
       if (!fresh) s.listedAt = 0;
     }
-    if (!fresh && (!s.runId || Date.now() - s.listedAt > LIST_MS)) {
-      const listed = await this.backlog.call("list_runs", { worktree: s.worktree });
+    if (!fresh && (!s.run || Date.now() - s.listedAt > LIST_MS)) {
+      s.runs = await runsOf(s.cwd, s.sessionId);
       s.listedAt = Date.now();
-      s.runs = Array.isArray(listed?.runs) ? listed.runs : [];
-      fresh = pickRun(listed?.runs, s.sessionId);
-      s.runId = fresh?.id ?? null;
+      fresh = pickRun(s.runs, s.sessionId);
+      picked = fresh;
     }
-    // The pick moved while Backlog or git answered: that answer belongs to a session no longer shown.
+    // The pick moved while the files or git answered: that answer belongs to a session no longer shown.
     const stale = () => this.shown !== s || this.address() !== address;
     if (stale()) return false;
-    if (fresh || !s.runId) s.run = fresh;
+    if (fresh || !picked) s.run = fresh;
     if (Date.now() - s.prAt > PR_MS) {
       s.prAt = Date.now();
       const got = await branchAndPullRequest(s.worktree);
@@ -255,7 +290,7 @@ export default class DeliveryTab extends View {
   async refreshPlan(address, tag, cwd, sessionId, children) {
     let changed = false;
     if (this.shown?.mode !== "plan" || this.shown.address !== address || this.shown.sessionId !== sessionId) {
-      this.shown = { mode: "plan", address, tag, cwd, sessionId, subagents: null, metasAt: 0, agentEntries: [], entries: [], runs: new Map(), prs: new Map(), items: null, itemsAt: 0, base: null, key: null };
+      this.shown = { mode: "plan", address, tag, cwd, sessionId, subagents: null, metasAt: 0, agentEntries: [], entries: [], runs: new Map(), prs: new Map(), items: null, itemsAt: 0, itemsFailedAt: 0, itemsProblem: null, base: null, key: null };
       this.problem = null;
       changed = true;
     }
@@ -263,12 +298,22 @@ export default class DeliveryTab extends View {
     // The pick moved while Backlog or a file answered: that answer belongs to a plan no longer shown.
     const stale = () => this.shown !== s || this.address() !== address;
     s.tag = tag ?? s.tag;
-    if (s.tag && Date.now() - s.itemsAt > PR_MS) {
-      // Stamped once Backlog answers: a failed read is tried again after RETRY_MS, not a minute.
-      const answer = await this.backlog.call("get_plan_items", { planId: s.tag });
-      if (stale()) return false;
-      s.itemsAt = Date.now();
-      s.items = planItemsOf(answer);
+    // Backlog failing to answer leaves the items as they were, and the entries' runs, which come from
+    // files, are read all the same.
+    let itemsProblem = s.itemsProblem ?? null;
+    if (s.tag && Date.now() - s.itemsAt > PR_MS && Date.now() - (s.itemsFailedAt ?? 0) > RETRY_MS) {
+      try {
+        const answer = await this.backlog.call("get_plan_items", { planId: s.tag });
+        if (stale()) return false;
+        s.itemsAt = Date.now();
+        s.items = planItemsOf(answer);
+        itemsProblem = null;
+      } catch (e) {
+        if (stale()) return false;
+        this.backlog.forget();
+        s.itemsFailedAt = Date.now();
+        itemsProblem = failure(e);
+      }
       if (cwd && !s.base) s.base = await defaultBranch(cwd);
       if (stale()) return false;
     }
@@ -286,11 +331,11 @@ export default class DeliveryTab extends View {
     for (const e of s.entries) if (!s.runs.has(e.key)) s.runs.set(e.key, { listedAt: 0, run: null });
     for (const key of dueEntries(s.entries, s.runs, Date.now(), LIST_MS, ENTRY_LISTS)) {
       const e = s.entries.find((x) => x.key === key);
-      const listed = await this.backlog.call("list_runs", { worktree: e.worktree });
+      const runs = await runsOf(e.worktree, e.sessionId ?? sessionId);
       if (stale()) return false;
       const r = s.runs.get(key);
       r.listedAt = Date.now();
-      r.run = pickRun(listed?.runs, e.sessionId ?? sessionId);
+      r.run = pickRun(runs, e.sessionId ?? sessionId);
     }
     // Pull requests: a merged one is settled; the rest are read again every PR_MS, a few per tick.
     const duePrs = s.entries
@@ -302,11 +347,12 @@ export default class DeliveryTab extends View {
       s.prs.set(e.key, { at: Date.now(), pr: got.pr });
     }
     const key = JSON.stringify([s.tag, s.items, s.base, s.entries.map((e) => [e.key, s.runs.get(e.key)?.run, s.prs.get(e.key)?.pr ?? null])]);
-    const hadProblem = this.problem !== null;
-    this.problem = null;
+    const problemMoved = this.problem !== itemsProblem;
+    s.itemsProblem = itemsProblem;
+    this.problem = itemsProblem;
     const moved = key !== s.key;
     s.key = key;
-    return changed || hadProblem || moved;
+    return changed || problemMoved || moved;
   }
 
   // The plan's sessions with their run and pull request, as plan.js planModel reads them.
@@ -327,7 +373,7 @@ export default class DeliveryTab extends View {
   // Tells the Tool panes header whether this tab has content for the session followed
   // (backlog.toolContent, ./tool-tabs.js) and what its title carries: the Delivery tab a run of its
   // worktree that names it, with a live dot while it runs; the Plan tab a plan with items or
-  // sessions, with done/total. Unknown until Backlog answers.
+  // sessions, with done/total. The Plan tab is unknown until Backlog answers or a session is found.
   report() {
     const s = this.shown;
     if (!s) return;
@@ -374,7 +420,7 @@ export default class DeliveryTab extends View {
     const r = this.shown.run;
     if (!r) {
       if (this.problem) return root.child(message(h_flex().mx(16).my(14), { marker: div() })
-        .child(div().flex_1().min_w(0).child(`Backlog: ${this.problem}`)));
+        .child(div().flex_1().min_w(0).child(this.problem)));
       return say(this.shown.worktree ? "No delivery run in this session's worktree yet." : "This terminal has no working folder.");
     }
     return this.problemStrip(t, this.runView(t, root, r));
@@ -458,11 +504,11 @@ export default class DeliveryTab extends View {
         .child(this.label(t, "Recent stages"))
         .children(moves.map((m, i) => div().id(`move-${i}`).font_family(fonts.mono).text_size(11).text_color(t.muted)
           .child(`${m.name} · ${m.what}`)))))
-      .child(h_flex().justify_end()
+      .when(this.setUp === true, (el) => el.child(h_flex().justify_end()
         .child(div().id("open-in-backlog").text_size(12).text_color(t.accent).cursor_pointer().hover((s) => s.opacity(0.85))
           .tooltip("Open the Backlog app's Sessions, where this run is listed")
           .on_click((_e, cx) => { try { cx.open_url(SESSIONS_LINK); } catch (e) { this.problem = `Not opened in Backlog: ${failure(e)}`; cx.notify(); } })
-          .child("Open in Backlog")));
+          .child("Open in Backlog"))));
   }
 
   // A needs-you callout with Approve, which answers the gate in the session's chat, and an action

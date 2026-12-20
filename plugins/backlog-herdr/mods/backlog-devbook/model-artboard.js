@@ -9,7 +9,6 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { readTextFile } from "herdr";
 import { colors, fontWeight, fonts, state as stateInk } from "./backlog-theme.js";
 import { chapterOf } from "./devbook-source.js";
 import { layoutGraph } from "./diagram-layout.js";
@@ -20,17 +19,12 @@ export const TABS = Object.freeze(["Diagram", "Fields", "Invariants", "Source"])
 const DIAGRAM_HEIGHT = 470;
 
 // What the Model artboard needs beyond the chapter's Markdown: { pages: [{ path, markdown }] },
-// the matching invariants page and those its Fields groups link to, read from the worktree, or
-// from the app (devbook_read_chapter) without one; a page that cannot be read has markdown
-// null. Null for any other chapter.
-export async function readModelFacts({ root, backlog, repository, path, markdown }) {
+// the matching invariants page and those its Fields groups link to, each read with `read(path)`,
+// where the tab reads its chapters; a page that cannot be read has markdown null. Null for any
+// other chapter.
+export async function readModelFacts({ read, path, markdown }) {
   if (!isModelChapter(chapterOf(path, markdown))) return null;
-  const readOne = async (p) => {
-    if (root) return readTextFile(`${root}/${p}`);
-    if (!backlog || !repository) return null;
-    return (await backlog.call("devbook_read_chapter", { repository, chapterPath: p }))?.markdown ?? null;
-  };
-  const pages = await Promise.all(pagesToRead(path, markdown).map(async (p) => ({ path: p, markdown: await readOne(p).catch(() => null) })));
+  const pages = await Promise.all(pagesToRead(path, markdown).map(async (p) => ({ path: p, markdown: await read(p).catch(() => null) })));
   return { pages };
 }
 

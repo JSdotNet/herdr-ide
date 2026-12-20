@@ -1,6 +1,6 @@
 // The Devbook tab's pure parts: which repository a session works in, the chapter tree the tab
-// draws from a devbook_list_chapters-shaped answer (the listener's, or devbookOf's from the
-// worktree), and the address and body of the note a
+// draws from a devbook_list_chapters-shaped answer (devbookOf's, from the worktree or the default
+// branch), and the address and body of the note a
 // selection posts through devbook_post_note. No herdr import, so node --test reads it.
 
 // The shared key the menu writes when a session is picked (backlog-shaping, -agents, -projects).

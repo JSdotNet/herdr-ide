@@ -60,7 +60,7 @@ export function candidates(panes, terminals) {
   return [...groups].map(([worktree, terminals]) => ({ worktree, terminals }));
 }
 
-// The terminal of `run` (get_run's answer) among one worktree's terminals: the one whose Claude
+// The terminal of `run` (as ./runs.js reads it) among one worktree's terminals: the one whose Claude
 // session the run recorded, else the only terminal there, else null.
 export function terminalOf(run, terminals) {
   if (!run) return null;

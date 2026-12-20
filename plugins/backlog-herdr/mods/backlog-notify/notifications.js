@@ -188,7 +188,7 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // What a question is linked to among the live terminals (review.js candidates()):
 // - a session question (sessions/session/<transcript id>): { terminal } labelled with that session;
-// - a run question (sessions/run/<runId>): { run }, for get_run and terminalOf to find its terminal;
+// - a run question (sessions/run/<runId>): { run }, for the run files and terminalOf to find its terminal;
 // - anything else, or a session not running here: null, which selects nothing to follow.
 export function linkTarget(question, groups) {
   const run = runOf(question);

@@ -88,7 +88,7 @@ export function chapterLabel(path, anchor = "") {
 }
 
 // The header: { path, tag, title, status } of one chapter's model (devbook-source.js's chapterOf),
-// or of a path alone when the chapter came from the app and has no model.
+// or of a path alone when the chapter has no model yet.
 export function headerOf(path, model = null, status = null) {
   return {
     path,
@@ -106,8 +106,8 @@ export function headerOf(path, model = null, status = null) {
 // - adr: each decision record whose `related` names this chapter, the reverse scan;
 // - related, dependsOn: its own `related` and `depends-on`, a decision it already lists not again;
 // - entries: each entry whose Devbook references name it, a #brain: one never.
-// `models` are the tree's chapter models; `entries` read_item's answers ({ id, title,
-// devbookReferences }).
+// `models` are the tree's chapter models; `entries` the open entries of the sessions in herdr,
+// as their transcripts last read them ({ id, title, devbookReferences }).
 export function linksOf(model, { models = [], entries = [] } = {}) {
   if (!model?.path) return [];
   const self = canonicalPath(model.path).toLowerCase();

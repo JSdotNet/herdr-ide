@@ -26,7 +26,7 @@ export function defaultCopy({ path, markdown, was = path, base = null, shown = n
 
 // `path` and `markdown` are the worktree's; `range` the selection's range in the whole file, or
 // null. `onDefault` is the chapter as the default branch has it, from where the branch left it:
-// undefined when that was not checked (the chapter unchanged, or read from the app), else
+// undefined when that was not checked (the chapter unchanged, or read from the default branch), else
 // { path, markdown } — its path there (a renamed chapter's old one) and its text, null when the
 // chapter is not there. Answers { address, warning }: warning null when the note lands where the
 // selection is.

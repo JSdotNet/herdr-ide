@@ -1,11 +1,11 @@
 // The Devbook tab's delivery state: one of four states for every requirement, invariant and
 // chapter, on the one colour scale every view of the tab draws. Pure functions, no herdr import,
 // so node --test reads it; main.js hands in what it read (the chapter's Markdown, the sync
-// verdicts file, the in-progress entries, the branch's changed files).
+// verdicts file, the open sessions' entries, the branch's changed files).
 //
 // | State    | Rule                                                                         |
 // | Built    | a requirement's meta lists tests; an invariant's Enforced at names a place   |
-// | Building | an in-progress entry's Devbook references name it, or the branch changes its file |
+// | Building | an open session's entry references it, or the branch changes its file             |
 // | Planned  | neither                                                                      |
 // | Drift    | its latest sync verdict is code-ahead, spec-ahead or conflict                 |
 //
@@ -36,8 +36,20 @@ const PREFIXES = FOLDERS.flatMap(({ key }) => [`.devbook/${key}`, `devbook/${key
 // A chapter path as DevbookChapterKey.Canonical spells it in a repository that has not moved a
 // folder: forward slashes, no anchor, no leading "./" or "/", .agent/ folded into .agents/, a path
 // already under a legacy root folder (.<folder>/) kept, and any other spelling of a devbook folder
-// keyed under that legacy root — the spelling sync-verdicts.json stores.
+// keyed under that legacy root — the spelling sync-verdicts.json stores. Kept per spelling: a render
+// asks for every chapter's and every reference's, more than herdr lets one script turn work out.
 export function canonicalPath(path) {
+  const known = CANONICAL.get(path);
+  if (known !== undefined) return known;
+  const canonical = canonicalOf(path);
+  if (CANONICAL.size >= 10_000) CANONICAL.clear();
+  CANONICAL.set(path, canonical);
+  return canonical;
+}
+
+const CANONICAL = new Map();
+
+function canonicalOf(path) {
   let p = String(path ?? "").replace(/\\/g, "/").trim();
   const hash = p.indexOf("#");
   if (hash >= 0) p = p.slice(0, hash).trim();
@@ -93,17 +105,20 @@ export function verdictsOf(text, repository) {
   return latest;
 }
 
-const IN_PROGRESS = new Set(["in_progress", "in-progress"]);
+const CLOSED = new Set(["done", "archived"]);
+
+// Whether an entry is still worked on, by the status its session last read; one never read is.
+export const isOpenEntry = (entry) => !CLOSED.has(String(entry?.status ?? "").trim().toLowerCase());
 
 // What the tab knows about the work in flight, for stateOf and chapterDelivery to ask:
 // - verdicts: verdictsOf's Map;
-// - entries: the entries list_entries listed, each as read_item answered it ({ status,
-//   devbookReferences }); only an in-progress one counts, and a #brain: reference never does;
+// - entries: the entries of the sessions open in herdr (./session-list.js entryOf), { status,
+//   devbookReferences }; only an open one counts, and a #brain: reference never does;
 // - changedFiles: the paths the session's branch changes (git diff --name-only against its base).
 export function deliveryContext({ verdicts = new Map(), entries = [], changedFiles = [] } = {}) {
   const referenced = new Set();
   for (const entry of entries ?? []) {
-    if (!entry || !IN_PROGRESS.has(String(entry.status ?? "").trim().toLowerCase())) continue;
+    if (!entry || !isOpenEntry(entry)) continue;
     for (const reference of entry.devbookReferences ?? []) {
       if (typeof reference !== "string" || reference.trim().startsWith("#brain:")) continue;
       const { path, anchor } = chapterKey(reference);
@@ -138,9 +153,9 @@ const listOf = (value) => (Array.isArray(value) ? value : typeof value === "stri
 // The requirements and invariants of one chapter's Markdown, in order:
 // [{ kind, title, anchor, line, level, within, tests, enforcedAt, built }]. `within` is the
 // anchors that hold the rule: "" for the file, then each heading over it, outermost first.
-export function rulesOf(markdown) {
+// `headings` is headingsOf's answer when the caller has it.
+export function rulesOf(markdown, headings = headingsOf(markdown)) {
   const lines = String(markdown ?? "").split(/\r?\n/);
-  const headings = headingsOf(markdown);
   const rules = [];
   const open = [];
   headings.forEach((h, i) => {
@@ -202,10 +217,10 @@ function rollUp(counts, { drift, building }) {
 // One chapter's delivery: { path, state, counts, rules, sections }. `rules` are rulesOf's with
 // each one's state; `sections` are the headings that hold rules, each with the state and counts
 // of the rules under it — the Requirements file's per-feature bars. `counts` is the chapter's
-// built / building / total.
-export function chapterDelivery(path, markdown, context = deliveryContext()) {
-  const headings = headingsOf(markdown);
-  const rules = rulesOf(markdown).map((r) => ({ ...r, state: stateOf(path, r, context) }));
+// built / building / total. `headings` is headingsOf's answer when the caller has it: parsing a
+// large chapter again is most of what herdr lets a script turn run.
+export function chapterDelivery(path, markdown, context = deliveryContext(), headings = headingsOf(markdown)) {
+  const rules = rulesOf(markdown, headings).map((r) => ({ ...r, state: stateOf(path, r, context) }));
   const sections = [];
   headings.forEach((h, i) => {
     if (REQUIREMENT.test(h.text) || INVARIANT.test(h.text)) return;

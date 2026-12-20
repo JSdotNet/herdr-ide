@@ -9,7 +9,7 @@
 //   their Given / When / Then / And steps, its `Enforced at:` place, and the chips for the entry
 //   building it, its linked tests and its feature.
 
-import { STATES, canonicalPath, chapterDelivery, chapterKey, tally } from "./delivery-state.js";
+import { STATES, canonicalPath, chapterDelivery, chapterKey, isOpenEntry, tally } from "./delivery-state.js";
 import { headingsOf } from "./devbook-source.js";
 import { chapterLabel } from "./reading-header.js";
 
@@ -26,8 +26,6 @@ const SCENARIO = /^Scenario:\s*/i;
 const STEP = /^\s*[-*+]\s+\*\*(Given|When|Then|And|But)\*\*\s*(.*)$/i;
 const BULLET = /^\s*[-*+]\s+(.*)$/;
 const ENFORCED = /^\s*(?:[*_]{1,2})?Enforced at(?:[*_]{1,2})?\s*:/i;
-
-const IN_PROGRESS = /^\s*in[_-]progress\s*$/i;
 
 const listOf = (value) => (Array.isArray(value) ? value : typeof value === "string" && value.trim() ? [value.trim()] : [])
   .map((v) => String(v).trim()).filter(Boolean);
@@ -147,7 +145,7 @@ function featureChip(chain, resolve) {
 }
 
 // The entries whose Devbook references name a rule — the rule, a heading over it, or its file —
-// as chips: each in-progress one, as the Building state counts them, and the session's own,
+// as chips: each open session's, as the Building state counts them, and the session's own,
 // marked; a #brain: reference never counts. `anchors` the rule's
 // anchor and the anchors over it ("" the file).
 function entryChips(path, anchors, entries, sessionEntryId) {
@@ -157,8 +155,7 @@ function entryChips(path, anchors, entries, sessionEntryId) {
   for (const e of entries ?? []) {
     if (!e?.id || seen.has(String(e.id).toLowerCase())) continue;
     const mine = Boolean(sessionEntryId) && String(e.id).toLowerCase() === String(sessionEntryId).toLowerCase();
-    const inProgress = IN_PROGRESS.test(String(e.status ?? ""));
-    if (!inProgress && !mine) continue;
+    if (!isOpenEntry(e) && !mine) continue;
     const names = (e.devbookReferences ?? []).some((r) => {
       if (typeof r !== "string" || r.trim().startsWith("#brain:")) return false;
       const k = chapterKey(r);
@@ -169,7 +166,7 @@ function entryChips(path, anchors, entries, sessionEntryId) {
     const title = String(e.title ?? e.id);
     chips.push({
       key: `entry:${String(e.id).toLowerCase()}`, kind: "entry", entryId: String(e.id), mine,
-      label: ["Entry", `“${title}”`, inProgress ? "· in progress" : null, mine ? "· this session" : null].filter(Boolean).join(" "), tooltip: title,
+      label: ["Entry", `“${title}”`, mine ? "· this session" : "· open session"].join(" "), tooltip: title,
     });
   }
   return chips;
@@ -192,7 +189,7 @@ function testsChip(tests) {
 // - model: devbook-source.js's chapterOf for the chapter;
 // - delivery: its chapterDelivery from the tree read, whose states win by anchor; null derives
 //   them from the Markdown alone (Built or Planned);
-// - entries: the in-progress entries and the session's own, read_item's answers;
+// - entries: the open sessions' entries and the session's own (./session-list.js entryOf);
 // - session: { entryId, references, changed } — the session's entry id, its Devbook references
 //   and the heading slugs the session's worktree changes in this chapter;
 // - paths: the tree's chapter paths, so a feature chip opens its chapter.
