@@ -148,7 +148,7 @@ function card(tab, t, rule) {
   }
   const chips = h_flex().id(`requirement-chips-${rule.anchor}`).flex_wrap().gap(6).text_size(11);
   for (const c of rule.chips) {
-    const live = Boolean(c.path || c.entryId);
+    const live = Boolean(c.path || (c.entryId && tab.appSetUp));
     const ink = c.kind === "entry" ? tones.building : c.kind === "tests" ? (c.count ? tones.built : tones.planned) : t.muted;
     chips.child(div().id(`requirement-chip-${c.key}`).px(7).py(2).rounded(4).border(1).border_color(colors.border).text_color(ink)
       .tooltip(c.tooltip)

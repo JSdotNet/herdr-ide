@@ -67,6 +67,7 @@ function scalarOf(raw) {
 
 // A list split on its commas, except one inside an entry that opened with a quote.
 function splitEntries(inner) {
+  if (!/["']/.test(inner)) return inner.split(",");
   const entries = [];
   let current = "";
   let quote = null;

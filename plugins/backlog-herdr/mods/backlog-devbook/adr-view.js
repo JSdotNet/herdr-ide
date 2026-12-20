@@ -124,33 +124,21 @@ export function statusFacts(markdown) {
   return { word, built: saysBuilt(flat), successor, amendment, pullRequests: unique(pullRequests), plans: unique(plans) };
 }
 
-// The step the workflow state the tool keeps puts a record on (DevbookStatus.SubjectTone's words):
-// a decision proposed or unset → Proposed, decided → Decided, declined → Proposed; a debt
-// identified or unset → Proposed, planned or in progress → Decided, resolved → Built. null for a
-// word it does not know.
-const STATE_STEP = {
-  decision: { "": 0, proposed: 0, decided: 1, declined: 0 },
-  debt: { "": 0, identified: 0, planned: 1, "in-progress": 1, resolved: 2 },
-};
-// The Status section's own first word, for a record the tool keeps no state on.
+// The step the Status section's first word puts a record on.
 // An org record's lead opens "Inherited from the organization's ADR …": decided there.
 const WORD_STEP = { proposed: 0, draft: 0, identified: 0, accepted: 1, decided: 1, inherited: 1, planned: 1, "in-progress": 1, resolved: 2, declined: 0, rejected: 0 };
 
 // The status track: { steps: [{ label, phase: "done" | "now" | "off" }], current, declined, from }.
-// Superseded when the Status section names a successor, Built when it says built or merged, else
-// the workflow state the tool keeps (`state`, devbook_get_state's answer; null when it keeps none
-// or could not be asked), else the Status section's first word, else Proposed. `from` says which.
-export function trackOf(record, facts, state = null) {
-  const subject = record?.subject ?? "decision";
-  const kept = typeof state === "string" ? state.trim().toLowerCase() : null;
+// Superseded when the Status section names a successor, Built when it says built or merged, else its
+// first word's step, else Proposed. `from` is "status", or "none" when the section says nothing known.
+export function trackOf(facts) {
   let current;
   let from;
   if (facts?.successor) [current, from] = [3, "status"];
   else if (facts?.built) [current, from] = [2, "status"];
-  else if (kept && STATE_STEP[subject]?.[kept] !== undefined) [current, from] = [STATE_STEP[subject][kept], "state"];
   else if (facts?.word && WORD_STEP[facts.word] !== undefined) [current, from] = [WORD_STEP[facts.word], "status"];
   else [current, from] = [0, "none"];
-  const declined = kept === "declined" || (!kept && (facts?.word === "declined" || facts?.word === "rejected"));
+  const declined = facts?.word === "declined" || facts?.word === "rejected";
   return {
     current,
     from,
