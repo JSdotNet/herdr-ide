@@ -35,7 +35,7 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Read the session queue and the answers waiting delivery | `list_session_requests`, `list_deliveries` |
 | Read session states | `list_sessions` |
 | Read delivery runs and their stages | `list_runs`, `get_run` |
-| Read devbook chapters, their notes and a record's workflow state | `list_knowledge_contexts`, `list_knowledge_chapters`, `read_knowledge_chapter`, `devbook_list_notes`, `list_annotations`, `devbook_get_state` |
+| Read devbook chapters, their notes and a record's workflow state | `devbook_list_contexts`, `devbook_list_chapters`, `devbook_read_chapter`, `devbook_list_notes`, `list_annotations`, `devbook_get_state` |
 | Read the needs-you list | `list_needs_you`: the open questions |
 | Read Backlog's repositories: owner/name, alias, clone folder, archived — never a token | `list_repositories` |
 | Answer a question | `answer_question`, as this desktop |
@@ -46,6 +46,10 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Stop or release every orchestrating agent | `set_kill_switch` |
 | Resume a repository paused after failed sessions | `resume_repository` |
 | Note a changed line for a session | `POST /change-notes` ([The Changes tab](#the-changes-tab)) |
+
+`devbook_list_contexts`, `devbook_list_chapters` and `devbook_read_chapter` need a Backlog app newer
+than v0.1.172: an older one refuses them as `served under no scope`, so the Devbook tab shows no note counts and no
+default-branch chapters, and the project manager reads no arc42 chapter, until the app updates.
 
 Every other tool, every route but `/mcp` and `/change-notes`, and `request_access` answer 403.
 `/change-notes` admits `herdr:mods` alone.
@@ -779,7 +783,7 @@ lists arc42 chapters 1, 2 and 10, the ones it reads.
 | Body | one region under the strip, its scrollbar always drawn: the picked area's list; an open chapter, under a back bar that returns to the area; the C4 view; or Quality's proof per boundary | — |
 | List | the picked area's subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); arc42 holds its C4 chapters and its quality chapter, ADR its decision records; each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), the picked area's chapters read with `readTextFile`; read again every 30 seconds, after a note is posted and when another area is picked |
 | Quality | the desktop's Quality tab: a boundary picker — Architecture, then each bounded context, each with how many of its claims block the next testing level — over the boundary's proof: the trace's commit, run and testing level, the blocking count, the testing-level ladder, a bar per kind of claim by highest linked level, its shape, then its claims grouped by the first flag that blocks them, each row with its level chips, proof mark and level-tagged flags. A claim opens its chapter's Requirement view at that rule, its card shown | the latest `trace.json` on `origin/evidence/main` (else `evidence/main`), `git show` from the session's checkout; the domain requirements and invariants files and arc42 10 with `readTextFile`; `mods/backlog-devbook/quality-proof.js` ports `Backlog.Modules.Devbook/Quality`, held by `quality-proof.test.mjs`; an untraced claim carries no `no run` or `stale run` flag, since herdr has no scenario catalog to check runs against |
-| Notes | each chapter's open notes, the default branch's; in the reading pane, each section's too — see below | `list_knowledge_chapters`; a section's with `devbook_list_notes` |
+| Notes | each chapter's open notes, the default branch's; in the reading pane, each section's too — see below | `devbook_list_chapters`; a section's with `devbook_list_notes` |
 | Chapter header | the chapter's path in mono 11 px, its kind tag and title, then a chip row: its status, its sync verdict, the session's reasons and its open notes — see below | the chapter's own `meta`, the verdicts, "This session" and the note counts |
 | Chapter | the chosen chapter's body as Markdown, selectable, below the title and `meta` block the header draws; above it, a "changed here" mark for each heading the session's worktree added or renamed | `readTextFile` from the worktree into `TextView.markdown`; the headings against `git show <merge-base>:<path>`, a renamed chapter's at its old path |
 | Links | LINKS at the chapter's foot: a chip per C4 element, citing decision, related and depends-on chapter and referencing entry, then Open in Backlog — see below | the tree's chapter models, the in-progress entries and the session's |
@@ -792,8 +796,8 @@ first need (opening a record or the quality chapter, picking C4) and holds them 
 then the LINKS row scans the picked area alone.
 
 A session with no worktree, or one with no chapter under `.devbook/`, falls back to the app under
-the Herdr mods grant: the tree from `list_knowledge_chapters`, a chapter from
-`read_knowledge_chapter`, both the default branch's, and the footer says `Default branch`. The
+the Herdr mods grant: the tree from `devbook_list_chapters`, a chapter from
+`devbook_read_chapter`, both the default branch's, and the footer says `Default branch`. The
 repository is the worktree's GitHub `origin`; a worktree without one still draws its devbook but
 takes no note.
 
@@ -966,7 +970,7 @@ The arrows read are `*--`, `o--`, `-->`, `..>`, `<|--` and `<|..`, each also wri
 round (`--*`, `--o`, `<--`, `<..`, `--|>`, `..|>`), and the plain `--` and `..`, each with its
 cardinalities and label; the whole of a composition, the source of an association and the parent
 of an inheritance is its top end. A two-way arrow is not drawn. The invariants pages are read from the
-worktree, else with `read_knowledge_chapter`. `mods/backlog-devbook/model-view.js` reads the
+worktree, else with `devbook_read_chapter`. `mods/backlog-devbook/model-view.js` reads the
 diagram, the graph, the groups and the tallies as pure functions, held by `model-view.test.mjs`,
 which also reads Backlog's own Task model; `model-artboard.js` reads the pages and draws it.
 
