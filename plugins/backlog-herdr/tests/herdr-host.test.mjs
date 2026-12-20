@@ -386,6 +386,16 @@ test("list carries the pull request recorded against a session as its prNumber, 
     assert.deepEqual((await host.list()).filter((r) => r.id === id).map((r) => [r.prNumber, r.archived]), [[2260, true]]);
 });
 
+test("list carries the repository recorded against a session, and none for the person's own terminal", async () => {
+    const { records, host } = herdr();
+    const id = await host.sessionId(await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "T", background: requestBackground("r8") }));
+    assert.equal((await host.list()).find((r) => r.id === id).repository, null, "nothing recorded yet");
+    records.put({ transcriptId: id, repository: "JSdotNet/Backlog" });
+    const rows = await host.list();
+    assert.equal(rows.find((r) => r.id === id).repository, "JSdotNet/Backlog");
+    assert.equal(rows.find((r) => r.id === "t6").repository, null);
+});
+
 test("a second live terminal in the worktree binds neither, and a recorded terminal is never replaced while hc lists it", async () => {
     const { terminals, records, host } = herdr({ });
     const handle = await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "T", background: requestBackground("r6") });

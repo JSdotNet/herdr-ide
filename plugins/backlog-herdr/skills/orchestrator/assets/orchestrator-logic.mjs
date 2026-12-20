@@ -14,7 +14,7 @@
 
 import { dispatchRequest, mendBackground } from "./dispatcher-logic.mjs";
 import { planParentsOf, runningRowOf, shellOnly, stateOf } from "./herdr-host.mjs";
-import { checkState, fixTitle, isFixer, isUpdater, MAX_FIXERS, updateTitle } from "./mend-logic.mjs";
+import { checkState, fixTitle, isFixer, isUpdater, MAX_FIXERS, updateTitle, watches } from "./mend-logic.mjs";
 import { portSession, sessionHost } from "./session-host-port.mjs";
 
 // The holds, in the order the app's AgentLimitsReading.HoldOf checks them.
@@ -427,7 +427,7 @@ export function updateBrief(repository, number, head) {
 // each with the update fixer to start, or why it gets none — `fixing` while an update fixer or a
 // red pull request's fixer for it is still open — two sessions never push to one branch at once —
 // `watched` when a working session has its branch checked out (`watched`, a set of branch names)
-// or an open session, working or parked, is bound to it or has it recorded, `gave-up` after MAX_FIXERS of them at this head of `branch`
+// or an open session, working or parked, is bound to it or has it recorded in this repository (`watches`), `gave-up` after MAX_FIXERS of them at this head of `branch`
 // (`baseHead`), as the orchestrator's `records` hold them. A later merge moves `baseHead`, so the
 // pull request may get fixers again.
 export function updatersFor({ repository, branch, baseHead, pullRequests, sessions, records = [], watched = new Set(), order = null }) {
@@ -438,7 +438,7 @@ export function updatersFor({ repository, branch, baseHead, pullRequests, sessio
         const title = updateTitle(repository, pr.number);
         const ciFix = fixTitle(repository, pr.number);
         if (rows.some((s) => !s.archived && (s.name === title || s.name === ciFix))) return { ...skipped, skip: "fixing" };
-        if ((pr.headRefName && watched.has(pr.headRefName)) || rows.some((s) => !s.archived && s.prNumber === pr.number)) return { ...skipped, skip: "watched" };
+        if ((pr.headRefName && watched.has(pr.headRefName)) || rows.some((s) => watches(s, repository, pr.number))) return { ...skipped, skip: "watched" };
         const tries = (records ?? []).filter((r) => r.kind === "fixer" && r.pullRequest === pr.number && r.baseHead === base && sameRepository(r.repository, repository));
         if (tries.length >= MAX_FIXERS) return { ...skipped, skip: "gave-up" };
         return { ...skipped, head: pr.head, baseHead: base, title, brief: updateBrief(repository, pr.number, pr.head) };

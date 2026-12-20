@@ -634,6 +634,13 @@ test("each one behind gets an update fixer on a fixed brief that runs update-pr-
     assert.equal(later[0].skip, undefined, "a later merge gives it fixers again");
 });
 
+test("a session watches a behind pull request only in its own repository; a row that names none still holds it", () => {
+    const skip = (repository) => updatersFor({ repository: "o/r", branch: "main", baseHead: "h", pullRequests: [open(2)], sessions: [{ id: "p", name: "4 - Some entry", prNumber: 2, archived: false, repository }] })[0].skip;
+    assert.equal(skip("other/repo"), undefined, "other/repo#2 never holds o/r#2");
+    assert.equal(skip("O/R"), "watched");
+    assert.equal(skip(null), "watched");
+});
+
 test("a session parked at Personal Validation watches the pull request recorded against it, until its tab ends", () => {
     const parked = [{ id: "p", name: "4 - Some entry", prNumber: 2, archived: false }];
     assert.equal(updatersFor({ repository: "o/r", branch: "main", baseHead: "h", pullRequests: [open(2)], sessions: parked })[0].skip, "watched");
