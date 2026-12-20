@@ -10,11 +10,13 @@ import { v_flex, h_flex, TextView } from "gpui-base";
 import { colors, delivery as tones, fontWeight, state as stateInk } from "./backlog-theme.js";
 import { bareTitle, contextLeadOf, decisionRowsOf, recordOf, statusFacts, touchesOf, trackLineOf, trackOf } from "./adr-view.js";
 
-// What a record's view needs beyond its Markdown: { changed, base }.
+// What a record's view is drawn from: { changed, base, read }.
 // - changed: whether this session's branch changes the file;
 // - base: the file at the branch's merge base — null when the branch adds it, undefined when it is
-//   unchanged or the merge base is unknown.
-export async function readRecordFacts({ root, related, path }) {
+//   unchanged or the merge base is unknown;
+// - read: readRecord's answer, worked out here so a render does not.
+// `pause()` ends the script turn between its steps: herdr stops one that runs too long.
+export async function readRecordFacts({ root, related, path, markdown, pause }) {
   if (!recordOf(path)) return null;
   const changed = Boolean(root && related?.changed?.has(path));
   let base;
@@ -23,7 +25,23 @@ export async function readRecordFacts({ root, related, path }) {
     const shown = await exec("git", ["-C", root, "show", `${related.base}:${was}`], { timeout: 10_000 }).catch(() => null);
     if (shown) base = shown.code === 0 ? shown.stdout : null;
   }
-  return { changed, base };
+  const steps = readRecord(markdown, { changed, base });
+  let step = steps.next();
+  while (!step.done) {
+    await pause();
+    step = steps.next();
+  }
+  return { changed, base, read: step.value };
+}
+
+// The record's Markdown read for its view, yielding between steps: { status, track, rows, lead }.
+function* readRecord(markdown, { changed, base }) {
+  const status = statusFacts(markdown);
+  const track = trackOf(status);
+  yield;
+  const rows = decisionRowsOf(markdown, { base, changed, current: track.current });
+  yield;
+  return { status, track, rows, lead: contextLeadOf(markdown) };
 }
 
 // Opens a link with the system; a failure says so under the chapter.
@@ -63,12 +81,9 @@ const outlined = (id, text, { accent = false, faint = false } = {}) => div().id(
 // The record's body: `view` is the tab (openChapter, the tree's models and delivery, the full
 // text's selection), `facts` readRecordFacts' answer, `text` the selectable Markdown of the whole
 // record the toggle shows.
-export function adrArtboard(view, t, { path, markdown, model, facts, text }) {
+export function adrArtboard(view, t, { path, model, facts, text }) {
   const record = recordOf(path);
-  const status = statusFacts(markdown);
-  const track = trackOf(status);
-  const rows = decisionRowsOf(markdown, { base: facts?.base, changed: facts?.changed === true, current: track.current });
-  const lead = contextLeadOf(markdown);
+  const { status, track, rows, lead } = facts.read;
   const touches = touchesOf(model, { models: view.everything ?? view.local ?? [], delivery: view.delivery ?? new Map() });
   const open = (target) => (target ? (_e, cx) => view.openChapter(target, cx) : null);
 

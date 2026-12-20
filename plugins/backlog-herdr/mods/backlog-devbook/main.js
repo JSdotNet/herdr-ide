@@ -53,7 +53,7 @@ import { SELECTED, chapterName, noteBody, repositoryOfRemote, sessionKindOf, tab
 import { defaultCopy, noteTarget } from "./note-target.js";
 import { HEADING_SIZES, notedRuns, sectionNoteCounts } from "./section-notes.js";
 import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
-import { chapterDelivery, deliveryContext, verdictsOf } from "./delivery-state.js";
+import { canonicalPath, chapterDelivery, deliveryContext, verdictsOf } from "./delivery-state.js";
 import { AREAS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, isViewArea, navigatorOf } from "./navigator.js";
 import { proofPane, proofReading, readProof } from "./quality-proof-pane.js";
 import { backlogLinkOf, bodyStart, chapterVerdict, headerOf, linksOf } from "./reading-header.js";
@@ -100,12 +100,14 @@ const baseName = (path) => String(path ?? "").replace(/[\\/]+$/, "").split(/[\\/
 
 // herdr stops a script turn that runs too long, and a stopped read never settles, so long
 // synchronous work runs in slices of at most SLICE_MS, handing the turn back between them.
-const SLICE_MS = 25;
+const SLICE_MS = 10;
 // A read still busy after this long was stopped mid-way; the next tick starts again.
 const STUCK_MS = 120_000;
 
 async function inSlices(items, work, cx) {
   const out = [];
+  // What ran before this in the same turn counts too, so the slices start on a fresh one.
+  if (cx) await cx.sleep(0);
   let since = Date.now();
   for (const item of items) {
     if (cx && Date.now() - since > SLICE_MS) {
@@ -154,6 +156,7 @@ export default class DevbookTab extends View {
     this.chapters = null; // the tree, devbookOf's answer
     this.treeAt = 0;
     this.treeSeq = 0;
+    this.keptBy = new Map(); // what kept() holds, by name
     this.collapsed = new Set(); // group keys the reader closed
     this.area = DEFAULT_AREA; // the area picked in the area menu; only its chapters are read
     this.areaPicked = false; // the reader picked it: the session's first related chapter no longer moves it
@@ -335,7 +338,12 @@ export default class DevbookTab extends View {
       return markdown === null ? null : { path, markdown };
     });
     // Parsed in slices: a whole devbook parsed in one turn is more than herdr lets a turn run.
-    return inSlices(texts.filter(Boolean), ({ path, markdown }) => ({ chapter: chapterOf(path, markdown), markdown }), cx);
+    return inSlices(texts.filter(Boolean), ({ path, markdown }) => {
+      const chapter = chapterOf(path, markdown);
+      // canonicalPath keeps each answer, so the render that asks for all of them finds them ready.
+      for (const p of [path].concat(chapter.meta?.related ?? [])) canonicalPath(p);
+      return { chapter, markdown };
+    }, cx);
   }
 
   // Every chapter model, for what reaches across areas: an ADR's touches, the
@@ -484,7 +492,7 @@ export default class DevbookTab extends View {
     const at = await this.readPaths(root);
     const files = await this.readChapters(at, cx, area);
     const context = await this.deliveryContextOf(at.source, root, repository);
-    const delivery = new Map(await inSlices(files, (f) => [f.chapter.path, chapterDelivery(f.chapter.path, f.markdown, context)], cx));
+    const delivery = new Map(await inSlices(files, (f) => [f.chapter.path, chapterDelivery(f.chapter.path, f.markdown, context, f.chapter.headings)], cx));
     // The read is the picked area's, so a pick made while it ran sets it aside.
     if (root !== this.root || repository !== this.repository || seq !== this.treeSeq || area !== this.area) return;
     this.deliveryOf = { root, context };
@@ -599,6 +607,8 @@ export default class DevbookTab extends View {
     const { headings: changedHere, base, onDefault } = await this.changedHere(this.root, open.path, markdown);
     const record = await this.recordFacts(open.path, markdown);
     const diagrams = await this.diagramFacts(open.path, markdown);
+    const model = chapterOf(open.path, markdown);
+    await this.readyLinks(model);
     if (this.open?.path !== open.path || this.root !== root || this.repository !== repository) return;
     // A selection's range is the body's: once the title or meta above it changed length, it no
     // longer points at the words the reader chose. A selection in one block of the arc42 view, or in
@@ -607,7 +617,7 @@ export default class DevbookTab extends View {
     if (sel && (typeof sel.block === "string"
       ? markdown.slice(sel.offset, sel.offset + sel.block.length) !== sel.block
       : bodyStart(markdown) !== sel.offset)) this.selection = null;
-    this.open = { ...this.open, markdown, changedHere, base, onDefault, record, diagrams, model: chapterOf(open.path, markdown) };
+    this.open = { ...this.open, markdown, changedHere, base, onDefault, record, diagrams, model };
   }
 
   // Puts the open notes on each section of the open chapter on its headings. Asked only of a chapter
@@ -629,7 +639,7 @@ export default class DevbookTab extends View {
     const worktree = this.source === "worktree" ? root : null;
     // A record's touches reach across areas (./adr-artboard.js): every chapter is read for them.
     const facts = recordOf(path)
-      ? this.allModels(null).then(() => readRecordFacts({ root: worktree, related, path }))
+      ? this.allModels(null).then(() => readRecordFacts({ root: worktree, related, path, markdown, pause: () => (this.sleep ? this.sleep(0) : Promise.resolve()) }))
       : isModelChapter(chapterOf(path, markdown))
         ? readModelFacts({ read: this.reader(), path, markdown })
         : this.allModels(null).then((models) => readQualityFacts({ root: worktree, models, path, markdown }));
@@ -763,11 +773,13 @@ export default class DevbookTab extends View {
         const { headings: changedHere, base, onDefault } = await this.changedHere(root, path, text);
         const record = await this.recordFacts(path, text);
         const diagrams = await this.diagramFacts(path, text);
+        const model = chapterOf(path, text);
         // A chapter of another area than the one read gets its delivery states here.
         if (current() && !this.delivery.has(path) && this.deliveryOf?.root === root) {
-          this.delivery = new Map(this.delivery).set(path, chapterDelivery(path, text, this.deliveryOf.context));
+          this.delivery = new Map(this.delivery).set(path, chapterDelivery(path, text, this.deliveryOf.context, model.headings));
         }
-        if (current()) this.open = { path, markdown: text, changedHere, base, onDefault, record, diagrams, sectionNotes: new Map(), model: chapterOf(path, text) };
+        await this.readyLinks(model);
+        if (current()) this.open = { path, markdown: text, changedHere, base, onDefault, record, diagrams, sectionNotes: new Map(), model };
       } catch (e) {
         if (current()) this.open = { path, markdown: null, error: failure(e) };
       }
@@ -968,10 +980,36 @@ export default class DevbookTab extends View {
 
   navigator() {
     const related = this.related?.paths ?? null;
-    return navigatorOf(this.chapters, {
+    const inputs = [this.chapters, this.delivery, this.search.value(), this.area, this.counts, [...this.off].join("|"), [...this.collapsed].join("|"), related, this.only];
+    return this.kept("navigator", inputs, () => navigatorOf(this.chapters, {
       delivery: this.delivery, query: this.search.value(), area: this.area, counts: this.counts, off: this.off, collapsed: this.collapsed,
       related, only: this.only && related !== null,
-    });
+    }));
+  }
+
+  // `work()`'s answer, kept under `name` while `inputs` are the same: what a render draws from but
+  // need not work out each time, within the one script turn herdr gives it.
+  kept(name, inputs, work) {
+    const held = this.keptBy.get(name);
+    if (held && held.inputs.length === inputs.length && held.inputs.every((x, i) => x === inputs[i])) return held.value;
+    const value = work();
+    this.keptBy.set(name, { inputs, value });
+    return value;
+  }
+
+  // The LINKS row's chips for a chapter's model (./reading-header.js linksOf).
+  linkChips(model) {
+    const entries = [...this.openEntries(), ...(this.related?.entry ? [this.related.entry] : [])];
+    const models = this.knownModels();
+    return this.kept("links", [model, models, JSON.stringify(entries)], () => linksOf(model, { models, entries }));
+  }
+
+  // Works the LINKS row out on a script turn of its own, ahead of the render that first draws it.
+  async readyLinks(model) {
+    const pause = async () => { if (this.sleep) await this.sleep(0); };
+    await pause();
+    this.linkChips(model);
+    await pause();
   }
 
   // The picked area's chapters, filling the body; its scrollbar always shown.
@@ -1218,7 +1256,7 @@ export default class DevbookTab extends View {
     const range = this.selection?.path === path ? this.selection.range : null;
     if (range && !ruled && !arc42 && !drawn && !noted) view = view.highlight_range(range.start, range.end, t.selection);
     // A decision or debt record reads as the Adr artboard, its whole text behind a toggle.
-    if (!ruled && recordOf(path) && this.open.model) view = adrArtboard(this, t, { path, markdown: md, model: this.open.model, facts: this.open.record ?? null, text: view });
+    if (!ruled && recordOf(path) && this.open.model && this.open.record?.read) view = adrArtboard(this, t, { path, model: this.open.model, facts: this.open.record, text: view });
     // The quality chapter reads as the Quality artboard, one card per scenario.
     else if (quality) view = qualityArtboard(this, t, { path, markdown: md, model: this.open.model, facts: this.open.record ?? null, text: view });
     // A model chapter reads as the Model artboard: Diagram, Fields, Invariants and Source.
@@ -1329,9 +1367,7 @@ export default class DevbookTab extends View {
   // app is set up, an entry opens there, and "Open in Backlog" this chapter in its Devbook. null when
   // it holds nothing.
   links(t, path, model) {
-    const entries = [...this.openEntries(), ...(this.related?.entry ? [this.related.entry] : [])];
-    const models = this.knownModels();
-    const chips = linksOf(model, { models, entries });
+    const chips = this.linkChips(model);
     const row = h_flex().id("devbook-links-row").flex_wrap().gap(6);
     for (const c of chips) {
       const live = Boolean(c.path || (c.entryId && this.appSetUp) || (c.element && this.root));

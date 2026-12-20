@@ -36,8 +36,20 @@ const PREFIXES = FOLDERS.flatMap(({ key }) => [`.devbook/${key}`, `devbook/${key
 // A chapter path as DevbookChapterKey.Canonical spells it in a repository that has not moved a
 // folder: forward slashes, no anchor, no leading "./" or "/", .agent/ folded into .agents/, a path
 // already under a legacy root folder (.<folder>/) kept, and any other spelling of a devbook folder
-// keyed under that legacy root — the spelling sync-verdicts.json stores.
+// keyed under that legacy root — the spelling sync-verdicts.json stores. Kept per spelling: a render
+// asks for every chapter's and every reference's, more than herdr lets one script turn work out.
 export function canonicalPath(path) {
+  const known = CANONICAL.get(path);
+  if (known !== undefined) return known;
+  const canonical = canonicalOf(path);
+  if (CANONICAL.size >= 10_000) CANONICAL.clear();
+  CANONICAL.set(path, canonical);
+  return canonical;
+}
+
+const CANONICAL = new Map();
+
+function canonicalOf(path) {
   let p = String(path ?? "").replace(/\\/g, "/").trim();
   const hash = p.indexOf("#");
   if (hash >= 0) p = p.slice(0, hash).trim();
@@ -141,9 +153,9 @@ const listOf = (value) => (Array.isArray(value) ? value : typeof value === "stri
 // The requirements and invariants of one chapter's Markdown, in order:
 // [{ kind, title, anchor, line, level, within, tests, enforcedAt, built }]. `within` is the
 // anchors that hold the rule: "" for the file, then each heading over it, outermost first.
-export function rulesOf(markdown) {
+// `headings` is headingsOf's answer when the caller has it.
+export function rulesOf(markdown, headings = headingsOf(markdown)) {
   const lines = String(markdown ?? "").split(/\r?\n/);
-  const headings = headingsOf(markdown);
   const rules = [];
   const open = [];
   headings.forEach((h, i) => {
@@ -205,10 +217,10 @@ function rollUp(counts, { drift, building }) {
 // One chapter's delivery: { path, state, counts, rules, sections }. `rules` are rulesOf's with
 // each one's state; `sections` are the headings that hold rules, each with the state and counts
 // of the rules under it — the Requirements file's per-feature bars. `counts` is the chapter's
-// built / building / total.
-export function chapterDelivery(path, markdown, context = deliveryContext()) {
-  const headings = headingsOf(markdown);
-  const rules = rulesOf(markdown).map((r) => ({ ...r, state: stateOf(path, r, context) }));
+// built / building / total. `headings` is headingsOf's answer when the caller has it: parsing a
+// large chapter again is most of what herdr lets a script turn run.
+export function chapterDelivery(path, markdown, context = deliveryContext(), headings = headingsOf(markdown)) {
+  const rules = rulesOf(markdown, headings).map((r) => ({ ...r, state: stateOf(path, r, context) }));
   const sections = [];
   headings.forEach((h, i) => {
     if (REQUIREMENT.test(h.text) || INVARIANT.test(h.text)) return;

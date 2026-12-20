@@ -778,7 +778,7 @@ chapter for any reason — Referenced, Changed or Noted, or, for a project manag
 when its evidence names the devbook. With no folder known it says so rather than waiting, and
 every Backlog read gives up after 20 seconds (timed with `cx.sleep`: herdr has no `setTimeout`),
 so one that hangs never stops the next read. Parsing the chapters and their delivery states runs
-in slices of 25 ms: herdr stops a script turn that runs too long, and a whole devbook in one turn
+in slices of 10 ms: herdr stops a script turn that runs too long, and a whole devbook in one turn
 is more than that; a read still busy after two minutes was stopped, and the next tick starts again.
 
 For a plan session, "This session" lists the `.devbook` files `origin/plan/<slug>` changed since its
