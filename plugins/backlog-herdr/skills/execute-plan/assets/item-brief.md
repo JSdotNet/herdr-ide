@@ -7,7 +7,8 @@
 and `prompt` the brief below, its `<…>` filled in per `landing-modes.md`: `<slug>` is as `landing-modes.md` defines it; `<cut-from>` is the
 Landing table's *cut from* ref there; `<entry-branch>` is the name resolved there; `<switch>` is `git switch -c <entry-branch> <cut-from>` for
 a new entry branch, or `git switch <entry-branch>` when **Names** there finds earlier work;
-`<target>` is the branch the pull request targets; `<stacked-on>` is the two lines **Record
+`<target>` is the branch the pull request targets; `<base>` is the branch the plan lands on, the repository's
+default branch unless the run names another, filled in in the replaced step 3 below too; `<stacked-on>` is the two lines **Record
 the cut** in `landing-modes.md` names, for a stacked entry, else empty; `<pr-title>` is `prTitle`
 there with its `{ticket}` filled in and `{title}` left for the session. The plan-progress band
 knows each session's entry by the brief's first line, so that line keeps its shape.

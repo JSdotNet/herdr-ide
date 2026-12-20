@@ -55,10 +55,11 @@ has returned its line and has had no message since.
 | Mode | Entry branch cut from | Entry pull request targets | Who merges it | A dependent starts when |
 | --- | --- | --- | --- | --- |
 | **Branch** | `origin/<integration>` | `<integration>` | This skill | Every `after:` has merged into `<integration>` |
-| **Stacked** | `origin/<parent-branch>`, else `origin/<base>` | That parent's branch, else `<base>` | The person, bottom-up | Every `after:` has merged, or has an open pull request and the rule below holds |
+| **Stacked** | `origin/<parent-branch>`, else `origin/<base>` | That parent's branch, else `<base>` | The person, bottom-up, except per **Leaving draft** | Every `after:` has merged, or has an open pull request and the rule below holds |
 
 There is no mode that lands each entry straight on `<base>`: that merge is the person's
-approval, and nobody is present to give it, so only the first frontier would ever run.
+approval, and nobody is present to give it, so only the first frontier would ever run. The one
+exception is an entry a project manager approved, per **Leaving draft**.
 
 **A repository may auto-merge every non-draft pull request** (the Backlog repository does,
 `.github/workflows/auto-merge.yml`). Into `<base>` that means on green required checks; into
