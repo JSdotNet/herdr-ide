@@ -1301,3 +1301,36 @@ test("release never takes a child whose tab still runs Claude", () => {
   assert.ok(!r.out.outcomes.some((o) => o.transcriptId === "c-a" && o.outcome === "cleaned"));
   assert.ok(!h.toolCalls().some((a) => a.join(" ").includes("worktree remove D:/w/a")));
 });
+
+// An orchestrated plan session runs in its own worktree; once its pull request merged and its tab
+// ended, Release removes that worktree first. Its children, recorded against the clone, are still
+// released, then or on a later tick.
+test("release takes a plan's children after the plan session's own worktree is gone", () => {
+  const plan = { transcriptId: "p-1", kind: "plan", repository: REPO, title: "+x", cwd: "D:/Repos/Backlog", folder: "D:/w/plan", branch: "herdr/plan", terminal: "tp", startedAt: 0 };
+  const h = childReleaseHarness({
+    records: [plan],
+    docker: {
+      "ls --json --all": { terminals: ["tp", "tca", "tcb", "tco"].map((address) => ({ address, agent: "claude-code", state: "finished", labels: { "herdr.tab": `tab-${address}` } })) },
+    },
+  });
+  // The plan session's worktree is gone: git run there fails, as it does once the folder is removed.
+  const tool = path.join(h.home, "fake-tool.mjs");
+  fs.writeFileSync(tool, `if (process.argv.slice(2).join(" ").includes("-C D:/w/plan ")) { process.stderr.write("fatal: cannot change to 'D:/w/plan'"); process.exit(128); }\n` + fs.readFileSync(tool, "utf8"));
+  // Each child is recorded against the clone, as children-call.mjs records it, never the plan's worktree.
+  assert.ok(JSON.parse(fs.readFileSync(h.childrenFile, "utf8")).every((c) => !String(c.cwd).startsWith("D:/w/")));
+  const r = h.pm("release", REPO, "--session", "pm");
+  assert.equal(r.status, 0, r.err);
+  const byId = Object.fromEntries(r.out.outcomes.map((o) => [o.transcriptId, [o.outcome, o.reason ?? null]]));
+  assert.deepEqual(byId["c-a"], ["cleaned", null]);
+  assert.deepEqual(byId["c-b"], ["skipped", "uncommitted changes"]);
+  assert.ok(h.toolCalls().some((a) => a.join(" ").includes("-C D:/Repos/Backlog worktree remove D:/w/a")));
+});
+
+test("a plan-children.json that does not parse is said, and the orchestrator's sessions are still released", () => {
+  const h = releaseHarness();
+  fs.writeFileSync(path.join(h.home, ".config", "herdr-app", "backlog", "plan-children.json"), "[{\"transcriptId\": ");
+  const r = h.pm("release", REPO, "--session", "pm");
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual(r.out.outcomes.map((o) => [o.transcriptId, o.outcome]), [["s-a", "cleaned"], ["s-b", "skipped"]]);
+  assert.match(r.err, /plan-children\.json/);
+});

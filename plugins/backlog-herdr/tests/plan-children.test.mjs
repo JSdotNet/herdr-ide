@@ -452,3 +452,16 @@ test("each child started is recorded in the plan children's own store, with what
     await assert.rejects(start(failing, { repository: "JSdotNet/Backlog" }));
     assert.deepEqual(failed, [], "a child that never ran is not recorded");
 });
+
+// The plan session may run in a worktree of its own, which its release removes; the child's record
+// names the clone, so the child's Release still finds git there.
+test("a child's record names the clone its worktree belongs to, not the plan session's worktree", async () => {
+    const kept = [];
+    const { calls, plan } = stand({ options: { childRecords: { put: (record) => kept.push(record) } } });
+    await start(plan, { cwd: "D:/worktrees/herdr/Backlog/plan-herdr-ide-abcdef12", clone: "D:/Repos/Backlog", repository: "JSdotNet/Backlog" });
+    assert.equal(kept[0].cwd, "D:/Repos/Backlog");
+    assert.ok(calls.some((c) => c[0] === "git" && c[2] === "D:/worktrees/herdr/Backlog/plan-herdr-ide-abcdef12" && c.includes("add")), "git still runs where the plan session is");
+    const { plan: bare } = stand({ options: { childRecords: { put: (record) => kept.push(record) } } });
+    await start(bare);
+    assert.equal(kept[1].cwd, "D:/Repos/Backlog", "no clone named: the checkout it ran in");
+});

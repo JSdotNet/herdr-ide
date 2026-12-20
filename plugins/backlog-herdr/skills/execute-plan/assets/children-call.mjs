@@ -111,8 +111,10 @@ async function main([command, ...rest]) {
             if (!entryId || !branch || !cutFrom || !brief) throw new Error("usage: start <entry id> <entry branch> <cut-from|-> <title> @<brief file>");
             const top = run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
             if (top.status !== 0) throw new Error("Not in a git checkout.");
-            const repo = path.basename(path.dirname(top.stdout.trim()));
-            return plan.start({ cwd, repo, repository: repositoryOf(cwd), entryId, title: textOf(title), branch, cutFrom: cutFrom === "-" ? null : cutFrom, brief: textOf(brief) });
+            // The clone: the folder holding the common git dir, whichever worktree this runs in.
+            const clone = path.dirname(top.stdout.trim()).replace(/\\/g, "/");
+            const repo = path.basename(clone);
+            return plan.start({ cwd, clone, repo, repository: repositoryOf(cwd), entryId, title: textOf(title), branch, cutFrom: cutFrom === "-" ? null : cutFrom, brief: textOf(brief) });
         }
         case "children":
             return plan.children();

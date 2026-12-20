@@ -207,7 +207,17 @@ function releaseRecords(repository) {
         const held = JSON.parse(fs.readFileSync(file, "utf8"));
         return (Array.isArray(held) ? held : []).filter((r) => r?.transcriptId && String(r.repository ?? "").toLowerCase() === repository.toLowerCase());
     };
-    const recorded = () => [...mine(ORCHESTRATED), ...mine(PLAN_CHILDREN)];
+    // execute-plan's store is newer than this Release: one that cannot be read is said on stderr and
+    // its children wait, while the orchestrator's sessions are still released.
+    const children = () => {
+        try {
+            return mine(PLAN_CHILDREN);
+        } catch (failure) {
+            console.error(`Plan children are not released this time: ${PLAN_CHILDREN}: ${failure?.message ?? String(failure)}`);
+            return [];
+        }
+    };
+    const recorded = () => [...mine(ORCHESTRATED), ...children()];
     return {
         all() {
             const { released = {}, terminals = {} } = readState(repository);

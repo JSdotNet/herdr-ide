@@ -168,8 +168,10 @@ export function planChildren({ run, newId, newTab, launcher, self, root = WORKTR
         // out on it, else a new one, cut from `cutFrom` when the branch is new — then `hc run --bg`.
         // A new branch names `cutFrom`, without `origin/`, as its merge base: the plan or parent
         // branch its run targets (local ADR 0080 §3, 0081 §1); an existing one keeps what its first
-        // start named. `repository` (owner/name) goes on the child's record.
-        async start({ cwd, repo, repository = null, entryId, title, branch, cutFrom, brief }) {
+        // start named. `repository` (owner/name) goes on the child's record, and `clone` — the
+        // repository's main checkout — as its `cwd`: the plan session's own worktree may be released
+        // before the child is, and the child's Release runs git there (`cwd` when none is named).
+        async start({ cwd, clone = null, repo, repository = null, entryId, title, branch, cutFrom, brief }) {
             await call("git", ["-C", cwd, "fetch", "--quiet", "origin"]);
             const listed = await call("git", ["-C", cwd, "worktree", "list", "--porcelain"]);
             if (listed.status !== 0) throw failed("git worktree list", listed);
@@ -204,7 +206,7 @@ export function planChildren({ run, newId, newTab, launcher, self, root = WORKTR
             // A record that cannot be kept never fails a child already running; it is said instead.
             let unkept = {};
             try {
-                await childRecords.put({ transcriptId, kind: "plan-child", repository, cwd, folder, branch, title: String(title ?? ""), entryId, terminal, parent: self, configDir, startedAt: now() });
+                await childRecords.put({ transcriptId, kind: "plan-child", repository, cwd: clone ?? cwd, folder, branch, title: String(title ?? ""), entryId, terminal, parent: self, configDir, startedAt: now() });
             } catch (failure) {
                 unkept = { recordUnkept: failure?.message ?? String(failure) };
             }
