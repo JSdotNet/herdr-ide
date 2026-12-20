@@ -259,7 +259,7 @@ starts runs this skill, not `backlog-desktop`'s, both installed in one `~/.claud
 | Wait | `hc wait --children any`, which answers on a child's news — a turn ended, it blocked, failed or exited — instead of polling; herdr also types a note into the plan session when a child blocks, fails or exits. A plan session resumed in a new tab still lists the children it started before (`children-call.mjs children`, through the orchestrator's record), and waits on those with `hc wait <parent> --children any`, the terminal they were started under |
 | Read, steer | `hc read`, `hc send` (never `--force`: a blocked child waits on the person) |
 | Stop | no `--outlive-parent`: ending the plan session ends every child still running |
-| Gates | `assets/children-call.mjs manager <owner/name>` at each dispatch reads the repository's project manager heartbeat; ticked in the last 40 minutes, the child's brief has it wait on each gate through `wait_gate` — Personal Validation the project manager approves inside the queued work or passes to the person, any other gate is the person's — and carry on to its pull request (local ADR 0094 §17); otherwise it parks at its first gate and lands a draft, as Claude Desktop's `execute-plan` always does |
+| Gates | `assets/children-call.mjs manager <owner/name>` at each dispatch reads the repository's project manager heartbeat; ticked in the last 40 minutes, the child's brief has it wait on each gate through `wait_gate` — Personal Validation the project manager approves inside the queued work or passes to the person, any other gate is the person's — and carry on to its pull request, which leaves draft by its own run when the project manager approved it and it targets the plan's base (local ADR 0094 §17); otherwise it parks at its first gate and lands a draft, as Claude Desktop's `execute-plan` always does |
 
 The brief, the landing modes, the handoff and the plan checks are
 `backlog-tools/resources/execute-plan/assets/`'s,
@@ -717,24 +717,33 @@ the button and both.
 
 | Section | Shows | From |
 | --- | --- | --- |
-| Backlog entry | the entry's title, its type (the metadata line's first token: `prompt`, `task`, …) and its status | the entry the transcript names — its `link_session` call, else a pasted `entry \`<id>\`` marker — read through `read_item` under the Herdr mods grant |
+| Backlog entry | the entry's title and type (the metadata line's first token: `prompt`, `task`, …), and under them its status with the time the session last read it, "In progress · as of 20 Dec 14:32" | the transcript alone, never Backlog: see below |
 | Environment | the worktree the session started in and its branch, each with a copy button | herdr's pane, else the transcript's `gitBranch` and first `cwd` |
 | Tasks | the task list, done, now and to do | the transcript's `update_plan` (the Code tab's plan), `TodoWrite` and `TaskCreate`/`TaskUpdate` calls |
 | Context | as Claude Desktop's Context view: "N% used", used / window and the auto-compact point, a stacked bar, a row per category — System tools, MCP tools, Messages, Memory files, System prompt, Skills, MCP server instructions, Custom agents — then the autocompact buffer and free space; MCP tools, Memory files, Skills and Custom agents open in place to their names; the deferred tools' counts on a "Not in context" line; the compactions so far. Clicking the heading folds the section to it, "N% used" kept; it opens expanded | see below |
 | Outputs | the artifacts the session published, each a link | the transcript's `Artifact` publishes and the url each answered |
-| Changes | the lines added and removed, and the files touched, against the base; then the pull request: `#N` as a link, a Draft, Open, Merged or Closed chip, and the repository; a pull request that appears while the pane watches reads "Pull request #N opened" on a tinted row for ten minutes | `git diff --shortstat` from the merge base with `origin/<pull request base>`, else `origin/HEAD`, uncommitted edits included, every 10 s, nothing fetched; once the checkout matches its base, the pull request's own counts from GitHub. The pull request a `link_change` or `gh pr create` named, in the main thread or a sub-agent's, else one the entry's text links, else the one GitHub has for the branch; its state from GitHub |
+| Changes | the lines added and removed, and the files touched, against the base; then the pull request: `#N` as a link, a Draft, Open, Merged or Closed chip, and the repository; a pull request that appears while the pane watches reads "Pull request #N opened" on a tinted row for ten minutes | `git diff --shortstat` from the merge base with `origin/<pull request base>`, else `origin/HEAD`, uncommitted edits included, every 10 s, nothing fetched; once the checkout matches its base, the pull request's own counts from GitHub. The pull request a `link_change` or `gh pr create` named, in the main thread or a sub-agent's, else the one GitHub has for the branch, else the first one the entry's text links; its state from GitHub |
 
 The session is the terminal's `claude.session` label, else the Claude found in its process tree
 (`~/.claude/sessions/<pid>.json`), looked up again each minute so a `/clear` moves it to the new
 transcript. Its transcript under `~/.claude/projects/` is read every 2 seconds while the window
-shows, a new part at a time; the entry is read again every 30 seconds. `mods/backlog-session/session.js`
+shows, a new part at a time. `mods/backlog-session/session.js`
 folds the transcript, held by `session.test.mjs`. A dev container's Claude is not followed.
+
+The entry section works with the Backlog app closed. Which entry: the one the transcript names, by its
+`link_session` call or else a pasted `entry \`<id>\`` marker; with neither, the terminal's
+`backlog.entry` label. What it says: the newest answer the main thread got about that entry from
+`read_item`, `find_item`, `transition`, `comment` or `set_blocked`; an entry only pasted shows the
+title and type under its marker, and no status, since the pasted one is as old as the copy. With no
+title known the row reads `Entry` and the start of its id. A change made outside the session shows
+once the session reads the entry again.
 
 The pull request is also read off the session's sub-agent transcripts, `<session>/subagents/*.jsonl` beside
 its own, each a new part at a time and skipped while its size holds, until the transcripts name one;
 their lines count for the pull request only, never for the entry, Tasks, Context or Outputs. Its state comes from `gh` in the
 session's checkout (`git rev-parse --show-toplevel` of its folder): `gh pr view <n>` for the one the
-transcripts or the entry name, else `gh pr list --head <branch> --state all --limit 1`. GitHub is
+transcripts name, else `gh pr list --head <branch> --state all --limit 1`, else `gh pr view <n>` for
+the one the entry links, kept only when it is that same pull request. GitHub is
 asked at most once a minute per checkout and branch, and at once after either thread runs
 `git push` or `gh pr create`; a missing or signed-out `gh`, or a failure, leaves the row as the
 transcripts have it, "No pull request yet" when they name none.
@@ -822,7 +831,7 @@ the session only read is not:
 | Changed | the worktree changes it against where it left the default branch: `git diff --name-status -M <merge-base> -- .devbook` (committed or not) and `git ls-files --others --exclude-standard -- .devbook`, the merge base taken with `origin/HEAD`, else `origin/main`; with no merge base, the untracked files alone | `#7FD1C1` |
 | Noted | an open note on it was posted with this session's id | `#F0A868` |
 
-The entry is found the way the Activity pane finds it: the session's transcript, its
+The entry is the one the session's transcript names, by its
 `link_session` call, else a pasted `entry` marker, read with `read_item`; the session is the
 terminal's `claude.session` label, else the Claude in its process tree. A note carries the
 session's id when the session posted it — its `devbook_post_note` calls and the ids they answered,
