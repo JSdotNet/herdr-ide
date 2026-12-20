@@ -29,7 +29,7 @@ export const NONE_YET = "None yet";
 export const NOT_REVIEWED = "You have not reviewed this yet";
 export const NOTHING_NEW = "Nothing new";
 export const REWRITTEN = "The branch was pushed again since your review";
-export const NO_CLONE = "This repository has to be cloned to see the diff here. Set its clone folder in Backlog.";
+export const NO_CLONE = "This repository has to be cloned to see the diff here. Set its clone folder in Backlog settings, Repositories.";
 export const FETCHING = "Fetching the pull request…";
 
 const MINUTE = 60_000;
@@ -157,13 +157,4 @@ export function changesNote(changes) {
   if (changes.state === "no-clone") return NO_CLONE;
   if (changes.state === "failed") return changes.error ?? "The pull request could not be fetched.";
   return null;
-}
-
-const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
-
-// The clone folder Backlog keeps for `repository`, from list_repositories' cloneDirectory, or null.
-export function cloneFrom(answer, repository) {
-  const list = Array.isArray(answer) ? answer : Array.isArray(answer?.repositories) ? answer.repositories : [];
-  const hit = list.find((r) => String(r?.fullName ?? r?.repository ?? "").toLowerCase() === String(repository).toLowerCase());
-  return slashed(hit?.cloneDirectory) || null;
 }

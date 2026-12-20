@@ -246,7 +246,7 @@ test("before a review: what the skill does and Review it", () => {
   assert.equal(v.text, "Claude looks for problems and drafts remarks. You decide which ones are posted.");
   assert.deepEqual(v.actions, [{ id: "start", label: "Review it", primary: true }]);
   assert.deepEqual(v.remarks, []);
-  assert.equal(tab({ clone: null }).disabled, "Clone this repository first: Backlog has no clone folder for it, and the session works there.");
+  assert.equal(tab({ clone: null }).disabled, "Clone this repository first, then set its clone folder in Backlog settings, Repositories: the session works there.");
 });
 
 test("while it runs: Claude is reviewing 3 files and Stop; waiting on the person says so", () => {

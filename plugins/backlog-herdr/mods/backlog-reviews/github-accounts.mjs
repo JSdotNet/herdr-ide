@@ -18,7 +18,7 @@
 // repository holds a byte for byte copy, held by tests/shared-copies.test.mjs.
 
 export const GITHUB_ACCOUNTS_FILE = "backlog/github-accounts.json";
-// The host the accounts are read for: Backlog's repositories are github.com repositories.
+// The host the accounts are read for: the listed repositories are github.com repositories.
 export const GITHUB_HOST = "github.com";
 export const ACTIVE_ACCOUNT_LABEL = "Active account";
 
@@ -135,19 +135,6 @@ export function choiceState(login, accounts) {
   const found = list.find((a) => a.login.toLowerCase() === String(login).toLowerCase()) ?? null;
   const signedIn = found?.signedIn === true;
   return { login, signedIn, label: signedIn ? login : `${login}, no longer signed in` };
-}
-
-// The repositories the dialog lists, from list_repositories' answer (the answer or its
-// `repositories`): owner/name of each that is not archived, in Backlog's order.
-export function activeRepositories(answer) {
-  const list = Array.isArray(answer) ? answer : Array.isArray(answer?.repositories) ? answer.repositories : [];
-  const out = [];
-  for (const r of list) {
-    const name = r?.fullName ?? r?.repository ?? r?.name ?? null;
-    if (!r || r.archived || !isRepository(name) || out.some((n) => keyOf(n) === keyOf(name))) continue;
-    out.push(name.trim());
-  }
-  return out;
 }
 
 // Text with every token in `secrets` and anything shaped like a GitHub token taken out.

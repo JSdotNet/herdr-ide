@@ -50,7 +50,7 @@ test("a delivery run's question is an approval, every other one a question", () 
 });
 
 test("a project goes by its repository's alias, else its owner/name; none without a repository", () => {
-  const aliases = aliasesOf({ repositories: [{ fullName: "JSdotNet/Backlog", alias: "backlog" }, { fullName: "JSdotNet/devbook", alias: " " }, { alias: "x" }] });
+  const aliases = aliasesOf([{ repository: "JSdotNet/Backlog", alias: "backlog" }, { repository: "JSdotNet/devbook", alias: " " }, { alias: "x" }]);
   assert.deepEqual(aliases, { "jsdotnet/backlog": "backlog" });
   assert.equal(projectOf("jsdotnet/BACKLOG", aliases), "backlog");
   assert.equal(projectOf("JSdotNet/devbook", aliases), "JSdotNet/devbook");

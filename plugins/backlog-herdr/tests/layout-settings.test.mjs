@@ -305,11 +305,11 @@ test("the Menu footer opens the dialog beside Settings", () => {
   assert.ok(fs.existsSync(path.join(AREA, "layout.svg")));
 });
 
-// --- 6. One Backlog settings dialog: Layout, Agents, Mods ----------------------------------------
+// --- 6. One Backlog settings dialog: Layout, Agents, Repositories, Mods ----------------------------------------
 
 test("the dialog opens on the tab asked for just before, else Layout", () => {
   const now = 1_000_000;
-  assert.deepEqual([...SETTINGS_TABS], ["layout", "agents", "mods"]);
+  assert.deepEqual([...SETTINGS_TABS], ["layout", "agents", "repositories", "mods"]);
   assert.equal(settingsTabFrom(undefined, now), "layout");
   assert.equal(settingsTabFrom({ tab: "agents", at: now - 500 }, now), "agents");
   assert.equal(settingsTabFrom({ tab: "agents", at: now - 60_000 }, now), "layout", "a stale ask is ignored");

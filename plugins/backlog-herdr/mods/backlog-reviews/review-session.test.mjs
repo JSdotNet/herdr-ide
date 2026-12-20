@@ -9,7 +9,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  HELD_LABEL, LOOKING, NO_BACKLOG_CARD, NO_CLONE_CARD, NO_POLICY_CARD, OLD_LAUNCHER, READING_SESSION, REVIEW_LABEL, REVIEW_OPTION, STARTING, WAITING, WITHHELD_TOOLS,
+  HELD_LABEL, LOOKING, NO_CLONE_CARD, NO_POLICY_CARD, OLD_LAUNCHER, READING_SESSION, REVIEW_LABEL, REVIEW_OPTION, STARTING, WAITING, WITHHELD_TOOLS,
   accountOf, cardsOf, openedTab, cleanupCandidates, deliveryOf, isReviewTerminal, keyParts, launcherHolds, recordOf, sessionKey, sessionLabels, sessionTabName,
   sessionTerminal, sessionsToEnd, skillMessage, skillState, startArguments, startRefusal, startedTerminal, undoStart,
 } from "./review-session.js";
@@ -80,12 +80,13 @@ test("not started, a card offers its skill, the Walkthrough first", () => {
 });
 
 test("without a clone the cards are off and say why", () => {
-  for (const [clone, why] of [[null, NO_CLONE_CARD], [false, NO_BACKLOG_CARD], [undefined, LOOKING]]) {
+  for (const [clone, why] of [[null, NO_CLONE_CARD], [undefined, LOOKING]]) {
     const [walk] = cardsOf({ clone });
     assert.equal(walk.disabled, why);
     assert.deepEqual(walk.actions, []);
   }
   assert.match(NO_CLONE_CARD, /cloned? this repository first/i);
+  assert.match(NO_CLONE_CARD, /Backlog settings, Repositories/);
 });
 
 test("running, a card offers Show progress and Stop, and the other skill waits", () => {
