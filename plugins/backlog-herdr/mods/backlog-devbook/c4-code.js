@@ -1,5 +1,5 @@
 // The C4 view's Code level (design artboard C4), the way the desktop's C4 zoom draws it since its
-// lenses landed (local ADR 0046 §3): the types a component's code declares and the uses between
+// lenses landed (local ADR 0090 §3): the types a component's code declares and the uses between
 // them, grouped into the tabs a lens offers, each drawn at a detail every lens shares. Pure
 // functions, no herdr import, so node --test reads it; ./c4-artboard.js reads the files and draws.
 //

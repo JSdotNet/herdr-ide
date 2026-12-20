@@ -1117,7 +1117,7 @@ A person and an external system take no code paths, and an element with no state
 the focused one in the accent. The model and the states are read each time the view opens.
 
 Code draws the focused element's code the way the desktop's C4 zoom does since its lenses landed
-(local ADR 0046 §3). It reads the C# that `git ls-files` lists under the element's code paths,
+(local ADR 0090 §3). It reads the C# that `git ls-files` lists under the element's code paths,
 `bin/` and `obj/` left out and at most 1,500 files, and falls back to the Mermaid `classDiagram` of
 the element's generated code view: the `image` view in `c4/generated/code.dsl` scoped to it, whose
 `mermaid` line names a file under `c4/generated/code/`. An element with neither says so and offers
