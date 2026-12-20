@@ -14,6 +14,7 @@ import {
     aboutOf,
     backlogHoldOf,
     behindPullRequests,
+    withBehindBy,
     branchFixerFor,
     budgetForecast,
     DEFAULTS,
@@ -854,4 +855,45 @@ test("SKILL.md runs the new steps: plans, red branch first, resume, liveness and
     for (const phrase of ["plans=2", "sessions=10", "herdr-call.mjs red", "herdr-call.mjs resume", "herdr-call.mjs idle", "start-claude.ps1", "notify", "children", "--plans"]) {
         assert.ok(SKILL.includes(phrase), `SKILL.md never names ${phrase}`);
     }
+});
+
+// A start whose merge base could not be named says so, so the person learns why its gates come to them.
+test("a start's answer says when its branch got no merge base, and only then", () => {
+    const records = memoryRecords([
+        { transcriptId: "s1", mergeBaseUnset: "git config gh-merge-base failed: locked" },
+        { transcriptId: "s2", account: "Work", accountReason: "repository o/r" },
+    ]);
+    assert.deepEqual(withStartAccount({ id: "r1", outcome: "started", sessionId: "s1" }, records), { id: "r1", outcome: "started", sessionId: "s1", mergeBaseUnset: "git config gh-merge-base failed: locked" });
+    assert.deepEqual(withStartAccount({ id: "r2", outcome: "started", sessionId: "s2" }, records), { id: "r2", outcome: "started", sessionId: "s2", account: "Work", accountReason: "repository o/r" });
+});
+
+// GitHub reads BEHIND only where branch protection requires up-to-date branches; the compare of the
+// default branch's head and the pull request's head says it everywhere (local ADR 0038 §6).
+test("a pull request is behind when the compare of the default branch's head and its head is behind, whatever its merge state says", async () => {
+    const prs = [
+        open(1, { state: "BLOCKED" }),
+        open(2, { state: "CLEAN" }),
+        open(3, { state: "BLOCKED", mergeable: "CONFLICTING" }),
+        open(4, { state: "BLOCKED", fork: true }),
+        open(5, { state: "BLOCKED", base: "plan/x" }),
+        open(6, { state: "BLOCKED" }),
+        open(7, { state: "BEHIND" }),
+    ];
+    const behindBy = { head1abcdef: 92, head2abcdef: 0 };
+    const asked = [];
+    const compared = await withBehindBy(prs, "main", async (pr) => {
+        asked.push(pr.number);
+        if (pr.number === 6) throw new Error("gh api: 502");
+        return behindBy[pr.headRefOid];
+    });
+    assert.deepEqual(asked, [1, 2, 6], "only an own, open pull request on the default branch that is neither conflicting nor already read behind is compared");
+    assert.deepEqual(behindPullRequests(compared, "main").map((p) => [p.number, p.why]), [[1, "behind"], [3, "conflicting"], [7, "behind"]]);
+    // A compare that failed, or answered no number, reads as not behind this tick; the next mend reads it again.
+    assert.equal(compared.find((p) => p.number === 6).behindBy, null);
+    assert.deepEqual((await withBehindBy([open(8, { state: "BLOCKED" })], "main", async () => null)).map((p) => p.behindBy), [null]);
+    // The fixers' rules are unchanged: one behind by the compare gets a fixer, two at this head at most.
+    const records = [1, 2].map((n) => ({ transcriptId: `f${n}`, repository: "o/r", kind: "fixer", pullRequest: 1, baseHead: "base123" }));
+    const fixers = updatersFor({ repository: "o/r", branch: "main", baseHead: "base1234567", pullRequests: compared, sessions: [] });
+    assert.deepEqual(fixers.map((f) => [f.number, f.why, f.skip ?? "start"]), [[1, "behind", "start"], [3, "conflicting", "start"], [7, "behind", "start"]]);
+    assert.equal(updatersFor({ repository: "o/r", branch: "main", baseHead: "base1234567", pullRequests: compared, sessions: [], records })[0].skip, "gave-up");
 });
