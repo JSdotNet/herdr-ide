@@ -624,7 +624,8 @@ test("the view draws each delivery state's dot, the parked one in the brand yell
   assert.match(main, /landed: "done"/);
   assert.match(main, /state === "parked" \? colors\.primary/);
   assert.match(main, /\.tooltip\(row\.reason\)/);
-  assert.match(main, /"list_runs"/);
+  assert.match(main, /this\.runFiles\.list\(worktree,/);
+  assert.doesNotMatch(main, /"list_runs"|"get_run"/);
   assert.match(main, /"--show-toplevel"/);
   assert.match(main, /\["pr", "view", "--json", "number,state,isDraft,baseRefName"\]/);
 });

@@ -213,9 +213,9 @@ export function claudeFoldersFrom(settingsText, home) {
   return all.filter((f, i) => all.findIndex((g) => g.toLowerCase() === f.toLowerCase()) === i);
 }
 
-// Whether the Delivery tab has content for the followed session: a run of its worktree (list_runs'
-// runs) that names the session — not merely the newest run there — or the run a question names.
-// Null before list_runs answers.
+// Whether the Delivery tab has content for the followed session: a run of its worktree that names
+// the session — not merely the newest run there — or the run a question names. Null before the
+// worktree's runs are first listed.
 export function hasContent(runs, sessionId, runId = null) {
   if (!Array.isArray(runs)) return null;
   const id = sessionId ? String(sessionId).toLowerCase() : null;

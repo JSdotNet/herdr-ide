@@ -1,7 +1,8 @@
 // Notifications: the questions Backlog holds open for the person — a Claude session's, through the
 // question relay (local ADR 0041), a delivery run's gate, a long-running agent's `ask` — listed in
 // the Menu and answered on a page of the Session area. Data comes from Backlog's MCP listener under
-// the Herdr mods grant (./backlog.js, the same file as backlog-queue's).
+// the Herdr mods grant (./backlog.js, the same file as backlog-queue's); which terminal runs a
+// delivery run, from the run files on this computer (./runs.js).
 //
 // The top bar's bell (backlog-topbar) polls list_needs_you, publishes backlog.needsYou and raises
 // the toasts; its click, a toast's click and the palette open the page. This mod polls nothing on
@@ -26,10 +27,13 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popover, TextView, Toggle } from "gpui-base";
-import { theme, props, shared, setShared, checking, layout, panes, run, terminals, agents, focused, window as app } from "herdr";
+import { exists, readdir, readFile } from "fs/promises";
+import { theme, props, shared, setShared, checking, exec, home, layout, panes, readTextFile, run, terminals, agents, focused, window as app } from "herdr";
 import { SELECTED, candidates, findNode, reviewSteps, runOf, selection, terminalOf } from "./review.js";
 import { CONTENT, shownTabs, toolKey } from "./tool-tabs.js";
 import { BacklogClient } from "./backlog.js";
+import { claudeFiles } from "./claude-files.js";
+import { RunFiles, placesOf } from "./runs.js";
 import { chip, design, fonts, message, palette, state } from "./backlog-theme.js";
 import { SHARED, MOD, PICKED, OPEN_PAGE, FILTER, ALL, LABELS, without, answerArgs, kindOf, metaOf, projectOf, sourceOf, CLAUDE_CODE, MAX_DOTS } from "./needs-you.js";
 import { ANSWER_PLACEHOLDER, FROM, NO_PROJECT, answerField, currentOf, evidenceOf, reviewTabs, leftPick, linkTarget, listOf, moved, nextAfterAnswer, pageEmpty, pageOrder, pageShown, refiltered, sectionsOf, settledPick } from "./notifications.js";
@@ -148,7 +152,7 @@ export default class Notifications extends View {
     this.linked = q.id;
     const target = linkTarget(q, candidates(panes(), terminals()));
     const select = (terminal) => {
-      // Left the page, or moved on, while get_run answered: the pick is no longer this page's.
+      // Left the page, or moved on, while the run files were read: the pick is no longer this page's.
       if (!this.shown() || this.current().question?.id !== q.id) return;
       setShared(SELECTED, selection(terminal ?? null, FROM, q.id, evidenceOf(q)));
     };
@@ -159,14 +163,18 @@ export default class Notifications extends View {
     });
   }
 
-  // The terminal running the delivery run `runId`: get_run asked in each live terminal's worktree.
-  // Cached per run once found; null when no live terminal holds it.
+  // The terminal running the delivery run `runId`: looked for among the runs of each live terminal's
+  // worktree. Cached per run once found; null when no live terminal holds it.
   async runTerminal(runId) {
     this.terminalsOf ??= new Map();
     if (this.terminalsOf.get(runId)) return this.terminalsOf.get(runId);
+    this.runFiles ??= new RunFiles({ files: claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() }), exec, home: home() });
     let found = null;
     for (const group of candidates(panes(), terminals())) {
-      const fetched = await this.client.call("get_run", { worktree: group.worktree, runId }).catch(() => null);
+      const out = await exec("git", ["-C", group.worktree, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], { timeout: 10_000 }).catch(() => null);
+      const places = out?.code === 0 ? placesOf(out.stdout) : { worktree: null, clone: null };
+      const sessions = group.terminals.map((t) => t.session).filter(Boolean);
+      const fetched = await this.runFiles.find(places.worktree ?? group.worktree, runId, { sessions, clone: places.clone }).catch(() => null);
       found = terminalOf(fetched, group.terminals);
       if (found) break;
     }

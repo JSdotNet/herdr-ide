@@ -1,4 +1,4 @@
-// A delivery run as Backlog's list_runs answers it, read the same way wherever a mod reads one:
+// A delivery run as ./runs.js reads it from the run files, read the same way wherever a mod reads one:
 // which run belongs to a session, and whether its Personal Validation waits on the person. The
 // Delivery tab (./delivery.js) and the Projects menu (backlog-projects) each carry this file — a
 // mod imports only from its own folder — held equal by tests/shared-copies.test.mjs; edit it here
@@ -13,7 +13,7 @@ export function labelledSession(terminal) {
 }
 
 // A worktree path as the delivery surface files runs under it: a Windows drive path with
-// backslashes (list_runs finds nothing for D:/a/b, git's spelling of D:\a\b).
+// backslashes (git spells D:\a\b as D:/a/b; the folder key is taken from the backslashed path).
 export function worktreeKey(path) {
   const p = String(path ?? "").trim().replace(/[\\/]+$/, "");
   return /^[A-Za-z]:[\\/]/.test(p) ? p.replace(/\//g, "\\") : p;
@@ -25,7 +25,7 @@ export const isOpen = (run) => run?.inProgress === true;
 // Whether a run names the session (a lower-cased transcript id) among its sessionIds.
 export const namesSession = (run, sessionId) => (run?.sessionIds ?? []).some((id) => String(id).toLowerCase() === sessionId);
 
-// The run to show of a worktree's runs (newest first, as list_runs answers): the newest one that
+// The run to show of a worktree's runs (newest first, as ./runs.js lists them): the newest one that
 // names the session, else the newest still open, else the newest.
 export function pickRun(runs, sessionId) {
   const list = Array.isArray(runs) ? runs : [];

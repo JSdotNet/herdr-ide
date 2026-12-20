@@ -1,0 +1,146 @@
+{
+  "id": "run-muv95qxl-s2m05c",
+  "skillId": "flow-spec",
+  "title": "Checkout decision",
+  "status": "done",
+  "changeKind": "none",
+  "approval": {
+    "personalValidation": "approved",
+    "decidedAt": "2026-10-05T13:25:40.329Z",
+    "note": "(removed)"
+  },
+  "originalPrompt": "(removed)",
+  "promptHistory": [],
+  "githubIssue": {},
+  "startedAt": "2026-10-05T12:55:16.378Z",
+  "updatedAt": "2026-10-05T13:25:57.721Z",
+  "stages": [
+    {
+      "name": "Context Loading",
+      "status": "done",
+      "output": "(removed)",
+      "agents": [],
+      "startedAt": null,
+      "completedAt": "2026-10-05T12:56:00.071Z",
+      "updatedAt": "2026-10-05T12:56:00.071Z",
+      "doneCount": 1,
+      "durationMs": null
+    },
+    {
+      "name": "Drafting",
+      "status": "done",
+      "output": "(removed)",
+      "agents": [],
+      "startedAt": "2026-10-05T12:58:16.447Z",
+      "completedAt": "2026-10-05T13:05:53.670Z",
+      "updatedAt": "2026-10-05T13:05:53.670Z",
+      "doneCount": 1,
+      "durationMs": 457223
+    },
+    {
+      "name": "Check & Review",
+      "status": "done",
+      "output": "(removed)",
+      "agents": [],
+      "startedAt": null,
+      "completedAt": "2026-10-05T13:05:53.914Z",
+      "updatedAt": "2026-10-05T13:05:53.914Z",
+      "doneCount": 1,
+      "durationMs": null
+    },
+    {
+      "name": "Personal Validation",
+      "status": "done",
+      "output": "(removed)",
+      "agents": [],
+      "startedAt": "2026-10-05T13:05:54.165Z",
+      "completedAt": "2026-10-05T13:25:56.660Z",
+      "updatedAt": "2026-10-05T13:25:56.660Z",
+      "doneCount": 1,
+      "durationMs": 1202495
+    },
+    {
+      "name": "Create Pull Request",
+      "status": "done",
+      "output": "(removed)",
+      "agents": [],
+      "startedAt": null,
+      "completedAt": "2026-10-05T13:25:56.932Z",
+      "updatedAt": "2026-10-05T13:25:56.932Z",
+      "doneCount": 1,
+      "durationMs": null,
+      "links": [
+        {
+          "label": "(removed)",
+          "url": "https://example.invalid/pull/1",
+          "description": "(removed)"
+        }
+      ]
+    },
+    {
+      "name": "Work Item Update",
+      "status": "done",
+      "output": "(removed)",
+      "agents": [],
+      "startedAt": null,
+      "completedAt": "2026-10-05T13:25:57.210Z",
+      "updatedAt": "2026-10-05T13:25:57.210Z",
+      "doneCount": 1,
+      "durationMs": null
+    },
+    {
+      "name": "Summary",
+      "status": "done",
+      "output": "(removed)",
+      "agents": [],
+      "startedAt": null,
+      "completedAt": "2026-10-05T13:25:57.458Z",
+      "updatedAt": "2026-10-05T13:25:57.458Z",
+      "doneCount": 1,
+      "durationMs": null
+    }
+  ],
+  "summary": "(removed)",
+  "sessionIds": [
+    "22222222-0000-4000-8000-222222222222"
+  ],
+  "phaseDoneCounts": {
+    "Context Loading": 1,
+    "Drafting": 1,
+    "Check & Review": 1,
+    "Personal Validation": 1,
+    "Create Pull Request": 1,
+    "Work Item Update": 1,
+    "Summary": 1
+  },
+  "repo": "example/shop",
+  "insights": [
+    {
+      "kind": "tool",
+      "toolName": "(removed)",
+      "category": "(removed)",
+      "durationMs": 3811,
+      "success": true,
+      "endedAt": "2026-10-05T12:55:16.490Z",
+      "mcpServerName": "(removed)",
+      "stageIndex": null,
+      "stageName": null
+    }
+  ],
+  "tokenUsage": {
+    "total": {
+      "modelCalls": 73,
+      "inputTokens": 146,
+      "outputTokens": 37832,
+      "cacheReadTokens": 9796755,
+      "cacheWriteTokens": 393338,
+      "reasoningTokens": 0
+    }
+  },
+  "context": {
+    "currentTokens": 205108,
+    "tokenLimit": 1000000,
+    "peakTokens": 205108,
+    "sampledAt": "2026-10-05T13:25:56.504Z"
+  }
+}

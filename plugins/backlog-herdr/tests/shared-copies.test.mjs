@@ -74,8 +74,9 @@ for (const copy of [
 
 // Every mod that reads a Claude folder reads it through the Agents mod's claude-files.js, so an
 // account's folder outside home is read and an unreadable one degrades only itself: the Agents row's
-// resume, the settings dialog's Agents tab, New session's skills, the chat, Activity, artifacts and Devbook.
-for (const mod of ["backlog-area", "backlog-sessions", "backlog-chat", "backlog-session", "backlog-artifacts", "backlog-devbook"]) {
+// resume, the settings dialog's Agents tab, New session's skills, the chat, Activity, artifacts and
+// Devbook, and the delivery run files the Delivery and Plan tabs, Projects and Notifications read.
+for (const mod of ["backlog-area", "backlog-sessions", "backlog-chat", "backlog-session", "backlog-artifacts", "backlog-devbook", "backlog-delivery", "backlog-projects", "backlog-notify"]) {
   test(`mods/${mod}/claude-files.js is mods/backlog-agents/claude-files.js, unchanged`, () => {
     const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "claude-files.js"), "utf8").replace(/\r\n/g, "\n");
     assert.equal(read(mod), read("backlog-agents"), `edit mods/backlog-agents/claude-files.js and copy it to mods/${mod}/claude-files.js`);
@@ -189,5 +190,14 @@ for (const mod of ["backlog-reviews", "backlog-changes"]) {
     const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/\r\n/g, "\n");
     assert.equal(read(`mods/${mod}/remarks-store.mjs`), read("skills/pr-walkthrough/assets/remarks-store.mjs"),
       `edit skills/pr-walkthrough/assets/remarks-store.mjs and copy it to mods/${mod}/remarks-store.mjs`);
+  });
+}
+
+// The delivery run files are read by one reader: backlog-delivery's runs.js, copied into the
+// Projects menu and Notifications.
+for (const mod of ["backlog-projects", "backlog-notify"]) {
+  test(`mods/${mod}/runs.js is mods/backlog-delivery/runs.js, unchanged`, () => {
+    const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "runs.js"), "utf8").replace(/\r\n/g, "\n");
+    assert.equal(read(mod), read("backlog-delivery"), `edit mods/backlog-delivery/runs.js and copy it to mods/${mod}/runs.js`);
   });
 }

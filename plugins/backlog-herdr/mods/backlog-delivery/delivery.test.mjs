@@ -289,7 +289,7 @@ test("a run question's run is content", () => {
   assert.equal(hasContent([{ id: "r2", sessionIds: [] }], RUN_SESSION, "r9"), false);
 });
 
-test("Delivery's content is unknown before list_runs answers", () => {
+test("Delivery's content is unknown before its worktree is first listed", () => {
   assert.equal(hasContent(undefined, RUN_SESSION), null);
 });
 

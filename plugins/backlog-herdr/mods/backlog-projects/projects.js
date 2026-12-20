@@ -228,7 +228,7 @@ export function reasonOf(state, terminal, { waiting = null, run = null, entry = 
   return null;
 }
 
-// A session's own run of its worktree's runs (newest first, as list_runs answers): for a session
+// A session's own run of its worktree's runs (newest first, as ./runs.js lists them): for a session
 // labelled with its transcript, the newest run naming it, an open one first; for an unlabelled one,
 // only the worktree's open run — never an old finished run of a shared clone.
 export function ownRun(runs, terminal) {
@@ -241,7 +241,7 @@ export function ownRun(runs, terminal) {
   return list.find(isOpen) ?? null;
 }
 
-// The worktrees to ask this tick (list_runs, or gh for a pull request): of the live rows' worktrees,
+// The worktrees to ask this tick (their runs, or gh for a pull request): of the live rows' worktrees,
 // those not being read and not read within `listMs`, the longest unread first, at most `max`; and
 // the held ones no live row has any more, to drop. held: worktree -> { listedAt, busy }.
 export function dueWorktrees(worktrees, held, now, listMs, max) {
