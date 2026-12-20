@@ -619,7 +619,8 @@ export function labelledSession(terminal) {
 // followedSessionName rule. The menu's pick holds while it names a running agent and focus stays on
 // its tab (`focusedTab`, when known); else the focused tab's agent. Once the person moves to another
 // tab, focus leads, so the pane never shows a session the header does not name. The pane is
-// hidden on the Notifications page (backlog-area's buttons.js activityOnPage).
+// hidden on the Session area's pages, the Notifications page and a pull request's (backlog-area's
+// buttons.js PAGES, activityOnPage).
 export function followedSessionAddress(selected, focusedAgent, agentList, focusedTab = null) {
   // A question picked in Notifications with no live terminal (backlog-notify's review.js
   // selection()): nothing to follow, never the focused agent.

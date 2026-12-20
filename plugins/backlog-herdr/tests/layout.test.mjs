@@ -7,13 +7,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NEW_SESSION, PICKED_REVIEW, followedSessionName, sessionHeaderKind, sessionHeaderName, sessionHeaderTip } from "../mods/backlog-area/scope.js";
 import {
-  ACTIVITY_HELD, ACTIVITY_PANE, ANSWER_COMMAND, NEW_SESSION_COMMAND, NEW_SESSION_VIEW, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW, PICKED_QUESTION, TOOLS_FULL_COMMAND,
+  ACTIVITY_HELD, ACTIVITY_PANE, ANSWER_COMMAND, EVERY_QUESTION, NEW_SESSION_COMMAND, NOTIFICATION_FILTER, NEW_SESSION_VIEW, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW, PICKED_QUESTION, TOOLS_FULL_COMMAND,
   LEFT_ON_PICK, PAGES, REVIEW_COMMAND, REVIEW_VIEW,
-  activityButton, activityOnPage, answerPick, notificationsCommands, onNotifications, onPage, opensNotifications, sessionTabs, commandCopy, restorableIds, headerButtons, viewAfterPick,
+  activityButton, activityOnPage, answerPick, answerWrites, notificationsCommands, onNotifications, onPage, opensNotifications, sessionTabs, commandCopy, restorableIds, headerButtons, viewAfterPick,
 } from "../mods/backlog-area/buttons.js";
 import { FULL as DIAGRAM_FULL, TOOLS_FULL } from "../mods/backlog-devbook/diagram.js";
 import { MENU_MODES, MENU_STACK, MENU_STRIP, activeMode, selectMode, startCommand, startReset } from "../mods/backlog-area/menu-modes.js";
 import { applyTo } from "../mods/backlog-area/layout-settings.js";
+import { ALL as EVERY_NOTIFICATION, FILTER as NOTIFY_FILTER, PICKED as NOTIFY_PICKED } from "../mods/backlog-notify/needs-you.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const layout = JSON.parse(fs.readFileSync(path.join(ROOT, "layouts", "backlog.json"), "utf8"));
@@ -448,6 +449,24 @@ test("the palette's pick names no question, so the page opens on the first open 
   assert.equal(ANSWER_COMMAND, "answer-notifications");
   assert.equal(PICKED_QUESTION, "backlog.selectedQuestion");
   assert.deepEqual(answerPick(7), { id: null, at: 7 });
+});
+
+test("the palette's Answer clears the filters before its pick, so no filter hides the first open question", () => {
+  assert.deepEqual(answerWrites(7), [
+    ["backlog.notificationFilter", { project: null, kind: "all" }],
+    ["backlog.selectedQuestion", { id: null, at: 7 }],
+  ]);
+});
+
+test("the keys and the cleared filter the palette's Answer writes are backlog-notify's own", () => {
+  assert.equal(NOTIFICATION_FILTER, NOTIFY_FILTER);
+  assert.deepEqual(EVERY_QUESTION, EVERY_NOTIFICATION);
+  assert.equal(PICKED_QUESTION, NOTIFY_PICKED);
+});
+
+test("backlog-area writes what the palette's Answer clears and picks before it opens the page", () => {
+  const source = fs.readFileSync(path.join(ROOT, "mods", "backlog-area", "main.js"), "utf8");
+  assert.match(source, /if \(command === ANSWER_COMMAND\) for \(const \[key, value\] of answerWrites\(\)\) setShared\(key, value\);\s+openNotifications\(\);/);
 });
 
 test("the top bar is still the top bar's mod alone", () => {

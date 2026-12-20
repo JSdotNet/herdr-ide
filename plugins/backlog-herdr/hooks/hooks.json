@@ -10,7 +10,7 @@
       {
         "matcher": ".*",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/review-policy.mjs\"", "timeout": 5 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/review-policy.mjs\"", "timeout": 5, "onFailure": "block" }
         ]
       }
     ]

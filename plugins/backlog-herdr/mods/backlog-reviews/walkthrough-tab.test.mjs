@@ -130,8 +130,8 @@ test("a stored file that cannot be read says so and offers to run the walkthroug
 });
 
 test("an empty walkthrough.json cannot be read and offers to run the walkthrough again", () => {
-  // A zero-byte file: the status answers its error and counts no output, so the card is not done.
-  const v = tab({}, { stored: storedWalkthrough("") });
+  // A zero-byte file is the skill's output for the status (outputs.walk), so the card is done.
+  const v = tab({ record: sent(), outputs: { walk: true }, session: live("idle") }, { stored: storedWalkthrough("") });
   assert.equal(v.state, "unreadable");
   assert.match(v.text, /^The stored walkthrough cannot be read\. walkthrough\.json is not JSON/);
   assert.deepEqual(v.actions, [{ id: "start", label: WALK_AGAIN, primary: true }]);

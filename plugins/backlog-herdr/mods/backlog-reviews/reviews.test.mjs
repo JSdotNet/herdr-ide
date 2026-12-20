@@ -9,7 +9,8 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { DELETED_AUTHOR, PAGES, PLACES, collect, keptFrom, placeOf, queryArgs, repositoriesOf, reviewsPath, rowsFrom } from "./reviews.mjs";
-import { ALL_PROJECTS, CUT, EVERYONE, FAILURE, NO_MATCH, NO_REVIEWS, PROJECT_FAILURE, READING, UNREAD, ageOf, filtersOf, viewOf } from "./reviews.js";
+import { ALL_PROJECTS, CUT, EVERYONE, FAILURE, MENU_CHILD, MENU_STACK, NO_MATCH, NO_REVIEWS, PROJECT_FAILURE, READING, UNREAD, ageOf, filtersOf, shownIn, viewOf } from "./reviews.js";
+import { MENU_MODES, MENU_STACK as AREA_MENU_STACK } from "../backlog-area/menu-modes.js";
 import { REVIEWS, POLL_MS, STALE_MS, documentFrom, isStale, keptPath, readKept, readReviews, repositoriesFrom, scriptArgs, scriptPath } from "./reviews-poll.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -95,7 +96,7 @@ test("a row carries its author, number, link and failing checks", () => {
   assert.equal(rowsFrom(webshop(), SIGNED_IN).find((r) => r.number === 412).checksFailing, false);
 });
 
-test("one gh api graphql call per repository asks for review-requested:@me there", () => {
+test("the first page's gh api graphql call asks for review-requested:@me in that repository", () => {
   const args = queryArgs("acme/webshop");
   assert.deepEqual(args.slice(0, 2), ["api", "graphql"]);
   assert.ok(args.includes("owner=acme") && args.includes("name=webshop"));
@@ -414,6 +415,32 @@ test("the script keeps its answer on disk and prints it", () => {
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+// A mod imports only its own folder, so the Menu's stack is named here and in backlog-area.
+test("the mode is the child of the Menu's stack that backlog-area switches to and the layout holds", () => {
+  assert.equal(MENU_STACK, AREA_MENU_STACK);
+  assert.equal(MENU_CHILD, MENU_MODES.find((m) => m.id === "reviews").child);
+  const layout = JSON.parse(fs.readFileSync(path.join(HERE, "..", "..", "layouts", "backlog.json"), "utf8"));
+  const find = (node, id) => (node?.id === id ? node : (node?.children ?? []).map((c) => find(c, id)).find(Boolean) ?? null);
+  const stack = find(layout, MENU_STACK);
+  assert.equal(stack?.type, "stack");
+  assert.ok(stack.children.some((c) => c.id === MENU_CHILD), "the stack holds the mode");
+});
+
+test("the mode is shown while it is the Menu's active mode and the Menu is not collapsed", () => {
+  const tree = (active, hidden) => ({ id: "root", children: [{ id: "sidebar", hidden, children: [{ id: MENU_STACK, type: "stack", active, children: [{ id: "menu-work" }, { id: MENU_CHILD }] }] }] });
+  assert.equal(shownIn(tree(MENU_CHILD)), true);
+  assert.equal(shownIn(tree("menu-work")), false, "another mode");
+  assert.equal(shownIn(tree(MENU_CHILD, true)), false, "the Menu collapsed");
+  assert.equal(shownIn(null), false, "no layout yet");
+});
+
+test("main.js names the Menu's stack through reviews.js alone", () => {
+  const main = fs.readFileSync(path.join(HERE, "main.js"), "utf8");
+  assert.doesNotMatch(main, /MENU_STACK\s*=|"menu-modes"|function shownIn/);
+  const imported = /import \{([^}]*)\} from "\.\/reviews\.js"/.exec(main)[1].split(",").map((n) => n.trim());
+  assert.ok(imported.includes("shownIn"), "the one reading of the stack");
 });
 
 test("the mode raises no toast", () => {

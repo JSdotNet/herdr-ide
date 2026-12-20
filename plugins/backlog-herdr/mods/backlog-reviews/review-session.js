@@ -9,8 +9,11 @@
 // - The session is read-only and cannot post: Edit, NotebookEdit and every MCP tool are withheld
 //   (--disallowedTools), and the launcher's --backlog-review marks it for the plugin's hook
 //   (hooks/review-policy.mjs), which holds Write to its one scratch folder under the temp folder
-//   and the shell to the plugin's own walkthrough.mjs. An installed plugin without that hook, or a launcher that does
-//   not take the option, starts no session (startRefusal).
+//   and the shell to the plugin's own walkthrough.mjs. The hook's handler blocks a call it fails
+//   on (hooks/hooks.json), so those tools stay held when the hook cannot start. An account without
+//   the plugin under the id the launcher enables, an installed plugin without that hook or one
+//   that lets a call through when the hook fails, or a launcher that does not take the option,
+//   starts no session (startRefusal).
 // - The other skill goes to the same session (`hc send`); with its terminal gone the recorded
 //   conversation is resumed first (--resume), that skill its first message.
 // - The terminal is labelled REVIEW_LABEL=<owner/name>#<number> and claude.session=<id>: Shaping,
@@ -40,7 +43,7 @@ export const SKILLS = Object.freeze([
 
 export const NO_CLONE_CARD = "Clone this repository first: Backlog has no clone folder for it, and the session works there.";
 export const NO_BACKLOG_CARD = "Backlog could not be asked where this repository is cloned. Open Backlog, then pick the pull request again.";
-export const NO_POLICY_CARD = "Update the backlog-herdr plugin for this account first: the installed one has no review hook, so the session could not be held read-only.";
+export const NO_POLICY_CARD = "Install or update the backlog-herdr plugin for this session's account first: it is not installed there as backlog-herdr@jsdotnet-backlog, the installed one has no review hook, or it lets a call through when its hook fails, so the session could not be held read-only.";
 export const OLD_LAUNCHER = "Update the Backlog mods first, from the Mods tab: the installed launcher does not take --backlog-review, so the session could not be held read-only.";
 export const LOOKING = "Looking up where this repository is cloned…";
 export const READING_SESSION = "Reading this pull request's session…";
@@ -138,7 +141,8 @@ export function launcherHolds(text) {
 }
 
 // Why no session may start or be resumed, or null when one may: `policy` is review-session.mjs
-// status's answer on the installed plugin's hook, `launcherText` the installed launcher as read.
+// status's answer on the plugin's hook in the account the session runs under — the recorded one
+// for a resume — and `launcherText` the installed launcher as read.
 export function startRefusal({ policy, launcherText }) {
   if (policy !== true) return NO_POLICY_CARD;
   return launcherHolds(launcherText) ? null : OLD_LAUNCHER;
@@ -200,7 +204,7 @@ export const hasSkill = (skills, name) => Array.isArray(skills) && skills.includ
 // skill. Each: { id, title, command, what, state, waiting, text, actions: [{ id, label, primary }],
 // disabled, again } — `again`, on a done card, why it cannot be run again now, else null. `clone` is the clone folder, `false` when Backlog could not be asked, null when it has
 // none, undefined while it is asked. `ready` is false until the session's record has been read. `busy` is the id of a skill whose start or send is under way, `error` a failed one's reason.
-// `policy` is false when the installed plugin has no review hook.
+// `policy` is false when the session's account has no plugin with the review hook (NO_POLICY_CARD).
 export function cardsOf({ skills = [], clone, ready = true, policy = true, record = null, outputs = {}, outputsAt = {}, session = null, waiting = false, busy = null, error = null } = {}) {
   const shown = SKILLS.filter((s) => s.id === "walk" || hasSkill(skills, s.skill));
   const states = Object.fromEntries(shown.map((s) => [s.id, skillState(s.id, { record, outputs, outputsAt, session, waiting })]));
@@ -222,7 +226,7 @@ export function cardsOf({ skills = [], clone, ready = true, policy = true, recor
 }
 
 // Why a skill cannot be started (or started again) now, or null when it can: the record not read,
-// the installed plugin without its review hook, the clone folder unknown or missing, or another
+// no plugin with its review hook in the session's account, the clone folder unknown or missing, or another
 // start or skill under way.
 export function startBlocked({ ready = true, policy = true, clone, busy = null, running = null } = {}) {
   if (!ready) return READING_SESSION;

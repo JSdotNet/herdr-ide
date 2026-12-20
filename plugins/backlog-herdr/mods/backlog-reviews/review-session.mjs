@@ -15,9 +15,10 @@
 //            whether a walkthrough.json is there, readable or not, and whether a review ran (review.json, written also
 //            when it found nothing), and when each file was last written (ms); the stored walkthrough
 //            as storedWalkthrough reads it, for the Walkthrough tab; remarks.json as storedRemarks reads
-//            it and review.json's head commit, for the Remarks tab; the skills the installed
-//            backlog-herdr carries, from <config dir>/plugins/installed_plugins.json (~/.claude by default),
-//            and whether it carries the review hook (hooks/review-policy.mjs) a session is held by.
+//            it and review.json's head commit, for the Remarks tab; the skills the backlog-herdr
+//            installed under PLUGIN_ID carries, from plugins/installed_plugins.json of the account the
+//            next delivery runs under (statusConfigDir), and whether it carries the review hook
+//            (hooks/review-policy.mjs) a session is held by, registered to block a call it fails on.
 //   marks    { v, marks: { <key>: { undecided, record, outputs: { review }, outputsAt: { review } } } }:
 //            what the Reviews mode's rows say of each listed pull request ("3 to decide", "reviewing").
 //   record   merges --set ({ transcriptId, configDir, sent, stopped }) into the record.
@@ -41,7 +42,10 @@ import { cleanupCandidates, keyParts, recordOf, sessionKey } from "./review-sess
 
 export const VERSION = 1;
 export const RECORD_FILE = "session.json";
-export const PLUGIN = "backlog-herdr@";
+// The id the plugin counts under in an account's installed_plugins.json: the one the launcher's
+// --settings overlay enables for every herdr start (scripts/start-claude.ps1 $hostPlugins). An
+// install under any other marketplace's id is not what a session loads.
+export const PLUGIN_ID = "backlog-herdr@jsdotnet-backlog";
 const GH_MS = 30_000;
 const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 
@@ -100,29 +104,49 @@ export function reviewedHead(text) {
   }
 }
 
-// The skill names an installed_plugins.json gives backlog-herdr, read through `list(folder)` (the
-// folder names under an install's skills/) and `exists(file)`.
-export async function installedSkills(installedText, { list, exists }) {
+// The install folders an installed_plugins.json lists under PLUGIN_ID, "" for an entry naming none.
+function installRoots(installedText) {
   let doc = null;
   try { doc = JSON.parse(installedText ?? ""); } catch { return []; }
-  const installs = Object.entries(doc?.plugins ?? {}).filter(([k]) => k.startsWith(PLUGIN)).flatMap(([, v]) => (Array.isArray(v) ? v : []));
+  const installs = doc?.plugins?.[PLUGIN_ID];
+  return (Array.isArray(installs) ? installs : []).map((i) => slashed(i?.installPath));
+}
+
+// The skill names an installed_plugins.json gives backlog-herdr under PLUGIN_ID, read through
+// `list(folder)` (the folder names under an install's skills/) and `exists(file)`.
+export async function installedSkills(installedText, { list, exists }) {
   const names = new Set();
-  for (const i of installs) {
-    const root = slashed(i?.installPath);
+  for (const root of installRoots(installedText)) {
     if (!root) continue;
     for (const name of await list(`${root}/skills`).catch(() => [])) if (await exists(`${root}/skills/${name}/SKILL.md`)) names.add(name);
   }
   return [...names].sort();
 }
 
-// Whether every installed backlog-herdr carries the review hook (hooks/review-policy.mjs): false
-// with none installed, and with any install without it, since which one Claude loads is not known.
-export async function installedPolicy(installedText, { exists }) {
+// Whether a plugin's hooks/hooks.json (`hooksText`) has the review hook hold when it fails: it
+// registers review-policy.mjs before a tool, and every handler that does carries "onFailure":
+// "block", so a hook that cannot start or runs past its timeout blocks the call. False for a text
+// that cannot be read as that. An async handler never blocks, whatever the field says.
+export function blocksOnFailure(hooksText) {
   let doc = null;
-  try { doc = JSON.parse(installedText ?? ""); } catch { return false; }
-  const roots = Object.entries(doc?.plugins ?? {}).filter(([k]) => k.startsWith(PLUGIN)).flatMap(([, v]) => (Array.isArray(v) ? v : [])).map((i) => slashed(i?.installPath));
-  if (roots.length === 0) return false;
-  for (const root of roots) if (!root || !(await exists(`${root}/hooks/review-policy.mjs`))) return false;
+  try { doc = JSON.parse(String(hooksText ?? "").replace(/^\uFEFF/, "")); } catch { return false; }
+  const entries = Array.isArray(doc?.hooks?.PreToolUse) ? doc.hooks.PreToolUse : [];
+  const handlers = entries.flatMap((e) => (Array.isArray(e?.hooks) ? e.hooks : [])).filter((h) => String(h?.command ?? "").includes("review-policy.mjs"));
+  return handlers.length > 0 && handlers.every((h) => h.onFailure === "block" && !h.async && !h.asyncRewake);
+}
+
+// Whether every backlog-herdr installed under PLUGIN_ID holds a review session: it carries the
+// review hook (hooks/review-policy.mjs) and registers it to block a call it fails on
+// (blocksOnFailure). False with none installed under that id, and with any such install that does
+// not, since which one Claude loads is not known. An install under another id says nothing.
+// `read(file)` answers a file's text, null when it cannot be read.
+export async function installedPolicy(installedText, { exists, read }) {
+  const roots = installRoots(installedText);
+  if (roots.length === 0 || typeof read !== "function") return false;
+  for (const root of roots) {
+    if (!root || !(await exists(`${root}/hooks/review-policy.mjs`))) return false;
+    if (!blocksOnFailure(await read(`${root}/hooks/hooks.json`))) return false;
+  }
   return true;
 }
 
@@ -214,6 +238,17 @@ export function cleanupLog(previous, errors, now) {
     added++;
   }
   return added === 0 ? null : `${lines.slice(-CLEANUP_LOG_LINES).join("\n")}\n`;
+}
+
+// The Claude config folder whose installed plugin `status` answers for: the one the next delivery
+// runs under (./review-session.js accountOf). A record that names a conversation is resumed under
+// the account recorded with it, null there being Default; before any conversation the start runs
+// under the account given (--config-dir), Default when none is. `home` is the user's home folder.
+// A held terminal whose record names no conversation is answered for the account given too.
+export function statusConfigDir(record, given, home) {
+  const r = recordOf(record);
+  const fallback = `${slashed(home)}/.claude`;
+  return slashed((r.transcriptId ? r.configDir : given) ?? fallback) || fallback;
 }
 
 export function argsOf(argv) {
@@ -319,13 +354,14 @@ async function main() {
     await fs.rmdir(folder).catch(() => {});
     print({ v: VERSION, record: null });
   } else {
-    const configDir = slashed(args["config-dir"] ?? `${os.homedir()}/.claude`);
+    const record = recordOf(await stored());
+    const configDir = statusConfigDir(record, args["config-dir"], os.homedir());
     const walk = await readText(`${folder}/walkthrough.json`);
     const review = await readText(`${folder}/review.json`);
     const installed = await readText(`${configDir}/plugins/installed_plugins.json`);
     print({
       v: VERSION,
-      record: recordOf(await stored()),
+      record,
       // An empty walkthrough.json is an output too: one that cannot be read (storedWalkthrough).
       outputs: { walk: walk !== null, review: Boolean(review) },
       outputsAt: { walk: walk !== null ? await at(`${folder}/walkthrough.json`) : null, review: review ? await at(`${folder}/review.json`) : null },
@@ -333,7 +369,7 @@ async function main() {
       remarks: storedRemarks(await readText(`${folder}/remarks.json`)),
       reviewed: reviewedHead(review),
       skills: await installedSkills(installed, { list, exists }),
-      policy: await installedPolicy(installed, { exists }),
+      policy: await installedPolicy(installed, { exists, read: readText }),
     });
   }
 }

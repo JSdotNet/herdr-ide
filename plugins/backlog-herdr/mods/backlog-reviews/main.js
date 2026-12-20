@@ -47,13 +47,14 @@ import { launchProfile, profileArguments } from "./agent-settings.js";
 import { BacklogClient } from "./backlog.js";
 import { button as buttonStyle, fonts, message as messageStyle, palette, row as rowStyle } from "./backlog-theme.js";
 import { REVIEWS, isStale, readKept, readReviews } from "./reviews-poll.js";
-import { UNREAD, viewOf } from "./reviews.js";
+import { UNREAD, shownIn, viewOf } from "./reviews.js";
 import { OPEN_PAGE, PICKED_REVIEW, REVIEW_CHANGES, SELECTED, changesOf, cloneFrom, pageOf, pickOf, reviewKey, rowOf } from "./review-page.js";
 import { FIND_MS, NO_CLONE_CARD, REPORT_MS, keyParts, accountOf, cardsOf, deliveryOf, openedTab, recordOf, sessionKey, sessionLabels, sessionTabName, sessionTerminal, sessionsToEnd, skillMessage, startArguments, startRefusal, startedTerminal, undoStart } from "./review-session.js";
 import { ASK_LABEL, REVIEW_JUMP, askText, jumpOf, openJumpOf, placeOf, restLabel, walkTabOf } from "./walkthrough-tab.js";
 import { ALL_DECIDED, MESSAGE_LABEL, REMARKS_CHANGED, REVIEW_AGAIN, postAnswerOf, postBarOf, remarkJumpOf, remarksOf, remarksTabOf, rowNoteOf, tabNoteOf } from "./remarks-tab.js";
+import { POST_TIMEOUT_MS, afterPost, failureToShow, mayPost, postArgv, pressQueue } from "./remark-actions.js";
 
-const MENU_STACK = "menu-modes";
+// The mod's folder under the app home's mods.
 const CHILD = "backlog-reviews";
 const TICK_MS = 1_000;
 // How often the rows' ages redraw.
@@ -68,11 +69,6 @@ const findNode = (node, id) => {
   }
   return null;
 };
-
-// Whether the Menu shows this mode: the stack's active child, the Menu not collapsed.
-function shownIn(tree) {
-  return findNode(tree, MENU_STACK)?.active === CHILD && findNode(tree, "sidebar")?.hidden !== true;
-}
 
 const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 // One review.mjs run: gh's 30 s and a fetch that may take minutes.
@@ -107,8 +103,6 @@ const sessionScript = (home) => `${home}/mods/${CHILD}/review-session.mjs`;
 const MARKS_MS = 5_000;
 // How long an edit waits after the last key before it is saved.
 const EDIT_MS = 400;
-// One post-review.mjs run: three gh calls of up to 30 s each.
-const POST_TIMEOUT_MS = 150_000;
 // The entry sessions' launch profile and the repository's account: what a review session starts under.
 const entryProfile = (repository) => launchProfile("entries", {
   appHome: appHome(),
@@ -358,7 +352,8 @@ export default class Reviews extends View {
     this.ask = InputState.new({ placeholder: "What does this change do to…" });
     this.ask.on("submit", (_e, cx) => { if (cx) this.sendAsk(cx); });
     // The Remarks tab: the remark picked and the one being edited, its box, the words typed and not yet
-    // saved ({ key, id, text, at }), a remark change under way and the last one that failed.
+    // saved ({ key, id, text, at }), the decisions pressed and not yet saved, whether one is, and the
+    // last change that failed.
     this.remarkPicked = null;
     this.editing = null;
     this.editBox = TextareaState.new({ placeholder: "The remark, as the author will read it" });
@@ -369,6 +364,7 @@ export default class Reviews extends View {
       cx?.notify();
     });
     this.dirty = null;
+    this.decisions = pressQueue();
     this.remarkBusy = false;
     this.remarkError = null;
     this.remarksSeen = shared(REMARKS_CHANGED)?.at ?? 0;
@@ -445,7 +441,9 @@ export default class Reviews extends View {
   }
 
   // While the page shows, its session's record, outputs and the installed skills are read again every
-  // STATUS_MS (review-session.mjs status, under the account a start there runs as).
+  // STATUS_MS (review-session.mjs status). The repository's account is handed over as the one a first
+  // start runs under; for a recorded conversation the script reads the account that conversation
+  // resumes under instead (its statusConfigDir), so the policy told is the next delivery's.
   followSession(cx) {
     const key = this.pickedKey();
     const shown = findNode(layout(), VIEWS)?.active === "review" && app()?.visible !== false;
@@ -729,17 +727,22 @@ export default class Reviews extends View {
     });
   }
 
-  // Approve or Reject; the one already chosen, pressed again, takes the decision back.
+  // Approve or Reject; the one already chosen, pressed again, takes the decision back. A press made
+  // while another is saved waits its turn (this.decisions), and a save that failed stays said after
+  // the presses behind it saved, while its pull request is the one shown.
   decide(key, remark, decision, cx) {
-    if (this.remarkBusy) return;
     this.remarkBusy = true;
     this.remarkPicked = remark.id;
     cx.spawn(async (cx) => {
       try {
-        await this.flushEdit(cx);
-        await this.remarkCommand(key, ["decide", "--id", remark.id, "--decision", decision], cx);
+        await this.decisions.push(async () => {
+          await this.flushEdit(cx);
+          return (await this.remarkCommand(key, ["decide", "--id", remark.id, "--decision", decision], cx)) ? null : this.remarkError;
+        }, key);
       } finally {
-        this.remarkBusy = false;
+        this.remarkBusy = this.decisions.size > 0;
+        const failed = failureToShow({ waiting: this.decisions.size, failure: this.decisions.failureOf(key), key, shown: this.pickedKey() });
+        if (failed) this.remarkError = failed;
         cx.notify();
       }
     });
@@ -805,23 +808,21 @@ export default class Reviews extends View {
   // The buttons are off while it runs, so a second press posts nothing. Posted: the remarks read again,
   // the message cleared. Anything else keeps every remark and the message, and says why.
   postReview(key, event, head, cx) {
+    if (!mayPost({ posting: this.posting, key, head })) return;
     const pr = keyParts(key);
-    if (this.posting || !pr || !head) return;
     this.posting = true;
     this.postLast = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
         await this.flushEdit(cx);
-        const home = slashed(appHome());
-        const message = this.postMessage.value();
-        const argv = [`${home}/mods/${CHILD}/post-review.mjs`, "--repository", pr.repository, "--number", String(pr.number),
-          "--event", event, "--head", head, "--app-home", home, ...(message.trim() ? ["--message", message] : [])];
-        const r = await exec("node", argv, { timeout: POST_TIMEOUT_MS }).catch((e) => ({ code: null, stderr: String(e?.message ?? e) }));
+        const r = await exec("node", postArgv({ home: slashed(appHome()), repository: pr.repository, number: pr.number, event, head, message: this.postMessage.value() }), { timeout: POST_TIMEOUT_MS })
+          .catch((e) => ({ code: null, stderr: String(e?.message ?? e) }));
         const doc = postAnswerOf(r);
+        const after = afterPost(doc);
         this.postLast = { key, doc };
-        if (Array.isArray(doc.remarks) && this.status?.key === key && this.status.doc) this.status = { key, doc: { ...this.status.doc, remarks: { list: doc.remarks } } };
-        if (doc.outcome === "posted") {
+        if (after.remarks && this.status?.key === key && this.status.doc) this.status = { key, doc: { ...this.status.doc, remarks: { list: after.remarks } } };
+        if (after.posted) {
           if (this.messageKey === key) this.postMessage.set_value("");
           delete this.messages[key];
           this.statusAt = 0;

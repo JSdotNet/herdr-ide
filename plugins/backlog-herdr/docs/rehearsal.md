@@ -266,16 +266,41 @@ seen once the CLI is logged in.
 
 ## Menu modes in a trial window
 
-Measured on 2026-12-17 against herdr-app 0.1.21 and hc 0.1.23 (plan entry 13 of
+Measured on 2026-12-17 and 2026-12-18 against herdr-app 0.1.21 and hc 0.1.23 (plan entry 13 of
 `herdr-menu-modes`), with the Backlog layout installed into a trial app home by
 `install-mods.mjs --home`, a gh stand-in first on PATH and a stand-in Backlog listener. Nothing
-reached GitHub: every write went to the stand-in.
+reached GitHub: every write went to the gh stand-in.
 
-The run proved how a trial window is set up and driven, and that the three modes draw. It did not
-prove a walkthrough or a review: no Claude session of either ran. The person's own first review
-proves the path from a pull request's page to a session and back.
+**A trial window reads the person's real Backlog settings and listener.** `HERDR_APP_HOME` moves
+herdr's own home, not Backlog's: QuickJS has no `process.env`, so each mod's `backlog.js` ignores
+`LOCALAPPDATA` and reads `home()/AppData/Local`. A trial reaches a stand-in listener only by
+editing `localAppData()` in the copies installed into the trial home, which this run did; the
+repository's files have no such switch.
 
-### What the run proved
+The run showed how a trial window is set up and driven, and that switching the Menu's mode redraws
+the menu alone. It did not prove a walkthrough or a review: no Claude session of either ran, and
+nothing here claims that path. Plan entry 14, the person's own first review, covers the way from a
+pull request's page to a session and back.
+
+### What is recorded per scenario
+
+Plan entry 13 lists seven scenarios; the plan holds their titles, this repository does not. The
+table gives each the result that is on record, and no more.
+
+| Scenario | Recorded result |
+| --- | --- |
+| Menu-only mode switching (its number in the plan is not recorded here) | Pass: the *Switching modes* row below |
+| 1 | No pass recorded |
+| 4 | No pass recorded |
+| 5 | Never ran a real session: see *No walkthrough or review session ran* below |
+| 6 | No pass recorded |
+| 7 | No pass recorded |
+| The remaining number | Not recorded here |
+
+A scenario without a recorded pass is not a failure on record either: the run kept no result for
+it.
+
+### What the run showed about a trial window
 
 | Step | Result |
 | --- | --- |
@@ -307,11 +332,10 @@ The run found five faults in the layout, fixed in the same change:
 - **The installed plugin had no `pr-review` skill.** Claude Code had backlog-herdr 0.34.0 installed.
 - **The Reviews mode with every project unreadable was not seen.**
 - **The bell mode's header was missed.** The mode drew a *NOTIFICATIONS* header row the design does
-  not have, and the run did not report it.
-- **The mods did not read trial settings.** QuickJS has no `process.env`, so `backlog.js` ignores
-  `LOCALAPPDATA`, falls back to `home()/AppData/Local` and reads the person's own Backlog settings
-  and listener. The trial edited the installed copies' `localAppData()`, never the repository's.
+  not have, and the run did not report it. The row has been removed since.
+- **No trial ran on trial Backlog settings as installed.** The mods read the person's own (see the
+  set-up above); the stand-in listener answered only the copies the trial had edited.
 - **The trial core was not kept apart.** `hc server stop` with `HC_SESSION` set stopped a core that
   was not the trial's. Stop a trial core by its pid instead.
-- **No evidence is in the repository.** The stand-ins, recordings and screenshots stayed in the
-  git-ignored `artifacts/qa-menu-modes/`.
+- **The evidence was not kept.** The run's stand-ins, recordings and screenshots were never
+  committed, so the results above rest on this record alone.

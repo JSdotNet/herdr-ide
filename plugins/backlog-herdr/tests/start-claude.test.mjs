@@ -187,10 +187,13 @@ test("an agent restarted with --resume keeps resuming that conversation and drop
 });
 
 // A stand-in claude that prints the marker it was given and its arguments, one per line, under a
-// herdr terminal's OSC7577_TOKEN when `token` is set.
+// herdr terminal's OSC7577_TOKEN when `token` is set: a .cmd on Windows, a shell script elsewhere.
+// cmd prints a variable that is not set as its own name between percent signs, sh as nothing.
+const STAND_IN_SH = '#!/bin/sh\necho "unattended=[$BACKLOG_UNATTENDED]"\necho "worktree=[$BACKLOG_WORKTREE]"\necho "review=[$BACKLOG_REVIEW]"\nfor a in "$@"; do echo "arg=$a"; done\nexit 0\n';
 function launchStandIn(args, { token = "", env = {} } = {}) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-"));
-  fs.writeFileSync(path.join(folder, "claude.cmd"), "@echo unattended=[%BACKLOG_UNATTENDED%]\r\n@echo worktree=[%BACKLOG_WORKTREE%]\r\n@echo review=[%BACKLOG_REVIEW%]\r\n@for %%a in (%*) do @echo arg=%%~a\r\n@exit /b 0\r\n");
+  if (process.platform === "win32") fs.writeFileSync(path.join(folder, "claude.cmd"), "@echo unattended=[%BACKLOG_UNATTENDED%]\r\n@echo worktree=[%BACKLOG_WORKTREE%]\r\n@echo review=[%BACKLOG_REVIEW%]\r\n@for %%a in (%*) do @echo arg=%%~a\r\n@exit /b 0\r\n");
+  else fs.writeFileSync(path.join(folder, "claude"), STAND_IN_SH, { mode: 0o755 });
   try {
     const all = { ...process.env, ...env, PATH: `${folder}${path.delimiter}${path.dirname(PWSH)}`, OSC7577_TOKEN: token };
     return spawnSync(PWSH, ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LAUNCHER, ...args], { encoding: "utf8", env: all, timeout: 60_000 });
@@ -198,7 +201,9 @@ function launchStandIn(args, { token = "", env = {} } = {}) {
     fs.rmSync(folder, { recursive: true, force: true });
   }
 }
-const windowsOnly = skip || (process.platform !== "win32" && "the stand-in claude is a .cmd");
+// The tests run on Windows only: their stand-in is a .cmd (launchWithStandIn), what they read back
+// is Windows' (%TEMP%, cmd's splitting of the arguments), or nothing proves them on a shell stand-in.
+const windowsOnly = skip || (process.platform !== "win32" && "holds on the Windows stand-in claude only");
 
 test("--backlog-unattended sets BACKLOG_UNATTENDED for claude and never reaches its arguments", { skip: windowsOnly }, () => {
   for (const value of ["plan", "orchestrator"]) {
@@ -387,7 +392,8 @@ test("the launcher declares --backlog-worktree, the line the orchestrator reads 
 });
 
 // A pull request's review session is marked for backlog-herdr's read-only hook (hooks/review-policy.mjs).
-test("--backlog-review sets BACKLOG_REVIEW=1 for claude and never reaches its arguments", { skip: windowsOnly }, () => {
+// These three run wherever pwsh is: the stand-in is a shell script off Windows.
+test("--backlog-review sets BACKLOG_REVIEW=1 for claude and never reaches its arguments", { skip }, () => {
   const ran = launchStandIn(["--session-id", "0f8fad5b-d9cb-469f-a165-70867728950e", "--backlog-review", "--permission-mode", "auto", "--disallowedTools", "Edit,NotebookEdit,mcp__*", "task"]);
   assert.equal(ran.status, 0, ran.stderr);
   assert.match(ran.stdout, /review=\[1\]/);
@@ -395,7 +401,7 @@ test("--backlog-review sets BACKLOG_REVIEW=1 for claude and never reaches its ar
   assert.match(ran.stdout, /arg=--disallowedTools/);
 });
 
-test("without --backlog-review claude gets no review marker, even from a marked shell", { skip: windowsOnly }, () => {
+test("without --backlog-review claude gets no review marker, even from a marked shell", { skip }, () => {
   const ran = launchStandIn(["task"], { env: { BACKLOG_REVIEW: "1" } });
   assert.equal(ran.status, 0, ran.stderr);
   assert.match(ran.stdout, /review=\[%BACKLOG_REVIEW%\]|review=\[\]/);
@@ -403,7 +409,7 @@ test("without --backlog-review claude gets no review marker, even from a marked 
   assert.match(prompt.stdout, /review=\[%BACKLOG_REVIEW%\]|review=\[\]/, "after -- it is claude's own argument");
 });
 
-test("the resume command keeps --backlog-review, so a restored review session stays read-only", { skip: windowsOnly }, () => {
+test("the resume command keeps --backlog-review, so a restored review session stays read-only", { skip }, () => {
   const ran = launchStandIn(["--session-id", "0f8fad5b-d9cb-469f-a165-70867728950e", "--backlog-review", "--permission-mode", "auto", "the task"], { token: "test-token" });
   assert.equal(ran.status, 0, ran.stderr);
   const report = /\x1b\]7577;pid=\d+:time=\d+:argv=([^:]+):cwd=/.exec(ran.stdout);

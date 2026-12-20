@@ -165,7 +165,7 @@ test("the meta line reads as the phone's: severity, origin and age", () => {
   const now = Date.parse("2026-12-04T12:05:00Z");
   const asked = { ...relay, severity: "warning", origin: { system: "Claude Code", place: "maatschappelijke-pas" } };
   assert.deepEqual(metaOf(asked, now), {
-    kind: "question", severity: "warning", severityLabel: "Warning",
+    severity: "warning", severityLabel: "Warning",
     origin: { system: "Claude Code", place: "maatschappelijke-pas" }, age: "2h",
   });
   // An older Backlog sends neither: info, no origin.

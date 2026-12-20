@@ -13,7 +13,9 @@ import {
   accountOf, cardsOf, openedTab, cleanupCandidates, deliveryOf, isReviewTerminal, keyParts, launcherHolds, recordOf, sessionKey, sessionLabels, sessionTabName,
   sessionTerminal, sessionsToEnd, skillMessage, skillState, startArguments, startRefusal, startedTerminal, undoStart,
 } from "./review-session.js";
-import { CLEANUP_LOG_LINES, REVIEW_REFS, cleanup, cleanupLog, installedPolicy, installedSkills, mergedRecord, readDoc, reviewFolder, storedKeys } from "./review-session.mjs";
+import {
+  CLEANUP_LOG_LINES, PLUGIN_ID, REVIEW_REFS, blocksOnFailure, cleanup, cleanupLog, installedPolicy, installedSkills, mergedRecord, readDoc, reviewFolder, statusConfigDir, storedKeys,
+} from "./review-session.mjs";
 import { AGENTS, terminalOf } from "../backlog-agents/agents.js";
 import { elsewhere } from "../backlog-shaping/shaping.js";
 import { groupsOf, isSession } from "../backlog-projects/projects.js";
@@ -137,30 +139,118 @@ test("a start and a resume are both marked for the review hook and lose Edit, No
   assert.equal(WITHHELD_TOOLS, "Edit,NotebookEdit,mcp__*");
 });
 
+// The hooks.json this plugin ships, and one whose review handler lets a call through when it fails.
+const OWN_HOOKS = fs.readFileSync(path.join(HERE, "..", "..", "hooks", "hooks.json"), "utf8");
+const UNBLOCKING_HOOKS = OWN_HOOKS.replace(', "onFailure": "block"', "");
+
+// An installed plugin's folder: `policy` puts hooks/review-policy.mjs there, `hooks` is the text of
+// its hooks/hooks.json, null for none.
+function install(folder, { policy = true, hooks = OWN_HOOKS } = {}) {
+  fs.mkdirSync(path.join(folder, "hooks"), { recursive: true });
+  if (policy) fs.writeFileSync(path.join(folder, "hooks", "review-policy.mjs"), "");
+  if (hooks !== null) fs.writeFileSync(path.join(folder, "hooks", "hooks.json"), hooks);
+  return folder;
+}
+const onDisk = { exists: async (f) => fs.existsSync(f), read: async (f) => { try { return fs.readFileSync(f, "utf8"); } catch { return null; } } };
+
 test("an installed plugin without the review hook starts no session, and the card says why", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "review-session-"));
   try {
-    const exists = async (f) => fs.existsSync(f);
     const installed = (...roots) => JSON.stringify({ version: 2, plugins: { "backlog-herdr@jsdotnet-backlog": roots.map((installPath) => ({ installPath })), "other@x": [{ installPath: "/nowhere" }] } });
-    const older = path.join(root, "0.51.0");
-    const newer = path.join(root, "0.52.0");
-    fs.mkdirSync(path.join(older, "hooks"), { recursive: true });
-    fs.mkdirSync(path.join(newer, "hooks"), { recursive: true });
-    fs.writeFileSync(path.join(newer, "hooks", "review-policy.mjs"), "");
-    assert.equal(await installedPolicy(installed(newer), { exists }), true);
-    assert.equal(await installedPolicy(installed(older), { exists }), false);
-    assert.equal(await installedPolicy(installed(newer, older), { exists }), false, "any install without it: which one Claude loads is not known here");
-    assert.equal(await installedPolicy(installed(), { exists }), false, "not installed");
-    assert.equal(await installedPolicy("not json", { exists }), false);
+    const older = install(path.join(root, "0.51.0"), { policy: false });
+    const newer = install(path.join(root, "0.52.0"));
+    assert.equal(await installedPolicy(installed(newer), onDisk), true);
+    assert.equal(await installedPolicy(installed(older), onDisk), false);
+    assert.equal(await installedPolicy(installed(newer, older), onDisk), false, "any install without it: which one Claude loads is not known here");
+    assert.equal(await installedPolicy(installed(), onDisk), false, "not installed");
+    assert.equal(await installedPolicy("not json", onDisk), false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
   const [walk, review] = cardsOf({ clone: "D:/c", skills: ["pr-review"], policy: false });
   assert.equal(walk.disabled, NO_POLICY_CARD);
   assert.deepEqual([walk.actions, review.actions], [[], []]);
-  assert.match(NO_POLICY_CARD, /read-only/);
+  for (const reason of [/not installed/, /no review hook/, /when its hook fails/, /read-only/]) assert.match(NO_POLICY_CARD, reason);
+  assert.ok(NO_POLICY_CARD.includes(PLUGIN_ID), "the card names the id to install under");
   assert.equal(startRefusal({ policy: false, launcherText: "# accepts: --backlog-review\n" }), NO_POLICY_CARD, "Ask starts no session either");
   assert.equal(startRefusal({ policy: true, launcherText: "# accepts: --backlog-review\n" }), null);
+});
+
+// An installed_plugins.json with backlog-herdr under each marketplace id given: { id: [install folder] }.
+const installedUnder = (ids) => JSON.stringify({ version: 2, plugins: Object.fromEntries(Object.entries(ids).map(([id, roots]) => [id, roots.map((installPath) => ({ installPath }))])) });
+
+test("only the plugin installed under the id the launcher enables holds a session: another marketplace's neither counts nor vetoes", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "review-session-"));
+  try {
+    const hooked = install(path.join(root, "hooked"));
+    const bare = install(path.join(root, "bare"), { policy: false });
+    assert.equal(await installedPolicy(installedUnder({ "backlog-herdr@other": [hooked] }), onDisk), false, "the launcher does not enable that one");
+    assert.equal(await installedPolicy(installedUnder({ "backlog-herdr@jsdotnet-backlog-fork": [hooked] }), onDisk), false, "an id that only starts like it");
+    assert.equal(await installedPolicy(installedUnder({ [PLUGIN_ID]: [hooked], "backlog-herdr@other": [bare] }), onDisk), true, "another id's install without the hook is no veto");
+    assert.equal(await installedPolicy(installedUnder({ [PLUGIN_ID]: [bare], "backlog-herdr@other": [hooked] }), onDisk), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("an installed plugin whose review hook lets a call through when it fails starts no session", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "review-session-"));
+  try {
+    assert.notEqual(UNBLOCKING_HOOKS, OWN_HOOKS);
+    const current = install(path.join(root, "current"));
+    const stale = install(path.join(root, "stale"), { hooks: UNBLOCKING_HOOKS });
+    const policyOf = (...roots) => installedPolicy(installedUnder({ [PLUGIN_ID]: roots }), onDisk);
+    assert.equal(await policyOf(current), true);
+    assert.equal(await policyOf(stale), false, "the hook file is there, its handler does not block on a failure");
+    assert.equal(await policyOf(install(path.join(root, "none"), { hooks: null })), false, "no hooks.json to read");
+    assert.equal(await policyOf(install(path.join(root, "broken"), { hooks: "{ half" })), false, "a hooks.json that is not JSON");
+    assert.equal(await policyOf(current, stale), false, "any install that does not block: which one Claude loads is not known here");
+    assert.equal(await installedPolicy(installedUnder({ [PLUGIN_ID]: [current] }), { exists: onDisk.exists }), false, "nothing to read hooks.json with");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a hooks.json holds a session only when every handler that runs review-policy.mjs before a tool blocks on failure", () => {
+  const hooksJson = (...handlers) => JSON.stringify({ hooks: { PreToolUse: [{ matcher: ".*", hooks: handlers }] } });
+  const review = (more = {}) => ({ type: "command", command: "node \"${CLAUDE_PLUGIN_ROOT}/hooks/review-policy.mjs\"", timeout: 5, ...more });
+  const other = { type: "command", command: "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pr-policy.mjs\"", timeout: 5 };
+  for (const [what, text, expected] of [
+    ["blocks", hooksJson(review({ onFailure: "block" })), true],
+    ["beside a handler of another hook that does not", hooksJson(other, review({ onFailure: "block" })), true],
+    ["no onFailure", hooksJson(review()), false],
+    ["continue", hooksJson(review({ onFailure: "continue" })), false],
+    ["a second review handler that does not block", hooksJson(review({ onFailure: "block" }), review()), false],
+    ["async, where the field has no effect", hooksJson(review({ onFailure: "block", async: true })), false],
+    ["no review handler", hooksJson(other), false],
+    ["the handler on another event", JSON.stringify({ hooks: { PostToolUse: [{ matcher: ".*", hooks: [review({ onFailure: "block" })] }] } }), false],
+    ["not JSON", "{ half", false],
+    ["no text", null, false],
+    ["no hooks", "{}", false],
+  ]) assert.equal(blocksOnFailure(text), expected, what);
+});
+
+test("the hooks.json this plugin ships passes the check the Reviews mod puts on an installed one", () => {
+  assert.equal(blocksOnFailure(OWN_HOOKS), true);
+});
+
+test("the plugin id the Reviews mod counts is the one the launcher enables for every herdr start", () => {
+  assert.equal(PLUGIN_ID, "backlog-herdr@jsdotnet-backlog");
+  const launcher = fs.readFileSync(path.join(HERE, "..", "..", "scripts", "start-claude.ps1"), "utf8");
+  const hostPlugins = /^\$hostPlugins = \[ordered\]@\{(.*)\}\s*$/m.exec(launcher)?.[1] ?? "";
+  assert.ok(hostPlugins.split(";").some((entry) => entry.trim() === `'${PLUGIN_ID}' = $true`), `$hostPlugins enables ${PLUGIN_ID}: ${hostPlugins}`);
+});
+
+test("the policy and the skills are read for the account the next delivery runs under", () => {
+  const home = "C:/Users/me";
+  for (const [what, record, given, expected] of [
+    ["a recorded conversation runs under its recorded account", { transcriptId: ID, configDir: "D:/accounts/home" }, "D:/accounts/work", "D:/accounts/home"],
+    ["recorded under Default", { transcriptId: ID, configDir: null }, "D:/accounts/work", "C:/Users/me/.claude"],
+    ["no conversation yet: the repository's account", { configDir: "D:/accounts/home" }, "D:\\accounts\\work\\", "D:/accounts/work"],
+    ["no record at all", null, "D:/accounts/work", "D:/accounts/work"],
+    ["no record and no account given: Default", null, undefined, "C:/Users/me/.claude"],
+    ["a conversation id that is none", { transcriptId: "nope", configDir: "D:/accounts/home" }, null, "C:/Users/me/.claude"],
+  ]) assert.equal(statusConfigDir(record, given, home), expected, what);
 });
 
 test("an installed launcher that does not take --backlog-review starts no session, and the card says why", () => {
@@ -440,7 +530,42 @@ test("the installed plugin's skills come from installed_plugins.json", async () 
     const text = JSON.stringify({ version: 2, plugins: { "backlog-herdr@jsdotnet-backlog": [{ installPath: root }], "other@x": [{ installPath: "/nowhere" }] } });
     const exists = async (f) => fs.existsSync(f);
     assert.deepEqual(await installedSkills(text, { list: listDirs, exists }), ["pr-review", "pr-walkthrough"]);
+    assert.deepEqual(await installedSkills(installedUnder({ "backlog-herdr@other": [root] }), { list: listDirs, exists }), [], "the install the policy does not count shows no card either");
     assert.deepEqual(await installedSkills("not json", { list: listDirs, exists }), []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("status answers the policy of the recorded account for a recorded conversation, of the account given before one", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "review-session-"));
+  try {
+    const appHome = path.join(root, "app").replace(/\\/g, "/");
+    const script = path.join(HERE, "review-session.mjs");
+    const node = (...args) => JSON.parse(execFileSync(process.execPath, [script, ...args, "--app-home", appHome], { encoding: "utf8" }));
+    const plugin = install(path.join(root, "plugin"));
+    fs.mkdirSync(path.join(plugin, "skills", "pr-review"), { recursive: true });
+    fs.writeFileSync(path.join(plugin, "skills", "pr-review", "SKILL.md"), "x");
+    const without = path.join(root, "account-a");
+    const holding = path.join(root, "account-b");
+    fs.mkdirSync(path.join(without, "plugins"), { recursive: true });
+    fs.mkdirSync(path.join(holding, "plugins"), { recursive: true });
+    fs.writeFileSync(path.join(holding, "plugins", "installed_plugins.json"), installedUnder({ [PLUGIN_ID]: [plugin] }));
+    const status = (number, configDir) => node("status", "--repository", "acme/webshop", "--number", String(number), "--config-dir", configDir);
+    const record = (number, set) => node("record", "--repository", "acme/webshop", "--number", String(number), "--set", JSON.stringify(set));
+
+    record(412, { transcriptId: ID, configDir: without });
+    const resumed = status(412, holding);
+    assert.equal(resumed.policy, false, "the conversation resumes under the account without the plugin");
+    assert.deepEqual(resumed.skills, []);
+
+    record(413, { configDir: without });
+    const fresh = status(413, holding);
+    assert.equal(fresh.policy, true, "no conversation recorded: the start runs under the account given");
+    assert.deepEqual(fresh.skills, ["pr-review"]);
+
+    record(414, { transcriptId: ID, configDir: holding });
+    assert.equal(status(414, without).policy, true, "and the other way round");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

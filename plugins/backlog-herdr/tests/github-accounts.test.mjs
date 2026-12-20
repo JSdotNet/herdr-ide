@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  accountsFromStatus, activeRepositories, choiceFor, choiceState, choicesFrom, choicesText, githubAccountsPath, runGh, withChoice, withoutTokens,
+  accountToken, accountsFromStatus, activeRepositories, choiceFor, choiceState, choicesFrom, choicesText, githubAccountsPath, runGh, withChoice, withoutTokens,
 } from "../scripts/github-accounts.mjs";
 
 const TOKEN = "gho_abcdefghijklmnopqrstuvwxyz0123456789";
@@ -37,6 +37,9 @@ const STATUS_TEXT = [
   "  - The token in keyring is invalid.",
 ].join("\n");
 
+// The key of `tokens` for gh's active account: a token read that names no --user.
+const ACTIVE = "(active)";
+
 // A gh that answers from a table and records every call, its environment's GH_TOKEN included.
 function fakeGh({ choices = {}, tokens = {}, answer = () => ({ code: 0, stdout: "[]", stderr: "" }) } = {}) {
   const calls = [];
@@ -50,10 +53,9 @@ function fakeGh({ choices = {}, tokens = {}, answer = () => ({ code: 0, stdout: 
       run: async (command, args, { env } = {}) => {
         calls.push({ command, args, ghToken: env?.GH_TOKEN ?? null, githubToken: env?.GITHUB_TOKEN ?? null });
         if (args[0] === "auth" && args[1] === "token") {
-          const login = args[args.indexOf("--user") + 1];
-          return tokens[login]
-            ? { code: 0, stdout: `${tokens[login]}\n`, stderr: "" }
-            : { code: 1, stdout: "", stderr: `no oauth token found for github.com account ${login}\n` };
+          const login = args.includes("--user") ? args[args.indexOf("--user") + 1] : ACTIVE;
+          if (tokens[login]) return { code: 0, stdout: `${tokens[login]}\n`, stderr: "" };
+          return { code: 1, stdout: "", stderr: `no oauth token found for github.com${login === ACTIVE ? "" : ` account ${login}`}\n` };
         }
         return answer(args, env);
       },
@@ -209,6 +211,52 @@ test("a failing token read never shows what gh printed beside it", async () => {
   gh.deps.run = async () => ({ code: 1, stdout: "", stderr: `could not use ${TOKEN}\n` });
   const r = await runGh("JSdotNet/Backlog", ["pr", "list"], gh.deps);
   assert.doesNotMatch(JSON.stringify(r), new RegExp(TOKEN));
+});
+
+test("the chosen account's token is read for the caller's one child process, with no gh auth switch", async () => {
+  const gh = fakeGh({ choices: { "innovadis-dev/Fincent": "j-schepers_innobv" }, tokens: { "j-schepers_innobv": TOKEN } });
+  assert.deepEqual(await accountToken("innovadis-dev/fincent", gh.deps), { account: "j-schepers_innobv", token: TOKEN, error: null, code: 0 });
+  assert.deepEqual(gh.calls.map((c) => c.args), [["auth", "token", "--hostname", "github.com", "--user", "j-schepers_innobv"]]);
+});
+
+test("with no account chosen the token is gh's active account's, or none with the reason", async () => {
+  const signedIn = fakeGh({ tokens: { [ACTIVE]: TOKEN } });
+  assert.deepEqual(await accountToken("JSdotNet/Backlog", signedIn.deps), { account: null, token: TOKEN, error: null, code: 0 });
+  assert.deepEqual(signedIn.calls.map((c) => c.args), [["auth", "token", "--hostname", "github.com"]]);
+  const none = await accountToken("JSdotNet/Backlog", fakeGh().deps);
+  assert.equal(none.token, null);
+  assert.equal(none.account, null);
+  assert.equal(none.error, 'gh\'s active account has no token for JSdotNet/Backlog (no oauth token found for github.com). Sign in with "gh auth login", or choose an account for JSdotNet/Backlog in Backlog settings, Agents tab.');
+});
+
+test("a token that cannot be read says what running gh for that repository says", async () => {
+  const signedOut = fakeGh({ choices: { "JSdotNet/Backlog": "gone-away" } });
+  const read = await accountToken("JSdotNet/Backlog", signedOut.deps);
+  const ran = await runGh("JSdotNet/Backlog", ["pr", "list"], signedOut.deps);
+  assert.equal(read.token, null);
+  assert.equal(read.account, "gone-away");
+  assert.match(read.error, /GitHub account gone-away, chosen for JSdotNet\/Backlog, is not signed in to gh/);
+  assert.equal(read.error, ran.error, "one path, one message");
+  const old = fakeGh({ choices: { "JSdotNet/Backlog": "JSdotNet" } });
+  old.deps.run = async () => ({ code: 1, stdout: "", stderr: "unknown flag: --user\n" });
+  assert.match((await accountToken("JSdotNet/Backlog", old.deps)).error, /this gh is too old .* Update gh\./);
+});
+
+test("a gh that cannot be started for the token read is said so, a thrown runner included", async () => {
+  const gone = fakeGh();
+  gone.deps.run = async () => ({ code: null, stdout: "", stderr: "spawn gh ENOENT" });
+  const read = await accountToken("JSdotNet/Backlog", gone.deps);
+  assert.deepEqual(read, { account: null, token: null, code: null, error: "gh could not be started for JSdotNet/Backlog as gh's active account (spawn gh ENOENT). Check that gh is installed and on the PATH." });
+  gone.deps.run = async () => { throw new Error("spawn gh EACCES"); };
+  assert.match((await accountToken("JSdotNet/Backlog", gone.deps)).error, /could not be started .* \(spawn gh EACCES\)/);
+});
+
+test("a failed token read's reason never holds what gh printed of a token", async () => {
+  const gh = fakeGh({ choices: { "JSdotNet/Backlog": "JSdotNet" } });
+  gh.deps.run = async () => ({ code: 1, stdout: "", stderr: `could not use ${TOKEN}\n` });
+  const read = await accountToken("JSdotNet/Backlog", gh.deps);
+  assert.equal(read.token, null);
+  assert.doesNotMatch(JSON.stringify(read), new RegExp(TOKEN));
 });
 
 test("Node's own file reader is used when none is passed", async () => {

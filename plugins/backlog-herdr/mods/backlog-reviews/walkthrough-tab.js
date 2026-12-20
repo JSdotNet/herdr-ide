@@ -122,11 +122,6 @@ export function walkTabOf({ card, stored = null, head = null, files = null, revi
   }
   if (card.state !== "done") {
     const start = card.actions?.find((a) => a.id === "start");
-    // A file that is there and is not JSON — an empty one, which the status does not count as the
-    // skill's output, so the card is not done — is still a walkthrough that cannot be read.
-    if (stored?.error) {
-      return { ...base, state: "unreadable", text: `The stored walkthrough cannot be read. ${stored.error}`, actions: start ? [{ id: "start", label: WALK_AGAIN, primary: true }] : [], disabled: card.disabled ?? null };
-    }
     return { ...base, text: card.text ?? WALK.what, actions: start ? [{ id: "start", label: WALK.act, primary: true }] : [], disabled: card.disabled ?? null };
   }
   const again = card.again ? [] : [{ id: "start", label: WALK_AGAIN, primary: true }];

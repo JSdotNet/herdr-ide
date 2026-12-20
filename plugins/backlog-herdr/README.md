@@ -311,7 +311,7 @@ its commands, and a bare number means the checkout's `origin`, read with git, no
 | `save @<file>` | checks every step's lines lie in one hunk and every hunk is in a step or `rest`, then stores the walkthrough |
 | `show <step>` | one saved step with its diff lines |
 | `remark @<file>` | checks and appends a remark, `from` `"person"` (the default) or `"review"`, for the `pr-review` skill's own |
-| `review @<file>` | checks a [`pr-review`](#pr-review) run's remarks, each on a line of the diff, replaces that skill's undecided remarks with them, keeps every decided one and every remark of the person, records the run at `head`, and answers how many undecided remarks of each kind wait |
+| `review @<file>` | checks a [`pr-review`](#pr-review) run's remarks, each on a line of the diff, replaces that skill's undecided remarks with them, keeps every decided one, every one the person edited and every remark of the person, records the run at `head`, and answers how many undecided remarks of each kind wait |
 
 Every gh call goes through `runGh` in its copy of `github-accounts.mjs`, as the
 [account chosen for the repository](#github-account-per-repository), and only reads: `pr view`,
@@ -334,7 +334,9 @@ what it read, writes and lets go. A lock older than 15 seconds is taken over by 
 time, under the guard `remarks.json.lock.takeover`. A guard left behind blocks every takeover, and
 with it every change, until it is ten times that old; it may be deleted by hand. The
 [Remarks tab](#the-remarks-tab) changes it through a byte-for-byte copy of that module, so a remark
-the session saves while the person decides one is never lost. The walk
+the session saves while the person decides one is kept. A change can be lost in two cases only: a
+writer that holds the lock longer than 15 seconds is taken for dead, and three writers meeting at
+the instant a left takeover guard is cleared beside a left lock. The walk
 and its primer idea are adapted from two MIT-licensed skills; `NOTICE` names them, and no code was
 taken from either. `tests/pr-walkthrough.test.mjs` holds the checks, the commands against a stand-in
 gh and the storage folder.
@@ -354,7 +356,12 @@ prove what they should; style only under a repository rule the remark names. It 
 comment or an unresolved line thread already says, checks each remark once more against the code, and drops one that cannot
 name what goes wrong. Each remark is a Problem, Question or Suggestion on a line of the diff, in one
 to three sentences, saved `from: "review"` and undecided, most serious first. A rerun replaces the
-skill's own undecided remarks; decided ones and the person's stay. `review.json` records each run
+skill's own undecided remarks; decided ones and the person's stay. A rerun drafts nothing on the
+file, line and side of an undecided remark the person edited: their words stand for it. The match
+is on the file, line and side alone, whatever the head: another finding that lands on the same
+place after the head moved is dropped as well, and one edited whole-file remark holds back every
+later whole-file draft on that file (`mergeReview` in `assets/remarks-store.mjs`, held by
+`mods/backlog-reviews/remarks.test.mjs`). `review.json` records each run
 and its head commit, an empty one too, and `read` answers `reviewed`: `none`, `current` or
 `outdated`.
 
@@ -468,7 +475,11 @@ the branch source above, titled `#<number>` and *Pull request vs <base>*, once t
 it into the clone (`backlog.reviewChanges`). Until then it says *Fetching the pull request…*; without
 a clone folder *This repository has to be cloned to see the diff here. Set its clone folder in
 Backlog.*; a failed fetch, or Backlog not answering for the clone folder, says why (`changes.js`
-`reviewShown`). A re-pick fetches again and a new head is shown again; **Edit file** is not offered,
+`reviewShown`). A fetch that fails when the account's token could not be read also says which
+account to sign in, and its message never holds the token nor the header value git was handed for
+it (`mods/backlog-reviews/review.test.mjs`). The words *Fetching the pull request…* and a remark's
+kinds are written once per mod and held equal by that test; the Menu's stack id by
+`reviews.test.mjs`. A re-pick fetches again and a new head is shown again; **Edit file** is not offered,
 since the clone's working tree holds another branch. A step clicked in the page's
 [Walkthrough tab](#the-walkthrough-tab) (`backlog.reviewJump`) shows its file scrolled to its lines,
 marked in the accent colour, on the old side for removed code (`changes.js` `jumpRows`); a remark
@@ -673,9 +684,10 @@ rail or card of its own: its sections lie flat on the session's canvas, and that
 edge and its drag handle. It shows the session the Session header names: the session picked in the
 menu (`backlog.selectedSession`) while focus stays on its tab, else the focused tab's agent
 (`mods/backlog-session/session.js` `followedSessionAddress`, the rule of
-`mods/backlog-area/scope.js`). The Notifications page is about a question, not a session, so the
-pane is hidden there: the Session header hides it as the page opens and shows it again once the page
-is left, only when the page hid it (`backlog.activityHeld`, `activityOnPage` in
+`mods/backlog-area/scope.js`). The Session area's pages, the Notifications page and a pull
+request's, are about a question or a pull request, not a session, so the pane is hidden there: the
+Session header hides it as a page opens and shows it again once the pages are left, only when a
+page hid it (`backlog.activityHeld`, `PAGES` and `activityOnPage` in
 `mods/backlog-area/buttons.js`), so a pane the person hid stays hidden.
 
 The Activity button at the right of the Session header (`backlog-area`'s `activity` header button,
@@ -1294,7 +1306,8 @@ terminal's `OSC7577_TOKEN`. `docs/rehearsal.md` records the run that proved it.
 
 The launcher answers no dialog Claude Code shows and records no workspace trust for it.
 `tests/start-claude.test.mjs` runs it in PowerShell 7 to hold the refusal, the resume
-command's flags and the host-plugin overlay.
+command's flags and the host-plugin overlay. Its three `--backlog-review` tests run wherever
+PowerShell 7 is, off Windows too, against a shell-script stand-in for `claude`.
 
 ## Pull requests
 
@@ -1356,7 +1369,7 @@ reads it through its own copy of `mods/backlog-agents/agent-settings.js`, held b
 | Setting | For | Launches with |
 | --- | --- | --- |
 | Folder, chosen with the folder picker | each of the four long-running agents | its tab's folder. Never the home folder, where Claude Code asks for workspace trust on every start: a chosen folder asks once at most |
-| Permission mode: Accept edits, Auto or Don't ask | the long-running agents and project managers; separately, the entry sessions the orchestrator and execute-plan start in their worktrees, and a pull request's [review session](#the-review-session) | `--permission-mode acceptEdits`, `auto` or `dontAsk`; `auto` when nothing is set. `bypassPermissions` is never offered, a stored one reads as `auto`, and the launcher refuses it |
+| Permission mode: Accept edits, Auto or Don't ask | the long-running agents and project managers; separately, the entry sessions the orchestrator and execute-plan start in their worktrees, and a pull request's [review session](#the-review-session) | `--permission-mode acceptEdits`, `auto` or `dontAsk`; `auto` when nothing is set. `bypassPermissions` is never offered, a stored one reads as `auto`, and the launcher refuses it. A review session always adds `--backlog-review --disallowedTools Edit,NotebookEdit,mcp__*` beside the profile's flags, whatever the profile says |
 | Read installed plugin files without asking, off by default | the same two profiles | `--settings <herdr app home>/backlog/plugin-cache-read.json`, a file allowing `Read(~/.claude/plugins/cache/**)` and nothing else, so a skill reads its plugin's files with the file-read tool without a prompt; under another account `plugin-cache-read-<id>.json`, allowing that account's `plugins/cache/**` |
 | Model and effort: Claude's, or an alias (Opus, Fable, Sonnet, Haiku) and a level (Low to Max) | each of the four long-running agents | `--model <alias>` and `--effort <level>` after the profile's flags, so a Start, a resume and a restored terminal keep them; none for Claude's, which is the account's own default. A pick in the chat's dropdown lasts for that session alone |
 | GitHub account per repository | the review features' gh calls, see [GitHub account per repository](#github-account-per-repository) | `GH_TOKEN` for that gh child process alone; nothing for any other start |
@@ -1427,18 +1440,20 @@ no entry. A chosen account gh no longer has, or has with a failing token, stays 
 
 Only the review features use the choice; every other gh call runs as gh's active account, as
 before. They run gh through `runGh(repository, args)` in `mods/backlog-area/github-accounts.js`,
-copied as `scripts/github-accounts.mjs` for Node and into each mod or skill that needs it, all held
+copied into each mod or skill that needs it and as `scripts/github-accounts.mjs`, which no script
+imports at run time: only `tests/github-accounts.test.mjs` loads it. All copies are held
 byte for byte by `tests/shared-copies.test.mjs`:
 
 | Step | Does |
 | --- | --- |
 | Look up | the repository's login in `github-accounts.json`, without regard to case; none runs gh as it is |
-| Token | `gh auth token --hostname github.com --user <login>`, passed to that one child process as `GH_TOKEN` (and `GITHUB_TOKEN` dropped from it). Never `gh auth switch`, so no other session's gh changes account |
+| Token | `gh auth token --hostname github.com --user <login>`, passed to that one child process as `GH_TOKEN` (and `GITHUB_TOKEN` dropped from it). Never `gh auth switch`, so no other session's gh changes account. The fetch of a pull request's head reads the token the same way, through `accountToken(repository)`, which answers `{ account, token, error, code }` to `review.mjs` for its one git process; with no account chosen it is gh's active account's token, or none |
 | Answer | `{ ok, code, stdout, stderr, repository, account, error }`; `error` names the account and the repository and what to do — sign the account in with `gh auth login`, or choose another here. With an account chosen and gh not startable, it says *gh could not be started* and to check that gh is installed and on the PATH, never to sign in |
 
-No token is stored, logged, shown or answered: output that holds one, or anything shaped like a
+No token is stored, logged or shown, and `runGh` never answers one; `accountToken` hands it only to
+the caller that runs that one child: output that holds one, or anything shaped like a
 GitHub token, reads `[token hidden]`. `tests/github-accounts.test.mjs` holds the lookup, a
-signed-out account, a gh that cannot be started and the output.
+signed-out account, a gh that cannot be started, the token read (`accountToken`) and the output.
 
 ## The Backlog layout
 
@@ -1741,11 +1756,13 @@ full screen — selects the page, and switches the Menu to its bell mode:
 | A row of the Menu's bell mode | that one |
 | The bell | the list's first row under its filters, else the first row unfiltered |
 | A toast's click (`backlog-topbar.notification-<id>`) | the one it raised |
-| The palette's **Answer what Backlog is waiting on** (`backlog-area.answer-notifications`) | the first open one; it works with the top bar off |
+| The palette's **Answer what Backlog is waiting on** (`backlog-area.answer-notifications`) | the first open one, with the filters cleared; it works with the top bar off |
 
 Previous, Next and an answer move the pick, so the highlighted row is always the question shown; a
 pick no longer open settles on the question shown. A toast or the bell that opens a question the
-filters hide clears the filters first, so the list shows it. herdr delivers a `<mod>.<command>` to shown copies
+filters hide clears the filters first, so the list shows it. The palette's Answer clears them
+always, hidden question or not (`answerWrites` in `mods/backlog-area/buttons.js`, held against
+`needs-you.js`'s `FILTER` and `ALL` by `tests/layout.test.mjs`). herdr delivers a `<mod>.<command>` to shown copies
 only, which is why the toasts go to the top bar, always on screen while it is on.
 
 The question shown sets the session the tool panes follow
@@ -1944,7 +1961,7 @@ remarks posts them, as one GitHub review; no skill or session posts.
 | Action | Does |
 | --- | --- |
 | **Approve**, **Reject** | records the decision (`approved`, `rejected`); the one chosen, pressed again, takes it back. A rejected remark stays, struck through |
-| **Edit** | opens a box with the words; what is typed is saved 0.4 seconds after the last key, keeping the drafted words as `drafted`, and does not approve; a rerun of the review keeps an edited remark. **Done** closes it |
+| **Edit** | opens a box with the words; what is typed is saved 0.4 seconds after the last key, keeping the drafted words as `drafted`, and does not approve; a rerun of the review keeps an edited remark and drafts nothing on its place ([pr-review](#pr-review)). **Done** closes it |
 | a remark's click | publishes `backlog.reviewJump` with the remark and opens the Changes tab, which shows its line, marked, with the remark under it |
 
 The bar under the remarks is drawn once a review is finished, and in any state while a remark waits
@@ -1954,10 +1971,13 @@ The tab's title says *3 to decide* while remarks wait, *running* while the revie
 decided* only after a finished review with remarks of which none waits; the
 Reviews row says *reviewing* while it runs and *3 to decide* while remarks wait — `review-session.mjs
 marks`, read every 5 seconds while the mode shows and at once after a remark is saved
-(`backlog.reviewRemarks`). A rerun of the review replaces only its own undecided remarks. Every change
+(`backlog.reviewRemarks`). A rerun of the review replaces only its own undecided remarks the person did not edit. Every change
 runs `remarks.mjs` (`decide`, `edit`, `add`), which writes through the shared store.
 `remarks-tab.js` holds the rules, held by `remarks.test.mjs` with the store, two writers at once and
-the script.
+the script. A decision pressed while another is saved waits its turn: the presses run one at a
+time, in the order pressed (`pressQueue` and `failureToShow` in
+`mods/backlog-reviews/remark-actions.js`, held by `remark-actions.test.mjs`). A save that failed
+stays said after the presses behind it saved, while its pull request is still the one shown.
 
 #### Posting the review
 
@@ -1988,18 +2008,25 @@ review posts, all three are off, so a double press posts once.
 | GitHub takes it | marks each posted remark `posted: { id, url, at }` in `remarks.json`, clears the message, reads the list again and says *The review is posted.* with **Open on GitHub** |
 | GitHub's head is not the one the remarks were made for (read again right before posting) | posts nothing, says so, and offers **Review it again** |
 | GitHub refuses it (HTTP 4xx) | shows GitHub's reason and keeps every remark and the message |
-| the answer is lost (a timeout, a dropped connection, a 5xx) | reads the pull request's reviews first: one by the same account with the same head, kind and body since the press is taken as posted; none says to post it again; reviews that cannot be read say to look on the pull request before posting again |
-| `post-review.mjs` exits 2, as it does wherever `BACKLOG_REVIEW` is 1 in its environment | posts nothing and says *The review was not posted: herdr was started from a review session's shell. Start herdr from another shell, then post again.* |
+| the answer is lost (a timeout, a dropped connection, a 5xx) | reads the pull request's reviews first: one by the same account with the same head, kind and body since the press is taken as posted only when its comments are the ones sent, each file and its words as often; up to three such reviews are read, the newest first. None that holds them says to post it again; reviews or comments that cannot be read, or more than three that look like it, say to look on the pull request before posting again. An approval without remarks or words is an equal bare approval |
+| `post-review.mjs` exits 2, as it does under any Claude session: `BACKLOG_REVIEW` is 1 or `CLAUDECODE` is set in its environment | posts nothing and says *The review was not posted: herdr was started from a Claude session's shell. Start herdr from another shell, then post again.* |
 
-`post-review.test.mjs` holds the request each button sends, the label, the moved head, the lost answer
+`post-review.test.mjs` holds the request each button sends, the label, the moved head, the lost answer,
+the exact match of a lost answer by its comments, the refusal under any Claude session
 and a refusal against recorded gh answers, and the bar's rules; nothing is sent to GitHub.
+The bar's command, when a press may post and what a posted answer clears are `postArgv`, `mayPost`
+and `afterPost` in `mods/backlog-reviews/remark-actions.js`; `remark-actions.test.mjs` holds them
+and `main.js`'s use of them, and holds the bar's wait (`POST_TIMEOUT_MS`, 390 seconds) above the
+script's slowest run: the 12 gh processes it can start (`GH_RUNS_MAX`), a token read before each of
+six calls included, 30 seconds apiece.
 
 ### The review session
 
 The walkthrough and the review of a pull request run in one Claude session. The Overview ends on
 its skill cards: **Walkthrough** (`/backlog-herdr:pr-walkthrough`) and, only while the installed
-`backlog-herdr` has a `skills/pr-review/SKILL.md` (read from the account's
-`plugins/installed_plugins.json`), **Review** (`/backlog-herdr:pr-review`).
+`backlog-herdr` has a `skills/pr-review/SKILL.md` (read from the
+`plugins/installed_plugins.json` of the account the session runs under, under the id
+`backlog-herdr@jsdotnet-backlog`, as the [hook](#held-read-only) is), **Review** (`/backlog-herdr:pr-review`).
 
 | Card | When | Offers |
 | --- | --- | --- |
@@ -2036,8 +2063,8 @@ A review session changes no file of the clone and posts nothing to GitHub. Four 
 | --- | --- |
 | The flags | `--disallowedTools Edit,NotebookEdit,mcp__*` starts the session without those tools |
 | The marker | `start-claude.ps1 --backlog-review` sets `BACKLOG_REVIEW=1` on the `claude` process and keeps the option in the resume command; without the option it clears the variable |
-| The hook | `hooks/review-policy.mjs`, a `PreToolUse` hook on every tool (`hooks/hooks.json`), in sub-agents too. In a marked session it allows by name and denies the rest, and never asks; unmarked it answers nothing |
-| The poster | `post-review.mjs` exits 2, with nothing read or sent, where `BACKLOG_REVIEW` is 1 |
+| The hook | `hooks/review-policy.mjs`, a `PreToolUse` hook on every tool (`hooks/hooks.json`), in sub-agents too. In a marked session it allows by name and denies the rest, and never asks; unmarked it answers nothing. Its handler carries `"onFailure": "block"`: a hook that cannot start, runs past its 5-second timeout, exits with a code other than 0 or 2 or writes output Claude Code cannot read blocks the call |
+| The poster | `post-review.mjs` exits 2, with nothing read or sent, where `BACKLOG_REVIEW` is 1 or `CLAUDECODE` is set: no Claude session's shell posts a review through it. It reads the environment it is handed, so a session that clears the variables, imports its `post` itself or calls `gh api` is not stopped by it |
 
 What the hook lets a marked session do; `hooks/review-policy.mjs` holds the exact lists:
 
@@ -2054,7 +2081,10 @@ What the hook lets a marked session do; `hooks/review-policy.mjs` holds the exac
   quotes part of a word is denied; a word holding `#`, `@`, a comma, `~`, a bracket, `*` or `?`
   is quoted whole. Git Bash rewrites a word it takes for a POSIX path, so in Bash a path in the
   repository is plain segments — letters, digits, `_`, `.`, `-`, spaces, no `_` first — and any other file is
-  read from PowerShell or with Read in the clone; `/c/…` names a drive in Bash alone.
+  read from PowerShell or with Read in the clone; `/c/…` names a drive in Bash alone. In Bash a
+  path holding a bracket, a parenthesis, `@`, `#` or a comma, or starting with `_`, is refused even
+  quoted; both skills send such a path through the PowerShell tool, quoted whole. A path starting
+  with `@`, `-` or `~` is refused there too and is read off `diff <pr>`.
 - **Write.** Only a scratch file: a `.json`, `.md` or `.txt` file by a plain name, directly in
   `backlog-herdr-review` under the system temp folder, which nothing else reads, and outside the
   clone. No other folder under temp: the launcher's `--settings` file is there, which the launcher
@@ -2065,17 +2095,22 @@ The limits:
 
 - The session still reads GitHub as the account chosen for the repository.
 - The hook guards tool calls, not what a person types in the tab's shell.
-- A hook that cannot start, or runs past its 5-second timeout, lets the call through.
+- A hook that cannot start, or runs past its 5-second timeout, blocks the call (`"onFailure":
+  "block"` in `hooks/hooks.json`), in every session that loads the plugin, a marked one or not, on
+  Claude Code 2.1.295 or later; an older Claude Code lets the call through. A plugin whose
+  installed `hooks/hooks.json` registers the hook without `"onFailure": "block"` starts no session
+  (`blocksOnFailure` in `review-session.mjs`), so the fail-open case left is a Claude Code older
+  than 2.1.295, which nothing checks.
 
 A start, resume or send is refused, with the reason on the card, where the session could not be held:
 
 | When | The card says |
 | --- | --- |
-| an installed `backlog-herdr` of the account has no `hooks/review-policy.mjs` | *Update the backlog-herdr plugin for this account first: the installed one has no review hook, so the session could not be held read-only.* |
+| the account the session runs under — the recorded one for a resume — has no `backlog-herdr` installed as `backlog-herdr@jsdotnet-backlog`, the id the launcher enables, an install of it has no `hooks/review-policy.mjs`, or its `hooks/hooks.json` does not register that hook with `"onFailure": "block"` | *Install or update the backlog-herdr plugin for this session's account first: it is not installed there as backlog-herdr@jsdotnet-backlog, the installed one has no review hook, or it lets a call through when its hook fails, so the session could not be held read-only.* |
 | the installed launcher has no `# accepts: --backlog-review` line | *Update the Backlog mods first, from the Mods tab: the installed launcher does not take --backlog-review, so the session could not be held read-only.* |
 
 A terminal started marked is labelled `backlog.review.held=1`. A live review session without the label
-is stopped on the next card click and its conversation resumed marked. `tests/review-policy.test.mjs` holds the hook, `tests/start-claude.test.mjs` the marker.
+is stopped on the next card click and its conversation resumed marked. `tests/review-policy.test.mjs` holds the hook and its `onFailure`, `tests/start-claude.test.mjs` the marker, and `mods/backlog-reviews/review-session.test.mjs` the id against the launcher, the installed `hooks/hooks.json` and the account `status` reads.
 
 ### Shaping
 
@@ -2237,7 +2272,8 @@ command, `backlog-area.new-session`, which the first header or rail shown runs. 
 the Session header reads *New session* and draws no third tab beside Chat and Terminal; Esc, Chat or
 Terminal in that header, or picking a session in Shaping, Agents or Projects leaves it for the chat.
 It asks git about new folders only while it shows. It starts a person's own Claude session, outside Backlog's
-queue.
+queue, never a review session: those start from a pull request's page and are held read-only
+([the review session](#the-review-session)).
 
 In the middle, a little above it, the project select lists Backlog's repositories (`list_repositories`,
 by alias with owner/name beside, the archived ones and those with no clone folder left out), then the

@@ -6,11 +6,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, execFile } from "node:child_process";
-import { BASE_REF, REVIEW_REF, aboutOf, checksOf, collect, fetchArgs, overviewOf, reviewersOf, sinceOf, tokenEnv } from "./review.mjs";
+import { BASE_REF, REVIEW_REF, aboutOf, checksOf, collect, fetchArgs, fetchInto, overviewOf, reviewersOf, sinceOf, tokenEnv } from "./review.mjs";
 import {
-  NO_CLONE, NOT_REVIEWED, cloneFrom, NOTHING_PICKED, READING, TABS, askOf, changesNote, changesOf, githubUrl, pageOf, pickOf, reviewKey, rowOf,
+  FETCHING, NO_CLONE, NOT_REVIEWED, cloneFrom, NOTHING_PICKED, READING, TABS, askOf, changesNote, changesOf, githubUrl, pageOf, pickOf, reviewKey, rowOf,
 } from "./review-page.js";
-import { REVIEW_FETCHING, REVIEW_NO_CLONE, reviewOf, reviewShown } from "../backlog-changes/changes.js";
+import { KINDS as TAB_KINDS } from "./remarks-tab.js";
+import { KINDS as STORE_KINDS } from "./remarks-store.mjs";
+import { REMARK_KINDS, REVIEW_FETCHING, REVIEW_NO_CLONE, reviewOf, reviewShown } from "../backlog-changes/changes.js";
 import { emptyLabel, shownTabs, toolKey } from "../backlog-area/tool-tabs.js";
 
 const NOW = Date.parse("2026-12-17T12:00:00Z");
@@ -189,6 +191,64 @@ test("a fetch that fails says so; a folder that is no checkout too", async () =>
   }
 });
 
+test("a fetch that fails after the account's token could not be read says which account to sign in", async () => {
+  const { dir, clone } = tempRepositories();
+  try {
+    const signedOut = {
+      ...deps(),
+      readText: async () => JSON.stringify({ "acme/webshop": "gone-away" }),
+      run: (command, args, options) => (command === "gh"
+        ? Promise.resolve({ code: 1, stdout: "", stderr: "no oauth token found for github.com account gone-away\n" })
+        : run(command, args, options)),
+    };
+    const doc = await collect({ repository: "acme/webshop", number: 7, clone, remote: path.join(dir, "missing"), now: NOW }, signedOut);
+    assert.equal(doc.changes.state, "failed");
+    assert.match(doc.changes.error, /could not be fetched/);
+    assert.match(doc.changes.error, /GitHub account gone-away, chosen for acme\/webshop, is not signed in to gh/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// fetchInto against a git that answers the checkout's root and then fails the fetch with `stderr`.
+const failedFetch = (stderr, deps) => fetchInto("/c/clone", { repository: "acme/webshop", number: 7, base: "main", remote: "x" }, {
+  run: async (command, args) => (args[0] === "rev-parse" ? { code: 0, stdout: "/c/clone\n", stderr: "" } : { code: 128, stdout: "", stderr }),
+  env: {}, token: null, ...deps,
+});
+
+test("a failed fetch's sentences are joined with one period, whether git's line ends in one or not", async () => {
+  const rows = [
+    ["fatal: Authentication failed.\n", "fatal: Authentication failed. Sign it in."],
+    ["fatal: repository not found\n", "fatal: repository not found. Sign it in."],
+  ];
+  for (const [stderr, tail] of rows) {
+    const out = await failedFetch(stderr, { tokenError: "Sign it in." });
+    assert.equal(out.error, `The pull request could not be fetched into /c/clone: ${tail}`);
+  }
+  assert.equal((await failedFetch("fatal: Authentication failed.\n", {})).error, "The pull request could not be fetched into /c/clone: fatal: Authentication failed.");
+});
+
+test("a failed fetch never says the token, nor the header value git was handed for it", async () => {
+  const header = Buffer.from("x-access-token:secret", "utf8").toString("base64");
+  const out = await failedFetch(`fatal: unable to access with AUTHORIZATION: basic ${header} as secret\n`, { token: "secret" });
+  assert.equal(out.state, "failed");
+  assert.equal(out.error.includes(header), false, "the header value");
+  assert.doesNotMatch(out.error, /secret/);
+  assert.match(out.error, /unable to access/);
+});
+
+test("a fetch that succeeds says nothing of a token that could not be read: a public repository still fetches", async () => {
+  const { dir, origin, clone } = tempRepositories();
+  try {
+    const noToken = { ...deps(), run: (command, args, options) => (command === "gh" ? Promise.resolve({ code: 1, stdout: "", stderr: "not logged in\n" }) : run(command, args, options)) };
+    const doc = await collect({ repository: "acme/webshop", number: 7, clone, remote: origin, now: NOW }, noToken);
+    assert.equal(doc.changes.state, "ready", JSON.stringify(doc.changes));
+    assert.equal(doc.changes.error, undefined);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("GitHub not answering leaves the page its title from the list and the reason", async () => {
   const doc = await collect({ repository: "acme/webshop", number: 7, now: NOW }, deps({ ok: false, stdout: "", error: "gh api graphql failed for acme/webshop as gh's active account: HTTP 401" }));
   assert.equal(doc.pr, null);
@@ -268,6 +328,20 @@ test("the page publishes what Changes shows: fetching until review.mjs answers f
   assert.equal(changesOf(null, null), null);
   assert.equal(reviewShown("acme/webshop#412", { review: "acme/webshop#9", state: "ready" }).note, REVIEW_FETCHING, "another pick's fetch");
   assert.match(reviewShown("acme/webshop#412", { review: "acme/webshop#412", state: "failed", error: "boom" }).note, /boom/);
+});
+
+// A mod imports only its own folder, so these words and kinds are written once per mod.
+test("backlog-changes says the fetch is under way in the page's words", () => {
+  assert.equal(REVIEW_FETCHING, FETCHING);
+  assert.equal(changesNote({ state: "fetching" }), reviewShown("acme/webshop#412", { review: "acme/webshop#412", state: "fetching" }).note);
+});
+
+test("a remark's kinds are the same in the store, the Remarks tab, the Changes tab and the walkthrough script", () => {
+  const script = fs.readFileSync(new URL("../../skills/pr-walkthrough/assets/walkthrough.mjs", import.meta.url), "utf8");
+  const scriptKinds = JSON.parse(/^const KINDS = (\[[^\]]*\]);$/m.exec(script)[1]);
+  for (const [where, kinds] of [["remarks-tab.js", TAB_KINDS], ["backlog-changes/changes.js", REMARK_KINDS], ["walkthrough.mjs", scriptKinds]]) {
+    assert.deepEqual([...kinds], [...STORE_KINDS], where);
+  }
 });
 
 test("the clone is the folder Backlog keeps for the repository", () => {

@@ -33,6 +33,13 @@
 // node gets it, so in Bash the script's /c/ is read as the drive and a path in the repository is
 // plain segments only.
 //
+// The handler is registered with "onFailure": "block" (Claude Code 2.1.295 or later): a hook that
+// cannot start, runs past its timeout, writes output Claude Code cannot read or exits with a code
+// other than 0 or 2 blocks the call, so the hold does not open when the hook fails. The handler
+// runs in every session that loads the plugin, so an unmarked session's call is blocked by such a
+// failure too. This process therefore exits 0 with its answer, and 2 only for a marked call it
+// could not answer. An older Claude Code ignores the field and lets the call through.
+//
 // It guards tool calls, not what a person types in the tab's shell, and the session still reads
 // GitHub as the account chosen for the repository.
 
@@ -245,7 +252,8 @@ async function main() {
     if (out) process.stdout.write(out);
     process.exitCode = 0;
   } catch (e) {
-    // Unmarked, the hook never costs a session its tool call; marked, exit code 2 blocks the call.
+    // Exit 0 or 2 only: under "onFailure": "block" any other code blocks the call. Unmarked, an
+    // error here costs the session nothing; marked, exit code 2 blocks the call with the reason.
     if (marked(process.env)) process.stderr.write(`${REASON} (${String(e?.message ?? e)})\n`);
     process.exitCode = marked(process.env) ? 2 : 0;
   }

@@ -106,7 +106,9 @@ export function activityOnPage(tree, held) {
 
 // The palette's "Answer what Backlog is waiting on" (this mod's mod.json): backlog-area's own
 // command, so it works with the top bar off. It writes a pick naming no question, which the page
-// shows as the first open one (backlog-notify's notifications.js currentOf) and settles on.
+// shows as the first open one (backlog-notify's notifications.js currentOf) and settles on, and
+// clears the bell mode's filters first: the page takes the first question the filters let through,
+// so a filter left on would open it on another question, or on none.
 export const ANSWER_COMMAND = "answer-notifications";
 
 // Whether a backlog-area command opens the Notifications page: the openers' own command and the
@@ -114,6 +116,18 @@ export const ANSWER_COMMAND = "answer-notifications";
 export const opensNotifications = (command) => command === NOTIFICATIONS_COMMAND || command === ANSWER_COMMAND;
 export const PICKED_QUESTION = "backlog.selectedQuestion";
 export const answerPick = (now = Date.now()) => ({ id: null, at: now });
+
+// The bell mode's filters and their every-project, every-kind value: backlog-notify's needs-you.js
+// FILTER and ALL, repeated because a mod imports only its own folder (tests/layout.test.mjs holds
+// them equal).
+export const NOTIFICATION_FILTER = "backlog.notificationFilter";
+export const EVERY_QUESTION = Object.freeze({ project: null, kind: "all" });
+
+// What the palette's Answer writes to shared state before the page opens, as [key, value] in the
+// order written: the filters cleared, then the pick.
+export function answerWrites(now = Date.now()) {
+  return [[NOTIFICATION_FILTER, { ...EVERY_QUESTION }], [PICKED_QUESTION, answerPick(now)]];
+}
 
 // The palette's New session: backlog-area's own command (`backlog-area.new-session`), so it
 // expands a collapsed Session area as the Menu header's + does.

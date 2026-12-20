@@ -65,6 +65,39 @@ test("a rerun of the review keeps the person's decisions, edits and own remarks"
   assert.deepEqual(edited.map((r) => [r.id, r.decision, r.text]), [["r3", null, "Both added up, surely?"]]);
 });
 
+test("a rerun drafts nothing where an undecided remark the person edited already stands", () => {
+  const draft = (file, line, side, text) => ({ kind: "Question", file, line, ...(side ? { side } : {}), text });
+  // r2 carries no side, which is the new file's; r3 is on a removed line.
+  const list = edit(edit(drafted.slice(1), "r2", "Limit it to the stock."), "r3", "Both added up, surely?");
+  const next = mergeReview(list, [
+    draft("Basket/MergeBasket.cs", 30, "new", "The same finding, drafted again."),
+    draft("Basket/MergeBasket.cs", 29, "old", "The same question, drafted again."),
+    draft("Basket/MergeBasket.cs", 29, undefined, "Line 29 of the new file is another place."),
+    draft("Basket/Other.cs", 30, "new", "Another file is another place."),
+  ], "def");
+  assert.deepEqual(next.map((r) => [r.id, r.text]), [
+    ["r2", "Limit it to the stock."],
+    ["r3", "Both added up, surely?"],
+    ["r4", "Line 29 of the new file is another place."],
+    ["r5", "Another file is another place."],
+  ]);
+});
+
+test("a rerun still drafts on the place of a decided remark and of the person's own", () => {
+  let list = edit(decide(drafted.slice(0, 1), "r1", "rejected"), "r1", "Not a problem here.");
+  list = addOwn(list, { head: HEAD, kind: "Question", file: "a.cs", line: 3, side: "new", text: "Mine." });
+  const next = mergeReview(list, [
+    { kind: "Problem", file: "Basket/SignInHandler.cs", line: 17, side: "new", text: "Drafted on the rejected one's line." },
+    { kind: "Problem", file: "a.cs", line: 3, text: "Drafted on the person's line." },
+  ], "def");
+  assert.deepEqual(next.map((r) => [r.id, r.decision, r.text]), [
+    ["r1", "rejected", "Not a problem here."],
+    ["r2", "approved", "Mine."],
+    ["r3", null, "Drafted on the rejected one's line."],
+    ["r4", null, "Drafted on the person's line."],
+  ]);
+});
+
 test("every change rereads the file, so one written between two of yours is kept", () => {
   const root = temp();
   try {

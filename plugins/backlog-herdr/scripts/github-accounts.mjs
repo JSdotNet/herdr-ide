@@ -7,14 +7,15 @@
 // settings dialog (backlog-area) writes:
 //   { "<owner/name>": "<login>" }    no entry: gh runs as its active account
 // Never a token: a token is read from gh's own store for one child process and is never stored,
-// logged, shown or answered.
+// logged or shown. runGh never answers it; accountToken hands it to a caller that runs that one child
+// itself (git, for a fetch).
 //
 // Free of herdr: the dialog uses the choices and accounts half with herdr's exec and file reads.
-// runGh is for Node: a skill's script, or the Node script a mod runs, since herdr's exec is not known
-// to pass a child an environment and GH_TOKEN must reach gh or nothing runs. Its default file reader
-// and process runner are Node's, imported only when no other is passed. The canonical copy lives in
-// mods/backlog-area; every mod and skill that runs gh for a repository holds a byte for byte copy,
-// held by tests/shared-copies.test.mjs.
+// runGh and accountToken are for Node: a skill's script, or the Node script a mod runs, since
+// herdr's exec is not known to pass a child an environment and GH_TOKEN must reach gh or nothing
+// runs. Its default file reader and process runner are Node's, imported only when no other is
+// passed. The canonical copy lives in mods/backlog-area; every mod and skill that runs gh for a
+// repository holds a byte for byte copy, held by tests/shared-copies.test.mjs.
 
 export const GITHUB_ACCOUNTS_FILE = "backlog/github-accounts.json";
 // The host the accounts are read for: Backlog's repositories are github.com repositories.
@@ -181,6 +182,51 @@ async function nodeAppHome() {
   return `${slashed(os.homedir())}/.config/herdr-app`;
 }
 
+// The login chosen for `repository` in the stored choices, null for gh's active account.
+async function chosenLogin(repository, readText, appHome) {
+  return choiceFor(choicesFrom(await Promise.resolve(readText(githubAccountsPath(appHome))).catch(() => null)), repository);
+}
+
+// The one read of a token: `gh auth token` for `login`, or for gh's active account when it is null.
+// Answers { account, token, error, code }; see accountToken.
+async function readToken(repository, login, run, env) {
+  const as = login ? `GitHub account ${login}` : "gh's active account";
+  const tokenRun = await run("gh", ["auth", "token", "--hostname", GITHUB_HOST, ...(login ? ["--user", login] : [])], { env });
+  const token = tokenRun.code === 0 ? firstLine(tokenRun.stdout) : "";
+  if (token) return { account: login, token, error: null, code: 0 };
+  const failed = (code, error) => ({ account: login, token: null, error, code });
+  // gh did not run at all, so it said nothing about the account: not a sign-in to repair.
+  if (tokenRun.code === null) {
+    const detail = withoutTokens(firstLine(tokenRun.stderr));
+    return failed(null, `gh could not be started for ${repository} as ${as}${detail ? ` (${detail})` : ""}. Check that gh is installed and on the PATH.`);
+  }
+  const code = tokenRun.code ?? 1;
+  if (!login) {
+    const why = withoutTokens(firstLine(tokenRun.stderr)) || "gh is not signed in";
+    return failed(code, `gh's active account has no token for ${repository} (${why}). Sign in with "gh auth login", or choose an account for ${repository} in Backlog settings, Agents tab.`);
+  }
+  const why = withoutTokens(firstLine(tokenRun.stderr)) || "gh has no token for it";
+  if (/unknown flag/i.test(why)) {
+    return failed(code, `GitHub account ${login}, chosen for ${repository}, cannot be used: this gh is too old to read one account's token (${why}). Update gh.`);
+  }
+  return failed(code, `GitHub account ${login}, chosen for ${repository}, is not signed in to gh (${why}). Sign it in with "gh auth login", or choose another account for ${repository} in Backlog settings, Agents tab.`);
+}
+
+// The token of the account chosen for `repository`, else of gh's active account, for a caller that
+// hands it to one child process of its own. Answers { account, token, error, code }: account is the
+// login, or null for the active account; token is null when gh has none, and error then says which
+// account and repository it was for and what to do, in runGh's words; code is that gh run's exit
+// code, null when gh could not be started. The error never holds a token; the caller keeps `token`
+// out of every argument, file and message. `deps` as runGh's.
+export async function accountToken(repository, deps = {}) {
+  if (!isRepository(repository)) throw new Error(`"${repository}" is no owner/name repository.`);
+  const run = deps.run ?? nodeRun;
+  const started = (command, args, options) => Promise.resolve().then(() => run(command, args, options))
+    .catch((e) => ({ code: null, stdout: "", stderr: String(e?.message ?? e) }));
+  const login = await chosenLogin(repository, deps.readText ?? nodeReadText, deps.appHome ?? (await nodeAppHome()));
+  return readToken(repository, login, started, { ...(deps.env ?? globalThis.process?.env ?? {}) });
+}
+
 // Runs `gh <args>` for one repository, as the account chosen for it. With a choice it reads that
 // account's token with `gh auth token --user <login>` and hands it to that one child process as
 // GH_TOKEN; without one gh runs as it is, as its active account. It never runs `gh auth switch`, so
@@ -192,11 +238,9 @@ async function nodeAppHome() {
 // text | null, run(command, args, { env }) → { code, stdout, stderr }, env (the base environment).
 export async function runGh(repository, args, deps = {}) {
   if (!isRepository(repository)) throw new Error(`"${repository}" is no owner/name repository.`);
-  const readText = deps.readText ?? nodeReadText;
   const run = deps.run ?? nodeRun;
   const baseEnv = { ...(deps.env ?? globalThis.process?.env ?? {}) };
-  const appHome = deps.appHome ?? (await nodeAppHome());
-  const login = choiceFor(choicesFrom(await Promise.resolve(readText(githubAccountsPath(appHome))).catch(() => null)), repository);
+  const login = await chosenLogin(repository, deps.readText ?? nodeReadText, deps.appHome ?? (await nodeAppHome()));
   const as = login ? `GitHub account ${login}` : "gh's active account";
   const answer = (r, secrets) => {
     const ok = r.code === 0;
@@ -210,30 +254,9 @@ export async function runGh(repository, args, deps = {}) {
   };
   if (!login) return answer(await run("gh", args, { env: baseEnv }), []);
 
-  const tokenRun = await run("gh", ["auth", "token", "--hostname", GITHUB_HOST, "--user", login], { env: baseEnv });
-  const token = tokenRun.code === 0 ? firstLine(tokenRun.stdout) : "";
-  if (!token) {
-    // gh did not run at all, so it said nothing about the account: not a sign-in to repair.
-    if (tokenRun.code === null) {
-      const detail = withoutTokens(firstLine(tokenRun.stderr));
-      return {
-        ok: false, code: null, stdout: "", stderr: "", repository, account: login,
-        error: `gh could not be started for ${repository} as ${as}${detail ? ` (${detail})` : ""}. Check that gh is installed and on the PATH.`,
-      };
-    }
-    const why = withoutTokens(firstLine(tokenRun.stderr)) || "gh has no token for it";
-    if (/unknown flag/i.test(why)) {
-      return {
-        ok: false, code: tokenRun.code ?? 1, stdout: "", stderr: "", repository, account: login,
-        error: `GitHub account ${login}, chosen for ${repository}, cannot be used: this gh is too old to read one account's token (${why}). Update gh.`,
-      };
-    }
-    return {
-      ok: false, code: tokenRun.code ?? 1, stdout: "", stderr: "", repository, account: login,
-      error: `GitHub account ${login}, chosen for ${repository}, is not signed in to gh (${why}). Sign it in with "gh auth login", or choose another account for ${repository} in Backlog settings, Agents tab.`,
-    };
-  }
-  const env = { ...baseEnv, GH_TOKEN: token };
+  const read = await readToken(repository, login, run, baseEnv);
+  if (!read.token) return { ok: false, code: read.code, stdout: "", stderr: "", repository, account: login, error: read.error };
+  const env = { ...baseEnv, GH_TOKEN: read.token };
   delete env.GITHUB_TOKEN;
-  return answer(await run("gh", args, { env }), [token]);
+  return answer(await run("gh", args, { env }), [read.token]);
 }

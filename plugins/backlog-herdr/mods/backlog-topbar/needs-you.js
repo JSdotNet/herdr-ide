@@ -33,7 +33,7 @@ export const MAX_DOTS = 12;
 export function metaOf(question, now = Date.now()) {
   const severity = ["critical", "warning"].includes(question?.severity) ? question.severity : "info";
   const origin = question?.origin?.system ? { system: question.origin.system, place: question.origin.place || null } : null;
-  return { kind: "question", severity, severityLabel: severity[0].toUpperCase() + severity.slice(1), origin, age: ageOf(question?.createdAt, now) };
+  return { severity, severityLabel: severity[0].toUpperCase() + severity.slice(1), origin, age: ageOf(question?.createdAt, now) };
 }
 
 // How long ago, in the phone's short words: "just now", "5m", "3h", "2d".

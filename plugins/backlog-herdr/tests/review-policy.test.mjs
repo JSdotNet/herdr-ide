@@ -338,6 +338,27 @@ test("the hook process denies on stdout for a marked session and is silent for a
   assert.equal(run("{", {}).stdout, "");
 });
 
+test("the hook process exits 0 whatever it answers: any other code would itself block the call", () => {
+  const run = (input, env) => spawnSync(process.execPath, [HOOK], { input, encoding: "utf8", env: { PATH: process.env.PATH, ...env }, timeout: 30_000 });
+  const allowed = JSON.stringify({ tool_name: "Read", tool_input: { file_path: `${CLONE}/README.md` }, cwd: CLONE });
+  const refused = JSON.stringify({ tool_name: "Bash", tool_input: { command: "git push" }, cwd: CLONE });
+  for (const [what, input, env, denies] of [
+    ["unmarked", refused, {}, false],
+    ["unmarked, unreadable", "{", {}, false],
+    ["unmarked, nothing on stdin", "", {}, false],
+    ["marked, allowed", allowed, MARKED, false],
+    ["marked, refused", refused, MARKED, true],
+    ["marked, unreadable", "{", MARKED, true],
+    ["marked, nothing on stdin", "", MARKED, true],
+  ]) {
+    const ran = run(input, env);
+    assert.equal(ran.status, 0, `${what}: ${ran.stderr}`);
+    assert.equal(ran.stderr, "", what);
+    if (denies) assert.equal(JSON.parse(ran.stdout).hookSpecificOutput.permissionDecision, "deny", what);
+    else assert.equal(ran.stdout, "", what);
+  }
+});
+
 test("the hook that ships beside the skill lets a marked session run that skill's script", () => {
   const own = path.join(ROOT, "skills", "pr-walkthrough", "assets", "walkthrough.mjs");
   const input = JSON.stringify({ tool_name: "Bash", tool_input: { command: `node "${own}" read ${PR}` }, cwd: CLONE });
@@ -389,4 +410,40 @@ test("hooks.json runs the hook before every tool, beside the pull-request hook",
     assert.ok(matcher.test(tool), tool);
   }
   assert.match(entry.hooks[0].command, /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/review-policy\.mjs"$/);
+});
+
+test("a review hook that cannot start or runs past its timeout blocks the call; the pull-request hook carries no onFailure", () => {
+  const hooks = JSON.parse(fs.readFileSync(path.join(ROOT, "hooks", "hooks.json"), "utf8")).hooks;
+  const handlers = hooks.PreToolUse.flatMap((h) => h.hooks);
+  const review = handlers.filter((x) => x.command.includes("review-policy.mjs"));
+  assert.equal(review.length, 1);
+  // https://code.claude.com/docs/en/hooks, "Block the action when a hook fails".
+  assert.equal(review[0].onFailure, "block");
+  assert.equal(review[0].timeout, 5);
+  assert.deepEqual(hooks.PreToolUse.find((h) => h.hooks.some((x) => x.command.includes("pr-policy.mjs"))), {
+    matcher: "^(Bash|PowerShell)$",
+    hooks: [{ type: "command", command: "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pr-policy.mjs\"", timeout: 5 }],
+  });
+});
+
+// The sentence both skills carry for a path Bash may not be handed.
+const POWERSHELL_ROUTE = "A path holding a bracket, a parenthesis, `@`, `#` or a comma, or starting with `_`, goes through the PowerShell tool, quoted whole; "
+  + "one starting with `@`, `-` or `~` is refused there too: read it off `diff <pr>`.";
+
+test("both skills name the PowerShell route for a path Bash is refused and the paths with no route, as the hook decides them", () => {
+  for (const skill of ["pr-walkthrough", "pr-review"]) {
+    const text = fs.readFileSync(path.join(ROOT, "skills", skill, "SKILL.md"), "utf8").replace(/\s+/g, " ");
+    assert.ok(text.includes(POWERSHELL_ROUTE), `${skill} says how to pass such a path`);
+  }
+  // One path for each thing the sentence names.
+  for (const file of ["src/app/[id]/page.tsx", "src/(shop)/page.tsx", "packages/@acme/ui.ts", "docs/a#b.md", "src/a,b.js", "_layout.tsx"]) {
+    for (const verb of ["file", "diff"]) {
+      assert.equal(shell(run(`${verb} 412 '${file}'`), MARKED, "PowerShell"), null, `PowerShell: ${verb} ${file}`);
+      assert.ok(denied(shell(run(`${verb} 412 '${file}'`))), `Bash: ${verb} ${file}`);
+    }
+  }
+  for (const file of ["@types/index.d.ts", "-x/a.js", "~x/a.js"]) {
+    for (const verb of ["file", "diff"]) deniedInBoth(run(`${verb} 412 '${file}'`), "no route in either shell");
+  }
+  keptInBoth(run("diff 412"));
 });

@@ -54,7 +54,7 @@ import { MENU_STARTED, railButtons, selectMode, startReset, switcherButtons } fr
 import { PICKED_REVIEW, SELECTED, backToReview, followedSessionName, sessionHeaderKind, sessionHeaderName, sessionHeaderTip } from "./scope.js";
 import { CONTENT, autoCollapse, emptyLabel, holdsOpen, shownTabs, tabMark, toolKey, warmTab } from "./tool-tabs.js";
 import {
-  AGENT_SETTINGS_COMMAND, ANSWER_COMMAND, PICKED_QUESTION, answerPick, NEW_SESSION_COMMAND, notificationsCommands, opensNotifications,
+  AGENT_SETTINGS_COMMAND, ANSWER_COMMAND, answerWrites, NEW_SESSION_COMMAND, notificationsCommands, opensNotifications,
   TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS,
   REVIEW_COMMAND, REVIEW_VIEW, ACTIVITY_HELD, activityButton, activityOnPage, onPage, sessionTabs, commandCopy, headerButtons, restorableIds, settingsTabFrom,
 } from "./buttons.js";
@@ -409,7 +409,7 @@ export default class Area extends View {
         if (mine && commandCopy(tree()) === mine) {
           if (command === NEW_SESSION_COMMAND) openNewSession();
           else if (opensNotifications(command)) {
-            if (command === ANSWER_COMMAND) setShared(PICKED_QUESTION, answerPick());
+            if (command === ANSWER_COMMAND) for (const [key, value] of answerWrites()) setShared(key, value);
             openNotifications();
           }
           else if (command === REVIEW_COMMAND) openReview();

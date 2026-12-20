@@ -20,13 +20,16 @@
 //   posted   GitHub took it: each posted remark gains posted { id, url, at }; `review` is { id, url }
 //   moved    GitHub's head is another commit than --head: nothing was posted
 //   refused  GitHub answered no (HTTP 4xx): `error` is GitHub's reason; nothing changed here
-//   lost     the answer did not come, and GitHub was read: the review is not there
-//   unknown  the answer did not come, and GitHub could not be read to tell whether it arrived
+//   lost     the answer did not come, and GitHub was read: no review there holds what was sent
+//   unknown  the answer did not come, and GitHub could not be read far enough to tell whether it arrived
 //   failed   GitHub's head could not be read: nothing was posted
 //   off      nothing to post for this event: Comment only and Request changes need a remark or words
-// Exit 1 for arguments it cannot use. Exit 2, with nothing read, sent or answered, when BACKLOG_REVIEW
-// is 1 in its environment: start-claude.ps1 sets that for a pull request's review session, which never
-// posts. The bar runs this script through herdr, where the variable is not set.
+// Exit 1 for arguments it cannot use. Exit 2, with nothing read, sent or answered, under a Claude
+// session: BACKLOG_REVIEW is 1 in its environment (start-claude.ps1 sets that for a pull request's
+// review session) or CLAUDECODE holds anything (Claude Code sets that in every shell it starts). The
+// bar runs this script through herdr, where neither is set. The refusal reads the environment the
+// caller hands over, so it holds a session to the bar by default and is no barrier to one that clears
+// the variables or calls gh itself.
 
 import fs from "node:fs";
 import { resolve } from "node:path";
@@ -41,6 +44,12 @@ export const EVENTS = Object.freeze(["COMMENT", "REQUEST_CHANGES", "APPROVE"]);
 // isPending(remark, head): what a press posts, the rule the bar counts by.
 export { AI_LABEL, isPending };
 export const GH_CALL_MS = 30_000;
+// How many reviews that look like a lost one have their comments read, the newest first.
+export const LOST_CANDIDATES = 3;
+// The most gh processes one run starts, each up to GH_CALL_MS: the head, the post, the reviews and
+// the comments of each review read for a lost answer, and before each of those the chosen account's
+// token read (./github-accounts.mjs runGh). What runs the script waits longer than all of them.
+export const GH_RUNS_MAX = 2 * (3 + LOST_CANDIDATES);
 // How far before the press a review found on GitHub may say it was submitted, for the clocks' drift.
 export const SKEW_MS = 120_000;
 // What GitHub calls a review of each event once it is submitted.
@@ -50,9 +59,14 @@ const filled = (v) => typeof v === "string" && v.trim() !== "";
 const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 const firstLine = (text) => String(text ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
 
-// Why nothing may be posted from this environment, or null: a marked review session never posts.
+// Why nothing may be posted from this environment, or null: no Claude session posts, a marked review
+// session or any other.
 export const IN_REVIEW_SESSION = "post-review.mjs does not run in a pull request's review session: only a press in the Remarks tab posts a review.";
-export const sessionRefusal = (env) => (env?.BACKLOG_REVIEW === "1" ? IN_REVIEW_SESSION : null);
+export const IN_CLAUDE_SESSION = "post-review.mjs does not run in a Claude session: only a press in the Remarks tab posts a review.";
+export function sessionRefusal(env) {
+  if (env?.BACKLOG_REVIEW === "1") return IN_REVIEW_SESSION;
+  return filled(env?.CLAUDECODE) ? IN_CLAUDE_SESSION : null;
+}
 
 // A remark's words as GitHub shows them: "AI: " before a remark Claude drafted, also when edited.
 export function labelled(remark) {
@@ -101,27 +115,72 @@ export const isRefusal = (r) => /\(HTTP 4\d\d\)/.test(String(r?.stderr ?? "")) |
 const headArgs = (repository, number) => ["api", `repos/${repository}/pulls/${number}`, "--jq", ".head.sha"];
 const postArgs = (repository, number, file) => ["api", "--method", "POST", `repos/${repository}/pulls/${number}/reviews`, "--input", file];
 const listArgs = (repository, number) => ["api", "--paginate", `repos/${repository}/pulls/${number}/reviews`, "--jq", ".[] | @json"];
+const commentsArgs = (repository, number, id) => ["api", "--paginate", `repos/${repository}/pulls/${number}/reviews/${id}/comments`, "--jq", ".[] | @json"];
 
-// The review the request made, found among GitHub's reviews, or null: same head, state and body,
-// submitted since the press, and by `login` when the account is known.
-export function arrivedOf(stdout, request, since, login = null) {
-  const want = request.body ?? "";
+// The objects of a gh list read with --jq ".[] | @json", one a line, or null when a line is none:
+// half a list says nothing about what the whole holds.
+function listOf(stdout) {
+  const out = [];
   for (const line of String(stdout ?? "").split(/\r?\n/)) {
-    let r = null;
-    try { r = JSON.parse(line); } catch { continue; }
-    if (typeof r === "string") { try { r = JSON.parse(r); } catch { continue; } }
-    const at = Date.parse(r?.submitted_at ?? "");
-    if (r?.commit_id === request.commit_id && r?.state === STATES[request.event] && (r?.body ?? "") === want && (!Number.isFinite(at) || at >= since - SKEW_MS)
-      && (!login || String(r?.user?.login ?? "").toLowerCase() === String(login).toLowerCase())) {
-      return { id: r.id ?? null, url: r.html_url ?? null };
-    }
+    if (!line.trim()) continue;
+    let item = null;
+    try { item = JSON.parse(line); } catch { return null; }
+    if (typeof item === "string") { try { item = JSON.parse(item); } catch { return null; } }
+    if (!item || typeof item !== "object") return null;
+    out.push(item);
   }
-  return null;
+  return out;
+}
+
+// The reviews on GitHub that look like the one the request made, the newest first: same head, state
+// and body, submitted since the press, and by `login` when the account is known. GitHub lists
+// reviews oldest first. Null when the list cannot be read. A review's comments are not in this
+// list, so looking alike is not yet being it (arrivedOf).
+export function candidatesOf(stdout, request, since, login = null) {
+  const reviews = listOf(stdout);
+  if (!reviews) return null;
+  const want = request.body ?? "";
+  return reviews.filter((r) => {
+    const at = Date.parse(r.submitted_at ?? "");
+    return r.commit_id === request.commit_id && r.state === STATES[request.event] && (r.body ?? "") === want && (!Number.isFinite(at) || at >= since - SKEW_MS)
+      && (!login || String(r.user?.login ?? "").toLowerCase() === String(login).toLowerCase());
+  }).map((r) => ({ id: r.id ?? null, url: r.html_url ?? null })).reverse();
+}
+
+const commentKey = (c) => JSON.stringify([String(c?.path ?? ""), String(c?.body ?? "").replace(/\r\n/g, "\n").trim()]);
+
+// Whether a review's comments, as gh listed them, are the ones the request sent: the same file and
+// words, each as often. Null when the list cannot be read. The line is left out: GitHub answers it
+// as null once the diff moved on, and the head is already the same.
+export function sameComments(stdout, request) {
+  const found = listOf(stdout);
+  if (!found) return null;
+  const sent = (request.comments ?? []).map(commentKey).sort();
+  const there = found.map(commentKey).sort();
+  return sent.length === there.length && sent.every((key, i) => key === there[i]);
+}
+
+// The review the request made, among `candidates` (candidatesOf): the first whose comments are the
+// ones sent. `read(id)` answers gh's list of one review's comments, { ok, stdout, error }.
+// Answers { review, error }: `review` null with `error` null says none of them is it; an `error`
+// says why that cannot be told — comments that could not be read, or more look-alikes than
+// LOST_CANDIDATES. A request without comments or words, a bare approval, is an equal bare review:
+// GitHub holds nothing that tells the two apart, and no remark is marked by it.
+export async function arrivedOf(candidates, request, read) {
+  let error = null;
+  for (const review of candidates.slice(0, LOST_CANDIDATES)) {
+    const r = review.id === null ? { ok: false, error: "GitHub listed it without an id." } : await read(review.id).catch((e) => ({ ok: false, error: String(e?.message ?? e) }));
+    const same = r.ok ? sameComments(r.stdout, request) : null;
+    if (same) return { review, error: null };
+    if (same === null) error ??= r.ok ? "gh's answer was no list of comments." : (r.error ?? "gh answered nothing");
+  }
+  if (!error && candidates.length > LOST_CANDIDATES) error = `more than ${LOST_CANDIDATES} reviews look like it.`;
+  return { review: null, error };
 }
 
 // Posts the review. `deps`: runGh(repository, args), file (remarks.json), temp (a file path for the
 // request), now(), env (process.env when left out) — tests pass recorded gh answers. Throws, before
-// anything is read or sent, in a marked review session.
+// anything is read or sent, under a Claude session (sessionRefusal).
 export async function post({ repository, number, event, head, message = "" }, deps) {
   const refusal = sessionRefusal(deps.env ?? process.env);
   if (refusal) throw new Error(refusal);
@@ -159,8 +218,11 @@ export async function post({ repository, number, event, head, message = "" }, de
     if (!sent.ok && isRefusal(sent)) return answer("refused", { error: refusalOf(sent) });
     // The answer was lost: GitHub says whether the review arrived.
     const list = await deps.runGh(repository, listArgs(repository, number)).catch((e) => ({ ok: false, error: String(e?.message ?? e) }));
-    if (!list.ok) return answer("unknown", { error: `GitHub's answer was lost, and its reviews could not be read to tell whether this one arrived: ${list.error ?? "gh answered nothing"}` });
-    review = arrivedOf(list.stdout, request, since, list.account ?? sent.account ?? null);
+    const candidates = list.ok ? candidatesOf(list.stdout, request, since, list.account ?? sent.account ?? null) : null;
+    if (!candidates) return answer("unknown", { error: `GitHub's answer was lost, and its reviews could not be read to tell whether this one arrived: ${list.error ?? "gh's answer was no list of reviews"}` });
+    const arrived = await arrivedOf(candidates, request, (id) => deps.runGh(repository, commentsArgs(repository, number, id)));
+    if (arrived.error) return answer("unknown", { error: `GitHub's answer was lost, and a review that may be this one could not be compared with it: ${arrived.error}` });
+    review = arrived.review;
     if (!review) return answer("lost", { error: `GitHub's answer was lost, and the review is not on the pull request: ${sent.error ?? "gh answered nothing"}` });
   }
   const ids = new Set(pending.map((r) => r.id));

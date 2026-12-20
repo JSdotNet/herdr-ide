@@ -2,7 +2,9 @@
 // by pr-walkthrough's walkthrough.mjs (the skills' remarks) and the herdr Reviews mod (the person's
 // decisions, edits and own remarks). Every change takes the file's lock, reads the file again, applies
 // itself to what it read, writes beside and renames, then lets go: a remark the session saves while
-// the person decides one is never lost, and a tab that polls never reads half a file.
+// the person decides one is kept, and a tab that polls never reads half a file. A change can be lost
+// in two cases only, both set out at `lock`: a writer that holds the lock longer than STALE_MS is
+// taken for dead, and three writers meeting as a left takeover guard is cleared beside a left lock.
 //
 //   remarks.json  [{ id, head, from: "person" | "review", decision: null | "approved" | "rejected",
 //                    kind, file, line, side, text, drafted?, editedAt?, posted?: { id, url, at } }]
@@ -28,13 +30,24 @@ const decisionOf = (r) => (DECISIONS.includes(r?.decision) ? r.decision : null);
 export const nextRemarkId = (remarks) =>
   `r${1 + Math.max(0, ...remarks.map((r) => Number(/^r(\d+)$/.exec(r?.id ?? "")?.[1] ?? 0)))}`;
 
+// Where a remark stands: its file, line and side, a remark without a side being on the new file.
+const placeKey = (r) => JSON.stringify([r?.file ?? null, r?.line ?? null, r?.side === "old" ? "old" : "new"]);
+
 // The remarks after a review: its own undecided ones from an earlier run go, the decided ones and
 // every remark of the person stay, and the new ones follow in the order given, most serious first.
 export function mergeReview(remarks, drafted, head) {
   // An undecided remark the person edited is theirs now too: its words stay.
-  const kept = remarks.filter((r) => r?.from !== "review" || (r.decision ?? null) !== null || Number.isFinite(r.editedAt));
+  const edited = (r) => r?.from === "review" && (r.decision ?? null) === null && Number.isFinite(r.editedAt);
+  const kept = remarks.filter((r) => r?.from !== "review" || (r.decision ?? null) !== null || edited(r));
+  // A draft on the place of such a remark is taken for the same finding again, and the person's
+  // words stand for it. The place is the file, line and side alone, whatever the head: another
+  // finding that lands on that place after the head moved is dropped as well. A remark without a
+  // line stands for its whole file, so one edited whole-file remark holds back every later
+  // whole-file draft on that file.
+  const standing = new Set(kept.filter(edited).map(placeKey));
   const next = [...kept];
   for (const { kind, file, line, side, text } of drafted) {
+    if (standing.has(placeKey({ file, line, side }))) continue;
     // The id counts past every remark ever stored, so a dropped draft's id is never reused.
     next.push({ id: nextRemarkId([...remarks, ...next]), head, from: "review", decision: null, kind, file, line, side, text });
   }

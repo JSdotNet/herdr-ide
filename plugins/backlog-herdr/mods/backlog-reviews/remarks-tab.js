@@ -204,10 +204,11 @@ export function postBarOf({ list = [], message = "", author = null, busy = false
   return { line, actions: POST_ACTIONS.map((a) => ({ ...a, disabled: off(a.id) })), note: busy ? { tone: "info", text: POSTING } : postNoteOf(last, prUrl) };
 }
 
-// post-review.mjs's exit code when it refuses to run: BACKLOG_REVIEW is 1 in its environment, which
-// herdr inherits when it is started from a review session's shell. Nothing was read or sent.
+// post-review.mjs's exit code when it refuses to run: its environment is a Claude session's
+// (BACKLOG_REVIEW is 1, or CLAUDECODE is set), which herdr inherits when it is started from such a
+// session's shell. Nothing was read or sent.
 export const REFUSED_EXIT = 2;
-export const NOT_POSTED_SESSION = "The review was not posted: herdr was started from a review session's shell. Start herdr from another shell, then post again.";
+export const NOT_POSTED_SESSION = "The review was not posted: herdr was started from a Claude session's shell. Start herdr from another shell, then post again.";
 
 // The answer the bar keeps from a run of post-review.mjs, `run` being its { code, stdout, stderr }:
 // the script's own answer, `session` when it refused to run, and `unknown` when it gave none — it may

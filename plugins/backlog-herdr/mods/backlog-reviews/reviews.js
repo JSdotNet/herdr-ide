@@ -23,6 +23,28 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+// The Menu's stack of modes and this mode's child in it (layouts/backlog.json). backlog-area's
+// menu-modes.js names the same stack: a mod imports only its own folder, so reviews.test.mjs holds
+// the two equal.
+export const MENU_STACK = "menu-modes";
+export const MENU_CHILD = "backlog-reviews";
+
+const findNode = (node, id) => {
+  if (!node || typeof node !== "object") return null;
+  if (node.id === id) return node;
+  for (const child of node.children ?? []) {
+    const hit = findNode(child, id);
+    if (hit) return hit;
+  }
+  return null;
+};
+
+// Whether the Menu shows this mode in the layout `tree`: the stack's active child, the Menu not
+// collapsed.
+export function shownIn(tree) {
+  return findNode(tree, MENU_STACK)?.active === MENU_CHILD && findNode(tree, "sidebar")?.hidden !== true;
+}
+
 export const forYou = (row) => row?.place === 1 || row?.place === 2;
 
 // How long since `since`: "5m", "3h", "2d".
