@@ -3,16 +3,18 @@
 //
 //   node sequencer-call.mjs <operation> [@<arguments file>]
 //
-// herdr has no request/response transport into a session, so the provider is Backlog itself,
-// reached while the repository's project manager is checked in (local ADR 0080 §2–§3): the
-// operation goes as an MCP tools/call of the same name and arguments to the app's loopback
-// listener, under its "Backlog delivery" grant (mcpServer.grants.delivery, which holds
-// factory:sequence), and Backlog's answer is printed verbatim.
+// herdr has no request/response transport into a session, so the provider is Backlog itself
+// (local ADR 0080 §2–§3): the operation goes as an MCP tools/call of the same name and arguments
+// to the app's loopback listener, under its "Backlog delivery" grant (mcpServer.grants.delivery,
+// which holds factory:sequence), and Backlog's answer is printed verbatim. A new run starts there
+// only while the repository's project manager is checked in; an operation on a run Backlog
+// already holds is relayed whatever the heartbeat (local ADR 0081 §8).
 //
-// Prints { "unavailable": true, "reason" } and exits 0 when the project manager is not checked
-// in, there is no grant, or Backlog does not answer or refuses the grant: the flow-runner then
-// walks .devbook/factory.json with its local sequencer. A refusal the tool itself returns is
-// printed on stderr with exit 1: it is the tool's error, never unavailable. Writes nothing.
+// Prints { "unavailable": true, "reason" } and exits 0 when get_configuration or start_run finds
+// no project manager checked in, there is no grant, or Backlog does not answer or refuses the
+// grant: the flow-runner then walks .devbook/factory.json with its local sequencer. A refusal the
+// tool itself returns is printed on stderr with exit 1: it is the tool's error, never
+// unavailable. Writes nothing.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -25,6 +27,9 @@ import { managerOf } from "../../execute-plan/assets/plan-children.mjs";
 import { parseRpc } from "../../project-manager/assets/pm-grant.mjs";
 
 export const OPERATIONS = ["get_configuration", "start_run", "next_step", "complete_step", "wait_gate", "decide_gate"];
+
+// The operations that begin a run; the rest carry the runId of one Backlog already holds.
+export const STARTING_OPERATIONS = ["get_configuration", "start_run"];
 
 // Backlog's wait_gate long-polls up to 50 seconds; every other operation answers at once.
 export const timeoutOf = (operation) => (operation === "wait_gate" ? 90_000 : 30_000);
@@ -62,7 +67,7 @@ export async function relay(operation, args, { env = process.env, cwd = process.
     if (!repository) return unavailable("No repository: pass repository as owner/name, or run in a checkout with an origin.");
     const sent = operation === "get_configuration" ? { ...args, repository } : args;
 
-    const manager = managerOf(heartbeats, repository, now);
+    const manager = STARTING_OPERATIONS.includes(operation) ? managerOf(heartbeats, repository, now) : { checkedIn: true };
     if (!manager.checkedIn) {
         return unavailable(`No project manager checked in for ${repository}${manager.at ? ` since ${manager.at}` : ""}: start /loop /backlog-herdr:project-manager in herdr.`);
     }
