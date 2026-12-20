@@ -3,7 +3,8 @@
 Read at step 3 for each gate `pm-call.mjs gates <repo>` lists (`list_held_gates`), by its `route`.
 Backlog holds each for one tick only.
 
-- **`person`** — no queue approval: a fixer's gate, or a run the person did not queue →
+- **`person`** — no queue approval: a fixer's gate, or a run the person did not queue; or a gate
+  other than Personal Validation, the only one you may decide →
   `pm-call.mjs decide <repo> <run>` with no judge, which passes it to the person.
 - **`judge`**:
   1. Find the run's worktree (the `watch` session's `get_run`, or the `watch` session of its
@@ -17,10 +18,12 @@ Backlog holds each for one tick only.
      process, the brief as its prompt — one not installed passes the gate to the person, saying so.
      Write its JSON answer to a file and run `pm-call.mjs decide <repo> <run> @<file>`.
 - `decide` passes `decide_gate` the provider and model that judged it — `facts`' settings, else the
-  judge's own report — which the app records on the gate decision. It approves only with the person's queue approval, every scripted
+  judge's own report — which the app records on the gate decision; an app that learns neither from
+  you nor from this session refuses with `sequencer.judge_unknown`. The run reads the answer as
+  `by: stand-in` with `delegated.to: project-manager`. It approves only with the person's queue approval, every scripted
   check passed and the judge's approval; the app records it in its digest, delegated under the
   queueing. Anything else — a head commit moved since `facts`, another gate, a refusal such as
-  `sequencer.hold_ended` — it passes to the person and records: then `notify` them, `title`
+  `sequencer.hold_ended` or `sequencer.judge_not_independent` (this session worked on the run) — it passes to the person and records: then `notify` them, `title`
   `<repository> · <entry title> · Gate`, `severity` `warning`, with its `reasons`.
 - `decision: pending`: Backlog answered `sequencer.checks_pending` — the checks are still running or
   no pull request is open yet. Nothing is recorded; the next tick lists the gate again while Backlog

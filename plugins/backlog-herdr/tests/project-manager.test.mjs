@@ -769,9 +769,25 @@ test("a verdict the digest refuses is not given: the same head can be reviewed a
   assert.deepEqual(h.pm("prs", REPO).out.targets.map((t) => t.number), [1]);
 });
 
+const DELEGATED = { decision: "approve", by: "stand-in", provider: "anthropic", model: "m", delegated: { to: "project-manager", queued: "entry", at: "2026-12-20T03:15:02+01:00" } };
+
+test("only its own delegated approval reads as the project manager's", () => {
+  assert.equal(logic.approvedByManager(DELEGATED), true);
+  assert.equal(logic.approvedByManager({ decision: "approve", by: "project-manager" }), true, "an app from before the delegated answer");
+  assert.equal(logic.approvedByManager({ ...DELEGATED, decision: "revise" }), false);
+  assert.equal(logic.approvedByManager({ decision: "approve", by: "stand-in", provider: "openai", model: "g" }), false, "the Factory stand-in's");
+  assert.equal(logic.approvedByManager({ decision: "approve", by: "session" }), false);
+  assert.equal(logic.approvedByManager(null), false);
+});
+
+test("a held gate other than Personal Validation is the person's, unjudged", () => {
+  assert.equal(logic.gateRouteOf({ kind: "personal-validation", approval: APPROVED }).route, "judge");
+  for (const kind of ["approval", "notification ask"]) assert.match(logic.gateRouteOf({ kind, approval: APPROVED }).why, /Personal Validation alone/);
+});
+
 test("gates: a fixer's goes to the person unjudged; a queued one is approved through decide_gate only past every check", () => {
   const gatesAnswer = { gates: [{ runId: "r-fix", gate: "pv", kind: "personal-validation", entryId: null, approval: null }, { runId: "r-q", gate: "pv", kind: "personal-validation", entryId: "e1", approval: APPROVED }] };
-  const h = withTools(harness({ check_in: { command: null, limits: { killSwitch: false, budget: { reached: false } } }, list_sessions: { sessions: [] }, list_needs_you: { questions: [] }, list_held_gates: gatesAnswer, decide_gate: { decision: "approve", by: "project-manager" } }), {
+  const h = withTools(harness({ check_in: { command: null, limits: { killSwitch: false, budget: { reached: false } } }, list_sessions: { sessions: [] }, list_needs_you: { questions: [] }, list_held_gates: gatesAnswer, decide_gate: DELEGATED }), {
     "branch --show-current": "entry-branch\n",
     "pr list": [pr(9, { files: ["plugins/x.mjs"] })],
   });
@@ -880,7 +896,7 @@ test("an approval refused as checks_pending is tried again next tick, not passed
 });
 
 test("a head that moved between facts and decide sends the gate to the person", () => {
-  const h = withTools(harness({ check_in: { command: null, limits: { budget: { reached: false } } }, list_sessions: { sessions: [] }, list_needs_you: { questions: [] }, list_held_gates: { gates: [{ runId: "r", gate: "pv", entryId: "e1", approval: APPROVED }] }, decide_gate: { decision: "approve", by: "project-manager" } }), {
+  const h = withTools(harness({ check_in: { command: null, limits: { budget: { reached: false } } }, list_sessions: { sessions: [] }, list_needs_you: { questions: [] }, list_held_gates: { gates: [{ runId: "r", gate: "pv", entryId: "e1", approval: APPROVED }] }, decide_gate: DELEGATED }), {
     "branch --show-current": "b\n",
     "pr list": [pr(4, { head: "old0000", files: ["src/a.cs"] })],
   });
@@ -1194,7 +1210,7 @@ test("the gate judge runs on this session's provider and model unless gateProvid
 });
 
 function gateJudgeHarness() {
-  return withTools(harness({ check_in: { command: null, limits: { budget: { reached: false } } }, list_sessions: { sessions: [] }, list_needs_you: { questions: [] }, list_held_gates: { gates: [{ runId: "r", gate: "pv", entryId: "e1", approval: APPROVED }] }, decide_gate: { decision: "approve", by: "project-manager" } }), {
+  return withTools(harness({ check_in: { command: null, limits: { budget: { reached: false } } }, list_sessions: { sessions: [] }, list_needs_you: { questions: [] }, list_held_gates: { gates: [{ runId: "r", gate: "pv", entryId: "e1", approval: APPROVED }] }, decide_gate: DELEGATED }), {
     "branch --show-current": "b\n",
     "pr list": [pr(4, { files: ["src/a.cs"] })],
   });

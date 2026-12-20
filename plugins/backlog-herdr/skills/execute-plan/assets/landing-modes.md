@@ -144,8 +144,8 @@ body is the review handoff — the draft stands in for every gate, as the delive
 read at each dispatch — Claude Desktop's parks every entry as above). An entry of a repository
 whose project manager is checked in when it starts gets the brief's step 3 from **Gates with a
 project manager** in `item-brief.md`: at each gate it calls `wait_gate` and waits, instead of
-parking. Backlog holds the gate for that project manager first; it approves inside the work the
-person queued, or passes the gate to the person, and the session waits on whichever answers. Once
+parking. Backlog holds Personal Validation for that project manager first; it approves inside the
+work the person queued, or passes the gate to the person. Any other gate is the person's. The session waits on whichever answers. Once
 the gate is decided the session carries on through its flow and returns `pr <url>` like any other
 entry, so it lands as above — merged into `<integration>` in branch mode, stacked on in stacked
 mode — and its dependents start as soon as it has. A `decline` returns `blocked` and stops only

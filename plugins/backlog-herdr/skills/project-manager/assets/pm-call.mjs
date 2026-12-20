@@ -65,6 +65,7 @@ import {
     closingPullRequests,
     answerArgsOf,
     digestLineOf,
+    approvedByManager,
     decideGateArgsOf,
     filesOf,
     gateChecksOf,
@@ -756,7 +757,7 @@ async function decide(repository, runId, spec, rest = []) {
     if (outcome.decision === "approve") {
         try {
             const answered = await call(repository, "decide_gate", decideGateArgsOf({ gate, note: outcome.note, judgeOn, judge }));
-            if (answered?.by === "project-manager" && answered?.decision === "approve") {
+            if (approvedByManager(answered)) {
                 state.gates[key] = { decision: "approve", at: new Date().toISOString() };
                 writeState(repository, state);
                 return { runId: gate.runId, gate: gate.gate, decision: "approve", answered };
