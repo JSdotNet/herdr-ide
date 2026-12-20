@@ -9,9 +9,9 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { DELETED_AUTHOR, PAGES, PLACES, collect, keptFrom, placeOf, queryArgs, repositoriesOf, reviewsPath, rowsFrom } from "./reviews.mjs";
-import { ALL_PROJECTS, CUT, EVERYONE, FAILURE, MENU_CHILD, MENU_STACK, NO_MATCH, NO_REVIEWS, PROJECT_FAILURE, READING, UNREAD, ageOf, filtersOf, shownIn, viewOf } from "./reviews.js";
+import { listNote, ALL_PROJECTS, CUT, EVERYONE, FAILURE, MENU_CHILD, MENU_STACK, NO_MATCH, NO_REVIEWS, PROJECT_FAILURE, READING, UNREAD, ageOf, filtersOf, shownIn, viewOf } from "./reviews.js";
 import { MENU_MODES, MENU_STACK as AREA_MENU_STACK } from "../backlog-area/menu-modes.js";
-import { REVIEWS, POLL_MS, STALE_MS, documentFrom, isStale, keptPath, readKept, readReviews, repositoriesFrom, scriptArgs, scriptPath } from "./reviews-poll.js";
+import { REVIEWS, POLL_MS, STALE_MS, documentFrom, isStale, keptPath, readKept, polledFrom, readReviews, scriptArgs, scriptPath } from "./reviews-poll.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES = path.join(HERE, "..", "..", "tests", "fixtures", "reviews");
@@ -167,19 +167,35 @@ test("Try again reads one repository and keeps the others as kept", async () => 
   assert.equal(doc.projects[1].readAt, NOW - HOUR, "payments as kept");
 });
 
-test("with Backlog closed the kept repository list is read again; archived and removed ones go", async () => {
+test("without a list the kept repositories are read again; hidden and removed ones go", async () => {
   const first = await collect({ repositories: REPOS, kept: keptFrom(null), now: NOW - HOUR }, fakeGh({ answers: ANSWERS }));
   const gh = fakeGh({ answers: ANSWERS });
   const closed = await collect({ repositories: undefined, kept: first, now: NOW }, gh);
   assert.deepEqual(closed.projects.map((p) => p.alias), ["webshop", "payments"]);
   const fewer = await collect({ repositories: [REPOS[1]], kept: first, now: NOW }, fakeGh({ answers: ANSWERS }));
   assert.deepEqual(fewer.projects.map((p) => p.alias), ["payments"]);
-  assert.deepEqual(repositoriesFrom({ repositories: [
-    { fullName: "acme/webshop", alias: "webshop", archived: false },
-    { fullName: "acme/old", alias: "old", archived: true },
-    { fullName: "not a repo", alias: "x", archived: false },
-  ] }), [{ repository: "acme/webshop", alias: "webshop" }]);
+  const entry = (repository, alias, shown) => ({ repository, alias, folder: null, shown });
+  assert.deepEqual(polledFrom({ state: "ok", repositories: [entry("acme/webshop", "webshop", true), entry("acme/old", "old", false)], problem: null }), [{ repository: "acme/webshop", alias: "webshop" }]);
+  assert.deepEqual(polledFrom({ state: "ok", repositories: [], problem: null }), [], "an emptied list reads nothing");
+  for (const state of ["missing", "broken"]) assert.equal(polledFrom({ state, repositories: [], problem: null }), null, state);
   assert.deepEqual(repositoriesOf([{ repository: "acme/x", alias: "" }], null), [{ repository: "acme/x", alias: "x" }]);
+});
+
+test("the mode says why the list names nothing to read, and nothing once it does", () => {
+  const entry = (shown) => ({ repository: "acme/a", alias: "a", folder: null, shown });
+  const rows = [
+    [null, null],
+    [{ state: "missing", repositories: [], problem: null }, /^Choose the repositories/],
+    [{ state: "broken", repositories: [], problem: "it is not JSON" }, /cannot be read whole: it is not JSON/],
+    [{ state: "ok", repositories: [entry(true)], problem: '"x" is no owner/name repository.' }, /cannot be read whole/],
+    [{ state: "ok", repositories: [], problem: null }, /^No repositories yet/],
+    [{ state: "ok", repositories: [entry(false)], problem: null }, /^Every repository is hidden/],
+    [{ state: "ok", repositories: [entry(false), entry(true)], problem: null }, null],
+  ];
+  for (const [list, said] of rows) {
+    if (said === null) assert.equal(listNote(list), null);
+    else assert.match(listNote(list), said);
+  }
 });
 
 test("rows say their place and age; only places 1 and 2 are said as waiting on you", async () => {
@@ -383,7 +399,7 @@ test("the poll reads every 2 minutes, and again on opening a list older than 30 
   assert.equal(isStale({ readAt: NOW - 30_000 }, NOW), true);
 });
 
-test("the poll runs the installed script with Backlog's repositories, or the kept ones", async () => {
+test("the poll runs the installed script with the list's shown repositories, or the kept ones", async () => {
   assert.equal(scriptPath("C:\\h\\"), "C:/h/mods/backlog-reviews/reviews.mjs");
   assert.deepEqual(scriptArgs("C:/h", null), ["C:/h/mods/backlog-reviews/reviews.mjs", "--app-home", "C:/h"]);
   assert.deepEqual(scriptArgs("C:/h", [REPOS[0]], "acme/webshop").slice(3), ["--repositories", JSON.stringify([REPOS[0]]), "--only", "acme/webshop"]);
@@ -391,16 +407,15 @@ test("the poll runs the installed script with Backlog's repositories, or the kep
   assert.equal(documentFrom('{"v":2,"projects":[]}'), null);
   const seen = [];
   const exec = async (command, args) => { seen.push([command, ...args]); return { code: 0, stdout: '{"v":1,"readAt":1,"count":0,"error":null,"projects":[]}\n' }; };
-  let forgot = 0;
-  const closed = { call: async () => { throw new Error("closed"); }, forget: () => forgot++ };
-  const doc = await readReviews({ exec, appHome: "C:/h", client: closed });
+  const doc = await readReviews({ exec, appHome: "C:/h", read: async () => null });
   assert.equal(doc.readAt, 1);
-  assert.equal(forgot, 1);
-  assert.ok(!seen[0].includes("--repositories"), "Backlog closed: the kept list");
-  const open = { call: async () => ({ repositories: [{ fullName: "acme/webshop", alias: "webshop", archived: false }] }) };
-  await readReviews({ exec, appHome: "C:/h", client: open, only: "acme/webshop" });
+  assert.ok(!seen[0].includes("--repositories"), "no list yet: the kept repositories");
+  const asked = [];
+  const read = async (file) => { asked.push(file); return '{"repositories":[{"repository":"acme/webshop","alias":"webshop"},{"repository":"acme/old","shown":false}]}'; };
+  await readReviews({ exec, appHome: "C:/h", read, only: "acme/webshop" });
+  assert.deepEqual(asked, ["C:/h/backlog/repositories.json"]);
   assert.deepEqual(seen[1].slice(4), ["--repositories", JSON.stringify([REPOS[0]]), "--only", "acme/webshop"]);
-  assert.equal(await readReviews({ exec: async () => ({ code: 1, stdout: "" }), appHome: "C:/h", client: open }), null);
+  assert.equal(await readReviews({ exec: async () => ({ code: 1, stdout: "" }), appHome: "C:/h", read }), null);
 });
 
 test("the script keeps its answer on disk and prints it", () => {

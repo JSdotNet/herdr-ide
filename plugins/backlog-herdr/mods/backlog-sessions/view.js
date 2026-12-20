@@ -3,13 +3,13 @@
 // Picking a session in the menu while it shows turns the area to the chat (Shaping, Agents, Projects).
 // Claude Desktop's New session screen. No dialog: the area itself becomes it.
 //
-// - Middle: the project select, where Claude works. Backlog's repositories first, from the
-//   listener's list_repositories under the Herdr mods grant (./backlog.js, backlog-queue's copy): by
-//   alias, owner/name beside, the clone folder the value, archived ones and those with no clone left
+// - Middle: the project select, where Claude works. The repositories of the person's own list first
+//   (./repositories.js, set in the Backlog settings dialog's Repositories tab): by short name,
+//   owner/name beside, the clone folder the value, hidden ones and those with no clone left
 //   out; then the folders picked with Browse… and the recent starts (this mod's localStorage) that
 //   are not a repository's clone; then Browse… (herdr's pickFolder). The chosen one carries a check;
-//   the last folder used is chosen while it is offered, else the first repository. When Backlog
-//   cannot be read, or offers no repository with a clone, the clones of the live sessions' folders
+//   the last folder used is chosen while it is offered, else the first repository. While the list
+//   offers no repository with a clone, a row opens its settings and the clones of the live sessions' folders
 //   (git's common dir, as backlog-projects reads it), those folders and the recent starts stand in.
 // - Bottom, where the chat's composer sits: one box, "Describe a task or ask a question" (Enter
 //   starts, Shift+Enter a new line), and under it the chips: the folder, Worktree (a folder inside
@@ -58,7 +58,6 @@ import { v_flex, h_flex, Popover, ScrollHandle, Textarea, TextareaState } from "
 import { exists, readdir, readFile, rmdir, unlink } from "fs/promises";
 import { appHome, checking, exec, home, layout, machines, openOverlay, pickFiles, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
 import { fonts, palette } from "./backlog-theme.js";
-import { BacklogClient } from "./backlog.js";
 import { claudeFiles } from "./claude-files.js";
 import {
   ANNOTATED, ROOT_FOLDER, annotatedFor, attachmentsFrom, clipboardResult, clipboardScript, composeMessage, sweep, viewerRequestId, withAttachments,
@@ -66,16 +65,19 @@ import {
 } from "./attachments.js";
 import COMMANDS from "./commands.js";
 import { fileRef, insertAt, matchSlash, pluginRows, pluginSkills, plusMenu, sameSlash, slashAt } from "./composer.js";
+import { REPOSITORIES_CHANGED, REPOSITORIES_TAB, SETTINGS_ASK, readList } from "./repositories.js";
 import { discoverSkills } from "./skills.js";
 import {
   AGENT_LABEL, attachmentFolders, DEFAULT, EFFORTS, MODELS, PENDING_STARTS, PERMISSION_MODES, SESSION_LABEL,
   addPendingStart, branchFrom, cloneFolderOf, launchChoiceFrom, launchChoiceText, defaultFolder, effortLabel, folderChoices, modeDescription, modeLabel, modelLabel, newTranscriptId,
-  projectChoices, rememberFolder, repositoryOf, sessionNameFrom, slashed, spaceAfter, startArguments, worktreePlan, worktreeRoot,
+  projectChoices, rememberFolder, repositoryOf, sessionNameFrom, slashed, spaceAfter, startArguments, usableRepositories, worktreePlan, worktreeRoot,
 } from "./sessions.js";
 import { DEFAULT_ACCOUNT, accountFor, defaultChosen, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath } from "./agent-settings.js";
 
 // This mod's recent starts.
 const RECENT = "recent";
+// The same, shared for the settings dialog's offer of repositories (backlog-area's main.js).
+const RECENT_FOLDERS = "backlog.recentFolders";
 // The session picked in the menu, shared by Shaping, Agents and Projects (backlog-area/scope.js).
 const SELECTED = "backlog.selectedSession";
 // The model, effort and permission mode the last start was set to, offered again on the next.
@@ -86,7 +88,8 @@ const STACK = "views";
 const CHAT = "chat";
 // New live folders are asked of git this often while the view shows.
 const RESOLVE_MS = 5_000;
-// Backlog's repositories are read again this often while the view shows; a failed read too.
+// The repository list and the accounts are read again this often while the view shows, the list also
+// once it changed.
 const REPOSITORIES_MS = 60_000;
 const LEAVE = "backlog_sessions_leave";
 // The folders of closed tabs' pasted images are looked for this often.
@@ -143,13 +146,14 @@ export default class NewSessionView {
     this.git = new Map();
     this.picked = [];
     this.folder = this.recent[0] ?? null;
-    // Whether the person chose the folder; until then the default follows Backlog's answer.
+    // Whether the person chose the folder; until then the default follows the list.
     this.chosen = false;
-    // list_repositories' answer: undefined while unread, null when Backlog could not be read.
+    // The person's repository list ([] when there is none, or it cannot be read), undefined while
+    // unread, and the change it was last read after.
     this.repositories = undefined;
+    this.repositoriesSeen = null;
     this.repositoriesAt = 0;
     this.repositoriesBusy = false;
-    this.client = new BacklogClient(props()?.build);
     // The person's last picks, kept across windows (keepLaunch).
     ({ mode: this.mode, model: this.model, effort: this.effort } = readLaunch());
     // The person's preference: on until they untick it, kept across starts and folders. A folder
@@ -233,6 +237,7 @@ export default class NewSessionView {
     this.handle = cx.focus_handle();
     if (checking()) return;
     if (this.folder) this.discover(this.folder, cx);
+    setShared(RECENT_FOLDERS, this.recent);
     this.readRepositories(cx);
     this.readAgentSettings(cx);
     for (const folder of [...this.liveFolders(), ...this.recent]) this.resolve(folder, cx);
@@ -241,8 +246,8 @@ export default class NewSessionView {
       if (Date.now() - this.repositoriesAt > REPOSITORIES_MS) {
         this.readRepositories(cx);
         this.readAgentSettings(cx);
-      }
-      // The live folders are listed only while Backlog's repositories are not.
+      } else if (this.repositoriesSeen !== (shared(REPOSITORIES_CHANGED)?.at ?? 0)) this.readRepositories(cx);
+      // The live folders are listed only while the list's repositories are not.
       if (!projectChoices({ repositories: this.repositories })) for (const f of this.liveFolders()) this.resolve(f, cx);
     });
     cx.timer.every(SWEEP_MS, (cx) => cx.spawn(async () => { await this.sweepAttachments().catch(() => {}); }));
@@ -262,7 +267,7 @@ export default class NewSessionView {
   }
 
   // The account the start runs under: the one picked while it is still listed, else the chosen
-  // repository's (its owner/name, as Backlog lists it), else the entry sessions', else Default —
+  // repository's (its owner/name, as the list names it), else the entry sessions', else Default —
   // with `defaultAccount` when Default was chosen on purpose while accounts exist.
   accountChoice(chosen) {
     const settings = this.agentSettings;
@@ -285,20 +290,15 @@ export default class NewSessionView {
     return { key: `${key}|${keyOf(claude)}`, claude };
   }
 
-  // Backlog's repositories, for the project select. A failure keeps the folders herdr knows.
+  // The person's repository list, for the project select.
   readRepositories(cx) {
     if (this.repositoriesBusy) return;
     this.repositoriesBusy = true;
     cx.spawn(async (cx) => {
-      try {
-        this.repositories = await this.client.call("list_repositories");
-      } catch {
-        this.client.forget();
-        this.repositories = null;
-      } finally {
-        this.repositoriesAt = Date.now();
-        this.repositoriesBusy = false;
-      }
+      this.repositoriesSeen = shared(REPOSITORIES_CHANGED)?.at ?? 0;
+      ({ repositories: this.repositories } = await readList({ read: (path) => readTextFile(path), appHome: appHome() }));
+      this.repositoriesAt = Date.now();
+      this.repositoriesBusy = false;
       if (!this.chosen) {
         this.folder = defaultFolder(this.choices(), this.recent[0], windows());
         if (this.folder) { this.resolve(this.folder, cx); this.discover(this.folder, cx); }
@@ -657,6 +657,7 @@ export default class NewSessionView {
         } catch {
           // Kept while the window is open.
         }
+        setShared(RECENT_FOLDERS, this.recent);
         // Ready for the next one; the person lands in this one's chat.
         this.task.set_value("");
         // The files went with the message; a saved image stays until its tab closes. One attached
@@ -694,6 +695,16 @@ export default class NewSessionView {
       .child(div().w(14).flex_none().text_color(t.accent).child(on ? "✓" : ""))
       .child(div().flex_none().font_semibold().child(c.label))
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(c.detail));
+  }
+
+  // While the list offers nothing: the way to the dialog's Repositories tab.
+  listRow(t, id) {
+    if (this.repositories === undefined || usableRepositories(this.repositories).length > 0) return null;
+    return h_flex().id(id).min_h(32).px(10).py(4).gap(10).items_center().rounded(6).cursor_pointer().text_color(t.muted)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => { this.drop = null; setShared(SETTINGS_ASK, { tab: REPOSITORIES_TAB, at: Date.now() }); run("mod.open", { name: "backlog-area" }); cx.notify(); })
+      .child(div().w(14).flex_none())
+      .child(div().flex_1().min_w(0).child("Choose the repositories listed here…"));
   }
 
   browseRow(t, id) {
@@ -868,6 +879,7 @@ export default class NewSessionView {
       .child(v_flex().id("where").max_h(340).p(4).gap(1).rounded(10).border(1).border_color(t.border).bg(t.chrome).overflow_y_scrollbar()
         .when(choices.length === 0, (el) => el.child(div().px(10).py(6).text_size(12).text_color(t.muted).child("No folders known yet.")))
         .children(choices.map((c) => this.folderRow(t, c, "where")))
+        .when(this.listRow(t, "where-list") !== null, (el) => el.child(this.listRow(t, "where-list")))
         .child(this.browseRow(t, "where-browse")));
 
     const folderDrop = this.dropdown(t, "folder", "bottom_left", folderLabel, "Where Claude works",

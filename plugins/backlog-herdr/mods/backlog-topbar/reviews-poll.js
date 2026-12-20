@@ -1,10 +1,12 @@
 // The Reviews poll: running reviews.mjs and publishing its document as backlog.reviews. The top bar
 // runs it every POLL_MS while the window is visible, so it runs in every mode and with the Menu
 // collapsed, as the bell's poll does; the Reviews mode runs it when it opens on a list older than
-// STALE_MS, and for a group's Try again. Until the first read of a herdr start answers, the list
-// reviews.mjs kept on disk stands in (readKept). Free of herdr: the caller passes herdr's exec and the
-// Backlog client. The canonical copy lives in mods/backlog-reviews; backlog-topbar holds a byte for
+// STALE_MS, and for a group's Try again; both read again after the repository list changed. Until the first read of a herdr start answers, the list
+// reviews.mjs kept on disk stands in (readKept). Free of herdr: the caller passes herdr's exec and
+// readTextFile. The canonical copy lives in mods/backlog-reviews; backlog-topbar holds a byte for
 // byte copy, held by tests/shared-copies.test.mjs.
+
+import { readList, shownOf } from "./repositories.js";
 
 export const REVIEWS = "backlog.reviews";
 export const REVIEWS_MOD = "backlog-reviews";
@@ -14,25 +16,14 @@ export const STALE_MS = 30_000;
 export const READ_TIMEOUT_MS = 600_000;
 
 const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
-const isRepository = (value) => typeof value === "string" && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value.trim());
 
 export const scriptPath = (appHome) => `${slashed(appHome)}/mods/${REVIEWS_MOD}/reviews.mjs`;
 
-// Backlog's repositories that are not archived, from list_repositories' answer: [{ repository, alias }].
-export function repositoriesFrom(answer) {
-  const list = Array.isArray(answer) ? answer : Array.isArray(answer?.repositories) ? answer.repositories : [];
-  const out = [];
-  for (const r of list) {
-    const name = r?.fullName ?? r?.repository ?? null;
-    if (!r || r.archived || !isRepository(name)) continue;
-    const repository = name.trim();
-    if (out.some((o) => o.repository.toLowerCase() === repository.toLowerCase())) continue;
-    out.push({ repository, alias: typeof r.alias === "string" && r.alias.trim() ? r.alias.trim() : repository.split("/")[1] });
-  }
-  return out;
-}
+// The repositories to poll, from readList's answer: [{ repository, alias }] of the shown ones, or null
+// while there is no list to go by — none made yet, or a broken file.
+export const polledFrom = (list) => (list.state === "ok" ? shownOf(list.repositories).map(({ repository, alias }) => ({ repository, alias })) : null);
 
-// The script's arguments: `repositories` null while Backlog cannot be read (the kept list is used),
+// The script's arguments: `repositories` null reads the repositories of the kept document again,
 // `only` one repository for its Try again.
 export function scriptArgs(appHome, repositories, only = null) {
   const args = [scriptPath(appHome), "--app-home", slashed(appHome)];
@@ -67,15 +58,10 @@ export async function readKept({ read, appHome }) {
 // Whether the list is old enough to read again as the mode opens.
 export const isStale = (doc, now) => !doc || !Number.isFinite(doc.readAt) || now - doc.readAt >= STALE_MS;
 
-// Reads once: Backlog's repositories (null when Backlog cannot be read), then the script. Answers
+// Reads once: the person's repository list through `read(path)`, then the script. Answers
 // the document, or null when the script gave none (no node, no mod installed).
-export async function readReviews({ exec, appHome, client, only = null }) {
-  let repositories = null;
-  try {
-    repositories = repositoriesFrom(await client.call("list_repositories"));
-  } catch {
-    client.forget?.();
-  }
+export async function readReviews({ exec, appHome, read, only = null }) {
+  const repositories = polledFrom(await readList({ read, appHome }));
   const r = await exec("node", scriptArgs(appHome, repositories, only), { timeout: READ_TIMEOUT_MS }).catch(() => null);
   return r && r.code === 0 ? documentFrom(r.stdout) : null;
 }

@@ -37,12 +37,11 @@ import { theme, props, shared, setShared, notify, checking, nextCommand, exec, a
 import { BacklogClient } from "./backlog.js";
 import { badge, fonts, palette } from "./backlog-theme.js";
 import { SHARED, PICKED, OPEN_PAGE, FILTER, ALL, publish, unreachable, fresh, toast, bellLabel, pickOf, aliasesOf, sessionNames, revealing } from "./needs-you.js";
+import { REPOSITORIES_CHANGED, readList } from "./repositories.js";
 import { REVIEWS, POLL_MS as REVIEWS_POLL_MS, readKept, readReviews } from "./reviews-poll.js";
 import { USAGE_SHARED, USAGE_MOD, accountsLine, claudeWeek, level, weekTip, budgetDay, budgetTip, stopButton, windowButtons, brandInset } from "./topbar.js";
 
 const POLL_MS = 5_000;
-// The repositories' aliases name the bell mode's groups; they change rarely.
-const ALIASES_MS = 300_000;
 // The limits change slowly (a run's tokens, a setting): read every 30 s, and at once after a click.
 const LIMITS_MS = 30_000;
 // After a failure (the app closed, no grant) the bell backs off to this.
@@ -77,9 +76,9 @@ export default class TopBar extends View {
     this.limitsBusy = false;
     // Bumped by every Stop or Release, so an older poll's answer is dropped.
     this.limitsGeneration = 0;
-    // The Reviews poll's own client, so its failures never reset the bell's.
-    this.reviewsClient = new BacklogClient(props()?.build);
     this.reviewsReading = false;
+    // The repository list's last change the Reviews poll read after.
+    this.reviewsFor = null;
     // What an earlier run published was raised then: a reload does not raise it again.
     this.seen = new Set((shared(SHARED)?.questions ?? []).map((q) => q.id));
     if (checking()) return;
@@ -97,6 +96,7 @@ export default class TopBar extends View {
       this.readLimits(cx);
     });
     cx.timer.every(POLL_MS, (cx) => {
+      if (app()?.visible !== false && this.reviewsFor !== (shared(REPOSITORIES_CHANGED)?.at ?? 0)) this.readReviews(cx);
       if (app()?.visible === false || Date.now() < this.nextAt) return;
       this.refresh(cx);
     });
@@ -151,9 +151,10 @@ export default class TopBar extends View {
   readReviews(cx) {
     if (this.reviewsReading) return;
     this.reviewsReading = true;
+    this.reviewsFor = shared(REPOSITORIES_CHANGED)?.at ?? 0;
     cx.spawn(async () => {
       try {
-        const doc = await readReviews({ exec, appHome: appHome(), client: this.reviewsClient });
+        const doc = await readReviews({ exec, appHome: appHome(), read: (path) => readTextFile(path) });
         // No document (no node, the mod not installed): what was published stays.
         if (doc) setShared(REVIEWS, doc);
       } catch {
@@ -220,16 +221,10 @@ export default class TopBar extends View {
     });
   }
 
-  // list_repositories' aliases, read at most every ALIASES_MS; a failed read keeps the last ones,
-  // and a group without an alias goes by its owner/name meanwhile.
+  // The short names of the person's repository list, for the questions' groups; a repository not in it
+  // goes by its owner/name.
   async readAliases() {
-    if (this.aliasesAt && Date.now() - this.aliasesAt < ALIASES_MS) return;
-    this.aliasesAt = Date.now();
-    try {
-      this.aliases = aliasesOf(await this.client.call("list_repositories"));
-    } catch {
-      this.aliases ??= {};
-    }
+    this.aliases = aliasesOf((await readList({ read: (path) => readTextFile(path), appHome: appHome() })).repositories);
   }
 
   // `questions` null: Backlog could not be read, and what was published stays, flagged.

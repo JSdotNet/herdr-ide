@@ -8,7 +8,7 @@ import path from "node:path";
 import { execFileSync, execFile } from "node:child_process";
 import { BASE_REF, REVIEW_REF, aboutOf, checksOf, collect, fetchArgs, fetchInto, overviewOf, reviewersOf, sinceOf, tokenEnv } from "./review.mjs";
 import {
-  FETCHING, NO_CLONE, NOT_REVIEWED, cloneFrom, NOTHING_PICKED, READING, TABS, askOf, changesNote, changesOf, githubUrl, pageOf, pickOf, reviewKey, rowOf,
+  FETCHING, NO_CLONE, NOT_REVIEWED, NOTHING_PICKED, READING, TABS, askOf, changesNote, changesOf, githubUrl, pageOf, pickOf, reviewKey, rowOf,
 } from "./review-page.js";
 import { KINDS as TAB_KINDS } from "./remarks-tab.js";
 import { KINDS as STORE_KINDS } from "./remarks-store.mjs";
@@ -162,12 +162,6 @@ test("without a clone the overview is still read and Changes says it has to be c
   assert.equal(reviewShown("acme/webshop#7", { review: "acme/webshop#7", ...doc.changes }).note, REVIEW_NO_CLONE);
   assert.equal(changesNote({ state: "no-clone" }), NO_CLONE);
   assert.equal(REVIEW_NO_CLONE, NO_CLONE, "backlog-changes' copy says the same");
-});
-
-test("Backlog not answering for the clone folder is a failure, not a missing clone", async () => {
-  const doc = await collect({ repository: "acme/webshop", number: 7, clone: false, now: NOW }, deps());
-  assert.equal(doc.changes.state, "failed");
-  assert.match(doc.changes.error, /could not be asked/);
 });
 
 test("more than 100 commits after the review is said as more, not as a rewrite", () => {
@@ -342,13 +336,6 @@ test("a remark's kinds are the same in the store, the Remarks tab, the Changes t
   for (const [where, kinds] of [["remarks-tab.js", TAB_KINDS], ["backlog-changes/changes.js", REMARK_KINDS], ["walkthrough.mjs", scriptKinds]]) {
     assert.deepEqual([...kinds], [...STORE_KINDS], where);
   }
-});
-
-test("the clone is the folder Backlog keeps for the repository", () => {
-  const answer = { repositories: [{ fullName: "acme/webshop", cloneDirectory: "D:\\src\\webshop\\" }, { fullName: "acme/api", cloneDirectory: null }] };
-  assert.equal(cloneFrom(answer, "ACME/webshop"), "D:/src/webshop");
-  assert.equal(cloneFrom(answer, "acme/api"), null);
-  assert.equal(cloneFrom(null, "acme/api"), null);
 });
 
 test("the row the list shows for a pick", () => {

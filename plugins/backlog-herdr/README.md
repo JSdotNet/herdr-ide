@@ -37,7 +37,7 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Read delivery runs and their stages | `list_runs`, `get_run` |
 | Read devbook chapters, their notes and a record's workflow state | `list_knowledge_contexts`, `list_knowledge_chapters`, `read_knowledge_chapter`, `devbook_list_notes`, `list_annotations`, `devbook_get_state` |
 | Read the needs-you list | `list_needs_you`: the open questions |
-| Read Backlog's repositories: owner/name, alias, clone folder, archived — never a token | `list_repositories` |
+| Read Backlog's repositories: owner/name, alias, clone folder, archived — never a token. No mod calls it: they read [the IDE's own list](#repositories); mods installed before 0.54.0 still do | `list_repositories` |
 | Answer a question | `answer_question`, as this desktop |
 | Start a session for a prompt entry | `start_session` |
 | Post a Devbook note | `devbook_post_note` |
@@ -474,7 +474,7 @@ A [pull request's page](#a-pull-requests-page) is followed instead of any sessio
 the branch source above, titled `#<number>` and *Pull request vs <base>*, once the page has fetched
 it into the clone (`backlog.reviewChanges`). Until then it says *Fetching the pull request…*; without
 a clone folder *This repository has to be cloned to see the diff here. Set its clone folder in
-Backlog.*; a failed fetch, or Backlog not answering for the clone folder, says why (`changes.js`
+Backlog settings, Repositories.*; a failed fetch says why (`changes.js`
 `reviewShown`). A fetch that fails when the account's token could not be read also says which
 account to sign in, and its message never holds the token nor the header value git was handed for
 it (`mods/backlog-reviews/review.test.mjs`). The words *Fetching the pull request…* and a remark's
@@ -1430,8 +1430,8 @@ leaves the others as they were.
 ### GitHub account per repository
 
 gh can be signed in with several GitHub accounts, and a review must read and post as the right one.
-The Agents tab lists each repository `list_repositories` answers that is not archived, read under
-the Herdr mods grant through backlog-area's copy of `backlog.js`, with a dropdown of **Active
+The Agents tab lists each repository shown in [the IDE's own list](#repositories), or a button to
+that tab while none is, with a dropdown of **Active
 account** — whichever account gh has active, the default — and each github.com account
 `gh auth status --json hosts` reports. The choice is kept in
 `<herdr app home>/backlog/github-accounts.json` as `{ "<owner/name>": "<login>" }`; Active account is
@@ -1546,11 +1546,12 @@ banner says every agent is stopped. Both come in the `list_session_requests` ans
 
 ### Layout settings
 
-The **Backlog settings** dialog is one window in three tabs — Layout, Agents
-([Launch settings](#launch-settings)) and Mods ([Mods update](#mods-update)) — hosted by
+The **Backlog settings** dialog is one window in four tabs — Layout, Agents
+([Launch settings](#launch-settings)), Repositories ([Repositories](#repositories)) and Mods ([Mods update](#mods-update)) — hosted by
 `backlog-area`. It opens on Layout from the layout button in the Menu's footer, beside Settings, or
 the palette's **Backlog layout settings**, and on Agents from the Agents header's gear or the
-palette's **Backlog agents settings** (`backlog-area.agent-settings`); an opener names the tab in
+palette's **Backlog agents settings** (`backlog-area.agent-settings`), and on Repositories from the
+**Choose repositories…** button in Reviews and New session; an opener names the tab in
 the shared `backlog.settingsTab` just before `mod.open`. Its body scrolls between the tabs and a
 footer holding Close.
 
@@ -1582,6 +1583,39 @@ Notifications page. The Menu's bell mode has no switch of its own: it goes with 
 `menu-modes` stack and never hides or shows a part, so a part turned off stays off in every mode.
 `mods/backlog-area/layout-settings.js`
 holds the rules, held by `tests/layout-settings.test.mjs` against the layout's own ids.
+
+#### Repositories
+
+The dialog's **Repositories** tab holds the repositories the IDE works with, its own list: no mod
+asks the Backlog app for one. [Reviews](#reviews), [New session](#new-session), the
+[GitHub account rows](#github-account-per-repository) and the [bell's](#needs-you) group names read
+it from `<herdr app home>/backlog/repositories.json`:
+
+```json
+{ "repositories": [{ "repository": "acme/webshop", "alias": "webshop", "folder": "D:/Repos/webshop", "shown": true }] }
+```
+
+| In the tab | Does |
+| --- | --- |
+| **Choose folder…** | adds the repository a picked folder is a clone of: `owner/name` from git's `origin`, the folder the clone itself when a worktree or subfolder was picked. A folder that is no clone, or has no GitHub origin, is refused and says so |
+| An `owner/name` and **Add** | adds one without a clone folder: Reviews and a pull request's Overview work, its changes and review sessions need the folder |
+| Short name | what the lists call it; Enter keeps it, empty is the repository's own name |
+| **Choose…**, **Clear** | its clone folder. A clone of another repository is kept, as a fork's is, and the row says in red whose it is; so does a folder that is gone |
+| **Shown** / **Hidden** | a hidden one stays in the list and is left out of Reviews, whose poll never reads it, of New session and of the account rows |
+| **Remove** | takes it off the list; nothing on disk or GitHub changes |
+
+While the list is empty the tab offers the repositories the IDE already knows, each ticked, and
+**Add** keeps the ticked ones. They come from the folders of herdr's terminals and spaces, New
+session's recent folders, `reviews.json`, `agent-settings.json` and `github-accounts.json`
+(`find-repositories.js`), never from Backlog. Nothing is added without that click. Until then
+Reviews keeps reading the repositories it last read, and New session lists the folders of live and
+recent sessions; both show **Choose repositories…**.
+
+A file that cannot be read whole counts for the part that can, and is never written over: the tab
+says what is wrong, and only **Replace the file** writes it, with the old text kept as
+`repositories.json.bak`. Each kept change sets the shared `backlog.repositories`, on which the other
+mods read the file again, so no restart is needed. `mods/backlog-area/repositories.js` holds the
+rules, copied byte for byte into the mods that read the list; `tests/repositories.test.mjs` holds them.
 
 #### Mods update
 
@@ -1715,8 +1749,8 @@ The questions are listed in the Menu's bell mode (`backlog-notify`, props `{ "ro
 last child of the [menu's](#the-menu-column) `menu-modes` stack: the filters, then the groups. The
 mode draws no header row; the count sits on the switcher's bell. It polls nothing itself.
 
-- **Groups.** One foldable group per project, with its count, named by the repository's alias from
-  `list_repositories`, else its owner/name. The questions without a repository sit under *No
+- **Groups.** One foldable group per project, with its count, named by the repository's short name in
+  [the IDE's list](#repositories), else its owner/name. The questions without a repository sit under *No
   project*, last; the other groups are ordered by their oldest open question, so a filter never
   reorders them, and the questions inside a group oldest first.
 - **Rows.** The title, then its kind, where it came from and its age; the picked one highlighted. A
@@ -1785,7 +1819,7 @@ shared("backlog.needsYou") // { count, sessions: [transcript id], questions: [{ 
 
 Each question carries its `repository` (owner/name, null without one), the `project` it is listed
 under (the alias, else the owner/name), its `kind` (`approval` or `question`) and its `source`; the
-bell reads `list_repositories` for the aliases at most every five minutes. Every copy of
+bell takes the aliases from [the IDE's list](#repositories). Every copy of
 `needs-you.js` — `backlog-notify`'s, `backlog-topbar`'s and `backlog-chat`'s — stays byte-equal.
 `sessions` holds each Claude session with an open question once, by the transcript id its
 `link_session` carries and the orchestrator labels its terminal with (`claude.session=<id>`);
@@ -1861,10 +1895,11 @@ the mode reads *No team member is waiting for your review.*, and with nothing le
 
 The read runs every 2 minutes while the window is visible, from the [top bar](#the-top-bar), so it
 runs in every mode and with the Menu collapsed, as the bell's does, and once more when the mode
-opens on a list older than 30 seconds. Each read asks Backlog for its repositories
-(`list_repositories`) and publishes the script's answer as `backlog.reviews`. The script keeps the
-repository list and the rows in `<herdr app home>/backlog/reviews.json`, so with Backlog closed the
-kept list is read again and the mode still works. After a herdr start the mode shows that kept list
+opens on a list older than 30 seconds. Each read covers the repositories
+shown in [the IDE's list](#repositories) and publishes the script's answer as `backlog.reviews`; a
+change to the list is read at once. The script keeps the repositories it read and the rows in
+`<herdr app home>/backlog/reviews.json`. While the list is missing or cannot be read, the kept
+repositories are read again and the mode says so, with **Choose repositories…**. After a herdr start the mode shows that kept list
 until the first read answers, and the top bar publishes it for the counts. A project that cannot be read keeps its last rows
 and says *Could not be read from GitHub.* with **Try again**, which reads that project alone; the
 others are unaffected. When GitHub answers for no project at all, the mode shows *Pull requests
@@ -1903,7 +1938,7 @@ tab](#the-remarks-tab)). The Overview shows, above the [skill cards](#the-review
 Every word from GitHub is drawn as text: nothing is rendered as Markdown, run or followed.
 
 On each pick the page runs `review.mjs` once: one `gh api graphql` call as the repository's account,
-then, when `list_repositories` names a clone folder for the repository, one `git fetch` there of
+then, when [the IDE's list](#repositories) holds a clone folder for the repository, one `git fetch` there of
 `refs/pull/<number>/head` into `refs/backlog/reviews/<number>` and the base branch into
 `refs/backlog/review-bases/<number>`, from `https://github.com/<owner/name>.git`. The account's token
 reaches that one git process as an HTTP header in git's environment (`GIT_CONFIG_*`), never in an
@@ -2036,7 +2071,7 @@ its skill cards: **Walkthrough** (`/backlog-herdr:pr-walkthrough`) and, only whi
 
 | Step | Does |
 | --- | --- |
-| Start | `tab.new` in the repository's clone folder (`list_repositories`), in the background (`focus: false`), named `Review <alias> #<number>`, running `bin/start-claude.ps1 --session-id <new id>` under the entry sessions' permission mode and the repository's account ([Launch settings](#launch-settings), [Accounts](#accounts)), with `--backlog-review --disallowedTools Edit,NotebookEdit,mcp__*` ([read-only](#held-read-only)); its first message is the skill and `https://github.com/<owner/name>/pull/<number>`. No worktree: the session reads the clone's files and the pull request through `walkthrough.mjs`. No card starts before the session's record has been read |
+| Start | `tab.new` in the repository's clone folder ([Repositories](#repositories)), in the background (`focus: false`), named `Review <alias> #<number>`, running `bin/start-claude.ps1 --session-id <new id>` under the entry sessions' permission mode and the repository's account ([Launch settings](#launch-settings), [Accounts](#accounts)), with `--backlog-review --disallowedTools Edit,NotebookEdit,mcp__*` ([read-only](#held-read-only)); its first message is the skill and `https://github.com/<owner/name>/pull/<number>`. No worktree: the session reads the clone's files and the pull request through `walkthrough.mjs`. No card starts before the session's record has been read |
 | Label | the terminal whose argv names the conversation gets `backlog.review=<owner/name>#<number>` and `claude.session=<id>`. Shaping, Agents and Projects leave a terminal with `backlog.review` out, so Work does not change; the session is reached from its page alone |
 | The other skill | `hc send` to the labelled terminal; an unlabelled one herdr restored on the same conversation is labelled and sent to; with none, the launcher on `--resume <id>`, under the account recorded at the start, with that skill as its first message, labelled again. A live session that is not held read-only is never sent to (below) |
 | Show progress | picks the terminal (`backlog.selectedSession` from `review`), shows the chat and focuses the tab; the Session header then offers *← webshop #412*, back to the page |
@@ -2275,12 +2310,13 @@ It asks git about new folders only while it shows. It starts a person's own Clau
 queue, never a review session: those start from a pull request's page and are held read-only
 ([the review session](#the-review-session)).
 
-In the middle, a little above it, the project select lists Backlog's repositories (`list_repositories`,
-by alias with owner/name beside, the archived ones and those with no clone folder left out), then the
+In the middle, a little above it, the project select lists the repositories shown in [the IDE's
+list](#repositories) (by short name with owner/name beside, those with no clone folder left out), then the
 recent folders that are not a repository's clone, then **Browse…** (herdr's `pickFolder`); the chosen
 one is checked, and the last folder used is chosen while it is offered, else the first repository.
-When Backlog cannot be read, or offers no repository with a clone, the clone of every repository a
-live session works in (git's common dir), the live sessions' folders and the recent starts stand in. At the bottom, where the chat's composer sits,
+When the list is missing, cannot be read or offers no repository with a clone, the clone of every repository a
+live session works in (git's common dir), the live sessions' folders and the recent starts stand in, under a
+**Choose the repositories listed here…** row that opens the Repositories tab. At the bottom, where the chat's composer sits,
 one box — *Describe a task or ask a question*, Enter starts, Shift+Enter a new line — and under it
 the chips, each with a small dropdown of its own:
 

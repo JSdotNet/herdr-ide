@@ -137,7 +137,7 @@ export const NEW_SESSION_COMMAND = "new-session";
 // opener asked for another just before: the palette's "Backlog agents settings" (backlog-area's
 // own command, `backlog-area.agent-settings`) and the Agents header's gear (backlog-agents) ask for
 // Agents by writing { tab, at } to the shared SETTINGS_TAB before `mod.open`.
-export const SETTINGS_TABS = Object.freeze(["layout", "agents", "mods"]);
+export const SETTINGS_TABS = Object.freeze(["layout", "agents", "repositories", "mods"]);
 export const SETTINGS_TAB = "backlog.settingsTab";
 export const AGENT_SETTINGS_COMMAND = "agent-settings";
 

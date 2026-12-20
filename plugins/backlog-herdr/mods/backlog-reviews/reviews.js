@@ -19,6 +19,17 @@ export const CUT = "This list is not complete: the repository has more open pull
 // `kept` while the kept list has not been looked for yet.
 export const UNREAD = "unread";
 
+// What the mode says of a repository list that names nothing to read, or not all of it, with the way
+// to the dialog's Repositories tab; null when the list is in order or not read yet. Until the person
+// makes a list, the repositories last read are read again, so their rows stay.
+export function listNote(list) {
+  if (!list) return null;
+  if (list.state === "missing") return "Choose the repositories whose pull requests are listed here. Until then the ones last read are.";
+  if (list.problem !== null) return `The list of repositories cannot be read whole: ${list.problem}`;
+  if (list.repositories.length === 0) return "No repositories yet: add the ones whose pull requests you want here.";
+  return list.repositories.some((r) => r.shown) ? null : "Every repository is hidden, so no pull requests are listed.";
+}
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;

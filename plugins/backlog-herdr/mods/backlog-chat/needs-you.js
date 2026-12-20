@@ -74,12 +74,12 @@ export function projectKey(repository) {
   return typeof repository === "string" ? repository.trim().toLowerCase() : "";
 }
 
-// list_repositories' answer as { <projectKey>: alias }, for publish.
-export function aliasesOf(answer) {
-  const list = Array.isArray(answer) ? answer : Array.isArray(answer?.repositories) ? answer.repositories : [];
+// The person's repository list ([{ repository, alias }], the top bar's repositories.js) as
+// { <projectKey>: alias }, for publish.
+export function aliasesOf(repositories) {
   const aliases = {};
-  for (const r of list) {
-    const key = projectKey(r?.fullName);
+  for (const r of repositories ?? []) {
+    const key = projectKey(r?.repository);
     const alias = typeof r?.alias === "string" ? r.alias.trim() : "";
     if (key && alias) aliases[key] = alias;
   }

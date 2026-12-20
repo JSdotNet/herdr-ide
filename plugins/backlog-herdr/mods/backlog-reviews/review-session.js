@@ -41,8 +41,7 @@ export const SKILLS = Object.freeze([
   Object.freeze({ id: "review", title: "Review", command: "/backlog-herdr:pr-review", skill: "pr-review", what: "Claude looks for problems and drafts remarks. You decide which ones are posted.", act: "Review it" }),
 ]);
 
-export const NO_CLONE_CARD = "Clone this repository first: Backlog has no clone folder for it, and the session works there.";
-export const NO_BACKLOG_CARD = "Backlog could not be asked where this repository is cloned. Open Backlog, then pick the pull request again.";
+export const NO_CLONE_CARD = "Clone this repository first, then set its clone folder in Backlog settings, Repositories: the session works there.";
 export const NO_POLICY_CARD = "Install or update the backlog-herdr plugin for this session's account first: it is not installed there as backlog-herdr@jsdotnet-backlog, the installed one has no review hook, or it lets a call through when its hook fails, so the session could not be held read-only.";
 export const OLD_LAUNCHER = "Update the Backlog mods first, from the Mods tab: the installed launcher does not take --backlog-review, so the session could not be held read-only.";
 export const LOOKING = "Looking up where this repository is cloned…";
@@ -202,8 +201,8 @@ export const hasSkill = (skills, name) => Array.isArray(skills) && skills.includ
 
 // The cards the Overview draws, in SKILLS order; Review only while the installed plugin has its
 // skill. Each: { id, title, command, what, state, waiting, text, actions: [{ id, label, primary }],
-// disabled, again } — `again`, on a done card, why it cannot be run again now, else null. `clone` is the clone folder, `false` when Backlog could not be asked, null when it has
-// none, undefined while it is asked. `ready` is false until the session's record has been read. `busy` is the id of a skill whose start or send is under way, `error` a failed one's reason.
+// disabled, again } — `again`, on a done card, why it cannot be run again now, else null. `clone` is the clone folder, null when it has
+// none, undefined while it is looked up. `ready` is false until the session's record has been read. `busy` is the id of a skill whose start or send is under way, `error` a failed one's reason.
 // `policy` is false when the session's account has no plugin with the review hook (NO_POLICY_CARD).
 export function cardsOf({ skills = [], clone, ready = true, policy = true, record = null, outputs = {}, outputsAt = {}, session = null, waiting = false, busy = null, error = null } = {}) {
   const shown = SKILLS.filter((s) => s.id === "walk" || hasSkill(skills, s.skill));
@@ -233,7 +232,6 @@ export function startBlocked({ ready = true, policy = true, clone, busy = null, 
   if (policy === false) return NO_POLICY_CARD;
   if (clone === undefined) return LOOKING;
   if (clone === null) return NO_CLONE_CARD;
-  if (clone === false) return NO_BACKLOG_CARD;
   if (busy || running) return `Waits for ${running ? running.title.toLowerCase() : "the start"} to finish.`;
   return null;
 }
