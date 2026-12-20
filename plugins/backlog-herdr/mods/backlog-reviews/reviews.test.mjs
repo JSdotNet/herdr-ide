@@ -9,7 +9,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { DELETED_AUTHOR, PAGES, PLACES, collect, keptFrom, placeOf, queryArgs, repositoriesOf, reviewsPath, rowsFrom } from "./reviews.mjs";
-import { listNote, ALL_PROJECTS, CUT, EVERYONE, FAILURE, MENU_CHILD, MENU_STACK, NO_MATCH, NO_REVIEWS, PROJECT_FAILURE, READING, UNREAD, ageOf, filtersOf, shownIn, viewOf } from "./reviews.js";
+import { listNote, listedIn, ALL_PROJECTS, CUT, EVERYONE, FAILURE, MENU_CHILD, MENU_STACK, NO_MATCH, NO_REVIEWS, PROJECT_FAILURE, READING, UNREAD, ageOf, filtersOf, shownIn, viewOf } from "./reviews.js";
 import { MENU_MODES, MENU_STACK as AREA_MENU_STACK } from "../backlog-area/menu-modes.js";
 import { REVIEWS, POLL_MS, STALE_MS, documentFrom, isStale, keptPath, readKept, polledFrom, readReviews, scriptArgs, scriptPath } from "./reviews-poll.js";
 
@@ -216,6 +216,21 @@ test("rows say their place and age; only places 1 and 2 are said as waiting on y
   assert.equal(pay.count, 0);
   assert.deepEqual(pay.rows.map((r) => [r.author, r.number, r.state]), [["Ada", 7, "open 5h"]]);
   assert.equal(ageOf(NOW - 30_000, NOW), "1m");
+});
+
+test("two repositories with one short name go by owner/name, so the filter tells them apart", () => {
+  const row = { number: 1, title: "t", author: "Ada", place: 1 };
+  const doc = { projects: [{ repository: "acme/webshop", alias: "webshop", rows: [row] }, { repository: "me/webshop", alias: "webshop", rows: [row] }] };
+  assert.deepEqual(filtersOf(doc).projects, [ALL_PROJECTS, "acme/webshop", "me/webshop"]);
+  assert.deepEqual(viewOf(doc, { project: "me/webshop" }, {}, NOW).groups.map((g) => g.repository), ["me/webshop"]);
+});
+
+test("a repository hidden or taken off the list leaves the mode before the next read; a list not whole hides none", () => {
+  const doc = { projects: [{ repository: "acme/a", rows: [] }, { repository: "acme/b", rows: [] }, { repository: "acme/c", rows: [] }] };
+  const list = { state: "ok", problem: null, repositories: [{ repository: "Acme/A", shown: true }, { repository: "acme/b", shown: false }] };
+  assert.deepEqual(listedIn(doc, list).projects.map((p) => p.repository), ["acme/a"]);
+  for (const other of [null, { ...list, state: "missing", repositories: [] }, { ...list, problem: "x" }]) assert.equal(listedIn(doc, other), doc);
+  assert.equal(listedIn(null, list), null);
 });
 
 test("the filters narrow by project and team member; a vanished pick falls back to all", async () => {

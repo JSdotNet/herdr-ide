@@ -37,7 +37,7 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Read delivery runs and their stages | `list_runs`, `get_run` |
 | Read devbook chapters, their notes and a record's workflow state | `list_knowledge_contexts`, `list_knowledge_chapters`, `read_knowledge_chapter`, `devbook_list_notes`, `list_annotations`, `devbook_get_state` |
 | Read the needs-you list | `list_needs_you`: the open questions |
-| Read Backlog's repositories: owner/name, alias, clone folder, archived — never a token. No mod calls it: they read [the IDE's own list](#repositories); mods installed before 0.54.0 still do | `list_repositories` |
+| Read Backlog's repositories: owner/name, alias, clone folder, archived — never a token. No mod calls it: they read [the IDE's own list](#repositories); mods installed before 0.55.0 still do | `list_repositories` |
 | Answer a question | `answer_question`, as this desktop |
 | Start a session for a prompt entry | `start_session` |
 | Post a Devbook note | `devbook_post_note` |
@@ -1598,9 +1598,9 @@ it from `<herdr app home>/backlog/repositories.json`:
 | In the tab | Does |
 | --- | --- |
 | **Choose folder…** | adds the repository a picked folder is a clone of: `owner/name` from git's `origin`, the folder the clone itself when a worktree or subfolder was picked. A folder that is no clone, or has no GitHub origin, is refused and says so |
-| An `owner/name` and **Add** | adds one without a clone folder: Reviews and a pull request's Overview work, its changes and review sessions need the folder |
-| Short name | what the lists call it; Enter keeps it, empty is the repository's own name |
-| **Choose…**, **Clear** | its clone folder. A clone of another repository is kept, as a fork's is, and the row says in red whose it is; so does a folder that is gone |
+| An `owner/name` and **Add** | adds one without a clone folder: Reviews and a pull request's Overview work; New session, its changes and its review sessions need the folder |
+| Short name | what the lists call it; Enter keeps it, empty is the repository's own name. Reviews names two that share one by owner/name |
+| **Choose…**, **Clear** | its clone folder. A clone of another repository is kept, as a fork's is, and the row says in red whose it is; so does a folder that is gone or that git cannot check |
 | **Shown** / **Hidden** | a hidden one stays in the list and is left out of Reviews, whose poll never reads it, of New session and of the account rows |
 | **Remove** | takes it off the list; nothing on disk or GitHub changes |
 
@@ -1613,7 +1613,7 @@ recent sessions; both show **Choose repositories…**.
 
 A file that cannot be read whole counts for the part that can, and is never written over: the tab
 says what is wrong, and only **Replace the file** writes it, with the old text kept as
-`repositories.json.bak`. Each kept change sets the shared `backlog.repositories`, on which the other
+`repositories.json.bak`; a file that cannot be opened at all has no such button. Each kept change sets the shared `backlog.repositories`, on which the other
 mods read the file again, so no restart is needed. `mods/backlog-area/repositories.js` holds the
 rules, copied byte for byte into the mods that read the list; `tests/repositories.test.mjs` holds them.
 
@@ -1861,8 +1861,8 @@ menu](#the-session-menu) they open.
 
 ### Reviews
 
-`backlog-reviews` is the Reviews mode: every pull request still open in Backlog's repositories that
-are not archived, by someone else, also when nobody asked for the person's review. Drafts, bots
+`backlog-reviews` is the Reviews mode: every pull request still open in the repositories shown in
+[the IDE's list](#repositories), by someone else, also when nobody asked for the person's review. Drafts, bots
 and anything opened by one of the accounts gh is signed in with are left out. A pull request whose
 author's account is gone is listed, its author shown as *deleted account*. It reads GitHub
 through gh, not Backlog's own pull request contract: `reviews.mjs`, a Node script beside the mod,
@@ -1897,7 +1897,7 @@ The read runs every 2 minutes while the window is visible, from the [top bar](#t
 runs in every mode and with the Menu collapsed, as the bell's does, and once more when the mode
 opens on a list older than 30 seconds. Each read covers the repositories
 shown in [the IDE's list](#repositories) and publishes the script's answer as `backlog.reviews`; a
-change to the list is read at once. The script keeps the repositories it read and the rows in
+change to the list starts a read, and a hidden repository leaves the mode before that read ends. The script keeps the repositories it read and the rows in
 `<herdr app home>/backlog/reviews.json`. While the list is missing or cannot be read, the kept
 repositories are read again and the mode says so, with **Choose repositories…**. After a herdr start the mode shows that kept list
 until the first read answers, and the top bar publishes it for the counts. A project that cannot be read keeps its last rows
@@ -2316,7 +2316,8 @@ recent folders that are not a repository's clone, then **Browse…** (herdr's `p
 one is checked, and the last folder used is chosen while it is offered, else the first repository.
 When the list is missing, cannot be read or offers no repository with a clone, the clone of every repository a
 live session works in (git's common dir), the live sessions' folders and the recent starts stand in, under a
-**Choose the repositories listed here…** row that opens the Repositories tab. At the bottom, where the chat's composer sits,
+**Choose the repositories listed here…** row that opens the Repositories tab (*Set a clone folder…*
+when the list holds only repositories without one). At the bottom, where the chat's composer sits,
 one box — *Describe a task or ask a question*, Enter starts, Shift+Enter a new line — and under it
 the chips, each with a small dropdown of its own:
 

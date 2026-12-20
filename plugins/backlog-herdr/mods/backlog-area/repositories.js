@@ -52,9 +52,9 @@ export function listFrom(text) {
   try {
     given = JSON.parse(String(text).replace(/^\uFEFF/, ""));
   } catch {
-    return { state: "broken", repositories: [], problem: "it is not JSON" };
+    return { state: "broken", repositories: [], problem: "it is not JSON." };
   }
-  if (!Array.isArray(given?.repositories)) return { state: "broken", repositories: [], problem: "it holds no list of repositories" };
+  if (!Array.isArray(given?.repositories)) return { state: "broken", repositories: [], problem: "it holds no list of repositories." };
   const repositories = [];
   const problems = [];
   for (const value of given.repositories) {

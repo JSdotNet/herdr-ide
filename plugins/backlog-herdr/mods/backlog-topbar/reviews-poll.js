@@ -1,8 +1,9 @@
 // The Reviews poll: running reviews.mjs and publishing its document as backlog.reviews. The top bar
 // runs it every POLL_MS while the window is visible, so it runs in every mode and with the Menu
 // collapsed, as the bell's poll does; the Reviews mode runs it when it opens on a list older than
-// STALE_MS, and for a group's Try again; both read again after the repository list changed. Until the first read of a herdr start answers, the list
-// reviews.mjs kept on disk stands in (readKept). Free of herdr: the caller passes herdr's exec and
+// STALE_MS, and for a group's Try again; both read again after the
+// repository list changed. Until the first read of a herdr start answers, the list reviews.mjs kept
+// on disk stands in (readKept). Free of herdr: the caller passes herdr's exec and
 // readTextFile. The canonical copy lives in mods/backlog-reviews; backlog-topbar holds a byte for
 // byte copy, held by tests/shared-copies.test.mjs.
 

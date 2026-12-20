@@ -1,6 +1,6 @@
 // Reviews: the Menu's Reviews mode (backlog-area's menu-modes.js), the team members' open pull
-// requests in the shown repositories of the person's list (./repositories.js) — also when nobody asked for the
-// person's review. The document is reviews.mjs's, read through gh as the account chosen per
+// requests in the shown repositories of the person's list (./repositories.js) — also when nobody
+// asked for the person's review. The document is reviews.mjs's, read through gh as the account chosen per
 // repository, published by the top bar's poll as backlog.reviews (./reviews-poll.js) and kept on
 // disk, so the mode never needs the Backlog app, and draws the kept list after a herdr start
 // until the first read answers.
@@ -47,7 +47,7 @@ import { launchProfile, profileArguments } from "./agent-settings.js";
 import { button as buttonStyle, fonts, message as messageStyle, palette, row as rowStyle } from "./backlog-theme.js";
 import { REPOSITORIES_CHANGED, REPOSITORIES_TAB, SETTINGS_ASK, folderOf, readList } from "./repositories.js";
 import { REVIEWS, isStale, readKept, readReviews } from "./reviews-poll.js";
-import { NO_MATCH, UNREAD, listNote, shownIn, viewOf } from "./reviews.js";
+import { NO_MATCH, UNREAD, listNote, listedIn, shownIn, viewOf } from "./reviews.js";
 import { OPEN_PAGE, PICKED_REVIEW, REVIEW_CHANGES, SELECTED, changesOf, pageOf, pickOf, reviewKey, rowOf } from "./review-page.js";
 import { FIND_MS, NO_CLONE_CARD, REPORT_MS, keyParts, accountOf, cardsOf, deliveryOf, openedTab, recordOf, sessionKey, sessionLabels, sessionTabName, sessionTerminal, sessionsToEnd, skillMessage, startArguments, startRefusal, startedTerminal, undoStart } from "./review-session.js";
 import { ASK_LABEL, REVIEW_JUMP, askText, jumpOf, openJumpOf, placeOf, restLabel, walkTabOf } from "./walkthrough-tab.js";
@@ -1063,8 +1063,7 @@ export default class Reviews extends View {
   render() {
     const t = palette(theme());
     if (props()?.view === "review") return this.renderPage(t);
-    const doc = shared(REVIEWS) ?? null;
-    const view = viewOf(doc, this.picked, this.folded, Date.now(), this.failed, this.kept);
+    const view = viewOf(listedIn(shared(REVIEWS) ?? null, this.list), this.picked, this.folded, Date.now(), this.failed, this.kept);
     const f = view.filters;
     const note = listNote(this.list);
     return v_flex()
@@ -1078,7 +1077,7 @@ export default class Reviews extends View {
       .text_size(13)
       .text_color(t.foreground)
       .when(note !== null, (el) => el.child(v_flex().id("reviews-list-note").flex_none().p(4).pb(8).gap(8)
-        .child(messageStyle(div().id("reviews-list-note-text"), { tone: "info" }).child(div().flex_1().child(note)))
+        .child(messageStyle(h_flex().id("reviews-list-note-text"), { tone: "info", marker: div() }).child(div().flex_1().min_w(0).child(note)))
         .child(h_flex().child(buttonStyle(div().id("reviews-repositories")).flex_none().cursor_pointer()
           .on_click(() => { setShared(SETTINGS_ASK, { tab: REPOSITORIES_TAB, at: Date.now() }); run("mod.open", { name: "backlog-area" }); })
           .child("Choose repositories…")))))

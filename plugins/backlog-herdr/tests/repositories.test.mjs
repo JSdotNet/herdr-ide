@@ -70,9 +70,9 @@ test("adding, changing, hiding and removing a repository", () => {
 // herdr's exec, on real git.
 const exec = async (command, args) => {
   try {
-    return { code: 0, stdout: execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }) };
-  } catch {
-    return { code: 1, stdout: "" };
+    return { code: 0, stdout: execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }) };
+  } catch (e) {
+    return { code: 1, stdout: "", stderr: String(e.stderr ?? "") };
   }
 };
 const real = (p) => fs.realpathSync.native(p).replace(/\\/g, "/").toLowerCase();
@@ -94,15 +94,22 @@ test("git tells a clone by its origin, from a folder inside it and from a worktr
       assert.equal(real(got.clone), real(clone), folder);
     }
     fs.mkdirSync(path.join(dir, "plain"));
-    assert.deepEqual(await inspect(path.join(dir, "plain"), { exec }), { clone: null, repository: null });
-    assert.deepEqual(await inspect(path.join(dir, "gone"), { exec }), { clone: null, repository: null });
+    assert.deepEqual(await inspect(path.join(dir, "plain"), { exec }), { clone: null, repository: null, reason: "is no git clone." });
+    assert.deepEqual(await inspect(path.join(dir, "gone"), { exec }), { clone: null, repository: null, reason: "is not there, or cannot be opened." });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
+test("a folder git could not look into is not called one without a clone", async () => {
+  const said = async (answer) => (await inspect("D:/x", { exec: answer })).reason;
+  assert.equal(await said(async () => { throw new Error("timed out"); }), "could not be checked: git did not answer.");
+  assert.equal(await said(async () => ({ code: 128, stdout: "", stderr: "fatal: detected dubious ownership in repository at 'D:/x'\nTo add an exception" })), "could not be checked: detected dubious ownership in repository at 'D:/x'");
+});
+
 test("a folder that does not fit its repository says why", () => {
   const rows = [
+    [{ clone: null, repository: null, reason: "is not there, or cannot be opened." }, "D:/x is not there, or cannot be opened."],
     [{ clone: null, repository: null }, "D:/x is no git clone."],
     [{ clone: "D:/x", repository: null }, "D:/x has no GitHub origin, so it cannot be checked against acme/api."],
     [{ clone: "D:/x", repository: "acme/webshop" }, "D:/x is a clone of acme/webshop, not acme/api."],

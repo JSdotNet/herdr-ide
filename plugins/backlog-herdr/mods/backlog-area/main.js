@@ -51,8 +51,8 @@ import {
   settingsText as agentSettingsText, withAccount, withAgentAccount, withAgentModel, withFolder, withProfile, withRepositoryAccount, withoutAccount,
 } from "./agent-settings.js";
 import { claudeFiles } from "./claude-files.js";
-import { folderProblem, inspect, offerOf } from "./find-repositories.js";
-import { REPOSITORIES_CHANGED, REPOSITORIES_TAB, entryOf, listFrom, listText, repositoriesPath, shownOf, withChange, withRepository, withoutRepository } from "./repositories.js";
+import { folderProblem, inBatches, inspect, offerOf } from "./find-repositories.js";
+import { REPOSITORIES_CHANGED, REPOSITORIES_TAB, entryOf, folderOf, listFrom, listText, repositoriesPath, shownOf, withChange, withRepository, withoutRepository } from "./repositories.js";
 import { accountsFromStatus, choiceFor, choiceState, choicesFrom, choicesText, githubAccountsPath, withChoice } from "./github-accounts.js";
 import { MENU_STARTED, railButtons, selectMode, startReset, switcherButtons } from "./menu-modes.js";
 import { PICKED_REVIEW, SELECTED, backToReview, followedSessionName, sessionHeaderKind, sessionHeaderName, sessionHeaderTip } from "./scope.js";
@@ -569,8 +569,9 @@ export default class Area extends View {
       if (offering) d.offer = null;
       cx.notify();
       if (!offering) return this.checkFolders(cx);
-      const offer = await findRepositories(d.repositories).catch(() => []);
-      d.offer = offer.map((r) => ({ ...r, on: true }));
+      const offer = await this.findOffer();
+      // The list may have grown while git was asked.
+      d.offer = offer.filter((r) => !entryOf(d.repositories, r.repository));
       cx.notify();
     });
     cx.spawn(async (cx) => this.loadGithub(cx));
@@ -972,7 +973,8 @@ export default class Area extends View {
         .content(v_flex().w(240).p(4).gap(1).mt(4).rounded(8).bg(t.popover).border(1).border_color(t.border).children(options)));
   }
 
-  // GitHub account per repository: which account gh runs as for each shown repository. Only the review features read it; every other gh call runs as gh's active account.
+  // GitHub account per repository: which account gh runs as for each shown repository. Only the
+  // review features read it; every other gh call runs as gh's active account.
   githubBlock(t) {
     const g = this.github;
     const repositories = shownOf(this.repos.repositories).map((r) => r.repository);
@@ -1056,6 +1058,11 @@ export default class Area extends View {
       .child(hint(t, "A change applies to the next start. Read installed plugin files hands Claude a settings file allowing Read(<the account's folder>/plugins/cache/**), ~/.claude's for Default, and nothing more."));
   }
 
+  // What to offer for an empty list, each ticked.
+  async findOffer() {
+    return (await findRepositories([]).catch(() => [])).map((r) => ({ ...r, on: true }));
+  }
+
   // Applies one change to the repository list and keeps it, as changeAgents does: a change refused
   // leaves the list as it was and says why; `onKept` runs only once it is kept. A list with a part
   // that cannot be read is not written: Replace does that on purpose.
@@ -1076,10 +1083,13 @@ export default class Area extends View {
     d.note = null;
     cx.spawn(async (cx) => {
       try {
+        // Looked up before the mods hear of it: Reviews drops the repositories it last read once the list is empty.
+        const found = next.length === 0 ? await this.findOffer() : null;
         d.text = await saveRepositories(d.text, next);
         d.repositories = next;
         d.state = "ok";
-        d.offer = (d.offer ?? []).filter((r) => !entryOf(next, r.repository));
+        if (found) d.offer = found;
+        else if (d.offer) d.offer = d.offer.filter((r) => !entryOf(next, r.repository));
         this.syncAliases();
         onKept?.();
       } catch (e) {
@@ -1098,15 +1108,17 @@ export default class Area extends View {
   // kept beside it.
   replaceRepositories(cx) {
     const d = this.repos;
-    if (d.busy || !d.loaded || d.problem === null) return;
+    if (d.busy || !d.loaded || d.problem === null || d.text === null) return;
     d.busy = true;
     d.error = null;
     cx.spawn(async (cx) => {
       try {
         const backup = `${repositoriesPath(appHome())}.bak`;
-        if (d.text !== null) await writeTextFile(backup, d.text, await readTextFile(backup));
+        await writeTextFile(backup, d.text, await readTextFile(backup));
+        const found = d.repositories.length === 0 ? await this.findOffer() : null;
         d.text = await saveRepositories(d.text, d.repositories);
         Object.assign(d, { state: "ok", problem: null, note: "The old file is kept beside it as repositories.json.bak." });
+        if (found) d.offer = found;
       } catch (e) {
         Object.assign(d, await loadRepositories());
         this.syncAliases({ reset: true });
@@ -1118,12 +1130,15 @@ export default class Area extends View {
     cx.notify();
   }
 
-  // Asks git what is wrong with each kept clone folder: gone, no clone, another repository's.
+  // Asks git what is wrong with each clone folder not checked yet: gone, no clone, another repository's.
   async checkFolders(cx) {
-    const d = this.repos;
-    const checked = await Promise.all(d.repositories.filter((r) => r.folder).map(async (r) =>
-      [r.repository, { folder: r.folder, text: folderProblem(r.folder, r.repository, await inspect(r.folder, { exec })) }]));
-    d.warnings = Object.fromEntries(checked);
+    const { repositories, warnings } = this.repos;
+    const unchecked = repositories.filter((r) => r.folder && warnings[r.repository]?.folder !== r.folder);
+    if (!unchecked.length) return;
+    await inBatches(unchecked, async ({ repository, folder }) => {
+      const text = folderProblem(folder, repository, await inspect(folder, { exec }));
+      if (folderOf(this.repos.repositories, repository) === folder) warnings[repository] = { folder, text };
+    });
     cx.notify();
   }
 
@@ -1155,13 +1170,14 @@ export default class Area extends View {
     cx.spawn(async (cx) => {
       const picked = await pickFolder({ prompt: "Add this clone" }).catch(() => null);
       if (!picked) return;
-      const { clone, repository } = await inspect(picked, { exec });
-      const refused = !clone ? `${picked} is no git clone.` : !repository ? `${clone} has no GitHub origin. Add its owner/name below, then choose this folder for it.` : null;
+      const { clone, repository, reason } = await inspect(picked, { exec });
+      const refused = !clone ? `${picked} ${reason}` : !repository ? `${clone} has no GitHub origin. Add its owner/name below, then choose this folder for it.` : null;
       if (refused) {
         this.repos.error = refused;
         cx.notify();
         return;
       }
+      while (this.repos.busy) await cx.sleep(50);
       const listed = entryOf(this.repos.repositories, repository);
       this.changeRepositories(cx, (l) => (listed && !listed.folder ? withChange(l, repository, { folder: clone }) : withRepository(l, { repository, folder: clone })));
     });
@@ -1173,12 +1189,13 @@ export default class Area extends View {
     cx.spawn(async (cx) => {
       const picked = await pickFolder({ prompt: `Clone of ${repository}` }).catch(() => null);
       if (!picked) return;
-      const { clone } = await inspect(picked, { exec });
+      const { clone, reason } = await inspect(picked, { exec });
       if (!clone) {
-        this.repos.error = `${picked} is no git clone.`;
+        this.repos.error = `${picked} ${reason}`;
         cx.notify();
         return;
       }
+      while (this.repos.busy) await cx.sleep(50);
       this.changeRepositories(cx, (l) => withChange(l, repository, { folder: clone }));
     });
   }
@@ -1200,7 +1217,7 @@ export default class Area extends View {
           .child(switchView(t, shown)))
         .child(small("listed-remove", "Remove", (cx) => this.changeRepositories(cx, (l) => withoutRepository(l, repository)))))
       .child(h_flex().flex_none().h(28).px(8).gap(8).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(folder ?? "No clone folder: its changes and review sessions need one"))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(folder ?? "No clone folder: New session, its changes and reviews need one"))
         .child(small("listed-folder", "Choose…", (cx) => this.chooseClone(cx, repository)))
         .when(folder !== null, (el) => el.child(small("listed-clear", "Clear", (cx) => this.changeRepositories(cx, (l) => withChange(l, repository, { folder: null }))))))
       .when(problem !== null, (el) => el.child(div().flex_none().px(8).pb(4).text_size(11).text_color(t.errorText).child(problem)));
@@ -1211,7 +1228,7 @@ export default class Area extends View {
     const d = this.repos;
     if (d.offer === null) return hint(t, "Looking for the repositories you already work in…");
     const ticked = d.offer.filter((r) => r.on);
-    const add = (cx) => this.changeRepositories(cx, (l) => ticked.reduce((list, r) => withRepository(list, r), l));
+    const add = (cx) => this.changeRepositories(cx, (l) => ticked.reduce((list, r) => (entryOf(list, r.repository) ? list : withRepository(list, r)), l));
     const row = (r) => h_flex().id(`offer-${r.repository}`).flex_none().h(30).px(8).gap(8).items_center().rounded(5).cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { r.on = !r.on; cx.notify(); })
@@ -1237,9 +1254,9 @@ export default class Area extends View {
       .child(hint(t, "The repositories Reviews reads and New session offers, with the GitHub account rows on the Agents tab. A hidden one stays here and is left out there."))
       .when(d.problem !== null, (el) => el.child(v_flex().flex_none().gap(6)
         .child(messageStyle(h_flex().flex_none().mx(8), { marker: div() })
-          .child(div().flex_1().min_w(0).child(`${repositoriesPath(appHome())} cannot be read whole: ${d.problem} Correct the file and reopen this dialog, or replace it with what is listed here.`)))
-        .child(h_flex().flex_none().px(8).child(buttonStyle(div().id("repositories-replace")).flex_none().h(24).text_size(11).cursor_pointer()
-          .on_click((_e, cx) => this.replaceRepositories(cx)).child("Replace the file")))))
+          .child(div().flex_1().min_w(0).child(`${repositoriesPath(appHome())} cannot be read whole: ${d.problem} Correct the file and reopen this dialog${d.text === null ? "" : ", or replace it with what is listed here"}.`)))
+        .when(d.text !== null, (el) => el.child(h_flex().flex_none().px(8).child(buttonStyle(div().id("repositories-replace")).flex_none().h(24).text_size(11).cursor_pointer()
+          .on_click((_e, cx) => this.replaceRepositories(cx)).child("Replace the file"))))))
       .when(d.note !== null, (el) => el.child(messageStyle(h_flex().flex_none().mx(8), { tone: "info", marker: div() })
         .child(div().flex_1().min_w(0).child(d.note))))
       .when(offering, (el) => el.child(this.offerBlock(t)))

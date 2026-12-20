@@ -704,7 +704,7 @@ export default class NewSessionView {
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => { this.drop = null; setShared(SETTINGS_ASK, { tab: REPOSITORIES_TAB, at: Date.now() }); run("mod.open", { name: "backlog-area" }); cx.notify(); })
       .child(div().w(14).flex_none())
-      .child(div().flex_1().min_w(0).child("Choose the repositories listed here…"));
+      .child(div().flex_1().min_w(0).child(this.repositories.length ? "Set a clone folder to list your repositories here…" : "Choose the repositories listed here…"));
   }
 
   browseRow(t, id) {

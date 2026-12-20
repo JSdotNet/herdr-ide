@@ -30,6 +30,13 @@ export function listNote(list) {
   return list.repositories.some((r) => r.shown) ? null : "Every repository is hidden, so no pull requests are listed.";
 }
 
+// The document without the repositories the list hides or no longer holds, so they leave the mode
+// before the next read ends. A list that is missing or not whole leaves the document as it is.
+export function listedIn(doc, list) {
+  if (!doc || list?.state !== "ok" || list.problem !== null) return doc;
+  return { ...doc, projects: (doc.projects ?? []).filter((p) => list.repositories.some((r) => r.shown && r.repository.toLowerCase() === String(p.repository).toLowerCase())) };
+}
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -79,7 +86,12 @@ export function stateOf(row, now) {
   }
 }
 
-const projectsOf = (doc) => (Array.isArray(doc?.projects) ? doc.projects : []);
+// The document's projects. Two repositories may share a short name, a fork and its source say: each
+// then goes by its owner/name, so a filter or a header never means both.
+function projectsOf(doc) {
+  const projects = Array.isArray(doc?.projects) ? doc.projects : [];
+  return projects.map((p) => (projects.some((o) => o !== p && o.alias === p.alias) ? { ...p, alias: p.repository } : p));
+}
 const uniq = (list) => [...new Set(list)];
 
 // The filters' choices and picks: { projects, people, project, person, shown }. Hidden while there
