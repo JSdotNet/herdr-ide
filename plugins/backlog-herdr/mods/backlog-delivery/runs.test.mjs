@@ -1,5 +1,5 @@
 // node --test runs.test.mjs
-// The reader against recorded run files (./fixtures/home, free text removed) and against small
+// The reader against recorded run files (tests/fixtures/runs-home, free text removed) and against small
 // made-up folders for what the recordings do not hold. Its file reads are claude-files.js's
 // { list, readText }; here plain node reads, or a map of paths to text.
 import { test } from "node:test";
@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { RunFiles, folderKey, mergeRuns, placesOf, runFrom } from "./runs.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const FIXTURES = path.join(HERE, "fixtures", "home").replace(/\\/g, "/");
+const FIXTURES = path.join(HERE, "..", "..", "tests", "fixtures", "runs-home").replace(/\\/g, "/");
 const PRICING = "D:\\work\\shop-pricing";
 const CHECKOUT = "D:\\work\\shop-checkout";
 const CLONE = "D:\\work\\shop";

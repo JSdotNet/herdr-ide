@@ -34,7 +34,7 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Read goals | `list_goals` |
 | Read the session queue and the answers waiting delivery | `list_session_requests`, `list_deliveries` |
 | Read session states | `list_sessions` |
-| Read delivery runs and their stages | `list_runs`, `get_run` |
+| Read delivery runs and their stages. No mod calls them: they read [the run files](#the-run-files); mods installed before 0.57.0 still do | `list_runs`, `get_run` |
 | Read devbook chapters, their notes and a record's workflow state | `devbook_list_contexts`, `devbook_list_chapters`, `devbook_read_chapter`, `devbook_list_notes`, `list_annotations`, `devbook_get_state` |
 | Read the needs-you list | `list_needs_you`: the open questions |
 | Read Backlog's repositories: owner/name, alias, clone folder, archived — never a token. No mod calls it: they read [the IDE's own list](#repositories); mods installed before 0.55.0 still do | `list_repositories` |
@@ -1205,27 +1205,45 @@ a time. `mods/backlog-artifacts/artifacts.js` folds the transcript, held by `art
 
 `backlog-delivery` is the Delivery tab of the tool panes, the design's Delivery artboard: the one
 delivery run of the task session picked in the menu (`backlog.selectedSession`), else of the
-focused tab's agent, as Backlog's delivery surface records it. Its tab is drawn while `list_runs`
-for the worktree has a run naming the session — not merely the newest run there — or the pick is a
-run question (`delivery.js` `hasContent`), and its title carries a working dot while that run is in
-progress.
+focused tab's agent, read from [the run files](#the-run-files), so it works with the Backlog app
+closed. Its tab is drawn while the worktree has a run naming the session — not merely the newest run
+there — or the pick is a run question (`delivery.js` `hasContent`), and its title carries a working
+dot while that run is in progress.
 
 | Shows | From |
 | --- | --- |
-| A header: the run's title, flow · kind · branch → base, time elapsed and a status chip (Running, Needs you, Landing — Personal Validation parked on a draft into a `plan/` branch, which execute-plan merges itself —, Blocked, Parked, Done) | `list_runs` for the terminal's worktree (`git rev-parse --show-toplevel` of its folder, a drive path spelled with backslashes as the surface files it) under the Herdr mods grant: the newest run naming the terminal's `claude.session`, else the newest still open, else the newest; the kind from the run context, else the change kind; the branch from `git branch --show-current` and its base from the branch's pull request (`gh pr list --head`), every minute |
-| A phase stepper in the run's engine order — Update Base, Scope, Plan, Implement ⇄ Review (Implement and Review folded into one loop step with its slice and round), Build & Test, Verify, Spec Check, Ready, Personal Validation (a dashed gate in the needs-you colour), Create Pull Request, Report Back, Summary — each done, skipped, under way or to do, with the time a finished step took | `get_run`, read again every 3 seconds while the window shows, so a stage that moves redraws the tab; the run list is read again every 15 seconds |
-| The detail of the step the run stands at: who ran it, model, effort, round and mode as chips; the slices its executions name; the run's latest moves; and **Open in Backlog** (`backlog://window/sessions`) | each stage's recorded `execution` (`agent` or `skill`, `model`, `effort`, `round`, `mode`, `slice`, `runs`); nothing the run did not record is drawn |
+| A header: the run's title, flow · kind · branch → base, time elapsed and a status chip (Running, Needs you, Landing — Personal Validation parked on a draft into a `plan/` branch, which execute-plan merges itself —, Blocked, Parked, Done) | the run files of the terminal's worktree (`git rev-parse --show-toplevel` of its folder): the newest run naming the terminal's `claude.session`, else the newest still open, else the newest; the kind from the run context, else the change kind; the branch from `git branch --show-current` and its base from the branch's pull request (`gh pr list --head`), every minute |
+| A phase stepper in the run's engine order — Update Base, Scope, Plan, Implement ⇄ Review (Implement and Review folded into one loop step with its slice and round), Build & Test, Verify, Spec Check, Ready, Personal Validation (a dashed gate in the needs-you colour), Create Pull Request, Report Back, Summary — each done, skipped, under way or to do, with the time a finished step took | the shown run's files, read again every 3 seconds while the window shows, so a stage that moves redraws the tab; the worktree's runs are listed again every 15 seconds |
+| The detail of the step the run stands at: who ran it, model, effort, round and mode as chips; the slices its executions name; the run's latest moves; and **Open in Backlog** (`backlog://window/sessions`), only where the Backlog app is set up: its `settings.json` holds the Herdr mods grant | each stage's recorded `execution` (`agent` or `skill`, `model`, `effort`, `round`, `mode`, `slice`, `runs`); nothing the run did not record is drawn |
 | A callout while Personal Validation waits on the person; its **Approve** types `Approved: open the pull request.` into the session's chat (`hc send`) while the session is idle with no question box open, else says why in the callout, and its **Open session** selects the session in the menu (`backlog.selectedSession`) and focuses its terminal | its stage under way or blocked, or a pending decision recorded, with no approval or rejection yet and the run not done or cancelled |
 
 Below 560 px the stepper stacks above the detail, so the tab reads at the tool column's 280 px
 minimum. A plan session runs no flow itself, so this tab has no content for it — its entries are
 [the Plan tab](#the-plan-tab)'s — and a project manager runs none either. A session whose pane has
-no folder is read at its terminal's. Token counts and a pull request's checks have no source under
-the Herdr mods grant and are not drawn.
+no folder is read at its terminal's. Token counts and a pull request's checks are not drawn.
 
 A delivery run's sub-agent card in the chat opens this tab ([The chat](#the-chat)).
 `mods/backlog-delivery/delivery.js` picks the run, folds its stages into the stepper and reads the
 header and detail, held by `delivery.test.mjs`.
+
+### The run files
+
+`mods/backlog-delivery/runs.js` answers a worktree's delivery runs, and one run by id, from the
+files the delivery surfaces write on this computer. The Delivery and Plan tabs, Projects and
+Notifications read through it, the last two through byte for byte copies
+(`tests/shared-copies.test.mjs`). It only reads: no file is written, moved or deleted.
+
+| Written by | File |
+| --- | --- |
+| The Backlog app | `~/.claude/backlog/<key>/runs/<runId>.json` |
+| The dashboard plugin | `~/.claude/delivery-surface-dashboard/<key>/runs/<runId>.json`, or `runs/<runId>.json` in the folder `DELIVERY_SURFACE_DASHBOARD_STATE_DIR` names |
+
+`<key>` is the worktree's folder name and eight hex digits of its path's SHA-1. The dashboard files a
+run under the folder it was started in, so the clone's folder is read beside the worktree's: a run
+there counts when it names a session of this worktree. A run both surfaces wrote is shown once: the
+two files start within five minutes of each other and share a session, or lie in the same folder and
+name none. An unknown field is ignored, and a file that cannot be read is skipped alone.
+`runs.test.mjs` holds it against recorded files.
 
 ## The Plan tab
 
@@ -1236,16 +1254,15 @@ entry sessions hang under it). Its title carries done/total, e.g. *4/9*.
 | Shows | From |
 | --- | --- |
 | A header: the plan's name, its `plan/` branch → base when the entries' pull requests target one, the current wave of all, and a status chip (Running, Needs you, Waiting, Done) | `get_plan_items` for the plan's `+tag` under the Herdr mods grant, every minute; the base from the plan checkout's `origin/HEAD` |
-| A segmented progress bar and its counts — done or merged, working, needs you, waiting — in the state colours | each entry's Backlog status, its run (`list_runs` on its session's worktree) and its pull request |
+| A segmented progress bar and its counts — done or merged, working, needs you, waiting — in the state colours | each entry's Backlog status, its run ([the run files](#the-run-files) of its session's worktree) and its pull request |
 | A callout per entry whose Personal Validation waits on the person, naming its draft pull request; **Approve**, for an entry that is a herdr session, answers the gate the same way, and **Open session** selects that entry's session in the menu (`backlog.selectedSession`) and focuses it. A run parked on an open draft into a `plan/` branch is no such wait unless execute-plan blocked the entry: branch landing marks it ready and merges it itself once its checks pass, so the entry counts as working and the closing pull request stays the person's gate | the entry's run and its pull request (`run-state.js` `landsOnPlanBranch`) |
 | The entries in waves — an entry waits for the latest wave it depends on, plus one — each with its state dot, title, flow · stage (with slice and round) · what it needs, points while nothing runs it, and its pull request (`draft #n`, `#n open`, `#n merged`) or *queued* | `dependsOn` resolved against the plan's own entries by id or plan item id (an edge outside the plan does not count); the session from the herdr terminal whose `backlog.entry` label is the entry's id, else the plan transcript's sub-agent named `<n> - <Title>` for it — an exact title first, a name cut to 60 characters only as a prefix, each session given to one entry — and a session that matches no entry listed under *Other sessions*, counted in no total; the pull request from `gh pr list --head <branch>` in that worktree, every minute until merged |
 
 A plan's sessions are the plan transcript's sub-agents that worked in a worktree
 (`subagents/agent-<id>.meta.json`, `backlog-desktop`'s `execute-plan`) and the herdr terminals
 whose `parent` is the plan and that carry `backlog.entry` (`backlog-herdr`'s). While Backlog has no
-entries for the tag, the tab lists those sessions in one group. Rows are display only: a click on one
-moves to no session, so the menu's pick and the focused tab stay together. Token counts and pull request checks are not drawn: nothing answers them under
-the grant. `mods/backlog-delivery/plan.js` builds the waves and rows, held by `plan.test.mjs`.
+entries for the tag, or does not answer, the tab lists those sessions, with their runs, in one group. Rows are display only: a click on one
+moves to no session, so the menu's pick and the focused tab stay together. Token counts and pull request checks are not drawn. `mods/backlog-delivery/plan.js` builds the waves and rows, held by `plan.test.mjs`.
 
 ## The Evidence tab
 
@@ -1827,9 +1844,9 @@ only, which is why the toasts go to the top bar, always on screen while it is on
 The question shown sets the session the tool panes follow
 (`backlog.selectedSession`, `from: "notifications"`, with the question's `id` and its `evidence`): a
 session's question (subject `sessions/session/<transcript id>`) the terminal labelled
-`claude.session=<id>`; a delivery run's (subject `sessions/run/<runId>`) the terminal found by asking
-`get_run` in every live terminal's worktree and matching the run's `sessionIds` (the only terminal
-there when none matches). A question with no live terminal selects `terminal: null`, which every
+`claude.session=<id>`; a delivery run's (subject `sessions/run/<runId>`) the terminal found by looking
+the run up in [the run files](#the-run-files) of every live terminal's worktree and matching its
+`sessionIds` (the only terminal there when none matches). A question with no live terminal selects `terminal: null`, which every
 pane reads as nothing to follow — never the focused agent — until the page is left. A run question
 also offers **Changes**, **Delivery**, **Artifacts**, **Evidence** and, when its evidence names the devbook, **Devbook** — only those the Tool panes draw:
 each expands the Tool panes and selects that tab, and the page stays. `mods/backlog-notify/` holds
@@ -2306,13 +2323,12 @@ for its folder, read once per folder; until git answers, a worktree folder under
 entries from `get_plan_items` under the Herdr mods grant every 30 seconds while the window is
 visible (archived entries left out) once the plan's tag is known; without it, or without Backlog,
 it counts the sub-sessions, a finished terminal as done. A row's delivery facts are one batched
-poll a tick (every 5 seconds while the window is visible): `list_runs` under the same grant for at
-most four of the listed rows' worktrees (`git rev-parse --show-toplevel`, keyed as the delivery
-surface keys runs), the longest unread first, each again after 30 seconds; and `gh pr view --json
+poll a tick (every 5 seconds while the window is visible): [the run files](#the-run-files) of at
+most four of the listed rows' worktrees (`git rev-parse --show-toplevel`), the longest unread first,
+each again after 30 seconds; and `gh pr view --json
 number,state,isDraft` in the worktree of a row whose turn ended, at most every two minutes per
-worktree — `gh` missing or failing means no pull request known. While Backlog does not answer
-(the same two-minute back-off as the plan read) or has not answered for a worktree yet, a row
-reads as herdr says alone: blocked or asked needs you, working, idle, a turn ended unseen green
+worktree — `gh` missing or failing means no pull request known. Neither waits on Backlog. Until
+a worktree's runs are first read, a row reads as herdr says alone: blocked or asked needs you, working, idle, a turn ended unseen green
 (done), a finished terminal ended; a plan row takes its most urgent session's state. A click opens
 the session's tab (`agent.focus`, else `tab.select`) and selects it in the menu
 (`backlog.selectedSession`); the chevron folds a group or a plan, kept across window restarts.
