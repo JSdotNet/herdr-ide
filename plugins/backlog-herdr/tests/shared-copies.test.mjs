@@ -72,6 +72,13 @@ for (const copy of [
   });
 }
 
+// Which plugins a Claude folder has installed: the Agents mod's installed-plugins.js, copied into
+// backlog-area for the settings dialog's Agents tab.
+test("mods/backlog-area/installed-plugins.js is mods/backlog-agents/installed-plugins.js, unchanged", () => {
+  const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("mods/backlog-area/installed-plugins.js"), read("mods/backlog-agents/installed-plugins.js"), "edit mods/backlog-agents/installed-plugins.js and copy it to mods/backlog-area/installed-plugins.js");
+});
+
 // Every mod that reads a Claude folder reads it through the Agents mod's claude-files.js, so an
 // account's folder outside home is read and an unreadable one degrades only itself: the Agents row's
 // resume, the settings dialog's Agents tab, New session's skills, the chat, Activity, artifacts and
