@@ -4,9 +4,9 @@
 // ~/.claude/sessions file's, else its pane's — and switches between what it has not committed and
 // its branch against its base (the pull request's, else origin's HEAD, else origin/main), each with
 // its file count; a plan session also its plan's integration branch on origin, and a project
-// manager none, saying so. A click on an uncommitted line leaves a note there that Backlog keeps as an
-// annotation (change-note.js, POST /change-notes); Send to session tells the session to read it
-// with list_annotations. Everything below is the original's.
+// manager none, saying so. A click on an uncommitted line leaves a note there, kept in a file of
+// this mod's own under herdr's app home (change-note.js, change-notes.mjs); Send to session tells the
+// session which command reads it. Nothing here calls Backlog. Everything below is the original's.
 //
 // The diff pane: what the Git panel's selection changed, file by file, beside the terminals.
 // One a tab (props { tab }). What it shows is asked for through shared `backlog-changes.open`:
@@ -29,7 +29,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { readFile, readdir, exists } from "fs/promises";
-import { spaces, panes, terminals, focused, agents, exec, hc, home, readTextFile, watchFolder, theme, settings, props, openOverlay, run, shared, setShared, nextCommand, checking, window as app } from "herdr";
+import { spaces, panes, terminals, focused, agents, appHome, exec, hc, home, readTextFile, watchFolder, theme, settings, props, openOverlay, run, shared, setShared, nextCommand, checking, window as app } from "herdr";
 import * as diff from "./diff.js";
 import * as review from "./review.js";
 import * as syntax from "./syntax.js";
@@ -41,11 +41,12 @@ import ChangeNote from "./change-note.js";
 import OwnRemark from "./own-remark.js";
 import { fonts, message, palette } from "./backlog-theme.js";
 import {
-  SELECTED, NOTES, repositoryOf, choicesOf, notesFor, markedSent, deliveryText, countText,
+  SELECTED, repositoryOf, choicesOf,
   followedSession, worktreeOf, latestCwd, sessionCwd, baseRefOf, branchSource, countStatus, partsOf,
   MANAGER_NOTE, planBranchOf, planBaseOf, planSource, hasContent, REVIEW_CHANGES, reviewOf, reviewShown,
   REVIEW_JUMP, jumpRows, rowMarked, withRemark,
 } from "./changes.js";
+import { NOTES_CHANGED, countText, deliveryText, notesFile, notesFor, scriptOf } from "./change-notes.js";
 import { CONTENT, reported } from "./tool-tabs.js";
 
 const MOD = "backlog-changes";
@@ -405,23 +406,45 @@ export default class GitDiff extends View {
     if (!s?.root || !f || this.req?.root !== s.root) return;
     const choices = choicesOf(row, split);
     if (!choices.length) return;
-    if (!s.repository) { this.actionError = "This checkout's origin names no GitHub repository, so Backlog cannot keep a note on it."; return; }
     openOverlay({ mod: MOD, kind: "dialog", width: 550, height: 240, props: {
-      changeNote: { choices, path: f.path, repository: s.repository, build: props()?.build ?? null,
-        session: { terminal: s.terminal, claudeSession: s.claudeSession, entry: s.entry } },
+      changeNote: { choices, path: f.path, head: { branch: this.workHead?.branch ?? null, commit: this.workHead?.refs[0][1] ?? null },
+        session: { terminal: s.terminal, claudeSession: s.claudeSession, entry: s.entry, root: s.root, repository: s.repository } },
     } });
   }
 
-  // Send to session: types where the note is into the session, through `hc send`, which waits for
-  // a person's unfinished draft and refuses a session blocked on a question.
+  // The notes as the file has them now, read again on the timer, so a note the session resolved shows
+  // as resolved. A file that cannot be read keeps the last list and says so.
+  async readNotes(cx) {
+    if (this.readingNotes) { this.rereadNotes = true; return; }
+    this.readingNotes = true;
+    let fresh = false, error = null;
+    try {
+      const file = notesFile(appHome());
+      const text = await exists(file) ? await readFile(file, "utf8") : "[]";
+      if (text !== this.notesText) {
+        const list = JSON.parse(text);
+        if (!Array.isArray(list)) throw new Error("it holds no list");
+        this.changeNotes = list; this.notesText = text; fresh = true;
+      }
+    } catch (e) { error = "The notes could not be read: " + String(e?.message ?? e); }
+    this.readingNotes = false;
+    if (fresh || error !== (this.notesError ?? null)) { this.notesError = error; cx.notify(); }
+    if (this.rereadNotes) { this.rereadNotes = false; await this.readNotes(cx); }
+  }
+
+  // Send to session: types where the note is into the session shown, through `hc send`, which waits
+  // for a person's unfinished draft and refuses a session blocked on a question.
   send(note, cx) {
-    if (this.sending) return;
+    const terminal = this.session?.terminal;
+    if (this.sending || !terminal) return;
     this.sending = note.id; this.actionError = null;
     cx.spawn(async (cx) => {
       try {
-        const r = await hc(["send", note.terminal, deliveryText(note)]);
+        const r = await hc(["send", terminal, deliveryText(note, appHome())]);
         if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n", 1)[0] || "The session could not be reached.");
-        setShared(NOTES, markedSent(shared(NOTES), note.id));
+        const kept = await exec("node", [scriptOf(appHome()), "sent", "--id", note.id, "--app-home", appHome()]).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
+        if (kept.code !== 0) this.actionError = "Sent, but not marked as sent: " + kept.stderr.trim();
+        setShared(NOTES_CHANGED, Date.now());
       } catch (e) {
         this.actionError = "Not sent: " + String(e?.message ?? e);
       }
@@ -436,20 +459,22 @@ export default class GitDiff extends View {
     if (s?.review && this.doc) return h_flex().flex_none().px(8).py(6).gap(8).items_center().border_t(1).border_color(t.border).text_size(11.5).text_color(t.dim)
       .child(div().flex_1().min_w(0).truncate().child("Click a line to add a remark of your own."));
     if (!s?.terminal) return div();
-    const notes = notesFor(shared(NOTES), s.terminal);
+    const notes = notesFor(this.changeNotes, s);
+    const done = (n) => n.state === "resolved" || n.sentAt;
     return v_flex().flex_none().max_h(220).px(8).pt(6).pb(8).gap(6).border_t(1).border_color(t.border)
       .child(div().id("bc-notes").flex_none().max_h(170).overflow_y_scroll().child(v_flex().gap(6).children(notes.map((n) =>
-        v_flex().flex_none().p(9).gap(6).rounded(8).bg(t.surface).border_1().border_color(n.sent ? t.border : t.accent)
+        v_flex().flex_none().p(9).gap(6).rounded(8).bg(t.surface).border_1().border_color(done(n) ? t.border : t.accent)
           .child(div().text_size(12.5).child(n.body))
           .child(h_flex().gap(8).items_center()
             .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`Note · ${n.path} · line ${n.line}${n.side === "old" ? " (removed)" : ""}`))
-            .child(n.sent
-              ? div().flex_none().text_size(11).text_color(t.successText).child("Sent")
+            .child(done(n)
+              ? div().flex_none().text_size(11).text_color(n.state === "resolved" ? t.successText : t.dim).child(n.state === "resolved" ? "Resolved" : "Sent")
               : div().id("bc-send-" + n.id).flex_none().px(10).py(4).rounded(6).bg(t.accent).text_color(t.background).text_size(12).font_semibold()
                 .cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); this.send(n, cx); cx.notify(); })
                 .child(this.sending === n.id ? "Sending…" : "Send to session")))))))
       .child(h_flex().gap(8).items_center().text_size(11.5).text_color(t.dim)
-        .child(div().flex_1().min_w(0).truncate().child(notes.length ? countText(notes.length) : "Click a line to leave the session a note"))
+        .child(div().flex_1().min_w(0).truncate().when(Boolean(this.notesError), (e) => e.text_color(t.errorText))
+          .child(this.notesError ?? (notes.length ? countText(notes) : "Click a line to leave the session a note")))
         .child(div().flex_none().child("Extends Power Tools Git Diff")));
   }
 
@@ -486,6 +511,8 @@ export default class GitDiff extends View {
   tick(cx) {
     // The followed session is looked at on the timer too: a branch view is not redrawn by itself.
     if (this.shown() && app()?.active !== false) this.follow(cx);
+    // Also while another app is in front: the session resolves a note then too.
+    if (this.shown()) cx.spawn((cx) => this.readNotes(cx));
     if (this.req?.source.kind !== "work" || !this.shown()) return;
     // While Herdr is not the active app the lists aren't read: a watch only marks them stale,
     // and the first tick with Herdr active again reads at once. A request (`take()`) still
@@ -1332,6 +1359,8 @@ export default class GitDiff extends View {
     this.requests(cx);
     this.follow(cx);
     this.jumped(cx);
+    // A note saved or sent: read at once, not on the next tick.
+    if (shared(NOTES_CHANGED) !== this.notesSeen) { this.notesSeen = shared(NOTES_CHANGED); cx.spawn((cx) => this.readNotes(cx)); }
     this.filePicked(cx);
     this.arrived(cx);
     const t = palette(theme());

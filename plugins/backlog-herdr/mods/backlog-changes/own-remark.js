@@ -1,7 +1,7 @@
 // The editor a click on a line of a pull request's diff opens, while its page is shown: a remark of
 // the person's own — its kind and words — on that line, saved already approved into the pull request's
 // remarks.json through backlog-reviews' remarks.mjs, the store the Remarks tab and the skills write
-// through. Never a Backlog change note: a session's own diff keeps change-note.js.
+// through. Never a change note: a session's own diff keeps change-note.js.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
