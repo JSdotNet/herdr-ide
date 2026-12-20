@@ -7,6 +7,7 @@
 // decision leaves. It queues nothing. pm-call.mjs feeds them what Backlog answered; the model
 // writes the answers and the steers itself.
 
+import { planParentsOf } from "../../orchestrator/assets/herdr-host.mjs";
 import { aboutOf as orchestratorAboutOf } from "../../orchestrator/assets/orchestrator-logic.mjs";
 import { canCleanUp, sessionHost } from "../../orchestrator/assets/session-host-port.mjs";
 
@@ -187,19 +188,6 @@ const CHILD_STATE_OF_STATUS = Object.freeze({ blocked: "waiting", done: "finishe
 export function childStateOf(row) {
   if (row?.state !== "live") return "finished";
   return CHILD_STATE_OF_STATUS[String(row.status ?? "").toLowerCase()] ?? null;
-}
-
-// The plan record each terminal address is a parent for: the plan's own terminal, and every one it
-// was resumed away from, since a child keeps the parent it was started under. Between a resume and
-// the orchestrator recording the new terminal, the live terminals in the plan's worktree stand in.
-const pathKey = (cwd) => String(cwd ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-export function planParentsOf(records = [], rows = []) {
-  const parents = new Map();
-  for (const r of records.filter((x) => x?.kind === "plan")) {
-    const found = r.terminal || !r.folder ? [] : (rows ?? []).filter((row) => row?.address && row.state === "live" && pathKey(row.cwd) === pathKey(r.folder)).map((row) => row.address);
-    for (const address of [r.terminal, r.previousTerminal, ...(r.formerTerminals ?? []), ...found].filter(Boolean)) parents.set(String(address), r);
-  }
-  return parents;
 }
 
 export function planChildRecordsOf({ records = [], rows = [], labels = {}, repositories = {}, repository }) {

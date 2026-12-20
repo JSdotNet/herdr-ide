@@ -55,7 +55,7 @@ import path from "node:path";
 
 import { claudeFolders, repositoryOfOrigin, settingsFrom, settingsPath } from "../../execute-plan/assets/agent-settings.mjs";
 import { labelsOf } from "../../execute-plan/assets/plan-children.mjs";
-import { herdrHost, sendOutcome } from "../../orchestrator/assets/herdr-host.mjs";
+import { herdrHost, planParentsOf, sendOutcome } from "../../orchestrator/assets/herdr-host.mjs";
 import { limitsFrom } from "../../orchestrator/assets/orchestrator-logic.mjs";
 import { callAsProjectManager } from "./pm-grant.mjs";
 import {
@@ -82,7 +82,6 @@ import {
     mergedSinceOf,
     passUpOf,
     planChildRecordsOf,
-    planParentsOf,
     pullRequestOfRecord,
     releaseEnded,
     releaseLine,

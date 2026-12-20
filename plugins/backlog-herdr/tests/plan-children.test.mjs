@@ -253,6 +253,25 @@ test("children lists only this terminal's children, by their backlog.entry label
     assert.equal(children[2].entryId, null);
 });
 
+test("a resumed plan session lists the children it started under the terminals it left, never another plan's", async () => {
+    const plan = { transcriptId: "p1", kind: "plan", folder: "D:/w/plan", terminal: "t30", previousTerminal: "t14", formerTerminals: ["t9", "t14"] };
+    const other = { transcriptId: "p2", kind: "plan", folder: "D:/w/other", terminal: "t40" };
+    const terminals = [
+        { address: "t30", agent: "claude-code", cwd: "D:\\w\\plan", state: "live", status: "working" },
+        { address: "t50", cwd: "D:\\a", state: "live", parent: "t9" },
+        { address: "t51", cwd: "D:\\b", state: "finished", parent: "t14" },
+        { address: "t52", cwd: "D:\\c", state: "live", parent: "t30" },
+        { address: "t53", cwd: "D:\\d", state: "live", parent: "t40" },
+    ];
+    const run = async (command, args) => ({ status: 0, stdout: JSON.stringify(args[0] === "ls" ? { terminals } : { labels: {} }), stderr: "" });
+    const of = async (self, records) => (await planChildren({ run, newId: () => "x", newTab: () => "t", launcher: LAUNCHER, self, records: () => records }).children()).map((c) => c.terminal);
+    assert.deepEqual(await of("t30", [plan, other]), ["t50", "t51", "t52"]);
+    const listed = await planChildren({ run, newId: () => "x", newTab: () => "t", launcher: LAUNCHER, self: "t30", records: () => [plan] }).children();
+    assert.deepEqual(listed.map((c) => c.parent), ["t9", "t14", "t30"], "the terminal to wait on each one under");
+    assert.deepEqual(await of("t30", [{ ...plan, terminal: null }, other]), ["t50", "t51", "t52"], "its new terminal not recorded yet");
+    assert.deepEqual(await of("t30", []), ["t52"], "a plan session the person started has no record");
+});
+
 test("without HC_TERMINAL_ID there is no plan tab to start children from", () => {
     assert.throws(() => planChildren({ run: async () => ({}), newId: () => "x", newTab: () => "t", launcher: LAUNCHER, self: undefined }), /HC_TERMINAL_ID/);
 });

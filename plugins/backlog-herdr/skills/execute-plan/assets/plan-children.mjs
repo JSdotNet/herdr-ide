@@ -16,6 +16,7 @@
 // `plan`, the marker that lets it open its pull request unattended (hooks/pr-policy.mjs).
 
 import { profileArguments } from "./agent-settings.mjs";
+import { planParentsOf } from "../../orchestrator/assets/herdr-host.mjs";
 import { MANAGER_FRESH_MINUTES, managersCheckedIn } from "../../orchestrator/assets/orchestrator-logic.mjs";
 
 export { MANAGER_FRESH_MINUTES };
@@ -136,7 +137,9 @@ export function startedTerminal(stdout) {
 }
 
 // The plan session's children over hc and git, run from the plan session's own terminal (`self`).
-export function planChildren({ run, newId, newTab, launcher, self, root = WORKTREE_ROOT, shell = "pwsh", launch = async () => ({ profile: null, pluginCacheFile: null }), marks = false, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+// `records()` answers the orchestrator's records, which name the terminals this session was resumed
+// away from; a session the person started has none.
+export function planChildren({ run, newId, newTab, launcher, self, root = WORKTREE_ROOT, shell = "pwsh", launch = async () => ({ profile: null, pluginCacheFile: null }), marks = false, records = () => [], wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
     const call = async (command, args, options) => {
         const answer = await run(command, args, options);
         return { status: answer?.status ?? 1, stdout: String(answer?.stdout ?? ""), stderr: String(answer?.stderr ?? "") };
@@ -199,18 +202,21 @@ export function planChildren({ run, newId, newTab, launcher, self, root = WORKTR
             return { entryId, terminal: startedTerminal(ran.stdout), name, transcriptId, folder, branch, tab: space !== null, ...tabNamed, ...chosen };
         },
         // This plan session's children, live and finished: the `hc ls` rows whose parent is this
-        // terminal (hc ls takes no parent filter), each with the entry its `backlog.entry` label
-        // names — `hc ls` rows carry no labels, `hc get` does — else the one its worktree names.
+        // terminal, or one it was resumed away from (hc ls takes no parent filter), each with the
+        // entry its `backlog.entry` label names — `hc ls` rows carry no labels, `hc get` does —
+        // else the one its worktree names, and the terminal it was started under (`parent`).
         async children() {
             const answer = await call("hc", ["ls", "--json", "--all"]);
             if (answer.status !== 0) throw failed("hc ls", answer);
             const rows = JSON.parse(answer.stdout)?.terminals;
             if (!Array.isArray(rows)) throw new Error("hc ls answered no terminals list.");
+            const parents = planParentsOf(records(), rows);
+            const plan = parents.get(self);
             const listed = [];
-            for (const row of rows.filter((r) => r.parent === self)) {
+            for (const row of rows.filter((r) => r.parent && (r.parent === self || (plan && parents.get(String(r.parent)) === plan)))) {
                 const got = await call("hc", ["get", row.address, "--json"]);
                 const label = got.status === 0 ? labelsOf(got.stdout)["backlog.entry"] ?? null : null;
-                listed.push({ terminal: row.address, entryId: label ?? entryOfFolder(row.cwd), state: row.state, status: row.status ?? null, turn: row.turn ?? null, cwd: row.cwd });
+                listed.push({ terminal: row.address, parent: row.parent, entryId: label ?? entryOfFolder(row.cwd), state: row.state, status: row.status ?? null, turn: row.turn ?? null, cwd: row.cwd });
             }
             return listed;
         },
