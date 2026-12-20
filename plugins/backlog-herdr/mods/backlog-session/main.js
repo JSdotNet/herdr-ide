@@ -10,14 +10,17 @@
 //
 // The task list, context, artifacts, branch and worktree come from the session's Claude Code
 // transcript (~/.claude/projects/<folder>/<session>.jsonl), read a new part at a time
-// (./session.js folds it). The context's window also reads the Claude Code settings files —
+// (./session.js folds it). So does the entry: what Backlog last answered about it in the session,
+// else the pasted entry's title, else the terminal's `backlog.entry` label. This mod never asks
+// Backlog, so a status is only as fresh as that answer and is shown with its time. The context's
+// window also reads the Claude Code settings files —
 // the settings.json of the Claude folder the session runs under (~/.claude, or its account's) and
 // the session folder's .claude/settings.json and settings.local.json —
-// once a minute. The entry, and a pull request the entry names, come from Backlog under the Herdr
-// mods grant (read_item, ./backlog.js). The pull request is also read off the session's sub-agent
+// once a minute. The pull request is also read off the session's sub-agent
 // transcripts (<session>/subagents/*.jsonl, for that alone), and its state comes from GitHub: `gh pr
 // view` for the one the transcripts name, else `gh pr list --head <branch>` in the session's
-// checkout — at most once a minute per checkout and branch, at once after a push or gh pr create,
+// checkout, else `gh pr view` for the one the entry's text links — at most once a minute per
+// checkout and branch, at once after a push or gh pr create,
 // and quietly nothing when gh is missing or fails. The Changes section at the bottom counts the
 // checkout's lines added and removed against the pull request's base (else origin's default
 // branch) with `git diff --shortstat` from the merge base, every 10 s, falling back to the pull
@@ -31,12 +34,11 @@ import os from "os";
 import { agents, appHome, checking, exec, focused, hc, home, panes, props, readTextFile, shared, terminals, theme, window as app } from "herdr";
 import { claudeFoldersReader } from "./agent-settings.js";
 import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
-import { BacklogClient } from "./backlog.js";
 import { design, fonts, message, palette } from "./backlog-theme.js";
 import {
-  SELECTED, contextBreakdown, emptyFacts, entryView, followedSessionFrom, foldSubagentText, foldText, formatShare, formatTokens,
+  SELECTED, contextBreakdown, emptyFacts, followedSessionFrom, foldSubagentText, foldText, formatShare, formatTokens,
   COUNT_CHANGES_MS, changesFromShortstat, diffBase, ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow,
-  shouldAskGitHub, shownChanges, taskLook, windowLabel, worktreeText,
+  sessionEntry, shouldAskGitHub, shownChanges, shownPullRequest, taskLook, windowLabel, worktreeText,
 } from "./session.js";
 
 const CLAUDE = `${home()}/.claude`;
@@ -45,15 +47,13 @@ const CLAUDE = `${home()}/.claude`;
 const claudeFoldersNow = claudeFoldersReader({ read: (path) => readFile(path, "utf8"), appHome, home: home() });
 // Those folders' files, an account's outside home included (./claude-files.js, backlog-agents' copy).
 const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
-// How often the shown session's transcript is looked at, and Backlog's entry re-read.
+// How often the shown session's transcript is looked at.
 const TICK_MS = 2_000;
-const ENTRY_MS = 30_000;
 const IDLE_MS = 15_000;
 // A terminal's session is looked up again this often: /clear starts a new transcript.
 const LOCATE_MS = 60_000;
 // At most this much of a transcript is decoded per tick; a long one catches up over a few ticks.
 const CHUNK = 4 * 1024 * 1024;
-const PR_URL = /https:\/\/github\.com\/([^/\s)]+\/[^/\s)]+)\/pull\/(\d+)/;
 // The sub-agent transcripts are looked at again at least this often while the main one is quiet.
 const SUBAGENTS_MS = 10_000;
 // How long a pull request that appeared while the pane watched stays marked as just opened.
@@ -98,7 +98,7 @@ async function sessionUnder(address) {
 }
 
 // A shown session's state that is read from its files and from GitHub, before any is read.
-const unread = () => ({ side: new Map(), sideAt: 0, nudgesSeen: 0, github: null, prNumber: null, primed: false, opened: null, changes: null, changesSeen: 0 });
+const unread = () => ({ entry: null, side: new Map(), sideAt: 0, nudgesSeen: 0, github: null, prNumber: null, primed: false, opened: null, changes: null, changesSeen: 0 });
 
 // A session's transcript, under whichever Claude folder it ran in.
 async function transcriptOf(sessionId, cwd) {
@@ -143,10 +143,8 @@ const ESTIMATE_TIP = "Estimated: counted from characters and scaled to the measu
 
 export default class SessionSidebar extends View {
   init(_props, cx) {
-    this.backlog = new BacklogClient();
     // The terminal shown and what is known of it: { address, sessionId, locatedAt, file, pos, facts }.
     this.shown = null;
-    this.entry = null; // { id, view, pr, at }
     this.problem = null;
     // "info" for a terminal with no session or transcript yet, "error" for a failure.
     this.problemTone = "error";
@@ -256,18 +254,20 @@ export default class SessionSidebar extends View {
     return (await this.settle(s, address, !got.more)) || changed;
   }
 
-  // After the transcripts: the entry, what GitHub says of the pull request, and whether it just
-  // appeared. `caughtUp`: the main transcript was read to its end, so the pane is primed once
+  // After the transcripts: the entry they name, what GitHub says of the pull request, and whether
+  // it just appeared. `caughtUp`: the main transcript was read to its end, so the pane is primed once
   // this ends. Answers whether anything shown changed.
   async settle(s, address, caughtUp) {
-    const entry = await this.readEntry(s.facts.entryId);
+    const was = JSON.stringify(s.entry);
+    s.entry = sessionEntry(s.facts, terminals().find((t) => t.address === address));
+    const entry = was !== JSON.stringify(s.entry);
     const github = await this.readGitHub(s, address);
     const pr = this.pullRequest(s.facts);
     const counted = await this.readChanges(s, address, pr);
     const number = pr?.number ?? null;
     let changed = entry || github || counted;
     if (number !== s.prNumber) {
-      if (prOpened({ primed: s.primed, before: s.prNumber, after: number })) s.opened = { number, at: Date.now() };
+      if (prOpened({ primed: s.primed, before: s.prNumber, after: number, linked: s.linkedOnly })) s.opened = { number, at: Date.now() };
       s.prNumber = number;
       changed = true;
     }
@@ -291,20 +291,14 @@ export default class SessionSidebar extends View {
     }
   }
 
-  // The pull request shown: the one the transcripts or the entry name, with GitHub's state when
-  // GitHub answered about the same one; else the one GitHub found for the branch.
   pullRequest(facts) {
-    const named = facts.pullRequest ?? (this.entry?.id === facts.entryId ? this.entry?.pr : null);
-    const asked = this.shown?.github?.pr ?? null;
-    if (!named) return asked;
-    return asked?.number === named.number
-      ? { ...named, state: asked.state, draft: asked.draft, base: asked.base, additions: asked.additions, deletions: asked.deletions }
-      : named;
+    return shownPullRequest({ named: facts.pullRequest, entry: this.shown?.entry?.pr, asked: this.shown?.github?.pr });
   }
 
   // Asks GitHub about the session's pull request through gh, in its checkout: at most once a minute
   // per checkout and branch, at once after a push or gh pr create, or when the transcripts name
-  // another one. A missing gh, a failure or no answer changes nothing shown. Answers whether what
+  // another one. With none named and none for the branch, it is asked about the one the entry's text
+  // links, as often. A missing gh, a failure or no answer changes nothing shown. Answers whether what
   // is shown changed.
   async readGitHub(s, address) {
     const { folder, branch } = githubTarget(s.facts, panes().find((p) => p.terminal === address));
@@ -312,7 +306,7 @@ export default class SessionSidebar extends View {
     const root = await this.rootOf(folder);
     const key = `${root}\0${branch}`;
     const held = this.github.get(key) ?? null;
-    const named = s.facts.pullRequest ?? (this.entry?.id === s.facts.entryId ? this.entry?.pr : null);
+    const named = s.facts.pullRequest;
     const nudged = s.facts.nudges !== s.nudgesSeen || (named !== null && held?.pr?.number !== named.number && held?.askedFor !== named.number);
     s.nudgesSeen = s.facts.nudges;
     const was = JSON.stringify(s.github?.pr ?? null);
@@ -323,6 +317,18 @@ export default class SessionSidebar extends View {
       this.github.set(key, { at: Date.now(), askedFor: named?.number ?? null, pr: pr ?? (answer?.code === 0 ? null : held?.pr ?? null) });
     }
     s.github = this.github.get(key) ?? null;
+    const linked = named || s.github?.pr ? null : s.entry?.pr;
+    s.linkedOnly = Boolean(linked);
+    if (linked) {
+      const own = `${root}\0${linked.url}`;
+      if (shouldAskGitHub({ now: Date.now(), last: this.github.get(own)?.at ?? null, root, branch })) {
+        const answer = await exec("gh", ghArguments({ pullRequest: linked, byUrl: true }), { cwd: root, timeout: 15_000 }).catch(() => null);
+        // gh may answer a pull request the url redirects to, or none.
+        const pr = answer?.code === 0 ? pullRequestFromGh(answer.stdout) : null;
+        this.github.set(own, { at: Date.now(), pr: pr?.url.toLowerCase() === linked.url.toLowerCase() ? pr : this.github.get(own)?.pr ?? null });
+      }
+      s.github = this.github.get(own);
+    }
     return was !== JSON.stringify(s.github?.pr ?? null);
   }
 
@@ -373,27 +379,6 @@ export default class SessionSidebar extends View {
     this.settings = { cwd, claude, at: Date.now(), list };
     return was !== JSON.stringify(list);
   }
-
-  // The entry through the grant, read again every ENTRY_MS and whenever the session names another.
-  async readEntry(id) {
-    if (!id) {
-      const had = this.entry !== null;
-      this.entry = null;
-      return had;
-    }
-    if (this.entry?.id === id && Date.now() - this.entry.at < ENTRY_MS) return false;
-    const was = JSON.stringify(this.entry?.view ?? null) + JSON.stringify(this.entry?.pr ?? null);
-    try {
-      const item = await this.backlog.call("read_item", { id });
-      const m = PR_URL.exec(String(item?.markdown ?? ""));
-      this.entry = { id, view: entryView(item), pr: m ? { repository: m[1], number: Number(m[2]), url: m[0] } : null, at: Date.now(), error: null };
-    } catch (e) {
-      this.backlog.forget();
-      this.entry = { id, view: this.entry?.id === id ? this.entry.view : null, pr: null, at: Date.now(), error: failure(e) };
-    }
-    return was !== JSON.stringify(this.entry.view) + JSON.stringify(this.entry.pr) || Boolean(this.entry.error);
-  }
-
 
   // The card reads like the Code tab's environment popover: title-case headings, one 28px row per
   // fact with a muted icon in front and a muted note behind, and a rule between the sections.
@@ -458,16 +443,16 @@ export default class SessionSidebar extends View {
       .child(text);
   }
 
-  entrySection(t, facts) {
+  // The entry's title and type, and under them its status with when the session last heard it.
+  entrySection(t) {
     const section = v_flex().child(this.heading(t, "Backlog entry"));
-    if (!facts.entryId) return section.child(this.muted(t, "No Backlog entry named in this session."));
-    const view = this.entry?.id === facts.entryId ? this.entry.view : null;
-    if (!view) {
-      const said = this.entry?.error ? `Backlog: ${this.entry.error}` : "Reading the entry…";
-      return section.child(this.entry?.error ? this.said(said, "error") : this.muted(t, said));
-    }
-    const note = [view.type, view.status].filter(Boolean).join(" · ") || null;
-    return section.child(this.line(t, "session-entry", "entry", div().truncate().tooltip(view.title).child(view.title), note));
+    const entry = this.shown?.entry;
+    if (!entry) return section.child(this.muted(t, "No Backlog entry named in this session."));
+    const status = entry.status && [entry.status, entry.asOf && `as of ${entry.asOf}`].filter(Boolean).join(" · ");
+    return section
+      .child(this.line(t, "session-entry", "entry", div().id("session-entry-title").truncate().tooltip(entry.title).child(entry.title), entry.type))
+      .when(Boolean(status), (el) => el.child(div().id("session-entry-status").pl(34).pr(8).pb(4).text_size(12).text_color(t.muted).truncate()
+        .tooltip("The status this session last read; Backlog may have changed it since").child(status)));
   }
 
   // Where the session works: its folder and its branch, each with a copy button.
@@ -648,7 +633,7 @@ export default class SessionSidebar extends View {
     if (this.problem && !this.shown.file) return root.child(card.child(this.said(this.problem, this.problemTone)));
     const facts = this.shown.facts;
     return root.child(card
-      .child(this.entrySection(t, facts))
+      .child(this.entrySection(t))
       .child(this.rule(t))
       .child(this.environment(t, facts))
       .child(this.rule(t))

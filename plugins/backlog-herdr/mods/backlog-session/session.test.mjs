@@ -2,10 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  contextBreakdown, contextPercent, emptyFacts, entryView, fold, foldSubagentText, foldText, followedSessionAddress, followedSessionFrom, folderName, formatShare, formatTokens,
-  changesFromShortstat, diffBase, shownChanges, ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow, shouldAskGitHub, taskLook, windowLabel, worktreeText,
+  contextBreakdown, contextPercent, emptyFacts, entryTime, fold, foldSubagentText, foldText, followedSessionAddress, followedSessionFrom, folderName, formatShare, formatTokens,
+  changesFromShortstat, diffBase, shownChanges, ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow, sessionEntry, shouldAskGitHub, shownPullRequest, taskLook, windowLabel, worktreeText,
 } from "./session.js";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 // A trimmed, synthetic terminal transcript: the attachments, two main-thread request shapes, a
 // sub-agent's request in between, and two replies.
@@ -13,6 +13,12 @@ const FIXTURE = readFileSync(new URL("../../tests/fixtures/session-context.jsonl
 // A trimmed sub-agent transcript (<session>/subagents/agent-*.jsonl) whose thread pushed the branch
 // and opened the pull request, as the observed herdr session's did.
 const SUBAGENT = readFileSync(new URL("../../tests/fixtures/session-subagent.jsonl", import.meta.url), "utf8");
+
+// A synthetic session that was pasted an entry, read it and another one, moved it to In progress,
+// and later failed to reach Backlog.
+const ENTRY = readFileSync(new URL("../../tests/fixtures/session-entry.jsonl", import.meta.url), "utf8");
+const OWN = "11111111-aaaa-4bbb-8ccc-000000000007";
+const OTHER = "11111111-aaaa-4bbb-8ccc-000000000006";
 
 const use = (id, name, input) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
 const result = (id, text, toolUseResult = null, isError = false) => ({
@@ -277,11 +283,103 @@ test("the working folder is the first a line named, the branch the last; a detac
   assert.equal(f.branch, "herdr/a");
 });
 
-test("the entry reads its type off the metadata line and its status in words", () => {
-  const item = { id: "e", title: "15 - Build the session sidebar mod", status: "in_progress", markdown: "# 15 - Build\n`prompt` `*medium` `!in-progress`\n\nBody" };
-  assert.deepEqual(entryView(item), { id: "e", title: "15 - Build the session sidebar mod", type: "prompt", status: "In progress" });
-  assert.equal(entryView({ id: "x", title: " ", status: "done", markdown: "# t" }).type, null);
-  assert.equal(entryView(null), null);
+test("the entry is what the session last heard of it: read_item's title, type and link, a later move's status and time", () => {
+  const all = ENTRY.split("\n");
+  const read = sessionEntry(foldText(emptyFacts(), all.slice(0, 3).join("\n")));
+  assert.deepEqual([read.status, read.asOf], ["Ready", entryTime("2026-12-19T09:00:06.000Z")]);
+  const entry = sessionEntry(foldText(emptyFacts(), ENTRY));
+  assert.deepEqual(entry, {
+    id: OWN, title: "7 - Parse the dates", type: "prompt", status: "In progress", asOf: entryTime("2026-12-19T09:01:02.000Z"),
+    pr: { repository: "you/demo", number: 41, url: "https://github.com/you/demo/pull/41" },
+  }, "the failed read after it changes nothing");
+});
+
+test("a transcript read in parts gives the same entry as one read whole", () => {
+  const f = emptyFacts();
+  for (const line of ENTRY.split("\n")) foldText(f, line);
+  assert.deepEqual(sessionEntry(f), sessionEntry(foldText(emptyFacts(), ENTRY)));
+});
+
+test("an entry only pasted shows its title and type, never the status it was copied with", () => {
+  const entry = sessionEntry(foldText(emptyFacts(), ENTRY.split("\n")[0]));
+  assert.deepEqual(entry, { id: OWN, title: "7 - Parse the dates", type: "prompt", status: null, asOf: null, pr: null });
+  const paste = (text) => sessionEntry(fold(emptyFacts(), { type: "user", message: { content: text } }));
+  assert.equal(paste(`entry \`${OWN}\`:\r\n4 - No heading mark\r\n\r\nText`).title, "4 - No heading mark");
+  assert.equal(paste(`entry \`${OWN}\`:\n# Only a title</command-args>`).title, "Only a title");
+  assert.equal(paste(`Look at entry \`${OWN}\` first.\n# Not its title`).title, "Entry 11111111");
+});
+
+test("an entry read before the session names it is known once it does; another session's entry is not shown", () => {
+  const f = emptyFacts();
+  const answer = (id, title) => JSON.stringify({ id, title, status: "ready", markdown: `# ${title}\n\`task\`` });
+  foldText(f, lines(use("a", "mcp__backlog__read_item", { id: OTHER }), result("a", answer(OTHER, "6 - Another entry"))));
+  assert.equal(sessionEntry(f), null);
+  fold(f, use("b", "mcp__backlog__link_session", { id: OTHER.toUpperCase() }));
+  assert.deepEqual([sessionEntry(f).title, sessionEntry(f).type], ["6 - Another entry", "task"]);
+  assert.equal(sessionEntry(f).asOf, null, "a line without a time");
+  fold(f, use("c", "mcp__backlog__link_session", { id: OWN }));
+  assert.equal(sessionEntry(f).title, "Entry 11111111");
+});
+
+test("an answer that is not one entry says nothing; a title is one short line of text", () => {
+  const f = fold(emptyFacts(), use("l", "mcp__backlog__link_session", { id: OWN }));
+  const say = (text) => foldText(f, lines(use("x", "mcp__backlog__read_item", { id: OWN }), result("x", text)));
+  for (const text of ["Error: result (3,307,413 characters) exceeds maximum allowed tokens.", "null", "[]", "{}", `{"id":"${OWN}","title":7,"status":{}}`, '{"id":"DEMO-7","title":"A ticket"}']) say(text);
+  assert.deepEqual(sessionEntry(f), { id: OWN, title: "Entry 11111111", type: null, status: null, asOf: null, pr: null });
+  say(JSON.stringify({ id: OWN, title: `One\n  two ${"x".repeat(1000)}`, status: "waiting", markdown: "# t" }));
+  assert.ok(sessionEntry(f).title.startsWith("One two xxx"));
+  assert.equal(sessionEntry(f).title.length, 300);
+  assert.equal(sessionEntry(f).status, "waiting", "a status with no words of its own is shown as it is");
+});
+
+test("the terminal's backlog.entry label names the entry only when the transcript names none", () => {
+  const terminal = (id) => ({ labels: { "backlog.entry": id } });
+  assert.equal(sessionEntry(emptyFacts(), null), null);
+  assert.equal(sessionEntry(emptyFacts(), { labels: {} }), null);
+  assert.equal(sessionEntry(emptyFacts(), terminal(OWN)).title, "Entry 11111111");
+  assert.equal(sessionEntry(emptyFacts(), terminal("parse-dates")).title, "Entry parse-dates");
+  assert.equal(sessionEntry(foldText(emptyFacts(), ENTRY), terminal(OTHER)).id, OWN);
+});
+
+test("entries are kept without their text, the oldest dropped first, the session's own never", () => {
+  const f = foldText(emptyFacts(), ENTRY);
+  assert.ok(!JSON.stringify([...f.entries]).includes("BODY-TEXT-MARKER"));
+  for (let i = 0; i < 80; i++) {
+    const id = `33333333-aaaa-4bbb-8ccc-${String(i).padStart(12, "0")}`;
+    foldText(f, lines(use("x", "mcp__backlog__transition", { id }), result("x", JSON.stringify({ id, status: "done" }))));
+  }
+  assert.equal(f.entries.size, 50);
+  assert.equal(sessionEntry(f).title, "7 - Parse the dates");
+});
+
+test("the pull request shown: the transcript's, else the branch's, else the one the entry links", () => {
+  const pr = (number, more = {}) => ({ repository: "you/demo", number, url: `https://github.com/you/demo/pull/${number}`, ...more });
+  const state = { state: "open", draft: true, base: "main", additions: 1, deletions: 2 };
+  assert.equal(shownPullRequest({ named: null, entry: null, asked: null }), null);
+  assert.deepEqual(shownPullRequest({ named: pr(1), entry: pr(3), asked: pr(1, state) }), pr(1, state));
+  assert.deepEqual(shownPullRequest({ named: pr(1), entry: pr(3), asked: pr(2, state) }), pr(1));
+  assert.deepEqual(shownPullRequest({ named: null, entry: pr(3), asked: pr(2, state) }), pr(2, state));
+  assert.deepEqual(shownPullRequest({ named: null, entry: pr(3), asked: null }), pr(3));
+});
+
+test("the pull request the entry links is asked by its url; its appearing is no news", () => {
+  const linked = { repository: "other/repo", number: 5, url: "https://github.com/other/repo/pull/5" };
+  assert.deepEqual(ghArguments({ pullRequest: linked, byUrl: true }).slice(0, 3), ["pr", "view", linked.url]);
+  assert.equal(prOpened({ primed: true, before: null, after: 5, linked: true }), false);
+});
+
+test("no file of the mod calls the Backlog app", () => {
+  const here = new URL(".", import.meta.url);
+  for (const file of readdirSync(here).filter((f) => /\.m?js$/.test(f) && !f.includes(".test."))) {
+    const source = readFileSync(new URL(file, here), "utf8");
+    assert.doesNotMatch(source, /\bfetch\(|127\.0\.0\.1|localhost|BacklogClient|["']\.\/backlog\.js/, file);
+  }
+});
+
+test("an entry's time is its local day and minute", () => {
+  assert.equal(entryTime(new Date(2026, 11, 5, 9, 4).toISOString()), "5 Dec 09:04");
+  assert.equal(entryTime(null), null);
+  assert.equal(entryTime("soon"), null);
 });
 
 test("small helpers: task looks, labelled session, folder names", () => {
