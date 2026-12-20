@@ -838,7 +838,7 @@ async function digest(repository, rest) {
 // which holds every one to its own repository. Nothing here starts, stops or edits.
 const CALLABLE = new Set([
     "read_item", "find_item", "get_plan_items", "list_entries", "list_goals",
-    "list_knowledge_chapters", "read_knowledge_chapter", "list_runs", "get_run", "notify",
+    "devbook_list_chapters", "devbook_read_chapter", "list_runs", "get_run", "notify",
 ]);
 
 async function passThrough(repository, tool, spec) {
