@@ -62,7 +62,7 @@ const PR_MS = 120_000;
 const START_MS = 30_000;
 const PIN_MS = 120_000;
 // A state's dot: the palette key of its colour. Parked takes the brand yellow, the plan bar's "in a
-// session" mark (dotColor); herdr's own states stand while Backlog has not answered for a row.
+// session" mark (dotColor); herdr's own states stand until a row's runs are read.
 const DOT = { needs: "blocked", running: "working", working: "working", starting: "working", idle: "idle", landed: "done", done: "done", ended: "dim" };
 const dotColor = (t, state) => (state === "parked" ? colors.primary : t[DOT[state]] ?? t.unknown);
 // The task list's marks: done green, in a session yellow, ready teal.
@@ -138,9 +138,9 @@ export default class Projects extends View {
     cx.timer.every(1_000, (cx) => this.claimStarts(cx));
   }
 
-  // Asks git for the folders not seen yet, and Backlog for the plans not read yet — or for every
-  // plan once POLL_MS has passed — and for the runs of the worktrees due, and gh for the pull
-  // requests due: one batched poll a tick.
+  // Asks git for the folders not seen yet, Backlog for the plans not read yet — or for every plan
+  // once POLL_MS has passed —, the run files for the worktrees due, and gh for the pull requests due:
+  // one batched poll a tick.
   tick(cx) {
     this.resolveRepos(cx);
     if (app()?.visible === false) return;

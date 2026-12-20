@@ -72,16 +72,17 @@ test("a run the dashboard filed under the clone joins the worktree's own by thei
   const [run] = await reader.list(CHECKOUT, { clone: CLONE });
   assert.deepEqual(run.runIds, ["run-muv95r4x-altiyy", "run-muv95qxl-s2m05c"]);
   assert.deepEqual(run.sessionIds, [S2]);
-  assert.equal(run.repository, "example/shop");
+  assert.equal(run.repo, "example/shop");
   const alone = await reader.list(CHECKOUT);
   assert.deepEqual(alone.map((r) => r.runIds), [["run-muv95qxl-s2m05c"]], "without the clone, the worktree's own file");
-  assert.deepEqual(await reader.list(CLONE), [], "the clone does not show a run that belongs to a worktree");
-  assert.equal((await reader.list(CLONE, { sessions: [S2] })).length, 1, "unless a session there ran it");
+  assert.deepEqual(await reader.list(CLONE, { clone: CLONE }), [], "the clone does not show a run that belongs to a worktree");
+  assert.equal((await reader.list(CLONE, { clone: CLONE, sessions: [S2] })).length, 1, "unless a session there ran it");
 });
 
 test("each surface's approval field reads as the decision", () => {
   assert.equal(runFrom(runFile({ id: "a", approval: { personalValidation: "approved", decidedAt: "2026-12-01T10:04:00Z" } }), { surface: "backlog" }).approval.decision, "approved");
-  assert.equal(runFrom(runFile({ id: "b", approval: { state: "pending" } }), { surface: "delivery-surface-dashboard" }).approval.decision, "pending");
+  assert.equal(runFrom(runFile({ id: "b", approval: { state: "approved" } }), { surface: "delivery-surface-dashboard" }).approval.decision, "approved");
+  assert.equal(runFrom(runFile({ id: "p", approval: { state: "pending" } }), { surface: "delivery-surface-dashboard" }).approval, null, "the dashboard writes pending at the start of every run");
   assert.equal(runFrom(runFile({ id: "c", approval: {} }), { surface: "backlog" }).approval, null);
 });
 
@@ -171,4 +172,56 @@ test("runs pair only across surfaces, within five minutes, and by a session acro
   ]);
   assert.deepEqual(merged.map((r) => r.runIds).sort(), [["b2"], ["d1", "b1"], ["d2"], ["late"]]);
   assert.equal(merged.find((r) => r.id === "d1").worktree, "a", "the worktree the record names");
+});
+
+test("a run only the dashboard wrote shows in its own worktree, whichever session asks", async () => {
+  const W = "D:\\work\\w";
+  const files = memoryFiles({ [dashboardPath(W, "d")]: runFile({ id: "d", sessionIds: [S1] }) });
+  const reader = new RunFiles({ files, exec: noNode, home: "/home" });
+  assert.deepEqual((await reader.list(W, { clone: CLONE })).map((r) => r.id), ["d"]);
+  assert.deepEqual((await reader.list(W, { clone: CLONE, sessions: [S2] })).map((r) => r.id), ["d"]);
+});
+
+test("a listing is never older than the shown run, though the clone's folder is held a while", async () => {
+  const W = "D:\\work\\w";
+  const stage = (status) => [{ name: "Scope", status }];
+  const tree = {
+    [backlogPath(W, "b")]: runFile({ id: "b", sessionIds: [S1] }),
+    [dashboardPath(CLONE, "d")]: runFile({ id: "d", sessionIds: [S1], stages: stage("in_progress") }),
+  };
+  const reader = new RunFiles({ files: memoryFiles(tree), exec: noNode, home: "/home", now: () => 0 });
+  const [run] = await reader.list(W, { clone: CLONE });
+  assert.equal(run.stages[0].status, "in_progress");
+  tree[dashboardPath(CLONE, "d")] = runFile({ id: "d", sessionIds: [S1], stages: stage("done") });
+  assert.equal((await reader.again(run)).stages[0].status, "done");
+  assert.equal((await reader.list(W, { clone: CLONE }))[0].stages[0].status, "done");
+});
+
+test("a file being replaced is tried twice, and a run missing half its files is not answered", async () => {
+  const W = "D:\\work\\w";
+  const tree = {
+    [backlogPath(W, "b")]: runFile({ id: "b", sessionIds: [S1], approval: { personalValidation: "approved", decidedAt: "2026-12-01T10:04:00Z" } }),
+    [dashboardPath(W, "d")]: runFile({ id: "d", sessionIds: [S1] }),
+  };
+  const files = memoryFiles(tree);
+  let failing = 0;
+  const flaky = { ...files, readText: async (f) => (f.endsWith("/b.json") && failing-- > 0 ? null : files.readText(f)) };
+  const reader = new RunFiles({ files: flaky, exec: noNode, home: "/home" });
+  const [run] = await reader.list(W);
+  failing = 1;
+  assert.equal((await reader.again(run)).approval.decision, "approved");
+  failing = 2;
+  assert.equal(await reader.again(run), null);
+});
+
+test("node failing to name the moved folder is asked again later", async () => {
+  let now = 0;
+  let calls = 0;
+  const exec = async () => { calls += 1; if (calls === 1) throw new Error("timed out"); return { code: 0, stdout: "/home/state\n" }; };
+  const reader = new RunFiles({ files: memoryFiles({}), exec, home: "/home", now: () => now });
+  assert.equal(await reader.movedTo(), null);
+  assert.equal(await reader.movedTo(), null);
+  assert.equal(calls, 1);
+  now += 5 * 60_000;
+  assert.equal(await reader.movedTo(), "/home/state");
 });

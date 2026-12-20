@@ -203,7 +203,7 @@ export default class DeliveryTab extends View {
     });
   }
 
-  // Answers whether whether the Backlog app is set up changed.
+  // Looks whether the Backlog app is set up; answers whether that changed.
   async lookForBacklog() {
     if (Date.now() - this.setUpAt < SETUP_MS) return false;
     this.setUpAt = Date.now();
@@ -420,7 +420,7 @@ export default class DeliveryTab extends View {
     const r = this.shown.run;
     if (!r) {
       if (this.problem) return root.child(message(h_flex().mx(16).my(14), { marker: div() })
-        .child(div().flex_1().min_w(0).child(`Backlog: ${this.problem}`)));
+        .child(div().flex_1().min_w(0).child(this.problem)));
       return say(this.shown.worktree ? "No delivery run in this session's worktree yet." : "This terminal has no working folder.");
     }
     return this.problemStrip(t, this.runView(t, root, r));

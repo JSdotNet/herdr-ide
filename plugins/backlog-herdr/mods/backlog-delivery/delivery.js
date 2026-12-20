@@ -1,6 +1,6 @@
 // What the Delivery tab shows, without herdr: which of a worktree's delivery runs belongs to the
 // followed session, and how that run's stages read — done, waiting or to do — and whether its
-// Personal Validation waits on the person. main.js reads Backlog and draws; delivery.test.mjs holds
+// Personal Validation waits on the person. main.js reads the runs and draws; delivery.test.mjs holds
 // this.
 
 // How a run is read — which run is a session's, whether its Personal Validation waits — lives in

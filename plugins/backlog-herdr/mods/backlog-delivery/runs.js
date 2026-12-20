@@ -75,10 +75,12 @@ function stagesOf(root) {
     .filter(Boolean);
 }
 
-// Backlog's file names the decision personalValidation, the dashboard's state.
+// Backlog's file names the decision personalValidation, the dashboard's state. The dashboard writes
+// state "pending" when a run starts, long before its gate, so that one says nothing.
 function approvalOf(root) {
   const held = object(root, "approval");
-  const decision = text(held, "personalValidation") ?? text(held, "state");
+  const state = text(held, "state");
+  const decision = text(held, "personalValidation") ?? (state === "pending" ? null : state);
   const note = text(held, "note");
   const choice = text(held, "choice");
   if (decision === null && note === null && choice === null) return null;
@@ -105,7 +107,7 @@ export function runFrom(json, { surface, key = null, file = null } = {}) {
     sessionIds: [...new Set((Array.isArray(root.sessionIds) ? root.sessionIds : []).filter((s) => typeof s === "string" && s.trim()))],
     trigger: text(root, "trigger"),
     schedule: text(root, "schedule"),
-    repository: text(root, "repo"),
+    repo: text(root, "repo"),
     runContext: object(root, "runContext"),
     approval: approvalOf(root),
     runIds: [id],
@@ -114,8 +116,8 @@ export function runFrom(json, { surface, key = null, file = null } = {}) {
 }
 
 const namesAny = (run, sessions) => run.sessionIds.some((id) => sessions.has(lower(id)));
-// A dashboard file with no Backlog record beside it that names sessions this worktree has not run:
-// Backlog files that run under another worktree, where the dashboard kept it under the clone.
+// A dashboard file in a clone's folder with no Backlog record beside it, naming sessions the clone has
+// not run: the run of a worktree, which the dashboard kept under the clone.
 const strayed = (run, known) => run.files.every((f) => f.surface === DASHBOARD) && run.sessionIds.length > 0 && !namesAny(run, known);
 const gap = (a, b) => Math.abs(at(a.startedAt) - at(b.startedAt));
 
@@ -141,7 +143,7 @@ function folded(record, other) {
     sessionIds: [...new Set([...record.sessionIds, ...other.sessionIds])],
     trigger: record.trigger ?? other.trigger,
     schedule: record.schedule ?? other.schedule,
-    repository: record.repository ?? other.repository,
+    repo: record.repo ?? other.repo,
     approval: later ? other.approval : record.approval,
     runIds: [...record.runIds, ...other.runIds],
     files: [...record.files, ...other.files],
@@ -176,19 +178,27 @@ export class RunFiles {
     this.root = `${slashed(home)}/.claude`;
     this.now = now;
     this.moved = null;
+    this.movedFailedAt = null;
     this.ended = new Map();
     this.shared = new Map();
   }
 
-  // The dashboard's moved state folder, or null. A mod has no environment, so node is asked, once.
+  // The dashboard's moved state folder, or null. A mod has no environment, so node is asked: once,
+  // or again ENDED_MS after it failed to answer.
   movedTo() {
+    if (this.movedFailedAt !== null && this.now() - this.movedFailedAt >= ENDED_MS) {
+      this.moved = null;
+      this.movedFailedAt = null;
+    }
     this.moved ??= (async () => {
       try {
         const out = await this.exec("node", ["-p", `process.env.${STATE_DIR} ? require("path").resolve(process.env.${STATE_DIR}) : ""`], { timeout: 10_000 });
-        return (out?.code === 0 && slashed(out.stdout.trim())) || null;
+        if (out?.code === 0) return slashed(out.stdout.trim()) || null;
       } catch {
-        return null;
+        // Answered below, as a failing exit code is.
       }
+      this.movedFailedAt = this.now();
+      return null;
     })();
     return this.moved;
   }
@@ -196,14 +206,19 @@ export class RunFiles {
   async read({ surface, key, file }) {
     const held = this.ended.get(file);
     if (held && this.now() - held.at < ENDED_MS) return held.run;
-    const json = await this.files.readText(file);
-    const run = json === null ? null : runFrom(json, { surface, key, file });
+    const attempt = async () => {
+      const json = await this.files.readText(file);
+      return json === null ? null : runFrom(json, { surface, key, file });
+    };
+    // A second try: a read while the writer replaces the file fails or finds half of it.
+    const run = (await attempt()) ?? (await attempt());
     if (hasEnded(run)) this.ended.set(file, { at: this.now(), run });
     else this.ended.delete(file);
     return run;
   }
 
   async folder(surface, key, folder) {
+    for (const [file, held] of this.ended) if (this.now() - held.at >= ENDED_MS) this.ended.delete(file);
     const names = (await this.files.list(folder)).filter((name) => String(name).endsWith(".json"));
     const runs = [];
     for (const name of names) runs.push(await this.read({ surface, key, file: `${folder}/${name}` }));
@@ -236,8 +251,12 @@ export class RunFiles {
       if (cloneKey && lower(cloneKey) !== lower(key)) others = await this.sharedFolder(cloneKey, `${this.root}/${DASHBOARD}/${cloneKey}/runs`);
     }
     const known = new Set([...wanted, ...own.filter((r) => r.surface === BACKLOG).flatMap((r) => r.sessionIds.map(lower))]);
-    return mergeRuns([...own, ...others.filter((r) => namesAny(r, known))])
-      .filter((r) => namesAny(r, wanted) || (lower(r.worktree) === lower(key) && !strayed(r, known)));
+    // The shared folder may be held from SHARED_MS ago: this worktree's runs among it are read anew.
+    const joined = [];
+    for (const r of others) if (namesAny(r, known)) joined.push(await this.read(r.files[0]));
+    const isClone = lower(cloneKey) === lower(key);
+    return mergeRuns([...own, ...joined.filter(Boolean)])
+      .filter((r) => namesAny(r, wanted) || (lower(r.worktree) === lower(key) && !(isClone && strayed(r, known))));
   }
 
   // The run a worktree holds under `runId`, by any id it is filed under; null for none.
@@ -245,14 +264,15 @@ export class RunFiles {
     return (await this.list(worktree, places)).find((r) => r.runIds.includes(runId)) ?? null;
   }
 
-  // A run `list` answered, as its files hold it now; null once the file that is its record is gone.
+  // A run `list` answered, as its files hold it now; null when one of them cannot be read, so that a
+  // half of the run never stands for it: the caller lists again.
   async again(run) {
     const runs = [];
     for (const place of run?.files ?? []) {
       this.ended.delete(place.file);
       runs.push(await this.read(place));
     }
-    if (!runs[0]) return null;
-    return runs.slice(1).filter(Boolean).reduce(folded, runs[0]);
+    if (!runs.length || runs.includes(null)) return null;
+    return runs.slice(1).reduce(folded, runs[0]);
   }
 }

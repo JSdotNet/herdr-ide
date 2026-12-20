@@ -1240,9 +1240,12 @@ Notifications read through it, the last two through byte for byte copies
 
 `<key>` is the worktree's folder name and eight hex digits of its path's SHA-1. The dashboard files a
 run under the folder it was started in, so the clone's folder is read beside the worktree's: a run
-there counts when it names a session of this worktree. A run both surfaces wrote is shown once: the
-two files start within five minutes of each other and share a session, or lie in the same folder and
-name none. An unknown field is ignored, and a file that cannot be read is skipped alone.
+there counts when it names a session of this worktree. In the clone itself, a run only the dashboard
+wrote counts when it names one of the clone's own sessions, or none. A run both surfaces wrote is
+shown once: the two files hold the same skill, start within five minutes of each other and share a
+session, or lie in the same folder and name none. An unknown field is ignored, and a file that cannot
+be read is skipped alone. Not read: the dashboard's folder under another Claude account's
+`CLAUDE_CONFIG_DIR`, and the older `orch-dashboard` folder.
 `runs.test.mjs` holds it against recorded files.
 
 ## The Plan tab

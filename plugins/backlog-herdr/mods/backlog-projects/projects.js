@@ -3,7 +3,7 @@
 // each row's delivery state — needs you, running, parked, landed, idle or ended, from herdr's turn,
 // Backlog's questions, the session's delivery run (./run-state.js, a copy of backlog-delivery's),
 // its plan entry and its pull request, else herdr's turn alone — the order rows take by it, which
-// worktrees to ask Backlog for runs each tick, and a plan's progress as the plan-based task list
+// worktrees to read the runs of each tick, and a plan's progress as the plan-based task list
 // marks it (./progress.js, re-exported here).
 
 export { progressOf, segmentsOf } from "./progress.js";
@@ -146,7 +146,7 @@ export function managerStopCommand(manager) {
 }
 
 // Rank by state: needs you, running, parked, idle, landed, a finished terminal last. herdr's own
-// states, which a row takes while Backlog has not answered for it, rank beside their delivery
+// states, which a row takes until its worktree's runs are read, rank beside their delivery
 // counterparts: working and starting as running, done (a turn ended unseen) as landed.
 export const RANK = { needs: 0, blocked: 0, running: 1, working: 1, starting: 1, parked: 2, idle: 3, landed: 4, done: 4, ended: 5 };
 
@@ -155,7 +155,7 @@ const asked = (terminal, waiting) => {
   return Boolean(session) && Array.isArray(waiting?.sessions) && waiting.sessions.includes(session);
 };
 
-// A session's state by herdr alone, the row's state while Backlog has not answered for it:
+// A session's state by herdr alone, the row's state until its worktree's runs are read:
 // blocked or asked → needs; herdr's report; a finished terminal ended; a live one that has not
 // reported, starting.
 export function stateOf(terminal, waiting) {
@@ -179,14 +179,13 @@ const prMerged = (pr) => lower(pr?.state) === "merged";
 // blocked the entry: red checks it could not fix wait on the person.
 const runLands = (pr, entry) => landsOnPlanBranch(pr) && !entry?.blockedSince;
 
-// A session's delivery state for its row, once Backlog has answered for its worktree (`known`):
+// A session's delivery state for its row, once its worktree's runs are read (`known`):
 // a finished terminal ended; herdr blocked, a question Backlog holds for it, its run's Personal
 // Validation (unless parked on a draft the run lands: runLands) or a blocked
 // run → needs; a turn under way → running; a turn ended on a Done entry, a
 // merged pull request, or a finished run with no pull request still open → landed; on an open pull
 // request (a finished run's too), an entry in progress or a run still open or parked → parked; else
-// idle. Not known — Backlog down or not asked yet — it
-// is herdr's state alone (stateOf), as the menu read before delivery facts.
+// idle. Not known — the runs not read yet — it is herdr's state alone (stateOf).
 export function deliveryStateOf(terminal, { waiting = null, run = null, entry = null, pr = null, known = false } = {}) {
   if (known !== true) return stateOf(terminal, waiting);
   if (terminal?.state && terminal.state !== "live") return "ended";
@@ -307,8 +306,8 @@ function planStateOf(own, subs, { run = null, entries = null, known = false }) {
 // is the terminal its entry sessions name as parent (or one running execute-plan); its sub-sessions
 // sit under it, live and finished, and leave the repository's own rows. `info(t)` gives a row's
 // facts herdr knows beyond the terminal: { title, tab, app, reported } (main.js reads them);
-// `facts(t)` its delivery facts — { run, pr, known }, known once Backlog has answered for its
-// worktree — and `entries(tag)` a plan's entries from get_plan_items, else null.
+// `facts(t)` its delivery facts — { run, pr, known }, known once its worktree's
+// runs are read — and `entries(tag)` a plan's entries from get_plan_items, else null.
 export function groupsOf(terminals, { reporting = new Set(), waiting = null, repoOf = (t) => repositoryOf(t.cwd), info = () => ({}), facts = () => ({}), entries = () => null } = {}) {
   const all = (terminals ?? []).filter(Boolean);
   const children = new Map();
