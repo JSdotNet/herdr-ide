@@ -28,7 +28,7 @@ export function chapterVerdict(verdicts = [], titleAnchor = null) {
   return VERDICTS[best.verdict];
 }
 
-// The backlog:// link that opens a surface in the installed app (local ADR 0043 §7), spelt as
+// The backlog:// link that opens a surface in the installed app (local ADR 0098 §10), spelt as
 // SurfaceLink.Protocol spells it: backlog://window/<surface>?<key>=<value>&…, each escaped, the
 // pairs in the order given and an empty value left out. The Herdr mods grant may not call
 // open_window, and the link needs no grant: the app's protocol handler opens it.

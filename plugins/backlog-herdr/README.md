@@ -878,7 +878,7 @@ A chip whose target the tree does not hold is drawn faded and opens nothing. The
 tree has no Markdown, so there the reverse scan and the C4 lookups find nothing, while related and
 depends-on chips still open. A chip opens a
 chapter in the tab; an entry and Open in Backlog go to the app through its `backlog://window/…`
-link (local ADR 0043 §7), handed to the system with `open_url`, since the Herdr mods grant may not
+link (local ADR 0098 §10), handed to the system with `open_url`, since the Herdr mods grant may not
 call `open_window`. A selection in the body still posts its note to the section it starts in: its
 range is the body's, and the title and `meta` block it starts after are added back.
 `mods/backlog-devbook/reading-header.js` holds the header, the body's start and the links as pure

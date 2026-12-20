@@ -123,7 +123,7 @@ async function agentMetas(folder) {
 // The title a terminal's tab or Claude carries that names a plan, if any.
 const planTitle = (info) => [info?.tab_name, info?.title].find((x) => /:execute-plan/.test(String(x ?? ""))) ?? null;
 
-// Hands a backlog:// link to the system, which opens it in the installed app (local ADR 0043 §7):
+// Hands a backlog:// link to the system, which opens it in the installed app (local ADR 0098 §10):
 // the Sessions surface, where the delivery surface lists every run.
 const SESSIONS_LINK = "backlog://window/sessions";
 
