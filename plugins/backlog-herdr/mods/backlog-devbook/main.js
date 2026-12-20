@@ -12,9 +12,9 @@
 // shows while its terminal lives; its folder is the pane's cwd, else the terminal's. It reads that
 // session's devbook from the Markdown in its worktree, the way the desktop app does: the
 // chapters `git ls-files` lists under .devbook/, each read from the disk and parsed by devbook-source.js. Note counts
-// stay the default branch's, from list_knowledge_chapters. A session with no worktree, or none
-// with a .devbook/ folder, falls back to the app: the tree from list_knowledge_chapters, a chapter
-// from read_knowledge_chapter, and "Default branch" in the footer. The repository is the
+// stay the default branch's, from devbook_list_chapters. A session with no worktree, or none
+// with a .devbook/ folder, falls back to the app: the tree from devbook_list_chapters, a chapter
+// from devbook_read_chapter, and "Default branch" in the footer. The repository is the
 // worktree's GitHub remote. props: { build? } — "release" or "debug" to pin which Backlog app is
 // asked.
 //
@@ -142,7 +142,7 @@ export default class DevbookTab extends View {
     this.root = null; // that session's worktree
     this.repository = null;
     this.source = null; // "worktree" when the tree is read from this.root's Markdown, "default" from the app
-    this.chapters = null; // the tree's answer, list_knowledge_chapters' shape
+    this.chapters = null; // the tree's answer, devbook_list_chapters' shape
     this.treeAt = 0;
     this.treeSeq = 0;
     this.collapsed = new Set(); // group keys the reader closed
@@ -387,7 +387,7 @@ export default class DevbookTab extends View {
     this.treeAt = Date.now();
     // The note counts are asked for at once, so a slow git or entry read never holds them up.
     const listing = repository
-      ? this.backlog.call("list_knowledge_chapters", { repository }).then((answer) => ({ answer }), (error) => ({ error }))
+      ? this.backlog.call("devbook_list_chapters", { repository }).then((answer) => ({ answer }), (error) => ({ error }))
       : Promise.resolve({ answer: null });
     // A project manager works from the default branch: the app's tree, never its checkout's. Only
     // the picked area's chapters are read; the paths count the others.
@@ -741,7 +741,7 @@ export default class DevbookTab extends View {
       try {
         const markdown = source === "worktree"
           ? await readTextFile(`${root}/${path}`)
-          : (await this.backlog.call("read_knowledge_chapter", { repository, chapterPath: path }))?.markdown;
+          : (await this.backlog.call("devbook_read_chapter", { repository, chapterPath: path }))?.markdown;
         const text = String(markdown ?? "");
         const { headings: changedHere, base, onDefault } = await this.changedHere(root, path, text);
         const record = await this.recordFacts(path, text);

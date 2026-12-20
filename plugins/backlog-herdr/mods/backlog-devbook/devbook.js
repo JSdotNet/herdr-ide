@@ -1,5 +1,5 @@
 // The Devbook tab's pure parts: which repository a session works in, the chapter tree the tab
-// draws from a list_knowledge_chapters-shaped answer (the listener's, or devbookOf's from the
+// draws from a devbook_list_chapters-shaped answer (the listener's, or devbookOf's from the
 // worktree), and the address and body of the note a
 // selection posts through devbook_post_note. No herdr import, so node --test reads it.
 
@@ -104,7 +104,7 @@ export function groupOf(path, contextPath) {
 export const searchWords = (query) => String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
 export const chapterMatches = (c, words) => words.every((w) => c.path.toLowerCase().includes(w) || c.name.toLowerCase().includes(w));
 
-// The tree from a list_knowledge_chapters answer, filtered by the search words (every word must be
+// The tree from a devbook_list_chapters answer, filtered by the search words (every word must be
 // in the chapter's name or path, case aside): [{ key, label, available, message, notes,
 // groups: [{ name, chapters: [{ path, name, notes, status }] }] }]; `status` is the one
 // devbook-source.js read from the worktree, null from the listener. A folder with no match is left out
