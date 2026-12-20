@@ -14,7 +14,7 @@
 
 import { dispatchRequest, mendBackground } from "./dispatcher-logic.mjs";
 import { planParentsOf, runningRowOf, shellOnly, stateOf } from "./herdr-host.mjs";
-import { checkState, fixTitle, isFixer, isUpdater, MAX_FIXERS, updateTitle } from "./mend-logic.mjs";
+import { checkState, fixTitle, isFixer, isUpdater, MAX_FIXERS, updateTitle, watches } from "./mend-logic.mjs";
 import { portSession, sessionHost } from "./session-host-port.mjs";
 
 // The holds, in the order the app's AgentLimitsReading.HoldOf checks them.
@@ -159,10 +159,12 @@ export async function startFixerWithinLimits(fixer, { host, folder, limits }) {
 }
 
 // A start's answer with the account its session runs under and why (herdr-host.mjs records both at
-// the start); any other answer as it is.
+// the start), and why its branch got no merge base when it got none; any other answer as it is.
 export function withStartAccount(outcome, records) {
     const record = outcome?.sessionId ? records.all().find((r) => r.transcriptId === outcome.sessionId) : null;
-    return record?.account ? { ...outcome, account: record.account, accountReason: record.accountReason ?? null } : outcome;
+    const account = record?.account ? { account: record.account, accountReason: record.accountReason ?? null } : {};
+    const unset = record?.mergeBaseUnset ? { mergeBaseUnset: record.mergeBaseUnset } : {};
+    return record ? { ...outcome, ...account, ...unset } : outcome;
 }
 
 // The sessions this orchestrator dispatched, as its record holds them, read against the host:
@@ -311,17 +313,45 @@ export const BEHIND_FIELDS = "number,isCrossRepository,baseRefName,headRefName,h
 
 const upper = (value) => String(value ?? "").toUpperCase();
 
+// The open pull requests on `branch` from a branch of the repository itself: a fork's is never touched.
+const ownOn = (pullRequests, branch) => (pullRequests ?? []).filter((pr) => pr?.isCrossRepository === false && branch && pr.baseRefName === branch);
+const isConflicting = (pr) => upper(pr.mergeable) === "CONFLICTING" || upper(pr.mergeStateStatus) === "DIRTY";
+
+// The pull requests with how far each is behind `branch`'s head, as `behindBy`, from `compare(pr)`
+// — the REST compare's `behind_by` of that head and the pull request's head. Only the ones
+// behindPullRequests could still read as behind are compared: its own, on `branch`, neither
+// conflicting nor already BEHIND. A compare that fails is null: not behind this tick.
+export async function withBehindBy(pullRequests, branch, compare) {
+    const asked = new Set(ownOn(pullRequests, branch).filter((pr) => !isConflicting(pr) && upper(pr.mergeStateStatus) !== "BEHIND"));
+    const compared = [];
+    for (const pr of pullRequests ?? []) {
+        if (!asked.has(pr)) {
+            compared.push(pr);
+            continue;
+        }
+        let behindBy = null;
+        try {
+            const read = await compare(pr);
+            behindBy = read !== null && read !== undefined && String(read).trim() !== "" && Number.isFinite(Number(read)) ? Number(read) : null;
+        } catch {
+            behindBy = null;
+        }
+        compared.push({ ...pr, behindBy });
+    }
+    return compared;
+}
+
 // The open pull requests a merge into `branch`, the default branch, left behind, from `gh pr list
 // --json` BEHIND_FIELDS: based on that branch, on a branch of the repository itself — a fork's is
-// never touched — and behind it or in conflict with it. A draft counts: an unattended session's
-// draft waits on the person, and needs its base as much. A state GitHub has not computed yet
-// (UNKNOWN) is none: the next mend reads it again.
+// never touched — and behind it or in conflict with it. Behind is the compare's `behindBy` above
+// zero (withBehindBy), or GitHub's BEHIND, which it reports only where up-to-date branches are
+// required. A draft counts: an unattended session's draft waits on the person, and needs its base as
+// much. A state GitHub has not computed yet (UNKNOWN) is none: the next mend reads it again.
 export function behindPullRequests(pullRequests, branch) {
     const held = [];
-    for (const pr of pullRequests ?? []) {
-        if (pr?.isCrossRepository !== false || !branch || pr.baseRefName !== branch) continue;
-        const conflicting = upper(pr.mergeable) === "CONFLICTING" || upper(pr.mergeStateStatus) === "DIRTY";
-        const behind = upper(pr.mergeStateStatus) === "BEHIND";
+    for (const pr of ownOn(pullRequests, branch)) {
+        const conflicting = isConflicting(pr);
+        const behind = upper(pr.mergeStateStatus) === "BEHIND" || (Number.isFinite(pr.behindBy) && pr.behindBy > 0);
         if (!conflicting && !behind) continue;
         held.push({ number: pr.number, head: String(pr.headRefOid ?? "").slice(0, 7), headRefName: pr.headRefName ?? null, createdAt: pr.createdAt ?? null, why: conflicting ? "conflicting" : "behind" });
     }
@@ -397,7 +427,7 @@ export function updateBrief(repository, number, head) {
 // each with the update fixer to start, or why it gets none — `fixing` while an update fixer or a
 // red pull request's fixer for it is still open — two sessions never push to one branch at once —
 // `watched` when a working session has its branch checked out (`watched`, a set of branch names)
-// or an open session, working or parked, is bound to it or has it recorded, `gave-up` after MAX_FIXERS of them at this head of `branch`
+// or an open session, working or parked, is bound to it or has it recorded in this repository (`watches`), `gave-up` after MAX_FIXERS of them at this head of `branch`
 // (`baseHead`), as the orchestrator's `records` hold them. A later merge moves `baseHead`, so the
 // pull request may get fixers again.
 export function updatersFor({ repository, branch, baseHead, pullRequests, sessions, records = [], watched = new Set(), order = null }) {
@@ -408,7 +438,7 @@ export function updatersFor({ repository, branch, baseHead, pullRequests, sessio
         const title = updateTitle(repository, pr.number);
         const ciFix = fixTitle(repository, pr.number);
         if (rows.some((s) => !s.archived && (s.name === title || s.name === ciFix))) return { ...skipped, skip: "fixing" };
-        if ((pr.headRefName && watched.has(pr.headRefName)) || rows.some((s) => !s.archived && s.prNumber === pr.number)) return { ...skipped, skip: "watched" };
+        if ((pr.headRefName && watched.has(pr.headRefName)) || rows.some((s) => watches(s, repository, pr.number))) return { ...skipped, skip: "watched" };
         const tries = (records ?? []).filter((r) => r.kind === "fixer" && r.pullRequest === pr.number && r.baseHead === base && sameRepository(r.repository, repository));
         if (tries.length >= MAX_FIXERS) return { ...skipped, skip: "gave-up" };
         return { ...skipped, head: pr.head, baseHead: base, title, brief: updateBrief(repository, pr.number, pr.head) };

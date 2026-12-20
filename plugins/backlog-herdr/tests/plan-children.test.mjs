@@ -33,12 +33,13 @@ const OTHER = "22f9a850-3281-481f-83cf-c1d310b2dd6e";
 const BRANCH = `herdr-ide/${ENTRY}`;
 const PLAN_LABELS = { "herdr.seen": "0", "herdr.space": "sp3e96e46b807be42202003e9b3a33b320", "herdr.tab": "tb8957d3fd85063f3d6b57b57326668e1a", where: "Backlog / plan" };
 
-function stand({ porcelain = "worktree D:/Repos/Backlog\nHEAD abc\nbranch refs/heads/main\n", get = { labels: PLAN_LABELS }, runFails = false } = {}) {
+function stand({ porcelain = "worktree D:/Repos/Backlog\nHEAD abc\nbranch refs/heads/main\n", get = { labels: PLAN_LABELS }, runFails = false, config = { status: 0, stdout: "", stderr: "" }, options = {} } = {}) {
     const calls = [];
     const run = async (command, args) => {
         calls.push([command, ...args]);
         if (command === "git") {
             if (args.includes("list")) return { status: 0, stdout: porcelain, stderr: "" };
+            if (args.includes("config")) return config;
             return { status: 0, stdout: "", stderr: "" };
         }
         if (command === "herdr-app") return { status: 0, stdout: "", stderr: "" };
@@ -59,7 +60,7 @@ function stand({ porcelain = "worktree D:/Repos/Backlog\nHEAD abc\nbranch refs/h
             };
         return { status: 2, stdout: "", stderr: `unexpected ${command} ${args.join(" ")}` };
     };
-    const plan = planChildren({ run, newId: () => "11111111-2222-3333-4444-555555555555", newTab: () => "tbnew", launcher: LAUNCHER, self: "t14" });
+    const plan = planChildren({ run, newId: () => "11111111-2222-3333-4444-555555555555", newTab: () => "tbnew", launcher: LAUNCHER, self: "t14", ...options });
     return { calls, plan };
 }
 
@@ -382,4 +383,85 @@ test("the skill reads the project manager at each dispatch and swaps the brief's
 test("a child's launcher shell is not kept open, so its exit still reaches the plan session", () => {
     const args = runArguments({ name: "n", folder: "D:/w", space: null, tab: "tb2", entryId: ENTRY, transcriptId: "id-1", launcher: LAUNCHER, brief: "brief", marks: true });
     assert.ok(!args.some((a) => /^[-/]noe/i.test(a)), args.join(" "));
+});
+
+// ── The target branch a child's run reads (local ADR 0094 §22) ───────────────────────────────
+
+test("a child cut from its plan or parent branch names that branch, without origin/, as its merge base", async () => {
+    const folder = `D:/worktrees/herdr/Backlog/herdr-ide-${ENTRY}`;
+    for (const [cutFrom, base] of [["origin/plan/herdr-ide", "plan/herdr-ide"], [`herdr-ide/${OTHER}`, `herdr-ide/${OTHER}`]]) {
+        const { calls, plan } = stand();
+        const started = await start(plan, { cutFrom });
+        const configs = calls.filter((c) => c[0] === "git" && c.includes("config"));
+        assert.deepEqual(configs, [["git", "-C", folder, "config", `branch.${BRANCH}.gh-merge-base`, base]]);
+        assert.ok(calls.indexOf(configs[0]) < calls.findIndex((c) => c[1] === "run"), "before the child runs");
+        assert.equal("mergeBaseUnset" in started, false);
+    }
+});
+
+test("a child whose branch already exists keeps the merge base its first start named", async () => {
+    for (const porcelain of [undefined, `worktree D:/worktrees/herdr/Backlog/old\nbranch refs/heads/${BRANCH}\n`]) {
+        const { calls, plan } = stand(porcelain ? { porcelain } : {});
+        await start(plan, { cutFrom: null });
+        assert.ok(!calls.some((c) => c[0] === "git" && c.includes("config")));
+    }
+});
+
+test("a child whose merge base cannot be written still starts, and says why", async () => {
+    const { calls, plan } = stand({ config: { status: 255, stdout: "", stderr: "could not lock config file" } });
+    const started = await start(plan);
+    assert.ok(calls.some((c) => c[1] === "run"));
+    assert.match(started.mergeBaseUnset, /could not lock config file/);
+});
+
+// ── A child the project manager can release (local ADR 0094 §16) ─────────────────────────────
+
+test("a child is handed its worktree as --backlog-worktree when the launcher takes it, before its conversation", async () => {
+    const folder = `D:/worktrees/herdr/Backlog/herdr-ide-${ENTRY}`;
+    for (const labelWorktree of [true, false]) {
+        const { calls, plan } = stand({ options: { labelWorktree, marks: true } });
+        await start(plan);
+        const ran = calls.find((c) => c[1] === "run");
+        assert.equal(ran.includes("--backlog-worktree"), labelWorktree);
+        if (labelWorktree) assert.deepEqual(ran.slice(ran.indexOf("-File") + 1, ran.indexOf("--session-id")), [LAUNCHER, "--backlog-unattended", "plan", "--backlog-worktree", folder]);
+    }
+});
+
+test("each child started is recorded in the plan children's own store, with what its release needs", async () => {
+    const kept = [];
+    const childRecords = { put: (record) => kept.push(record) };
+    const launch = async () => ({ profile: { mode: "auto" }, pluginCacheFile: null, configDir: "D:/claude-work", account: { id: "work", name: "Work" }, reason: "plan session's account", accounts: 1 });
+    const { plan } = stand({ options: { childRecords, launch, now: () => 1_234 } });
+    await start(plan, { repository: "JSdotNet/Backlog" });
+    assert.deepEqual(kept, [{
+        transcriptId: "11111111-2222-3333-4444-555555555555",
+        kind: "plan-child",
+        repository: "JSdotNet/Backlog",
+        cwd: "D:/Repos/Backlog",
+        folder: `D:/worktrees/herdr/Backlog/herdr-ide-${ENTRY}`,
+        branch: BRANCH,
+        title: "9 - Add execute-plan for herdr",
+        entryId: ENTRY,
+        terminal: "t21",
+        parent: "t14",
+        configDir: "D:/claude-work",
+        startedAt: 1_234,
+    }]);
+    const failed = [];
+    const { plan: failing } = stand({ runFails: true, options: { childRecords: { put: (r) => failed.push(r) } } });
+    await assert.rejects(start(failing, { repository: "JSdotNet/Backlog" }));
+    assert.deepEqual(failed, [], "a child that never ran is not recorded");
+});
+
+// The plan session may run in a worktree of its own, which its release removes; the child's record
+// names the clone, so the child's Release still finds git there.
+test("a child's record names the clone its worktree belongs to, not the plan session's worktree", async () => {
+    const kept = [];
+    const { calls, plan } = stand({ options: { childRecords: { put: (record) => kept.push(record) } } });
+    await start(plan, { cwd: "D:/worktrees/herdr/Backlog/plan-herdr-ide-abcdef12", clone: "D:/Repos/Backlog", repository: "JSdotNet/Backlog" });
+    assert.equal(kept[0].cwd, "D:/Repos/Backlog");
+    assert.ok(calls.some((c) => c[0] === "git" && c[2] === "D:/worktrees/herdr/Backlog/plan-herdr-ide-abcdef12" && c.includes("add")), "git still runs where the plan session is");
+    const { plan: bare } = stand({ options: { childRecords: { put: (record) => kept.push(record) } } });
+    await start(bare);
+    assert.equal(kept[1].cwd, "D:/Repos/Backlog", "no clone named: the checkout it ran in");
 });

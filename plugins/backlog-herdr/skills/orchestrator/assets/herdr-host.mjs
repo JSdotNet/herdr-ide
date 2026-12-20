@@ -3,7 +3,8 @@
 // herdr-app 0.1.18 and hc 0.1.23.
 //
 //   Start       `git worktree add -b herdr/<name> <root>/<repo>/<name> origin/HEAD` in the clone
-//               folder (HEAD where it has no origin/HEAD), then
+//               folder (HEAD where it has no origin/HEAD), `git config branch.<branch>.gh-merge-base
+//               <default branch>` in it (writeMergeBase), then
 //               `herdr-app do tab.new` with that folder, argv running Claude through the
 //               start-claude.ps1 launcher, under `pwsh -NoExit`, with --backlog-unattended
 //               orchestrator (when the launcher takes it), --session-id <a new id> and the
@@ -374,6 +375,45 @@ export async function removeWorktreeDocker({ call, folder }) {
     return { available: true, removed, failed, unlabelled, ...(unlabelledUnread ? { unlabelledUnread } : {}) };
 }
 
+// ── The target branch and the account a start leaves behind ────────────────────────────────
+
+// Names `base` as `branch`'s merge base in `folder` (`branch.<branch>.gh-merge-base`): the branch
+// the Factory reads as the run's target when the branch has no upstream (local ADR 0094 §22), and
+// the base `gh pr create` opens the pull request on. Never the tracking upstream, which would make
+// `base` the branch's push target. Answers {} once written, else { mergeBaseUnset: why } — the run
+// then reads its target as unknown and its gates go to the person; the start goes on.
+export async function writeMergeBase({ call, folder, branch, base }) {
+    if (!base) return { mergeBaseUnset: "no base branch to name" };
+    const written = await call("git", ["-C", folder, "config", `branch.${branch}.gh-merge-base`, base]);
+    if (written.status === 0) return {};
+    return { mergeBaseUnset: `git config gh-merge-base failed: ${(written.stderr || written.stdout || `exit ${written.status}`).trim()}` };
+}
+
+// An orchestrator start's merge base: the default branch as the remote has it (`origin/HEAD`'s
+// short name without `origin/`). A clone with no origin/HEAD names none rather than guess.
+async function nameMergeBase({ call, cwd, folder, branch, remote }) {
+    if (!remote) return { mergeBaseUnset: "the clone has no origin/HEAD, so no default branch" };
+    const head = await call("git", ["-C", cwd, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
+    const base = head.status === 0 ? head.stdout.trim().replace(/^origin\//, "") : "";
+    if (!base || base === "HEAD") return { mergeBaseUnset: `the default branch could not be read: ${(head.stderr || head.stdout || `exit ${head.status}`).trim()}` };
+    return writeMergeBase({ call, folder, branch, base });
+}
+
+// What a start keeps of the account it launched on, beside `configDir`, so a relaunch resumes
+// there: `accountKept` marks a record that holds it, `defaultAccount` that Default was chosen on
+// purpose, and the account's own plugin-cache file.
+function launchedOn({ defaultAccount = false, pluginCacheFile = null }) {
+    return { accountKept: true, ...(defaultAccount ? { defaultAccount: true } : {}), ...(pluginCacheFile ? { pluginCacheFile } : {}) };
+}
+
+// The launch a relaunch takes: the profile the person sets now, under the account the record kept.
+// The plugin-cache switch is read now too; the file is the kept account's. A record from before the
+// account was kept resumes under the clone's current account, as it always did.
+function resumedOn(record, current) {
+    if (record?.accountKept !== true) return current;
+    return { ...current, configDir: record.configDir ?? null, defaultAccount: record.defaultAccount === true, pluginCacheFile: current?.pluginCacheFile ? (record.pluginCacheFile ?? null) : null };
+}
+
 // A record store held in memory, for tests; herdr-call.mjs keeps one in a file.
 export function memoryRecords(initial = []) {
     const held = initial.map((r) => ({ ...r }));
@@ -431,6 +471,7 @@ export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT,
             const base = remote.status === 0 ? "origin/HEAD" : "HEAD";
             const added = await call("git", ["-C", cwd, "worktree", "add", "--no-track", "-b", branch, folder, base]);
             if (added.status !== 0) throw failed("git worktree add", added);
+            const mergeBase = await nameMergeBase({ call, cwd, folder, branch, remote: remote.status === 0 });
             // The person's entry-session profile and the clone's account, read now and only for a
             // start (agent-settings.mjs).
             const { profile, pluginCacheFile, configDir = null, defaultAccount = false, account = null, reason = null, accounts = 0 } = await launch({ cwd });
@@ -445,15 +486,16 @@ export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT,
             const chosen = account && accounts > 0 ? { account: account.name, accountReason: reason } : {};
             // The account's config folder, where its transcript is kept, when it is not Default's.
             const kept = configDir ? { configDir } : {};
-            records.put({ transcriptId, requestId: requestOf(background), title: String(title ?? ""), cwd, folder, branch, terminal: null, startedAt: now(), ...chosen, ...kept });
+            records.put({ transcriptId, requestId: requestOf(background), title: String(title ?? ""), cwd, folder, branch, terminal: null, startedAt: now(), ...chosen, ...kept, ...launchedOn({ configDir, defaultAccount, pluginCacheFile }), ...mergeBase });
             return { transcriptId };
         },
         // Beyond the port: resumes a recorded session whose Claude ended — a usage limit it stopped
-        // on reset — through the launcher's resume command, in a new tab on its own worktree.
+        // on reset — through the launcher's resume command, in a new tab on its own worktree, under
+        // the account it started on (local ADR 0094 §15): its transcript is in that account's folder.
         async relaunch(id) {
             const record = recordOf(id);
             if (!record?.folder) throw new Error(`No recorded worktree for session ${id}.`);
-            const { profile, pluginCacheFile, configDir = null, defaultAccount = false } = await launch({ cwd: record.cwd });
+            const { profile, pluginCacheFile, configDir = null, defaultAccount = false } = resumedOn(record, await launch({ cwd: record.cwd }));
             const tab = await call("herdr-app", ["do", "tab.new", JSON.stringify(resumeTabArguments({ title: record.title, folder: record.folder, launcher, transcriptId: record.transcriptId, shell, profile, pluginCacheFile, configDir, defaultAccount, marks, labelWorktree }))]);
             if (tab.status !== 0) throw failed("herdr-app do tab.new", tab);
             // The new terminal is found again in its worktree, as at a start. Every terminal it left
@@ -493,7 +535,7 @@ export function herdrHost({ run, records, newId, launcher, root = WORKTREE_ROOT,
                 // The pull request it watches until its tab ends: the one its worktree last had checked
                 // out at a mend, else an update fixer's own.
                 const prNumber = Number.isInteger(record.watchedPullRequest) ? record.watchedPullRequest : record.pullRequest;
-                listed.push({ ...portSession({ id: record.transcriptId, name: record.title, prNumber }), archived, terminal: row?.address ?? record.terminal ?? null, requestId: record.requestId ?? null });
+                listed.push({ ...portSession({ id: record.transcriptId, name: record.title, prNumber, repository: record.repository }), archived, terminal: row?.address ?? record.terminal ?? null, requestId: record.requestId ?? null });
             }
             // A Claude terminal the person started is the host's too: it counts, by its address.
             for (const row of rows.filter((r) => r.agent === "claude-code" && !claimed.has(r.address))) {

@@ -40,7 +40,8 @@
 // heartbeat (checked-in/<owner__name>.json, which the orchestrator's liveness reads). It reads the
 // orchestrator's orchestrator-sessions.json to find its repository's sessions and never writes it.
 // Release (local ADR 0094 §16 item 9) runs herdr-host.mjs' cleanUp — `git worktree remove`,
-// `docker` and `herdr-app do tab.close` — on its own repository's finished sessions; beyond that,
+// `docker` and `herdr-app do tab.close` — on its own repository's finished sessions, execute-plan's
+// children in plan-children.json included, which it reads and never writes; beyond that,
 // nothing here writes into a repository, and nothing here writes to GitHub: `gh` is only read.
 //
 // BACKLOG_HERDR_PM_CALL, a script run as `node <script> <tool> <arguments as JSON>` that prints
@@ -101,6 +102,8 @@ const INBOX = path.join(CONFIG, "orchestrator-inbox");
 const CHECKED_IN = path.join(STATE_DIR, "checked-in");
 // What the orchestrator started, fixers included: the sessions list_sessions may not place in the clone.
 const ORCHESTRATED = path.join(CONFIG, "orchestrator-sessions.json");
+// What execute-plan started: its children, kept by children-call.mjs; read only, for Release.
+const PLAN_CHILDREN = path.join(CONFIG, "plan-children.json");
 
 // `gh`, `git`, `hc`, `docker` and `herdr-app` may be stood in for by a script (tests).
 const STAND_IN = { gh: "BACKLOG_HERDR_PM_GH", git: "BACKLOG_HERDR_PM_GIT", hc: "BACKLOG_HERDR_PM_HC", docker: "BACKLOG_HERDR_PM_DOCKER", "herdr-app": "BACKLOG_HERDR_PM_HERDR_APP" };
@@ -182,9 +185,10 @@ function orchestrated(repository) {
         .map((r) => ({ ...r, lastActivityAt: transcriptWrite(r) }));
 }
 
-// The orchestrator's records of this repository's sessions, read only: herdr-host.mjs' cleanUp
-// runs over them, and each write it makes — the terminal it found, the session released — goes to
-// this project manager's own state (`released`, `terminals`), never to orchestrator-sessions.json.
+// The orchestrator's records of this repository's sessions and execute-plan's of its children
+// (plan-children.json), read only: herdr-host.mjs' cleanUp runs over them, and each write it makes —
+// the terminal it found, the session released — goes to this project manager's own state
+// (`released`, `terminals`), never to either file.
 // A terminal it found is kept with when it was found, and stands for the record's only while the
 // orchestrator records none, it is not the one the session was resumed away from
 // (`previousTerminal`), and it was found after the session last started (`startedAt`). A record
@@ -198,11 +202,22 @@ function keptTerminal(record, kept) {
 }
 
 function releaseRecords(repository) {
-    const recorded = () => {
-        if (!fs.existsSync(ORCHESTRATED)) return [];
-        const held = JSON.parse(fs.readFileSync(ORCHESTRATED, "utf8"));
+    const mine = (file) => {
+        if (!fs.existsSync(file)) return [];
+        const held = JSON.parse(fs.readFileSync(file, "utf8"));
         return (Array.isArray(held) ? held : []).filter((r) => r?.transcriptId && String(r.repository ?? "").toLowerCase() === repository.toLowerCase());
     };
+    // execute-plan's store is newer than this Release: one that cannot be read is said on stderr and
+    // its children wait, while the orchestrator's sessions are still released.
+    const children = () => {
+        try {
+            return mine(PLAN_CHILDREN);
+        } catch (failure) {
+            console.error(`Plan children are not released this time: ${PLAN_CHILDREN}: ${failure?.message ?? String(failure)}`);
+            return [];
+        }
+    };
+    const recorded = () => [...mine(ORCHESTRATED), ...children()];
     return {
         all() {
             const { released = {}, terminals = {} } = readState(repository);

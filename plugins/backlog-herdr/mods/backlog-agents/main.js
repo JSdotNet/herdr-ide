@@ -8,6 +8,9 @@
 // opens its pinned tab in the agent's folder — asking for one with the folder picker when none is
 // set; a stopped agent's Start resumes the conversation it had, and a click on its row opens the
 // tab it left. props: { agents?: { <key>: { folder?, pace?, skill? } }, launcher? } (./agents.js).
+// An agent whose skill is another plugin's (`requires`: tend-brain and the Goal tracker need
+// backlog-tools) has a row only while that plugin is in the installed_plugins.json of the Claude
+// folder it starts under, read at start and then at most once a minute; a running agent keeps its row.
 //
 // The gear on the header opens the Agents tab of the Backlog settings dialog (backlog-area): a folder
 // and an account per agent, and the permission profile of the long-running agents and of the entry sessions, kept
@@ -25,6 +28,7 @@ import { agents, appHome, checking, exec, hc, home, layout, nextCommand, pickFol
 import { AGENTS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, resumeIdOf, startArguments, startable, stateOf, stopCommand, terminalOf, tickText, transcriptPath, unlabelledIn } from "./agents.js";
 import { accountFor, ensurePluginCacheFile, settingsFrom, settingsPath, settingsText, withFolder } from "./agent-settings.js";
 import { claudeFiles } from "./claude-files.js";
+import { installedFor, shownAgents } from "./installed-plugins.js";
 import { badge, button, fonts, message as messageStyle, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
@@ -38,6 +42,8 @@ const START_MS = 30_000;
 const PIN_MS = 120_000;
 // The last working start seen per agent, { <key>: { address, at } }, kept across window restarts.
 const TICKS = "backlog-agents.ticks";
+// How often the installed plugins are read again: a folder outside home costs an exec per file.
+const INSTALLED_MS = 60_000;
 const DOT = { working: "working", starting: "working", blocked: "blocked", done: "done", idle: "idle" };
 // An account's Claude folder, read wherever it is (./claude-files.js).
 const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
@@ -108,11 +114,16 @@ export default class Agents extends View {
     this.claiming = false;
     this.error = null;
     this.now = Date.now();
+    // key → whether the plugin the agent `requires` is installed where it starts; absent until read.
+    this.installed = new Map();
+    this.readingInstalled = false;
+    this.installedAt = 0;
     if (checking()) return;
+    cx.spawn(async (cx) => this.readInstalled(cx));
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     // `backlog-agents.open-<key>` and `backlog-agents.start-<key>` (the palette's entries) do what
     // a click on the row does: open a running agent's tab, or start one that is not running.
-    // `backlog-agents.stop-<key>` does what the row's Stop does.
+    // `backlog-agents.stop-<key>` does what the row's Stop does. One for an agent with no row does nothing.
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
@@ -129,7 +140,27 @@ export default class Agents extends View {
   }
 
   agents() {
-    return agentsFrom(props()?.agents);
+    return shownAgents(agentsFrom(props()?.agents), this.installed, (a) => Boolean(terminalOf(a.key, terminals())));
+  }
+
+  // Reads, for each agent that requires another plugin, whether that plugin is installed in the
+  // Claude folder the agent starts under; redraws when an answer changed. A file that cannot be read
+  // reads as not installed: the row stays away, with no error.
+  async readInstalled(cx) {
+    if (this.readingInstalled || Date.now() - this.installedAt < INSTALLED_MS) return;
+    this.readingInstalled = true;
+    this.installedAt = Date.now();
+    try {
+      const { settings } = await loadSettings();
+      const next = await installedFor(agentsFrom(props()?.agents), settings, { home: home(), readText: claudeFs.readText, previous: this.installed });
+      const changed = next.size !== this.installed.size || [...next].some(([key, on]) => this.installed.get(key) !== on);
+      this.installed = next;
+      if (changed) cx.notify();
+    } catch {
+      // Kept as it was; the next tick reads again.
+    } finally {
+      this.readingInstalled = false;
+    }
   }
 
   launcher() {
@@ -166,6 +197,7 @@ export default class Agents extends View {
   // Saves the remembered ticks and redraws the relative tick times.
   tick(cx) {
     this.now = Date.now();
+    cx.spawn(async (cx) => this.readInstalled(cx));
     this.rows();
     if (this.ticksDirty) {
       try {

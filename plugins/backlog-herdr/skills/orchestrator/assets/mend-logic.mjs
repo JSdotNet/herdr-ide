@@ -65,18 +65,53 @@ export function isUpdater(name) {
     return /^Update [^\s#/]+\/[^\s#/]+#\d+$/.test(String(name ?? ""));
 }
 
+const sameRepository = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+
+// Whether one open session, a row in the port's shape, is bound to <repository>#<number>: its
+// pull request number, in that repository — or in one the row does not name, which still counts,
+// so a host that cannot say never lets a second session push beside it (ADR 0094 §6).
+export function watches(row, repository, number) {
+    return !row.archived && row.prNumber === number && (row.repository === null || sameRepository(row.repository, repository));
+}
+
+// The host's rows with the repository of each open row bound to a pull request filled in from its
+// `cwd`, where it names none — Claude Desktop's list_sessions rows carry a cwd and no repository.
+// `repositoryOf(cwd)` answers owner/name, once per folder; a folder it cannot read, null or a
+// throw, leaves the row's repository unknown, which still watches.
+export function withRepositories(sessions, repositoryOf) {
+    const known = new Map();
+    const read = (cwd) => {
+        if (!known.has(cwd)) {
+            let repository = null;
+            try {
+                repository = repositoryOf(cwd) || null;
+            } catch {
+                // An unreadable folder: unknown.
+            }
+            known.set(cwd, repository);
+        }
+        return known.get(cwd);
+    };
+    return (sessions ?? []).map((row) => {
+        const open = portSession(row);
+        if (open.repository || open.archived || open.prNumber === null || typeof row?.cwd !== "string" || row.cwd === "") return row;
+        const repository = read(row.cwd);
+        return repository ? { ...row, repository } : row;
+    });
+}
+
 // Why a pull request gets no fixer, or null when it may get one. `sessions` are the session
 // host's list() rows, archived included where it keeps any — in the port's shape, or Claude
 // Desktop's list_sessions rows (`title`, `isArchived`), read the same way: a fixer for it not yet
 // archived — its CI fix or its update fixer — still holds it, so two sessions never push to one
 // branch at once; an open session bound to the pull request, working or parked, watches it
-// already; MAX_FIXERS CI fixes end it.
+// already (`watches`); MAX_FIXERS CI fixes end it.
 export function skipReason(repository, number, sessions) {
     const rows = (sessions ?? []).map(portSession);
     const marker = fixTitle(repository, number);
     const update = updateTitle(repository, number);
     if (rows.some((s) => !s.archived && (s.name === marker || s.name === update))) return "fixing";
-    if (rows.some((s) => !s.archived && s.prNumber === number)) return "watched";
+    if (rows.some((s) => watches(s, repository, number))) return "watched";
     if (rows.filter((s) => s.name === marker).length >= MAX_FIXERS) return "gave-up";
     return null;
 }

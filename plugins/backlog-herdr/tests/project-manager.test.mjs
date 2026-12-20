@@ -1251,3 +1251,86 @@ test("SKILL.md and gates.md pass gateProvider and gateModel to pm-call.mjs", () 
     for (const flag of ["--gate-provider", "--gate-model"]) assert.ok(text.includes(flag), `${file} never names ${flag}`);
   }
 });
+
+// execute-plan's children, kept by children-call.mjs in plan-children.json, are released by the same
+// rules as the orchestrator's sessions (local ADR 0094 §16): its own repository only, the pull request
+// finished, the tab ended, the worktree clean, the kill switch read fresh.
+function childReleaseHarness(options = {}) {
+  const children = [
+    { transcriptId: "c-a", kind: "plan-child", repository: REPO, title: "1 - A", cwd: "D:/Repos/Backlog", folder: "D:/w/a", branch: "plan-x/a", entryId: "e-a", terminal: "tca", parent: "t1", startedAt: 0 },
+    { transcriptId: "c-b", kind: "plan-child", repository: REPO, title: "2 - B", cwd: "D:/Repos/Backlog", folder: "D:/w/b", branch: "plan-x/b", entryId: "e-b", terminal: "tcb", parent: "t1", startedAt: 0 },
+    { transcriptId: "c-o", kind: "plan-child", repository: OTHER, title: "3 - O", cwd: "D:/Repos/Other", folder: "D:/w/o", branch: "plan-y/o", entryId: "e-o", terminal: "tco", parent: "t9", startedAt: 0 },
+  ];
+  const h = releaseHarness({
+    records: [],
+    docker: { "ls --json --all": { terminals: ["tca", "tcb", "tco"].map((address) => ({ address, agent: "claude-code", state: "finished", parent: "t1", labels: { "herdr.tab": `tab-${address}` } })) } },
+    ...options,
+  });
+  const childrenFile = path.join(h.home, ".config", "herdr-app", "backlog", "plan-children.json");
+  fs.writeFileSync(childrenFile, JSON.stringify(children));
+  return { ...h, childrenFile };
+}
+
+test("release takes execute-plan's finished children of its own repository through Clean Up, as it does the orchestrator's sessions", () => {
+  const h = childReleaseHarness();
+  const before = fs.readFileSync(h.childrenFile, "utf8");
+  const r = h.pm("release", REPO, "--session", "pm");
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual(r.out.outcomes.map((o) => [o.transcriptId, o.outcome, o.reason ?? null]), [["c-a", "cleaned", null], ["c-b", "skipped", "uncommitted changes"]]);
+  const calls = h.toolCalls().map((a) => a.join(" "));
+  assert.ok(calls.some((c) => c.includes("worktree remove D:/w/a")));
+  assert.ok(calls.some((c) => c.includes("tab.close") && c.includes("tab-tca")));
+  assert.ok(!calls.some((c) => c.includes("D:/w/o") || c.includes("tab-tco")), "another repository's child is never touched");
+  assert.equal(fs.readFileSync(h.childrenFile, "utf8"), before, "the children's store is never written");
+  assert.deepEqual(Object.keys(pmStateOf(h).released), ["c-a"]);
+  assert.deepEqual(h.pm("release", REPO, "--session", "pm").out.outcomes.map((o) => o.transcriptId), ["c-b"], "released once");
+});
+
+test("release holds execute-plan's children while the kill switch is on", () => {
+  const h = childReleaseHarness({ limits: { killSwitch: true } });
+  const r = h.pm("release", REPO, "--session", "pm");
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual([r.out.stopped, r.out.outcomes], [true, []]);
+  assert.ok(!h.toolCalls().some((a) => a.join(" ").includes("worktree remove") || a.join(" ").includes("tab.close")));
+});
+
+test("release never takes a child whose tab still runs Claude", () => {
+  const h = childReleaseHarness({ docker: { "ls --json --all": { terminals: [{ address: "tca", agent: "claude-code", state: "live", status: "working", parent: "t1", cwd: "D:/w/a" }] } } });
+  const r = h.pm("release", REPO, "--session", "pm");
+  assert.equal(r.status, 0, r.err);
+  assert.ok(!r.out.outcomes.some((o) => o.transcriptId === "c-a" && o.outcome === "cleaned"));
+  assert.ok(!h.toolCalls().some((a) => a.join(" ").includes("worktree remove D:/w/a")));
+});
+
+// An orchestrated plan session runs in its own worktree; once its pull request merged and its tab
+// ended, Release removes that worktree first. Its children, recorded against the clone, are still
+// released, then or on a later tick.
+test("release takes a plan's children after the plan session's own worktree is gone", () => {
+  const plan = { transcriptId: "p-1", kind: "plan", repository: REPO, title: "+x", cwd: "D:/Repos/Backlog", folder: "D:/w/plan", branch: "herdr/plan", terminal: "tp", startedAt: 0 };
+  const h = childReleaseHarness({
+    records: [plan],
+    docker: {
+      "ls --json --all": { terminals: ["tp", "tca", "tcb", "tco"].map((address) => ({ address, agent: "claude-code", state: "finished", labels: { "herdr.tab": `tab-${address}` } })) },
+    },
+  });
+  // The plan session's worktree is gone: git run there fails, as it does once the folder is removed.
+  const tool = path.join(h.home, "fake-tool.mjs");
+  fs.writeFileSync(tool, `if (process.argv.slice(2).join(" ").includes("-C D:/w/plan ")) { process.stderr.write("fatal: cannot change to 'D:/w/plan'"); process.exit(128); }\n` + fs.readFileSync(tool, "utf8"));
+  // Each child is recorded against the clone, as children-call.mjs records it, never the plan's worktree.
+  assert.ok(JSON.parse(fs.readFileSync(h.childrenFile, "utf8")).every((c) => !String(c.cwd).startsWith("D:/w/")));
+  const r = h.pm("release", REPO, "--session", "pm");
+  assert.equal(r.status, 0, r.err);
+  const byId = Object.fromEntries(r.out.outcomes.map((o) => [o.transcriptId, [o.outcome, o.reason ?? null]]));
+  assert.deepEqual(byId["c-a"], ["cleaned", null]);
+  assert.deepEqual(byId["c-b"], ["skipped", "uncommitted changes"]);
+  assert.ok(h.toolCalls().some((a) => a.join(" ").includes("-C D:/Repos/Backlog worktree remove D:/w/a")));
+});
+
+test("a plan-children.json that does not parse is said, and the orchestrator's sessions are still released", () => {
+  const h = releaseHarness();
+  fs.writeFileSync(path.join(h.home, ".config", "herdr-app", "backlog", "plan-children.json"), "[{\"transcriptId\": ");
+  const r = h.pm("release", REPO, "--session", "pm");
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual(r.out.outcomes.map((o) => [o.transcriptId, o.outcome]), [["s-a", "cleaned"], ["s-b", "skipped"]]);
+  assert.match(r.err, /plan-children\.json/);
+});

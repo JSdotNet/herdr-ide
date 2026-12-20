@@ -1,12 +1,12 @@
 ---
 name: sequencer
-description: "Answer one delivery.sequencer@1 operation — get_configuration, start_run, next_step, complete_step, wait_gate or decide_gate — for delivery's flow-runner, when the repository's .devbook/config.json binds bindings[\"delivery.sequencer\"] to { \"provider\": \"backlog-herdr:sequencer\" }. Relays the operation, name and arguments unchanged, to Backlog under its Backlog delivery grant while the repository's project manager is checked in in herdr, and returns Backlog's answer verbatim; answers { unavailable: true, reason } when no project manager is checked in or Backlog does not answer, so the runner walks .devbook/factory.json locally. Invoked by the flow-runner once per operation, inside a flow already past the delivery gate; writes nothing, decides nothing, and is no flow."
+description: "Answer one delivery.sequencer@1 operation — get_configuration, start_run, next_step, complete_step, wait_gate or decide_gate — for delivery's flow-runner, when the repository's .devbook/config.json binds bindings[\"delivery.sequencer\"] to { \"provider\": \"backlog-herdr:sequencer\" }. Relays the operation, name and arguments unchanged, to Backlog under its Backlog delivery grant and returns Backlog's answer verbatim — get_configuration and start_run only while the repository's project manager is checked in in herdr, an operation on a run Backlog already holds whatever the heartbeat; answers { unavailable: true, reason } when get_configuration or start_run finds no project manager checked in or Backlog does not answer, so the runner walks .devbook/factory.json locally. Invoked by the flow-runner once per operation, inside a flow already past the delivery gate; writes nothing, decides nothing, and is no flow."
 argument-hint: "<operation> <arguments as one JSON object>"
 ---
 
 # Answer one sequencer operation
 
-Open and shape the reply per `backlog-tools/resources/skill-reply.md`; `backlog-tools/` is `../../../backlog-tools/` in a checkout of this repository, else the newest version folder under `../../../../backlog-tools/`.
+Open and shape the reply per `backlog-tools/resources/skill-reply.md`; `backlog-tools/` is `../../../backlog-tools/` in a checkout of this repository, else the newest version folder under `../../../../backlog-tools/`. This skill needs `backlog-tools@jsdotnet-backlog`, which the plugin no longer installs with it: when neither folder holds `backlog-tools`, say to install it and stop.
 
 You are a `delivery.sequencer@1` provider of the `<plugin>:<skill>` form (delivery's `agents/flow-runner.agent.md`, **Under a Sequencer**).
 The flow-runner invokes you once per operation, with its name and arguments, and reads your answer exactly as it would read the MCP tool's.
@@ -22,7 +22,8 @@ You relay; Backlog walks the factory configuration and holds the gates (local AD
 
 The script decides every case, so you decide none:
 
-- **Unavailable**: no heartbeat for the repository in `~/.config/herdr-app/backlog/project-manager/checked-in/` within 40 minutes (`managerOf`);
+- **Unavailable**: for `get_configuration` and `start_run` only, no heartbeat for the repository in `~/.config/herdr-app/backlog/project-manager/checked-in/` within 40 minutes (`managerOf`) —
+  `next_step`, `complete_step`, `wait_gate` and `decide_gate` act on a run Backlog already holds and are relayed whatever the heartbeat (local ADR 0094 §29);
   no Backlog delivery grant in `settings.json` (no `BACKLOG_MCP_TOKEN` fallback) or no headers helper;
   Backlog not listening, dropping the answer, timed out, or answering 401, 403, another non-2xx status or no JSON-RPC.
 - **Exit 1**: a JSON-RPC error or a tool result marked `isError`.

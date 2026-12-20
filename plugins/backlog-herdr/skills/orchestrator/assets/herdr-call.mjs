@@ -82,6 +82,7 @@ import {
     updatersFor,
     updatersWorking,
     usageLimitOf,
+    withBehindBy,
     withStartAccount,
 } from "./orchestrator-logic.mjs";
 import { dispatcherName } from "./wait-logic.mjs";
@@ -575,7 +576,10 @@ async function step(command, rest, given, plans = DEFAULTS.plans, sessions = DEF
                 const repo = gh(folder, ["repo", "view", "--json", "nameWithOwner,defaultBranchRef"]);
                 const branch = repo.defaultBranchRef?.name ?? "main";
                 const baseHead = gh(folder, ["api", `repos/${repo.nameWithOwner}/commits/${branch}`, "--jq", "{sha: .sha}"]).sha;
-                const open = gh(folder, ["pr", "list", "--state", "open", "--base", branch, "--limit", "100", "--json", BEHIND_FIELDS]);
+                // Behind by the REST compare of the default branch's head and each head (ADR 0094 §6).
+                const open = await withBehindBy(gh(folder, ["pr", "list", "--state", "open", "--base", branch, "--limit", "100", "--json", BEHIND_FIELDS]), branch, (pr) =>
+                    gh(folder, ["api", `repos/${repo.nameWithOwner}/compare/${baseHead}...${pr.headRefOid}`, "--jq", ".behind_by"]),
+                );
                 const listed = await host.list();
                 updaters = updatersFor({ repository: repo.nameWithOwner, branch, baseHead, pullRequests: open, sessions: listed, records: records.all(), watched: await workingBranches(listed), order: await mergeOrderOf(repo.nameWithOwner) });
             } catch (failure) {
