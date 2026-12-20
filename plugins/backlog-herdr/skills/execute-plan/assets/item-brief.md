@@ -35,8 +35,8 @@ entry's repository at dispatch, the brief's step 3 is replaced, word for word, b
 > 3. **Gates.** A project manager is checked in for `<repository>`. At every gate the repository
 >    declares — Personal Validation and, when `.devbook/config.json` lists it, `create-pr` —
 >    record `approval: pending`, then call `wait_gate` on the flow's run and gate and wait:
->    Backlog holds the gate for the project manager first, which approves it inside the work the
->    person queued or passes it to the person. `{ pending: true }` → call it again; never park,
+>    Backlog holds Personal Validation for the project manager first, which approves it inside the
+>    work the person queued or passes it to the person, and asks the person any other gate. `{ pending: true }` → call it again; never park,
 >    never decide the gate yourself, and never land a stand-in draft while it waits. A run Backlog
 >    holds no gate for — no sequencer run, or `wait_gate` refused — parks instead: park with
 >    `approval: pending`, never self-approved, land the change as the draft that stands in for
