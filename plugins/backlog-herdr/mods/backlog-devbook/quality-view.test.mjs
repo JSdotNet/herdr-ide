@@ -101,15 +101,15 @@ test("the file's own tests: meta counts too", () => {
 test("a bullet under the table that opens with a scenario id shows inside that card, continuation lines joined", () => {
   const v = view(chapter({
     after: [
-      "- **Q9:** The Brain is one folder per user outside every repository (local ADRs 0026 and",
-      "  0027), so it has no per-scope copy.",
+      "- **Q9:** The Brain is one folder per user outside every repository (local ADR 0092 §1 and",
+      "  §9), so it has no per-scope copy.",
       "- **Note:** not a scenario.",
       "",
       "These scenarios should be reviewed once MVP scope is defined.",
     ],
   }));
   assert.deepEqual(v.cards.find((c) => c.id === "Q9").notes, [
-    "The Brain is one folder per user outside every repository (local ADRs 0026 and 0027), so it has no per-scope copy.",
+    "The Brain is one folder per user outside every repository (local ADR 0092 §1 and §9), so it has no per-scope copy.",
   ]);
   assert.deepEqual(v.cards.find((c) => c.id === "Q1").notes, []);
   assert.equal(v.after, "- **Note:** not a scenario.\n\nThese scenarios should be reviewed once MVP scope is defined.");
