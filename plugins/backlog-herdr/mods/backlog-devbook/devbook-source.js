@@ -246,7 +246,7 @@ export function chapterPaths(lsFilesOutput) {
     .sort();
 }
 
-// The devbook as the tab's tree reads it, in list_knowledge_chapters' shape: one context per
+// The devbook as the tab's tree reads it, in devbook_list_chapters' shape: one context per
 // folder that has a chapter, each chapter with its status and the open notes `notes` (that
 // tool's answer, the default branch's) counts for its path.
 export function devbookOf(chapters, notes = null) {

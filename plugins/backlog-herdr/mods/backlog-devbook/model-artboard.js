@@ -21,14 +21,14 @@ const DIAGRAM_HEIGHT = 470;
 
 // What the Model artboard needs beyond the chapter's Markdown: { pages: [{ path, markdown }] },
 // the matching invariants page and those its Fields groups link to, read from the worktree, or
-// from the app (read_knowledge_chapter) without one; a page that cannot be read has markdown
+// from the app (devbook_read_chapter) without one; a page that cannot be read has markdown
 // null. Null for any other chapter.
 export async function readModelFacts({ root, backlog, repository, path, markdown }) {
   if (!isModelChapter(chapterOf(path, markdown))) return null;
   const readOne = async (p) => {
     if (root) return readTextFile(`${root}/${p}`);
     if (!backlog || !repository) return null;
-    return (await backlog.call("read_knowledge_chapter", { repository, chapterPath: p }))?.markdown ?? null;
+    return (await backlog.call("devbook_read_chapter", { repository, chapterPath: p }))?.markdown ?? null;
   };
   const pages = await Promise.all(pagesToRead(path, markdown).map(async (p) => ({ path: p, markdown: await readOne(p).catch(() => null) })));
   return { pages };

@@ -35,7 +35,7 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Read the session queue and the answers waiting delivery | `list_session_requests`, `list_deliveries` |
 | Read session states | `list_sessions` |
 | Read delivery runs and their stages | `list_runs`, `get_run` |
-| Read devbook chapters, their notes and a record's workflow state | `list_knowledge_contexts`, `list_knowledge_chapters`, `read_knowledge_chapter`, `devbook_list_notes`, `list_annotations`, `devbook_get_state` |
+| Read devbook chapters, their notes and a record's workflow state | `devbook_list_contexts`, `devbook_list_chapters`, `devbook_read_chapter`, `devbook_list_notes`, `list_annotations`, `devbook_get_state` |
 | Read the needs-you list | `list_needs_you`: the open questions |
 | Read Backlog's repositories: owner/name, alias, clone folder, archived — never a token. No mod calls it: they read [the IDE's own list](#repositories); mods installed before 0.55.0 still do | `list_repositories` |
 | Answer a question | `answer_question`, as this desktop |
@@ -45,7 +45,11 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Read Backlog's limits on the agents: today's budget, the kill switch, the paused repositories | `get_agent_limits` |
 | Stop or release every orchestrating agent | `set_kill_switch` |
 | Resume a repository paused after failed sessions | `resume_repository` |
-| Note a changed line for a session | `POST /change-notes` ([The Changes tab](#the-changes-tab)) |
+| Note a changed line for a session | `POST /change-notes`, for a Changes mod older than 0.54.0; no mod here calls it |
+
+`devbook_list_contexts`, `devbook_list_chapters` and `devbook_read_chapter` need a Backlog app newer
+than v0.1.172: an older one refuses them as `served under no scope`, so the Devbook tab shows no note counts and no
+default-branch chapters, and the project manager reads no arc42 chapter, until the app updates.
 
 Every other tool, every route but `/mcp` and `/change-notes`, and `request_access` answer 403.
 `/change-notes` admits `herdr:mods` alone.
@@ -438,7 +442,7 @@ Apache-2.0 project) and says in `CHANGES.md` where it came from and what changed
 | --- | --- | --- |
 | `mods/backlog-usage` | Power Tools `agent-usage` at `a611f0b` | Windows paths put every project in "Other folders" and left each worktree a project of its own; Backlog adds the Claude accounts, each account's week as far as it is known, and `statusline.mjs`, the statusline reading's writer |
 | `mods/backlog-chat` | Herdr Zoo `claude-chat` at `b5f79d4` | Backlog's header and question card ([The chat](#the-chat)); it worked on Windows as it was |
-| `mods/backlog-changes` | Power Tools `git-diff` at `a611f0b` | The selected session's diff, and notes on its lines a session reads from Backlog ([The Changes tab](#the-changes-tab)) |
+| `mods/backlog-changes` | Power Tools `git-diff` at `a611f0b` | The selected session's diff, and notes on its lines the session reads with a command ([The Changes tab](#the-changes-tab)) |
 | `mods/backlog-artifacts` | Power Tools `file-editor` at `a611f0b`, its HTML preview alone | The Artifacts tab ([Artifacts](#artifacts)); its `html-preview.py` found no Chrome on Windows, which keeps it off `PATH` |
 | `mods/backlog-sessions`, its `commands.js`, `composer.js` and the / menu in `view.js` alone | Herdr Zoo `claude-chat` at `b5f79d4`, by way of `mods/backlog-chat` | The New session box's / menu ([New session](#new-session)); the rest of the mod is Backlog's own |
 
@@ -487,7 +491,7 @@ picked in the [Remarks tab](#the-remarks-tab) does the same for its line and dra
 it — its kind, line and decision, then its words (`withRemark`). A click on a line of the pull
 request's diff opens *Your remark*: the line, its side when a split row has two, a kind (Problem,
 Question or Suggestion) and the words; **Add remark** saves it already approved into `remarks.json`
-through `backlog-reviews`' `remarks.mjs` (`own-remark.js`). It never becomes a Backlog change note.
+through `backlog-reviews`' `remarks.mjs` (`own-remark.js`). It never becomes a note for a session.
 
 A plan session — its tab titled `<tag>:execute-plan`, or its command running `execute-plan +<tag>`
 — does its work in its entries, so its own checkout is no guide. It gets a third part, preferred
@@ -498,26 +502,38 @@ else `origin/main`; it appears once that branch exists on `origin`. A project ma
 clone's diff.
 
 A click on a line of a session's uncommitted diff opens a note editor: the line, the side when a split
-row has two, and the note. **Save note** posts it to the listener's `POST /change-notes` under the
-Herdr mods grant, which keeps it as a Backlog note on that file and line — `chapterPath` the
-file's repository path, the line its index, the quoted line in its body — at the repository's
-remark branch. The notes saved in this window list under the diff, per session; **Send to
-session** types one line into the session's terminal (`hc send`) naming the file, the line and
-the note id and saying to read it with `list_annotations` and close it with `resolve_annotation`.
-The note's words travel through Backlog, never the terminal or a clipboard.
+row has two, and the note. The mod keeps its notes itself: it needs neither the Backlog app nor a
+GitHub remote, only `node`. **Save note** adds it to one file, outside every repository:
 
-| `/change-notes` answers | When |
+```text
+<herdr app home>/backlog/change-notes.json
+  [{ id, repository, worktree, branch, head, path, side: "old" | "new", line, quote, body,
+     terminal, session, entry, createdAt, sentAt, state: "open" | "resolved", resolvedAt }]
+```
+
+`head` is the commit the diff was read at and `quote` the line's text. The file is changed only
+through the mod's `change-notes.mjs`, with the lock and rename of [pr-walkthrough](#pr-walkthrough)'s
+`remarks-store.mjs`, copied byte for byte. Every open note is kept, and the last 200 resolved ones.
+
+| `node change-notes.mjs` | Does |
 | --- | --- |
-| `201` and the saved note | it was kept |
-| `400` | no JSON, no line, a path outside the repository, an empty or over-long note, a side not `new` or `old` |
-| `404` / `409` | a repository Backlog does not know / an archived one |
-| `413` | a body over 64 KB |
+| `add` | keeps a note; refuses a path outside the repository, a line under 1, a side not `new` or `old`, and an empty note or one over 8000 characters |
+| `read --id <id>` | prints the note as JSON |
+| `sent --id <id>` | marks it sent |
+| `resolve --id <id>` | marks it resolved |
+
+The session's notes list under the diff, also after a herdr restart: those left on its transcript,
+or on its terminal in the same worktree. **Send to session** types one line into the session's
+terminal (`hc send`). It names the file, the line and the note id, and gives the `read` and
+`resolve` commands in full. Any session on this computer can run them from any folder. The note's
+words never go through the terminal or a clipboard. Once the session resolves a note, the list says
+*Resolved*, within 2 seconds while the tab shows.
 
 In the branch part a click on a changed line keeps upstream's review notes, copied to the
 clipboard, instead.
 
-The model is `changes.js`, held by `changes.test.mjs`; `CHANGES.md` lists what differs from
-upstream.
+The model is `changes.js` and `change-notes.js`, each held by its test file; `CHANGES.md` lists
+what differs from upstream.
 
 ## The chat
 
@@ -779,7 +795,7 @@ lists arc42 chapters 1, 2 and 10, the ones it reads.
 | Body | one region under the strip, its scrollbar always drawn: the picked area's list; an open chapter, under a back bar that returns to the area; the C4 view; or Quality's proof per boundary | — |
 | List | the picked area's subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); arc42 holds its C4 chapters and its quality chapter, ADR its decision records; each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), the picked area's chapters read with `readTextFile`; read again every 30 seconds, after a note is posted and when another area is picked |
 | Quality | the desktop's Quality tab: a boundary picker — Architecture, then each bounded context, each with how many of its claims block the next testing level — over the boundary's proof: the trace's commit, run and testing level, the blocking count, the testing-level ladder, a bar per kind of claim by highest linked level, its shape, then its claims grouped by the first flag that blocks them, each row with its level chips, proof mark and level-tagged flags. A claim opens its chapter's Requirement view at that rule, its card shown | the latest `trace.json` on `origin/evidence/main` (else `evidence/main`), `git show` from the session's checkout; the domain requirements and invariants files and arc42 10 with `readTextFile`; `mods/backlog-devbook/quality-proof.js` ports `Backlog.Modules.Devbook/Quality`, held by `quality-proof.test.mjs`; an untraced claim carries no `no run` or `stale run` flag, since herdr has no scenario catalog to check runs against |
-| Notes | each chapter's open notes, the default branch's; in the reading pane, each section's too — see below | `list_knowledge_chapters`; a section's with `devbook_list_notes` |
+| Notes | each chapter's open notes, the default branch's; in the reading pane, each section's too — see below | `devbook_list_chapters`; a section's with `devbook_list_notes` |
 | Chapter header | the chapter's path in mono 11 px, its kind tag and title, then a chip row: its status, its sync verdict, the session's reasons and its open notes — see below | the chapter's own `meta`, the verdicts, "This session" and the note counts |
 | Chapter | the chosen chapter's body as Markdown, selectable, below the title and `meta` block the header draws; above it, a "changed here" mark for each heading the session's worktree added or renamed | `readTextFile` from the worktree into `TextView.markdown`; the headings against `git show <merge-base>:<path>`, a renamed chapter's at its old path |
 | Links | LINKS at the chapter's foot: a chip per C4 element, citing decision, related and depends-on chapter and referencing entry, then Open in Backlog — see below | the tree's chapter models, the in-progress entries and the session's |
@@ -792,8 +808,8 @@ first need (opening a record or the quality chapter, picking C4) and holds them 
 then the LINKS row scans the picked area alone.
 
 A session with no worktree, or one with no chapter under `.devbook/`, falls back to the app under
-the Herdr mods grant: the tree from `list_knowledge_chapters`, a chapter from
-`read_knowledge_chapter`, both the default branch's, and the footer says `Default branch`. The
+the Herdr mods grant: the tree from `devbook_list_chapters`, a chapter from
+`devbook_read_chapter`, both the default branch's, and the footer says `Default branch`. The
 repository is the worktree's GitHub `origin`; a worktree without one still draws its devbook but
 takes no note.
 
@@ -966,7 +982,7 @@ The arrows read are `*--`, `o--`, `-->`, `..>`, `<|--` and `<|..`, each also wri
 round (`--*`, `--o`, `<--`, `<..`, `--|>`, `..|>`), and the plain `--` and `..`, each with its
 cardinalities and label; the whole of a composition, the source of an association and the parent
 of an inheritance is its top end. A two-way arrow is not drawn. The invariants pages are read from the
-worktree, else with `read_knowledge_chapter`. `mods/backlog-devbook/model-view.js` reads the
+worktree, else with `devbook_read_chapter`. `mods/backlog-devbook/model-view.js` reads the
 diagram, the graph, the groups and the tallies as pure functions, held by `model-view.test.mjs`,
 which also reads Backlog's own Task model; `model-artboard.js` reads the pages and draws it.
 

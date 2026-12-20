@@ -42,7 +42,7 @@ for (const [own, shared] of copies) {
 
 // A mod imports only from its own folder, so each mod that calls Backlog carries backlog-queue's
 // client.
-for (const mod of ["backlog-notify", "backlog-chat", "backlog-session", "backlog-changes", "backlog-devbook", "backlog-delivery", "backlog-topbar"]) {
+for (const mod of ["backlog-notify", "backlog-chat", "backlog-session", "backlog-devbook", "backlog-delivery", "backlog-topbar"]) {
   test(`mods/${mod}/backlog.js is mods/backlog-queue/backlog.js, unchanged`, () => {
     const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "backlog.js"), "utf8").replace(/\r\n/g, "\n");
     assert.equal(read(mod), read("backlog-queue"), `edit mods/backlog-queue/backlog.js and copy it to mods/${mod}/backlog.js`);
@@ -183,8 +183,11 @@ for (const mod of ["backlog-notify", "backlog-changes", "backlog-delivery", "bac
 
 // The one module that changes a pull request's remarks.json: pr-walkthrough's walkthrough.mjs writes
 // through it, and the Reviews mod's remarks.mjs through its copy, so neither loses the other's change.
-test("mods/backlog-reviews/remarks-store.mjs is skills/pr-walkthrough/assets/remarks-store.mjs, unchanged", () => {
-  const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/\r\n/g, "\n");
-  assert.equal(read("mods/backlog-reviews/remarks-store.mjs"), read("skills/pr-walkthrough/assets/remarks-store.mjs"),
-    "edit skills/pr-walkthrough/assets/remarks-store.mjs and copy it to mods/backlog-reviews/remarks-store.mjs");
-});
+// The Changes mod keeps its line notes, a JSON list too, through its own copy.
+for (const mod of ["backlog-reviews", "backlog-changes"]) {
+  test(`mods/${mod}/remarks-store.mjs is skills/pr-walkthrough/assets/remarks-store.mjs, unchanged`, () => {
+    const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/\r\n/g, "\n");
+    assert.equal(read(`mods/${mod}/remarks-store.mjs`), read("skills/pr-walkthrough/assets/remarks-store.mjs"),
+      `edit skills/pr-walkthrough/assets/remarks-store.mjs and copy it to mods/${mod}/remarks-store.mjs`);
+  });
+}
