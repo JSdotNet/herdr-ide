@@ -1,5 +1,5 @@
 // The project manager's decisions (skills/project-manager/assets/pm-logic.mjs) and its steps
-// (pm-call.mjs) under local ADR 0080 §2–§3: its check-in, the answer routing, watching and steering
+// (pm-call.mjs) under local ADR 0094 §16 and §17: its check-in, the answer routing, watching and steering
 // its sessions, following up a blocked run, the gates it may approve, reviewing its pull requests,
 // closing merged entries and the digest. It queues nothing, and writes nothing to GitHub.
 //   node --test plugins/backlog-herdr/tests/project-manager.test.mjs
@@ -168,7 +168,7 @@ test("a passed-up file round-trips through the orchestrator's routeInbox and bac
   assert.match(back[1].reason, /kill switch/);
 });
 
-// ── It queues nothing (ADR 0080 §2) ─────────────────────────────────────────────────────────
+// ── It queues nothing (ADR 0094 §16) ─────────────────────────────────────────────────────────
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.join(HERE, "..", "skills", "project-manager");
@@ -211,7 +211,7 @@ test("a call refused for another repository comes back as the reason", () => {
   assert.deepEqual(outcomeOf(200, ok, REPO), { result: { command: null } });
 });
 
-// ── Watching and steering (ADR 0080 §2.4–§2.5) ──────────────────────────────────────────────
+// ── Watching and steering (ADR 0094 §16.4–§16.5) ──────────────────────────────────────────────
 
 const NOW = Date.parse("2026-12-15T12:00:00Z");
 const ago = (minutes) => new Date(NOW - minutes * 60_000).toISOString();
@@ -354,7 +354,7 @@ test("a plan's children are watched, steered and followed up like its sessions; 
   assert.deepEqual(listed.map((w) => [w.id, w.state, w.plan]), [[CHILD, "waiting", "orchestrator-pm-roles"]]);
 });
 
-// ── Following up (ADR 0080 §2.6) ────────────────────────────────────────────────────────────
+// ── Following up (ADR 0094 §16.6) ────────────────────────────────────────────────────────────
 
 test("a run that ended blocked is followed up once", () => {
   const watched = [session({ state: "finished" })];
@@ -383,7 +383,7 @@ test("an entry closes on a merge into the default branch or a plan/ branch, neve
   assert.equal(mergedSinceOf([{ id: "b", type: "prompt", status: "ready" }], NOW), "2026-11-15");
 });
 
-// ── The digest (ADR 0080 §2.9) ──────────────────────────────────────────────────────────────
+// ── The digest (ADR 0094 §16.9) ──────────────────────────────────────────────────────────────
 
 test("every answer and steer carries the line that settled it", () => {
   assert.throws(() => answerArgsOf("q1", { text: "Use plugins/" }), /settledBy/);
@@ -594,7 +594,7 @@ test("settle removes only its own repository's inbox file", () => {
   assert.deepEqual(pm("settle", REPO, "q2").out, { questionId: "q2", settled: true });
 });
 
-// ── Review (ADR 0080 §2.7) ──────────────────────────────────────────────────────────────────
+// ── Review (ADR 0094 §16.7) ──────────────────────────────────────────────────────────────────
 
 const pr = (number, { head = `h${number}aaaaaaa`, files = [], checks = "SUCCESS", merge = "CLEAN", mergeable = "MERGEABLE", base = "main", branch = `b${number}`, draft = false } = {}) => ({
   number, title: `PR ${number}`, url: `https://x/${number}`, headRefOid: head, headRefName: branch, baseRefName: base, isDraft: draft,
@@ -642,7 +642,7 @@ test("the merge order puts a stacked parent and an earlier overlapping pull requ
   assert.deepEqual(order.find((o) => o.number === 5).after, [3]);
 });
 
-// ── Gates (ADR 0080 §3) ─────────────────────────────────────────────────────────────────────
+// ── Gates (ADR 0094 §17) ─────────────────────────────────────────────────────────────────────
 
 const APPROVED = { what: "entry 5 queued", approvedAt: "2026-12-15T10:00:00Z" };
 const okLimits = { budget: { reached: false }, entriesAtCap: [] };
@@ -739,7 +739,7 @@ test("prs reviews read only: new heads with readiness, overlap and entry; one ve
     assert.doesNotMatch(args.join(" "), /\b(comment|review|merge|ready|edit|close)\b/);
   }
   // Each verdict goes to the app's digest with its pull request, head commit and the merge order
-  // it leaves — the order the orchestrator's mend reads back (local ADR 0038 §6); nothing local.
+  // it leaves — the order the orchestrator's mend reads back (local ADR 0094 §6); nothing local.
   const recorded = () => h.calls().filter((c) => c.tool === "record_digest").map((c) => c.args);
   assert.deepEqual(recorded(), [{ repository: REPO, kind: "verdict", subject: "#1@h1aaaaa", decision: "Review of #1 at h1aaaaa: ready — fits its entry.", note: "AC 1", pullRequest: 1, head: v.out.head, mergeOrder: [1, 2] }]);
   assert.deepEqual(h.pm("prs", REPO).out.order.map((o) => o.number), [1, 2], "the ready one first");
@@ -959,7 +959,7 @@ test("tick watches a recorded plan's herdr children in its repository, and steer
   assert.ok(t.toolCalls().some((a) => a[0] === "send" && a.includes("t2")), "the steer was not sent to the child's terminal");
 });
 
-// ── Release what its finished sessions used (ADR 0080 §2 item 9) ───────────────────────────
+// ── Release what its finished sessions used (ADR 0094 §16 item 9) ───────────────────────────
 
 const OTHER = "JSdotNet/devbook-marketplace";
 
@@ -1198,7 +1198,7 @@ test("facts and decide refuse an option they do not know", () => {
   }
 });
 
-// ── The gate judge's provider and model (ADR 0081 §5) ──────────────────────────────────────
+// ── The gate judge's provider and model (ADR 0094 §26) ──────────────────────────────────────
 
 test("the gate judge runs on this session's provider and model unless gateProvider or gateModel says otherwise", () => {
   assert.deepEqual(logic.gateJudgeOf({}), { provider: null, model: null }, "none given: this session's");

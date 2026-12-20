@@ -1,4 +1,4 @@
-// The session-host port of local ADR 0038 §4: the five operations a dispatcher acts on sessions
+// The session-host port of local ADR 0094 §4: the five operations a dispatcher acts on sessions
 // through, whatever host runs them. Each host is an adapter that implements them with its own
 // commands, in its own plugin; this module names no host. Kept free of Node imports, like the
 // other shared logic, so a sandbox that loads relative files only can drive it.
@@ -12,7 +12,7 @@
 //                                                the host holds, archived ones included where it keeps any
 //   state(id)                                  → "working" | "waiting" | "idle"
 //   deliver(id, message, { dialog })           → sends one message to one session, starting a turn
-//                                                when it is idle (local ADR 0041 §3); with dialog,
+//                                                when it is idle (local ADR 0094 §9); with dialog,
 //                                                the session is mid-turn on the question dialog it
 //                                                asked, which deliver ends first; throws, or
 //                                                answers { delivered: false, reason }, when it cannot
@@ -28,7 +28,7 @@
 //                                                a worktree with uncommitted changes
 //
 // The port takes the clone folder, the fixed brief, a session id and a message built only from a
-// stored question and its accepted answer — never entry text — so the trust rule of ADR 0038 §1
+// stored question and its accepted answer — never entry text — so the trust rule of ADR 0094 §1
 // holds whatever host is behind it.
 
 export const OPERATIONS = Object.freeze(["start", "sessionId", "list", "state", "deliver"]);
@@ -50,7 +50,7 @@ export function canCleanUp(host) {
 export const STATES = Object.freeze(["working", "waiting", "idle"]);
 
 // The host, checked: every operation is a function. Throws naming what is missing, so an adapter
-// that cannot answer all five never dispatches (ADR 0038, Consequences).
+// that cannot answer all five never dispatches (ADR 0094 §4, Consequences).
 export function sessionHost(host) {
     const missing = OPERATIONS.filter((operation) => typeof host?.[operation] !== "function");
     if (missing.length > 0) throw new TypeError(`The session host does not implement ${missing.join(", ")}.`);

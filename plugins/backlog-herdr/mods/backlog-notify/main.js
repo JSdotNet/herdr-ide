@@ -1,5 +1,5 @@
 // Notifications: the questions Backlog holds open for the person — a Claude session's, through the
-// question relay (local ADR 0041), a delivery run's gate, a long-running agent's `ask` — listed in
+// question relay (local ADR 0094 §9), a delivery run's gate, a long-running agent's `ask` — listed in
 // the Menu and answered on a page of the Session area. Data comes from Backlog's MCP listener under
 // the Herdr mods grant (./backlog.js, the same file as backlog-queue's).
 //

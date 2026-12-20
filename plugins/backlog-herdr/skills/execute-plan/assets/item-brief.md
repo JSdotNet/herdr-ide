@@ -28,7 +28,7 @@ message is its return, its completion wakes the orchestrator, and its worktree i
 `list_events` never show it, its flow's usage is counted in the orchestrator's session, and
 the host has no row to open or archive.
 
-**Gates with a project manager** (local ADR 0080 §3; `backlog-herdr`'s `execute-plan` only —
+**Gates with a project manager** (local ADR 0094 §17; `backlog-herdr`'s `execute-plan` only —
 Claude Desktop's sends step 3 below as written). When a project manager is checked in for the
 entry's repository at dispatch, the brief's step 3 is replaced, word for word, by:
 

@@ -21,7 +21,7 @@ do each; this says what they do.
   the entry sessions'; `dispatch` answers it as `account` and `accountReason`.
 - **Deliver**: to the tab started on the session's transcript id, or the terminal labelled
   `claude.session=<id>`; `hc send` waits for a person's unfinished draft. A dialog's answer to a tab
-  still blocked on its question first sends `hc interrupt` (Esc), as the person's Esc does (ADR 0041 §3).
+  still blocked on its question first sends `hc interrupt` (Esc), as the person's Esc does (ADR 0094 §9).
 - **Route**: a question a project manager passed up is answered `to: "project-manager"` with
   Backlog's figure as `answer` when the budget, the capacity or a repository's standing settles it,
   else `to: "person"` with the figure as `reason`, which that project manager raises as a notification.
@@ -47,6 +47,6 @@ do each; this says what they do.
   would fork the conversation. A session that ended any other way is not resumed.
 - **Claim**: every start and resume passes its worktree to the launcher as `--backlog-worktree`,
   which sets `BACKLOG_WORKTREE` for its runs to label by, so devcontainer and Aspire `--isolated`
-  containers carry `backlog.worktree=<path>`. The orchestrator releases none of it (ADR 0080 §1).
-- **Release** is the repository's project manager's (ADR 0080 §2 item 9): its `pm-call.mjs release`
+  containers carry `backlog.worktree=<path>`. The orchestrator releases none of it (ADR 0094 §15).
+- **Release** is the repository's project manager's (ADR 0094 §16 item 9): its `pm-call.mjs release`
   runs this adapter's `cleanUp` on its own repository's finished sessions; see its SKILL.md.

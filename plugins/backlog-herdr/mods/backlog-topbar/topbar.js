@@ -73,7 +73,7 @@ Other accounts: ${others}` : ""}`;
 Other accounts: ${others}`;
 }
 
-// get_agent_limits (local ADR 0080 §4, §6), as the daily budget meter and the Stop all agents
+// get_agent_limits (local ADR 0094 §18 and §20), as the daily budget meter and the Stop all agents
 // button read it: { killSwitch, killSwitchSetAt, budget: { day, dailyTokens, spentTodayTokens,
 // leftTodayTokens, reached, itemCapTokens }, pausedRepositories, entriesAtCap }.
 

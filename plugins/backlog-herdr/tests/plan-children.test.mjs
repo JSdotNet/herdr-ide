@@ -341,7 +341,7 @@ test("with no account configured a child's start says nothing of accounts; Defau
     assert.deepEqual(chosen.ran.slice(-5), ["id-4", "--default-account", "--permission-mode", "auto", "brief"]);
 });
 
-// Gates through the project manager (local ADR 0080 §3): checked in while its heartbeat is fresh.
+// Gates through the project manager (local ADR 0094 §17): checked in while its heartbeat is fresh.
 const NOW = Date.parse("2026-12-15T12:00:00Z");
 const minutesAgo = (m) => new Date(NOW - m * 60_000).toISOString();
 

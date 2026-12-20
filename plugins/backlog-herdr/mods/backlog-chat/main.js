@@ -1657,7 +1657,7 @@ export default class ClaudeChat extends View {
   }
 
   // The answer goes to Backlog, never to Claude's keys: Backlog hands it to the session's waiting
-  // hook (local ADR 0041), as it does an answer given on the phone or in the app.
+  // hook (local ADR 0094 §9), as it does an answer given on the phone or in the app.
   answerBacklog(cx) {
     const q = this.bq[0];
     if (!q || this.bqSending) return;

@@ -22,7 +22,7 @@
 //   does, so it runs in every mode and with the Menu collapsed. It raises no toast. Until the
 //   first read of a herdr start answers, it publishes the list reviews.mjs kept on disk.
 // - The budget meter and Stop all agents read get_agent_limits every LIMITS_MS under the same
-//   grant (local ADR 0080 §4, §6). The meter is today's uncached spend over the daily budget set
+//   grant (local ADR 0094 §18 and §20). The meter is today's uncached spend over the daily budget set
 //   in Backlog's Settings, Agent limits; a click opens Agent Usage. Stop all agents sets the kill
 //   switch through set_kill_switch, and once it is on the button releases it.
 // - The bar is the window's title bar (the layout's `titlebar: none` and `window_drag`): a drag on
@@ -359,7 +359,7 @@ export default class TopBar extends View {
         .child(String(count))));
   }
 
-  // Stop all agents (local ADR 0080 §6): sets the kill switch; once on, Release agents clears it.
+  // Stop all agents (local ADR 0094 §20): sets the kill switch; once on, Release agents clears it.
   stop(t) {
     const button = stopButton(this.limits, this.limitsError);
     const stopped = !button.on;

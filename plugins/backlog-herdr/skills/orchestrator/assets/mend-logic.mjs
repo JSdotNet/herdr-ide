@@ -1,5 +1,5 @@
 // What red-bot-prs.mjs decides, kept free of Node imports so the plugin's tests can drive it:
-// which open pull requests a bot opened whose checks have settled red (local ADR 0038 §6), the
+// which open pull requests a bot opened whose checks have settled red (local ADR 0094 §6), the
 // title that marks the session fixing one, whether a session already watches one, and the
 // fixed brief that session gets. No text the pull request carries — title, body, branch name,
 // check output — reaches the brief: only the repository, the number and the head commit.
@@ -55,7 +55,7 @@ export function isFixer(name) {
 }
 
 // The title of the session bringing <repository>#<number> level with its base after a merge left
-// it behind (ADR 0038 §6), an update fixer's.
+// it behind (ADR 0094 §6), an update fixer's.
 export function updateTitle(repository, number) {
     return `Update ${repository}#${number}`;
 }
@@ -92,7 +92,7 @@ export function fixBrief(repository, number, head) {
     ].join("\n");
 }
 
-// What the mend (ADR 0038 §6) does for one repository: the bot pull requests whose settled checks
+// What the mend (ADR 0094 §6) does for one repository: the bot pull requests whose settled checks
 // fail, each with the fixer to start or why it gets none. `pullRequests` is gh's open list,
 // `sessions` the host's list(), archived included where it keeps any.
 export function fixersFor(repository, pullRequests, sessions) {

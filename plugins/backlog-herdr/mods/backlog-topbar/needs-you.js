@@ -47,7 +47,7 @@ export function ageOf(at, now = Date.now()) {
 }
 
 // The session a question waits in: a question Backlog's relay registered for a Claude session
-// carries the subject sessions/session/<transcript id> (local ADR 0041 §1).
+// carries the subject sessions/session/<transcript id> (local ADR 0094 §8).
 export function sessionOf(question) {
   const s = question?.subject;
   return s?.context === "sessions" && s?.type === "session" && s.id ? s.id : null;

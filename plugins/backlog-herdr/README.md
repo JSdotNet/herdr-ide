@@ -6,7 +6,7 @@ dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/READM
 
 It holds six skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager), [`execute-plan`](#execute-plan), [`sequencer`](#the-sequencer), [`pr-walkthrough`](#pr-walkthrough) and [`pr-review`](#pr-review), beside the herdr layout and mods below,
 the `start-claude.ps1` launcher and the [pull-request hook](#pull-requests). It is the home of
-the parts that only work in herdr — the herdr side of the session-host port local ADR 0038 names —
+the parts that only work in herdr — the herdr side of the session-host port local ADR 0094 §4 names —
 so a herdr counterpart of `backlog-desktop`'s `execute-plan` or `dispatch-sessions` lands here,
 never in `backlog-tools`.
 
@@ -21,7 +21,7 @@ the skills only — the hook is Claude Code's.
 ## A mod's grant on Backlog's listener
 
 A herdr mod reaches the Backlog app's MCP listener with `fetch`, under one grant of its own:
-**Herdr mods**, scope `herdr:mods` (local ADR 0058 §4). The app makes it on its first start, the
+**Herdr mods**, scope `herdr:mods` (local ADR 0093 §11). The app makes it on its first start, the
 way it makes its Backlog delivery, Question hook, Telemetry and Manager grants, so the person
 allows nothing and `install-herdr.ps1` has no grant step. Revoking it on the Agents card cuts
 every mod off at once; the app never makes it again. Only the app gives `herdr:mods`: the Agents
@@ -87,10 +87,10 @@ const reply = await fetch(`http://127.0.0.1:${port}/mcp`, {
 
 ## The orchestrator
 
-`skills/orchestrator` is the dispatcher of local ADR 0038 for herdr, the counterpart of
+`skills/orchestrator` is the dispatcher of local ADR 0094 §4 for herdr, the counterpart of
 `backlog-desktop`'s `dispatch-sessions`: started by hand as `/loop /backlog-herdr:orchestrator` in a
 pinned herdr tab, it turns each session request the app queues into a herdr tab and hands each
-answer the app accepted back to the tab waiting on it (local ADR 0041). It runs the host-neutral
+answer the app accepted back to the tab waiting on it (local ADR 0094 §9). It runs the host-neutral
 dispatch assets of `backlog-tools/resources/dispatch/assets/` from its own copies, which
 `tests/shared-copies.test.mjs` holds byte for byte, with `hooks/backlog-grant.mjs` beside them.
 `assets/herdr-host.mjs` is its adapter for the session-host port; `assets/herdr-call.mjs` runs each
@@ -119,7 +119,7 @@ dispatcher name.
 ### Claim
 
 The orchestrator claims a session's resources at its start and releases none of them (local ADR
-0080 §1): releasing them is the repository's project manager's ([Release](#release)). Ownership is
+0094 §15): releasing them is the repository's project manager's ([Release](#release)). Ownership is
 by label. Every start passes the worktree to the launcher as `--backlog-worktree
 <folder>` ([Claude after a reboot](#claude-after-a-reboot)), which sets `BACKLOG_WORKTREE` in the session's
 environment; whatever the session's runs create carries `backlog.worktree=<folder>`, and Release
@@ -136,7 +136,7 @@ sessions' resources carry no label and stay.
 
 ### Inside Backlog's limits
 
-The orchestrator also follows local ADR 0080; `assets/orchestrator-logic.mjs` holds the rules,
+The orchestrator also follows local ADR 0094 §15 and §18 to §20; `assets/orchestrator-logic.mjs` holds the rules,
 herdr's own beside the shared copies, and `tests/orchestrator-limits.test.mjs` drives each
 against the fake session host. The skill writes its `check_in` answer to a file and hands it to
 every `herdr-call.mjs` step as `--limits <file>`; each step also reads the kill switch and the
@@ -170,7 +170,7 @@ itself.
 
 ## The project manager
 
-`skills/project-manager` is local ADR 0080 §2's project manager: one per repository, started as
+`skills/project-manager` is local ADR 0094 §16's project manager: one per repository, started as
 `/loop /backlog-herdr:project-manager <owner/name> [stall=30] [gateProvider=…] [gateModel=…]` from that repository's head row in
 the [Projects](#projects) menu, in a pinned tab in its clone folder. It queues nothing — only the
 person queues, and the orchestrator starts — and reads the repository's goals and arc42 chapters
@@ -179,10 +179,10 @@ person queues, and the orchestrator starts — and reads the repository's goals 
 | Step | Through |
 | --- | --- |
 | Checks in as the `project-manager` loop kind with its repository, so Backlog shows a stalled project manager; `stop` (the person's, or the kill switch) ends the turn and the loop, `pause` skips the tick. A paused repository holds its sessions' starts, never this tick | `check_in` |
-| Answers a waiting question of one of its sessions that the entry, its plan and the chapters settle; Backlog hands the answer to the session (local ADR 0041 §3) | `list_needs_you`, `answer_question` |
+| Answers a waiting question of one of its sessions that the entry, its plan and the chapters settle; Backlog hands the answer to the session (local ADR 0094 §9) | `list_needs_you`, `answer_question` |
 | Passes a question that crosses projects — the budget, a cap, capacity, a paused repository, another repository its machine works in — up to the orchestrator as one file in its inbox, in the shape above; next tick it answers the session with the orchestrator's answer, or notifies the person with its reason, and removes the file | `orchestrator-inbox/<id>.json`, `answer_question`, `notify` |
 | Leaves a question it cannot settle to the person, on the top bar's bell (`backlog-topbar`) and in Notifications (`backlog-notify`) where it already waits | — |
-| Decides each Personal Validation gate Backlog holds for it for one tick (local ADR 0080 §3); Backlog holds no other gate for it, since the delivery engine takes a delegated answer there alone. A gate with no queue approval — every fixer's, any run the person did not queue — goes to the person unjudged. Any other passes the scripted checks first: no protected path (the app stand-in's always-protected list and the `protected` argument's globs) and no decision record or devbook chapter touched against the branch the run targets, its pull request's checks green or else the run's Review, Build & Test and Verify done, today's budget not spent and the entry's spend under its cap; its head commit is read again before the approval goes out. Then a judge in a fresh context — a sub-agent on `gateModel`, or `gateProvider`'s own command line, by `assets/gate-judge.md` — reads the entry, its plan, the diff and its evidence. `facts` and `decide` take `--gate-provider` and `--gate-model`; with neither the judge runs on this session's, and `decide` passes `decide_gate` the provider and model that judged it — the settings, else the judge's own report. It approves through `decide_gate` only when every check passed and the judge found it in scope, with its evidence, and approved; anything else, or a refusal from Backlog, it passes to the person with every reason. It never revises or declines a gate | `list_held_gates`, `get_run`, `git`, `gh pr list`, `decide_gate`, `notify` |
+| Decides each Personal Validation gate Backlog holds for it for one tick (local ADR 0094 §17); Backlog holds no other gate for it, since the delivery engine takes a delegated answer there alone. A gate with no queue approval — every fixer's, any run the person did not queue — goes to the person unjudged. Any other passes the scripted checks first: no protected path (the app stand-in's always-protected list and the `protected` argument's globs) and no decision record or devbook chapter touched against the branch the run targets, its pull request's checks green or else the run's Review, Build & Test and Verify done, today's budget not spent and the entry's spend under its cap; its head commit is read again before the approval goes out. Then a judge in a fresh context — a sub-agent on `gateModel`, or `gateProvider`'s own command line, by `assets/gate-judge.md` — reads the entry, its plan, the diff and its evidence. `facts` and `decide` take `--gate-provider` and `--gate-model`; with neither the judge runs on this session's, and `decide` passes `decide_gate` the provider and model that judged it — the settings, else the judge's own report. It approves through `decide_gate` only when every check passed and the judge found it in scope, with its evidence, and approved; anything else, or a refusal from Backlog, it passes to the person with every reason. It never revises or declines a gate | `list_held_gates`, `get_run`, `git`, `gh pr list`, `decide_gate`, `notify` |
 | Watches the sessions the orchestrator started for its repository, fixers included, and the herdr children of a plan session it started there — the entry sessions `execute-plan` runs under the plan's tab, or under one the plan was resumed away from, each whose worktree is in that repository — never a person's own: one with no transcript activity for `stall` minutes (30), or whose run passed one stage three times, is stuck. It reads the run, the entry and the plan and sends one message — a nudge, a fact from the entry or plan, a review finding to look at — to the terminal labelled `claude.session=<id>`, never `--force`, once per stuck spell. A steer never answers a gate, stops a session, changes its brief or runs a command | `list_sessions`, `list_runs`, `get_run`, `hc ls`, `hc get`, `git remote`, `hc send` |
 | Follows up a run of one of those sessions, a plan's children included, that ended `blocked`: notifies the person once with why and a proposal to retry, split or drop; the person decides | `get_run`, `notify` |
 | Reviews, read only, each open pull request of its repository at a new head commit: its fit to its entry and plan, its readiness — checks, behind its base, conflicts, open review threads — and the open pull requests whose files it overlaps. One verdict per head commit — `ready`, `fix` or `hold`, a `ready` refused for a draft, while GitHub disagrees or while the review threads are unread — recorded against the entry `find_item` names for it as a note — held and handed back until `noted` — and the order to merge in: a stacked parent and an earlier overlapping pull request first, then ready before fix before hold. It never posts to GitHub, approves, marks ready or merges | `gh pr list`, `gh api graphql` (review threads), `gh pr view`, `gh pr diff`, `find_item`, `comment` |
@@ -208,7 +208,7 @@ repository and never merges.
 
 Each tick `pm-call.mjs release <owner/name>` looks at every session the orchestrator started for its
 repository — a request's or a fixer's, read from `orchestrator-sessions.json`, which it never
-writes — that it has not released yet (local ADR 0080 §2 item 9). One whose tab ended (its
+writes — that it has not released yet (local ADR 0094 §16 item 9). One whose tab ended (its
 terminal gone, finished or back to a bare shell) and whose pull request merged or closed — the
 newest `gh pr list --head` finds on the branch its worktree has checked out, else on its `herdr/`
 branch — goes through the herdr adapter's Clean Up above; a session still running, or whose pull
@@ -255,7 +255,7 @@ starts runs this skill, not `backlog-desktop`'s, both installed in one `~/.claud
 | Wait | `hc wait --children any`, which answers on a child's news — a turn ended, it blocked, failed or exited — instead of polling; herdr also types a note into the plan session when a child blocks, fails or exits. A plan session resumed in a new tab still lists the children it started before (`children-call.mjs children`, through the orchestrator's record), and waits on those with `hc wait <parent> --children any`, the terminal they were started under |
 | Read, steer | `hc read`, `hc send` (never `--force`: a blocked child waits on the person) |
 | Stop | no `--outlive-parent`: ending the plan session ends every child still running |
-| Gates | `assets/children-call.mjs manager <owner/name>` at each dispatch reads the repository's project manager heartbeat; ticked in the last 40 minutes, the child's brief has it wait on each gate through `wait_gate` — Personal Validation the project manager approves inside the queued work or passes to the person, any other gate is the person's — and carry on to its pull request (local ADR 0080 §3); otherwise it parks at its first gate and lands a draft, as Claude Desktop's `execute-plan` always does |
+| Gates | `assets/children-call.mjs manager <owner/name>` at each dispatch reads the repository's project manager heartbeat; ticked in the last 40 minutes, the child's brief has it wait on each gate through `wait_gate` — Personal Validation the project manager approves inside the queued work or passes to the person, any other gate is the person's — and carry on to its pull request (local ADR 0094 §17); otherwise it parks at its first gate and lands a draft, as Claude Desktop's `execute-plan` always does |
 
 The brief, the landing modes, the handoff and the plan checks are
 `backlog-tools/resources/execute-plan/assets/`'s,
@@ -532,7 +532,7 @@ another tab, then the focused tab's Claude, as the original does.
 | Question for you | the first open question Backlog holds for the session, with its choices and, when it takes them, words | `list_needs_you`, subject `sessions/session/<transcript id>` |
 
 The card answers through `answer_question`, as the Notifications page does, so Backlog hands the answer
-to the session's waiting hook (local ADR 0041) and a question answered on the phone or in the
+to the session's waiting hook (local ADR 0094 §9) and a question answered on the phone or in the
 Backlog app drops off the card on the next read. The chat reads Backlog about every 5 seconds while it
 shows, and not at all while the bell's `backlog.needsYou` lists nothing for the session.
 
@@ -1412,7 +1412,7 @@ folder needs, before a start uses it:
 - the plugins every start loads — `backlog-tools`, `backlog-herdr`, `delivery` and the rest — installed
   in it;
 - the `backlog` MCP server in its `.claude.json`;
-- the telemetry `env` block of local ADR 0024 in its `settings.json`, or its sessions report no
+- the telemetry `env` block of local ADR 0093 §8 in its `settings.json`, or its sessions report no
   usage to Backlog's daily budget.
 
 The Agents tab warns about a folder with no login — neither a `.credentials.json` nor an
@@ -1539,8 +1539,8 @@ while paused it lists the repositories the pause holds back, each with Resume. B
 queue as a whole, so Resume resumes every repository.
 
 Apart from that switch, a repository Backlog paused after three failed sessions in a row (local
-ADR 0080 §5) is listed under *Paused after failures* with its own Resume, through
-`resume_repository`, and its waiting requests read as held; while the kill switch is on (§6) a
+ADR 0094 §19) is listed under *Paused after failures* with its own Resume, through
+`resume_repository`, and its waiting requests read as held; while the kill switch is on (§20) a
 banner says every agent is stopped. Both come in the `list_session_requests` answer
 (`pausedRepositories`, `killSwitch`).
 
@@ -1687,7 +1687,7 @@ its `settings.json`:
 Claude Code passes `rate_limits` only to claude.ai subscribers, after a session's first reply.
 
 The budget meter and Stop all agents read `get_agent_limits` every 30 seconds while the window is
-visible (local ADR 0080 §4, §6). The meter is today's uncached spend — the figure
+visible (local ADR 0094 §18 and §20). The meter is today's uncached spend — the figure
 `list_run_usage` reports — over the daily budget set in Backlog's Settings, *Agent limits*; it
 reads *—* while no budget is set, and turns blocked once the budget is reached. Stop all agents
 sets the kill switch through `set_kill_switch`: the orchestrator and every project manager stop
@@ -1707,7 +1707,7 @@ it publishes the list kept in `backlog/reviews.json` until the first read answer
 
 The top bar's bell reads `list_needs_you` every 5 seconds while the window is visible, backing off to
 30 seconds after a failure: every question Backlog holds open for the person — a Claude session's
-through the question relay (local ADR 0041), a delivery run's gate, a long-running agent's `ask`. It
+through the question relay (local ADR 0094 §9), a delivery run's gate, a long-running agent's `ask`. It
 raises a herdr notification through `notify()` for each new one and shows the count on the bell.
 With the top bar off nothing polls: the chat's question card reads Backlog itself only while `backlog.needsYou` was never published; turned off mid-session, the last list stays until the next restart.
 

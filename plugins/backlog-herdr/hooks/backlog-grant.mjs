@@ -1,5 +1,5 @@
 // How the plugin's scripts reach the Backlog desktop app under a grant of their own (local ADR
-// 0058, Phase 1): the telemetry forwarder under the "Telemetry" grant, dispatch-sessions under
+// 0093 §10): the telemetry forwarder under the "Telemetry" grant, dispatch-sessions under
 // the "Manager" grant. Used by backlog-tools' telemetry forwarder and by backlog-desktop's
 // dispatch-sessions assets and schedule run report; each plugin ships this same file, byte for byte
 // (backlog-desktop/tests/shared-copies.test.mjs), since an installed plugin reaches no sibling's.

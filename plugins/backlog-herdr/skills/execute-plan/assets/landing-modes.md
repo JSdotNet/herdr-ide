@@ -140,7 +140,7 @@ body is the review handoff — the draft stands in for every gate, as the delive
   `set_blocked` with the reason and a `comment`; nothing outside its downstream waits on it. A
   resumed run re-checks every blocked entry and clears the block when the cause is gone.
 
-**With a project manager checked in** (local ADR 0080 §3; `backlog-herdr`'s `execute-plan` only,
+**With a project manager checked in** (local ADR 0094 §17; `backlog-herdr`'s `execute-plan` only,
 read at each dispatch — Claude Desktop's parks every entry as above). An entry of a repository
 whose project manager is checked in when it starts gets the brief's step 3 from **Gates with a
 project manager** in `item-brief.md`: at each gate it calls `wait_gate` and waits, instead of
@@ -151,7 +151,7 @@ entry, so it lands as above — merged into `<integration>` in branch mode, stac
 mode — and its dependents start as soon as it has. A `decline` returns `blocked` and stops only
 its dependents. A gate may reach the person directly — the project manager's heartbeat is local,
 and Backlog holds a gate only for one it saw check in — and an entry whose project manager stops
-while it waits keeps waiting: either way the gate reaches the person as ADR 0041 routes it, in
+while it waits keeps waiting: either way the gate reaches the person as ADR 0094 §8 routes it, in
 `list_needs_you` and the bell, and `hc wait` reads the child as working, not blocked, until it
 is answered. A run Backlog holds no gate for parks as above. The closing draft is still the
 person's gate in branch mode, and the person still merges bottom-up in stacked mode.

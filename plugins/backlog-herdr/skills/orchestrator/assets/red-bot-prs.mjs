@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The dispatch-sessions skill's mend step (local ADR 0038 §6): prints, one JSON line each, the
+// The dispatch-sessions skill's mend step (local ADR 0094 §6): prints, one JSON line each, the
 // open pull requests a bot opened in the given clone folder whose checks settled red and that no
 // session watches yet, with the fixer session's fixed title and brief.
 //

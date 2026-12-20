@@ -4,7 +4,7 @@
 //   node sequencer-call.mjs <operation> [@<arguments file>]
 //
 // herdr has no request/response transport into a session, so the provider is Backlog itself,
-// reached while the repository's project manager is checked in (local ADR 0080 §2–§3): the
+// reached while the repository's project manager is checked in (local ADR 0094 §16 and §17): the
 // operation goes as an MCP tools/call of the same name and arguments to the app's loopback
 // listener, under its "Backlog delivery" grant (mcpServer.grants.delivery, which holds
 // factory:sequence), and Backlog's answer is printed verbatim.

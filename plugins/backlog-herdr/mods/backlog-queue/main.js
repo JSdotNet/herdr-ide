@@ -4,8 +4,8 @@
 // Queue's header (backlog-area), which hands its click over as DISPATCH; this mod pauses or resumes
 // the orchestrator's dispatching (set_dispatch_paused); while paused, the
 // repositories the pause holds back, each with Resume. A repository paused after three failed
-// sessions in a row (local ADR 0080 §5) is listed with its own Resume (resume_repository), and its
-// waiting requests read as held; the kill switch (§6) shows as a banner over the list. Data comes from Backlog's MCP listener under
+// sessions in a row (local ADR 0094 §19) is listed with its own Resume (resume_repository), and its
+// waiting requests read as held; the kill switch (§20) shows as a banner over the list. Data comes from Backlog's MCP listener under
 // the Herdr mods grant (./backlog.js). props: { build?: "release" | "debug" } (default: the first
 // build whose settings carry the grant).
 //
@@ -48,7 +48,7 @@ export default class Queue extends View {
     this.requests = [];
     this.deliveries = [];
     this.paused = false;
-    // Backlog's limits (local ADR 0080 §5, §6), as list_session_requests reports them.
+    // Backlog's limits (local ADR 0094 §19 and §20), as list_session_requests reports them.
     this.killSwitch = false;
     this.pausedRepositories = [];
     this.error = null;
@@ -354,7 +354,7 @@ export default class Queue extends View {
         .child(this.action(t, `resume-${repo}`, "Resume", t.errorText, (cx) => this.setPaused(cx, false)))));
   }
 
-  // The repositories paused after three failed sessions in a row (local ADR 0080 §5), each with
+  // The repositories paused after three failed sessions in a row (local ADR 0094 §19), each with
   // its own Resume. Apart from the Dispatch switch: that pause is the whole queue's.
   failedSection(t) {
     return v_flex().gap(8)

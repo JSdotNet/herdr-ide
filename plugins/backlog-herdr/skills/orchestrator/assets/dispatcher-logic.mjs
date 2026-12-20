@@ -1,4 +1,4 @@
-// The host-neutral steps of a dispatcher (local ADRs 0038 and 0041), acting on sessions only
+// The host-neutral steps of a dispatcher (local ADR 0094 §4 and §8), acting on sessions only
 // through a session host (session-host-port.mjs). What each step asks Backlog goes through
 // `backlog.call(tool, args)`, which answers the tool's result: manager-call.mjs is that call
 // from a shell, under the Manager grant. Kept free of Node imports, so any adapter — a skill a
@@ -37,7 +37,7 @@ export async function releaseHeld({ backlog, dispatcher }) {
 // the host knows the session by, or null when the host holds no such session, which skips it.
 // Claims it first; one another dispatcher holds is left alone. A delivery the host accepted is
 // marked delivered; one it refused, or that failed, is released, so it stays pending and comes
-// back on a later wait (ADR 0041 §3). Answers one { id, outcome } per delivery looked at.
+// back on a later wait (ADR 0094 §9). Answers one { id, outcome } per delivery looked at.
 export async function deliverAnswers({ backlog, host, dispatcher, target }) {
     sessionHost(host);
     const outcomes = [];
@@ -111,7 +111,7 @@ export async function room({ checkIn, limits, startsSince = 0, cardsOpen = 0, ho
 
 // Dispatches one Requested request: claims it, starts its session in its clone folder with the
 // app's brief verbatim, and reports the id the host gave it. A start that fails gives the claim
-// back. A late `started` still counts while this dispatcher holds the claim (ADR 0038 §3); when
+// back. A late `started` still counts while this dispatcher holds the claim (ADR 0094 §3); when
 // another dispatcher claimed it meanwhile, the claim is never released and the outcome is
 // `double`, naming both sessions so the person stops one. A session started whose id the host
 // cannot say is `unreported`: the claim is kept, since releasing it would start a second one.

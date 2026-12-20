@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The project manager's steps, one command each (local ADR 0080 §2–§3). It queues nothing:
+// The project manager's steps, one command each (local ADR 0094 §16 and §17). It queues nothing:
 //
 //   node pm-call.mjs tick <owner/name> --session <id> [--every <min>]   check in, then what this tick acts on
 //   node pm-call.mjs watch <owner/name> @runs.json [--stall <min>]      its stuck sessions and blocked runs
@@ -33,13 +33,13 @@
 // The digest is the app's (record_digest, list_digest), the one the project manager's loop card
 // shows: the app records each answer, with its settledBy line, and each gate approved from the call
 // itself, and this records each steer, verdict — with its pull request, head commit and the merge
-// order then, which the orchestrator's mend reads back (local ADR 0038 §6) — gate passed to the
+// order then, which the orchestrator's mend reads back (local ADR 0094 §6) — gate passed to the
 // person and follow-up. Per repository, ~/.config/herdr-app/backlog/project-manager/<owner__name>.json
 // keeps what it routed, steered and followed up, so nothing is weighed or sent twice, the limits its
 // last check-in read, and the sessions it released (`released`, by transcript id); beside it, its
 // heartbeat (checked-in/<owner__name>.json, which the orchestrator's liveness reads). It reads the
 // orchestrator's orchestrator-sessions.json to find its repository's sessions and never writes it.
-// Release (local ADR 0080 §2 item 9) runs herdr-host.mjs' cleanUp — `git worktree remove`,
+// Release (local ADR 0094 §16 item 9) runs herdr-host.mjs' cleanUp — `git worktree remove`,
 // `docker` and `herdr-app do tab.close` — on its own repository's finished sessions; beyond that,
 // nothing here writes into a repository, and nothing here writes to GitHub: `gh` is only read.
 //
@@ -162,7 +162,7 @@ async function recordAfter(line) {
 }
 
 // This project manager's heartbeat, one file per repository: the orchestrator flags a long-idle
-// session only for a repository whose project manager has not ticked lately (local ADR 0080 §1).
+// session only for a repository whose project manager has not ticked lately (local ADR 0094 §15).
 function heartbeat(repository) {
     fs.mkdirSync(CHECKED_IN, { recursive: true });
     fs.writeFileSync(path.join(CHECKED_IN, `${fileName(repository)}.json`), JSON.stringify({ repository, at: new Date().toISOString() }));
@@ -229,7 +229,7 @@ function releaseRecords(repository) {
     };
 }
 
-// Release (local ADR 0080 §2 item 9): each of its repository's sessions whose pull request merged or
+// Release (local ADR 0094 §16 item 9): each of its repository's sessions whose pull request merged or
 // closed and whose tab ended, through herdr-host.mjs' cleanUp. The limits are read now, by a check-in
 // under its grant — never the last tick's — and nothing is released while the kill switch is on or
 // when they cannot be read.
@@ -365,7 +365,7 @@ async function tick(repository, rest) {
     } catch (failure) {
         checkIn = { command: null, stop: false, pause: false, repositoryPaused: false, failed: failure?.message ?? String(failure) };
     }
-    // The budget and caps a gate is judged against (ADR 0080 §3–§4); unread, no gate is approved.
+    // The budget and caps a gate is judged against (ADR 0094 §17 and §18); unread, no gate is approved.
     const kept = readState(repository);
     kept.limits = limits;
     writeState(repository, kept);
@@ -536,7 +536,7 @@ function openThreadsOf(repository) {
 
 const orderRows = (kept) => kept.map((p) => ({ number: p.number, headRefName: p.headRefName, baseRefName: p.baseRefName, files: p.files.map((f) => ({ path: f })) }));
 
-// Review, read only (ADR 0080 §2.7): its open pull requests whose head commit has no verdict yet,
+// Review, read only (ADR 0094 §16.7): its open pull requests whose head commit has no verdict yet,
 // each with its readiness, the others it overlaps and its entry, and the order to merge them in.
 async function prs(repository) {
     const open = gh(["pr", "list", "-R", repository, "--state", "open", "--limit", "100", "--json", PR_FIELDS]);
@@ -889,7 +889,7 @@ async function main([command, repository, ...rest]) {
             try {
                 answered = await call(repository, "answer_question", answerArgsOf(rest[0], readFileArg(rest[1])));
             } catch (failure) {
-                // Its one-tick hold ended (local ADR 0080 §3): the question is the person's now, and
+                // Its one-tick hold ended (local ADR 0094 §17): the question is the person's now, and
                 // the digest says it was passed on.
                 if (!/relay\.hold_ended/.test(failure?.message ?? "")) throw failure;
                 recordPassed(repository, rest[0], "person", "its hold ended");

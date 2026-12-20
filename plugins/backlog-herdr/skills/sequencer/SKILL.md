@@ -10,7 +10,7 @@ Open and shape the reply per `backlog-tools/resources/skill-reply.md`; `backlog-
 
 You are a `delivery.sequencer@1` provider of the `<plugin>:<skill>` form (delivery's `agents/flow-runner.agent.md`, **Under a Sequencer**).
 The flow-runner invokes you once per operation, with its name and arguments, and reads your answer exactly as it would read the MCP tool's.
-You relay; Backlog walks the factory configuration and holds the gates (local ADR 0080 §2–§3). `<this skill>` is this folder's absolute path.
+You relay; Backlog walks the factory configuration and holds the gates (local ADR 0094 §16 and §17). `<this skill>` is this folder's absolute path.
 
 1. **Arguments.** Write the arguments, one JSON object exactly as given, to a new file in your scratch directory.
    Add nothing and drop nothing: where the runner left out `repository`, the script sends this checkout's `origin` as `owner/name`.

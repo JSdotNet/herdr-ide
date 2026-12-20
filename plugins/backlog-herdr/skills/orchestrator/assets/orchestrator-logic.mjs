@@ -1,4 +1,4 @@
-// What the orchestrator adds to the dispatcher (local ADR 0080 §1, §3–§6): it starts nothing
+// What the orchestrator adds to the dispatcher (local ADR 0094 §15, §17 and §20): it starts nothing
 // Backlog's limits hold, records each session it dispatched against its request's repository,
 // routes the questions a project manager passes up, and reports each tick in a few lines.
 //
@@ -24,12 +24,12 @@ export const HOLDS = Object.freeze(["kill-switch", "paused", "budget", "cap"]);
 // or — a plan request — `plans` plan sessions already run.
 export const OWN_HOLDS = Object.freeze(["red-branch", "plans"]);
 
-// The two limits the person passes the orchestrator (ADR 0080 §4), and the span after which a
-// session with no transcript activity is flagged where no project manager runs (§1).
+// The two limits the person passes the orchestrator (ADR 0094 §18), and the span after which a
+// session with no transcript activity is flagged where no project manager runs (§15).
 export const DEFAULTS = Object.freeze({ sessions: 10, plans: 2, idleMinutes: 30 });
 
 // A project manager counts as checked in while its last tick is younger than its 30-minute pace
-// plus Backlog's 10 minutes of grace before a loop reads Stalled (ADR 0051 §3).
+// plus Backlog's 10 minutes of grace before a loop reads Stalled (ADR 0094 §12).
 export const MANAGER_FRESH_MINUTES = 40;
 
 const sameRepository = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase() && String(a ?? "").trim() !== "";
@@ -115,15 +115,15 @@ export function fixerHoldOf(repository, limits) {
 }
 
 // Why the fixer of a red default branch, or a resume, may not start: Backlog's holds alone — the
-// kill switch, the repository paused, the day's budget spent (ADR 0080 §4). Its own red branch
+// kill switch, the repository paused, the day's budget spent (ADR 0094 §18). Its own red branch
 // never holds the branch's fixer.
 export function backlogHoldOf(repository, limits) {
     const held = holdOf({ repository, kind: "fixer", entryId: null }, limits);
     return held && HOLDS.includes(held.hold) && held.hold !== "cap" ? held : null;
 }
 
-// Why a plan request waits: `running` plan sessions already run and `plans` is reached (ADR 0080
-// §4). An entry request is never held by it.
+// Why a plan request waits: `running` plan sessions already run and `plans` is reached (ADR 0094
+// §18). An entry request is never held by it.
 export function planHoldOf(request, { plans = DEFAULTS.plans, running = 0 } = {}) {
     if (request?.kind !== "plan" || !Number.isFinite(running) || running < plans) return null;
     return { hold: "plans", reason: `${running} plan sessions run, the plans limit of ${plans}: this plan waits until one ends; entry requests still start.` };
@@ -137,7 +137,7 @@ export const holdsAll = (held) => held?.hold === "kill-switch" || held?.hold ===
 // the queue too (the kill switch, the day's budget) and false when it holds this request alone (a
 // paused repository, a capped entry), so the next is looked at. A dispatched one is recorded
 // against its request and repository (`record(sessionId, request)`): Backlog's count of failed
-// sessions in a row (ADR 0080 §5) reads the session a request reports, and this orchestrator's
+// sessions in a row (ADR 0094 §19) reads the session a request reports, and this orchestrator's
 // own record names the repository for its report.
 // A plan request also waits, `all: false`, while `plans.running` reach `plans.plans` (planHoldOf),
 // and any request while its repository's default branch is red.
@@ -201,7 +201,7 @@ export function endedByRepository(sessions) {
 }
 
 
-// ── Plans and their children (ADR 0080 §4) ──────────────────────────────────────────────────
+// ── Plans and their children (ADR 0094 §18) ──────────────────────────────────────────────────
 //
 // A plan session runs execute-plan, which starts each entry as a child of its own tab (`hc run
 // --bg`): rows of `hc ls` whose `parent` is the plan's terminal, or one it was resumed away from
@@ -228,7 +228,7 @@ export function planLoad({ records, rows, now = Date.now() }) {
     return { plans, children };
 }
 
-// The room left under `sessions` (ADR 0080 §4): `sessions` less the working sessions, the working
+// The room left under `sessions` (ADR 0094 §18): `sessions` less the working sessions, the working
 // fixers and the plans' working children. `capacity` is the check-in answer's: when it counted the
 // working sessions, that figure plus `startsSince`, the starts made since it, stands for the host's
 // `working`; `hasRoom: false` leaves none. Never below zero.
@@ -259,7 +259,7 @@ export function startsThisTick(log) {
     return starts;
 }
 
-// ── A red default branch comes first (ADR 0080 §1, ADR 0038 §6) ────────────────────────────
+// ── A red default branch comes first (ADR 0094 §6 and §15) ────────────────────────────
 
 // A default branch's head read from its check runs and commit statuses, as GitHub's REST API answers
 // them (lowercase) or gh's GraphQL rollup (uppercase): red when one settled red and none still runs.
@@ -304,7 +304,7 @@ export async function startBranchFixer(fixer, { host, folder, limits }) {
     return { repository: fixer.repository, branch: fixer.branch, outcome: "started", sessionId: await host.sessionId(handle) };
 }
 
-// ── Pull requests a merge left behind (ADR 0038 §6) ────────────────────────────────────────
+// ── Pull requests a merge left behind (ADR 0094 §6) ────────────────────────────────────────
 
 // What `mend` reads of each open pull request to find the ones a merge left behind.
 export const BEHIND_FIELDS = "number,isCrossRepository,baseRefName,headRefName,headRefOid,mergeStateStatus,mergeable,createdAt";
@@ -437,7 +437,7 @@ export async function updatersWorking(host) {
     return working;
 }
 
-// ── A session stopped on a usage limit resumes (ADR 0080 §1) ───────────────────────────────
+// ── A session stopped on a usage limit resumes (ADR 0094 §15) ───────────────────────────────
 //
 // Claude Code writes the limit it stopped on into the transcript as an API error message, the
 // last thing the session said: "Claude AI usage limit reached|<unix seconds>" in older releases,
@@ -531,7 +531,7 @@ export function resumeDecision({ record, limit, row, now = Date.now() }) {
     return { action: open ? "send" : "relaunch" };
 }
 
-// ── Liveness (ADR 0080 §1) ──────────────────────────────────────────────────────────────────
+// ── Liveness (ADR 0094 §15) ──────────────────────────────────────────────────────────────────
 
 // The repositories whose project manager checked in lately, from its heartbeats { repository, at }.
 export function managersCheckedIn(heartbeats, now = Date.now(), freshMinutes = MANAGER_FRESH_MINUTES) {
@@ -545,7 +545,7 @@ export function managersCheckedIn(heartbeats, now = Date.now(), freshMinutes = M
 
 // One running session read for liveness: idle when its transcript has been quiet `idleMinutes` or
 // longer while it is not waiting on a question nor stopped on a usage limit, and no project
-// manager checked in for its repository — there, watching progress is the manager's (§2). `notify`
+// manager checked in for its repository — there, watching progress is the manager's (§16). `notify`
 // is true the first time this idle spell is flagged. Never stops the session.
 export function idleOf({ record, row, lastActivity, now = Date.now(), managers = new Set(), idleMinutes = DEFAULTS.idleMinutes }) {
     if (!row || row.state !== "live" || shellOnly(row, record, now) || record?.usageLimit) return null;
@@ -557,7 +557,7 @@ export function idleOf({ record, row, lastActivity, now = Date.now(), managers =
     return { transcriptId: record.transcriptId, title: record.title ?? null, repository: record.repository ?? null, fixer: isFixer(record.title) || isUpdater(record.title), idleMinutes: Math.floor((now - since) / 60_000), notify };
 }
 
-// ── Budget forecast (ADR 0080 §1, §4) ───────────────────────────────────────────────────────
+// ── Budget forecast (ADR 0094 §15 and §18) ───────────────────────────────────────────────────────
 
 // When the day's budget is reached at today's spend rate, from the budget Backlog answered and the
 // time now; the day runs from midnight UTC. Null with no budget, one already spent, nothing spent
@@ -577,7 +577,7 @@ export function budgetForecast(budget, now = Date.now()) {
     return { reachAt: null, line: `at today's pace about ${Math.round((rate * 86_400_000 * 100) / daily)}% of it is spent by midnight UTC` };
 }
 
-// ── Routing (ADR 0080 §1, §3) ───────────────────────────────────────────────────────────────
+// ── Routing (ADR 0094 §15 and §17) ───────────────────────────────────────────────────────────────
 //
 // A project manager passes up a question that crosses projects by writing one JSON file to the
 // orchestrator's inbox: { id, repository, question, about?, entryId?, sessionId?, passedAt }.
@@ -588,8 +588,8 @@ export function budgetForecast(budget, now = Date.now()) {
 //   { to: "person", reason, about, routedAt }           anything else, and every call that is the
 //                                                       person's: the project manager passes it to
 //                                                       the person as a notification
-// The answer is always Backlog's own figure or sentence, never the orchestrator's making (ADR 0038
-// §1, ADR 0041 §3), and it reaches no session directly: the project manager steers its sessions.
+// The answer is always Backlog's own figure or sentence, never the orchestrator's making (ADR 0094
+// §15), and it reaches no session directly: the project manager steers its sessions.
 
 export const ABOUTS = Object.freeze(["kill-switch", "budget", "cap", "paused", "capacity"]);
 
@@ -651,7 +651,7 @@ export function routeQuestion(question, { limits = null, capacity = null } = {})
 }
 
 // Routes every unrouted question in `inbox` — { all(), put(question) } — while the kill switch is
-// off; with it on, nothing is routed (ADR 0080 §6). Answers one { id, repository, to, about } per
+// off; with it on, nothing is routed (ADR 0094 §20). Answers one { id, repository, to, about } per
 // question routed.
 export function routeInbox({ inbox, limits, capacity, now = () => new Date().toISOString() }) {
     if (limits?.killSwitch) return { stopped: true, routed: [] };
@@ -677,10 +677,10 @@ export function memoryInbox(initial = []) {
     };
 }
 
-// The kill switch stops deliveries too (ADR 0080 §6): the delivery step runs only without it.
+// The kill switch stops deliveries too (ADR 0094 §20): the delivery step runs only without it.
 export const mayDeliver = (limits) => !limits?.killSwitch;
 
-// ── Report (ADR 0080 §1) ────────────────────────────────────────────────────────────────────
+// ── Report (ADR 0094 §15) ────────────────────────────────────────────────────────────────────
 
 const count = (list, outcome) => (list ?? []).filter((o) => o.outcome === outcome).length;
 // "owner/a 2, owner/b 1": how many of `list` each repository holds, or "" when none names one.
@@ -697,7 +697,7 @@ const perRepository = (list) => (repositoryCounts(list) ? ` (${repositoryCounts(
 // dispatched sessions' reading, and the queue's hold when one stopped it.
 // `red` holds what the red-branch step answered, `resumed` the resume step's outcomes, `idle` the
 // sessions liveness flagged, and `now` the time the budget forecast is read at. Releasing a
-// finished session's resources is its repository's project manager's (ADR 0080 §2), never reported here.
+// finished session's resources is its repository's project manager's (ADR 0094 §16), never reported here.
 export function tickReport({ at = null, limits = null, dispatched = [], delivered = [], mended = [], routed = [], sessions = [], queueHeld = null, red = [], resumed = [], idle = [], now = Date.now() } = {}) {
     const lines = [];
     const budget = limits?.budget;

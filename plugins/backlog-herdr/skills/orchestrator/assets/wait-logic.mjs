@@ -5,7 +5,7 @@
 export const ROUTE = "/session-requests/wait";
 
 // The route with the Manager's own session id as `sessionId`, so the app counts each wait as that
-// loop's check-in (local ADR 0051 §3); without one, the bare route, which checks nothing in.
+// loop's check-in (local ADR 0094 §12); without one, the bare route, which checks nothing in.
 export function waitRoute(sessionId) {
     const session = String(sessionId ?? "").trim();
     return session ? `${ROUTE}?sessionId=${encodeURIComponent(session)}` : ROUTE;
@@ -25,7 +25,7 @@ export function dispatcherName(host) {
 // What one answer from the route means: the line to print (or null), the state, and how long
 // to wait before the next call. `printed` holds what this Monitor already printed.
 //
-// The route answers one item, `kind` `delivery` (an answer for a session, local ADR 0041) before
+// The route answers one item, `kind` `delivery` (an answer for a session, local ADR 0094 §9) before
 // `kind` `request` (a session request, its entry-or-plan kind as `requestKind`). It answers the
 // same item until a dispatcher claims it, so each is printed once: the Manager's /loop tick, not
 // this script, decides when a held queue is looked at again, and a re-armed Monitor starts with

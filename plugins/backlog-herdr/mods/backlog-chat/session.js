@@ -89,7 +89,7 @@ export function repositoryFor(sessions, sessionId) {
 }
 
 // The open questions Backlog holds for this session, oldest first: list_needs_you's, by the
-// subject the question relay registers (sessions/session/<transcript id>, local ADR 0041 §1).
+// subject the question relay registers (sessions/session/<transcript id>, local ADR 0094 §8).
 export function questionsFor(questions, sessionId) {
   if (!sessionId) return [];
   return (questions ?? [])

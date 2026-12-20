@@ -1,5 +1,5 @@
 // The orchestrator's rules over Backlog's limits (skills/orchestrator/assets/orchestrator-logic.mjs,
-// local ADR 0080 §1, §3–§6), each driven against backlog-tools' fake session host and a stand-in
+// local ADR 0094 §15, §17 and §20), each driven against backlog-tools' fake session host and a stand-in
 // for the Backlog tools the Manager grant calls.
 //   node --test plugins/backlog-herdr/tests/orchestrator-limits.test.mjs
 
@@ -396,7 +396,7 @@ test("SKILL.md runs each rule: the limits file, route, report, and the kill swit
     }
 });
 
-// ── The orchestrator releases nothing (ADR 0080 §1–§2) ─────────────────────────────────────
+// ── The orchestrator releases nothing (ADR 0094 §15 and §16) ─────────────────────────────────────
 
 test("the orchestrator has no Clean up: no cleanup command, no clean-up line in its report", () => {
     const call = fs.readFileSync(path.join(HERE, "..", "skills", "orchestrator", "assets", "herdr-call.mjs"), "utf8");
@@ -404,7 +404,7 @@ test("the orchestrator has no Clean up: no cleanup command, no clean-up line in 
     assert.doesNotMatch(tickReport({ limits: limitsFrom({ checkIn: checkIn() }), cleaned: [{ outcome: "cleaned", folder: "D:/w/a" }] }), /Clean up/);
 });
 
-// ── Plans, and a plan's children counted toward sessions (ADR 0080 §4) ─────────────────────
+// ── Plans, and a plan's children counted toward sessions (ADR 0094 §18) ─────────────────────
 
 test("the defaults are ten sessions, two plans and thirty idle minutes", () => {
     assert.deepEqual({ ...DEFAULTS }, { sessions: 10, plans: 2, idleMinutes: 30 });
@@ -463,7 +463,7 @@ test("planLoad counts a resumed plan's working children, those started under a t
     assert.deepEqual(planLoad({ records: memoryRecords([{ ...plan, terminal: null }]), rows: beside, now: 200_000 }), { plans: 1, children: 3 }, "nor recordable, a shell of the person's beside it");
 });
 
-// ── The room left is code, not prose (ADR 0080 §4) ─────────────────────────────────────────
+// ── The room left is code, not prose (ADR 0094 §18) ─────────────────────────────────────────
 
 test("mend starts at most two fixers a tick by default, within the room left; a given max only lowers that", () => {
     assert.equal(mendMax(10), 2, "the default is two, not the whole room");
@@ -511,7 +511,7 @@ test("SKILL.md takes the room left from herdr-call.mjs, never works it out", () 
     for (const step of ["red <folder>", "resume", "mend <folder>"]) assert.ok(!SKILL.includes(`${step} <room left>`), `SKILL.md still passes ${step} a room it worked out`);
 });
 
-// ── A red default branch comes first (ADR 0080 §1) ──────────────────────────────────────────
+// ── A red default branch comes first (ADR 0094 §15) ──────────────────────────────────────────
 
 test("a default branch is red when a check settled red and none still runs", () => {
     const failed = { status: "completed", conclusion: "failure" };
@@ -557,7 +557,7 @@ test("the red branch's fixer starts on a fixed brief, once a commit, and gives u
     assert.equal(held.hold, "kill-switch");
 });
 
-// ── Pull requests a merge left behind (ADR 0038 §6) ────────────────────────────────────────
+// ── Pull requests a merge left behind (ADR 0094 §6) ────────────────────────────────────────
 
 const open = (number, { base = "main", state = "BEHIND", mergeable = "MERGEABLE", fork = false, createdAt = `2026-12-${String(number).padStart(2, "0")}T00:00:00Z`, branch = `b${number}` } = {}) => ({
     number,
@@ -734,7 +734,7 @@ test("SKILL.md runs the update fixers in mend: update-pr-branch, the merge order
     }
 });
 
-// ── A session stopped on a usage limit resumes (ADR 0080 §1) ───────────────────────────────
+// ── A session stopped on a usage limit resumes (ADR 0094 §15) ───────────────────────────────
 
 const AT = Date.parse("2026-12-15T10:00:00Z");
 const said = (text, { error = true, at = AT } = {}) => JSON.stringify({ type: "assistant", timestamp: new Date(at).toISOString(), isApiErrorMessage: error, message: { role: "assistant", content: [{ type: "text", text }] } });
@@ -790,7 +790,7 @@ test("a resume is held by Backlog's kill switch, budget and pause, like any star
     assert.equal(backlogHoldOf("o/r", limitsFrom({ checkIn: checkIn({ atCap: [ENTRY] }) })), null);
 });
 
-// ── Liveness (ADR 0080 §1) ──────────────────────────────────────────────────────────────────
+// ── Liveness (ADR 0094 §15) ──────────────────────────────────────────────────────────────────
 
 test("a project manager counts as checked in for forty minutes after its last tick", () => {
     const now = AT;
@@ -814,7 +814,7 @@ test("a session quiet for thirty minutes is flagged once a spell where no projec
     assert.equal(idleOf({ record: { ...record, idleFlaggedAt: quiet - 1 }, row, lastActivity: quiet, now: AT }).notify, true);
 });
 
-// ── Budget forecast (ADR 0080 §1) ───────────────────────────────────────────────────────────
+// ── Budget forecast (ADR 0094 §15) ───────────────────────────────────────────────────────────
 
 test("the budget forecast says when today's pace reaches the budget, or how much of it the day spends", () => {
     const budget = (spent) => ({ day: "2026-12-15", dailyTokens: 1_000_000, spentTodayTokens: spent, reached: false });

@@ -105,7 +105,7 @@ Code 2.1.336, a `hc run --bg claude` terminal asking one `AskUserQuestion` (Red 
 | `hc interrupt --json t1b` | `{"key":"esc","outcome":"stopped"}`, exit 0; the status goes to `working`, and the transcript shows `Declined to answer Claude's questions` |
 | `hc send --json t1b <answer>` | `{"started":true,"status":"idle","turn":2}`: the message is the next turn, typed nowhere near the dialog; Claude answered `Blue.` |
 
-`herdr-host.mjs` `deliver` does exactly this for a dialog's answer (local ADR 0041 §3), and only
+`herdr-host.mjs` `deliver` does exactly this for a dialog's answer (local ADR 0094 §9), and only
 when `hc get` names the block a `question`: Esc on a `permission` or `auth` block would refuse
 what the person is asked. A prose question's answer never interrupts.
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // The dispatch-sessions skill's only wait: run under a Monitor, it loops on the Backlog app's
-// GET /session-requests/wait long poll (local ADR 0038 §4) and prints one line per answer
-// delivery (local ADR 0041) and per request, so the Manager spends no model turn while nothing waits.
+// GET /session-requests/wait long poll (local ADR 0094 §4) and prints one line per answer
+// delivery (local ADR 0094 §9) and per request, so the Manager spends no model turn while nothing waits.
 //
-// The route takes sessions:dispatch, which only the "Manager" grant holds (local ADR 0058 §4):
+// The route takes sessions:dispatch, which only the "Manager" grant holds (local ADR 0093 §11):
 // each call carries a fresh token for mcpServer.grants.manager from the app's installed headers
 // helper, so an app restarted on another port, or a token past its 15 minutes, is found without
 // restarting the Monitor. BACKLOG_MCP_TOKEN is sent only when no Manager grant is recorded. See
@@ -20,7 +20,7 @@
 // `--name` prints the dispatcher name alone and exits, so the Manager has it in the same turn.
 // `--retry <ms>` (default 30000) is the pause after a failure or a request already printed.
 // `--session <id>` is the Manager's own session id: each wait then counts as its loop check-in
-// (local ADR 0051 §3). Without it the wait checks nothing in.
+// (local ADR 0094 §12). Without it the wait checks nothing in.
 // The decisions are in wait-logic.mjs, which the plugin's tests drive.
 
 import os from "node:os";

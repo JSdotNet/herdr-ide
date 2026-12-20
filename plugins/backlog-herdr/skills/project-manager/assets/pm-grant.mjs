@@ -1,5 +1,5 @@
-// One Backlog MCP tool call under a repository's own project manager grant (local ADR 0080 §2,
-// ADR 0058 §3). The app makes one grant per registered repository, bound to it, and records its
+// One Backlog MCP tool call under a repository's own project manager grant (local ADR 0094 §16,
+// ADR 0093 §10). The app makes one grant per registered repository, bound to it, and records its
 // id in settings.json under mcpServer.grants.projectManagers["owner/name"]. A token of it reaches
 // the read tools, list_needs_you, list_sessions, answer_question, decide_gate, transition and its
 // own check_in, each for that repository alone, and never start_session (McpProjectManagerAccess

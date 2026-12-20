@@ -1,5 +1,5 @@
 // The project manager's decisions, free of Node and of herdr so `node --test` can hold them (local
-// ADR 0080 §2–§3): what its check-in lets the tick do, where each question one of its sessions
+// ADR 0094 §16 and §17): what its check-in lets the tick do, where each question one of its sessions
 // waits on goes — answered here, passed up to the orchestrator, or left for the person — which of
 // its sessions is stuck and may be steered, and with what words, which run ended blocked and wants
 // a follow-up, which merged pull request moves its entry to Done, what each of its pull requests'
@@ -19,11 +19,11 @@ export function sessionOf(question) {
   return s && same(s.context, "sessions") && same(s.type, "session") && s.id ? String(s.id) : null;
 }
 
-// A gate is the person's and no agent answers one (ADR 0080 §3): Personal Validation, approving
+// A gate is the person's and no agent answers one (ADR 0094 §17): Personal Validation, approving
 // or merging a pull request, signing off, a delivery run's own question.
 const GATE = /personal validation|\bapprov(e|al|ing)\b|\bmerg(e|ing)\b|ready for review|create (the |a )?pull request|open (the |a )?pull request|sign[ -]?off|\bgate\b/i;
 
-// What crosses projects and is the orchestrator's (ADR 0080 §1, §3): Backlog's limits and capacity.
+// What crosses projects and is the orchestrator's (ADR 0094 §15 and §17): Backlog's limits and capacity.
 const CROSSING = /\bbudget\b|\b(per-item |token )?cap\b|capacity|paused repositor|repository (is )?paused|kill switch|stop all agents|another repositor|other repositor|across repositor|cross-repo/i;
 
 // The known repositories, other than its own, a text names: matched whole and without regard to
@@ -37,7 +37,7 @@ export function otherRepositoriesIn(text, repository, repositories = []) {
 // Where one waiting question goes:
 //   mine: false        not one of this repository's sessions — leave it alone
 //   route "person"     a gate, already passed to the person, or no longer held for this project
-//                      manager: its one-tick hold ended and Backlog published it (local ADR 0080 §3)
+//                      manager: its one-tick hold ended and Backlog published it (local ADR 0094 §17)
 //   route "orchestrator" it crosses projects, or names another repository
 //   route "answer"     the project manager answers it from the entry, its plan and chapters 1, 2
 //                      and 10 — or, when they do not settle it, passes it to the person
@@ -66,7 +66,7 @@ export function routeAll(questions, context) {
   return (questions ?? []).map((q) => ({ question: q, ...routeQuestion(q, context) })).filter((r) => r.mine);
 }
 
-// ── Passing a question up (the orchestrator's inbox, ADR 0080 §3) ─────────────────────────────
+// ── Passing a question up (the orchestrator's inbox, ADR 0094 §17) ─────────────────────────────
 //
 // One JSON file per question in the orchestrator's inbox,
 // ~/.config/herdr-app/backlog/orchestrator-inbox/<id>.json, in the shape its
@@ -104,11 +104,11 @@ export function returnedOf(inboxFiles, repository) {
       : { id: f.id, act: "person", reason: String(f.routed.reason ?? ""), about: f.routed.about ?? null });
 }
 
-// ── The check-in (ADR 0080 §2.1, ADR 0051) ──────────────────────────────────────────────────
+// ── The check-in (ADR 0094 §16.1, ADR 0094 §12) ──────────────────────────────────────────────────
 
 // What a check_in answer lets the tick do: `stop` (the person's stop or Backlog's kill switch)
 // ends the turn and the loop, `pause` does no work this tick. A paused repository holds its
-// sessions' starts, never the project manager's answering, watching or closing (ADR 0080 §5).
+// sessions' starts, never the project manager's answering, watching or closing (ADR 0094 §19).
 export function checkInOf(answer, repository) {
   const command = String(answer?.command ?? "").toLowerCase() || null;
   const limits = answer?.limits ?? null;
@@ -136,7 +136,7 @@ export function projectManagerGrantOf(settingsText, repository) {
   return typeof found === "string" && found.trim() ? found.trim() : null;
 }
 
-// ── Watching its sessions (ADR 0080 §2.4–§2.6) ──────────────────────────────────────────────
+// ── Watching its sessions (ADR 0094 §16.4–§16.6) ──────────────────────────────────────────────
 
 // Minutes with no transcript activity before a session counts as stalled: the `stall` argument.
 export const STALL_MINUTES = 30;
@@ -288,7 +288,7 @@ export function stuckOf({ session, runs = [], now = Date.now(), stallMinutes = S
   return { ...base, why: "stalled", run: run?.id ?? null, idleMinutes: Math.floor((now - last) / 60_000), steer: !again };
 }
 
-// The runs of its sessions that ended blocked and were not followed up yet (ADR 0080 §2.6): the
+// The runs of its sessions that ended blocked and were not followed up yet (ADR 0094 §16.6): the
 // person gets one proposal per run — retry, split or drop — and decides.
 export function blockedOf({ watched = [], runsBySession = {}, followed = new Set() }) {
   const out = [];
@@ -308,7 +308,7 @@ const GATE_ANSWER = /\b(approved?|approving|lgtm|signed[ -]?off|sign[ -]?off)\b|
 
 // Why a steer may not be sent, or null. A steer nudges, relays a fact from the entry or plan, or
 // points at a review finding; it never answers a gate, stops a session or changes its brief, and
-// never runs a command in it (ADR 0080 §2.5).
+// never runs a command in it (ADR 0094 §16.5).
 export function steerRefusal(text) {
   const words = String(text ?? "").trim();
   if (!words) return "a steer needs words";
@@ -319,7 +319,7 @@ export function steerRefusal(text) {
   return null;
 }
 
-// ── Closing merged entries (close-merged, ADR 0080 §2.8) ─────────────────────────────────────
+// ── Closing merged entries (close-merged, ADR 0094 §16.8) ─────────────────────────────────────
 
 // The entries a merge may move to Done: prompts in progress or ready, as close-merged keeps them.
 export function closableEntries(entries) {
@@ -343,10 +343,10 @@ export function closingPullRequests(prs, defaultBranch) {
   return (prs ?? []).filter((p) => p?.number && (same(p.baseRefName, defaultBranch) || /^plan\//i.test(String(p.baseRefName ?? ""))));
 }
 
-// ── The digest (ADR 0080 §2.9) ──────────────────────────────────────────────────────────────
+// ── The digest (ADR 0094 §16.9) ──────────────────────────────────────────────────────────────
 
 // The digest is the app's, one per machine, the one the project manager's loop card shows (local
-// ADR 0080 §2.9). An answer and a gate it approves the app records from the answer_question and
+// ADR 0094 §16.9). An answer and a gate it approves the app records from the answer_question and
 // decide_gate call itself; the rest of the tick — these kinds — it records through record_digest.
 export const DIGEST_KINDS = new Set(["steer", "verdict", "gate-to-person", "follow-up"]);
 
@@ -386,7 +386,7 @@ export function digestLineOf({ kind, repository, subject = null, text = "", sett
   return line;
 }
 
-// ── Reviewing its pull requests (ADR 0080 §2.7) ─────────────────────────────────────────────
+// ── Reviewing its pull requests (ADR 0094 §16.7) ─────────────────────────────────────────────
 //
 // Read only: what `gh pr list`, `gh pr diff` and the checks answer. A verdict advises the person;
 // it never posts to GitHub, approves, marks ready or merges.
@@ -490,7 +490,7 @@ export function mergeOrderOf(prs, verdicts = {}) {
   return order;
 }
 
-// ── Gates (ADR 0080 §3, ADR 0081 §5) ────────────────────────────────────────────────────────
+// ── Gates (ADR 0094 §17 and §26) ────────────────────────────────────────────────────────
 
 // The paths always protected, copied from the app's stand-in — StandIn.AlwaysProtected in
 // src/Modules/Factory/Backlog.Modules.Factory/Sequencing/StandIn.cs, which a test holds this list
@@ -578,7 +578,7 @@ export function gateDecisionOf({ gate, failures = [], judge = null }) {
   return { decision: "approve", note: `${String(judge.settledBy).trim()}${by ? ` (judged by ${by} in a fresh context)` : ""}` };
 }
 
-// ── Release (ADR 0080 §2 item 9) ────────────────────────────────────────────────────────────
+// ── Release (ADR 0094 §16 item 9) ────────────────────────────────────────────────────────────
 //
 // After merged or closed work, the project manager releases what each of its repository's sessions
 // the orchestrator started used: its worktree and disk, its tab, the Docker containers — their
@@ -671,7 +671,7 @@ export async function pullRequestOfRecord(record, { run, repositoryOf }) {
   return null;
 }
 
-// ── What a gate is judged on (ADR 0081 §5) ─────────────────────────────────────────────────
+// ── What a gate is judged on (ADR 0094 §26) ─────────────────────────────────────────────────
 
 // The provider and model the gate judge runs on, from the project manager's gateProvider and
 // gateModel arguments: null for either not given, which is this session's.

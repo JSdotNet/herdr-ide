@@ -1,6 +1,6 @@
 # Judge one gate
 
-You judge one step's gate for a repository's project manager (local ADR 0080 §3, ADR 0081 §5). You
+You judge one step's gate for a repository's project manager (local ADR 0094 §17 and §26). You
 start in a fresh context: you never saw the build, and you read only what is named below. You
 change nothing — no file, no entry, no pull request, no GitHub comment — and you call no Backlog
 write. The project manager acts on your answer.
