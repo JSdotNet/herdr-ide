@@ -1,7 +1,6 @@
 // The Devbook tab's pure parts: which repository a session works in, the chapter tree the tab
-// draws from a devbook_list_chapters-shaped answer (devbookOf's, from the worktree or the default
-// branch), and the address and body of the note a
-// selection posts through devbook_post_note. No herdr import, so node --test reads it.
+// draws from devbookOf's answer (from the worktree or the default branch), and the section a note
+// on a selection is left on. No herdr import, so node --test reads it.
 
 // The shared key the menu writes when a session is picked (backlog-shaping, -agents, -projects).
 export const SELECTED = "backlog.selectedSession";
@@ -43,32 +42,6 @@ export function sessionKindOf(terminal, titles = []) {
   return { kind: "task", slug: null };
 }
 
-// A Backlog call that has not answered after `ms` fails, so a hung request never holds the tab.
-// `sleep(ms)` resolves after ms: herdr has no setTimeout or clearTimeout, so the tab passes its
-// cx.sleep; the sleep left running once the call answers ends on its own and changes nothing.
-export function withTimeout(promise, ms, name, sleep = defaultSleep) {
-  const late = sleep(ms).then(() => {
-    throw new Error(`Backlog: ${name} did not answer in ${Math.round(ms / 1000)} s.`);
-  });
-  late.catch(() => {});
-  return Promise.race([promise, late]);
-}
-
-const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// The Backlog calls that change something: never timed, since one that lands after its timeout
-// would be reported failed and made again.
-export const WRITES = new Set(["devbook_post_note", "devbook_resolve_note", "link_session"]);
-
-// The client the tab and its views call Backlog through: each read timed by withTimeout, a write
-// (WRITES) left to answer when it answers.
-export function timedClient(client, ms, writes = WRITES, sleep = defaultSleep) {
-  return {
-    call: (name, args) => (writes.has(name) ? client.call(name, args) : withTimeout(client.call(name, args), ms, name, sleep)),
-    forget: () => client.forget(),
-  };
-}
-
 // The terminal the Devbook tab shows, as the other tool panes follow: the session picked in the menu
 // (or Notifications) while it lives, nothing for a question with no live terminal, else the focused
 // agent; with no agent focused — the person is in the tool pane itself — the session it showed
@@ -104,7 +77,7 @@ export function groupOf(path, contextPath) {
 export const searchWords = (query) => String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
 export const chapterMatches = (c, words) => words.every((w) => c.path.toLowerCase().includes(w) || c.name.toLowerCase().includes(w));
 
-// The tree from a devbook_list_chapters answer, filtered by the search words (every word must be
+// The tree from devbookOf's answer (./devbook-source.js), filtered by the search words (every word must be
 // in the chapter's name or path, case aside): [{ key, label, available, message, notes,
 // groups: [{ name, chapters: [{ path, name, notes, status }] }] }]; `status` is the one
 // devbook-source.js read from the worktree, null from the listener. A folder with no match is left out
@@ -196,22 +169,10 @@ export function sectionIndexAt(headings, offset) {
   return index;
 }
 
-// The slug of the last heading at or before `offset` in the chapter's Markdown; null before the
-// first heading.
-export function sectionAt(markdown, offset) {
+// The section a note on a selection is left on: the one the selection starts in, as { section, heading }
+// — the heading's slug and its text — or both null for the chapter as a whole.
+export function noteSection(markdown, range) {
   const headings = sectionHeadings(markdown);
-  return headings[sectionIndexAt(headings, offset)]?.slug ?? null;
-}
-
-// The address a note on a selection goes to: the chapter, at the section the selection starts in.
-export function noteAddress(path, markdown, range) {
-  const slug = range ? sectionAt(markdown, range.start) : null;
-  return slug ? `${path}#${slug}` : path;
-}
-
-// The note's Markdown: the selected words quoted, then what the reader wrote.
-export function noteBody(quote, text) {
-  const quoted = String(quote ?? "").trim().split(/\r?\n/).map((l) => `> ${l}`.trimEnd()).join("\n");
-  const said = String(text ?? "").trim();
-  return quoted ? `${quoted}\n\n${said}` : said;
+  const h = range ? headings[sectionIndexAt(headings, range.start)] : null;
+  return h ? { section: h.slug, heading: h.text.replace(/\s#+\s*$/, "") } : { section: null, heading: null };
 }

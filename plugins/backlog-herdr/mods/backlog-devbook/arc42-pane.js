@@ -92,7 +92,7 @@ export function arc42Body(tab, t, path, diagrams = null) {
       .child(div().id("arc42-crumb-chapter").when(Boolean(picked), (el) => el.cursor_pointer().hover((x) => x.text_color(t.foreground))
         .on_click((_e, cx) => pick(s.anchor, cx))).child(crumb.chapter))
       .when(Boolean(picked), (el) => el.child("›").child(div().font_weight(fontWeight.semibold).text_color(t.foreground).child(crumb.section))));
-  if (sections.length) body.child(contents(t, sections, picked, pick, tab.open.sectionNotes));
+  if (sections.length) body.child(contents(t, sections, picked, pick, tab.sectionNotesOf(tab.open.path)));
   blocks.forEach((b, i) => {
     if (b.kind === "markdown") body.child(markdownBlock(tab, t, path, b, diagrams));
     else if (b.kind === "c4") body.child(viewCard(tab, t, b, i));

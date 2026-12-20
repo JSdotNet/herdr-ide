@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { chapterNoteCount, chapterNoteCounts } from "./section-notes.js";
 import { anchorOf, chapterOf, chapterPaths, devbookOf, folderOf, headingTree, headingsOf, sectionLinesOf, statusOf, subjectStatusOf } from "./devbook-source.js";
 import { treeOf } from "./devbook.js";
 
@@ -104,14 +105,9 @@ test("decision, debt and proposal states take the desktop's subject tones", () =
   assert.equal(subjectStatusOf("blueprint", "draft").modifier, "");
 });
 
-test("the devbook in the tree's shape: folders in order, the default branch's note counts", () => {
-  const notes = {
-    repository: "JSdotNet/Backlog",
-    contexts: [{ context: { key: ".arc42" }, chapters: [{ path: ".devbook/arc42/adr/0001-local-first.md", openNotes: 2 }, { path: ".devbook/arc42/gone.md", openNotes: 5 }] }],
-  };
-  const answer = devbookOf(chapters, notes);
-  assert.equal(answer.repository, "JSdotNet/Backlog");
-  const tree = treeOf(answer);
+test("the devbook in the tree's shape: folders in order, the open notes kept here", () => {
+  const counts = chapterNoteCounts([{ path: ".devbook/arc42/adr/0001-local-first.md" }, { path: ".devbook/arc42/adr/0001-local-first.md" }, { path: ".devbook/arc42/gone.md" }]);
+  const tree = treeOf(devbookOf(chapters, (p) => chapterNoteCount(counts, p)));
   assert.deepEqual(tree.map((f) => [f.label, f.notes]), [["Domain", 0], ["arc42", 2], ["Tech", 0], ["Design", 0], ["AI", 0]]);
   assert.deepEqual(tree[1].groups.map((g) => [g.name, g.chapters.map((c) => [c.name, c.notes, c.status?.word ?? null])]), [
     ["", [["05 building block view", 0, null]]],

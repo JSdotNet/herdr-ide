@@ -1,6 +1,6 @@
 // The Devbook tab's "This session" list (design artboards Main and Session): the chapters related
 // to the session the tab belongs to, each for one or more reasons — Referenced, its entry
-// names it; Changed, its worktree changes it; Noted, an open note this session posted is on it.
+// names it; Changed, its worktree changes it; Noted, an open note left for this session is on it.
 // A chapter the session only read is not related. Pure functions, no herdr import, so node --test
 // reads them; main.js reads the transcript, git and the notes.
 
@@ -38,11 +38,10 @@ const textOf = (content) => {
 
 // What the session's transcript says for the list. A `link_session` call names its entry, else the
 // first pasted `entry` marker does, with the title under it (`pastedTitle`). `items` holds each entry
-// the session read or moved, as `read_item` and `transition` last answered it, by id. `notes` are the
-// ones it posted with devbook_post_note, each id from the call's answer. `pending` holds the calls
-// not answered yet.
+// the session read or moved, as `read_item` and `transition` last answered it, by id. `pending` holds
+// the calls not answered yet.
 export function emptySessionFacts() {
-  return { entryId: null, linked: false, pastedTitle: null, items: {}, notes: [], pending: {} };
+  return { entryId: null, linked: false, pastedTitle: null, items: {}, pending: {} };
 }
 
 // The entry the session works on, from its facts: { id, title, status, devbookReferences }, null when
@@ -107,41 +106,20 @@ export function foldSessionLine(facts, line) {
         facts.linked = true;
       } else if (ITEM_TOOLS.has(tool)) {
         facts.pending[block.id] = { tool };
-      } else if (tool === "devbook_post_note" && !input.replyTo && typeof input.address === "string") {
-        facts.pending[block.id] = { address: input.address };
       }
     } else if (block?.type === "tool_result" && facts.pending[block.tool_use_id]) {
       const use = facts.pending[block.tool_use_id];
       delete facts.pending[block.tool_use_id];
-      if (block.is_error) continue;
-      if (use.tool) {
-        foldItem(facts, use.tool, answerOf(block.content));
-        continue;
-      }
-      const id = noteIdOf(textOf(block.content) || block.content);
-      if (id && !facts.notes.some((n) => n.id === id)) facts.notes.push({ id, address: use.address });
+      if (!block.is_error) foldItem(facts, use.tool, answerOf(block.content));
     }
   }
   return facts;
 }
 
-// The id devbook_post_note answered, from its JSON; null for a refusal or anything else.
-export function noteIdOf(answer) {
-  let parsed = answer;
-  if (typeof answer === "string") {
-    try {
-      parsed = JSON.parse(answer);
-    } catch {
-      return null;
-    }
-  }
-  return parsed && typeof parsed === "object" && !parsed.refused && typeof parsed.id === "string" && parsed.id ? parsed.id : null;
-}
-
 // What a line must hold to say anything foldSessionLine reads, besides the answer to a pending call:
 // one of its tools' names as a whole JSON string, bare or prefixed (`"mcp__backlog__read_item"`), or a
 // pasted marker.
-const TELLING = /"(?:[^"\\]*__)?(?:link_session|read_item|transition|set_devbook_references|list_devbook_references|devbook_post_note)"|\bentry `/i;
+const TELLING = /"(?:[^"\\]*__)?(?:link_session|read_item|transition|set_devbook_references|list_devbook_references)"|\bentry `/i;
 
 // Folds a transcript's text, a whole line at a time; a line that is not JSON is skipped. Only a line
 // that can matter is parsed: a transcript is mostly other tools' output, and parsing is what a script
@@ -156,25 +134,6 @@ export function foldSessionText(facts, text) {
     }
   }
   return facts;
-}
-
-// The notes the tab itself posted, as it keeps them in <appHome>/backlog/devbook-session-notes.json:
-// { "<sessionId>": [{ id, address }] }. Unreadable text keeps nothing.
-export function postedNotesOf(text) {
-  try {
-    const parsed = JSON.parse(String(text ?? ""));
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-// The file's text after the tab posted one more note for `sessionId`; the newest 200 per session.
-export function withPostedNote(text, sessionId, note) {
-  const all = postedNotesOf(text);
-  const mine = (Array.isArray(all[sessionId]) ? all[sessionId] : []).filter((n) => n?.id !== note.id);
-  all[sessionId] = [...mine, { id: note.id, address: note.address }].slice(-200);
-  return `${JSON.stringify(all, null, 2)}\n`;
 }
 
 // The chapter paths `git diff --name-only` and `git ls-files --others` printed, under .devbook/.

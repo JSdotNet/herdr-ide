@@ -2,8 +2,8 @@
 // toggles and the chapter tree under them, as plain rows main.js draws. Pure functions, no herdr
 // import, so node --test reads it.
 //
-// The tree comes in devbook_list_chapters' shape (devbookOf's, from the worktree or the default
-// branch), and each chapter's delivery — chapterDelivery's { state, counts } — in a Map by path; a
+// The tree comes in devbookOf's shape, from the worktree or the default
+// branch, and each chapter's delivery — chapterDelivery's { state, counts } — in a Map by path; a
 // chapter with none (not read yet) is never counted and never hidden.
 
 import { ORDER, STATES } from "./delivery-state.js";
@@ -240,7 +240,7 @@ function folderNodes(chapters, contextPath) {
 //   mine }], `bar` { built, building, total } on a requirement or invariant row, and on a closed
 //   group that holds any; `notes` on a closed group is the sum under it; `mine` on a chapter
 //   related to the session and on each group holding one.
-// `tree` is devbook_list_chapters-shaped; `delivery` a Map path → chapterDelivery; `area` an
+// `tree` is devbookOf-shaped; `delivery` a Map path → chapterDelivery; `area` an
 // AREAS key; `off` the states toggled off; `collapsed` the group keys the reader closed;
 // `related` a Set of the session's related chapter paths, and `only` keeps those alone, every group
 // held open, as a search does.

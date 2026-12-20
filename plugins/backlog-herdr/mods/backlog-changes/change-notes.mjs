@@ -1,11 +1,14 @@
-// change-notes.mjs: the one way the notes on a session's uncommitted diff are changed, and how a
-// session reads one. One command a run, one JSON document on stdout. The Changes tab runs `add` and
-// `sent`; the line Send to session types names `read` and `resolve` for the session to run. It needs
-// node alone: no Backlog app, no GitHub, no repository.
+// change-notes.mjs: the one way the notes for a session are changed, on a line of its uncommitted
+// diff or on a devbook chapter, and how a session reads one. One command a run, one JSON document on
+// stdout. The Changes and Devbook tabs run `add` and `sent`; the line Send to session types names
+// `read` and `resolve` for the session to run. It needs node
+// alone: no Backlog app, no GitHub, no repository.
 //
 //   node change-notes.mjs add --worktree <dir> --path <file> --line <n> --side old|new --body <words>
 //                             [--quote <line>] [--repository <owner/name>] [--branch <name>] [--head <sha>]
 //                             [--terminal <address>] [--session <transcript>] [--entry <id>] [--app-home <dir>]
+//   node change-notes.mjs add --kind chapter --worktree <dir> --path <chapter> --body <words>
+//                             [--section <slug> [--heading <text>]] [--quote <words>] [the same others]
 //   node change-notes.mjs read|sent|resolve --id <id> [--app-home <dir>]
 //
 // { v, note } on success; exit 1 with the reason on stderr. The app home is --app-home, else
@@ -21,7 +24,7 @@ import { readRemarks as readList, updateRemarks as updateList } from "./remarks-
 
 export const VERSION = 1;
 const COMMANDS = {
-  add: ["worktree", "path", "line", "side", "body", "quote", "repository", "branch", "head", "terminal", "session", "entry"],
+  add: ["kind", "worktree", "path", "line", "side", "section", "heading", "body", "quote", "repository", "branch", "head", "terminal", "session", "entry"],
   read: ["id"], sent: ["id"], resolve: ["id"],
 };
 
