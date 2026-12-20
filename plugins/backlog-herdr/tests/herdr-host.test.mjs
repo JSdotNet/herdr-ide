@@ -56,6 +56,7 @@ function herdr({
     let next = 20;
     const run = async (command, args) => {
         calls.push([command, ...args]);
+        if (command === "git" && args.includes("symbolic-ref")) return { status: 0, stdout: "origin/main\n", stderr: "" };
         if (command === "git") return { status: 0, stdout: "", stderr: "" };
         if (command === "herdr-app") {
             if (tabFails) return { status: 1, stdout: "", stderr: "no Herdr window" };
@@ -201,10 +202,11 @@ test("a request dispatched through herdr adds the worktree, opens the tab, label
     const folder = "D:/worktrees/herdr/Backlog/6-put-00000001";
     assert.deepEqual(calls[0], ["git", "-C", "D:/Repos/Backlog", "fetch", "--quiet", "origin"]);
     assert.deepEqual(calls[2], ["git", "-C", "D:/Repos/Backlog", "worktree", "add", "--no-track", "-b", "herdr/6-put-00000001", folder, "origin/HEAD"]);
-    assert.deepEqual(calls[3].slice(0, 3), ["herdr-app", "do", "tab.new"]);
-    assert.deepEqual(JSON.parse(calls[3][3]), tabNewArguments({ title: "6 - Put", folder, launcher: LAUNCHER, transcriptId, brief: request.brief }));
+    assert.deepEqual(calls[4], ["git", "-C", folder, "config", "branch.herdr/6-put-00000001.gh-merge-base", "main"]);
+    assert.deepEqual(calls[5].slice(0, 3), ["herdr-app", "do", "tab.new"]);
+    assert.deepEqual(JSON.parse(calls[5][3]), tabNewArguments({ title: "6 - Put", folder, launcher: LAUNCHER, transcriptId, brief: request.brief }));
     assert.deepEqual(calls.find((c) => c[1] === "label"), ["hc", "label", "t20", `claude.session=${transcriptId}`, "backlog.request=r1"]);
-    assert.deepEqual(records.all(), [{ transcriptId, requestId: "r1", title: "6 - Put", cwd: "D:/Repos/Backlog", folder, branch: "herdr/6-put-00000001", terminal: "t20", startedAt: 1_000_000 }]);
+    assert.deepEqual(records.all(), [{ transcriptId, requestId: "r1", title: "6 - Put", cwd: "D:/Repos/Backlog", folder, branch: "herdr/6-put-00000001", terminal: "t20", startedAt: 1_000_000, accountKept: true }]);
     assert.deepEqual(reported.at(-1).args, { id: "r1", outcome: "started", sessionId: transcriptId, dispatcher: "d" });
 });
 
@@ -216,7 +218,7 @@ test("a tab that does not open gives the worktree and its branch back, and the d
     assert.equal(outcome.outcome, "released");
     assert.match(outcome.reason, /no Herdr window/);
     assert.deepEqual(marks, ["released"]);
-    assert.deepEqual(calls.slice(4).map((c) => c.slice(3, 5)), [["worktree", "remove"], ["branch", "-D"]]);
+    assert.deepEqual(calls.slice(6).map((c) => c.slice(3, 5)), [["worktree", "remove"], ["branch", "-D"]]);
 });
 
 test("List holds the sessions started here by transcript id and the person's Claude terminals by address; Read state follows hc ls", async () => {
@@ -382,6 +384,16 @@ test("list carries the pull request recorded against a session as its prNumber, 
     assert.deepEqual((await host.list()).filter((r) => r.id === id).map((r) => [r.prNumber, r.archived]), [[2260, false]], "the pull request it watched wins");
     terminals.splice(terminals.findIndex((t) => t.address === records.all().find((r) => r.transcriptId === id).terminal), 1);
     assert.deepEqual((await host.list()).filter((r) => r.id === id).map((r) => [r.prNumber, r.archived]), [[2260, true]]);
+});
+
+test("list carries the repository recorded against a session, and none for the person's own terminal", async () => {
+    const { records, host } = herdr();
+    const id = await host.sessionId(await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "T", background: requestBackground("r8") }));
+    assert.equal((await host.list()).find((r) => r.id === id).repository, null, "nothing recorded yet");
+    records.put({ transcriptId: id, repository: "JSdotNet/Backlog" });
+    const rows = await host.list();
+    assert.equal(rows.find((r) => r.id === id).repository, "JSdotNet/Backlog");
+    assert.equal(rows.find((r) => r.id === "t6").repository, null);
 });
 
 test("a second live terminal in the worktree binds neither, and a recorded terminal is never replaced while hc lists it", async () => {
@@ -858,4 +870,88 @@ test("a plan request dispatched through herdr opens a tab running herdr's execut
     const outcome = await dispatchRequest(request, { backlog, host, dispatcher: "d", title: "herdr-ide" });
     assert.equal(outcome.outcome, "started");
     assert.equal(JSON.parse(calls.find((c) => c[0] === "herdr-app")[3]).task, "/backlog-herdr:execute-plan +herdr-ide branch");
+});
+
+// ── The target branch a start leaves for its run (local ADR 0081 §1) ────────────────────────
+
+// A start against a git that answers `symbolic-ref` and `config` as told; every other git call succeeds.
+async function startWith({ symbolicRef = { status: 0, stdout: "origin/main\n", stderr: "" }, config = { status: 0, stdout: "", stderr: "" }, originHead = true } = {}) {
+    const calls = [];
+    const run = async (command, args) => {
+        calls.push([command, ...args]);
+        if (command === "git" && args.includes("rev-parse")) return originHead ? { status: 0, stdout: "abc\n", stderr: "" } : { status: 1, stdout: "", stderr: "" };
+        if (command === "git" && args.includes("symbolic-ref")) return symbolicRef;
+        if (command === "git" && args.includes("config")) return config;
+        if (args[0] === "ls") return { status: 0, stdout: JSON.stringify({ terminals: [] }), stderr: "" };
+        return { status: 0, stdout: "", stderr: "" };
+    };
+    const records = memoryRecords();
+    const host = herdrHost({ run, records, newId: () => "abcdef12-0000", launcher: LAUNCHER });
+    await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "T" });
+    return { calls, record: records.all()[0] };
+}
+
+test("a start names its branch's merge base as the default branch the remote has, so a run with no upstream still has a target", async () => {
+    const { calls, record } = await startWith();
+    const configs = calls.filter((c) => c[0] === "git" && c.includes("config"));
+    assert.deepEqual(configs, [["git", "-C", "D:/worktrees/herdr/Backlog/t-abcdef12", "config", "branch.herdr/t-abcdef12.gh-merge-base", "main"]]);
+    assert.ok(calls.indexOf(configs[0]) > calls.findIndex((c) => c.includes("worktree") && c.includes("add")), "written into the worktree it made");
+    assert.ok(calls.indexOf(configs[0]) < calls.findIndex((c) => c[0] === "herdr-app"), "before the session runs");
+    assert.equal("mergeBaseUnset" in record, false);
+    // Never as the tracking upstream: that would make main the branch's push target.
+    assert.ok(!calls.some((c) => c.some((a) => /^branch\..*\.merge$/.test(String(a)) || a === "--set-upstream-to" || a === "--track")));
+});
+
+test("a start that cannot name the merge base still starts, and records why: the gate then goes to the person", async () => {
+    const failed = await startWith({ config: { status: 255, stdout: "", stderr: "could not lock config file" } });
+    assert.ok(failed.calls.some((c) => c[0] === "herdr-app"), "the start goes on");
+    assert.match(failed.record.mergeBaseUnset, /could not lock config file/);
+    const unresolved = await startWith({ symbolicRef: { status: 128, stdout: "", stderr: "fatal: ref refs/remotes/origin/HEAD is not a symbolic ref" } });
+    assert.ok(!unresolved.calls.some((c) => c[0] === "git" && c.includes("config")), "no default branch, no guess");
+    assert.match(unresolved.record.mergeBaseUnset, /default branch/);
+    const local = await startWith({ originHead: false });
+    assert.ok(!local.calls.some((c) => c[0] === "git" && c.includes("config")), "a clone with no origin/HEAD names none");
+    assert.match(local.record.mergeBaseUnset, /default branch/);
+});
+
+// ── A resume under the account it started on (local ADR 0080 §1) ────────────────────────────
+
+test("relaunch resumes under the account recorded at its start, not the clone's current one", async () => {
+    const calls = [];
+    const run = async (command, args) => {
+        calls.push([command, ...args]);
+        if (args[0] === "ls") return { status: 0, stdout: JSON.stringify({ terminals: [] }), stderr: "" };
+        return { status: 0, stdout: "", stderr: "" };
+    };
+    const accounts = {
+        work: { profile: { mode: "acceptEdits", pluginCache: true }, pluginCacheFile: "C:/app/plugin-cache-work.json", configDir: "D:/claude-work", account: { id: "work", name: "Work" }, reason: "repository o/r", accounts: 2, defaultAccount: false },
+        chosenDefault: { profile: { mode: "acceptEdits", pluginCache: true }, pluginCacheFile: "C:/app/plugin-cache-default.json", configDir: null, account: { id: "default", name: "Default" }, reason: "repository o/r", accounts: 2, defaultAccount: true },
+        home: { profile: { mode: "acceptEdits", pluginCache: true }, pluginCacheFile: "C:/app/plugin-cache-home.json", configDir: "D:/claude-home", account: { id: "home", name: "Home" }, reason: "repository o/r", accounts: 2, defaultAccount: false },
+    };
+    const resumed = async (startedOn) => {
+        let now = startedOn;
+        const records = memoryRecords();
+        const host = herdrHost({ run, records, newId: () => "abcdef12-0000", launcher: LAUNCHER, launch: async () => accounts[now] });
+        await host.start({ cwd: "D:/Repos/Backlog", brief: "b", title: "T" });
+        now = "home"; // the person moved the clone's repository to another account since
+        await host.relaunch("abcdef12-0000");
+        const argv = JSON.parse(calls.filter((c) => c[0] === "herdr-app").at(-1)[3]).argv;
+        return argv.slice(argv.indexOf("abcdef12-0000") + 1);
+    };
+    assert.deepEqual(await resumed("work"), ["--config-dir", "D:/claude-work", "--permission-mode", "acceptEdits", "--settings", "C:/app/plugin-cache-work.json"]);
+    assert.deepEqual(await resumed("chosenDefault"), ["--default-account", "--permission-mode", "acceptEdits", "--settings", "C:/app/plugin-cache-default.json"]);
+});
+
+test("a record from before the account was kept resumes as it did: under the clone's current account", async () => {
+    const calls = [];
+    const run = async (command, args) => {
+        calls.push([command, ...args]);
+        return { status: 0, stdout: "", stderr: "" };
+    };
+    const records = memoryRecords([{ transcriptId: "old-1", title: "T", cwd: "D:/Repos/Backlog", folder: "D:/w/old", branch: "herdr/old", terminal: "t1", startedAt: 0 }]);
+    const launch = async () => ({ profile: { mode: "auto" }, pluginCacheFile: null, configDir: "D:/claude-now", account: { id: "now", name: "Now" }, accounts: 1 });
+    const host = herdrHost({ run, records, newId: () => "x", launcher: LAUNCHER, launch });
+    await host.relaunch("old-1");
+    const argv = JSON.parse(calls.find((c) => c[0] === "herdr-app")[3]).argv;
+    assert.deepEqual(argv.slice(argv.indexOf("old-1") + 1), ["--config-dir", "D:/claude-now", "--permission-mode", "auto"]);
 });

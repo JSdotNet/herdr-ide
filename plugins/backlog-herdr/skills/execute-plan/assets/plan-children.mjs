@@ -14,9 +14,12 @@
 // children-call.mjs gives the real ones; tests/plan-children.test.mjs gives recorded ones. `marks`:
 // the installed launcher takes --backlog-unattended (launcherMarks), so each child is started marked
 // `plan`, the marker that lets it open its pull request unattended (hooks/pr-policy.mjs).
+// `labelWorktree`: it takes --backlog-worktree (herdr-host.mjs' launcherTakesWorktree), so the
+// child's Docker resources carry its worktree's label and the project manager's Release can take
+// them. `childRecords.put` keeps each child started, for that Release (local ADR 0080 §2).
 
 import { profileArguments } from "./agent-settings.mjs";
-import { planParentsOf } from "../../orchestrator/assets/herdr-host.mjs";
+import { planParentsOf, writeMergeBase } from "../../orchestrator/assets/herdr-host.mjs";
 import { MANAGER_FRESH_MINUTES, managersCheckedIn } from "../../orchestrator/assets/orchestrator-logic.mjs";
 
 export { MANAGER_FRESH_MINUTES };
@@ -110,20 +113,22 @@ export function managerOf(heartbeats, repository, now = Date.now(), freshMinutes
 // conversation named up front, under the entry-session profile the person set (agent-settings.mjs;
 // auto when none is) — a child takes the person's default mode otherwise, not its parent's —
 // and the chosen account's config folder (`configDir`, null for Default; `defaultAccount` when
-// Default was chosen on purpose), with the brief as its prompt.
-export function launchArgv({ launcher, transcriptId, brief, shell = "pwsh", profile = null, pluginCacheFile = null, configDir = null, defaultAccount = false, marks = false }) {
+// Default was chosen on purpose), with the brief as its prompt. `worktree`, when given, is passed as
+// --backlog-worktree, the label its compose, devcontainer and Aspire runs put on what they create.
+export function launchArgv({ launcher, transcriptId, brief, shell = "pwsh", profile = null, pluginCacheFile = null, configDir = null, defaultAccount = false, marks = false, worktree = null }) {
     const marker = marks ? ["--backlog-unattended", "plan"] : [];
-    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, ...marker, "--session-id", transcriptId, ...profileArguments(profile, { pluginCacheFile, configDir, defaultAccount }), brief];
+    const owner = worktree ? ["--backlog-worktree", worktree] : [];
+    return [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, ...marker, ...owner, "--session-id", transcriptId, ...profileArguments(profile, { pluginCacheFile, configDir, defaultAccount }), brief];
 }
 
 // The `hc run` arguments for one child. No --outlive-parent: stopping the plan session stops it.
 // No --no-notify: its notes reach the plan session. --keep: a lost terminal comes back on the
 // launcher's resume command.
-export function runArguments({ name, folder, space, tab, entryId, transcriptId, launcher, brief, shell, profile, pluginCacheFile, configDir, defaultAccount, marks = false }) {
+export function runArguments({ name, folder, space, tab, entryId, transcriptId, launcher, brief, shell, profile, pluginCacheFile, configDir, defaultAccount, marks = false, labelWorktree = false }) {
     const labels = [];
     if (space) labels.push("--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`);
     labels.push("--label", `backlog.entry=${entryId}`, "--label", `claude.session=${transcriptId}`);
-    return ["run", "--bg", "--json", "--keep", "--name", name, "--cwd", folder, ...labels, ...launchArgv({ launcher, transcriptId, brief, shell, profile, pluginCacheFile, configDir, defaultAccount, marks })];
+    return ["run", "--bg", "--json", "--keep", "--name", name, "--cwd", folder, ...labels, ...launchArgv({ launcher, transcriptId, brief, shell, profile, pluginCacheFile, configDir, defaultAccount, marks, worktree: labelWorktree ? folder : null })];
 }
 
 // The terminal `hc run --bg --json` started, from its answer.
@@ -139,7 +144,7 @@ export function startedTerminal(stdout) {
 // The plan session's children over hc and git, run from the plan session's own terminal (`self`).
 // `records()` answers the orchestrator's records, which name the terminals this session was resumed
 // away from; a session the person started has none.
-export function planChildren({ run, newId, newTab, launcher, self, root = WORKTREE_ROOT, shell = "pwsh", launch = async () => ({ profile: null, pluginCacheFile: null }), marks = false, records = () => [], wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+export function planChildren({ run, newId, newTab, launcher, self, root = WORKTREE_ROOT, shell = "pwsh", launch = async () => ({ profile: null, pluginCacheFile: null }), marks = false, labelWorktree = false, records = () => [], childRecords = { put() {} }, now = () => Date.now(), wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
     const call = async (command, args, options) => {
         const answer = await run(command, args, options);
         return { status: answer?.status ?? 1, stdout: String(answer?.stdout ?? ""), stderr: String(answer?.stderr ?? "") };
@@ -161,7 +166,12 @@ export function planChildren({ run, newId, newTab, launcher, self, root = WORKTR
     return {
         // Starts one entry session as a child: its worktree on `branch` — the one already checked
         // out on it, else a new one, cut from `cutFrom` when the branch is new — then `hc run --bg`.
-        async start({ cwd, repo, entryId, title, branch, cutFrom, brief }) {
+        // A new branch names `cutFrom`, without `origin/`, as its merge base: the plan or parent
+        // branch its run targets (local ADR 0080 §3, 0081 §1); an existing one keeps what its first
+        // start named. `repository` (owner/name) goes on the child's record, and `clone` — the
+        // repository's main checkout — as its `cwd`: the plan session's own worktree may be released
+        // before the child is, and the child's Release runs git there (`cwd` when none is named).
+        async start({ cwd, clone = null, repo, repository = null, entryId, title, branch, cutFrom, brief }) {
             await call("git", ["-C", cwd, "fetch", "--quiet", "origin"]);
             const listed = await call("git", ["-C", cwd, "worktree", "list", "--porcelain"]);
             if (listed.status !== 0) throw failed("git worktree list", listed);
@@ -174,6 +184,7 @@ export function planChildren({ run, newId, newTab, launcher, self, root = WORKTR
                 if (answer.status !== 0) throw failed("git worktree add", answer);
                 added = true;
             }
+            const mergeBase = cutFrom ? await writeMergeBase({ call, folder, branch, base: String(cutFrom).replace(/^origin\//, "") }) : {};
             const got = await call("hc", ["get", self, "--json"]);
             const space = got.status === 0 ? labelsOf(got.stdout)["herdr.space"] ?? null : null;
             const transcriptId = String(newId());
@@ -182,7 +193,7 @@ export function planChildren({ run, newId, newTab, launcher, self, root = WORKTR
             // start (agent-settings.mjs).
             const { profile, pluginCacheFile, configDir = null, defaultAccount = false, account = null, reason = null, accounts = 0 } = await launch({ cwd });
             const tab = newTab();
-            const ran = await call("hc", runArguments({ name, folder, space, tab, entryId, transcriptId, launcher, brief, shell, profile, pluginCacheFile, configDir, defaultAccount, marks }));
+            const ran = await call("hc", runArguments({ name, folder, space, tab, entryId, transcriptId, launcher, brief, shell, profile, pluginCacheFile, configDir, defaultAccount, marks, labelWorktree }));
             if (ran.status !== 0) {
                 // Nothing runs in a worktree made for it: take it and its branch back, so a retry starts clean.
                 if (added) {
@@ -190,6 +201,14 @@ export function planChildren({ run, newId, newTab, launcher, self, root = WORKTR
                     if (cutFrom) await call("git", ["-C", cwd, "branch", "-D", branch]);
                 }
                 throw failed("hc run", ran);
+            }
+            const terminal = startedTerminal(ran.stdout);
+            // A record that cannot be kept never fails a child already running; it is said instead.
+            let unkept = {};
+            try {
+                await childRecords.put({ transcriptId, kind: "plan-child", repository, cwd: clone ?? cwd, folder, branch, title: String(title ?? ""), entryId, terminal, parent: self, configDir, startedAt: now() });
+            } catch (failure) {
+                unkept = { recordUnkept: failure?.message ?? String(failure) };
             }
             // herdr calls a new tab by its number; name it by the entry. herdr-app learns of the tab
             // from hc's event stream, so it may not exist yet: an unknown id is refused ("no tab"),
@@ -199,7 +218,7 @@ export function planChildren({ run, newId, newTab, launcher, self, root = WORKTR
             const tabNamed = tabName ? { tabNamed: await renameTab(tab, tabName) } : {};
             // With no account configured the answer says nothing of accounts.
             const chosen = account && accounts > 0 ? { account: account.name, accountReason: reason } : {};
-            return { entryId, terminal: startedTerminal(ran.stdout), name, transcriptId, folder, branch, tab: space !== null, ...tabNamed, ...chosen };
+            return { entryId, terminal, name, transcriptId, folder, branch, tab: space !== null, ...tabNamed, ...chosen, ...mergeBase, ...unkept };
         },
         // This plan session's children, live and finished: the `hc ls` rows whose parent is this
         // terminal, or one it was resumed away from (hc ls takes no parent filter), each with the

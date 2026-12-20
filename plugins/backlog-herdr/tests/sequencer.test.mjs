@@ -80,17 +80,59 @@ test("wait_gate gets a long timeout, every other operation a short one", () => {
     for (const operation of OPERATIONS.filter((o) => o !== "wait_gate")) assert.ok(timeoutOf(operation) < timeoutOf("wait_gate"));
 });
 
-test("no heartbeat, or one older than 40 minutes, is unavailable without calling Backlog", async () => {
+const stale = [[], [{ repository: REPO, at: new Date(NOW - 41 * 60_000).toISOString() }], [{ repository: "other/repo", at: new Date(NOW).toISOString() }]];
+
+test("no heartbeat, or one older than 40 minutes, makes get_configuration and start_run unavailable without calling Backlog", async () => {
     const b = await backlog();
     try {
-        for (const heartbeats of [[], [{ repository: REPO, at: new Date(NOW - 41 * 60_000).toISOString() }], [{ repository: "other/repo", at: new Date(NOW).toISOString() }]]) {
-            const out = await relay("next_step", { runId: "r1", repository: REPO }, { env: b.env, heartbeats, now: NOW });
-            assert.equal(out.code, 0);
-            const answer = JSON.parse(out.stdout);
-            assert.equal(answer.unavailable, true);
-            assert.match(answer.reason, /project manager/);
+        for (const heartbeats of stale) {
+            for (const [operation, args] of [["get_configuration", { repository: REPO, commit: "abc123" }], ["start_run", { repository: REPO, flow: "flow-code" }]]) {
+                const out = await relay(operation, args, { env: b.env, heartbeats, now: NOW });
+                assert.equal(out.code, 0);
+                const answer = JSON.parse(out.stdout);
+                assert.equal(answer.unavailable, true);
+                assert.match(answer.reason, /project manager/);
+            }
         }
         assert.equal(b.requests.length, 0);
+    } finally {
+        await b.close();
+    }
+});
+
+test("an operation on a run Backlog already holds is relayed whatever the heartbeat", async () => {
+    const b = await backlog(() => ({ status: 200, body: rpc({ ok: true }) }));
+    try {
+        const calls = [
+            ["next_step", { runId: "r1", repository: REPO }],
+            ["complete_step", { runId: "r1", step: "review", outcome: "clean", repository: REPO }],
+            ["wait_gate", { runId: "r1", gate: "personal-validation", repository: REPO }],
+            ["decide_gate", { runId: "r1", gate: "personal-validation", decision: "approve", repository: REPO }],
+        ];
+        for (const heartbeats of stale) {
+            for (const [operation, args] of calls) {
+                const out = await relay(operation, args, { env: b.env, heartbeats, now: NOW });
+                assert.equal(out.code, 0);
+                assert.equal(out.stdout, text({ ok: true }));
+            }
+        }
+        assert.deepEqual(
+            b.requests.map((request) => request.message.params.name),
+            stale.flatMap(() => calls.map(([operation]) => operation)),
+        );
+    } finally {
+        await b.close();
+    }
+});
+
+test("an operation on a run is still unavailable when Backlog does not answer, heartbeat or not", async () => {
+    const b = await backlog();
+    await b.stop();
+    try {
+        const out = await relay("wait_gate", { runId: "r1", gate: "personal-validation", repository: REPO }, { env: b.env, heartbeats: [], now: NOW });
+        assert.equal(out.code, 0);
+        assert.equal(JSON.parse(out.stdout).unavailable, true);
+        assert.match(JSON.parse(out.stdout).reason, /did not answer/);
     } finally {
         await b.close();
     }
@@ -228,10 +270,10 @@ test("the answers a walk vector expects reach the runner byte for byte", async (
 test("the command line prints the answer and exits as the relay says", () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "seq-home-"));
     const file = path.join(home, "args.json");
-    fs.writeFileSync(file, text({ runId: "r1", repository: REPO }));
-    const env = { ...process.env, HOME: home, USERPROFILE: home };
+    fs.writeFileSync(file, text({ flow: "flow-code", repository: REPO }));
+    const env = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: home, XDG_DATA_HOME: home, XDG_CONFIG_HOME: home, BACKLOG_MCP_PORT: "", BACKLOG_MCP_TOKEN: "" };
     try {
-        const ok = spawnSync(process.execPath, [SCRIPT, "next_step", `@${file}`], { env, encoding: "utf8" });
+        const ok = spawnSync(process.execPath, [SCRIPT, "start_run", `@${file}`], { env, encoding: "utf8" });
         assert.equal(ok.status, 0);
         assert.equal(JSON.parse(ok.stdout).unavailable, true);
         const bad = spawnSync(process.execPath, [SCRIPT, "advance", `@${file}`], { env, encoding: "utf8" });

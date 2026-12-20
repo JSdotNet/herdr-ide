@@ -2,7 +2,9 @@
 // execute-plan's two herdr steps that are more than one hc command, each printing JSON:
 //
 //   node children-call.mjs start <entry id> <entry branch> <cut-from|-> <title> @<brief file>
-//       one entry session, a child of this terminal, in its own worktree ("-": the branch exists)
+//       one entry session, a child of this terminal, in its own worktree ("-": the branch exists),
+//       kept in ~/.config/herdr-app/backlog/plan-children.json for the project manager's Release
+//       (local ADR 0080 §2), which reads it and never writes it
 //   node children-call.mjs children
 //       this plan session's children, those started under a terminal it was resumed away from
 //       included, each with the entry its worktree names
@@ -22,11 +24,14 @@ import path from "node:path";
 
 import { launchFrom, repositoryOfOrigin } from "./agent-settings.mjs";
 import { readHeartbeats } from "./manager-heartbeats.mjs";
+import { launcherTakesWorktree } from "../../orchestrator/assets/herdr-host.mjs";
 import { launcherMarks, managerOf, planChildren } from "./plan-children.mjs";
 
 const LAUNCHER = path.join(os.homedir(), ".config", "herdr-app", "bin", "start-claude.ps1").replace(/\\/g, "/");
 // What the orchestrator started, this plan session included when it did: herdr-call.mjs keeps it.
 const ORCHESTRATED = path.join(os.homedir(), ".config", "herdr-app", "backlog", "orchestrator-sessions.json");
+// What execute-plan started: its children, one record each by transcript id.
+const CHILDREN = path.join(os.homedir(), ".config", "herdr-app", "backlog", "plan-children.json");
 const ROOT = process.env.BACKLOG_HERDR_WORKTREES ?? "D:/worktrees/herdr";
 
 const run = (command, args, { timeout = 120_000 } = {}) => {
@@ -55,14 +60,27 @@ const launch = ({ cwd } = {}) =>
         inherited: process.env.CLAUDE_CONFIG_DIR || null,
     });
 
-// Whether the installed launcher takes --backlog-unattended: an older copy, until the mods update
-// replaces it, is passed none.
-const marks = () => {
+// The installed launcher's text, "" when there is none.
+const launcherText = () => {
     try {
-        return launcherMarks(fs.readFileSync(LAUNCHER, "utf8"));
+        return fs.readFileSync(LAUNCHER, "utf8");
     } catch {
-        return false;
+        return "";
     }
+};
+
+// The children's store: a write adds or merges one record by transcript id. A file that does not
+// parse throws rather than be overwritten; the child still runs and the start says so.
+const childRecords = {
+    put(record) {
+        const held = fs.existsSync(CHILDREN) ? JSON.parse(fs.readFileSync(CHILDREN, "utf8")) : [];
+        if (!Array.isArray(held)) throw new Error(`${CHILDREN} holds no list`);
+        const at = held.findIndex((r) => r?.transcriptId === record.transcriptId);
+        if (at >= 0) held[at] = { ...held[at], ...record };
+        else held.push(record);
+        fs.mkdirSync(path.dirname(CHILDREN), { recursive: true });
+        fs.writeFileSync(CHILDREN, JSON.stringify(held, null, 2));
+    },
 };
 
 // The orchestrator's records; none kept is none, and one that cannot be read is said on stderr, the
@@ -83,15 +101,20 @@ const textOf = (value) => (String(value ?? "").startsWith("@") ? fs.readFileSync
 
 async function main([command, ...rest]) {
     const cwd = process.cwd();
-    const plan = planChildren({ run, newId: randomUUID, newTab: () => `tb${randomBytes(16).toString("hex")}`, launcher: LAUNCHER, self: process.env.HC_TERMINAL_ID, root: ROOT, launch, marks: marks(), records });
+    // Whether the installed launcher takes --backlog-unattended and --backlog-worktree: an older
+    // copy, until the mods update replaces it, is passed neither.
+    const text = launcherText();
+    const plan = planChildren({ run, newId: randomUUID, newTab: () => `tb${randomBytes(16).toString("hex")}`, launcher: LAUNCHER, self: process.env.HC_TERMINAL_ID, root: ROOT, launch, marks: launcherMarks(text), labelWorktree: launcherTakesWorktree(text), records, childRecords });
     switch (command) {
         case "start": {
             const [entryId, branch, cutFrom, title, brief] = rest;
             if (!entryId || !branch || !cutFrom || !brief) throw new Error("usage: start <entry id> <entry branch> <cut-from|-> <title> @<brief file>");
             const top = run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
             if (top.status !== 0) throw new Error("Not in a git checkout.");
-            const repo = path.basename(path.dirname(top.stdout.trim()));
-            return plan.start({ cwd, repo, entryId, title: textOf(title), branch, cutFrom: cutFrom === "-" ? null : cutFrom, brief: textOf(brief) });
+            // The clone: the folder holding the common git dir, whichever worktree this runs in.
+            const clone = path.dirname(top.stdout.trim()).replace(/\\/g, "/");
+            const repo = path.basename(clone);
+            return plan.start({ cwd, clone, repo, repository: repositoryOf(cwd), entryId, title: textOf(title), branch, cutFrom: cutFrom === "-" ? null : cutFrom, brief: textOf(brief) });
         }
         case "children":
             return plan.children();

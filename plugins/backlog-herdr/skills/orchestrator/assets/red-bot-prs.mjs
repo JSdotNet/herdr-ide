@@ -7,7 +7,8 @@
 //
 // `--sessions` names a file holding the session host's list() answer (archived included) as JSON —
 // each row's `name`, `prNumber` and `archived`, or Claude Desktop's `title`, `prNumber` and `isArchived` — a file, since a title may hold a
-// quote no shell argument survives. Without it nothing counts as watched. Lines:
+// quote no shell argument survives. A row's `repository` scopes its `prNumber`; a row with a `cwd`
+// and none has it read there. Without the file nothing counts as watched. Lines:
 //   {"repository","number","head","title","brief"}   a pull request to start a fixer for
 //   {"repository","number","skip"}                    one held back: watched, fixing or gave-up
 // Exits 1 with the reason on stderr when gh cannot read the folder's repository.
@@ -16,7 +17,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-import { fixersFor } from "./mend-logic.mjs";
+import { fixersFor, withRepositories } from "./mend-logic.mjs";
 
 function gh(folder, args) {
     const run = spawnSync("gh", args, { cwd: folder, encoding: "utf8" });
@@ -45,7 +46,8 @@ if (at >= 0) {
 try {
     const repository = gh(folder, ["repo", "view", "--json", "nameWithOwner"]).nameWithOwner;
     const open = gh(folder, ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,isDraft,isCrossRepository,author,headRefOid,statusCheckRollup"]);
-    for (const line of fixersFor(repository, open, sessions)) console.log(JSON.stringify(line));
+    const scoped = withRepositories(sessions, (cwd) => gh(cwd, ["repo", "view", "--json", "nameWithOwner"]).nameWithOwner);
+    for (const line of fixersFor(repository, open, scoped)) console.log(JSON.stringify(line));
 } catch (error) {
     console.error(error.message);
     process.exit(1);
