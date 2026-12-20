@@ -1,8 +1,9 @@
 // What the Activity pane shows, without herdr: the facts folded out of a Claude Code transcript
 // (~/.claude/projects/<folder>/<session>.jsonl) — its task list, what its context holds, the
-// artifacts it published, the Backlog entry and pull request it named — the pull request its
-// sub-agents opened (<session>/subagents/*.jsonl), what GitHub says of it, and how the Backlog
-// entry reads. main.js reads the files, asks gh and draws; session.test.mjs holds this.
+// artifacts it published, the Backlog entry and pull request it named, and what Backlog last
+// answered about that entry — the pull request its sub-agents opened
+// (<session>/subagents/*.jsonl), and what GitHub says of it. main.js reads the files, asks gh and
+// draws; session.test.mjs holds this.
 
 // The session selected in the menu, shared by Shaping, Agents and Projects:
 // { terminal, tab, from }.
@@ -24,6 +25,7 @@ export function emptyFacts() {
     context: null, // { tokens, model }
     artifacts: [], // { url, title, kind }
     entryId: null,
+    entries: new Map(), // entry id → what the transcript says of it (see holdEntry)
     pullRequest: null, // { repository, number, url }
     // Bumped by each `git push` or `gh pr create` either thread runs: GitHub is asked again at once.
     nudges: 0,
@@ -96,7 +98,7 @@ function onUse(facts, name, input) {
   if (tool === "update_plan") facts.tasks = applyPlan(facts.tasks, input);
   else if (tool === "wrap_up") facts.tasks = facts.tasks.map(done);
   else if (tool === "TodoWrite" || tool === "TaskUpdate") facts.tasks = applyTaskTool(facts.tasks, tool, input, null);
-  else if (tool === "link_session" && GUID.test(input?.id ?? "")) facts.entryId = input.id;
+  else if (tool === "link_session" && GUID.test(input?.id ?? "")) facts.entryId = input.id.toLowerCase();
   else onPullRequestUse(facts, tool, input);
 }
 
@@ -129,8 +131,12 @@ function resultText(content) {
 
 // A tool's result: the task a TaskCreate made, the artifact a publish made, the pull request
 // `gh pr create` opened.
-function onResult(facts, use, text, result) {
+function onResult(facts, use, text, result, at) {
   const tool = shortName(use.name);
+  if (ENTRY_TOOLS.has(tool)) {
+    onEntryAnswer(facts, text, at);
+    return;
+  }
   if (tool === "TaskCreate") facts.tasks = applyTaskTool(facts.tasks, tool, use.input, result);
   else if (tool === "Artifact") {
     const action = use.input?.action ?? "publish";
@@ -144,6 +150,46 @@ function onResult(facts, use, text, result) {
       else facts.artifacts.push(artifact);
     }
   } else onPullRequestResult(facts, use, text, result);
+}
+
+// Backlog's tools that answer with one entry: its id and status, and from most its title. Only
+// read_item answers its text.
+const ENTRY_TOOLS = new Set(["read_item", "find_item", "transition", "comment", "set_blocked"]);
+const MAX_ENTRIES = 50;
+const MAX_TITLE = 300;
+
+// What is kept of an entry: { title, type, status, statusAt, pr }, each null until something says
+// it — `statusAt` the ISO time of the answer the status came from. An entry is kept before the
+// session names it as its own, since a session may read it first; of the rest the oldest go.
+function holdEntry(facts, id, said) {
+  const held = facts.entries.get(id) ?? { title: null, type: null, status: null, statusAt: null, pr: null };
+  facts.entries.delete(id);
+  facts.entries.set(id, { ...held, ...said });
+  for (const old of facts.entries.keys()) {
+    if (facts.entries.size <= MAX_ENTRIES) break;
+    if (old !== facts.entryId) facts.entries.delete(old);
+  }
+}
+
+const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_TITLE);
+
+// An entry's type: the first token of its metadata line — `prompt`, `task`, `research`, ….
+const typeOf = (line) => /^`([a-z][a-z-]*)`/.exec(String(line ?? "").trim())?.[1] ?? null;
+
+// An answer that is not one entry's JSON — cut short, saved to a file, another server's — says nothing.
+function onEntryAnswer(facts, text, at) {
+  let item;
+  try { item = JSON.parse(text); } catch { return; }
+  if (!item || typeof item !== "object" || typeof item.id !== "string" || !GUID.test(item.id)) return;
+  const said = {};
+  if (typeof item.title === "string" && oneLine(item.title)) said.title = oneLine(item.title);
+  if (typeof item.status === "string" && item.status) Object.assign(said, { status: oneLine(item.status), statusAt: at });
+  if (typeof item.markdown === "string") {
+    said.type = typeOf(item.markdown.split(/\r?\n/).find((l) => /^`[^`]+`/.test(l.trim())));
+    const m = PR_URL.exec(item.markdown);
+    said.pr = m ? { repository: m[1], number: Number(m[2]), url: m[0] } : null;
+  }
+  holdEntry(facts, item.id.toLowerCase(), said);
 }
 
 const MAX_COMPACTIONS = 20;
@@ -244,6 +290,15 @@ function foldAttachment(facts, a) {
 // The run-plan-item marker an entry pasted into the session carries: "entry `<id>`".
 const ENTRY_MARKER = /\bentry `([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`/i;
 
+// What the text under that marker says of the entry: its first line the title, the next its
+// metadata line. Its status is the one it had when copied, so it is not kept.
+function pastedEntry(after) {
+  if (!/^:[ \t]*\r?\n/.test(after)) return {};
+  const [first, second] = after.slice(1).split(/\r?\n/).filter((l) => l.trim());
+  const title = oneLine(String(first ?? "").replace(/<\/command-args>.*$/, "").replace(/^\s*#{1,6}\s+/, ""));
+  return title ? { title, type: typeOf(second) } : {};
+}
+
 // Folds one transcript line (parsed JSON) into the facts. Lines that are not JSON objects, or
 // carry nothing the pane shows, change nothing.
 export function fold(facts, line) {
@@ -285,7 +340,10 @@ export function fold(facts, line) {
   if (line.type === "user" && facts.entryId === null) {
     const text = typeof content === "string" ? content : resultText(Array.isArray(content) ? content.filter((b) => b?.type === "text") : []);
     const m = ENTRY_MARKER.exec(text);
-    if (m) facts.entryId = m[1].toLowerCase();
+    if (m) {
+      facts.entryId = m[1].toLowerCase();
+      if (!facts.entries.get(facts.entryId)?.title) holdEntry(facts, facts.entryId, pastedEntry(text.slice(m.index + m[0].length)));
+    }
   }
   if (!Array.isArray(content)) return facts;
   for (const block of content) {
@@ -297,7 +355,7 @@ export function fold(facts, line) {
       if (!use) continue;
       delete facts.pending[block.tool_use_id];
       if (block.is_error) continue;
-      onResult(facts, use, resultText(block.content), line.toolUseResult ?? null);
+      onResult(facts, use, resultText(block.content), line.toolUseResult ?? null, typeof line.timestamp === "string" ? line.timestamp : null);
     }
   }
   return facts;
@@ -341,9 +399,11 @@ export const foldText = (facts, text) => foldLines(facts, text, fold);
 export const foldSubagentText = (facts, text) => foldLines(facts, text, foldSubagent);
 
 // What gh is asked, in the session's checkout: the pull request the transcripts named, by number,
-// else the newest one whose head is the branch. Null with neither.
+// else the newest one whose head is the branch. Null with neither. `byUrl` asks by the pull
+// request's url, for one that may be in another repository than the checkout's.
 const GH_FIELDS = "number,url,state,isDraft,baseRefName,additions,deletions";
-export function ghArguments({ pullRequest, branch }) {
+export function ghArguments({ pullRequest, branch, byUrl = false }) {
+  if (byUrl && pullRequest?.url) return ["pr", "view", String(pullRequest.url), "--json", GH_FIELDS];
   if (Number.isInteger(pullRequest?.number)) return ["pr", "view", String(pullRequest.number), "--json", GH_FIELDS];
   if (!branch) return null;
   return ["pr", "list", "--head", String(branch), "--state", "all", "--json", GH_FIELDS, "--limit", "1"];
@@ -429,9 +489,10 @@ export function prLook(pr) {
 }
 
 // Whether a pull request just appeared: the pane had caught up with the session (`primed`) and
-// knew none before. One already there when the pane opened is not news.
-export function prOpened({ primed, before, after }) {
-  return Boolean(primed && !before && after);
+// knew none before. One already there when the pane opened is not news, and neither is one only
+// the entry's text links (`linked`): the session may have read an entry linking an old one.
+export function prOpened({ primed, before, after, linked = false }) {
+  return Boolean(primed && !before && after && !linked);
 }
 
 // The window a session's context is measured against: Claude Code's auto-compact window, as
@@ -588,19 +649,44 @@ export function taskLook(status) {
   return "todo";
 }
 
-// The entry as read_item answers it: its title, its type (the first token of its metadata line —
-// `prompt`, `task`, `research`, …) and its status in words.
+// The session's entry as the pane draws it: { id, title, type, status, asOf, pr }, or null with
+// none named. The id is the one the transcript names, else the terminal's `backlog.entry` label;
+// the rest is what the transcript last said of it. With no title known the entry goes by its id.
+// `status` is null until an answer gave one, and `asOf` says when that was: Backlog may have moved
+// the entry since.
 const STATUS_WORDS = { draft: "Draft", ready: "Ready", in_progress: "In progress", "in-progress": "In progress", done: "Done", archived: "Archived" };
-export function entryView(item) {
-  if (!item) return null;
-  const meta = String(item.markdown ?? "").split(/\r?\n/).find((l) => /^`[^`]+`/.test(l.trim()));
-  const type = meta ? /^`([^`]+)`/.exec(meta.trim())[1] : null;
+export function sessionEntry(facts, terminal = null) {
+  const label = terminal?.labels?.["backlog.entry"];
+  const id = facts?.entryId ?? (typeof label === "string" && oneLine(label) ? oneLine(label) : null);
+  if (!id) return null;
+  const held = facts?.entries?.get(id.toLowerCase()) ?? null;
   return {
-    id: item.id,
-    title: String(item.title ?? "").trim() || "Untitled entry",
-    type: type && /^[a-z][a-z-]*$/.test(type) ? type : null,
-    status: STATUS_WORDS[item.status] ?? (item.status ? String(item.status) : null),
+    id,
+    title: held?.title ?? `Entry ${GUID.test(id) ? id.slice(0, 8) : id}`,
+    type: held?.type ?? null,
+    status: held?.status ? STATUS_WORDS[held.status] ?? held.status : null,
+    asOf: entryTime(held?.statusAt),
+    pr: held?.pr ?? null,
   };
+}
+
+// An answer's time as "20 Dec 14:32", local; null for no time. The day is always there, so the
+// words stay true while the pane is not redrawn.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export function entryTime(iso) {
+  const at = new Date(iso ?? NaN);
+  if (Number.isNaN(at.getTime())) return null;
+  const two = (n) => String(n).padStart(2, "0");
+  return `${at.getDate()} ${MONTHS[at.getMonth()]} ${two(at.getHours())}:${two(at.getMinutes())}`;
+}
+
+// The pull request shown: the one the transcripts name, else the one GitHub has for the branch,
+// else the one the entry's text links — with GitHub's state when GitHub answered about that one.
+export function shownPullRequest({ named, entry, asked }) {
+  const known = named ?? (asked ? null : entry) ?? null;
+  if (!known) return asked ?? null;
+  if (asked?.number !== known.number) return known;
+  return { ...known, state: asked.state, draft: asked.draft, base: asked.base, additions: asked.additions, deletions: asked.deletions };
 }
 
 // A worktree path as the artboard shows it: the folder, shortened from the left to `max` characters.
