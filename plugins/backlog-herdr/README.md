@@ -531,8 +531,8 @@ another tab, then the focused tab's Claude, as the original does.
 | Chat / Terminal | the switch between the chat and the tab's terminals | the layout's `views` stack, unchanged |
 | Question for you | the first open question Backlog holds for the session, with its choices and, when it takes them, words | `list_needs_you`, subject `sessions/session/<transcript id>` |
 
-The card answers through `answer_question`, as the Notifications page does, so Backlog hands the answer
-to the session's waiting hook (local ADR 0094 §9) and a question answered on the phone or in the
+The card answers through `answer_question`, as the Notifications page does, so Backlog delivers the answer
+to the session (local ADR 0094 §9) and a question answered on the phone or in the
 Backlog app drops off the card on the next read. The chat reads Backlog about every 5 seconds while it
 shows, and not at all while the bell's `backlog.needsYou` lists nothing for the session.
 
