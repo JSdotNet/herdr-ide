@@ -247,20 +247,17 @@ export function chapterPaths(lsFilesOutput) {
     .sort();
 }
 
-// The devbook as the tab's tree reads it, in devbook_list_chapters' shape: one context per
-// folder that has a chapter, each chapter with its status and the open notes `notes` (that
-// tool's answer, the default branch's) counts for its path.
-export function devbookOf(chapters, notes = null) {
-  const open = new Map();
-  for (const c of (notes?.contexts ?? []).flatMap((f) => f.chapters ?? [])) open.set(c.path, c.openNotes ?? 0);
+// The devbook as the tab's tree reads it: one context per folder that has a chapter, each chapter
+// with its status and its open notes, `notesOf(path)` its count (./section-notes.js chapterNoteCount).
+export function devbookOf(chapters, notesOf = () => 0) {
   const contexts = [];
   for (const f of FOLDERS) {
     const mine = chapters.filter((c) => c.folder === f.key);
     if (mine.length === 0) continue;
     contexts.push({
       context: { key: f.key, displayName: f.label, path: `.devbook/${f.key}`, available: true },
-      chapters: mine.map((c) => ({ path: c.path, openNotes: open.get(c.path) ?? 0, status: c.status })),
+      chapters: mine.map((c) => ({ path: c.path, openNotes: notesOf(c.path), status: c.status })),
     });
   }
-  return { repository: notes?.repository ?? null, archived: notes?.archived === true, contexts };
+  return { contexts };
 }

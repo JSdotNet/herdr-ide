@@ -42,7 +42,7 @@ for (const [own, shared] of copies) {
 
 // A mod imports only from its own folder, so each mod that calls Backlog carries backlog-queue's
 // client.
-for (const mod of ["backlog-notify", "backlog-chat", "backlog-devbook", "backlog-delivery", "backlog-topbar"]) {
+for (const mod of ["backlog-notify", "backlog-chat", "backlog-delivery", "backlog-topbar"]) {
   test(`mods/${mod}/backlog.js is mods/backlog-queue/backlog.js, unchanged`, () => {
     const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "backlog.js"), "utf8").replace(/\r\n/g, "\n");
     assert.equal(read(mod), read("backlog-queue"), `edit mods/backlog-queue/backlog.js and copy it to mods/${mod}/backlog.js`);
@@ -201,3 +201,10 @@ for (const mod of ["backlog-projects", "backlog-notify"]) {
     assert.equal(read(mod), read("backlog-delivery"), `edit mods/backlog-delivery/runs.js and copy it to mods/${mod}/runs.js`);
   });
 }
+
+// The Devbook tab keeps its chapter notes in the list the Changes tab keeps its line notes in, and
+// runs that mod's change-notes.mjs: it reads and writes them through the same change-notes.js.
+test("mods/backlog-devbook/change-notes.js is mods/backlog-changes/change-notes.js, unchanged", () => {
+  const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "change-notes.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("backlog-devbook"), read("backlog-changes"), "edit mods/backlog-changes/change-notes.js and copy it to mods/backlog-devbook/change-notes.js");
+});

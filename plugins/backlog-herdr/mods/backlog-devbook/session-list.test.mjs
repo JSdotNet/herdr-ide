@@ -2,8 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  REASONS, RELATED_COLOUR, changedChapters, managerChapters, planBranches, changedHeadings, diffChanges, emptySessionFacts, entryOf, foldSessionText, kindOf, noteIdOf, postedNotesOf, relatedChapters,
-  rowVerdict, sessionLine, withPostedNote, hasContent, contentReport,
+  REASONS, RELATED_COLOUR, changedChapters, managerChapters, planBranches, changedHeadings, diffChanges, emptySessionFacts, entryOf, foldSessionText, kindOf, relatedChapters,
+  rowVerdict, sessionLine, hasContent, contentReport,
 } from "./session-list.js";
 import { colors, state, verdictTones } from "./backlog-theme.js";
 import { deliveryContext, verdictsOf } from "./delivery-state.js";
@@ -76,38 +76,6 @@ test("a pasted entry's title: the line under the marker, with or without its hea
 test("a sub-agent's lines and lines that are not JSON count for nothing", () => {
   const facts = foldSessionText(emptySessionFacts(), `not json\n${lines({ ...use("u1", "link_session", { id: ENTRY }), isSidechain: true })}`);
   assert.equal(facts.entryId, null);
-});
-
-test("the notes the session posted: the address from the call, the id from its answer", () => {
-  const facts = foldSessionText(emptySessionFacts(), lines(
-    use("n1", "mcp__backlog__devbook_post_note", { repository: "JSdotNet/Backlog", address: ".devbook/arc42/05.md#x", body: "b" }),
-    result("n1", JSON.stringify({ id: "note-1", status: "open" })),
-    use("n2", "devbook_post_note", { repository: "r", address: ".devbook/arc42/06.md", body: "b" }),
-    result("n2", JSON.stringify({ refused: "unknown-note" })),
-    use("n3", "devbook_post_note", { repository: "r", address: ".devbook/arc42/07.md", body: "b", replyTo: "note-0" }),
-    result("n3", JSON.stringify({ id: "note-0" })),
-    use("n4", "devbook_post_note", { repository: "r", address: ".devbook/arc42/08.md", body: "b" }),
-    result("n4", "boom", true),
-  ));
-  assert.deepEqual(facts.notes, [{ id: "note-1", address: ".devbook/arc42/05.md#x" }]);
-});
-
-test("a note's id from devbook_post_note's answer", () => {
-  assert.equal(noteIdOf('{"id":"a1","status":"open"}'), "a1");
-  assert.equal(noteIdOf({ id: "a2" }), "a2");
-  assert.equal(noteIdOf('{"refused":"unknown-note","message":"m"}'), null);
-  assert.equal(noteIdOf("not json"), null);
-});
-
-test("the notes the tab posted, kept per session", () => {
-  let text = withPostedNote(null, "s1", { id: "a", address: ".devbook/arc42/05.md" });
-  text = withPostedNote(text, "s1", { id: "b", address: ".devbook/arc42/06.md#y" });
-  text = withPostedNote(text, "s2", { id: "c", address: ".devbook/tech/x.md" });
-  text = withPostedNote(text, "s1", { id: "a", address: ".devbook/arc42/05.md" });
-  const all = postedNotesOf(text);
-  assert.deepEqual(all.s1.map((n) => n.id), ["b", "a"]);
-  assert.deepEqual(all.s2, [{ id: "c", address: ".devbook/tech/x.md" }]);
-  assert.deepEqual(postedNotesOf("garbage"), {});
 });
 
 test("the changed chapters: the diff and the untracked files under a devbook folder", () => {

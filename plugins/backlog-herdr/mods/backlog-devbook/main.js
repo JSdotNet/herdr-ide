@@ -3,8 +3,10 @@
 // body under them: the picked area's chapter list (navigator.js: each row with its kind tag, status,
 // built bar and open notes), or the open chapter under a back bar, drawn with TextView.markdown, or
 // a view area's view — C4, or Quality's proof per boundary (./quality-proof-pane.js). Only the
-// picked area's chapters are read; every path counts the others. Selecting words in a chapter opens a note box; Post note
-// sends a Devbook note to the Backlog app (./backlog-notes.js), which is where handle-remarks reads it.
+// picked area's chapters are read; every path counts the others. Selecting words in a chapter opens
+// a note box; Save note keeps a note for the session on that section, in the list the Changes tab
+// keeps its notes in (./change-notes.js, run through backlog-changes' change-notes.mjs), and the
+// notes bar's Send to session types into the session the commands that read and resolve it.
 //
 // The tab follows the session the other tool panes follow (./devbook.js tabAddress): the one picked
 // in the menu or Notifications (`backlog.selectedSession`), else the focused agent, else the one it
@@ -13,16 +15,12 @@
 // .devbook/, each read from the disk and parsed by devbook-source.js. A project manager, and a
 // worktree with no .devbook/ folder, read the remote default branch's from git instead, as last
 // fetched (./default-branch.js), and the footer says so. The repository is the worktree's GitHub
-// remote. Backlog is asked for the notes alone, beside these reads and never awaited by them, so the
-// tab is whole without it. props: { build? } — "release" or "debug" to pin which Backlog app is
-// asked.
+// remote. Nothing here calls the Backlog app; where it is installed, a link opens it.
 //
 // Between the search and the tree, "This session" lists the chapters related to that session
 // (./session-list.js): those its entry references (the entry its transcript names, with the
 // references its transcript last read), those its worktree changes against the default branch, and
-// those an open note it posted is on — through devbook_post_note in its transcript, or from this
-// tab, which records each note it posts in <appHome>/backlog/devbook-session-notes.json and passes
-// the session's id.
+// those an open note left for it here is on.
 // A plan session (execute-plan) counts as changed what its integration branch changes since it
 // left the default branch and what each open entry branch changes against it, on the remote; a
 // project manager's list is arc42 chapters 1, 2 and 10. The entries of every session open in herdr
@@ -31,7 +29,8 @@
 // The reading pane frames every chapter the same way (./reading-header.js, design artboards Adr
 // and Arc42): its path in mono, kind tag and title, a chip row — status, sync verdict, the
 // session's reasons, open notes — then its body, and a LINKS row at the foot whose chips open
-// their chapter in the tab, or an entry or the chapter itself in Backlog. A decision or debt record
+// their chapter in the tab, or, where the Backlog app is installed, an entry or the chapter itself
+// there. A decision or debt record
 // reads as the Adr artboard instead of its Markdown (./adr-view.js, ./adr-artboard.js), and the
 // quality chapter as the Quality artboard (./quality-view.js, ./quality-artboard.js), and a model
 // chapter as the Model artboard (./model-view.js, ./model-artboard.js). A Mermaid sequence or state
@@ -41,17 +40,17 @@
 // area, a C4 card's Open view and a C4 link chip open the C4 view in the pane instead
 // (./c4-open.js, ./c4-artboard.js), held in this.c4 until a chapter opens.
 
-import { mkdir } from "fs/promises";
+import { exists } from "fs/promises";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { agents, appHome, checking, exec, focused, home, panes, props, readTextFile, setShared, shared, spaces, terminals, theme, window as app, writeTextFile } from "herdr";
-import { BacklogClient } from "./backlog.js";
+import { agents, appHome, checking, exec, focused, hc, home, panes, readTextFile, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
+import { backlogInstalled } from "./backlog-app.js";
 import { badge, button as buttonStyle, colors, delivery as tones, fontWeight, fonts, message, palette, statusTones } from "./backlog-theme.js";
-import { DevbookNotes } from "./backlog-notes.js";
+import { NOTES_CHANGED, chapterArgs, countText, deliveryText, notesFile, notesFor, scriptOf } from "./change-notes.js";
 import { DefaultBranch, defaultLabel } from "./default-branch.js";
-import { SELECTED, chapterName, noteBody, repositoryOfRemote, sessionKindOf, tabAddress } from "./devbook.js";
-import { defaultCopy, noteTarget } from "./note-target.js";
-import { HEADING_SIZES, notedRuns, sectionNoteCounts } from "./section-notes.js";
+import { SELECTED, chapterName, noteSection, repositoryOfRemote, sessionKindOf, tabAddress } from "./devbook.js";
+import { defaultCopy } from "./default-copy.js";
+import { HEADING_SIZES, chapterNoteCount, chapterNoteCounts, notedRuns, openChapterNotes, sectionNoteCounts } from "./section-notes.js";
 import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
 import { canonicalPath, chapterDelivery, deliveryContext, verdictsOf } from "./delivery-state.js";
 import { AREAS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, isViewArea, navigatorOf } from "./navigator.js";
@@ -73,8 +72,8 @@ import { sessionIdOf, transcriptAfter, transcriptOf } from "./claude-session.js"
 import { SessionFacts } from "./session-facts.js";
 import { defaultRef } from "./c4-source.js";
 import {
-  RELATED_COLOUR, changedChapters, diffChanges, entryOf, kindOf, managerChapters, noteIdOf, planBranches,
-  postedNotesOf, relatedChapters, rowVerdict, sessionLine, withPostedNote, contentReport,
+  RELATED_COLOUR, changedChapters, diffChanges, entryOf, kindOf, managerChapters, planBranches,
+  relatedChapters, rowVerdict, sessionLine, contentReport,
 } from "./session-list.js";
 import { CONTENT, reported } from "./tool-tabs.js";
 
@@ -91,9 +90,6 @@ const MODELS_MS = 300_000;
 
 // How many chapter files are read at once.
 const READS = 16;
-
-// The notes this tab posted, per session, under herdr's app home.
-const POSTED = "backlog/devbook-session-notes.json";
 
 const failure = (e) => String(e?.message ?? e);
 const baseName = (path) => String(path ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "";
@@ -135,13 +131,14 @@ export default class DevbookTab extends View {
   init(_props, cx) {
     // Timed with the latest tick's cx.sleep; a call made before the first tick is not timed.
     this.sleep = null;
-    this.notes = new DevbookNotes(new BacklogClient(props()?.build ?? null), (ms) => (this.sleep ? this.sleep(ms) : new Promise(() => {})));
-    this.noteCounts = null; // the app's per-chapter note counts, null until it answers
-    this.noted = { sessionId: null, paths: [] }; // the chapters an open note of the session is on
-    this.notesAt = 0;
-    this.notesBusy = false;
-    this.notesDown = false; // the app did not answer the last time
-    this.appSetUp = null; // the Backlog app is set up here, so notes are asked and its links drawn; null until known
+    this.notes = []; // every note kept on this computer (./change-notes.js), read again each tick
+    this.notesText = null; // the file's text they were read from
+    this.notesError = null; // why the file could not be read, the last time it could not
+    this.notesSeen = undefined; // the NOTES_CHANGED value last read for
+    this.sending = null; // the id of the note Send to session is typing
+    this.sendError = null; // why the last Send to session failed, shown in the notes bar
+    this.backlogInstalled = null; // the Backlog app is installed here, so its links are drawn; null until known
+    this.installedAt = 0;
     this.defaultBranch = new DefaultBranch(exec);
     this.sessions = new SessionFacts({ sessionIdOf, transcriptOf, transcriptAfter });
     this.places = new Map(); // cwd → { root: the worktree or null, repository: owner/name or null, at }
@@ -252,6 +249,17 @@ export default class DevbookTab extends View {
     if (app()?.visible === false) return;
     // The C4 area of a session just switched to opens its own checkout's view.
     if (this.area === "c4" && !this.c4 && !this.open && this.root && this.c4Last?.root !== this.root) openC4Area(this, cx);
+    // A note the session resolved shows within a tick, whatever the reads below are busy with.
+    if (!this.readingNotes) {
+      this.readingNotes = true;
+      cx.spawn(async (cx) => {
+        try {
+          if (await this.readNotes()) cx.notify();
+        } finally {
+          this.readingNotes = false;
+        }
+      });
+    }
     if (this.busy && Date.now() - this.busy < STUCK_MS) return;
     this.busy = Date.now();
     cx.spawn(async (cx) => {
@@ -271,7 +279,7 @@ export default class DevbookTab extends View {
         this.related = { ...(this.related ?? { rows: [], paths: new Set(), changed: new Set(), renamed: new Map() }), problem: failure(e) };
         cx.notify();
       }
-      this.askNotes(cx);
+      await this.checkInstalled();
       try {
         // Found or gone entries change the Building marks: the tree is read again for them.
         if (await this.readOpenEntries(cx)) this.treeAt = 0;
@@ -291,12 +299,12 @@ export default class DevbookTab extends View {
     if (followed !== this.followed) {
       // Another session: what the last one showed is cleared below, as a new root clears it. Its
       // area is its own first related chapter's again.
-      Object.assign(this, { followed, kind, root: undefined, repository: undefined, areaPicked: false, areaFollowed: false, noted: { sessionId: null, paths: [] }, notesAt: 0 });
+      Object.assign(this, { followed, kind, root: undefined, repository: undefined, areaPicked: false, areaFollowed: false });
       this.treeSeq++;
     }
     const { root, repository } = await this.placeNow();
     if (root !== this.root || repository !== this.repository) {
-      Object.assign(this, { root, repository, c4: null, proof: null, source: null, listing: null, noteCounts: null, notesDown: false, notesAt: 0, chapters: null, local: null, paths: null, counts: null, everything: null, areaRead: null, related: null, delivery: new Map(), verdicts: null, treeAt: 0, open: null, selection: null, said: null, problem: null, modelState: null });
+      Object.assign(this, { root, repository, c4: null, proof: null, source: null, listing: null, chapters: null, local: null, paths: null, counts: null, everything: null, areaRead: null, related: null, delivery: new Map(), verdicts: null, treeAt: 0, open: null, selection: null, said: null, problem: null, modelState: null });
       if (!root && !repository) return true;
     }
     // The Quality area of a session just switched to reads its own checkout's proof.
@@ -434,53 +442,65 @@ export default class DevbookTab extends View {
     return changed;
   }
 
-  // Asks Backlog for the notes, every TREE_MS and at once for another session or after a post: the
-  // count per chapter, the chapters the session's open notes are on, and the open chapter's counts
-  // per section. Runs beside the tab's own reads; without an answer the tab draws no note count.
-  askNotes(cx) {
-    if ((this.notesBusy && Date.now() - this.notesBusy < STUCK_MS) || Date.now() - this.notesAt < TREE_MS) return;
-    const { repository, followed } = this;
-    this.notesAt = Date.now();
-    this.notesBusy = this.notesAt;
-    const current = () => this.repository === repository && this.followed === followed;
-    cx.spawn(async (cx) => {
-      // Timed on this spawn's own clock, which lives as long as the calls.
-      const notes = this.notes.timedBy((ms) => cx.sleep(ms));
-      try {
-        const setUp = await notes.appSetUp();
-        if (setUp !== this.appSetUp) {
-          this.appSetUp = setUp;
-          cx.notify();
-        }
-        // Without the app there are no notes to ask for, and nothing is down.
-        if (!setUp) {
-          Object.assign(this, { noteCounts: null, notesDown: false });
-          return;
-        }
-        if (!repository) return;
-        const counts = await notes.counts(repository);
-        if (!current()) return;
-        Object.assign(this, { noteCounts: counts, notesDown: false });
-        if (this.local) this.chapters = devbookOf(this.local, counts);
-        cx.notify();
-        await this.fillSectionNotes(this.open?.path, notes);
-        const { sessionId = null, facts } = this.mine?.address === this.session ? this.mine ?? {} : {};
-        if (sessionId) {
-          const paths = await notes.openOf(repository, [...facts.notes, ...(await this.postedNotes(sessionId))]);
-          if (!current()) return;
-          if (JSON.stringify([sessionId, paths]) !== JSON.stringify([this.noted.sessionId, this.noted.paths])) {
-            this.noted = { sessionId, paths };
-            this.relatedAt = 0;
-          }
-        }
-      } catch {
-        // The footer says it; the tab's own reads go on.
-        if (current()) this.notesDown = true;
-      } finally {
-        this.notesBusy = false;
-        cx.notify();
+  // The notes as the file has them now (./change-notes.js), so a note a session resolved shows as
+  // resolved; answers whether they changed. A file that cannot be read keeps the last list and says
+  // so in the notes bar.
+  async readNotes() {
+    let text;
+    try {
+      const file = notesFile(appHome());
+      text = (await exists(file)) ? await readTextFile(file) : "[]";
+      if (text === this.notesText) {
+        const was = this.notesError;
+        this.notesError = null;
+        return was !== null;
       }
-    });
+      const list = JSON.parse(text);
+      if (!Array.isArray(list)) throw new Error("it holds no list");
+      Object.assign(this, { notes: list, notesText: text, notesError: null });
+    } catch (e) {
+      const error = `The notes could not be read: ${failure(e)}`;
+      const changed = error !== this.notesError;
+      this.notesError = error;
+      return changed;
+    }
+    // A line note, or another repository's chapter note, changes nothing this tab shows but the bar.
+    const mine = JSON.stringify(this.openNotes().map((n) => [n.id, n.path, n.section]));
+    if (mine !== this.openNotesKey) {
+      this.openNotesKey = mine;
+      if (this.local) this.chapters = devbookOf(this.local, this.noteCountOf());
+      this.relatedAt = 0;
+    }
+    return true;
+  }
+
+  // The open chapter notes on this repository's devbook (./section-notes.js).
+  openNotes() {
+    return openChapterNotes(this.notes, { repository: this.repository, worktree: this.root });
+  }
+
+  // A chapter's open notes, for the tree and the header.
+  noteCountOf() {
+    const counts = chapterNoteCounts(this.openNotes());
+    return (path) => chapterNoteCount(counts, path);
+  }
+
+  // The session followed, as a note names it: { terminal, claudeSession, entry, root, repository }.
+  noteSession() {
+    const mine = this.mine?.address === this.session ? this.mine : null;
+    return { terminal: this.session, claudeSession: mine?.sessionId ?? null, entry: entryOf(mine?.facts)?.id ?? null, root: this.root, repository: this.repository };
+  }
+
+  // The chapter notes left for the session followed: open first, then the resolved.
+  sessionNotes() {
+    return this.session && this.root ? notesFor(this.notes, this.noteSession(), "chapter") : [];
+  }
+
+  // Whether the Backlog app is installed, looked at again every TREE_MS: its links are drawn then.
+  async checkInstalled() {
+    if (Date.now() - this.installedAt < TREE_MS) return;
+    this.installedAt = Date.now();
+    this.backlogInstalled = await backlogInstalled().catch(() => false);
   }
 
   // Each read is numbered, so a slow answer never replaces a newer one. Only the picked area's
@@ -508,7 +528,7 @@ export default class DevbookTab extends View {
     // Quality read before the paths named every context: read its boundaries again with them.
     if (pathsArrived && this.proof?.root === root && this.proof.answer) this.proof = { ...this.proof, reading: proofReading(this.proof.answer, this.contextsOf()) };
     this.local = files.map((f) => f.chapter);
-    this.chapters = devbookOf(this.local, this.noteCounts);
+    this.chapters = devbookOf(this.local, this.noteCountOf());
     this.delivery = delivery;
     this.verdicts = context.verdictsIn;
     this.problem = null;
@@ -604,7 +624,7 @@ export default class DevbookTab extends View {
     if (!open || open.markdown === null) return;
     const { root, repository } = this;
     const markdown = (await this.reader()(open.path).catch(() => null)) ?? open.markdown;
-    const { headings: changedHere, base, onDefault } = await this.changedHere(this.root, open.path, markdown);
+    const { headings: changedHere, base } = await this.changedHere(this.root, open.path, markdown);
     const record = await this.recordFacts(open.path, markdown);
     const diagrams = await this.diagramFacts(open.path, markdown);
     const model = chapterOf(open.path, markdown);
@@ -617,18 +637,12 @@ export default class DevbookTab extends View {
     if (sel && (typeof sel.block === "string"
       ? markdown.slice(sel.offset, sel.offset + sel.block.length) !== sel.block
       : bodyStart(markdown) !== sel.offset)) this.selection = null;
-    this.open = { ...this.open, markdown, changedHere, base, onDefault, record, diagrams, model };
+    this.open = { ...this.open, markdown, changedHere, base, record, diagrams, model };
   }
 
-  // Puts the open notes on each section of the open chapter on its headings. Asked only of a chapter
-  // the tree counts notes on, or one the branch renamed, whose notes are at its default-branch path.
-  async fillSectionNotes(path, notes) {
-    const { repository } = this;
-    if (!repository || !path || this.open?.path !== path || !this.appSetUp) return;
-    const was = this.source === "worktree" ? this.related?.renamed?.get(path) ?? null : null;
-    const asked = was || (this.treeChapter(path)?.openNotes ?? 0) > 0;
-    const sectionNotes = asked ? sectionNoteCounts(await notes.on(repository, was ?? path), [path, was]) : new Map();
-    if (this.repository === repository && this.open?.path === path && this.open.markdown !== null) this.open = { ...this.open, sectionNotes };
+  // The open notes on each section of a chapter: Map slug → count (./section-notes.js).
+  sectionNotesOf(path) {
+    return sectionNoteCounts(this.openNotes(), [path]);
   }
 
   // A decision or debt record's merge-base copy (./adr-artboard.js), the
@@ -672,9 +686,7 @@ export default class DevbookTab extends View {
     if (s?.address === this.session) this.mine = s;
     const entry = entryOf(s?.facts);
     const { base, changed, renamed } = kind.kind === "plan" ? await this.readPlanChanged(root, kind.slug) : await this.readChanged(root);
-    // A note posted to a renamed chapter's default-branch path counts for its worktree path.
-    const renamedTo = new Map([...renamed].map(([path, was]) => [was, path]));
-    const noted = (s?.sessionId && this.noted.sessionId === s.sessionId ? this.noted.paths : []).map((p) => renamedTo.get(String(p).split("#")[0]) ?? p);
+    const noted = this.sessionNotes().filter((n) => n.state !== "resolved").map((n) => n.path);
     const rows = relatedChapters({ references: entry?.devbookReferences ?? [], changed, noted, paths });
     return this.rowsOf({ kind, name, rows, sessionId: s?.sessionId ?? null, entryTitle: entry?.title ?? null, entry, changed, renamed, base });
   }
@@ -741,12 +753,6 @@ export default class DevbookTab extends View {
     return { base, changed: changedChapters(paths.join("\n"), others?.code === 0 ? others.stdout : ""), renamed };
   }
 
-  // The notes this tab posted for a session: [{ id, address }].
-  async postedNotes(sessionId) {
-    const posted = postedNotesOf(await readTextFile(`${appHome()}/${POSTED}`).catch(() => null))[sessionId];
-    return Array.isArray(posted) ? posted : [];
-  }
-
   openChapter(path, cx) {
     const wasC4 = Boolean(this.c4);
     // The back bar returns to the C4 view a chapter was opened from.
@@ -770,7 +776,7 @@ export default class DevbookTab extends View {
       try {
         const text = await read(path);
         if (text === null) throw new Error(`${path} could not be read${source === "worktree" ? "" : ` from ${this.listing?.ref ?? "the default branch"}`}.`);
-        const { headings: changedHere, base, onDefault } = await this.changedHere(root, path, text);
+        const { headings: changedHere, base } = await this.changedHere(root, path, text);
         const record = await this.recordFacts(path, text);
         const diagrams = await this.diagramFacts(path, text);
         const model = chapterOf(path, text);
@@ -779,23 +785,20 @@ export default class DevbookTab extends View {
           this.delivery = new Map(this.delivery).set(path, chapterDelivery(path, text, this.deliveryOf.context, model.headings));
         }
         await this.readyLinks(model);
-        if (current()) this.open = { path, markdown: text, changedHere, base, onDefault, record, diagrams, sectionNotes: new Map(), model };
+        if (current()) this.open = { path, markdown: text, changedHere, base, record, diagrams, model };
       } catch (e) {
         if (current()) this.open = { path, markdown: null, error: failure(e) };
       }
       cx.notify();
-      // The badges follow when Backlog answers.
-      await this.fillSectionNotes(path, this.notes.timedBy((ms) => cx.sleep(ms))).catch(() => {});
-      cx.notify();
     });
   }
 
-  // The headings the session's worktree added or renamed in a chapter, its merge-base copy, and
-  // `onDefault` for noteTarget (./note-target.js defaultCopy), judged from the worktree itself:
-  // its text against where HEAD left the default branch, committed, uncommitted or unpushed alike.
-  // This session's Changed is not asked — a plan session's counts its pushed branches only, and it
-  // is empty while it reloads — so a note never misses the warning. A chapter read from the
-  // default branch (a project manager's, or a worktree with no .devbook) is not checked.
+  // The headings the session's worktree added or renamed in a chapter and its merge-base copy
+  // (./default-copy.js), judged from the worktree itself: its text against where HEAD left the
+  // default branch, committed, uncommitted or unpushed alike. This session's Changed is not asked —
+  // a plan session's counts its pushed branches only, and it is empty while it reloads. A chapter
+  // read from the default branch (a project manager's, or a worktree with no .devbook) is not
+  // checked.
   async changedHere(root, path, markdown) {
     if (!root || this.source !== "worktree") return defaultCopy();
     const git = (args) => exec("git", ["-C", root, "-c", "core.quotePath=false", ...args], { timeout: 10_000 }).catch(() => null);
@@ -805,18 +808,14 @@ export default class DevbookTab extends View {
       const out = await git(["show", `${base}:${p}`]);
       return out?.code === 0 ? out.stdout : null;
     };
-    let was = path;
     let shown = await show(path);
     if (shown === null) {
       // Not there at its path: a chapter renamed on the branch is there at its old one.
       const diff = await git(["diff", "--name-status", "-M", base, "--", ".devbook"]);
       const from = diffChanges(diff?.code === 0 ? diff.stdout : "").renamed.get(path);
-      if (from) {
-        was = from;
-        shown = await show(from);
-      }
+      if (from) shown = await show(from);
     }
-    return defaultCopy({ path, markdown, was, base, shown });
+    return defaultCopy({ markdown, base, shown });
   }
 
   // Where the worktree's HEAD left the default branch, remembered per worktree and HEAD commit for
@@ -832,34 +831,38 @@ export default class DevbookTab extends View {
     return base;
   }
 
-  // Where a note on the selection lands on the default branch, and why when not where it was made.
-  noteTargetOf(sel) {
+  // The section a note on the selection is left on: { section, heading }, both null for the chapter.
+  sectionOf(sel) {
     // The selection's range is the body's, which starts after the title and meta the header draws.
     const range = sel.range ? { start: sel.range.start + sel.offset, end: sel.range.end + sel.offset } : null;
-    return noteTarget({ path: sel.path, markdown: this.open.markdown, range, onDefault: this.open.onDefault });
+    return noteSection(this.open.markdown, range);
   }
 
-  postNote(cx) {
+  // Save note: keeps the note for the session followed, through change-notes.mjs, and tells both
+  // tabs to read the list again (NOTES_CHANGED).
+  saveNote(cx) {
     const sel = this.selection;
-    const text = this.note.value().trim();
-    if (!sel || !text || this.posting || !this.open?.markdown || !this.repository) return;
+    const body = this.note.value().trim();
+    if (!sel || !body || this.posting || !this.open?.markdown || !this.session || !this.root) return;
     this.posting = true;
     this.said = null;
     cx.notify();
-    const repository = this.repository;
-    const sessionId = this.mine?.address === this.session ? this.mine?.sessionId ?? null : null;
+    const session = this.noteSession();
+    const { section, heading } = this.sectionOf(sel);
     cx.spawn(async (cx) => {
       try {
-        const { address } = this.noteTargetOf(sel);
-        const answer = await this.notes.post({ repository, address, body: noteBody(sel.text, text), sessionId });
-        const id = noteIdOf(answer);
-        if (sessionId && id) await this.rememberNote(sessionId, { id, address }).catch(() => {});
+        const git = (args) => exec("git", ["-C", session.root, ...args], { timeout: 10_000 }).catch(() => null);
+        const [branch, commit] = await Promise.all([git(["branch", "--show-current"]), git(["rev-parse", "HEAD"])]);
+        const head = { branch: branch?.code === 0 ? branch.stdout.trim() : null, commit: commit?.code === 0 ? commit.stdout.trim() : null };
+        const args = chapterArgs({ session, path: sel.path, section, heading, quote: sel.text, body, head });
+        const r = await exec("node", [scriptOf(appHome()), ...args, "--app-home", appHome()], { timeout: 20_000 });
+        if (r.code !== 0) throw new Error(r.stderr.trim() || `exit ${r.code}`);
         this.note.set_value("");
         this.selection = null;
-        this.said = { ok: true, text: "Note posted: a session picks it up through handle-remarks." };
-        this.notesAt = 0;
+        this.said = { ok: true, text: "Note saved: Send to session, in the notes bar, tells the session." };
+        setShared(NOTES_CHANGED, Date.now());
       } catch (e) {
-        this.said = { ok: false, text: `Not posted: ${failure(e)}` };
+        this.said = { ok: false, text: `Not saved: ${failure(e)}` };
       } finally {
         this.posting = false;
         cx.notify();
@@ -867,12 +870,53 @@ export default class DevbookTab extends View {
     });
   }
 
-  // Records a note this tab posted for the session, so Noted finds it while it is open.
-  async rememberNote(sessionId, note) {
-    const file = `${appHome()}/${POSTED}`;
-    const text = await readTextFile(file).catch(() => null);
-    await mkdir(`${appHome()}/backlog`, { recursive: true });
-    await writeTextFile(file, withPostedNote(text, sessionId, note), text);
+  // Send to session: types where the note is into the session followed, through `hc send`, which
+  // waits for a person's unfinished draft and refuses a session blocked on a question; then marks it
+  // sent.
+  send(note, cx) {
+    const terminal = this.session;
+    if (this.sending || !terminal) return;
+    this.sending = note.id;
+    this.sendError = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const r = await hc(["send", terminal, deliveryText(note, appHome())]);
+        if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n", 1)[0] || "The session could not be reached.");
+        const kept = await exec("node", [scriptOf(appHome()), "sent", "--id", note.id, "--app-home", appHome()], { timeout: 20_000 }).catch((e) => ({ code: 1, stderr: failure(e) }));
+        if (kept.code !== 0) this.sendError = `Sent, but not marked as sent: ${kept.stderr.trim()}`;
+        setShared(NOTES_CHANGED, Date.now());
+      } catch (e) {
+        this.sendError = `Not sent: ${failure(e)}`;
+      } finally {
+        this.sending = null;
+        cx.notify();
+      }
+    });
+  }
+
+  // The notes bar over the footer: the chapter notes left for the session followed, each with Send
+  // to session until it is sent, then Sent or Resolved; a click on a note's place opens its chapter.
+  // Nothing while it has none.
+  notesBar(t) {
+    const notes = this.sessionNotes();
+    if (!notes.length && !this.notesError && !this.sendError) return div();
+    const done = (n) => n.state === "resolved" || n.sentAt;
+    const where = (n) => `${chapterName(n.path)}${n.heading ? ` § ${n.heading}` : ""}`;
+    return v_flex().id("devbook-notes").flex_none().max_h(220).px(10).pt(6).pb(8).gap(6).border_t(1).border_color(t.border)
+      .child(div().id("devbook-notes-list").flex_none().max_h(170).overflow_y_scroll().child(v_flex().gap(6).children(notes.map((n) =>
+        v_flex().id(`devbook-note-${n.id}`).flex_none().p(9).gap(6).rounded(8).bg(t.chrome).border(1).border_color(done(n) ? t.border : t.accent)
+          .child(div().text_size(12.5).child(n.body))
+          .child(h_flex().gap(8).items_center()
+            .child(div().id(`devbook-note-where-${n.id}`).flex_1().min_w(0).truncate().text_size(11).text_color(t.muted)
+              .cursor_pointer().hover((s) => s.text_color(t.foreground)).tooltip(n.path)
+              .on_click((_e, cx) => { if (!this.blocked(cx)) this.openChapter(n.path, cx); })
+              .child(`Note · ${where(n)}`))
+            .child(done(n)
+              ? div().flex_none().text_size(11).text_color(n.state === "resolved" ? t.successText : t.muted).child(n.state === "resolved" ? "Resolved" : "Sent")
+              : this.button(t, `devbook-send-${n.id}`, this.sending === n.id ? "Sending…" : "Send to session", true, !this.sending, (cx) => this.send(n, cx))))))))
+      .child(div().text_size(11).text_color(this.notesError || this.sendError ? t.errorText : t.muted).truncate()
+        .child(this.notesError ?? this.sendError ?? countText(notes)));
   }
 
   button(t, id, label, primary, enabled, onClick) {
@@ -1126,14 +1170,16 @@ export default class DevbookTab extends View {
 
   noteBox(t) {
     const sel = this.selection;
-    const { warning } = this.noteTargetOf(sel);
+    const { heading } = this.sectionOf(sel);
     const box = v_flex().gap(8).p(10).rounded(8).bg(t.chrome).border(1).border_color(t.accent)
-      .child(div().text_size(12).text_color(t.muted).truncate().child(`Note on “${sel.text}”`))
-      .when(Boolean(warning), (el) => el.child(div().id("note-target").text_size(12).text_color(t.foreground).child(warning)))
+      .child(div().text_size(12).text_color(t.muted).truncate().child(`Note for the session on “${sel.text}”`))
+      .child(div().id("note-section").text_size(12).text_color(t.muted).truncate()
+        .child(heading ? `On the section “${heading}”` : "On the chapter as a whole"))
       .child(div().rounded(6).border(1).border_color(t.strong).bg(t.background).p(6).child(Textarea.new(this.note)))
-      .child(h_flex().gap(8).justify_end()
+      .child(h_flex().gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child("Kept on this computer, outside the repository"))
         .child(this.button(t, "note-cancel", "Cancel", false, !this.posting, (cx) => { this.selection = null; this.note.set_value(""); cx.notify(); }))
-        .child(this.button(t, "note-post", this.posting ? "Posting…" : "Post note", true, !this.posting, (cx) => this.postNote(cx))));
+        .child(this.button(t, "note-post", this.posting ? "Saving…" : "Save note", true, !this.posting, (cx) => this.saveNote(cx))));
     return box;
   }
 
@@ -1263,9 +1309,8 @@ export default class DevbookTab extends View {
     else if (!ruled && !arc42 && isModelChapter(this.open.model)) view = modelArtboard(this, t, { path, markdown: md, facts: this.open.record ?? null, text: view });
     const ruleSwitch = requirementSwitch(this, t, path) ?? (quality ? null : arc42Switch(this, t, path));
     const strip = quality ? null : arc42Strip(this, t, path);
-    // An archived repository's devbook is read-only: Backlog refuses a note there. A worktree with
-    // no GitHub remote has no devbook in Backlog to post one to.
-    const archived = this.chapters?.archived === true || !this.repository;
+    // A note is for a session, kept with its terminal and worktree: with none followed it has no one.
+    const noOne = !this.session || !this.root;
     const changedHere = this.open.changedHere ?? [];
     const links = this.links(t, path, this.open.model ?? null);
     return pane
@@ -1278,9 +1323,9 @@ export default class DevbookTab extends View {
             .text_size(11).text_color(RELATED_COLOUR).child("changed here"))
           .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(h.text))))))
       .child(view)
-      .when(this.selection?.path === path && !ruled && !archived && this.appSetUp === true, (el) => el.child(this.noteBox(t)))
-      .when(this.selection?.path === path && !ruled && archived, (el) => el.child(div().text_size(12).text_color(t.muted)
-        .child(this.repository ? "This repository is archived: its devbook takes no new notes." : "This worktree has no GitHub remote, so a note has nowhere to go.")))
+      .when(this.selection?.path === path && !ruled && !noOne, (el) => el.child(this.noteBox(t)))
+      .when(this.selection?.path === path && !ruled && noOne, (el) => el.child(div().text_size(12).text_color(t.muted)
+        .child("Follow a session in a worktree to leave it a note.")))
       .when(Boolean(this.said) && this.said.ok, (el) => el.child(div().text_size(12).text_color(t.done).child(this.said.text)))
       .when(Boolean(this.said) && !this.said.ok, (el) => el.child(message(h_flex(), { marker: div() })
         .child(div().flex_1().min_w(0).child(this.said.text))))
@@ -1307,7 +1352,7 @@ export default class DevbookTab extends View {
   // level's size and the orange count badge — and the Markdown between them as selectable blocks
   // (body with `block` true), so a note still lands at its words; null when no heading has a note.
   notedBody(t, path, body, offset) {
-    const runs = notedRuns(body, this.open?.sectionNotes);
+    const runs = notedRuns(body, this.sectionNotesOf(path));
     if (!runs) return null;
     const sel = this.selection?.path === path ? this.selection : null;
     const pane = v_flex().id(`devbook-noted-${path}`).gap(8).w_full();
@@ -1364,13 +1409,13 @@ export default class DevbookTab extends View {
   }
 
   // The LINKS row at the chapter's foot: each chip opens its chapter in the tab; where the Backlog
-  // app is set up, an entry opens there, and "Open in Backlog" this chapter in its Devbook. null when
-  // it holds nothing.
+  // app is installed, an entry opens there, and "Open in Backlog" this chapter in its Devbook. null
+  // when it holds nothing.
   links(t, path, model) {
     const chips = this.linkChips(model);
     const row = h_flex().id("devbook-links-row").flex_wrap().gap(6);
     for (const c of chips) {
-      const live = Boolean(c.path || (c.entryId && this.appSetUp) || (c.element && this.root));
+      const live = Boolean(c.path || (c.entryId && this.backlogInstalled) || (c.element && this.root));
       row.child(div().id(`link-${c.key}`).px(8).py(2).rounded(4).border(1).text_size(12)
         .border_color(c.kind === "c4" ? colors.primary : t.border)
         .text_color(c.kind === "c4" ? colors.primary : t.foreground)
@@ -1380,8 +1425,8 @@ export default class DevbookTab extends View {
         .child(c.label));
     }
     const repository = this.repository;
-    if (!chips.length && !this.appSetUp) return null;
-    if (this.appSetUp) row.child(div().id("link-open-in-backlog").px(8).py(2).rounded(4).border(1).text_size(12)
+    if (!chips.length && !this.backlogInstalled) return null;
+    if (this.backlogInstalled) row.child(div().id("link-open-in-backlog").px(8).py(2).rounded(4).border(1).text_size(12)
       .border_color(t.border).text_color(t.muted)
       .when(!repository, (el) => el.opacity(0.6))
       .when(Boolean(repository), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))
@@ -1396,7 +1441,7 @@ export default class DevbookTab extends View {
   follow(chip, cx) {
     if (chip.element && this.root) openC4Element(this, chip.element, cx);
     else if (chip.path) this.openChapter(chip.path, cx);
-    else if (chip.entryId && this.appSetUp) this.openInBacklog(backlogLinkOf("tasks", [["entry", chip.entryId]]), cx);
+    else if (chip.entryId && this.backlogInstalled) this.openInBacklog(backlogLinkOf("tasks", [["entry", chip.entryId]]), cx);
   }
 
   // Hands a backlog:// link to the system, which opens it in the installed app; a failure says so
@@ -1410,8 +1455,13 @@ export default class DevbookTab extends View {
     }
   }
 
-  render(_cx) {
+  render(cx) {
     const t = palette(theme());
+    // A note saved or sent here or in the Changes tab is read at once, not on the next tick.
+    if (shared(NOTES_CHANGED) !== this.notesSeen) {
+      this.notesSeen = shared(NOTES_CHANGED);
+      if (!checking()) cx.spawn(async (cx) => { if (await this.readNotes()) cx.notify(); });
+    }
     const root = v_flex().id("backlog-devbook").size_full().bg(t.background).font_family(fonts.base).text_size(13).text_color(t.foreground);
     if (!this.repository && !this.root) {
       return root.p(14).child(div().text_size(12).text_color(t.muted)
@@ -1430,13 +1480,12 @@ export default class DevbookTab extends View {
     }
     const where = this.source === "worktree" ? `worktree ${baseName(this.root)}` : this.source === "default" ? defaultLabel(this.listing) : null;
     const nav = this.chapters ? this.navigator() : null;
-    const notes = this.appSetUp === false ? "no notes: Backlog is not set up here"
-      : this.notesDown ? "no notes: Backlog does not answer" : "notes reach a session through handle-remarks";
-    const footer = [this.repository ?? baseName(this.root), where, this.repository ? notes : null].filter(Boolean).join(" · ");
+    const footer = [this.repository ?? baseName(this.root), where].filter(Boolean).join(" · ");
     return root.relative()
       .child(this.topBar(t, nav))
       .child(this.sessionList(t))
       .child(this.content(t, nav))
+      .child(this.notesBar(t))
       .child(div().flex_none().h(30).px(12).flex().items_center().border_t(1).border_color(t.border).text_size(11).text_color(t.muted)
         .child(div().truncate().child(footer)))
       // The popovers last, so they draw over the body.

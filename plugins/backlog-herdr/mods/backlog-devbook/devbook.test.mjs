@@ -1,7 +1,7 @@
 // node --test devbook.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chapterName, followedAddress, tabAddress, isManager, planTagOf, sessionKindOf, timedClient, withTimeout, WRITES, groupOf, noteAddress, noteBody, repositoryOfRemote, sectionAt, slugOf, treeOf } from "./devbook.js";
+import { chapterName, followedAddress, tabAddress, isManager, planTagOf, sessionKindOf, groupOf, noteSection, repositoryOfRemote, slugOf, treeOf } from "./devbook.js";
 
 test("the followed terminal: the menu's pick while it lives, else the focused agent", () => {
   const live = new Set(["t1", "t2"]);
@@ -76,24 +76,24 @@ test("a heading's slug follows the devbook checker", () => {
 const chapter = "# 0038 · Session dispatch\n\nIntro.\n\n## Decision\n\nA dispatcher works.\n\n```md\n## Not a heading\n```\n\nAfter the fence.\n";
 
 test("a selection's section is the last heading before it, outside code fences", () => {
-  assert.equal(sectionAt(chapter, chapter.indexOf("Intro")), "0038--session-dispatch");
-  assert.equal(sectionAt(chapter, chapter.indexOf("A dispatcher")), "decision");
-  assert.equal(sectionAt(chapter, chapter.indexOf("After the fence")), "decision");
-  assert.equal(sectionAt("No heading here.", 3), null);
+  assert.equal(noteSection(chapter, { start: chapter.indexOf("Intro") }).section, "0038--session-dispatch");
+  assert.equal(noteSection(chapter, { start: chapter.indexOf("A dispatcher") }).section, "decision");
+  assert.equal(noteSection(chapter, { start: chapter.indexOf("After the fence") }).section, "decision");
+  assert.equal(noteSection("No heading here.", { start: 3 }).section, null);
 });
 
 test("a setext heading counts, and only a long enough fence closes one", () => {
   const md = "Context\n=======\n\nSome text.\n\n````md\n```\n## Inside\n````\n\nTail.\n";
-  assert.equal(sectionAt(md, md.indexOf("Some text")), "context");
-  assert.equal(sectionAt(md, md.indexOf("Tail")), "context");
+  assert.equal(noteSection(md, { start: md.indexOf("Some text") }).section, "context");
+  assert.equal(noteSection(md, { start: md.indexOf("Tail") }).section, "context");
 });
 
-test("a note's address and body", () => {
+test("a note's section: the one the selection starts in, else the chapter as a whole", () => {
   const start = chapter.indexOf("A dispatcher");
-  assert.equal(noteAddress(".devbook/arc42/adr/0038.md", chapter, { start, end: start + 5 }), ".devbook/arc42/adr/0038.md#decision");
-  assert.equal(noteAddress(".devbook/arc42/adr/0038.md", chapter, null), ".devbook/arc42/adr/0038.md");
-  assert.equal(noteBody("A dispatcher works", " Say who. "), "> A dispatcher works\n\nSay who.");
-  assert.equal(noteBody("two\nlines", "x"), "> two\n> lines\n\nx");
+  assert.deepEqual(noteSection(chapter, { start, end: start + 5 }), { section: "decision", heading: "Decision" });
+  assert.deepEqual(noteSection(chapter, null), { section: null, heading: null });
+  assert.deepEqual(noteSection("Lead words.\n\n## Later ##\n", { start: 0, end: 4 }), { section: null, heading: null });
+  assert.deepEqual(noteSection("## Later ##\nx\n", { start: 13, end: 14 }), { section: "later-", heading: "Later" }, "the slug the checker makes");
 });
 
 test("a plan session: its tab named <tag>:execute-plan, or execute-plan +<tag> in its argv", () => {
@@ -115,39 +115,6 @@ test("the kind of session the tab follows: manager, plan with its slug, else tas
   assert.deepEqual(sessionKindOf({ argv: [] }, [null, "my-plan:execute-plan"]), { kind: "plan", slug: "my-plan" });
   assert.deepEqual(sessionKindOf({ argv: ["claude"] }, ["goofy-newton"]), { kind: "task", slug: null });
   assert.deepEqual(sessionKindOf(null), { kind: "task", slug: null });
-});
-
-test("a call that does not answer in time fails, so the tab is never left waiting", async () => {
-  assert.equal(await withTimeout(Promise.resolve(7), 50, "x"), 7);
-  await assert.rejects(withTimeout(new Promise(() => {}), 10, "list_entries"), /list_entries.*did not answer/);
-  await assert.rejects(withTimeout(Promise.reject(new Error("down")), 50, "x"), /down/);
-});
-
-test("the timed client: every call timed, forget passed through", async () => {
-  let forgot = 0;
-  const client = timedClient({ call: (name, args) => (name === "hang" ? new Promise(() => {}) : Promise.resolve({ name, args })), forget: () => { forgot++; } }, 10);
-  assert.deepEqual(await client.call("read_item", { id: "a" }), { name: "read_item", args: { id: "a" } });
-  await assert.rejects(client.call("hang", {}), /hang did not answer/);
-  client.forget();
-  assert.equal(forgot, 1);
-});
-
-test("a write is never timed: a slow note that lands is not reported failed and posted twice", async () => {
-  let answer = null;
-  const client = timedClient({ call: (name) => new Promise((resolve) => setTimeout(() => resolve({ name }), 30)), forget: () => {} }, 5);
-  answer = await client.call("devbook_post_note", {});
-  assert.deepEqual(answer, { name: "devbook_post_note" });
-  await assert.rejects(client.call("devbook_list_notes", {}), /did not answer/);
-  assert.ok(WRITES.has("devbook_post_note") && WRITES.has("devbook_resolve_note"));
-});
-
-test("withTimeout times out through the sleep it is given, needing no clearTimeout", async () => {
-  let wake;
-  const sleep = () => new Promise((resolve) => { wake = resolve; });
-  const pending = withTimeout(new Promise(() => {}), 20_000, "list_entries", sleep);
-  wake();
-  await assert.rejects(pending, /list_entries did not answer in 20 s/);
-  assert.equal(await withTimeout(Promise.resolve(3), 20_000, "x", () => new Promise(() => {})), 3);
 });
 
 test("Devbook follows nothing for a Notifications question with no live terminal", () => {
