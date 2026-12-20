@@ -1,8 +1,6 @@
 // node --test delivery-state.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import {
   ORDER, STATES, canonicalPath, chapterDelivery, chapterKey, deliveryContext, enforcedPlace, rulesOf, stateOf, tally, verdictsOf,
 } from "./delivery-state.js";
@@ -246,15 +244,4 @@ test("a chapter with no rules is building when referenced or changed, else plann
   assert.equal(chapterDelivery(path, md, deliveryContext({ changedFiles: [path] })).state, "building");
   assert.equal(chapterDelivery(path, md, deliveryContext({ entries: [{ status: "in_progress", devbookReferences: [path] }] })).state, "building");
   assert.deepEqual(chapterDelivery(path, md).counts, tally([]));
-});
-
-test("the Task requirements file: built is the requirements whose meta lists tests, out of every requirement", () => {
-  const file = fileURLToPath(new URL("../../../../.devbook/domain/work/requirements.task.md", import.meta.url));
-  const md = readFileSync(file, "utf8");
-  const total = md.match(/^### Requirement/gm).length;
-  const withTests = md.match(/^tests:/gm).length;
-  const chapter = chapterDelivery(PATH, md);
-  assert.equal(chapter.counts.total, total);
-  assert.equal(chapter.counts.built, withTests);
-  assert.equal(chapter.counts.planned, total - withTests);
 });

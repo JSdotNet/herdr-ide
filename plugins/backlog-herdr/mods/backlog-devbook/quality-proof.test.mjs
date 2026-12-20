@@ -5,8 +5,6 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import {
   ARCHITECTURE, BLOCKS_FROM, NOTHING_BLOCKS, QUALITY_LEVELS, SHAPES, TEST_LEVELS,
   blocksFrom, boundariesOf, boundaryOf, checkExpected, checkFlags, claimOf, claimsOfChapter, configuredTestingLevel,
@@ -446,43 +444,4 @@ test("the testing level comes from the config's policy when no trace names one",
   assert.equal(configuredTestingLevel(null), 1);
   assert.equal(proofReadingOf({ testingLevel: 3 }).testingLevel, 3);
   assert.equal(proofReadingOf({ testingLevel: 9 }).testingLevel, 4);
-});
-
-// ---- The trace evidence/main publishes -------------------------------------------------------
-
-const ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
-function realTrace() {
-  for (const ref of ["origin/evidence/main", "evidence/main"]) {
-    try {
-      const files = traceFilesOf(execFileSync("git", ["-C", ROOT, "ls-tree", "-r", "--name-only", ref], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
-      const tables = files.map((f) => parseTrace(execFileSync("git", ["-C", ROOT, "show", `${ref}:${f}`], { encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"] })));
-      const t = pickTrace(tables);
-      if (t) return t;
-    } catch { /* the ref is not here */ }
-  }
-  return null;
-}
-const REAL = realTrace();
-
-test("the published trace reads into boundaries", { skip: REAL ? false : "no evidence/main ref in this checkout" }, () => {
-  const r = proofReadingOf({ trace: REAL, contexts: ["devbook", "work"] });
-  assert.equal(r.testingLevel, Math.min(4, Math.max(1, REAL.testingLevel)));
-  assert.equal(r.boundaries[0].key, "architecture");
-  assert.deepEqual(r.boundaries.slice(1, 3).map((b) => b.key), ["devbook", "work"]);
-  const rest = r.boundaries.slice(3).map((b) => b.key);
-  assert.deepEqual(rest, [...rest].sort((a, b) => a.localeCompare(b)));
-  // Every rule row of a rule document is one claim; design and feature rows are none.
-  const expected = REAL.rows.filter((row) => ["requirement", "invariant", "quality"].includes(row.kind)
-    && /^\.devbook\/(domain\/[^/]+\/(requirements[^/]*|[^/]*invariants)\.md|arc42\/10-quality-requirements\.md)#/i.test(row.chapter)).length;
-  const claims = r.boundaries.flatMap((b) => b.claims);
-  assert.equal(claims.length, expected);
-  assert.ok(claims.every((c) => c.traced && c.path.startsWith(".devbook/") && c.anchor && c.title));
-  for (const b of r.boundaries) {
-    const next = b.nextLevel;
-    assert.equal(b.blockingCount, b.claims.filter((c) => c.flags.some((f) => (blocksFrom(f.flag) ?? 9) <= next)).length);
-    assert.equal(b.groups.reduce((s, g) => s + g.claims.length, 0), b.claims.length);
-    assert.equal(b.kindLevels.reduce((s, k) => s + k.total, 0), b.claims.length);
-    assert.equal(ladderOf(b, r.testingLevel).length, 4);
-  }
-  assert.match(r.sourceLine, /^Proof from evidence\/main · trace of [0-9a-f]{7}, run \d{1,2} [A-Z][a-z]{2} \d{4} · testing level \d$/);
 });

@@ -4,10 +4,9 @@
 // Devbook code read whole.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
-  TAB_LIMIT, codeDiagram, codeFilesOf, codeFromMermaid, codeTabs, defaultLens, memberOf, membersAt, readCSharp, roleOf, sharedNamespace,
+  codeDiagram, codeFilesOf, codeFromMermaid, codeTabs, defaultLens, memberOf, membersAt, readCSharp, roleOf, sharedNamespace,
   stripCSharp, tabOwning, typeHeader,
 } from "./c4-code.js";
 import { badgeWidth } from "./diagram.js";
@@ -305,28 +304,11 @@ test("the generated Mermaid reads as a level: stereotypes as roles, compositions
   assert.deepEqual(tabs[0].types.map((x) => x.type.id), ["Plan", "Item", "When"]);
 });
 
-// Backlog's own code, read as the view reads it: the files git lists under the chapters' `code`.
-const ROOT = new URL("../../../../", import.meta.url);
-function own(paths) {
-  const listed = execFileSync("git", ["-C", ROOT.pathname.replace(/^\/([A-Za-z]:)/, "$1"), "ls-files", "--", ...paths], { encoding: "utf8" })
-    .split(/\r?\n/).filter((f) => f.endsWith(".cs"));
-  return listed.map((path) => ({ path, text: readFileSync(new URL(path, ROOT), "utf8") }));
-}
+// Backlog's own chapters as frozen in tests/fixtures/frozen-devbook (its README says when): a real
+// corpus the plugin owns, read without the Backlog repository.
+const ROOT = new URL("../../tests/fixtures/frozen-devbook/", import.meta.url);
 
-test("Backlog's Work code opens on Domain with a tab per aggregate root and an Application picker", () => {
-  const level = readCSharp(own(["src/Modules/Work"]));
-  assert.equal(defaultLens(level), "domain");
-  const domain = codeTabs(level, "domain", "public").map((t) => t.title);
-  for (const root of ["Goal", "Impediment", "RoadmapPlan", "TaskItem"]) assert.ok(domain.includes(root), `${root} has a tab: ${domain.join(", ")}`);
-  const application = codeTabs(level, "application", "public");
-  assert.ok(application.length > TAB_LIMIT, `Application has ${application.length} tabs, a picker`);
-  const [everything] = codeTabs(level, "everything", "names");
-  const d = codeDiagram(codeTabs(level, "domain", "public").find((t) => t.title === "TaskItem"), "public");
-  assert.ok(d.boxes.length > 1);
-  assert.ok(everything.types.length > 100);
-});
-
-test("Backlog's generated Work code view reads the same roots", () => {
+test("Backlog's generated Work code view, frozen, opens on its aggregate roots", () => {
   const text = readFileSync(new URL(".devbook/arc42/c4/generated/code/backlog.desktop.work.mmd", ROOT), "utf8");
   const tabs = codeTabs(codeFromMermaid(text), "domain", "public").map((t) => t.title);
   assert.deepEqual(tabs.slice(0, 4), ["Goal", "Impediment", "RoadmapPlan", "TaskItem"]);

@@ -836,12 +836,6 @@ test("a gate whose scripted checks fail, or whose budget was never read, is the 
 
 // ── Review findings held ────────────────────────────────────────────────────────────────────
 
-test("the always-protected paths are the app stand-in's, word for word", () => {
-  const standIn = fs.readFileSync(path.join(HERE, "..", "..", "..", "src", "Modules", "Factory", "Backlog.Modules.Factory", "Sequencing", "StandIn.cs"), "utf8");
-  const listed = standIn.match(/AlwaysProtected \{ get; \} =\s*\[([^\]]*)\]/)[1].match(/"([^"]+)"/g).map((q) => q.slice(1, -1));
-  assert.deepEqual(logic.ALWAYS_PROTECTED, listed);
-});
-
 test("a ready verdict is refused for a draft or while the review threads are unread", () => {
   assert.match(logic.verdictRefusal({ verdict: "ready", reasons: ["fits"] }, logic.readinessOf(pr(1, { draft: true }))), /draft/);
   assert.match(logic.verdictRefusal({ verdict: "ready", reasons: ["fits"] }, logic.readinessOf(pr(1)), false), /threads could not be read/);

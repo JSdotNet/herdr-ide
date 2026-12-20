@@ -1,4 +1,4 @@
-// backlog-theme.js against the stylesheet it is generated from.
+// backlog-theme.js against tokens.json, the plugin's own design tokens it is generated from.
 //   node --test plugins/backlog-herdr/tests/theme.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -6,52 +6,32 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as theme from "../theme/backlog-theme.js";
-import { buildLayout, buildModule, HELPERS, LAYOUT, modCopies, MODULE, STYLESHEET } from "../theme/generate.mjs";
+import { buildLayout, buildModule, GROUPS, HELPERS, LAYOUT, modCopies, MODULE, readTokens, TOKENS_FILE } from "../theme/generate.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const css = fs.readFileSync(STYLESHEET, "utf8");
+const tokensText = fs.readFileSync(TOKENS_FILE, "utf8");
+const tokens = JSON.parse(tokensText);
 const lf = (text) => text.replace(/\r\n/g, "\n");
 
-// Read here on its own, not through the generator, so a generator bug cannot agree with itself:
-// every `--name: value;` of the stylesheet's :root block, comments left out.
-const declared = (() => {
-  const body = lf(css).replace(/\/\*[\s\S]*?\*\//g, "").match(/:root\s*\{([^}]*)\}/)[1];
-  return new Map([...body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
-})();
-
-function cssValue(name) {
-  let value = declared.get(name);
-  for (let hops = 0; value?.startsWith("var("); hops++) {
-    assert.ok(hops < 10, `${name} never resolves`);
-    value = declared.get(value.slice(4, -1).trim());
-  }
-  return value;
-}
-
-// The stylesheet's value as the module holds it: px from rem at 16, a family's first name.
-function expected(group, value) {
-  if (group === "fonts") return value.split(",")[0].trim().replace(/^['"]|['"]$/g, "");
-  if (group === "letterSpacing") return Number(value.replace(/em$/, ""));
-  if (/^-?[\d.]+rem$/.test(value)) return Number(value.slice(0, -3)) * 16;
-  if (/^-?[\d.]+px$/.test(value)) return Number(value.slice(0, -2));
-  if (/^-?[\d.]+$/.test(value) && group !== "colors" && group !== "state") return Number(value);
-  return value;
-}
-
-test("every token the module holds names a property the stylesheet declares and matches its value", () => {
-  const entries = Object.entries(theme.SOURCE);
-  assert.ok(entries.length >= 60, `only ${entries.length} tokens`);
-  for (const [token, name] of entries) {
-    const [group, key] = token.split(".");
-    const value = cssValue(name);
-    assert.notEqual(value, undefined, `${token}: components.css declares no ${name}`);
-    assert.equal(theme[group][key], expected(group, value), `${token} is not ${name} (${value})`);
-  }
+test("the module exports every group of tokens.json with its values, and no other token", () => {
+  for (const group of Object.keys(GROUPS)) assert.deepEqual({ ...theme[group] }, tokens[group], group);
+  assert.ok(Object.values(tokens).reduce((n, g) => n + Object.keys(g).length, 0) >= 60);
+  assert.equal("SOURCE" in theme, false, "no token names a source outside the plugin");
 });
 
-test("every value the module exports is one SOURCE accounts for", () => {
-  for (const group of ["colors", "state", "fonts", "fontStacks", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "spacing", "radius", "borderWidth"]) {
-    for (const key of Object.keys(theme[group])) assert.ok(`${group}.${key}` in theme.SOURCE, `${group}.${key} has no source`);
+test("tokens.json refuses a missing group, an extra group and a value of the wrong kind", () => {
+  const without = { ...tokens };
+  delete without.radius;
+  assert.throws(() => readTokens(JSON.stringify(without)), /radius/);
+  assert.throws(() => readTokens(JSON.stringify({ ...tokens, extra: { a: 1 } })), /extra/);
+  assert.throws(() => readTokens(JSON.stringify({ ...tokens, colors: { ...tokens.colors, primary: "yellow" } })), /colors\.primary/);
+  assert.throws(() => readTokens(JSON.stringify({ ...tokens, spacing: { ...tokens.spacing, sm: "8px" } })), /spacing\.sm/);
+});
+
+test("nothing in the theme reads a file outside the plugin", () => {
+  for (const file of ["theme/generate.mjs", "theme/helpers.js", "theme/backlog-theme.js"]) {
+    const text = fs.readFileSync(path.join(ROOT, file), "utf8");
+    assert.doesNotMatch(text, /components\.css|src\/Core/, file);
   }
 });
 
@@ -72,10 +52,10 @@ test("every herdr theme colour is a #rrggbb from the module's tokens", () => {
   assert.equal(theme.herdr.colors.blocked, theme.state.needsYou);
 });
 
-test("the module and the layout are what generate.mjs writes from today's stylesheet", () => {
-  assert.equal(lf(fs.readFileSync(MODULE, "utf8")), buildModule(css, fs.readFileSync(HELPERS, "utf8")), "run node plugins/backlog-herdr/theme/generate.mjs");
+test("the module and the layout are what generate.mjs writes from tokens.json", () => {
+  assert.equal(lf(fs.readFileSync(MODULE, "utf8")), buildModule(tokensText, fs.readFileSync(HELPERS, "utf8")), "run node plugins/backlog-herdr/theme/generate.mjs");
   const layout = fs.readFileSync(LAYOUT, "utf8");
-  assert.equal(lf(layout), lf(buildLayout(layout, css)), "run node plugins/backlog-herdr/theme/generate.mjs");
+  assert.equal(lf(layout), lf(buildLayout(layout, tokensText)), "run node plugins/backlog-herdr/theme/generate.mjs");
 });
 
 test("layouts/backlog.json sets the theme, the colours and the fonts from the module", () => {
@@ -86,8 +66,8 @@ test("layouts/backlog.json sets the theme, the colours and the fonts from the mo
   assert.equal(root.ui_font, "Inter");
 });
 
-test("a theme change in the stylesheet reaches the module and the layout", () => {
-  const changed = css.replace("--color-primary: #F2C14E;", "--color-primary: #123456;");
+test("a change in tokens.json reaches the module and the layout", () => {
+  const changed = JSON.stringify({ ...tokens, colors: { ...tokens.colors, primary: "#123456" } });
   assert.match(buildModule(changed, ""), /"primary": "#123456"/);
   assert.match(buildModule(changed, ""), /"textLink": "#F2C14E"/);
   assert.match(buildLayout(fs.readFileSync(LAYOUT, "utf8"), changed), /"accent": "#123456"/);

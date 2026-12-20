@@ -7,11 +7,11 @@
 //   import { row, badge, sectionHeader, button } from "./backlog-theme.js";
 //   row(h_flex().id("agent-x"), { selected }).child(...)
 //
-// Sizes the stylesheet has no token for — a 30px row, 11px labels, 13px body text, a 6px row
+// Sizes tokens.json has no token for — a 30px row, 11px labels, 13px body text, a 6px row
 // corner — are the design's (the Backlog layout in herdr artboards) and live in `design`.
 import { colors, fonts, fontWeight, herdr, radius, spacing, state } from "./backlog-theme.js";
 
-// The design's measures that are not stylesheet tokens.
+// The design's measures that are not tokens in tokens.json.
 export const design = Object.freeze({ rowHeight: 30, rowRadius: 6, labelSize: 11, bodySize: 13, badgeSize: 18, buttonHeight: 28, buttonSize: 12, titleSize: 14, headingSize: 15, cardRadius: 8 });
 
 // The colours a mod draws with, by herdr's theme names, always Backlog's: pass herdr's `theme()`
@@ -156,7 +156,7 @@ export function message(el, { tone = "error", marker } = {}) {
 }
 
 // The Devbook tab's delivery scale: Built, Building, Planned and Drift, each a state hue the
-// stylesheet already carries, plus the bar's empty `track` and the `off` dot of a hidden state.
+// tokens already carry, plus the bar's empty `track` and the `off` dot of a hidden state.
 export const delivery = Object.freeze({
   built: state.done,
   building: state.working,
@@ -178,7 +178,7 @@ export const statusTones = Object.freeze({
   "": Object.freeze({ bg: colors.backgroundRaised, ink: colors.textPrimary }),
 });
 
-// A devbook chapter's sync verdict badge: its ink on its surface, each a pair the stylesheet
+// A devbook chapter's sync verdict badge: its ink on its surface, each a pair the tokens
 // already carries — aligned the success pair, code-ahead needs-you on warning, spec-ahead working
 // on info, conflict the error pair.
 export const verdictTones = Object.freeze({

@@ -2,7 +2,8 @@
 // `run-stages` fence, a line per stage — Name · done|skipped|blocked: output — which Backlog's
 // ValidationQuestions.cs writes and its desktop and phone cards read (RunStagesFence.cs). These
 // cut the fence out of the body, so main.js draws it as steps between the Markdown around it, and
-// hold which steps are open; stages.test.mjs holds this.
+// hold which steps are open; stages.test.mjs holds this, and tests/backlog-contract.test.mjs holds
+// LANGUAGE and NO_EVIDENCE to Backlog's source while it is beside the plugin.
 
 export const LANGUAGE = "run-stages";
 

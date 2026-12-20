@@ -1,8 +1,6 @@
 // node --test quality-view.test.mjs — the quality-scenario table read as the Quality artboard.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { STATES, caveatOf, isQualityChapter, journeysOf, qualityViewOf, testReferencesOf } from "./quality-view.js";
 import { chapterOf } from "./devbook-source.js";
 
@@ -173,19 +171,6 @@ test("a test line that names the quality chapter's file is a test reference for 
   assert.deepEqual(v.cards.find((c) => c.id === "Q8").evidence, [{ kind: "test", text: "tests/Backlog.Search.Tests/SearchTests.cs:12", path: "tests/Backlog.Search.Tests/SearchTests.cs", line: 12 }]);
   assert.equal(v.cards.find((c) => c.id === "Q1").state, "proved");
   assert.equal(v.cards.find((c) => c.id === "Q9").state, "unproved");
-});
-
-test("Backlog's own chapter 10 reads as nine cards under its caveat, Q9's note inside its card", () => {
-  const file = fileURLToPath(new URL(`../../../../.devbook/arc42/${CHAPTER}.md`, import.meta.url));
-  const markdown = readFileSync(file, "utf8");
-  const model = chapterOf(PATH, markdown);
-  assert.equal(isQualityChapter(model), true);
-  const v = qualityViewOf(model, markdown);
-  assert.deepEqual(v.cards.map((c) => c.id), ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "Q8", "Q9"]);
-  assert.match(v.caveat, /indicative/);
-  assert.equal(v.cards[8].notes.length, 1);
-  assert.match(v.cards[8].notes[0], /^The Brain is one folder per user/);
-  assert.ok(v.cards.every((c) => c.attribute && c.target));
 });
 
 test("a sub-bullet indented under a scenario's bullet stays inside its card", () => {

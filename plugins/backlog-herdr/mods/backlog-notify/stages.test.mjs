@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import { LANGUAGE, NO_EVIDENCE, openAtFirst, parseStages, splitBody, toggled } from "./stages.js";
+import { openAtFirst, parseStages, splitBody, toggled } from "./stages.js";
 
 const FENCE = [
   "```run-stages",
@@ -38,12 +37,4 @@ test("a blocked stage and one without evidence start open; a press opens or clos
   assert.deepEqual(openAtFirst(stages), [1, 2]);
   assert.deepEqual(toggled([1, 2], 0), [0, 1, 2]);
   assert.deepEqual(toggled([0, 1, 2], 1), [0, 2]);
-});
-
-test("the language and the no-evidence words are the ones Backlog writes", () => {
-  const read = (p) => fs.readFileSync(new URL(`../../../../src/${p}`, import.meta.url), "utf8");
-  const fence = read("Core/Backlog.UI.Components/Feedback/RunStagesFence.cs");
-  assert.ok(fence.includes(`Language = "${LANGUAGE}"`));
-  assert.ok(fence.includes(`NoEvidence = "${NO_EVIDENCE}"`));
-  assert.ok(read("Modules/Sessions/Backlog.Modules.Sessions/ValidationQuestions.cs").includes(`"\`\`\`${LANGUAGE}"`));
 });
