@@ -121,7 +121,9 @@ Suits a chain.
   <new target>` — a no-op when GitHub has already retargeted it. A conflict → `set_blocked`
   on the child with the files, and the chain above it waits.
 - **Leaving draft.** A stacked pull request leaves draft only once its base is `<base>`, and the
-  person takes it out.
+  person takes it out. One cut from `<base>` whose Personal Validation a project manager approved
+  leaves draft by its own session, and a repository that auto-merges may then merge it (local
+  ADR 0080 §3). One restacked onto `<base>` stays the person's: the approval judged an earlier head.
 
 ## Gates
 
@@ -154,7 +156,8 @@ and Backlog holds a gate only for one it saw check in — and an entry whose pro
 while it waits keeps waiting: either way the gate reaches the person as ADR 0041 routes it, in
 `list_needs_you` and the bell, and `hc wait` reads the child as working, not blocked, until it
 is answered. A run Backlog holds no gate for parks as above. The closing draft is still the
-person's gate in branch mode, and the person still merges bottom-up in stacked mode.
+person's gate in branch mode, and in stacked mode the person still merges bottom-up what
+**Leaving draft** does not let the project manager's approval land.
 
 ## Manual entries
 

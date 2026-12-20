@@ -16,5 +16,6 @@ the open pull requests whose files it `overlap`s, and its `entry`. GitHub is rea
    which the orchestrator's mend reads back. A verdict the digest refuses is not given.
 4. `pm-call.mjs noted <repo> <n>` records its `note` against its own `entry`; no `entry` → nothing to record.
 
-The verdict and its note are the whole review: the pull request's approval, ready state and merge
-stay the person's.
+The verdict and its note are the whole review: it approves, marks ready and merges nothing. A pull
+request whose Personal Validation you approved at step 3 leaves draft by its own run, and the
+repository's auto-merge may then merge it (ADR 0080 §3); every other merge is the person's.

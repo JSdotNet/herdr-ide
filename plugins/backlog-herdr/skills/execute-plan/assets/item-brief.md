@@ -32,19 +32,23 @@ the host has no row to open or archive.
 Claude Desktop's sends step 3 below as written). When a project manager is checked in for the
 entry's repository at dispatch, the brief's step 3 is replaced, word for word, by:
 
-> 3. **Gates.** A project manager is checked in for `<repository>`. At every gate the repository
->    declares — Personal Validation and, when `.devbook/config.json` lists it, `create-pr` —
->    record `approval: pending`, then call `wait_gate` on the flow's run and gate and wait:
+> 3. **Gates.** A project manager is checked in for `<repository>`. At every gate the sequencer
+>    answers you, record `approval: pending`, then call `wait_gate` on the flow's run and gate and wait:
 >    Backlog holds Personal Validation for the project manager first, which approves it inside the
 >    work the person queued or passes it to the person, and asks the person any other gate. `{ pending: true }` → call it again; never park,
 >    never decide the gate yourself, and never land a stand-in draft while it waits. A run Backlog
 >    holds no gate for — no sequencer run, or `wait_gate` refused — parks instead: park with
 >    `approval: pending`, never self-approved, land the change as the draft that stands in for
 >    every gate, and finish the flow's run as `parked`.
+>    A gate `.devbook/config.json` lists, such as `create-pr`, is the engine's and Backlog holds
+>    none for it: never call `wait_gate` on it. Do what its `unattended` says: `proceed` goes on,
+>    `skip-phase` skips the phase, `block` or none parks as above.
 >    - `approve` → record the decision with its `by`, and carry on through the flow to the pull
 >      request, still opened as a draft as step 4 says — `execute-plan` takes it out of draft when
 >      it lands it, so the flow's Ready leaves it in draft — its body naming each gate's decision
->      and who gave it. Step 5's `comment` gives that decision instead of `pending`. Finish the
+>      and who gave it. One exception (local ADR 0080 §3): when the answer is `by: stand-in` with
+>      `delegated` and `<target>` is `<base>`, the flow's Create Pull Request marks it ready for
+>      review, and a repository that auto-merges may then merge it. Step 5's `comment` gives that decision instead of `pending`. Finish the
 >      flow's run as `done`.
 >    - `revise` → do what its note asks through the flow's own loop, then wait on the gate again.
 >    - `decline` → finish the flow's run as `blocked` and return
