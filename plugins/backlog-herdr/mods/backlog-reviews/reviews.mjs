@@ -1,4 +1,4 @@
-// reviews.mjs: the team's open pull requests in Backlog's repositories, read through gh, as one JSON
+// reviews.mjs: the team's open pull requests in the person's repositories, read through gh, as one JSON
 // document — what the Menu's Reviews mode lists and the top bar publishes as backlog.reviews.
 //
 //   node reviews.mjs [--app-home <dir>] [--repositories <json>] [--only <owner/name>] [--now <ms>]
@@ -6,9 +6,9 @@
 //   --app-home      herdr's app home: the account per repository (backlog/github-accounts.json) and
 //                   where the last answer is kept (backlog/reviews.json). Default: $HERDR_APP_HOME,
 //                   else <home>/.config/herdr-app.
-//   --repositories  Backlog's repositories that are not archived, as list_repositories answered them
-//                   ([{ repository, alias }]). Left out while Backlog cannot be read: the kept list
-//                   is read again, so the mode works while Backlog is closed.
+//   --repositories  the shown repositories of the person's list (./repositories.js), as
+//                   [{ repository, alias }]. Left out while there is no list that can be read: the
+//                   repositories of the kept document are read again.
 //   --only          read this one repository (its group's Try again) and keep the others as kept.
 //   --now           the time ages are counted from (tests).
 //
@@ -188,7 +188,7 @@ export function keptFrom(text) {
   return { v: VERSION, readAt: 0, count: 0, error: null, projects: [] };
 }
 
-// The repositories to read, [{ repository, alias }]: what Backlog answered, else what was kept.
+// The repositories to read, [{ repository, alias }]: what was given, else what was kept.
 export function repositoriesOf(given, kept) {
   const list = Array.isArray(given) ? given : (kept?.projects ?? []);
   const out = [];

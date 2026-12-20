@@ -19,6 +19,24 @@ export const CUT = "This list is not complete: the repository has more open pull
 // `kept` while the kept list has not been looked for yet.
 export const UNREAD = "unread";
 
+// What the mode says of a repository list that names nothing to read, or not all of it, with the way
+// to the dialog's Repositories tab; null when the list is in order or not read yet. Until the person
+// makes a list, the repositories last read are read again, so their rows stay.
+export function listNote(list) {
+  if (!list) return null;
+  if (list.state === "missing") return "Choose the repositories whose pull requests are listed here. Until then the ones last read are.";
+  if (list.problem !== null) return `The list of repositories cannot be read whole: ${list.problem}`;
+  if (list.repositories.length === 0) return "No repositories yet: add the ones whose pull requests you want here.";
+  return list.repositories.some((r) => r.shown) ? null : "Every repository is hidden, so no pull requests are listed.";
+}
+
+// The document without the repositories the list hides or no longer holds, so they leave the mode
+// before the next read ends. A list that is missing or not whole leaves the document as it is.
+export function listedIn(doc, list) {
+  if (!doc || list?.state !== "ok" || list.problem !== null) return doc;
+  return { ...doc, projects: (doc.projects ?? []).filter((p) => list.repositories.some((r) => r.shown && r.repository.toLowerCase() === String(p.repository).toLowerCase())) };
+}
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -68,7 +86,12 @@ export function stateOf(row, now) {
   }
 }
 
-const projectsOf = (doc) => (Array.isArray(doc?.projects) ? doc.projects : []);
+// The document's projects. Two repositories may share a short name, a fork and its source say: each
+// then goes by its owner/name, so a filter or a header never means both.
+function projectsOf(doc) {
+  const projects = Array.isArray(doc?.projects) ? doc.projects : [];
+  return projects.map((p) => (projects.some((o) => o !== p && o.alias === p.alias) ? { ...p, alias: p.repository } : p));
+}
 const uniq = (list) => [...new Set(list)];
 
 // The filters' choices and picks: { projects, people, project, person, shown }. Hidden while there

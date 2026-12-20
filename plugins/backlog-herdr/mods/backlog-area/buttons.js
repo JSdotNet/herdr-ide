@@ -133,11 +133,12 @@ export function answerWrites(now = Date.now()) {
 // expands a collapsed Session area as the Menu header's + does.
 export const NEW_SESSION_COMMAND = "new-session";
 
-// The Backlog settings dialog (this mod's overlay) has three tabs; it opens on Layout unless an
+// The Backlog settings dialog (this mod's overlay) has four tabs; it opens on Layout unless an
 // opener asked for another just before: the palette's "Backlog agents settings" (backlog-area's
 // own command, `backlog-area.agent-settings`) and the Agents header's gear (backlog-agents) ask for
-// Agents by writing { tab, at } to the shared SETTINGS_TAB before `mod.open`.
-export const SETTINGS_TABS = Object.freeze(["layout", "agents", "mods"]);
+// Agents, and Reviews and New session for Repositories, by writing { tab, at } to the shared
+// SETTINGS_TAB before `mod.open`.
+export const SETTINGS_TABS = Object.freeze(["layout", "agents", "repositories", "mods"]);
 export const SETTINGS_TAB = "backlog.settingsTab";
 export const AGENT_SETTINGS_COMMAND = "agent-settings";
 

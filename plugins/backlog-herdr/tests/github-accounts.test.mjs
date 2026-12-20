@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  accountToken, accountsFromStatus, activeRepositories, choiceFor, choiceState, choicesFrom, choicesText, githubAccountsPath, runGh, withChoice, withoutTokens,
+  accountToken, accountsFromStatus, choiceFor, choiceState, choicesFrom, choicesText, githubAccountsPath, runGh, withChoice, withoutTokens,
 } from "../scripts/github-accounts.mjs";
 
 const TOKEN = "gho_abcdefghijklmnopqrstuvwxyz0123456789";
@@ -119,20 +119,6 @@ test("the dialog shows Active account by default and a signed-out choice as such
 test("when gh's accounts could not be read a choice reads unchecked, not signed out", () => {
   assert.deepEqual(choiceState("JSdotNet", null), { login: "JSdotNet", signedIn: null, label: "JSdotNet, not checked" });
   assert.deepEqual(choiceState(null, null), { login: null, signedIn: true, label: "Active account" });
-});
-
-test("the dialog lists Backlog's repositories that are not archived, in its order", () => {
-  const answer = {
-    repositories: [
-      { fullName: "JSdotNet/Backlog", alias: "backlog", archived: false },
-      { fullName: "innovadis-dev/Budgetbeheer", alias: "budgetbeheer", archived: true },
-      { fullName: "innovadis-dev/Fincent", alias: "fincent", archived: false },
-      { fullName: "jsdotnet/backlog", alias: "dup", archived: false },
-      { alias: "no-name", archived: false },
-    ],
-  };
-  assert.deepEqual(activeRepositories(answer), ["JSdotNet/Backlog", "innovadis-dev/Fincent"]);
-  assert.deepEqual(activeRepositories(null), []);
 });
 
 test("without a choice gh runs as it is, with no token read", async () => {

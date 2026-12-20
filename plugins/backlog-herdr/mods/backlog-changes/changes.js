@@ -218,7 +218,7 @@ export function partsOf({ work, branch, base, plan = null }) {
 // error }. A copy of backlog-reviews' review-page.js words, since a mod imports only its own folder.
 export const REVIEW_CHANGES = "backlog.reviewChanges";
 export const REVIEW_FETCHING = "Fetching the pull request…";
-export const REVIEW_NO_CLONE = "This repository has to be cloned to see the diff here. Set its clone folder in Backlog.";
+export const REVIEW_NO_CLONE = "This repository has to be cloned to see the diff here. Set its clone folder in Backlog settings, Repositories.";
 
 // The pull request a selection picks: its `owner/name#412`, or null for anything else.
 export const reviewOf = (selected) => (selected?.from === "review" && !selected.terminal && selected.review ? selected.review : null);

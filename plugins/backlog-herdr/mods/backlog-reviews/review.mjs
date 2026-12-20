@@ -4,14 +4,13 @@
 //   node review.mjs --repository <owner/name> --number <n> [--clone <dir>] [--app-home <dir>]
 //                   [--remote <url>] [--now <ms>]
 //
-//   --repository  the pull request's repository, as Backlog names it.
+//   --repository  the pull request's repository.
 //   --number      the pull request's number.
-//   --clone       the repository's clone folder Backlog keeps (list_repositories' cloneDirectory).
+//   --clone       the repository's clone folder, as the person's list keeps it (./repositories.js).
 //                 Left out: the overview is read and the Changes tab says the repository has to be
 //                 cloned.
 //   --app-home    herdr's app home, for the account per repository (backlog/github-accounts.json).
 //                 Default: $HERDR_APP_HOME, else <home>/.config/herdr-app.
-//   --no-backlog  Backlog could not be asked for the clone folder: Changes says so.
 //   --remote      where the head is fetched from. Default: https://github.com/<owner/name>.git (tests
 //                 point it at a local repository).
 //   --now         the time ages are counted from (tests).
@@ -213,15 +212,12 @@ export async function fetchInto(clone, { repository, number, base, remote }, dep
 }
 
 // Reads the overview, then fetches. `deps`: runGh(repository, args), run, readText, appHome, env.
-// `clone` false: Backlog could not be asked for the clone folder, which is a failure, not "no clone".
 export async function collect({ repository, number, clone = null, remote = null, now = Date.now() }, deps) {
   const r = await deps.runGh(repository, queryArgs(repository, number)).catch((e) => ({ ok: false, error: String(e?.message ?? e) }));
   const parsed = overviewOf(r.stdout, r.account ?? null);
   const error = parsed.pr ? null : r.ok ? parsed.error : (r.error ?? parsed.error);
-  let changes = clone === false
-    ? { state: "failed", error: "Backlog could not be asked for this repository's clone folder: is the app running?" }
-    : { state: "no-clone" };
-  if (typeof clone === "string" && clone) {
+  let changes = { state: "no-clone" };
+  if (clone) {
     const account = await accountToken(repository, deps);
     changes = await fetchInto(clone, {
       repository, number, base: parsed.pr?.base ?? null,
@@ -236,7 +232,6 @@ function argsOf(argv) {
   const flags = ["--repository", "--number", "--clone", "--app-home", "--remote", "--now"];
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
-    if (flag === "--no-backlog") { out["no-backlog"] = true; continue; }
     const value = argv[i + 1];
     if (!flags.includes(flag) || value === undefined) throw new Error(`Unknown or empty flag ${flag}.`);
     out[flag.slice(2)] = value;
@@ -268,7 +263,7 @@ async function main() {
   });
   const readText = (path) => fs.readFile(path, "utf8").catch(() => null);
   const doc = await collect(
-    { repository: args.repository, number: args.number, clone: args["no-backlog"] ? false : args.clone ?? null, remote: args.remote ?? null, now: args.now ?? Date.now() },
+    { repository: args.repository, number: args.number, clone: args.clone ?? null, remote: args.remote ?? null, now: args.now ?? Date.now() },
     { run, readText, appHome, env: process.env, runGh: (repository, list) => runGh(repository, list, { appHome, run, readText }) },
   );
   process.stdout.write(`${JSON.stringify(doc)}\n`);

@@ -9,7 +9,7 @@
 // instead the Menu's footer: one row, Add machine with the layout settings and Settings buttons
 // beside it. With props.modes it is the Menu's mode switcher under that header (./menu-modes.js), and the
 // Menu's rail draws one icon per mode with its count.
-// Opened as an overlay it is the Backlog settings dialog, in three tabs (./buttons.js SETTINGS_TABS).
+// Opened as an overlay it is the Backlog settings dialog, in four tabs (./buttons.js SETTINGS_TABS).
 // Layout (that button, or the palette's "Backlog layout settings", the way back while the Menu is
 // off): a switch per part of the layout (./layout-settings.js), kept in
 // <app home>/backlog/layout-settings.json and applied at once; the session header applies the stored
@@ -17,8 +17,11 @@
 // settings"): each long-running agent's folder, the accounts — Claude config folders a start runs
 // under, with the account each agent, each repository and each profile uses — and the permission
 // profiles, kept in <app home>/backlog/agent-settings.json (./agent-settings.js, backlog-agents'
-// copy) — and the GitHub account gh runs as per Backlog repository, kept in
-// <app home>/backlog/github-accounts.json (./github-accounts.js). Mods: the mods'
+// copy) — and the GitHub account gh runs as per shown repository, kept in
+// <app home>/backlog/github-accounts.json (./github-accounts.js). Repositories: the IDE's own list of
+// repositories, each with its short name, clone folder and whether it is shown, kept in
+// <app home>/backlog/repositories.json (./repositories.js); while it is empty the tab offers the ones
+// the IDE already knows (./find-repositories.js). Mods: the mods'
 // self-update (./mods-update.js), offered when the installed backlog-herdr plugin is newer than the
 // stamp the last copy left: one click runs the plugin's scripts/install-mods.mjs. Never on its own.
 // With props.stack the strip also draws one tab per child of that stack, by its `title`: herdr-app
@@ -39,7 +42,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
 import { exists as fileExists, mkdir, readdir, readFile } from "fs/promises";
 import os from "os";
-import { agents, appHome, checking, closeOverlay, exec, home, layout, nextCommand, panes, pickFolder, focused, props, readTextFile, run, shared, setShared, spaces, theme, updates, window as app, writeTextFile } from "herdr";
+import { agents, appHome, checking, closeOverlay, exec, home, layout, nextCommand, panes, pickFolder, focused, props, readTextFile, run, shared, setShared, spaces, terminals, theme, updates, window as app, writeTextFile } from "herdr";
 import { badge, button as buttonStyle, fonts, message as messageStyle, palette, sectionHeader } from "./backlog-theme.js";
 import { PARTS, applyTo, canTurnOff, find, isOn, layoutCommands, settingsFrom, settingsPath, settingsText, withPart } from "./layout-settings.js";
 import { newestPluginIn, stampFrom, stampPath, updateState, updateText } from "./mods-update.js";
@@ -48,8 +51,9 @@ import {
   settingsText as agentSettingsText, withAccount, withAgentAccount, withAgentModel, withFolder, withProfile, withRepositoryAccount, withoutAccount,
 } from "./agent-settings.js";
 import { claudeFiles } from "./claude-files.js";
-import { BacklogClient } from "./backlog.js";
-import { accountsFromStatus, activeRepositories, choiceFor, choiceState, choicesFrom, choicesText, githubAccountsPath, withChoice } from "./github-accounts.js";
+import { folderProblem, inBatches, inspect, offerOf } from "./find-repositories.js";
+import { REPOSITORIES_CHANGED, REPOSITORIES_TAB, entryOf, folderOf, listFrom, listText, repositoriesPath, shownOf, withChange, withRepository, withoutRepository } from "./repositories.js";
+import { accountsFromStatus, choiceFor, choiceState, choicesFrom, choicesText, githubAccountsPath, withChoice } from "./github-accounts.js";
 import { MENU_STARTED, railButtons, selectMode, startReset, switcherButtons } from "./menu-modes.js";
 import { PICKED_REVIEW, SELECTED, backToReview, followedSessionName, sessionHeaderKind, sessionHeaderName, sessionHeaderTip } from "./scope.js";
 import { CONTENT, autoCollapse, emptyLabel, holdsOpen, shownTabs, tabMark, toolKey, warmTab } from "./tool-tabs.js";
@@ -324,6 +328,48 @@ async function saveGithubChoices(text, choices) {
   return next;
 }
 
+// The repository list as stored (`text`, the snapshot a write must still match) and read
+// (./repositories.js listFrom).
+async function loadRepositories() {
+  try {
+    const text = await readTextFile(repositoriesPath(appHome()));
+    return { text, ...listFrom(text) };
+  } catch (e) {
+    return { text: null, state: "broken", repositories: [], problem: message(e) };
+  }
+}
+
+// Keeps the list, unless the file changed since `text` was read (rejects then), and tells the mods.
+async function saveRepositories(text, repositories) {
+  const next = listText(repositories);
+  await mkdir(`${appHome()}/backlog`, { recursive: true });
+  await writeTextFile(repositoriesPath(appHome()), next, text);
+  setShared(REPOSITORIES_CHANGED, { at: Date.now() });
+  return next;
+}
+
+// The recent start folders New session publishes (backlog-sessions' view.js).
+const RECENT_FOLDERS = "backlog.recentFolders";
+
+// The repositories the IDE already knows and the list has not: the clones under herdr's terminals,
+// spaces and recent starts, the ones Reviews last read, and those an account was chosen for.
+async function findRepositories(listed) {
+  const reviews = await readTextFile(`${appHome()}/backlog/reviews.json`).catch(() => null);
+  let projects = [];
+  try {
+    projects = JSON.parse(reviews ?? "null")?.projects ?? [];
+  } catch {}
+  const { settings } = await loadAgentSettings();
+  const { choices } = await loadGithubChoices();
+  const recent = shared(RECENT_FOLDERS);
+  return offerOf({
+    listed,
+    // A space or terminal on another machine names a folder that is not on this one.
+    folders: [...terminals().filter((x) => !String(x.address ?? "").includes("/")).map((x) => x.cwd), ...spaces().filter((s) => !s.machine).map((s) => s.folder), ...(Array.isArray(recent) ? recent : [])],
+    names: [...(Array.isArray(projects) ? projects : []), ...[...Object.keys(settings.repositories), ...Object.keys(choices)].map((repository) => ({ repository }))],
+  }, { exec });
+}
+
 // The accounts gh is signed in with on github.com. `gh auth status --json hosts` answers no token;
 // its stderr is never shown. Rejects when gh cannot be run.
 async function loadGithubAccounts() {
@@ -349,7 +395,7 @@ const PROFILE_TEXT = {
   entries: ["Entry sessions", "Sessions the orchestrator dispatches and execute-plan starts, each in its own worktree. Its account serves a repository with none of its own, and is New session's default."],
 };
 const MODE_TEXT = { acceptEdits: "Accept edits", auto: "Auto", dontAsk: "Don't ask" };
-const TAB_TEXT = { layout: "Layout", agents: "Agents", mods: "Mods" };
+const TAB_TEXT = { layout: "Layout", agents: "Agents", repositories: "Repositories", mods: "Mods" };
 
 // A muted note under a section or a list.
 const hint = (t, text) => div().flex_none().px(8).pt(2).pb(4).text_size(11).text_color(t.muted).child(text);
@@ -490,9 +536,15 @@ export default class Area extends View {
     this.newRepository = InputState.new({ placeholder: "owner/name" });
     this.accountNames = new Map();
     this.mods = { loaded: false, plugin: null, state: updateState(null, null), busy: false, error: null, info: null };
-    // GitHub account per repository: Backlog's repositories (null until read, [] when Backlog could
-    // not be read), gh's accounts (null when gh could not be read: choices show unchecked) and the stored choices; `drop` is the repository whose dropdown is open.
-    this.github = { text: null, choices: {}, repositories: null, accounts: null, loaded: false, busy: false, error: null, drop: null };
+    // The Repositories tab: the list as read, what is wrong with each kept clone folder by
+    // repository, and the repositories offered while the list is empty ({ ...entry, on }; null while
+    // git is asked). Its boxes: an owner/name to add, and one per repository for its short name.
+    this.repos = { text: null, state: "missing", repositories: [], problem: null, loaded: false, busy: false, error: null, note: null, warnings: {}, offer: [] };
+    this.newListed = InputState.new({ placeholder: "owner/name" });
+    this.aliasBoxes = new Map();
+    // GitHub account per shown repository: gh's accounts (null when gh could not be read: choices
+    // show unchecked) and the stored choices; `drop` is the repository whose dropdown is open.
+    this.github = { text: null, choices: {}, accounts: null, loaded: false, busy: false, error: null, drop: null };
     if (checking()) return;
     this.tab = settingsTabFrom(shared(SETTINGS_TAB));
     setShared(SETTINGS_TAB, { tab: null, at: 0 });
@@ -506,6 +558,20 @@ export default class Area extends View {
       Object.assign(this.agentSettings, await loadAgentSettings(), { loaded: true });
       this.syncAccountNames({ reset: true });
       this.agentSettings.warnings = await accountWarningsOf(this.agentSettings.settings).catch(() => ({}));
+      cx.notify();
+    });
+    this.newListed.on("submit", (_e, cx) => { if (cx) this.addListed(cx); });
+    cx.spawn(async (cx) => {
+      const d = this.repos;
+      Object.assign(d, await loadRepositories(), { loaded: true });
+      this.syncAliases({ reset: true });
+      const offering = d.repositories.length === 0 && d.problem === null;
+      if (offering) d.offer = null;
+      cx.notify();
+      if (!offering) return this.checkFolders(cx);
+      const offer = await this.findOffer();
+      // The list may have grown while git was asked.
+      d.offer = offer.filter((r) => !entryOf(d.repositories, r.repository));
       cx.notify();
     });
     cx.spawn(async (cx) => this.loadGithub(cx));
@@ -819,7 +885,7 @@ export default class Area extends View {
         .child(buttonStyle(div().id("repository-add-button")).flex_none().h(24).text_size(11).on_click((_e, cx) => this.addRepository(cx)).child("Add")));
   }
 
-  // Reads the stored choices, Backlog's repositories and gh's accounts; each failure says which
+  // Reads the stored choices and gh's accounts; each failure says which
   // and leaves the rest drawn.
   async loadGithub(cx) {
     const g = this.github;
@@ -828,12 +894,6 @@ export default class Area extends View {
       Object.assign(g, await loadGithubChoices());
     } catch (e) {
       problems.push(`the stored choices could not be read: ${message(e)}`);
-    }
-    try {
-      g.repositories = activeRepositories(await new BacklogClient().call("list_repositories"));
-    } catch (e) {
-      g.repositories = [];
-      problems.push(`Backlog's repositories could not be read (${message(e)}); open Backlog and reopen this dialog`);
     }
     try {
       g.accounts = await loadGithubAccounts();
@@ -913,17 +973,22 @@ export default class Area extends View {
         .content(v_flex().w(240).p(4).gap(1).mt(4).rounded(8).bg(t.popover).border(1).border_color(t.border).children(options)));
   }
 
-  // GitHub account per repository: which account gh runs as for each of Backlog's repositories that
-  // is not archived. Only the review features read it; every other gh call runs as gh's active account.
+  // GitHub account per repository: which account gh runs as for each shown repository. Only the
+  // review features read it; every other gh call runs as gh's active account.
   githubBlock(t) {
     const g = this.github;
-    const unsigned = g.loaded ? (g.repositories ?? []).filter((r) => choiceState(choiceFor(g.choices, r), g.accounts).signedIn === false) : [];
+    const repositories = shownOf(this.repos.repositories).map((r) => r.repository);
+    const ready = g.loaded && this.repos.loaded;
+    const unsigned = ready ? repositories.filter((r) => choiceState(choiceFor(g.choices, r), g.accounts).signedIn === false) : [];
     return v_flex().id("github-accounts").flex_none()
       .child(sectionHeader(h_flex().flex_none(), "GitHub account per repository"))
       .child(hint(t, "The gh account reviews read and post as. Active account is whichever gh has active. A token is never stored here: it is read from gh for each call."))
-      .when(!g.loaded, (el) => el.child(hint(t, "Reading Backlog's repositories and gh's accounts…")))
-      .when(g.loaded && (g.repositories ?? []).length === 0 && g.error === null, (el) => el.child(hint(t, "Backlog lists no repository that is not archived.")))
-      .when(g.loaded, (el) => el.children((g.repositories ?? []).map((r) => this.githubRow(t, r))))
+      .when(!ready, (el) => el.child(hint(t, "Reading the repositories and gh's accounts…")))
+      .when(ready && repositories.length === 0, (el) => el.child(h_flex().id("github-no-repositories").flex_none().px(8).pb(4).gap(8).items_center()
+        .child(div().flex_1().min_w(0).text_size(11).text_color(t.muted).child("No repository is shown. Add the ones you work in on the Repositories tab."))
+        .child(buttonStyle(div().id("github-to-repositories")).flex_none().h(24).text_size(11).cursor_pointer()
+          .on_click((_e, cx) => { this.tab = REPOSITORIES_TAB; cx.notify(); }).child("Repositories"))))
+      .when(ready, (el) => el.children(repositories.map((r) => this.githubRow(t, r))))
       .when(unsigned.length > 0, (el) => el.child(div().flex_none().px(8).pb(4).text_size(11).text_color(t.errorText)
         .child(`Not signed in to gh: the account chosen for ${unsigned.join(", ")}. Sign it in with gh auth login, or choose another; it is not replaced on its own.`)))
       .when(g.error !== null, (el) => el.child(div().flex_none().px(8).pb(4).text_size(11).text_color(t.errorText).child(g.error)));
@@ -993,6 +1058,221 @@ export default class Area extends View {
       .child(hint(t, "A change applies to the next start. Read installed plugin files hands Claude a settings file allowing Read(<the account's folder>/plugins/cache/**), ~/.claude's for Default, and nothing more."));
   }
 
+  // What to offer for an empty list, each ticked.
+  async findOffer() {
+    return (await findRepositories([]).catch(() => [])).map((r) => ({ ...r, on: true }));
+  }
+
+  // Applies one change to the repository list and keeps it, as changeAgents does: a change refused
+  // leaves the list as it was and says why; `onKept` runs only once it is kept. A list with a part
+  // that cannot be read is not written: Replace does that on purpose.
+  changeRepositories(cx, apply, onKept = null) {
+    const d = this.repos;
+    if (d.busy || !d.loaded) return;
+    let next;
+    try {
+      if (d.problem !== null) throw new Error("The list is not changed while part of it cannot be read: replace it first.");
+      next = apply(d.repositories);
+    } catch (e) {
+      d.error = message(e);
+      cx.notify();
+      return;
+    }
+    d.busy = true;
+    d.error = null;
+    d.note = null;
+    cx.spawn(async (cx) => {
+      try {
+        // Looked up before the mods hear of it: Reviews drops the repositories it last read once the list is empty.
+        const found = next.length === 0 ? await this.findOffer() : null;
+        d.text = await saveRepositories(d.text, next);
+        d.repositories = next;
+        d.state = "ok";
+        if (found) d.offer = found;
+        else if (d.offer) d.offer = d.offer.filter((r) => !entryOf(next, r.repository));
+        this.syncAliases();
+        onKept?.();
+      } catch (e) {
+        Object.assign(d, await loadRepositories());
+        this.syncAliases({ reset: true });
+        d.error = `Not kept: ${message(e)}. The list was read again; try once more.`;
+      }
+      d.busy = false;
+      cx.notify();
+      await this.checkFolders(cx);
+    });
+    cx.notify();
+  }
+
+  // Writes the part of the list that can be read over a file that cannot be read whole, its old text
+  // kept beside it.
+  replaceRepositories(cx) {
+    const d = this.repos;
+    if (d.busy || !d.loaded || d.problem === null || d.text === null) return;
+    d.busy = true;
+    d.error = null;
+    cx.spawn(async (cx) => {
+      try {
+        const backup = `${repositoriesPath(appHome())}.bak`;
+        await writeTextFile(backup, d.text, await readTextFile(backup));
+        const found = d.repositories.length === 0 ? await this.findOffer() : null;
+        d.text = await saveRepositories(d.text, d.repositories);
+        Object.assign(d, { state: "ok", problem: null, note: "The old file is kept beside it as repositories.json.bak." });
+        if (found) d.offer = found;
+      } catch (e) {
+        Object.assign(d, await loadRepositories());
+        this.syncAliases({ reset: true });
+        d.error = `Not replaced: ${message(e)}.`;
+      }
+      d.busy = false;
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  // Asks git what is wrong with each clone folder not checked yet: gone, no clone, another repository's.
+  async checkFolders(cx) {
+    const { repositories, warnings } = this.repos;
+    const unchecked = repositories.filter((r) => r.folder && warnings[r.repository]?.folder !== r.folder);
+    if (!unchecked.length) return;
+    await inBatches(unchecked, async ({ repository, folder }) => {
+      const text = folderProblem(folder, repository, await inspect(folder, { exec }));
+      if (folderOf(this.repos.repositories, repository) === folder) warnings[repository] = { folder, text };
+    });
+    cx.notify();
+  }
+
+  // One short-name box per repository, made and kept as syncAccountNames makes the accounts'.
+  syncAliases({ reset = false } = {}) {
+    const list = this.repos.repositories;
+    for (const repository of [...this.aliasBoxes.keys()]) if (!list.some((r) => r.repository === repository)) this.aliasBoxes.delete(repository);
+    for (const { repository, alias } of list) {
+      const kept = this.aliasBoxes.get(repository);
+      if (kept) {
+        if (reset && kept.value() !== alias) kept.set_value(alias);
+        continue;
+      }
+      const state = InputState.new({ placeholder: "Short name", value: alias });
+      state.on("submit", (_e, cx) => {
+        if (cx) this.changeRepositories(cx, (l) => withChange(l, repository, { alias: state.value() }), () => state.set_value(entryOf(this.repos.repositories, repository)?.alias ?? ""));
+      });
+      this.aliasBoxes.set(repository, state);
+    }
+  }
+
+  addListed(cx) {
+    const repository = this.newListed.value().trim();
+    this.changeRepositories(cx, (l) => withRepository(l, { repository }), () => this.newListed.set_value(""));
+  }
+
+  // Adds the repository a picked folder is a clone of, or gives a listed one without a folder that clone.
+  addFolder(cx) {
+    cx.spawn(async (cx) => {
+      const picked = await pickFolder({ prompt: "Add this clone" }).catch(() => null);
+      if (!picked) return;
+      const { clone, repository, reason } = await inspect(picked, { exec });
+      const refused = !clone ? `${picked} ${reason}` : !repository ? `${clone} has no GitHub origin. Add its owner/name below, then choose this folder for it.` : null;
+      if (refused) {
+        this.repos.error = refused;
+        cx.notify();
+        return;
+      }
+      while (this.repos.busy) await cx.sleep(50);
+      const listed = entryOf(this.repos.repositories, repository);
+      this.changeRepositories(cx, (l) => (listed && !listed.folder ? withChange(l, repository, { folder: clone }) : withRepository(l, { repository, folder: clone })));
+    });
+  }
+
+  // A clone folder for a listed repository. One that is no clone is refused; a clone of another
+  // repository — a fork's, or one renamed since — is kept, and its row says so.
+  chooseClone(cx, repository) {
+    cx.spawn(async (cx) => {
+      const picked = await pickFolder({ prompt: `Clone of ${repository}` }).catch(() => null);
+      if (!picked) return;
+      const { clone, reason } = await inspect(picked, { exec });
+      if (!clone) {
+        this.repos.error = `${picked} ${reason}`;
+        cx.notify();
+        return;
+      }
+      while (this.repos.busy) await cx.sleep(50);
+      this.changeRepositories(cx, (l) => withChange(l, repository, { folder: clone }));
+    });
+  }
+
+  repositoryRow(t, r) {
+    const { repository, folder, shown } = r;
+    const warning = this.repos.warnings[repository];
+    const problem = folder && warning?.folder === folder ? warning.text : null;
+    const small = (id, label, onClick) => buttonStyle(div().id(`${id}-${repository}`)).flex_none().h(24).text_size(11).cursor_pointer().on_click((_e, cx) => onClick(cx)).child(label);
+    const box = this.aliasBoxes.get(repository);
+    return v_flex().id(`listed-${repository}`).flex_none().py(4).border_b(1).border_color(t.border)
+      .child(h_flex().flex_none().h(28).px(8).gap(8).items_center()
+        .child(div().w(130).flex_none().child(box ? this.inputBox(t, box) : div().truncate().child(r.alias)))
+        .child(div().flex_1().min_w(0).truncate().text_color(shown ? t.foreground : t.muted).child(repository))
+        .child(h_flex().id(`listed-shown-${repository}`).flex_none().gap(6).items_center().cursor_pointer()
+          .tooltip(shown ? "Hide it from Reviews, New session and the GitHub accounts" : "Show it again")
+          .on_click((_e, cx) => this.changeRepositories(cx, (l) => withChange(l, repository, { shown: !shown })))
+          .child(div().text_size(11).text_color(t.muted).child(shown ? "Shown" : "Hidden"))
+          .child(switchView(t, shown)))
+        .child(small("listed-remove", "Remove", (cx) => this.changeRepositories(cx, (l) => withoutRepository(l, repository)))))
+      .child(h_flex().flex_none().h(28).px(8).gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(folder ?? "No clone folder: New session, its changes and reviews need one"))
+        .child(small("listed-folder", "Choose…", (cx) => this.chooseClone(cx, repository)))
+        .when(folder !== null, (el) => el.child(small("listed-clear", "Clear", (cx) => this.changeRepositories(cx, (l) => withChange(l, repository, { folder: null }))))))
+      .when(problem !== null, (el) => el.child(div().flex_none().px(8).pb(4).text_size(11).text_color(t.errorText).child(problem)));
+  }
+
+  // While the list is empty: the repositories the IDE already knows, each ticked, added on one click.
+  offerBlock(t) {
+    const d = this.repos;
+    if (d.offer === null) return hint(t, "Looking for the repositories you already work in…");
+    const ticked = d.offer.filter((r) => r.on);
+    const add = (cx) => this.changeRepositories(cx, (l) => ticked.reduce((list, r) => (entryOf(list, r.repository) ? list : withRepository(list, r)), l));
+    const row = (r) => h_flex().id(`offer-${r.repository}`).flex_none().h(30).px(8).gap(8).items_center().rounded(5).cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => { r.on = !r.on; cx.notify(); })
+      .child(div().w(13).h(13).flex_none().rounded(3).border(1).border_color(r.on ? t.accent : t.input).when(r.on, (el) => el.bg(t.accent)))
+      .child(div().flex_none().child(r.repository))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(r.folder ?? "no clone folder known"));
+    return v_flex().id("repositories-offer").flex_none()
+      .child(sectionHeader(h_flex().flex_none(), "Found on this computer"))
+      .child(hint(t, "From your open terminals, recent sessions, reviews and account choices. Untick what you do not want here."))
+      .children(d.offer.map(row))
+      .child(h_flex().flex_none().px(8).py(6).child(buttonStyle(div().id("offer-add"), { primary: true }).flex_none()
+        .when(ticked.length === 0 || d.busy, (el) => el.opacity(0.5))
+        .when(ticked.length > 0 && !d.busy, (el) => el.cursor_pointer().on_click((_e, cx) => add(cx)))
+        .child(`Add ${ticked.length} ${ticked.length === 1 ? "repository" : "repositories"}`)));
+  }
+
+  // The Repositories tab: the IDE's own list, which every mod reads.
+  repositoriesTab(t) {
+    const d = this.repos;
+    if (!d.loaded) return hint(t, "Reading the list…");
+    const offering = d.offer === null || d.offer.length > 0;
+    return v_flex().id("backlog-repositories").flex_none().gap(8)
+      .child(hint(t, "The repositories Reviews reads and New session offers, with the GitHub account rows on the Agents tab. A hidden one stays here and is left out there."))
+      .when(d.problem !== null, (el) => el.child(v_flex().flex_none().gap(6)
+        .child(messageStyle(h_flex().flex_none().mx(8), { marker: div() })
+          .child(div().flex_1().min_w(0).child(`${repositoriesPath(appHome())} cannot be read whole: ${d.problem} Correct the file and reopen this dialog${d.text === null ? "" : ", or replace it with what is listed here"}.`)))
+        .when(d.text !== null, (el) => el.child(h_flex().flex_none().px(8).child(buttonStyle(div().id("repositories-replace")).flex_none().h(24).text_size(11).cursor_pointer()
+          .on_click((_e, cx) => this.replaceRepositories(cx)).child("Replace the file"))))))
+      .when(d.note !== null, (el) => el.child(messageStyle(h_flex().flex_none().mx(8), { tone: "info", marker: div() })
+        .child(div().flex_1().min_w(0).child(d.note))))
+      .when(offering, (el) => el.child(this.offerBlock(t)))
+      .when(d.repositories.length > 0, (el) => el.child(v_flex().flex_none().children(d.repositories.map((r) => this.repositoryRow(t, r)))))
+      .when(d.repositories.length === 0 && d.problem === null && !offering, (el) => el.child(hint(t, "No repositories yet. Reviews and New session list the ones you add here.")))
+      .child(v_flex().flex_none()
+        .child(sectionHeader(h_flex().flex_none(), "Add a repository"))
+        .child(h_flex().flex_none().h(32).px(8).gap(8).items_center()
+          .child(div().flex_1().min_w(0).text_size(12).text_color(t.muted).child("From its clone folder"))
+          .child(buttonStyle(div().id("listed-add-folder")).flex_none().h(24).text_size(11).cursor_pointer().on_click((_e, cx) => this.addFolder(cx)).child("Choose folder…")))
+        .child(h_flex().flex_none().h(32).px(8).gap(8).items_center()
+          .child(div().flex_1().min_w(0).child(this.inputBox(t, this.newListed)))
+          .child(buttonStyle(div().id("listed-add")).flex_none().h(24).text_size(11).cursor_pointer().on_click((_e, cx) => this.addListed(cx)).child("Add")))
+        .child(hint(t, "Enter keeps a short name. A change reaches Reviews and New session at once.")));
+  }
+
   // The tab strip, a segmented control; Mods carries a dot while an update is ready.
   tabStrip(t) {
     const ready = this.mods.state.available;
@@ -1007,8 +1287,8 @@ export default class Area extends View {
 
   renderDialog() {
     const t = palette(theme());
-    const error = this.tab === "layout" ? this.dialog.error : this.tab === "agents" ? this.agentSettings.error : null;
-    const body = this.tab === "agents" ? this.agentsTab(t) : this.tab === "mods" ? this.modsTab(t) : this.layoutTab(t);
+    const error = this.tab === "layout" ? this.dialog.error : this.tab === "agents" ? this.agentSettings.error : this.tab === REPOSITORIES_TAB ? this.repos.error : null;
+    const body = this.tab === "agents" ? this.agentsTab(t) : this.tab === REPOSITORIES_TAB ? this.repositoriesTab(t) : this.tab === "mods" ? this.modsTab(t) : this.layoutTab(t);
     return v_flex()
       .id("backlog-settings")
       .size_full()
