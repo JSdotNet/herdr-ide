@@ -221,3 +221,8 @@ test("Start launches an agent on its own model and effort, after its profile, an
     ["--resume", "abc", "--permission-mode", "auto", "--model", "opus", "--effort", "medium"]);
   assert.deepEqual(startArguments(brain, { launcher: "l", settings, home: HOME }).argv.slice(-2), ["--permission-mode", "auto"]);
 });
+
+test("tend-brain and the Goal tracker need backlog-tools; the orchestrator and the assistant need nothing beside this plugin", () => {
+  assert.deepEqual(AGENTS.map((a) => a.requires ?? null), [null, "backlog-tools", "backlog-tools", null]);
+  assert.deepEqual(agentsFrom({ "tend-brain": { skill: "/x" } }).map((a) => a.requires ?? null), [null, "backlog-tools", "backlog-tools", null], "kept through the layout's overrides");
+});

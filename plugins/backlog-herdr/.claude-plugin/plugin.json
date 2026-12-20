@@ -9,12 +9,5 @@
   "keywords": [
     "backlog",
     "herdr"
-  ],
-  "dependencies": [
-    {
-      "name": "backlog-tools",
-      "version": ">=0.50.1 <1.0.0",
-      "marketplace": "jsdotnet-backlog"
-    }
   ]
 }

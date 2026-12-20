@@ -334,9 +334,16 @@ test("the palette's Backlog agents settings and the Agents gear open the dialog'
   assert.match(agentsMain, /setShared\(SETTINGS_TAB, \{ tab: "agents"[^}]*\}\);\s*run\("mod\.open", \{ name: "backlog-area" \}\)/);
 });
 
-test("the Agents tab lists backlog-agents' agents, by key and title", () => {
+test("the Agents tab lists backlog-agents' agents, by key, title and the plugin each requires", () => {
   const main = fs.readFileSync(path.join(AREA, "main.js"), "utf8");
-  const listed = [...main.slice(main.indexOf("AGENT_FOLDERS = Object.freeze(")).matchAll(/\{ key: "([^"]+)", title: "([^"]+)" \}/g)]
-    .slice(0, AGENTS.length).map(([, key, title]) => ({ key, title }));
-  assert.deepEqual(listed, AGENTS.map(({ key, title }) => ({ key, title })));
+  const listed = [...main.slice(main.indexOf("AGENT_FOLDERS = Object.freeze(")).matchAll(/\{ key: "([^"]+)", title: "([^"]+)"(?:, requires: "([^"]+)")? \}/g)]
+    .slice(0, AGENTS.length).map(([, key, title, requires]) => ({ key, title, requires: requires ?? null }));
+  assert.deepEqual(listed, AGENTS.map(({ key, title, requires }) => ({ key, title, requires: requires ?? null })));
+});
+
+test("the Agents tab draws an agent that requires a plugin only while some Claude folder has it installed", () => {
+  const main = fs.readFileSync(path.join(AREA, "main.js"), "utf8");
+  assert.equal((main.match(/shownAgents\(AGENT_FOLDERS, this\.agentSettings\.installed\)/g) ?? []).length, 3, "folders, accounts, models");
+  assert.doesNotMatch(main, /AGENT_FOLDERS\.(map|flatMap)\(/);
+  assert.match(main, /installedAnywhere\(AGENT_FOLDERS, claudeFolders\(settings, home\(\)\)/);
 });

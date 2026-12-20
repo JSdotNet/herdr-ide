@@ -1,8 +1,8 @@
 # backlog-herdr
 
 The herdr half of the Backlog tooling. Install it under herdr beside
-[`backlog-tools`](../backlog-tools/README.md), the shared plugin, which it declares as a
-dependency; Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md); both may share one `~/.claude`.
+[`backlog-tools`](../backlog-tools/README.md), the shared plugin, which its four Backlog skills need;
+Claude Desktop installs [`backlog-desktop`](../backlog-desktop/README.md); both may share one `~/.claude`.
 
 It holds six skills, [`orchestrator`](#the-orchestrator), [`project-manager`](#the-project-manager), [`execute-plan`](#execute-plan), [`sequencer`](#the-sequencer), [`pr-walkthrough`](#pr-walkthrough) and [`pr-review`](#pr-review), beside the herdr layout and mods below,
 the `start-claude.ps1` launcher and the [pull-request hook](#pull-requests). It is the home of
@@ -14,9 +14,17 @@ never in `backlog-tools`.
 and `docs/herdr-reference/` the command list and API schema of the herdr versions it was
 measured against.
 
-The plugin ships both manifests: `.claude-plugin/plugin.json` for Claude Code, carrying the
-dependency on `backlog-tools`, and `.github/plugin/plugin.json` for GitHub Copilot, which lists
-the skills only — the hook is Claude Code's.
+The plugin ships both manifests: `.claude-plugin/plugin.json` for Claude Code and
+`.github/plugin/plugin.json` for GitHub Copilot, which lists the skills only — the hook is Claude
+Code's. Neither declares a dependency on `backlog-tools`: Claude Code refuses to load a plugin whose
+dependency is not installed, and the herdr IDE needs none of it. The mods, the layout, the launcher,
+the hooks, `pr-walkthrough` and `pr-review` work with `backlog-tools` not installed: the two review
+skills shape their reply per this plugin's own `resources/review-reply.md`, and the
+[Agents](#agents) rows of tend-brain and the Goal tracker, whose skills are `backlog-tools`', show
+only while it is installed. The four skills that stay with Backlog — `orchestrator`,
+`project-manager`, `execute-plan` and `sequencer` — read `backlog-tools`' resources as they run, so
+each says to install it and stops when it is missing. A mod still reads a repository's
+`.devbook/backlog-tools.json`, a file and not the plugin.
 
 ## A mod's grant on Backlog's listener
 
@@ -1434,7 +1442,9 @@ nothing in any other session.
 The Agents tab of the [Backlog settings dialog](#layout-settings) (the gear on the Agents header,
 or the palette's **Backlog agents settings**) holds what each start launches with, in `<herdr app home>/backlog/agent-settings.json`. Every launch site
 reads it through its own copy of `mods/backlog-agents/agent-settings.js`, held byte for byte by
-`tests/shared-copies.test.mjs`. A change applies to the next start.
+`tests/shared-copies.test.mjs`. A change applies to the next start. tend-brain's and the Goal
+tracker's rows show while `backlog-tools` is installed in `~/.claude` or any account's folder, so an
+agent can still be moved to the account that has it.
 
 | Setting | For | Launches with |
 | --- | --- | --- |
@@ -2248,7 +2258,13 @@ The model is `shaping.js` (`resizeFor` for the size), held by `shaping.test.mjs`
 
 ### Agents
 
-`backlog-agents` is part 2: one row per long-running agent, each a pinned herdr tab.
+`backlog-agents` is part 2: one row per long-running agent, each a pinned herdr tab. tend-brain and
+the Goal tracker run `backlog-tools`' skills: each has a row only while `backlog-tools` is listed in
+the `plugins/installed_plugins.json` of the Claude folder it starts under — its account's, `~/.claude`
+for Default — read when the mod starts and then at most once a minute (`installed-plugins.js`). A
+file missing or unreadable before any answer reads as not installed: no row, no error, and its
+palette commands do nothing. A read that fails later keeps the earlier answer, and a running agent
+keeps its row, so its Stop stays.
 
 | Row | Glyph | Runs | Tick |
 | --- | --- | --- | --- |
