@@ -51,6 +51,7 @@ import {
   settingsText as agentSettingsText, withAccount, withAgentAccount, withAgentModel, withFolder, withProfile, withRepositoryAccount, withoutAccount,
 } from "./agent-settings.js";
 import { claudeFiles } from "./claude-files.js";
+import { installedAnywhere, shownAgents } from "./installed-plugins.js";
 import { folderProblem, inBatches, inspect, offerOf } from "./find-repositories.js";
 import { REPOSITORIES_CHANGED, REPOSITORIES_TAB, entryOf, folderOf, listFrom, listText, repositoriesPath, shownOf, withChange, withRepository, withoutRepository } from "./repositories.js";
 import { accountsFromStatus, choiceFor, choiceState, choicesFrom, choicesText, githubAccountsPath, withChoice } from "./github-accounts.js";
@@ -302,6 +303,11 @@ const pluginCacheFile = (account = null) => ensurePluginCacheFile({
 // oauthAccount in its .claude.json; unchecked on macOS, whose keychain is not read), the
 // backlog-herdr plugin. By id. A folder outside the home folder is not read at all — herdr would
 // refuse it with a message — and is warned about for that alone.
+// installedAnywhere over the Agents tab's agents and every Claude folder an agent may start under
+// (~/.claude and the accounts'): an agent's rows show while some account has its plugin, so it can be
+// moved there. A failure reads as nothing installed, so those rows stay away.
+const installedOf = (settings) => installedAnywhere(AGENT_FOLDERS, claudeFolders(settings, home()), { readText: claudeFs.readText }).catch(() => new Map());
+
 async function accountWarningsOf(settings) {
   const out = {};
   for (const a of settings.accounts) {
@@ -383,15 +389,16 @@ async function loadGithubAccounts() {
 }
 
 // The long-running agents whose folder the Agents tab sets: backlog-agents' agents.js AGENTS, by
-// key and title (tests/layout-settings.test.mjs holds the two lists together).
+// key, title and the plugin each requires (tests/layout-settings.test.mjs holds the two lists
+// together). One that requires a plugin has rows only while it is installed (./installed-plugins.js).
 export const AGENT_FOLDERS = Object.freeze([
   { key: "orchestrator", title: "Orchestrator" },
-  { key: "tend-brain", title: "tend-brain" },
-  { key: "goal-tracker", title: "Goal tracker" },
+  { key: "tend-brain", title: "tend-brain", requires: "backlog-tools" },
+  { key: "goal-tracker", title: "Goal tracker", requires: "backlog-tools" },
   { key: "assistant", title: "Assistant" },
 ]);
 const PROFILE_TEXT = {
-  agents: ["Long-running agents", "The four agents above and each repository's project manager. Its account serves an agent or a project manager with none of its own."],
+  agents: ["Long-running agents", "The agents above and each repository's project manager. Its account serves an agent or a project manager with none of its own."],
   entries: ["Entry sessions", "Sessions the orchestrator dispatches and execute-plan starts, each in its own worktree. Its account serves a repository with none of its own, and is New session's default."],
 };
 const MODE_TEXT = { acceptEdits: "Accept edits", auto: "Auto", dontAsk: "Don't ask" };
@@ -529,7 +536,8 @@ export default class Area extends View {
     this.overlay = props().overlay;
     this.tab = "layout";
     this.dialog = { text: null, settings: settingsFrom(null), loaded: false, busy: false, error: null };
-    this.agentSettings = { text: null, settings: agentSettingsFrom(null), loaded: false, busy: false, error: null, note: null, warnings: {} };
+    // `installed`: key → whether the plugin an agent requires is installed where it starts.
+    this.agentSettings = { text: null, settings: agentSettingsFrom(null), loaded: false, busy: false, error: null, note: null, warnings: {}, installed: new Map() };
     // The Agents tab's boxes: a new account's name, a repository to choose an account for, and one
     // per account to rename it (by id, made by syncAccountNames, never as drawn).
     this.newAccount = InputState.new({ placeholder: "Account name, e.g. Work" });
@@ -557,6 +565,7 @@ export default class Area extends View {
     cx.spawn(async (cx) => {
       Object.assign(this.agentSettings, await loadAgentSettings(), { loaded: true });
       this.syncAccountNames({ reset: true });
+      this.agentSettings.installed = await installedOf(this.agentSettings.settings);
       this.agentSettings.warnings = await accountWarningsOf(this.agentSettings.settings).catch(() => ({}));
       cx.notify();
     });
@@ -733,9 +742,11 @@ export default class Area extends View {
           }
         }
         if (JSON.stringify(next.accounts) !== accountsBefore) d.warnings = await accountWarningsOf(next).catch(() => ({}));
+        d.installed = await installedOf(next);
       } catch (e) {
         Object.assign(d, await loadAgentSettings());
         this.syncAccountNames({ reset: true });
+        d.installed = await installedOf(d.settings);
         d.error = `Not kept: ${message(e)}. The settings were read again; try once more.`;
       }
       d.busy = false;
@@ -877,7 +888,7 @@ export default class Area extends View {
     return v_flex().flex_none()
       .child(sectionHeader(h_flex().flex_none(), "Who runs under which account"))
       .child(hint(t, "Agents' is the long-running agents' account below."))
-      .children(AGENT_FOLDERS.map(agentRow))
+      .children(shownAgents(AGENT_FOLDERS, this.agentSettings.installed).map(agentRow))
       .child(hint(t, "A repository's account runs its project manager, the sessions the orchestrator dispatches for it and its plans' entries, and is New session's default there."))
       .children(Object.entries(settings.repositories).map(repositoryRow))
       .child(h_flex().id("repository-add").flex_none().h(32).px(8).gap(8).items_center()
@@ -1005,7 +1016,7 @@ export default class Area extends View {
     return v_flex().flex_none()
       .child(sectionHeader(h_flex().flex_none(), "Model and effort"))
       .child(hint(t, "What each agent starts on, its resumes included. Claude's is the account's own default. A pick in the chat lasts for that session alone."))
-      .children(AGENT_FOLDERS.flatMap((a) => [row(a, "model", AGENT_MODELS), row(a, "effort", AGENT_EFFORTS)]));
+      .children(shownAgents(AGENT_FOLDERS, this.agentSettings.installed).flatMap((a) => [row(a, "model", AGENT_MODELS), row(a, "effort", AGENT_EFFORTS)]));
   }
 
   // A profile: its mode, one of the three offered (bypassPermissions is not among them), the
@@ -1048,7 +1059,7 @@ export default class Area extends View {
       .child(v_flex().flex_none()
         .child(sectionHeader(h_flex().flex_none(), "Folders"))
         .child(hint(t, "Where each agent starts. Never the home folder: Claude Code would ask for workspace trust on every start."))
-        .children(AGENT_FOLDERS.map((a) => this.folderRow(t, a))))
+        .children(shownAgents(AGENT_FOLDERS, this.agentSettings.installed).map((a) => this.folderRow(t, a))))
       .child(this.accountsBlock(t))
       .when(choices !== null, (el) => el.child(choices))
       .child(this.githubBlock(t))

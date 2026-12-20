@@ -8,8 +8,10 @@
 //   start({ cwd, brief, title, background })  → a handle for the session it started in a new
 //                                                worktree of `cwd`, with `brief` as its whole prompt
 //   sessionId(handle)                          → the id the host gave that session, a string
-//   list()                                     → [{ id, name, prNumber?, archived? }] — the sessions
-//                                                the host holds, archived ones included where it keeps any
+//   list()                                     → [{ id, name, prNumber?, archived?, repository? }] —
+//                                                the sessions the host holds, archived ones included
+//                                                where it keeps any; `repository`, owner/name, where
+//                                                the host knows the one a session works in
 //   state(id)                                  → "working" | "waiting" | "idle"
 //   deliver(id, message, { dialog })           → sends one message to one session, starting a turn
 //                                                when it is idle (local ADR 0041 §3); with dialog,
@@ -59,13 +61,16 @@ export function sessionHost(host) {
 
 // One row of an adapter's list() in the port's shape. An adapter whose host names its fields
 // otherwise — Claude Desktop's list_sessions says `title` and `isArchived`, and its `name` is a
-// linked session's short handle, not its title — is read the same way: a `title` wins.
+// linked session's short handle, not its title — is read the same way: a `title` wins. A row
+// that names no repository reads `repository` null: unknown, never another one.
 export function portSession(row) {
+    const repository = typeof row?.repository === "string" ? row.repository.trim() : "";
     return {
         id: row?.id ?? row?.sessionId ?? null,
         name: String(row?.title ?? row?.name ?? ""),
         prNumber: Number.isInteger(row?.prNumber) ? row.prNumber : null,
         archived: (row?.archived ?? row?.isArchived) === true,
+        repository: repository || null,
     };
 }
 
