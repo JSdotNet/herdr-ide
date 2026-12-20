@@ -1,8 +1,8 @@
 // The Devbook tab's "This session" list (design artboards Main and Session): the chapters related
-// to the session the tab belongs to, each for one or more reasons — Referenced, its Backlog entry
+// to the session the tab belongs to, each for one or more reasons — Referenced, its entry
 // names it; Changed, its worktree changes it; Noted, an open note this session posted is on it.
 // A chapter the session only read is not related. Pure functions, no herdr import, so node --test
-// reads them; main.js reads the transcript, git and Backlog.
+// reads them; main.js reads the transcript, git and the notes.
 
 import { canonicalPath, chapterKey } from "./delivery-state.js";
 import { folderOf, headingsOf } from "./devbook-source.js";
@@ -25,6 +25,9 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // The run-plan-item marker an entry pasted into the session carries: "entry `<id>`".
 const ENTRY_MARKER = /\bentry `([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`/i;
 
+// The entry's title as pasted: the line under the marker's own, a leading `# ` left out.
+const PASTED_TITLE = /^:?[ \t]*\r?\n(?:[ \t]*\r?\n)*(?:#[ \t]+)?(\S[^\r\n]{0,199})/;
+
 const toolName = (name) => String(name ?? "").split("__").pop();
 
 const textOf = (content) => {
@@ -33,11 +36,51 @@ const textOf = (content) => {
   return content.filter((b) => b?.type === "text").map((b) => String(b.text ?? "")).join("\n");
 };
 
-// What the session's transcript says for the list, as the Activity pane reads its entry: a
-// `link_session` call names the entry, else the first pasted `entry` marker does; and each note
-// the session posted with devbook_post_note, its id from the call's answer.
+// What the session's transcript says for the list. A `link_session` call names its entry, else the
+// first pasted `entry` marker does, with the title under it (`pastedTitle`). `items` holds each entry
+// the session read or moved, as `read_item` and `transition` last answered it, by id. `notes` are the
+// ones it posted with devbook_post_note, each id from the call's answer. `pending` holds the calls
+// not answered yet.
 export function emptySessionFacts() {
-  return { entryId: null, linked: false, notes: [], pending: {} };
+  return { entryId: null, linked: false, pastedTitle: null, items: {}, notes: [], pending: {} };
+}
+
+// The entry the session works on, from its facts: { id, title, status, devbookReferences }, null when
+// it names none. The title is null, the status null and the references empty when its transcript
+// never says them.
+export function entryOf(facts) {
+  if (!facts?.entryId) return null;
+  const item = facts.items[facts.entryId] ?? {};
+  return { id: facts.entryId, title: item.title ?? facts.pastedTitle, status: item.status ?? null, devbookReferences: item.devbookReferences ?? [] };
+}
+
+// A tool answer's JSON object, null for anything else.
+function answerOf(content) {
+  try {
+    const parsed = JSON.parse(textOf(content));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+// The tools whose answers say what an entry is: read_item its title, status and references,
+// transition its status, set_devbook_references and list_devbook_references its references.
+const ITEM_TOOLS = new Set(["read_item", "transition", "set_devbook_references", "list_devbook_references"]);
+
+// Takes one of ITEM_TOOLS' answers into `facts.items`; a refused move still names the status.
+function foldItem(facts, tool, answer) {
+  if (!GUID.test(String(answer?.id ?? ""))) return;
+  const id = answer.id.toLowerCase();
+  const item = facts.items[id] ?? {};
+  if (typeof answer.status === "string") item.status = answer.status;
+  if (tool === "read_item") {
+    item.title = typeof answer.title === "string" ? answer.title : null;
+    item.devbookReferences = Array.isArray(answer.devbookReferences) ? answer.devbookReferences.filter((r) => typeof r === "string") : [];
+  } else if (Array.isArray(answer.references)) {
+    item.devbookReferences = answer.references.map((r) => r?.reference).filter((r) => typeof r === "string");
+  }
+  facts.items[id] = item;
 }
 
 // Folds one transcript line (parsed JSON) into the facts. A sub-agent's line counts for nothing.
@@ -45,8 +88,12 @@ export function foldSessionLine(facts, line) {
   if (!line || typeof line !== "object" || line.isSidechain) return facts;
   const content = line.message?.content;
   if (line.type === "user" && facts.entryId === null) {
-    const m = ENTRY_MARKER.exec(textOf(content));
-    if (m) facts.entryId = m[1].toLowerCase();
+    const text = textOf(content);
+    const m = ENTRY_MARKER.exec(text);
+    if (m) {
+      facts.entryId = m[1].toLowerCase();
+      facts.pastedTitle = PASTED_TITLE.exec(text.slice(m.index + m[0].length))?.[1] ?? null;
+    }
   }
   if (!Array.isArray(content)) return facts;
   for (const block of content) {
@@ -54,8 +101,12 @@ export function foldSessionLine(facts, line) {
       const tool = toolName(block.name);
       const input = block.input ?? {};
       if (tool === "link_session" && GUID.test(String(input.id ?? ""))) {
-        facts.entryId = String(input.id).toLowerCase();
+        const id = String(input.id).toLowerCase();
+        if (id !== facts.entryId) facts.pastedTitle = null;
+        facts.entryId = id;
         facts.linked = true;
+      } else if (ITEM_TOOLS.has(tool)) {
+        facts.pending[block.id] = { tool };
       } else if (tool === "devbook_post_note" && !input.replyTo && typeof input.address === "string") {
         facts.pending[block.id] = { address: input.address };
       }
@@ -63,6 +114,10 @@ export function foldSessionLine(facts, line) {
       const use = facts.pending[block.tool_use_id];
       delete facts.pending[block.tool_use_id];
       if (block.is_error) continue;
+      if (use.tool) {
+        foldItem(facts, use.tool, answerOf(block.content));
+        continue;
+      }
       const id = noteIdOf(textOf(block.content) || block.content);
       if (id && !facts.notes.some((n) => n.id === id)) facts.notes.push({ id, address: use.address });
     }
@@ -83,10 +138,17 @@ export function noteIdOf(answer) {
   return parsed && typeof parsed === "object" && !parsed.refused && typeof parsed.id === "string" && parsed.id ? parsed.id : null;
 }
 
-// Folds a transcript's text, a whole line at a time; a line that is not JSON is skipped.
+// What a line must hold to say anything foldSessionLine reads, besides the answer to a pending call:
+// one of its tools' names as a whole JSON string, bare or prefixed (`"mcp__backlog__read_item"`), or a
+// pasted marker.
+const TELLING = /"(?:[^"\\]*__)?(?:link_session|read_item|transition|set_devbook_references|list_devbook_references|devbook_post_note)"|\bentry `/i;
+
+// Folds a transcript's text, a whole line at a time; a line that is not JSON is skipped. Only a line
+// that can matter is parsed: a transcript is mostly other tools' output, and parsing is what a script
+// turn has no time for.
 export function foldSessionText(facts, text) {
   for (const raw of String(text ?? "").split("\n")) {
-    if (!raw.trim()) continue;
+    if (!TELLING.test(raw) && !Object.keys(facts.pending).some((id) => raw.includes(id))) continue;
     try {
       foldSessionLine(facts, JSON.parse(raw));
     } catch {

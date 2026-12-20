@@ -173,20 +173,21 @@ test("the chips: the entry building it, its tests or none linked yet, and its fe
     { id: "e2", title: "Elsewhere", status: "in_progress", devbookReferences: [`${REQ}#focus`, `#brain:${REQ}#my-day`] },
   ];
   const [built, planned] = view(REQ, requirements, { entries, session: { entryId: "E1" } }).sections[0].rules;
-  assert.deepEqual(built.chips.map((c) => c.label), ["Entry “Phone ticks” · in progress · this session", "Tests · 2 linked", "Feature · My day"]);
+  assert.deepEqual(built.chips.map((c) => c.label), ["Entry “Phone ticks” · this session", "Tests · 2 linked", "Feature · My day"]);
   assert.equal(built.chips[0].entryId, "e1");
   assert.equal(built.chips.at(-1).path, FEAT);
   assert.deepEqual(planned.chips.map((c) => c.kind), ["entry", "tests", "feature"]);
   assert.equal(planned.chips[1].label, "Tests · none linked yet");
 });
 
-test("an entry chip is an in-progress entry's, or the session's own whatever its status", () => {
+test("an entry chip is an open session's entry, or the session's own whatever its status", () => {
   const entries = [
-    { id: "d1", title: "Drafted", status: "draft", devbookReferences: [`${REQ}#my-day`] },
-    { id: "s1", title: "Mine", devbookReferences: [`${REQ}#my-day`] },
+    { id: "d1", title: "Finished", status: "done", devbookReferences: [`${REQ}#my-day`] },
+    { id: "o1", title: "Elsewhere", status: "ready", devbookReferences: [`${REQ}#my-day`] },
+    { id: "s1", title: "Mine", status: "done", devbookReferences: [`${REQ}#my-day`] },
   ];
   const [rule] = view(REQ, requirements, { entries, session: { entryId: "s1" } }).sections[0].rules;
-  assert.deepEqual(rule.chips.filter((c) => c.kind === "entry").map((c) => c.label), ["Entry “Mine” · this session"]);
+  assert.deepEqual(rule.chips.filter((c) => c.kind === "entry").map((c) => c.label), ["Entry “Elsewhere” · open session", "Entry “Mine” · this session"]);
 });
 
 test("a reference to a heading between the section and its rules lights the section's dot", () => {

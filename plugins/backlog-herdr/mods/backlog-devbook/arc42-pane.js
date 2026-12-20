@@ -13,7 +13,6 @@ import { bodyStart } from "./reading-header.js";
 import { openC4View } from "./c4-open.js";
 import { diagramRuns } from "./diagram-block-view.js";
 
-// The tab's paths: the worktree's chapter models, else the app tree's paths.
 // Every chapter path: the worktree's whole list (main.js's `paths`, read with the picked area's
 // chapters alone), else the tree's.
 export const pathsOf = (tab) => tab.paths ?? (tab.local ? tab.local.map((m) => m.path) : (tab.chapters?.contexts ?? []).flatMap((f) => (f.chapters ?? []).map((c) => c.path)));

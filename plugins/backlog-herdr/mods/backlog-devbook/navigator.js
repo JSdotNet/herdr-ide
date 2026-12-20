@@ -2,9 +2,9 @@
 // toggles and the chapter tree under them, as plain rows main.js draws. Pure functions, no herdr
 // import, so node --test reads it.
 //
-// The tree comes in devbook_list_chapters' shape (devbookOf's from the worktree, or the app's),
-// and each chapter's delivery — chapterDelivery's { state, counts } — in a Map by path; a chapter
-// with none (the app's tree, which has no Markdown) is never counted and never hidden.
+// The tree comes in devbook_list_chapters' shape (devbookOf's, from the worktree or the default
+// branch), and each chapter's delivery — chapterDelivery's { state, counts } — in a Map by path; a
+// chapter with none (not read yet) is never counted and never hidden.
 
 import { ORDER, STATES } from "./delivery-state.js";
 import { chapterMatches, chapterName, groupOf, searchWords } from "./devbook.js";

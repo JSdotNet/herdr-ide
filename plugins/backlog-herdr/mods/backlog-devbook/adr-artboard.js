@@ -10,69 +10,20 @@ import { v_flex, h_flex, TextView } from "gpui-base";
 import { colors, delivery as tones, fontWeight, state as stateInk } from "./backlog-theme.js";
 import { bareTitle, contextLeadOf, decisionRowsOf, recordOf, statusFacts, touchesOf, trackLineOf, trackOf } from "./adr-view.js";
 
-// How long a record's workflow state is kept before Backlog is asked again.
-const STATE_MS = 60_000;
-// At most this many pull requests are asked about for one decision record.
-const ASKED = 3;
-const held = new Map(); // repository|path → { at, state }
-
-// The session branch's own pull request, when it has one: a decision is decided in it.
-async function branchPullRequest(root) {
-  const out = await exec("gh", ["pr", "view", "--json", "number", "-q", ".number"], { cwd: root, timeout: 15_000 }).catch(() => null);
-  const n = out?.code === 0 ? Number.parseInt(String(out.stdout).trim(), 10) : NaN;
-  return Number.isFinite(n) && n > 0 ? n : null;
-}
-
-// The workflow state Backlog keeps for a record (devbook_get_state). A debt record is keyed by its
-// path; a decision by its path and the pull request it is decided in, so the session branch's own
-// pull request is asked first when the branch changes the record, then the ones its Status names,
-// newest first. null when none answers a state, or Backlog cannot be asked.
-async function readState({ backlog, repository, root, changed, path, record, markdown }) {
-  const key = `${repository}|${path}`;
-  const kept = held.get(key);
-  if (kept && Date.now() - kept.at < STATE_MS) return kept.state;
-  const ask = async (subject) => {
-    const answer = await backlog.call("devbook_get_state", { repository, subject });
-    return typeof answer?.state === "string" ? answer.state : null;
-  };
-  let state = null;
-  try {
-    if (record.subject === "debt") {
-      state = await ask({ kind: "debt", path });
-    } else {
-      const named = statusFacts(markdown).pullRequests.map(Number).reverse();
-      const own = changed && root ? await branchPullRequest(root) : null;
-      const candidates = [...new Set([own, ...named].filter((n) => n > 0))].slice(0, ASKED);
-      for (const pullRequest of candidates) {
-        state = await ask({ kind: "decision", path, pullRequest });
-        if (state) break;
-      }
-    }
-  } catch {
-    // Backlog away: the track falls back to the Status section's word, and asks again next time.
-    return null;
-  }
-  held.set(key, { at: Date.now(), state });
-  return state;
-}
-
-// What a record's view needs beyond its Markdown: { state, changed, base }.
-// - state: readState's answer; null with no GitHub remote;
+// What a record's view needs beyond its Markdown: { changed, base }.
 // - changed: whether this session's branch changes the file;
 // - base: the file at the branch's merge base — null when the branch adds it, undefined when it is
 //   unchanged or the merge base is unknown.
-export async function readRecordFacts({ backlog, repository, root, related, path, markdown }) {
-  const record = recordOf(path);
-  if (!record) return null;
+export async function readRecordFacts({ root, related, path }) {
+  if (!recordOf(path)) return null;
   const changed = Boolean(root && related?.changed?.has(path));
-  const state = repository ? await readState({ backlog, repository, root, changed, path, record, markdown }) : null;
   let base;
   if (changed && related?.base) {
     const was = related.renamed?.get(path) ?? path;
     const shown = await exec("git", ["-C", root, "show", `${related.base}:${was}`], { timeout: 10_000 }).catch(() => null);
     if (shown) base = shown.code === 0 ? shown.stdout : null;
   }
-  return { state, changed, base };
+  return { changed, base };
 }
 
 // Opens a link with the system; a failure says so under the chapter.
@@ -115,7 +66,7 @@ const outlined = (id, text, { accent = false, faint = false } = {}) => div().id(
 export function adrArtboard(view, t, { path, markdown, model, facts, text }) {
   const record = recordOf(path);
   const status = statusFacts(markdown);
-  const track = trackOf(record, status, facts?.state ?? null);
+  const track = trackOf(status);
   const rows = decisionRowsOf(markdown, { base: facts?.base, changed: facts?.changed === true, current: track.current });
   const lead = contextLeadOf(markdown);
   const touches = touchesOf(model, { models: view.everything ?? view.local ?? [], delivery: view.delivery ?? new Map() });

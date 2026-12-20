@@ -69,33 +69,34 @@ test("pull requests survive an Oxford comma, and a +10 is no plan", () => {
 
 test("an org record with no Status section reads its lead: inherited is decided", () => {
   const md = "# ADR 0003: Aspire\n\n```meta\nrelated: []\n```\n\nInherited from the organization's ADR 0003 (decided 2025-11-10).\n\n## Decision\n\nUse it.\n";
-  const r = recordOf(".devbook/arc42/adr/guidelines/0003-aspire.md");
-  assert.equal(STEPS[trackOf(r, statusFacts(md)).current], "Decided");
+  assert.equal(STEPS[trackOf(statusFacts(md)).current], "Decided");
 });
 
-test("the track's step: superseded, then built, then the kept state, then the Status word", () => {
-  const adr = recordOf(ADR);
-  const tdr = recordOf(".devbook/arc42/tdr/0002-x.md");
-  const step = (facts, state = null, r = adr) => STEPS[trackOf(r, facts, state).current];
+test("the track's step: superseded, then built, then the Status word", () => {
+  const step = (facts) => STEPS[trackOf(facts).current];
   assert.equal(step({ successor: "0090", built: true }), "Superseded");
-  assert.equal(step({ built: true }, "proposed"), "Built");
-  assert.equal(step({ word: "accepted" }, "proposed"), "Proposed");
-  assert.equal(step({ word: "proposed" }, "decided"), "Decided");
+  assert.equal(step({ built: true, word: "proposed" }), "Built");
   assert.equal(step({ word: "accepted" }), "Decided");
+  assert.equal(step({ word: "decided" }), "Decided");
   assert.equal(step({ word: "proposed" }), "Proposed");
   assert.equal(step({}), "Proposed");
-  assert.equal(step({ word: "identified" }, "resolved", tdr), "Built");
-  assert.equal(step({ word: "identified" }, "planned", tdr), "Decided");
-  assert.equal(step({ word: "identified" }, null, tdr), "Proposed");
-  assert.equal(trackOf(adr, {}, "declined").declined, true);
-  assert.deepEqual(trackOf(adr, { built: true }).steps.map((s) => s.phase), ["done", "done", "now", "off"]);
+  assert.equal(step({ word: "identified" }), "Proposed");
+  assert.equal(step({ word: "planned" }), "Decided");
+  assert.equal(step({ word: "in-progress" }), "Decided");
+  assert.equal(step({ word: "resolved" }), "Built");
+  assert.equal(trackOf({ word: "accepted" }).from, "status");
+  assert.equal(trackOf({ word: "mulling" }).from, "none");
+  assert.equal(trackOf({ word: "declined" }).declined, true);
+  assert.equal(trackOf({ word: "rejected" }).declined, true);
+  assert.equal(trackOf({ word: "accepted" }).declined, false);
+  assert.deepEqual(trackOf({ built: true }).steps.map((s) => s.phase), ["done", "done", "now", "off"]);
 });
 
 test("the line under the track: date, Local or Org, plans, then pull requests", () => {
   const md = record({ head: ["date: 2026-12-03"], status: "Accepted and built by `+plan-first-tasks` in PR #2018." });
   const model = chapterOf(ADR, md);
   const facts = statusFacts(md);
-  const line = trackLineOf(recordOf(ADR), model, facts, trackOf(recordOf(ADR), facts));
+  const line = trackLineOf(recordOf(ADR), model, facts, trackOf(facts));
   assert.deepEqual(line.map((p) => p.text), ["Decided 2026-12-03", "Local", "+plan-first-tasks", "PR #2018"]);
 });
 

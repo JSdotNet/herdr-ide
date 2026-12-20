@@ -1,11 +1,11 @@
 // The Devbook tab's delivery state: one of four states for every requirement, invariant and
 // chapter, on the one colour scale every view of the tab draws. Pure functions, no herdr import,
 // so node --test reads it; main.js hands in what it read (the chapter's Markdown, the sync
-// verdicts file, the in-progress entries, the branch's changed files).
+// verdicts file, the open sessions' entries, the branch's changed files).
 //
 // | State    | Rule                                                                         |
 // | Built    | a requirement's meta lists tests; an invariant's Enforced at names a place   |
-// | Building | an in-progress entry's Devbook references name it, or the branch changes its file |
+// | Building | an open session's entry references it, or the branch changes its file             |
 // | Planned  | neither                                                                      |
 // | Drift    | its latest sync verdict is code-ahead, spec-ahead or conflict                 |
 //
@@ -93,17 +93,20 @@ export function verdictsOf(text, repository) {
   return latest;
 }
 
-const IN_PROGRESS = new Set(["in_progress", "in-progress"]);
+const CLOSED = new Set(["done", "archived"]);
+
+// Whether an entry is still worked on, by the status its session last read; one never read is.
+export const isOpenEntry = (entry) => !CLOSED.has(String(entry?.status ?? "").trim().toLowerCase());
 
 // What the tab knows about the work in flight, for stateOf and chapterDelivery to ask:
 // - verdicts: verdictsOf's Map;
-// - entries: the entries list_entries listed, each as read_item answered it ({ status,
-//   devbookReferences }); only an in-progress one counts, and a #brain: reference never does;
+// - entries: the entries of the sessions open in herdr (./session-list.js entryOf), { status,
+//   devbookReferences }; only an open one counts, and a #brain: reference never does;
 // - changedFiles: the paths the session's branch changes (git diff --name-only against its base).
 export function deliveryContext({ verdicts = new Map(), entries = [], changedFiles = [] } = {}) {
   const referenced = new Set();
   for (const entry of entries ?? []) {
-    if (!entry || !IN_PROGRESS.has(String(entry.status ?? "").trim().toLowerCase())) continue;
+    if (!entry || !isOpenEntry(entry)) continue;
     for (const reference of entry.devbookReferences ?? []) {
       if (typeof reference !== "string" || reference.trim().startsWith("#brain:")) continue;
       const { path, anchor } = chapterKey(reference);
