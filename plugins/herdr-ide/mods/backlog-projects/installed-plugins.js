@@ -1,7 +1,8 @@
 // Which plugins a Claude folder has installed, for a row that shows only while the plugin its skill
 // comes from is there: an agent's `requires` (backlog-agents' agents.js AGENTS). Free of herdr, so
 // `node --test installed-plugins.test.mjs` can hold it; copied into backlog-area for the settings
-// dialog's Agents tab (tests/shared-copies.test.mjs holds the copy equal).
+// dialog's Agents tab and into backlog-projects for a project manager's Start
+// (tests/shared-copies.test.mjs holds the copies equal).
 
 import { accountFor } from "./agent-settings.js";
 

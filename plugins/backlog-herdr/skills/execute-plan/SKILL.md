@@ -46,7 +46,7 @@ Those assets are shared with Claude Desktop's `execute-plan`; where they name a 
 6. **Wait.** End the turn on the background wait. On each wake — its answer, or a note herdr typed in (`<hc>t7 exited …</hc>`, a block, an error) — run `children-call.mjs children`, then `hc read` each child whose turn ended.
    - Its last message's first line is its return: `pr <url>`, `done-before` or `blocked <stage>: …`. A child blocked on a dialog is waiting on the person: list it.
 7. **Stop.** Nothing ready or running: list each `task`/`test` with the prompts waiting on it, each blocked entry with reason and dependents, each pull request and handoff waiting on the person.
-   - Branch mode: open the closing pull request and link it on the sign-off; unless the orchestrator started this session, its `gh pr create` waits for the person to allow it (`hooks/pr-policy.mjs`): say so. Start the app for the next manual entry per **Manual entries**.
+   - Branch mode: open the closing pull request and link it on the sign-off; unless the orchestrator started this session, its `gh pr create` waits for the person to allow it (herdr-ide's `hooks/pr-policy.mjs`): say so. Start the app for the next manual entry per **Manual entries**.
 8. **Report** per entry: done before, landed (pull request), waiting, blocked, manual, handed off; the app's URLs and worktree; each child terminal still running, which ending this session ends.
    - The plan's tasks as the links `open_window` answers (`surface: "tasks"`, `plan: <tag>`, `target: "web"`), when it answers.
 
