@@ -1,4 +1,4 @@
-// Backlog's MCP listener, reached under the "Herdr mods" grant (plugins/backlog-herdr/README.md,
+// Backlog's MCP listener, reached under the "Herdr mods" grant (plugins/herdr-ide/README.md,
 // "A mod's grant on Backlog's listener"). The grant id and the port are read from the app's
 // settings.json; the bearer token comes from the headers helper the app installs beside it and is
 // kept in this object only, never written anywhere.

@@ -72,7 +72,7 @@ const TAKES = Object.freeze({ read: null, issues: null, diff: "path", file: "pat
 // A pull request as walkthrough.mjs reads one: a number, owner/name#number, or its github.com address.
 const PULL_REQUEST = /^(?:#?\d+|(?:https:\/\/github\.com\/)?[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.{1,2}[/#])[\w.-]+(?:\/pull\/|#)\d+(?:\/[a-z]+)?)$/;
 
-export const REASON = "backlog-herdr: this is a pull request's review session, held read-only: it changes no file of the clone and "
+export const REASON = "herdr-ide: this is a pull request's review session, held read-only: it changes no file of the clone and "
   + "posts nothing to GitHub — the person posts from the Remarks tab. Its shell runs one command only, alone, with no ;, &, |, <, >, $, "
   + "backtick or line break: `node <this plugin>/skills/pr-walkthrough/assets/walkthrough.mjs <command> <pull request> …` by the "
   + "script's absolute path, with no option before it: read|issues <pr>, diff <pr> [<path in the repository>], file <pr> <path in the "

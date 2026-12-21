@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copies what mods.lock.json names from an installed backlog-herdr plugin into herdr's app home,
+// Copies what mods.lock.json names from an installed herdr-ide plugin into herdr's app home,
 // checks every mod with `herdr-app check`, and stamps the plugin version once all of it passed.
 // The Backlog settings dialog's Mods tab runs it when the person clicks Update; nothing runs it on
 // its own. herdr reloads a mod or a layout when its files change, so the copy is the reload.

@@ -2,7 +2,7 @@
 // session start-claude.ps1 started with --backlog-unattended (BACKLOG_UNATTENDED plan or
 // orchestrator) opens a pull request unattended. Outside a herdr terminal (no HC_TERMINAL_ID) it
 // answers nothing.
-//   node --test plugins/backlog-herdr/tests/pr-policy.test.mjs
+//   node --test plugins/herdr-ide/tests/pr-policy.test.mjs
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

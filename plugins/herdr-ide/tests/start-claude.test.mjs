@@ -1,7 +1,7 @@
 // The start-claude.ps1 launcher every herdr start goes through, run in PowerShell 7 (skipped where
 // pwsh is not installed): it refuses bypassPermissions however it is asked for, and the resume
 // command it announces keeps the launch profile's flags.
-//   node --test plugins/backlog-herdr/tests/start-claude.test.mjs
+//   node --test plugins/herdr-ide/tests/start-claude.test.mjs
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -195,7 +195,7 @@ function launchStandIn(args, { token = "", env = {} } = {}) {
   if (process.platform === "win32") fs.writeFileSync(path.join(folder, "claude.cmd"), "@echo unattended=[%BACKLOG_UNATTENDED%]\r\n@echo worktree=[%BACKLOG_WORKTREE%]\r\n@echo review=[%BACKLOG_REVIEW%]\r\n@for %%a in (%*) do @echo arg=%%~a\r\n@exit /b 0\r\n");
   else fs.writeFileSync(path.join(folder, "claude"), STAND_IN_SH, { mode: 0o755 });
   try {
-    const all = { ...process.env, ...env, PATH: `${folder}${path.delimiter}${path.dirname(PWSH)}`, OSC7577_TOKEN: token };
+    const all = { ...process.env, CLAUDE_CONFIG_DIR: folder, ...env, PATH: `${folder}${path.delimiter}${path.dirname(PWSH)}`, OSC7577_TOKEN: token };
     return spawnSync(PWSH, ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LAUNCHER, ...args], { encoding: "utf8", env: all, timeout: 60_000 });
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
@@ -391,7 +391,7 @@ test("the launcher declares --backlog-worktree, the line the orchestrator reads 
   assert.match(fs.readFileSync(LAUNCHER, "utf8"), /^\s*# accepts: --backlog-worktree\s*$/m);
 });
 
-// A pull request's review session is marked for backlog-herdr's read-only hook (hooks/review-policy.mjs).
+// A pull request's review session is marked for herdr-ide's read-only hook (hooks/review-policy.mjs).
 // These three run wherever pwsh is: the stand-in is a shell script off Windows.
 test("--backlog-review sets BACKLOG_REVIEW=1 for claude and never reaches its arguments", { skip }, () => {
   const ran = launchStandIn(["--session-id", "0f8fad5b-d9cb-469f-a165-70867728950e", "--backlog-review", "--permission-mode", "auto", "--disallowedTools", "Edit,NotebookEdit,mcp__*", "task"]);
@@ -486,9 +486,9 @@ test("the resume command keeps -NoExit before -File when the launcher's own star
 });
 
 // Host plugins: Claude Desktop and herdr share ~/.claude/settings.json, so every start through the
-// launcher turns backlog-herdr on and backlog-desktop off. Claude Code keeps only the last
+// launcher turns herdr-ide on, backlog-desktop off, and backlog-herdr on only where it is installed. Claude Code keeps only the last
 // --settings, so the overlay is merged over the start's own into the one file claude gets.
-const OVERLAY = { "backlog-herdr@jsdotnet-backlog": true, "backlog-desktop@jsdotnet-backlog": false };
+const OVERLAY = { "herdr-ide@jsdotnet-backlog": true, "backlog-desktop@jsdotnet-backlog": false };
 
 // Each --settings value claude was handed, one per line of the stand-in's output, and the files' JSON.
 function settingsGiven(stdout) {
@@ -497,13 +497,49 @@ function settingsGiven(stdout) {
   return { args, values: at, json: at.map((file) => JSON.parse(fs.readFileSync(file, "utf8"))) };
 }
 
-test("claude gets one --settings that turns backlog-herdr on and backlog-desktop off", { skip: windowsOnly }, () => {
+test("claude gets one --settings that turns herdr-ide on and backlog-desktop off, and says nothing of a backlog-herdr that is not installed", { skip: windowsOnly }, () => {
   const ran = launchStandIn(["--permission-mode", "acceptEdits", "task"]);
   assert.equal(ran.status, 0, ran.stderr);
   const { args, values, json } = settingsGiven(ran.stdout);
   assert.equal(values.length, 1, args.join(" "));
   assert.deepEqual(json[0], { enabledPlugins: OVERLAY });
   assert.deepEqual(args.slice(2), ["--permission-mode", "acceptEdits", "task"]);
+});
+
+test("backlog-herdr is on only where the account's Claude folder lists it, and always off in a review session", { skip }, () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-"));
+  const ID = "backlog-herdr@jsdotnet-backlog";
+  const account = (name, text) => {
+    const dir = path.join(folder, name);
+    fs.mkdirSync(path.join(dir, "plugins"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "plugins", "installed_plugins.json"), text);
+    return dir;
+  };
+  const enabled = (args, env) => {
+    const ran = launchStandIn([...args, "task"], { env });
+    assert.equal(ran.status, 0, ran.stderr);
+    return settingsGiven(ran.stdout).json[0].enabledPlugins;
+  };
+  try {
+    const listed = account("listed", JSON.stringify({ version: 2, plugins: { [ID]: [{ scope: "user" }] } }));
+    const bare = account("bare", JSON.stringify({ version: 2, plugins: { [ID]: [], "backlog-herdr@other": [{}] } }));
+    const broken = account("broken", '{"plugins": {');
+    assert.deepEqual(enabled([], { CLAUDE_CONFIG_DIR: listed }), { ...OVERLAY, [ID]: true });
+    assert.deepEqual(enabled(["--config-dir", listed], { CLAUDE_CONFIG_DIR: bare }), { ...OVERLAY, [ID]: true }, "the start's own account counts");
+    for (const dir of [bare, broken]) assert.deepEqual(enabled(["--config-dir", dir], { CLAUDE_CONFIG_DIR: listed }), OVERLAY, dir);
+    assert.deepEqual(enabled(["--backlog-review"], { CLAUDE_CONFIG_DIR: listed }), { ...OVERLAY, [ID]: false });
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("the menu's own starts — Agents, Projects, New session — never mark a session unattended", () => {
+  const mods = path.join(path.dirname(LAUNCHER), "..", "mods");
+  for (const mod of fs.readdirSync(mods)) {
+    for (const file of fs.readdirSync(path.join(mods, mod)).filter((f) => f.endsWith(".js"))) {
+      assert.ok(!fs.readFileSync(path.join(mods, mod, file), "utf8").includes("--backlog-unattended"), `mods/${mod}/${file}`);
+    }
+  }
 });
 
 test("the overlay is merged over the start's own --settings file and inline JSON, the launcher's two plugins winning", { skip: windowsOnly }, () => {

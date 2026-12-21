@@ -393,16 +393,16 @@ test("an account folder outside the home folder is a Claude folder too: claude-f
   assert.deepEqual(claudeFolders(both, HOME), ["C:/Users/you/.claude", "D:/claude-work", "C:/Users/you/.claude-work"]);
 });
 
-test("an account's folder is warned about when it has no login or no backlog-herdr plugin", () => {
-  const installed = JSON.stringify({ version: 2, plugins: { "backlog-herdr@jsdotnet-backlog": [{ scope: "user" }] } });
+test("an account's folder is warned about when it has no login or no herdr-ide plugin", () => {
+  const installed = JSON.stringify({ version: 2, plugins: { "herdr-ide@jsdotnet-backlog": [{ scope: "user" }] } });
   assert.deepEqual(accountWarnings({ credentials: true, installedText: installed }), []);
   assert.deepEqual(accountWarnings({ credentials: false, installedText: installed }), ["no login (.credentials.json)"]);
-  assert.deepEqual(accountWarnings({ credentials: true, installedText: null }), ["no backlog-herdr plugin installed"]);
-  assert.deepEqual(accountWarnings({ credentials: true, installedText: "{not json" }), ["no backlog-herdr plugin installed"]);
+  assert.deepEqual(accountWarnings({ credentials: true, installedText: null }), ["no herdr-ide plugin installed"]);
+  assert.deepEqual(accountWarnings({ credentials: true, installedText: "{not json" }), ["no herdr-ide plugin installed"]);
 });
 
 test("a folder is logged in when its .claude.json names an oauthAccount, whatever holds the credentials", () => {
-  const installed = JSON.stringify({ plugins: { "backlog-herdr@jsdotnet-backlog": [] } });
+  const installed = JSON.stringify({ plugins: { "herdr-ide@jsdotnet-backlog": [] } });
   const claudeJson = JSON.stringify({ oauthAccount: { emailAddress: "you@example.com" } });
   assert.deepEqual(accountWarnings({ credentials: false, claudeJson, installedText: installed }), []);
   assert.deepEqual(accountWarnings({ credentials: false, claudeJson: "{not json", installedText: installed }), ["no login (.credentials.json)"]);
@@ -410,7 +410,7 @@ test("a folder is logged in when its .claude.json names an oauthAccount, whateve
 });
 
 test("on macOS a folder with neither signal is not called logged out: the keychain is not checked", () => {
-  const installed = JSON.stringify({ plugins: { "backlog-herdr@jsdotnet-backlog": [] } });
+  const installed = JSON.stringify({ plugins: { "herdr-ide@jsdotnet-backlog": [] } });
   assert.deepEqual(accountWarnings({ credentials: false, claudeJson: null, installedText: installed, platform: "darwin" }), ["login not checked (macOS keeps it in the keychain)"]);
   assert.deepEqual(accountWarnings({ credentials: false, claudeJson: JSON.stringify({ oauthAccount: {} }), installedText: installed, platform: "darwin" }), []);
 });

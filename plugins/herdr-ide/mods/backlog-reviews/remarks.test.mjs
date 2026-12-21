@@ -1,6 +1,6 @@
 // The remarks of a pull request: the shared store's changes, two writers at once, remarks.mjs, the
 // status and marks review-session.mjs answers, and the Remarks tab's states and counts.
-//   node --test plugins/backlog-herdr/mods/backlog-reviews/remarks.test.mjs
+//   node --test plugins/herdr-ide/mods/backlog-reviews/remarks.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";

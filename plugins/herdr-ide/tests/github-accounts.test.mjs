@@ -1,6 +1,6 @@
 // The GitHub account per repository: the stored choices, gh's accounts, what the dialog shows, and
 // running gh for a repository as its account without a token reaching any output.
-//   node --test plugins/backlog-herdr/tests/github-accounts.test.mjs
+//   node --test plugins/herdr-ide/tests/github-accounts.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

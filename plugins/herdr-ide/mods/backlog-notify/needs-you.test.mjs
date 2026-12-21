@@ -1,4 +1,4 @@
-// node --test plugins/backlog-herdr/mods/backlog-notify/needs-you.test.mjs
+// node --test plugins/herdr-ide/mods/backlog-notify/needs-you.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as needsYou from "./needs-you.js";

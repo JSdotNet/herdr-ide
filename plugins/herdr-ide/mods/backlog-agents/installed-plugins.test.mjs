@@ -45,8 +45,8 @@ test("installedFor reads each requiring agent's own Claude folder; a read that f
     return files[file] ?? null;
   };
   const got = await installedFor(agentsFrom(), settings, { home: HOME, readText });
-  assert.deepEqual([...got], [["tend-brain", true]], "the Goal tracker's read failed: unknown, so no row yet");
-  assert.deepEqual(asked, [`${HOME}/.claude/plugins/installed_plugins.json`, "D:/claude-work/plugins/installed_plugins.json"]);
+  assert.deepEqual([...got], [["orchestrator", false], ["tend-brain", true]], "the Goal tracker's read failed: unknown, so no row yet");
+  assert.deepEqual(asked, [`${HOME}/.claude/plugins/installed_plugins.json`, `${HOME}/.claude/plugins/installed_plugins.json`, "D:/claude-work/plugins/installed_plugins.json"]);
   assert.deepEqual([...(await installedFor(agentsFrom(), settings, { home: HOME, readText: async () => null }))], []);
 });
 
@@ -56,7 +56,7 @@ test("installedFor keeps the earlier answer when a read says nothing, and change
   const failing = await installedFor(agentsFrom(), settings, { home: HOME, readText: () => '{"plugins": {', previous: before });
   assert.deepEqual([...failing], [["tend-brain", true], ["goal-tracker", true]], "a half-written file hides no row");
   const removed = await installedFor(agentsFrom(), settings, { home: HOME, readText: () => listing({ "backlog-herdr@m": [{}] }), previous: before });
-  assert.deepEqual([...removed], [["tend-brain", false], ["goal-tracker", false]], "uninstalled: the rows go");
+  assert.deepEqual([...removed], [["orchestrator", true], ["tend-brain", false], ["goal-tracker", false]], "uninstalled: the rows go");
 });
 
 test("installedAnywhere: installed in any of the folders, so the settings dialog can still move an agent to the account that has it", async () => {
@@ -65,20 +65,20 @@ test("installedAnywhere: installed in any of the folders, so the settings dialog
     if (file.startsWith("E:/")) throw new Error("denied");
     return files[file] ?? null;
   };
-  assert.deepEqual([...(await installedAnywhere(agentsFrom(), [`${HOME}/.claude`, "E:/x", "D:/claude-work"], { readText }))], [["tend-brain", true], ["goal-tracker", true]]);
-  assert.deepEqual([...(await installedAnywhere(agentsFrom(), [`${HOME}/.claude`, "E:/x"], { readText }))], [["tend-brain", false], ["goal-tracker", false]]);
-  assert.deepEqual([...(await installedAnywhere(agentsFrom(), [], { readText }))], [["tend-brain", false], ["goal-tracker", false]]);
+  assert.deepEqual([...(await installedAnywhere(agentsFrom(), [`${HOME}/.claude`, "E:/x", "D:/claude-work"], { readText }))], [["orchestrator", false], ["tend-brain", true], ["goal-tracker", true]]);
+  assert.deepEqual([...(await installedAnywhere(agentsFrom(), [`${HOME}/.claude`, "E:/x"], { readText }))], [["orchestrator", false], ["tend-brain", false], ["goal-tracker", false]]);
+  assert.deepEqual([...(await installedAnywhere(agentsFrom(), [], { readText }))], [["orchestrator", false], ["tend-brain", false], ["goal-tracker", false]]);
 });
 
 test("a row shows only while the plugin its agent needs is installed where it starts; not known yet reads as not installed", () => {
   const all = agentsFrom();
   const keys = (list) => list.map((a) => a.key);
-  assert.deepEqual(keys(shownAgents(all, new Map([["tend-brain", true], ["goal-tracker", true]]))), ["orchestrator", "tend-brain", "goal-tracker", "assistant"]);
-  assert.deepEqual(keys(shownAgents(all, new Map([["tend-brain", false], ["goal-tracker", false]]))), ["orchestrator", "assistant"]);
-  assert.deepEqual(keys(shownAgents(all, new Map())), ["orchestrator", "assistant"]);
-  assert.deepEqual(keys(shownAgents(all, null)), ["orchestrator", "assistant"]);
-  assert.deepEqual(keys(shownAgents(all, new Map([["goal-tracker", true]]))), ["orchestrator", "goal-tracker", "assistant"]);
-  assert.deepEqual(keys(shownAgents(all, new Map([["tend-brain", false]]), (a) => a.key === "tend-brain")), ["orchestrator", "tend-brain", "assistant"], "a running agent keeps its row and its Stop");
+  assert.deepEqual(keys(shownAgents(all, new Map([["orchestrator", true], ["tend-brain", true], ["goal-tracker", true]]))), ["orchestrator", "tend-brain", "goal-tracker", "assistant"]);
+  assert.deepEqual(keys(shownAgents(all, new Map([["orchestrator", true], ["tend-brain", false], ["goal-tracker", false]]))), ["orchestrator", "assistant"]);
+  assert.deepEqual(keys(shownAgents(all, new Map())), ["assistant"]);
+  assert.deepEqual(keys(shownAgents(all, null)), ["assistant"]);
+  assert.deepEqual(keys(shownAgents(all, new Map([["orchestrator", false], ["goal-tracker", true]]))), ["goal-tracker", "assistant"]);
+  assert.deepEqual(keys(shownAgents(all, new Map([["tend-brain", false]]), (a) => a.key === "tend-brain")), ["tend-brain", "assistant"], "a running agent keeps its row and its Stop");
 });
 
 test("the Agents mod draws and commands only the shown agents, reading each one's installed_plugins.json", () => {

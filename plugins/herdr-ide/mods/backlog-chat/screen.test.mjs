@@ -1,4 +1,4 @@
-// node --test plugins/backlog-herdr/mods/backlog-chat/screen.test.mjs
+// node --test plugins/herdr-ide/mods/backlog-chat/screen.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cleanScreen, promptGone, pickMono, MONO_FACES, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel, turnOver, screenHeight, SCREEN_PAD } from "./screen.js";

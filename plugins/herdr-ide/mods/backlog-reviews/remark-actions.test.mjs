@@ -1,7 +1,7 @@
 // What a press in the Remarks tab runs (remark-actions.js): the post-review.mjs command of the bar,
 // when a press may post, what a posted answer clears, and the queue the decisions go through.
 // main.js imports herdr and cannot be loaded here, so its use of them is read from its text.
-//   node --test plugins/backlog-herdr/mods/backlog-reviews/remark-actions.test.mjs
+//   node --test plugins/herdr-ide/mods/backlog-reviews/remark-actions.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -1,4 +1,4 @@
-// node --test plugins/backlog-herdr/mods/backlog-changes/change-notes.test.mjs
+// node --test plugins/herdr-ide/mods/backlog-changes/change-notes.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -440,17 +440,8 @@ test("herdrHost marks every start — a project manager's entry, an app-queued p
 });
 
 test("the orchestrator's launcher check reads the launcher's declaration", () => {
-    assert.equal(launcherMarks(fs.readFileSync(path.join(HERE, "..", "scripts", "start-claude.ps1"), "utf8")), true);
+    assert.equal(launcherMarks(fs.readFileSync(path.join(HERE, "..", "..", "herdr-ide", "scripts", "start-claude.ps1"), "utf8")), true);
     assert.equal(launcherMarks("# an older launcher\n"), false);
-});
-
-test("the menu's own starts — Agents, Projects, New session — never mark a session unattended", () => {
-    const mods = path.join(HERE, "..", "mods");
-    for (const mod of fs.readdirSync(mods)) {
-        for (const file of fs.readdirSync(path.join(mods, mod)).filter((f) => f.endsWith(".js"))) {
-            assert.ok(!fs.readFileSync(path.join(mods, mod, file), "utf8").includes("--backlog-unattended"), `mods/${mod}/${file}`);
-        }
-    }
 });
 
 test("with no account configured a start records no account, and Default chosen on purpose clears the inherited one", async () => {
@@ -478,7 +469,7 @@ test("with no account configured a start records no account, and Default chosen 
 
 // ── Clean Up ────────────────────────────────────────────────────────────────────────────────
 
-const LAUNCHER_FILE = path.join(HERE, "..", "scripts", "start-claude.ps1");
+const LAUNCHER_FILE = path.join(HERE, "..", "..", "herdr-ide", "scripts", "start-claude.ps1");
 
 test("a start hands the launcher its worktree as --backlog-worktree, when the launcher takes it", async () => {
     assert.deepEqual(launchArgv({ launcher: LAUNCHER, transcriptId: "i", marks: true, worktree: "D:/w/x" }).slice(-10),

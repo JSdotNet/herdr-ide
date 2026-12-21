@@ -45,12 +45,12 @@ export function opensPullRequest(command) {
   return typeof command === "string" && PR_CREATE.test(command);
 }
 
-export const REASON = "backlog-herdr: only sessions that execute-plan or the orchestrator started "
+export const REASON = "herdr-ide: only sessions that execute-plan or the orchestrator started "
   + "(the project manager's go through the orchestrator) open a pull request on their own. This session was not "
   + "started by them, so the person allows this gh pr create or not. If it is not allowed, or the person cannot "
   + "be asked here, stop at Personal Validation and ask the person to open the pull request.";
 
-export const DENY_REASON = "backlog-herdr: only sessions that execute-plan or the orchestrator started "
+export const DENY_REASON = "herdr-ide: only sessions that execute-plan or the orchestrator started "
   + "(the project manager's go through the orchestrator) open a pull request on their own, and this session's "
   + "permission mode lets no prompt reach the person. Opening this pull request needs the person: stop at "
   + "Personal Validation and ask them to open it; they can run `!gh pr create` themselves.";

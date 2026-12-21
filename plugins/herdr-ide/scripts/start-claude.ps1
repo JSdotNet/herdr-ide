@@ -37,15 +37,17 @@
   It never answers a dialog Claude Code shows, nor records workspace trust for it.
 
   Claude Desktop and herdr share ~/.claude/settings.json, so the launcher scopes the Backlog plugins
-  to herdr: claude gets one --settings file whose enabledPlugins sets backlog-herdr@jsdotnet-backlog
-  true and backlog-desktop@jsdotnet-backlog false, merged over every --settings value the arguments
-  carry (Claude Code keeps only the last --settings), written under the temp folder and named by its
-  content. The resume command keeps the arguments as given, so a restore merges again.
+  to herdr: claude gets one --settings file whose enabledPlugins sets herdr-ide@jsdotnet-backlog true
+  and backlog-desktop@jsdotnet-backlog false, and backlog-herdr@jsdotnet-backlog true only where the
+  Claude folder claude starts under lists it as installed — false in a --backlog-review session, since
+  one before the split carries a review hook of its own that refuses herdr-ide's scripts. It is merged
+  over every --settings value the arguments carry (Claude Code keeps only the last --settings),
+  written under the temp folder and named by its content. The resume command keeps the arguments as given, so a restore merges again.
 
   --backlog-unattended <plan|orchestrator> is the launcher's own option, never claude's: execute-plan
   passes plan for its entry sessions and the orchestrator passes orchestrator for each session it
   starts. The launcher takes it out of claude's arguments, sets BACKLOG_UNATTENDED to its value in
-  claude's environment — the marker backlog-herdr's pull-request hook (hooks/pr-policy.mjs) reads to
+  claude's environment — the marker herdr-ide's pull-request hook (hooks/pr-policy.mjs) reads to
   let such a session open a pull request unattended — and keeps it in the resume command, so a
   restored terminal stays marked. Without it, BACKLOG_UNATTENDED is cleared, so a marked shell
   passes no marker on. Any other value, or none, is refused with exit code 2. The starters read the
@@ -63,7 +65,7 @@
 
   --backlog-review is the launcher's own flag as well: the Reviews mod passes it for a pull request's
   review session. The launcher takes it out of claude's arguments, sets BACKLOG_REVIEW to 1 in
-  claude's environment — the marker backlog-herdr's review hook (hooks/review-policy.mjs) reads to
+  claude's environment — the marker herdr-ide's review hook (hooks/review-policy.mjs) reads to
   hold such a session read-only and unable to post — and keeps it in the resume command, so a
   restored review session stays held. Without it, BACKLOG_REVIEW is cleared, so a marked shell
   passes no marker on. The Reviews mod reads the line below:
@@ -355,12 +357,29 @@ if ($resumable) {
   }
 }
 
-# Each host loads only its own Backlog plugin: herdr this one, never backlog-desktop, whatever the
-# shared ~/.claude/settings.json enables. Claude Code keeps only the last --settings, so the overlay
+# Whether the Claude folder claude starts under lists an install of plugin $Id. A file that is absent
+# or cannot be read lists none.
+function Test-PluginInstalled {
+  param([string]$Id)
+
+  $userHome = if ($IsWindows -and $env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+  $folder = if ($configDir) { $configDir }
+    elseif (-not $defaultAccount -and $env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR }
+    else { Join-Path $userHome '.claude' }
+  try {
+    $listing = Get-Content -LiteralPath (Join-Path $folder 'plugins/installed_plugins.json') -Raw -ErrorAction Stop | ConvertFrom-Json
+    return @($listing.plugins.$Id | Where-Object { $_ }).Count -gt 0
+  } catch { return $false }
+}
+
+# Each host loads only its own Backlog plugins: herdr this one and backlog-herdr, never
+# backlog-desktop, whatever the shared ~/.claude/settings.json enables. Claude Code keeps only the last --settings, so the overlay
 # is merged over every --settings value the start carries — each already checked above — into one
 # file claude gets in their place. The resume command, announced above, keeps the arguments as
 # given, so a restore merges again.
-$hostPlugins = [ordered]@{ 'backlog-herdr@jsdotnet-backlog' = $true; 'backlog-desktop@jsdotnet-backlog' = $false }
+$hostPlugins = [ordered]@{ 'herdr-ide@jsdotnet-backlog' = $true; 'backlog-desktop@jsdotnet-backlog' = $false }
+if ($review) { $hostPlugins['backlog-herdr@jsdotnet-backlog'] = $false }
+elseif (Test-PluginInstalled -Id 'backlog-herdr@jsdotnet-backlog') { $hostPlugins['backlog-herdr@jsdotnet-backlog'] = $true }
 
 function Get-HostSettingsArguments {
   param([string[]]$Arguments)

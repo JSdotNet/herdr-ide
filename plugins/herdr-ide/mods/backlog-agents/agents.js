@@ -15,7 +15,7 @@ export const LABEL = "backlog.agent";
 // names the row's glyph, `<icon>.svg` beside this file. `requires` names the plugin, other than this
 // one, that holds the agent's skill: its row shows only while that plugin is installed (./installed-plugins.js).
 export const AGENTS = [
-  { key: "orchestrator", title: "Orchestrator", skill: "/backlog-herdr:orchestrator", pace: 30, icon: "network" },
+  { key: "orchestrator", title: "Orchestrator", skill: "/backlog-herdr:orchestrator", pace: 30, icon: "network", requires: "backlog-herdr" },
   { key: "tend-brain", title: "tend-brain", skill: "/backlog-tools:tend-brain", pace: 30, icon: "brain", requires: "backlog-tools" },
   { key: "goal-tracker", title: "Goal tracker", skill: "/backlog-tools:track-goals", pace: 30, icon: "target", requires: "backlog-tools" },
   { key: "assistant", title: "Assistant", skill: null, pace: null, icon: "chat" },

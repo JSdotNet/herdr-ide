@@ -1,5 +1,5 @@
 // The Walkthrough tab of a pull request's page: each state it draws and the jump a step publishes.
-//   node --test plugins/backlog-herdr/mods/backlog-reviews/walkthrough-tab.test.mjs
+//   node --test plugins/herdr-ide/mods/backlog-reviews/walkthrough-tab.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { STARTING, WAITING, cardsOf } from "./review-session.js";

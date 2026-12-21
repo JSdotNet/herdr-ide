@@ -2,7 +2,7 @@
 // which repository it is and what a click on a line can note; change-notes.js has the notes
 // themselves. main.js draws it; changes.test.mjs holds it.
 
-// The menu's selected session (plugins/backlog-herdr/README.md, "The menu column"):
+// The menu's selected session (plugins/herdr-ide/README.md, "The menu column"):
 // { terminal, tab, from }, written by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
 const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};

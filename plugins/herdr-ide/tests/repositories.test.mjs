@@ -1,6 +1,6 @@
 // The IDE's own repository list: its file, its changes, what the dialog learns through git, and that
 // no mod asks the Backlog app for it.
-//   node --test plugins/backlog-herdr/tests/repositories.test.mjs
+//   node --test plugins/herdr-ide/tests/repositories.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

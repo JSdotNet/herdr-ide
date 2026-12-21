@@ -1,5 +1,5 @@
 // The Backlog layout settings (mods/backlog-area/layout-settings.js) against the real layout.
-//   node --test plugins/backlog-herdr/tests/layout-settings.test.mjs
+//   node --test plugins/herdr-ide/tests/layout-settings.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

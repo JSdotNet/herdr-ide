@@ -1,5 +1,5 @@
 // layouts/backlog.json against the layout shape herdr-app 0.1.20 accepts.
-//   node --test plugins/backlog-herdr/tests/layout.test.mjs
+//   node --test plugins/herdr-ide/tests/layout.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

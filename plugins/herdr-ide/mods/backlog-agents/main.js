@@ -8,8 +8,8 @@
 // opens its pinned tab in the agent's folder — asking for one with the folder picker when none is
 // set; a stopped agent's Start resumes the conversation it had, and a click on its row opens the
 // tab it left. props: { agents?: { <key>: { folder?, pace?, skill? } }, launcher? } (./agents.js).
-// An agent whose skill is another plugin's (`requires`: tend-brain and the Goal tracker need
-// backlog-tools) has a row only while that plugin is in the installed_plugins.json of the Claude
+// An agent whose skill is another plugin's (`requires`: the orchestrator needs backlog-herdr,
+// tend-brain and the Goal tracker backlog-tools) has a row only while that plugin is in the installed_plugins.json of the Claude
 // folder it starts under, read at start and then at most once a minute; a running agent keeps its row.
 //
 // The gear on the header opens the Agents tab of the Backlog settings dialog (backlog-area): a folder

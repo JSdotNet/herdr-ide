@@ -1,4 +1,4 @@
-// node --test plugins/backlog-herdr/mods/backlog-chat/session.test.mjs
+// node --test plugins/herdr-ide/mods/backlog-chat/session.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { followed, titleParts, stateWord, subtitle, sessionTitle, dispatched, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE } from "./session.js";

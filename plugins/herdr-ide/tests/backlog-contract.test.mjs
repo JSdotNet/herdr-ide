@@ -1,7 +1,7 @@
 // The only checks that hold the plugin to Backlog's source: what a mod sends Backlog and reads back
 // can really break a mod, so these two stay. The plugin owns everything else it once copied — its
 // theme (theme/tokens.json), its texts and its devbook fixtures — and follows no Backlog file.
-//   node --test plugins/backlog-herdr/tests/backlog-contract.test.mjs
+//   node --test plugins/herdr-ide/tests/backlog-contract.test.mjs
 //
 // Backlog's source is read from BACKLOG_SOURCE, else from the checkout this plugin sits in; with
 // neither, each check skips with its reason.

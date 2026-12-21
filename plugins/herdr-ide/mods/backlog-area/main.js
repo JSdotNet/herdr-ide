@@ -22,7 +22,7 @@
 // repositories, each with its short name, clone folder and whether it is shown, kept in
 // <app home>/backlog/repositories.json (./repositories.js); while it is empty the tab offers the ones
 // the IDE already knows (./find-repositories.js). Mods: the mods'
-// self-update (./mods-update.js), offered when the installed backlog-herdr plugin is newer than the
+// self-update (./mods-update.js), offered when the installed herdr-ide plugin is newer than the
 // stamp the last copy left: one click runs the plugin's scripts/install-mods.mjs. Never on its own.
 // With props.stack the strip also draws one tab per child of that stack, by its `title`: herdr-app
 // 0.1.20 takes a stack `header` only as an object naming a mod, not the "tabs" shorthand.
@@ -255,7 +255,7 @@ function outOfFull() {
   return shown.length > 0 ? applyTo(layout(), shown) : layout();
 }
 
-// The installed backlog-herdr plugin, the newest in ~/.claude and the accounts' folders, and the
+// The installed herdr-ide plugin, the newest in ~/.claude and the accounts' folders, and the
 // mods' stamp, read once per dialog open and after an update: { plugin, state } (./mods-update.js
 // updateState).
 async function loadModsUpdate() {
@@ -301,7 +301,7 @@ const pluginCacheFile = (account = null) => ensurePluginCacheFile({
 
 // What each account's folder lacks to run the agents: a login (.credentials.json, or an
 // oauthAccount in its .claude.json; unchecked on macOS, whose keychain is not read), the
-// backlog-herdr plugin. By id. A folder outside the home folder is not read at all — herdr would
+// herdr-ide plugin. By id. A folder outside the home folder is not read at all — herdr would
 // refuse it with a message — and is warned about for that alone.
 // installedAnywhere over the Agents tab's agents and every Claude folder an agent may start under
 // (~/.claude and the accounts'): an agent's rows show while some account has its plugin, so it can be
@@ -392,7 +392,7 @@ async function loadGithubAccounts() {
 // key, title and the plugin each requires (tests/layout-settings.test.mjs holds the two lists
 // together). One that requires a plugin has rows only while it is installed (./installed-plugins.js).
 export const AGENT_FOLDERS = Object.freeze([
-  { key: "orchestrator", title: "Orchestrator" },
+  { key: "orchestrator", title: "Orchestrator", requires: "backlog-herdr" },
   { key: "tend-brain", title: "tend-brain", requires: "backlog-tools" },
   { key: "goal-tracker", title: "Goal tracker", requires: "backlog-tools" },
   { key: "assistant", title: "Assistant" },
@@ -606,9 +606,9 @@ export default class Area extends View {
     const script = `${m.plugin.installPath}/scripts/install-mods.mjs`;
     cx.spawn(async (cx) => {
       try {
-        // A backlog-herdr before 0.17.0 ships no installer: say so rather than node's error.
+        // An install whose folder is gone: say so rather than node's error.
         if ((await claudeFs.readText(script)) === null) {
-          throw new Error(`backlog-herdr ${m.plugin.version} has no scripts/install-mods.mjs at ${m.plugin.installPath}: one before 0.17.0, or an install whose folder is gone. Update the plugin, or run install-herdr.ps1`);
+          throw new Error(`herdr-ide ${m.plugin.version} has no scripts/install-mods.mjs at ${m.plugin.installPath}: its install folder is gone. Update the plugin, or run install-herdr.ps1`);
         }
         const r = await exec("node", [script, "--home", appHome(), "--json"], { timeout: 120000 });
         let summary = null;

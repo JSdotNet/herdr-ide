@@ -1,4 +1,4 @@
-// node --test plugins/backlog-herdr/mods/backlog-notify/notifications.test.mjs
+// node --test plugins/herdr-ide/mods/backlog-notify/notifications.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FROM, PART, EMPTY, NOTHING_MATCHES, ANSWER_LABEL, ANSWER_PLACEHOLDER, reviewTabs, listOf, sectionsOf, pageEmpty, answerField, moved, refiltered, pageShown, pageOrder, currentOf, settledPick, leftPick, linkTarget, nextAfterAnswer, evidenceOf } from "./notifications.js";

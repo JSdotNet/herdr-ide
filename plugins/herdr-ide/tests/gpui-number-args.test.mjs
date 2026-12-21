@@ -1,5 +1,5 @@
 // The mods' gpui-kit calls against the style methods that take a number.
-//   node --test plugins/backlog-herdr/tests/gpui-number-args.test.mjs
+//   node --test plugins/herdr-ide/tests/gpui-number-args.test.mjs
 //
 // herdr-app's binding refuses a missing number — `div().flex_shrink()` throws "expected a number,
 // got nil" and the whole view stops rendering — while node and `herdr-app check` both accept it.

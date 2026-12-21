@@ -1,5 +1,5 @@
 // backlog-theme.js against tokens.json, the plugin's own design tokens it is generated from.
-//   node --test plugins/backlog-herdr/tests/theme.test.mjs
+//   node --test plugins/herdr-ide/tests/theme.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -53,9 +53,9 @@ test("every herdr theme colour is a #rrggbb from the module's tokens", () => {
 });
 
 test("the module and the layout are what generate.mjs writes from tokens.json", () => {
-  assert.equal(lf(fs.readFileSync(MODULE, "utf8")), buildModule(tokensText, fs.readFileSync(HELPERS, "utf8")), "run node plugins/backlog-herdr/theme/generate.mjs");
+  assert.equal(lf(fs.readFileSync(MODULE, "utf8")), buildModule(tokensText, fs.readFileSync(HELPERS, "utf8")), "run node plugins/herdr-ide/theme/generate.mjs");
   const layout = fs.readFileSync(LAYOUT, "utf8");
-  assert.equal(lf(layout), lf(buildLayout(layout, tokensText)), "run node plugins/backlog-herdr/theme/generate.mjs");
+  assert.equal(lf(layout), lf(buildLayout(layout, tokensText)), "run node plugins/herdr-ide/theme/generate.mjs");
 });
 
 test("layouts/backlog.json sets the theme, the colours and the fonts from the module", () => {

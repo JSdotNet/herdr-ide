@@ -1,4 +1,4 @@
-// node --test plugins/backlog-herdr/mods/backlog-chat/markdown.test.mjs
+// node --test plugins/herdr-ide/mods/backlog-chat/markdown.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { closesFence, fenceOpener, hardBreaks } from "./markdown.js";

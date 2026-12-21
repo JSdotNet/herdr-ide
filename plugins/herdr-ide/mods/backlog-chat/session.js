@@ -4,7 +4,7 @@
 
 import { sessionOf } from "./needs-you.js";
 
-// The menu's selected session (plugins/backlog-herdr/README.md, "The Agents menu"):
+// The menu's selected session (plugins/herdr-ide/README.md, "The Agents menu"):
 // { terminal, tab, from }, written by backlog-agents and its sibling menu mods.
 export const SELECTED = "backlog.selected";
 

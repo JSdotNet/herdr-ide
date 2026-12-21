@@ -1,7 +1,7 @@
 // Posting the approved remarks as one review: post-review.mjs (the request, the moved head, the lost
 // answer, a refusal) against recorded gh answers, and the Remarks tab's bar (remarks-tab.js postBarOf).
 // Nothing is sent to GitHub.
-//   node --test plugins/backlog-herdr/mods/backlog-reviews/post-review.test.mjs
+//   node --test plugins/herdr-ide/mods/backlog-reviews/post-review.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -1,4 +1,4 @@
-// node --test plugins/backlog-herdr/mods/backlog-chat/deferred-picks.test.mjs
+// node --test plugins/herdr-ide/mods/backlog-chat/deferred-picks.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as picks from "./deferred-picks.js";

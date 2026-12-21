@@ -1,5 +1,5 @@
 // A pull request's page: review.mjs (the overview, the fetch) and review-page.js (what it draws).
-//   node --test plugins/backlog-herdr/mods/backlog-reviews/review.test.mjs
+//   node --test plugins/herdr-ide/mods/backlog-reviews/review.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

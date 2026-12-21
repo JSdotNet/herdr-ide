@@ -37,12 +37,12 @@ export const REVIEW_OPTION = "--backlog-review";
 
 // The skills a card runs, in card order. `output` is what marks it done (review-session.mjs status).
 export const SKILLS = Object.freeze([
-  Object.freeze({ id: "walk", title: "Walkthrough", command: "/backlog-herdr:pr-walkthrough", skill: "pr-walkthrough", what: "Claude explains what changed and why, in the best order to read it.", act: "Walk me through it" }),
-  Object.freeze({ id: "review", title: "Review", command: "/backlog-herdr:pr-review", skill: "pr-review", what: "Claude looks for problems and drafts remarks. You decide which ones are posted.", act: "Review it" }),
+  Object.freeze({ id: "walk", title: "Walkthrough", command: "/herdr-ide:pr-walkthrough", skill: "pr-walkthrough", what: "Claude explains what changed and why, in the best order to read it.", act: "Walk me through it" }),
+  Object.freeze({ id: "review", title: "Review", command: "/herdr-ide:pr-review", skill: "pr-review", what: "Claude looks for problems and drafts remarks. You decide which ones are posted.", act: "Review it" }),
 ]);
 
 export const NO_CLONE_CARD = "Clone this repository first, then set its clone folder in Backlog settings, Repositories: the session works there.";
-export const NO_POLICY_CARD = "Install or update the backlog-herdr plugin for this session's account first: it is not installed there as backlog-herdr@jsdotnet-backlog, the installed one has no review hook, or it lets a call through when its hook fails, so the session could not be held read-only.";
+export const NO_POLICY_CARD = "Install or update the herdr-ide plugin for this session's account first: it is not installed there as herdr-ide@jsdotnet-backlog, the installed one has no review hook, or it lets a call through when its hook fails, so the session could not be held read-only.";
 export const OLD_LAUNCHER = "Update the Backlog mods first, from the Mods tab: the installed launcher does not take --backlog-review, so the session could not be held read-only.";
 export const LOOKING = "Looking up where this repository is cloned…";
 export const READING_SESSION = "Reading this pull request's session…";
@@ -196,7 +196,7 @@ export function skillState(id, { record, outputs = {}, outputsAt = {}, session =
   return { state: "running", waiting: asks };
 }
 
-// Whether the installed backlog-herdr carries a skill, from review-session.mjs's `skills` answer.
+// Whether the installed herdr-ide carries a skill, from review-session.mjs's `skills` answer.
 export const hasSkill = (skills, name) => Array.isArray(skills) && skills.includes(name);
 
 // The cards the Overview draws, in SKILLS order; Review only while the installed plugin has its

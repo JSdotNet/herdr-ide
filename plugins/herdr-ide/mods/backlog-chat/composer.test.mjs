@@ -1,4 +1,4 @@
-// node --test plugins/backlog-herdr/mods/backlog-chat/composer.test.mjs
+// node --test plugins/herdr-ide/mods/backlog-chat/composer.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";

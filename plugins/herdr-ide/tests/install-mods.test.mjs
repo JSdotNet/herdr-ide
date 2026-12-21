@@ -1,6 +1,6 @@
 // The Backlog mods' self-update: mods/backlog-area/mods-update.js, and scripts/install-mods.mjs end
 // to end into temp folders (a fake plugin, a git repo standing in for GitHub, a fake checker).
-//   node --test plugins/backlog-herdr/tests/install-mods.test.mjs
+//   node --test plugins/herdr-ide/tests/install-mods.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -41,21 +41,21 @@ test("compareVersions orders x.y.z numerically and ignores a prerelease", () => 
   assert.equal(compareVersions("0.0.1", null), 1);
 });
 
-test("installedPluginFrom picks the newest backlog-herdr install of any marketplace", () => {
+test("installedPluginFrom picks the newest herdr-ide install of any marketplace", () => {
   const text = JSON.stringify({
     version: 2,
     plugins: {
       "backlog-tools@jsdotnet-backlog": [{ scope: "user", installPath: "C:\\x\\tools\\9.0.0", version: "9.0.0" }],
-      "backlog-herdr@jsdotnet-backlog": [
-        { scope: "user", installPath: "C:\\Users\\me\\.claude\\plugins\\cache\\jsdotnet-backlog\\backlog-herdr\\0.15.1", version: "0.15.1" },
-        { scope: "project", installPath: "C:\\Users\\me\\.claude\\plugins\\cache\\jsdotnet-backlog\\backlog-herdr\\0.17.0\\", version: "0.17.0" },
+      "herdr-ide@jsdotnet-backlog": [
+        { scope: "user", installPath: "C:\\Users\\me\\.claude\\plugins\\cache\\jsdotnet-backlog\\herdr-ide\\0.15.1", version: "0.15.1" },
+        { scope: "project", installPath: "C:\\Users\\me\\.claude\\plugins\\cache\\jsdotnet-backlog\\herdr-ide\\0.17.0\\", version: "0.17.0" },
       ],
-      "backlog-herdr@other": [{ scope: "user", installPath: "/x/old", version: "0.2.0" }, { scope: "user", version: "5.0.0" }],
+      "herdr-ide@other": [{ scope: "user", installPath: "/x/old", version: "0.2.0" }, { scope: "user", version: "5.0.0" }],
     },
   });
   assert.deepEqual(installedPluginFrom(text), {
     version: "0.17.0",
-    installPath: "C:/Users/me/.claude/plugins/cache/jsdotnet-backlog/backlog-herdr/0.17.0",
+    installPath: "C:/Users/me/.claude/plugins/cache/jsdotnet-backlog/herdr-ide/0.17.0",
   });
   assert.equal(installedPluginFrom(JSON.stringify({ plugins: { "backlog-tools@x": [] } })), null);
   assert.equal(installedPluginFrom("not json"), null);
@@ -65,7 +65,7 @@ test("installedPluginFrom picks the newest backlog-herdr install of any marketpl
 test("newestPluginIn picks the newest install across the Claude folders, the first folder's on a tie", async () => {
   const installed = (folder, version) => JSON.stringify({
     version: 2,
-    plugins: { "backlog-herdr@jsdotnet-backlog": [{ scope: "user", installPath: `${folder}/plugins/cache/backlog-herdr/${version}`, version }] },
+    plugins: { "herdr-ide@jsdotnet-backlog": [{ scope: "user", installPath: `${folder}/plugins/cache/herdr-ide/${version}`, version }] },
   });
   const files = {
     "C:/Users/me/.claude/plugins/installed_plugins.json": installed("C:/Users/me/.claude", "0.17.0"),
@@ -79,14 +79,14 @@ test("newestPluginIn picks the newest install across the Claude folders, the fir
   };
   const newest = async (...folders) => (await newestPluginIn(folders, read))?.installPath ?? null;
   const home = "C:/Users/me/.claude";
-  const work = "D:/accounts/work/plugins/cache/backlog-herdr/0.18.0";
+  const work = "D:/accounts/work/plugins/cache/herdr-ide/0.18.0";
 
   // Only an account's folder holds the plugin: ~/.claude has no file.
   assert.equal(await newest("C:/Users/other/.claude", "D:/accounts/work"), work);
   assert.equal(await newest(home, "D:/accounts/work"), work);
   assert.equal(await newest("D:/accounts/work", home), work);
   assert.equal(await newest(home, "D:/accounts/work", "D:/accounts/tie"), work);
-  // A folder that cannot be read, or holds no backlog-herdr, leaves the others.
+  // A folder that cannot be read, or holds no herdr-ide, leaves the others.
   assert.equal(await newest("D:/accounts/broken", "D:/accounts/none", "D:/accounts/work"), work);
   assert.equal(await newest("D:/accounts/broken", "D:/accounts/none"), null);
 });
@@ -116,8 +116,8 @@ test("updateText says what the state is in one line, and offers Update only whil
   assert.equal(updateText(updateState(plugin, { version: "0.16.2" })), "Mods 0.17.0 available — installed 0.16.2");
   assert.equal(updateText(updateState(plugin, { version: "0.17.0" })), "Mods up to date (0.17.0)");
   assert.equal(updateText(updateState(plugin, { version: "0.18.0" })), "Mods up to date (0.18.0)");
-  assert.equal(updateText(updateState(null, { version: "0.17.0" })), "Mods 0.17.0 installed — no backlog-herdr plugin found");
-  assert.equal(updateText(updateState(null, null)), "Mods version unknown: no backlog-herdr plugin found");
+  assert.equal(updateText(updateState(null, { version: "0.17.0" })), "Mods 0.17.0 installed — no herdr-ide plugin found");
+  assert.equal(updateText(updateState(null, null)), "Mods version unknown: no herdr-ide plugin found");
 });
 
 test("appHomeFrom keeps agent-settings' rule", () => {
@@ -219,7 +219,7 @@ function world() {
   const commit = git(repo, "rev-parse", "HEAD");
 
   const plugin = path.join(top, "plugin");
-  write(path.join(plugin, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "backlog-herdr", version: "9.1.0" }));
+  write(path.join(plugin, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "herdr-ide", version: "9.1.0" }));
   write(path.join(plugin, "mods", "demo", "main.js"), "demo v2\n");
   write(path.join(plugin, "mods", "demo", "icons", "a.svg"), "<svg/>\n");
   write(path.join(plugin, "mods", "backlog-area", "main.js"), "area v2\n");

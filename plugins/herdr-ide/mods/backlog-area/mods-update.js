@@ -1,4 +1,4 @@
-// The Backlog mods' self-update: whether the installed backlog-herdr plugin is newer than the mods
+// The Backlog mods' self-update: whether the installed herdr-ide plugin is newer than the mods
 // herdr runs, and what mods.lock.json asks to copy where. Free of herdr and Node, so the layout
 // settings dialog (./main.js) and scripts/install-mods.mjs share it and the tests run it as is.
 //
@@ -9,7 +9,7 @@
 
 // Under herdr's app home (`appHome()` in a mod).
 export const STAMP_FILE = "backlog/mods-version.json";
-export const PLUGIN_KEY = "backlog-herdr@";
+export const PLUGIN_KEY = "herdr-ide@";
 export const KINDS = Object.freeze(["mod", "layout", "file"]);
 
 const slashed = (folder) => String(folder ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
@@ -50,7 +50,7 @@ export function compareVersions(a, b) {
   return 0;
 }
 
-// The newest backlog-herdr install in one installed_plugins.json's text, as
+// The newest herdr-ide install in one installed_plugins.json's text, as
 // { version, installPath } with the path slashed, or null when there is none.
 export function installedPluginFrom(text) {
   const plugins = parse(text)?.plugins;
@@ -102,7 +102,7 @@ export function updateState(plugin, stamp) {
 // The dialog's one status line for that state. Update is offered only while `available`.
 export function updateText({ available, installed, offered }) {
   if (available) return `Mods ${offered} available — ${installed === null ? "installed version unknown" : `installed ${installed}`}`;
-  if (offered === null) return installed === null ? "Mods version unknown: no backlog-herdr plugin found" : `Mods ${installed} installed — no backlog-herdr plugin found`;
+  if (offered === null) return installed === null ? "Mods version unknown: no herdr-ide plugin found" : `Mods ${installed} installed — no herdr-ide plugin found`;
   return `Mods up to date (${installed})`;
 }
 

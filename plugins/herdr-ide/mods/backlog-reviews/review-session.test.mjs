@@ -1,6 +1,6 @@
 // A pull request's review session: the cards' state rules, the label that keeps it out of Shaping,
 // Agents and Projects, the start, and the clean-up once the pull request is merged or closed.
-//   node --test plugins/backlog-herdr/mods/backlog-reviews/review-session.test.mjs
+//   node --test plugins/herdr-ide/mods/backlog-reviews/review-session.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -124,7 +124,7 @@ test("a start runs the launcher in the clone, in the background, read-only, its 
   assert.equal(args.folder, "D:/src/webshop");
   assert.equal(args.focus, false);
   assert.equal(args.name, "Review webshop #412");
-  assert.equal(args.task, "/backlog-herdr:pr-walkthrough https://github.com/acme/webshop/pull/412");
+  assert.equal(args.task, "/herdr-ide:pr-walkthrough https://github.com/acme/webshop/pull/412");
   assert.deepEqual(args.argv.slice(6), ["C:/h/bin/start-claude.ps1", "--session-id", ID, "--backlog-review", "--permission-mode", "auto", "--disallowedTools", "Edit,NotebookEdit,mcp__*"]);
 });
 
@@ -157,7 +157,7 @@ const onDisk = { exists: async (f) => fs.existsSync(f), read: async (f) => { try
 test("an installed plugin without the review hook starts no session, and the card says why", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "review-session-"));
   try {
-    const installed = (...roots) => JSON.stringify({ version: 2, plugins: { "backlog-herdr@jsdotnet-backlog": roots.map((installPath) => ({ installPath })), "other@x": [{ installPath: "/nowhere" }] } });
+    const installed = (...roots) => JSON.stringify({ version: 2, plugins: { "herdr-ide@jsdotnet-backlog": roots.map((installPath) => ({ installPath })), "other@x": [{ installPath: "/nowhere" }] } });
     const older = install(path.join(root, "0.51.0"), { policy: false });
     const newer = install(path.join(root, "0.52.0"));
     assert.equal(await installedPolicy(installed(newer), onDisk), true);
@@ -177,7 +177,7 @@ test("an installed plugin without the review hook starts no session, and the car
   assert.equal(startRefusal({ policy: true, launcherText: "# accepts: --backlog-review\n" }), null);
 });
 
-// An installed_plugins.json with backlog-herdr under each marketplace id given: { id: [install folder] }.
+// An installed_plugins.json with herdr-ide under each marketplace id given: { id: [install folder] }.
 const installedUnder = (ids) => JSON.stringify({ version: 2, plugins: Object.fromEntries(Object.entries(ids).map(([id, roots]) => [id, roots.map((installPath) => ({ installPath }))])) });
 
 test("only the plugin installed under the id the launcher enables holds a session: another marketplace's neither counts nor vetoes", async () => {
@@ -185,10 +185,10 @@ test("only the plugin installed under the id the launcher enables holds a sessio
   try {
     const hooked = install(path.join(root, "hooked"));
     const bare = install(path.join(root, "bare"), { policy: false });
-    assert.equal(await installedPolicy(installedUnder({ "backlog-herdr@other": [hooked] }), onDisk), false, "the launcher does not enable that one");
-    assert.equal(await installedPolicy(installedUnder({ "backlog-herdr@jsdotnet-backlog-fork": [hooked] }), onDisk), false, "an id that only starts like it");
-    assert.equal(await installedPolicy(installedUnder({ [PLUGIN_ID]: [hooked], "backlog-herdr@other": [bare] }), onDisk), true, "another id's install without the hook is no veto");
-    assert.equal(await installedPolicy(installedUnder({ [PLUGIN_ID]: [bare], "backlog-herdr@other": [hooked] }), onDisk), false);
+    assert.equal(await installedPolicy(installedUnder({ "herdr-ide@other": [hooked] }), onDisk), false, "the launcher does not enable that one");
+    assert.equal(await installedPolicy(installedUnder({ "herdr-ide@jsdotnet-backlog-fork": [hooked] }), onDisk), false, "an id that only starts like it");
+    assert.equal(await installedPolicy(installedUnder({ [PLUGIN_ID]: [hooked], "herdr-ide@other": [bare] }), onDisk), true, "another id's install without the hook is no veto");
+    assert.equal(await installedPolicy(installedUnder({ [PLUGIN_ID]: [bare], "herdr-ide@other": [hooked] }), onDisk), false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -236,7 +236,7 @@ test("the hooks.json this plugin ships passes the check the Reviews mod puts on 
 });
 
 test("the plugin id the Reviews mod counts is the one the launcher enables for every herdr start", () => {
-  assert.equal(PLUGIN_ID, "backlog-herdr@jsdotnet-backlog");
+  assert.equal(PLUGIN_ID, "herdr-ide@jsdotnet-backlog");
   const launcher = fs.readFileSync(path.join(HERE, "..", "..", "scripts", "start-claude.ps1"), "utf8");
   const hostPlugins = /^\$hostPlugins = \[ordered\]@\{(.*)\}\s*$/m.exec(launcher)?.[1] ?? "";
   assert.ok(hostPlugins.split(";").some((entry) => entry.trim() === `'${PLUGIN_ID}' = $true`), `$hostPlugins enables ${PLUGIN_ID}: ${hostPlugins}`);
@@ -281,7 +281,7 @@ test("a start's tab is the new one named as asked, so a start whose terminal nev
 test("a resume names the recorded conversation; no clone, no launcher or bypassPermissions start nothing", () => {
   const args = startArguments({ clone: "D:/c", launcher: "l.ps1", transcriptId: ID, resume: true, message: skillMessage("review", "acme/webshop", 412) });
   assert.deepEqual(args.argv.slice(7, 9), ["--resume", ID]);
-  assert.equal(args.task, "/backlog-herdr:pr-review https://github.com/acme/webshop/pull/412");
+  assert.equal(args.task, "/herdr-ide:pr-review https://github.com/acme/webshop/pull/412");
   assert.throws(() => startArguments({ clone: "", launcher: "l", transcriptId: ID }), /Clone this repository/);
   assert.throws(() => startArguments({ clone: "D:/c", launcher: null, transcriptId: ID }), /launcher/);
   assert.throws(() => startArguments({ clone: "D:/c", launcher: "l", transcriptId: ID, profileArgs: ["--permission-mode", "bypassPermissions"] }), /bypassPermissions/);
@@ -528,10 +528,10 @@ test("the installed plugin's skills come from installed_plugins.json", async () 
     for (const s of ["pr-walkthrough", "pr-review", "empty"]) fs.mkdirSync(path.join(root, "skills", s), { recursive: true });
     fs.writeFileSync(path.join(root, "skills", "pr-walkthrough", "SKILL.md"), "x");
     fs.writeFileSync(path.join(root, "skills", "pr-review", "SKILL.md"), "x");
-    const text = JSON.stringify({ version: 2, plugins: { "backlog-herdr@jsdotnet-backlog": [{ installPath: root }], "other@x": [{ installPath: "/nowhere" }] } });
+    const text = JSON.stringify({ version: 2, plugins: { "herdr-ide@jsdotnet-backlog": [{ installPath: root }], "other@x": [{ installPath: "/nowhere" }] } });
     const exists = async (f) => fs.existsSync(f);
     assert.deepEqual(await installedSkills(text, { list: listDirs, exists }), ["pr-review", "pr-walkthrough"]);
-    assert.deepEqual(await installedSkills(installedUnder({ "backlog-herdr@other": [root] }), { list: listDirs, exists }), [], "the install the policy does not count shows no card either");
+    assert.deepEqual(await installedSkills(installedUnder({ "herdr-ide@other": [root] }), { list: listDirs, exists }), [], "the install the policy does not count shows no card either");
     assert.deepEqual(await installedSkills("not json", { list: listDirs, exists }), []);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

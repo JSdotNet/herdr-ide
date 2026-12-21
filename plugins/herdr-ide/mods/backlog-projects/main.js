@@ -1,7 +1,8 @@
 // The Projects part of the menu column (layouts/backlog.json, design artboard MenuProjects): one
 // folding group per repository, headed by its project-manager row — the repository's
-// /loop /backlog-herdr:project-manager tab (local ADR 0080 §2), or Start while none runs and the
-// repository is a clone with a GitHub origin; a folder with neither has no such row — then the
+// /loop /backlog-herdr:project-manager tab (local ADR 0080 §2), or Start while none runs, the
+// repository is a clone with a GitHub origin and the plugin holding that skill is installed in the
+// Claude folder it would start under; a folder with neither has no such row — then the
 // sessions working there, ordered by their delivery state: needs you, running, parked, idle,
 // landed, ended (./projects.js deliveryStateOf), each row's dot in its state's colour with the
 // reason as its tooltip. A plan session (the parent execute-plan starts its entry
@@ -28,13 +29,13 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exists, mkdir, readdir, readFile } from "fs/promises";
 import { agents, appHome, checking, exec, hc, home, layout, openOverlay, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile, window as app } from "herdr";
-import { launchProfile } from "./agent-settings.js";
+import { launchProfile, settingsFrom, settingsPath } from "./agent-settings.js";
 import { BacklogClient } from "./backlog.js";
 import { claudeFiles } from "./claude-files.js";
 import { RunFiles } from "./runs.js";
 import { badge, button, colors, fonts, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
 import { labelledSession, worktreeKey } from "./run-state.js";
-import { AGENT_LABEL, PENDING_STARTS, UNREAD, cloneFolderOf, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, markedRead, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
+import { AGENT_LABEL, PENDING_STARTS, UNREAD, cloneFolderOf, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, markedRead, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -53,6 +54,8 @@ const FOLDED = "backlog-projects.folded";
 const TICK_MS = 5_000;
 const POLL_MS = 30_000;
 const RETRY_MS = 120_000;
+// How often the installed plugins are read again: a folder outside home costs an exec per file.
+const INSTALLED_MS = 60_000;
 // A tick lists the runs of at most LIST_MAX worktrees; gh for at most PR_MAX pull requests, each
 // worktree's again after PR_MS.
 const LIST_MAX = 4;
@@ -80,6 +83,9 @@ const managerProfile = (repository) => launchProfile("agents", {
   write: (path, text, previous) => writeTextFile(path, text, previous),
   mkdir: (folder) => mkdir(folder, { recursive: true }),
 });
+
+// An account's Claude folder, read wherever it is (./claude-files.js).
+const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
 
 function readFolded() {
   try {
@@ -119,6 +125,11 @@ export default class Projects extends View {
     this.clones = new Map();
     // repository name → its origin's GitHub owner/name, else null; a clone being asked is absent.
     this.origins = new Map();
+    // GitHub owner/name → whether its project manager's plugin is installed where it starts; absent until read.
+    this.managers = new Map();
+    this.managersRead = new Set();
+    this.readingManagers = false;
+    this.managersAt = 0;
     // repository name → a project manager's Start in progress:
     // { since, tabs (ids before it), phase: "tab" | "label" | "pin", address, transcriptId, repository }.
     this.pending = new Map();
@@ -130,7 +141,7 @@ export default class Projects extends View {
     this.plans = new Map();
     this.client = new BacklogClient(props()?.build);
     this.backlogDown = 0;
-    this.runFiles = new RunFiles({ files: claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() }), exec, home: home() });
+    this.runFiles = new RunFiles({ files: claudeFs, exec, home: home() });
     this.polledAt = Date.now();
     if (checking()) return;
     cx.timer.after(0, (cx) => this.tick(cx));
@@ -148,6 +159,7 @@ export default class Projects extends View {
     if (again) this.polledAt = Date.now();
     const groups = this.groups();
     this.readPlans(cx, groups, again);
+    this.readManagers(cx);
     const listed = this.listedTerminals(groups);
     this.readRuns(cx, listed);
     this.readPullRequests(cx, listed);
@@ -251,6 +263,33 @@ export default class Projects extends View {
       this.origins.set(repo, out?.code === 0 ? ownerNameOf(out.stdout) : null);
       cx.notify();
     });
+  }
+
+  // Reads whether each repository's project manager can start (./projects.js managersInstalled), at
+  // once for a repository not read yet, else every INSTALLED_MS; redraws when an answer changed.
+  readManagers(cx) {
+    const repositories = [...new Set([...this.origins.values()].filter(Boolean))];
+    const due = Date.now() - this.managersAt >= INSTALLED_MS || repositories.some((r) => !this.managersRead.has(r));
+    if (checking() || this.readingManagers || repositories.length === 0 || !due) return;
+    this.readingManagers = true;
+    this.managersAt = Date.now();
+    this.managersRead = new Set(repositories);
+    cx.spawn(async (cx) => {
+      try {
+        const text = await readTextFile(settingsPath(appHome())).catch(() => null);
+        const next = await managersInstalled(repositories, settingsFrom(text, { home: home() }), { home: home(), readText: claudeFs.readText, previous: this.managers });
+        const changed = next.size !== this.managers.size || [...next].some(([key, on]) => this.managers.get(key) !== on);
+        this.managers = next;
+        if (changed) cx.notify();
+      } finally {
+        this.readingManagers = false;
+      }
+    });
+  }
+
+  // Whether the repository's project manager can start; false until read.
+  managerInstalled(name) {
+    return this.managers.get(this.origins.get(name)) === true;
   }
 
   // The menu's groups. A row reads its worktree's runs — its own, by ownRun — and pull request once
@@ -485,10 +524,10 @@ export default class Projects extends View {
     });
   }
 
-  // The group's head row: its project manager, opened on a click, or Start while none runs and the
-  // repository has a GitHub origin; else no row.
+  // The group's head row: its project manager, opened on a click, or Start while none runs, the
+  // repository has a GitHub origin and the project manager's plugin is installed; else no row.
   manager(t, group, selected) {
-    if (!managerRowOf(group, this.origins.get(group.repository))) return null;
+    if (!managerRowOf(group, this.origins.get(group.repository), this.managerInstalled(group.repository))) return null;
     const m = group.manager;
     const head = h_flex()
       .id(`manager-${group.repository}`)

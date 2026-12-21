@@ -9,7 +9,8 @@
 export { progressOf, segmentsOf } from "./progress.js";
 
 import { randomUUID } from "crypto";
-import { profileArguments } from "./agent-settings.js";
+import { accountFor, profileArguments } from "./agent-settings.js";
+import { pluginListed } from "./installed-plugins.js";
 import { awaitsValidation, hasEnded, isOpen, isValidation, labelledSession, landsOnPlanBranch, namesSession } from "./run-state.js";
 
 // The label the Agents mod gives a long-running agent's terminal: those rows are part 2's.
@@ -128,13 +129,35 @@ export const managerLabels = ({ repository, transcriptId }) => [
   ...(transcriptId ? [`claude.session=${transcriptId}`] : []),
 ];
 
-// A group's head row: "manager" while a labelled project manager heads it, running or stopped;
-// else "start" when its repository is a clone with a GitHub origin (`ownerName`, from
-// ownerNameOf), as a project manager needs one (local ADR 0080 §2); else null, no row — a folder
-// that is no clone, has no GitHub origin, or has not been asked yet.
-export function managerRowOf(group, ownerName) {
-  if (group?.manager) return "manager";
-  return ownerName ? "start" : null;
+// The plugin that holds MANAGER_SKILL. herdr-ide installs without it.
+export const MANAGER_PLUGIN = "backlog-herdr";
+
+// owner/name → whether MANAGER_PLUGIN is installed in the Claude folder that repository's project
+// manager starts under: its account's, ~/.claude for Default. `readText(file)` answers a file's
+// text, or null (it may throw). A read that says nothing keeps the `previous` answer; with none
+// before, the repository stays unknown (absent from the map).
+export async function managersInstalled(repositories, settings, { home, readText, previous = null }) {
+  const texts = new Map();
+  const out = new Map();
+  for (const repository of repositories) {
+    const { configDir } = accountFor("project-manager", settings, { repository }).account;
+    const folder = configDir || `${slashed(home)}/.claude`;
+    if (!texts.has(folder)) {
+      texts.set(folder, await Promise.resolve().then(() => readText(`${folder}/plugins/installed_plugins.json`)).catch(() => null));
+    }
+    const kept = pluginListed(texts.get(folder), MANAGER_PLUGIN) ?? previous?.get(repository);
+    if (typeof kept === "boolean") out.set(repository, kept);
+  }
+  return out;
+}
+
+// A group's head row: "manager" while a labelled project manager heads it, running, or stopped with
+// its plugin installed (`installed`, from managersInstalled); else "start" when that plugin is
+// installed and the repository is a clone with a GitHub origin (`ownerName`, from ownerNameOf), as a
+// project manager needs one (local ADR 0080 §2); else null, no row.
+export function managerRowOf(group, ownerName, installed) {
+  if (group?.manager && (installed || !group.manager.stopped)) return "manager";
+  return ownerName && installed ? "start" : null;
 }
 
 // How the head row's Stop ends a running project manager (a groupsOf manager row): its tab closed

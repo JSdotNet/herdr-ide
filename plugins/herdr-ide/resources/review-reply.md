@@ -1,17 +1,17 @@
 ---
 name: review-reply
-description: How the pull-request skills of backlog-herdr, pr-walkthrough and pr-review, open and shape their reply — the version line and the report's shape — with no other plugin installed.
+description: How the pull-request skills of herdr-ide, pr-walkthrough and pr-review, open and shape their reply — the version line and the report's shape — with no other plugin installed.
 ---
 
 # Review reply
 
 `pr-walkthrough` and `pr-review` point here, so they need no other plugin. It is their part of
-`backlog-tools/resources/skill-reply.md` and `chat-reports.md`; the other skills of this plugin
-still follow those.
+`backlog-tools/resources/skill-reply.md` and `chat-reports.md`, which the skills of the other
+Backlog plugins follow.
 
 ## Version line
 
-- Open the reply with `backlog-herdr@<version>`, `version` read from
+- Open the reply with `herdr-ide@<version>`, `version` read from
   `../../.claude-plugin/plugin.json` relative to the skill's folder (not this file's), never
   recalled.
 - Read that file by its absolute path with the file-read tool, not a shell command.

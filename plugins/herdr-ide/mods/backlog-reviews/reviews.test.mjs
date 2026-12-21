@@ -1,4 +1,4 @@
-// node --test plugins/backlog-herdr/mods/backlog-reviews/reviews.test.mjs
+// node --test plugins/herdr-ide/mods/backlog-reviews/reviews.test.mjs
 // The Reviews mode on recorded gh answers (tests/fixtures/reviews): the places, their order, what is
 // left out, the filters, the empty states and a repository that cannot be read.
 import { test } from "node:test";

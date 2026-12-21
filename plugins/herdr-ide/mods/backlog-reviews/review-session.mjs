@@ -15,7 +15,7 @@
 //            whether a walkthrough.json is there, readable or not, and whether a review ran (review.json, written also
 //            when it found nothing), and when each file was last written (ms); the stored walkthrough
 //            as storedWalkthrough reads it, for the Walkthrough tab; remarks.json as storedRemarks reads
-//            it and review.json's head commit, for the Remarks tab; the skills the backlog-herdr
+//            it and review.json's head commit, for the Remarks tab; the skills the herdr-ide
 //            installed under PLUGIN_ID carries, from plugins/installed_plugins.json of the account the
 //            next delivery runs under (statusConfigDir), and whether it carries the review hook
 //            (hooks/review-policy.mjs) a session is held by, registered to block a call it fails on.
@@ -45,7 +45,7 @@ export const RECORD_FILE = "session.json";
 // The id the plugin counts under in an account's installed_plugins.json: the one the launcher's
 // --settings overlay enables for every herdr start (scripts/start-claude.ps1 $hostPlugins). An
 // install under any other marketplace's id is not what a session loads.
-export const PLUGIN_ID = "backlog-herdr@jsdotnet-backlog";
+export const PLUGIN_ID = "herdr-ide@jsdotnet-backlog";
 const GH_MS = 30_000;
 const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 
@@ -112,7 +112,7 @@ function installRoots(installedText) {
   return (Array.isArray(installs) ? installs : []).map((i) => slashed(i?.installPath));
 }
 
-// The skill names an installed_plugins.json gives backlog-herdr under PLUGIN_ID, read through
+// The skill names an installed_plugins.json gives herdr-ide under PLUGIN_ID, read through
 // `list(folder)` (the folder names under an install's skills/) and `exists(file)`.
 export async function installedSkills(installedText, { list, exists }) {
   const names = new Set();
@@ -135,7 +135,7 @@ export function blocksOnFailure(hooksText) {
   return handlers.length > 0 && handlers.every((h) => h.onFailure === "block" && !h.async && !h.asyncRewake);
 }
 
-// Whether every backlog-herdr installed under PLUGIN_ID holds a review session: it carries the
+// Whether every herdr-ide installed under PLUGIN_ID holds a review session: it carries the
 // review hook (hooks/review-policy.mjs) and registers it to block a call it fails on
 // (blocksOnFailure). False with none installed under that id, and with any such install that does
 // not, since which one Claude loads is not known. An install under another id says nothing.

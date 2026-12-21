@@ -1,6 +1,6 @@
 // The script of the pr-walkthrough and pr-review skills: reading a pull request's hunks, checking a walkthrough and a
 // remark against them, the diff, file and issues commands, and where it all is stored.
-//   node --test plugins/backlog-herdr/tests/pr-walkthrough.test.mjs
+//   node --test plugins/herdr-ide/tests/pr-walkthrough.test.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
 import {

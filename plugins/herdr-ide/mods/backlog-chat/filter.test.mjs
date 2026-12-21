@@ -1,4 +1,4 @@
-// node --test plugins/backlog-herdr/mods/backlog-chat/filter.test.mjs
+// node --test plugins/herdr-ide/mods/backlog-chat/filter.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GROUPS, GROUP_DEFAULTS, AGENT_TOOLS, groupOf, lookGroups, lookReset, collapseRuns, runKey, forgetRuns, seekRows, runSummary,

@@ -2,7 +2,7 @@
 // session start-claude.ps1 started with --backlog-review (BACKLOG_REVIEW=1) calls only the tools the
 // hook names, writes only scratch files in its own folder under the temp folder, and runs one shell command: this
 // plugin's walkthrough.mjs. Unmarked, the hook answers nothing.
-//   node --test plugins/backlog-herdr/tests/review-policy.test.mjs
+//   node --test plugins/herdr-ide/tests/review-policy.test.mjs
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -18,7 +18,7 @@ const HOOK = path.join(ROOT, "hooks", "review-policy.mjs");
 const MARKED = Object.freeze({ [MARKER]: "1" });
 const CLONE = "D:/src/webshop";
 const TMP = "C:/Users/me/AppData/Local/Temp";
-const SCRIPT = "C:/Users/me/.claude/plugins/cache/jsdotnet-backlog/backlog-herdr/0.52.0/skills/pr-walkthrough/assets/walkthrough.mjs";
+const SCRIPT = "C:/Users/me/.claude/plugins/cache/jsdotnet-backlog/herdr-ide/0.61.0/skills/pr-walkthrough/assets/walkthrough.mjs";
 const PR = "https://github.com/acme/webshop/pull/412";
 const OWN = `${TMP}/${SCRATCH_FOLDER}`;
 const SCRATCH = `${OWN}/walkthrough.json`;
@@ -367,7 +367,7 @@ test("the hook that ships beside the skill lets a marked session run that skill'
 
 test("every command the two skills name passes, in both shells, and so does their scratch file", () => {
   // A Windows path on every machine: the hook is asked as win32 below.
-  const own = "C:\\plugins\\backlog-herdr\\skills\\pr-walkthrough\\assets\\walkthrough.mjs";
+  const own = "C:\\plugins\\herdr-ide\\skills\\pr-walkthrough\\assets\\walkthrough.mjs";
   const tmp = "C:/Users/me/AppData/Local/Temp";
   const scratchFile = `${tmp}/${SCRATCH_FOLDER}/walkthrough.json`;
   const named = new Set();

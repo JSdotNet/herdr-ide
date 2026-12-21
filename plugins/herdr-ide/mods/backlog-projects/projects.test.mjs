@@ -5,7 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AGENTS } from "../backlog-agents/agents.js";
-import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, PENDING_STARTS, RANK, REPOSITORY_LABEL, UNREAD, deliveryStateOf, dueWorktrees, errorLineOf, ownRun, pullRequestOf, reasonOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, sessionIdOf, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { settingsFrom } from "./agent-settings.js";
+import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, PENDING_STARTS, RANK, REPOSITORY_LABEL, UNREAD, deliveryStateOf, dueWorktrees, errorLineOf, ownRun, pullRequestOf, reasonOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, sessionIdOf, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -238,17 +239,38 @@ test("the clone folder and owner/name come from git's answers", () => {
   assert.equal(ownerNameOf("https://example.com/x/y"), null);
 });
 
-test("a group's head row: its project manager, else Start only for a clone with a GitHub origin", () => {
+test("a group's head row: its project manager, else Start only for a clone with a GitHub origin where the plugin is installed", () => {
   const running = { repository: "Backlog", rows: [], manager: { address: "m1", stopped: false } };
   const stopped = { repository: "Backlog", rows: [], manager: { address: "m1", stopped: true } };
   const none = { repository: "jobsc", rows: [], manager: null };
-  assert.equal(managerRowOf(running, "JSdotNet/Backlog"), "manager");
-  assert.equal(managerRowOf(running, null), "manager");
-  assert.equal(managerRowOf(stopped, null), "manager");
-  assert.equal(managerRowOf(stopped, undefined), "manager");
-  assert.equal(managerRowOf({ ...none, repository: "Backlog" }, "JSdotNet/Backlog"), "start");
-  assert.equal(managerRowOf(none, null), null);
-  assert.equal(managerRowOf(none, undefined), null);
+  assert.equal(managerRowOf(running, "JSdotNet/Backlog", true), "manager");
+  assert.equal(managerRowOf(running, null, true), "manager");
+  assert.equal(managerRowOf(stopped, null, true), "manager");
+  assert.equal(managerRowOf(stopped, undefined, true), "manager");
+  assert.equal(managerRowOf({ ...none, repository: "Backlog" }, "JSdotNet/Backlog", true), "start");
+  assert.equal(managerRowOf(none, null, true), null);
+  assert.equal(managerRowOf(none, undefined, true), null);
+  assert.equal(managerRowOf(running, "JSdotNet/Backlog", false), "manager", "a running one keeps its row and its Stop");
+  assert.equal(managerRowOf(stopped, "JSdotNet/Backlog", false), null);
+  assert.equal(managerRowOf({ ...none, repository: "Backlog" }, "JSdotNet/Backlog", false), null);
+});
+
+test("managersInstalled reads each repository's own account folder once, and a read that says nothing changes no answer", async () => {
+  const listing = (...ids) => JSON.stringify({ version: 2, plugins: Object.fromEntries(ids.map((id) => [id, [{ scope: "user" }]])) });
+  const settings = settingsFrom({ accounts: [{ id: "work", name: "Work", provider: "claude", configDir: "D:/claude-work" }], repositories: { "acme/webshop": "work" } }, { home: "C:/Users/you" });
+  const read = async (files, previous) => {
+    const asked = [];
+    const readText = (file) => { asked.push(file); return files[file] ?? null; };
+    const got = await managersInstalled(["JSdotNet/Backlog", "JSdotNet/Other", "acme/webshop"], settings, { home: "C:\\Users\\you\\", readText, previous });
+    return { asked, got: Object.fromEntries(got) };
+  };
+  const mine = "C:/Users/you/.claude/plugins/installed_plugins.json";
+  const work = "D:/claude-work/plugins/installed_plugins.json";
+  const first = await read({ [mine]: listing("herdr-ide@m", "backlog-herdr@m"), [work]: listing("herdr-ide@m") });
+  assert.deepEqual(first.asked, [mine, work]);
+  assert.deepEqual(first.got, { "JSdotNet/Backlog": true, "JSdotNet/Other": true, "acme/webshop": false });
+  assert.deepEqual((await read({})).got, {}, "not known yet: no row");
+  assert.deepEqual((await read({}, new Map([["JSdotNet/Backlog", true]]))).got, { "JSdotNet/Backlog": true });
 });
 
 test("backlog.js is backlog-queue's client, unchanged", () => {

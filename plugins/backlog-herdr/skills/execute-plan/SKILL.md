@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Execute a Backlog plan in herdr
 
-Open and shape the reply per `backlog-tools/resources/skill-reply.md`; `backlog-tools/` is `../../../backlog-tools/` in a checkout of this repository, else the newest version folder under `../../../../backlog-tools/`. This skill needs `backlog-tools@jsdotnet-backlog`, which the plugin no longer installs with it: when neither folder holds `backlog-tools`, say to install it and stop.
+Open and shape the reply per `backlog-tools/resources/skill-reply.md`; `backlog-tools/` is `../../../backlog-tools/` in a checkout of this repository, else the newest version folder under `../../../../backlog-tools/`. This skill needs `backlog-tools@jsdotnet-backlog`, a dependency of this plugin: when neither folder holds `backlog-tools`, say to install it and stop.
 
 herdr's `execute-plan`: run in the plan's herdr tab, in the repository's checkout, it orders the plan, hands each entry to a child of this terminal and changes no file itself.
 Read `backlog-tools/skills/import-plan/assets/backlog-import-grammar.md` (`## Metadata line`, `## Entry kinds`, `## Two levels`), `assets/landing-modes.md` (modes, branch names, every merge), `assets/item-brief.md` (the brief) and `assets/handoff.md` (names, other repositories).
