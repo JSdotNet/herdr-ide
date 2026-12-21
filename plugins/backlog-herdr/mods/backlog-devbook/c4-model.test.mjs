@@ -287,8 +287,10 @@ test("wrapLines keeps a description to three lines", () => {
   assert.match(lines[2], /…$/);
 });
 
-test("Backlog's own workspace reads whole, with its generated includes", () => {
-  const root = new URL("../../../../", import.meta.url);
+// Backlog's own chapters as frozen in tests/fixtures/frozen-devbook (its README says when): a real
+// corpus the plugin owns, read without the Backlog repository.
+test("Backlog's workspace, frozen, reads whole, with its generated includes", () => {
+  const root = new URL("../../tests/fixtures/frozen-devbook/", import.meta.url);
   const files = {};
   const want = [WORKSPACE];
   while (want.length) {

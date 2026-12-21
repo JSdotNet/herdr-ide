@@ -492,9 +492,9 @@ export function mergeOrderOf(prs, verdicts = {}) {
 
 // ── Gates (ADR 0094 §17 and §26) ────────────────────────────────────────────────────────
 
-// The paths always protected, copied from the app's stand-in — StandIn.AlwaysProtected in
-// src/Modules/Factory/Backlog.Modules.Factory/Sequencing/StandIn.cs, which a test holds this list
-// to — and the devbook, where every decision record lives: a gate touching one is the person's.
+// The paths always protected — the plugin's own list, first copied from Backlog's stand-in
+// (StandIn.AlwaysProtected) and no longer held to it — and the devbook, where every decision record
+// lives: a gate touching one is the person's.
 export const ALWAYS_PROTECTED = [".devbook/config.json", ".github/workflows/**", "LICENSE", "LICENSE.*", "infra/**", "**/*.bicep"];
 export const DECISION_RECORDS = [".devbook/**"];
 

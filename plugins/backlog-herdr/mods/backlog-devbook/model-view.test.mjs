@@ -13,7 +13,9 @@ import {
 import { layoutGraph } from "./diagram-layout.js";
 import { chapterOf } from "./devbook-source.js";
 
-const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
+// Backlog's own chapters as frozen in tests/fixtures/frozen-devbook (its README says when): a real
+// corpus the plugin owns, read without the Backlog repository.
+const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "frozen-devbook");
 const read = (path) => readFileSync(join(repo, path), "utf8");
 
 const DIAGRAM = `classDiagram
@@ -232,7 +234,7 @@ test("fieldGroupsOf reads each group's question, fields and invariant links", ()
   assert.deepEqual(fieldGroupsOf("x/model.md", "# M\n\nNo fields.\n"), []);
 });
 
-test("Backlog's own Task model reads as the Model artboard", () => {
+test("Backlog's Task model, frozen, reads as the Model artboard", () => {
   const path = ".devbook/domain/work/model.task.md";
   const md = read(path);
   assert.ok(isModelChapter(chapterOf(path, md)));

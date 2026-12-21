@@ -269,23 +269,6 @@ test("segmentsOf splits the body at drawn blocks; a model chapter keeps its clas
   assert.deepEqual(segmentsOf("```mermaid\nsequenceDiagram\n```").map((s) => s.kind), ["diagram"]);
 });
 
-test("the runtime view's real blocks parse", async () => {
-  const { readFile } = await import("node:fs/promises");
-  const md = await readFile(new URL("../../../../.devbook/arc42/06-runtime-view.md", import.meta.url), "utf8").catch(() => null);
-  if (md === null) return;
-  const blocks = diagramBlocksOf(md).filter((b) => DRAWN.has(b.kind));
-  assert.ok(blocks.length >= 5);
-  for (const b of blocks) {
-    if (b.kind === "class") {
-      layoutGraph(classGraph(b.source));
-      continue;
-    }
-    assert.ok(stepsOf(b).length > 0, `block ${b.index} under ${b.section?.text} has steps`);
-    if (b.kind === "sequence") sequenceLayout(parseSequence(b.source));
-    else layoutGraph(stateGraph(parseState(b.source)));
-  }
-});
-
 test("kindOf skips the front matter a block opens with", () => {
   assert.deepEqual(kindOf("---\ntitle: Checkout\n---\nsequenceDiagram\n A->>B: x"), { kind: "sequence", tag: "SEQ" });
   assert.deepEqual(kindOf("\n---\nconfig:\n  theme: dark\n---\n%% note\nstateDiagram-v2"), { kind: "state", tag: "STATE" });

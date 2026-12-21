@@ -2,7 +2,6 @@
 // building and planned: the bar's counts, the sections, the rule card and its chips.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { barWidths, pickedOf, plainText, ruleKindOf, ruleViewOf } from "./requirement-view.js";
 import { chapterDelivery, deliveryContext } from "./delivery-state.js";
 import { chapterOf } from "./devbook-source.js";
@@ -227,21 +226,4 @@ test("the bar's widths add up to its width", () => {
 test("plain text drops links, emphasis and code marks", () => {
   assert.equal(plainText("See [My Day](domain.md#my-day), **bold** and `code`  here"), "See My Day, bold and code here");
   assert.equal(plainText("Keeps `a_b_c` and `*.md` as written"), "Keeps a_b_c and *.md as written");
-});
-
-test("Backlog's own requirements and invariants chapters read without losing a rule", () => {
-  const root = new URL("../../../../", import.meta.url);
-  for (const path of [REQ, INV]) {
-    let md;
-    try {
-      md = readFileSync(new URL(path, root), "utf8");
-    } catch {
-      continue; // the plugin is tested outside the repository
-    }
-    const v = view(path, md);
-    const listed = v.sections.reduce((n, s) => n + s.rules.length, 0);
-    assert.equal(listed, v.total, path);
-    assert.ok(v.total > 0, path);
-    assert.ok(v.sections[0].rules.every((r) => r.statement.length > 0), path);
-  }
 });

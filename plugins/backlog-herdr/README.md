@@ -62,6 +62,15 @@ reads no arc42 chapter until the app updates. The Devbook tab calls Backlog for 
 Every other tool, every route but `/mcp` and `/change-notes`, and `request_access` answer 403.
 `/change-notes` admits `herdr:mods` alone.
 
+This list is one of the two things the plugin still holds to Backlog's source, both in
+`tests/backlog-contract.test.mjs`: every tool a mod calls must be on the grant's list in
+`src/App/Backlog.Desktop.UI/Mcp/McpModAccess.cs`, and the `run-stages` fence language and its
+no-evidence words in `mods/backlog-notify/stages.js` must be the ones `RunStagesFence.cs` and
+`ValidationQuestions.cs` write. Both can break a mod when Backlog changes. The test reads Backlog
+from `BACKLOG_SOURCE`, else from the checkout the plugin sits in, and skips with neither.
+Everything else the plugin once copied from Backlog — its theme, its texts, the always-protected
+paths, its devbook test corpus — it owns and follows no Backlog file.
+
 **Obtaining a token.** The grant's id is a label, not a secret, recorded in the app's
 `settings.json` — `%LOCALAPPDATA%\Backlog\settings.json`, `Backlog.Debug` for a Debug build —
 as `mcpServer.grants.herdrMods`, beside the listener's `mcpServer.port` (5757 when unset). A mod
@@ -195,7 +204,7 @@ person queues, and the orchestrator starts — and reads the repository's goals 
 | Answers a waiting question of one of its sessions that the entry, its plan and the chapters settle; Backlog hands the answer to the session (local ADR 0094 §9) | `list_needs_you`, `answer_question` |
 | Passes a question that crosses projects — the budget, a cap, capacity, a paused repository, another repository its machine works in — up to the orchestrator as one file in its inbox, in the shape above; next tick it answers the session with the orchestrator's answer, or notifies the person with its reason, and removes the file | `orchestrator-inbox/<id>.json`, `answer_question`, `notify` |
 | Leaves a question it cannot settle to the person, on the top bar's bell (`backlog-topbar`) and in Notifications (`backlog-notify`) where it already waits | — |
-| Decides each Personal Validation gate Backlog holds for it for one tick (local ADR 0094 §17); Backlog holds no other gate for it, since the delivery engine takes a delegated answer there alone. A gate with no queue approval — every fixer's, any run the person did not queue — goes to the person unjudged. Any other passes the scripted checks first: no protected path (the app stand-in's always-protected list and the `protected` argument's globs) and no decision record or devbook chapter touched against the branch the run targets, its pull request's checks green or else the run's Review, Build & Test and Verify done, today's budget not spent and the entry's spend under its cap; its head commit is read again before the approval goes out. Then a judge in a fresh context — a sub-agent on `gateModel`, or `gateProvider`'s own command line, by `assets/gate-judge.md` — reads the entry, its plan, the diff and its evidence. `facts` and `decide` take `--gate-provider` and `--gate-model`; with neither the judge runs on this session's, and `decide` passes `decide_gate` the provider and model that judged it — the settings, else the judge's own report. It approves through `decide_gate` only when every check passed and the judge found it in scope, with its evidence, and approved; anything else, or a refusal from Backlog, it passes to the person with every reason. It never revises or declines a gate | `list_held_gates`, `get_run`, `git`, `gh pr list`, `decide_gate`, `notify` |
+| Decides each Personal Validation gate Backlog holds for it for one tick (local ADR 0094 §17); Backlog holds no other gate for it, since the delivery engine takes a delegated answer there alone. A gate with no queue approval — every fixer's, any run the person did not queue — goes to the person unjudged. Any other passes the scripted checks first: no protected path (the always-protected list, first copied from the app stand-in's and the `protected` argument's globs) and no decision record or devbook chapter touched against the branch the run targets, its pull request's checks green or else the run's Review, Build & Test and Verify done, today's budget not spent and the entry's spend under its cap; its head commit is read again before the approval goes out. Then a judge in a fresh context — a sub-agent on `gateModel`, or `gateProvider`'s own command line, by `assets/gate-judge.md` — reads the entry, its plan, the diff and its evidence. `facts` and `decide` take `--gate-provider` and `--gate-model`; with neither the judge runs on this session's, and `decide` passes `decide_gate` the provider and model that judged it — the settings, else the judge's own report. It approves through `decide_gate` only when every check passed and the judge found it in scope, with its evidence, and approved; anything else, or a refusal from Backlog, it passes to the person with every reason. It never revises or declines a gate | `list_held_gates`, `get_run`, `git`, `gh pr list`, `decide_gate`, `notify` |
 | Watches the sessions the orchestrator started for its repository, fixers included, and the herdr children of a plan session it started there — the entry sessions `execute-plan` runs under the plan's tab, or under one the plan was resumed away from, each whose worktree is in that repository — never a person's own: one with no transcript activity for `stall` minutes (30), or whose run passed one stage three times, is stuck. It reads the run, the entry and the plan and sends one message — a nudge, a fact from the entry or plan, a review finding to look at — to the terminal labelled `claude.session=<id>`, never `--force`, once per stuck spell. A steer never answers a gate, stops a session, changes its brief or runs a command | `list_sessions`, `list_runs`, `get_run`, `hc ls`, `hc get`, `git remote`, `hc send` |
 | Follows up a run of one of those sessions, a plan's children included, that ended `blocked`: notifies the person once with why and a proposal to retry, split or drop; the person decides | `get_run`, `notify` |
 | Reviews, read only, each open pull request of its repository at a new head commit: its fit to its entry and plan, its readiness — checks, behind its base, conflicts, open review threads — and the open pull requests whose files it overlaps. One verdict per head commit — `ready`, `fix` or `hold`, a `ready` refused for a draft, while GitHub disagrees or while the review threads are unread — recorded against the entry `find_item` names for it as a note — held and handed back until `noted` — and the order to merge in: a stacked parent and an earlier overlapping pull request first, then ready before fix before hold. It never posts to GitHub, approves, marks ready or merges | `gh pr list`, `gh api graphql` (review threads), `gh pr view`, `gh pr diff`, `find_item`, `comment` |
@@ -970,7 +979,7 @@ header reads it as Markdown again, where a selection still takes a note:
 The states are the tab's delivery states below, from the same tree read; an entry chip opens the
 entry in Backlog's Tasks and the feature chip its chapter in the tab.
 `mods/backlog-devbook/requirement-view.js` reads the chapter as pure functions, held by
-`requirement-view.test.mjs`, which also reads Backlog's own task requirements and invariants;
+`requirement-view.test.mjs`;
 `requirement-pane.js` draws it.
 
 A numbered arc42 chapter, `.devbook/arc42/NN-*.md` with NN from 01 to 12 — the quality chapter
@@ -991,7 +1000,7 @@ a key the workspace does not define, or a session with no worktree still reads a
 chapter under `arc42/c4/` named for the view, or whose `c4` lists it, else this chapter switched
 to its Markdown.
 `mods/backlog-devbook/arc42-view.js` reads the strip, sections, breadcrumb, blocks and modules as
-pure functions, held by `arc42-view.test.mjs`, which also reads Backlog's own chapter 05;
+pure functions, held by `arc42-view.test.mjs`;
 `arc42-pane.js` draws them.
 
 arc42's quality chapter (`10-quality…`) opens as the design's Quality artboard when its Quality
@@ -1012,8 +1021,7 @@ holds nothing that would set one. The test lines are `git grep -n -i -F <chapter
 the worktree's test files (`tests/`, `test/`, `*Tests/`, `*.test.*`, `*.spec.*`, `*Tests.cs`, `*_test.*`,
 `.devbook/_tools/` left out), kept a minute; the default branch read with git has no worktree to
 grep, so there only the chapter's own `tests:` and journeys prove a scenario. `mods/backlog-devbook/quality-view.js` reads the
-chapter, the journeys and the test lines as pure functions, held by `quality-view.test.mjs`, which
-also reads Backlog's own chapter 10; `quality-artboard.js` reads the worktree and draws it.
+chapter, the journeys and the test lines as pure functions, held by `quality-view.test.mjs`; `quality-artboard.js` reads the worktree and draws it.
 
 A chapter whose own `meta` says `type: model` — Backlog's `model.md` and `model.<aggregate>.md` —
 opens as the design's Model artboard, four tabs under the header:
@@ -1031,7 +1039,7 @@ cardinalities and label; the whole of a composition, the source of an associatio
 of an inheritance is its top end. A two-way arrow is not drawn. The invariants pages are read from the
 worktree, else from the default branch with git. `mods/backlog-devbook/model-view.js` reads the
 diagram, the graph, the groups and the tallies as pure functions, held by `model-view.test.mjs`,
-which also reads Backlog's own Task model; `model-artboard.js` reads the pages and draws it.
+which also reads Backlog's Task model as frozen in `tests/fixtures/frozen-devbook/`; `model-artboard.js` reads the pages and draws it.
 
 A note saved here is the session's to handle ([Chapter notes](#chapter-notes)), never a Backlog
 Devbook note, so `handle-remarks` does not see it. The Instructions folder, whose root is the whole
@@ -1205,9 +1213,10 @@ Partial types merge. In the Mermaid an inheritance is inherits, a composition, a
 association holds, anything else references.
 
 `mods/backlog-devbook/c4-model.js` parses the DSL, lays each level out and derives the states and
-DOCUMENTED BY as pure functions, held by `c4-model.test.mjs`, which also reads Backlog's own
-workspace; `c4-code.js` reads the C# and the generated Mermaid, groups the lenses' tabs and lays a
-tab out, held by `c4-code.test.mjs`, which also reads Backlog's own Work code; `c4-artboard.js` reads
+DOCUMENTED BY as pure functions, held by `c4-model.test.mjs`, which also reads Backlog's
+workspace as frozen in `tests/fixtures/frozen-devbook/`; `c4-code.js` reads the C# and the generated Mermaid, groups the lenses' tabs and lays a
+tab out, held by `c4-code.test.mjs`, which also reads Backlog's generated Work code view, frozen
+there too; `c4-artboard.js` reads
 the worktree and draws it, and `c4-open.js` holds the three ways in.
 
 ## Artifacts
@@ -1718,10 +1727,9 @@ rules, held by `tests/install-mods.test.mjs`, which also runs the script end to 
 
 ## The Backlog theme
 
-`theme/backlog-theme.js` is the one module every Backlog mod imports for its look: Backlog's dark
-design tokens from the `:root` block of `src/Core/Backlog.UI.Components/wwwroot/components.css` —
-the colours, the Inter, Poppins and Fira Code families, type sizes, weights, spacing, radii and
-border widths, in px at 16px to the rem — the state colours the design draws for working, needs
+`theme/backlog-theme.js` is the one module every Backlog mod imports for its look: the plugin's own
+dark design tokens in `theme/tokens.json` — the colours, the Inter, Poppins and Fira Code families,
+type sizes, weights, spacing, radii and border widths, in px — the state colours the design draws for working, needs
 you, done and idle, herdr's theme colour names, `palette` (below), and five helpers that style an
 element a mod built and return it: `row`, `badge`, `sectionHeader`, `button` and `message`.
 
@@ -1739,23 +1747,25 @@ row(h_flex().id("agent-x"), { selected }).child(...).child(badge(div(), { tone: 
 message(h_flex().mx(8), { tone: "warning", marker: div() }).child(div().flex_1().min_w(0).child(text));
 ```
 
-| State | Colour | Stylesheet token |
+| State | Colour | Token |
 | --- | --- | --- |
-| working | `#7FD1C1` | `--color-band-2` |
-| needs you (herdr's `blocked`) | `#F0A868` | `--color-band-4` |
-| done | `#72C086` | `--color-success-text` |
-| idle | `#8595AD` | `--color-band-5` |
+| working | `#7FD1C1` | `state.working` |
+| needs you (herdr's `blocked`) | `#F0A868` | `state.needsYou` |
+| done | `#72C086` | `state.done` |
+| idle | `#8595AD` | `state.idle` |
 
-The module is generated: `node plugins/backlog-herdr/theme/generate.mjs` rewrites it from the
-stylesheet, appending the hand-written `theme/helpers.js`, copies it byte for byte into every
+The module is generated: `node plugins/backlog-herdr/theme/generate.mjs` rewrites it from
+`tokens.json`, appending the hand-written `theme/helpers.js`, copies it byte for byte into every
 `local:` mod's folder `mods.lock.json` lists — a herdr mod imports only from its own folder, so each
 imports `./backlog-theme.js` and the copy travels with the mod — and sets the root of
 `layouts/backlog.json` from the same values — `theme` (herdr's dark `graphite`, for its ANSI
 colours), `colors` (every herdr colour name the mods draw with), `font` Fira Code and `ui_font`
-Inter. `--check` exits 1 when the module, a mod's copy or the layout is stale. Edit the
-stylesheet or `helpers.js`, never the module or a copy. `tests/theme.test.mjs` reads the
-stylesheet on its own and holds every token the module exports to the property its `SOURCE`
-names, and the module and layout to what the generator writes; `tests/shared-copies.test.mjs`
+Inter. `--check` exits 1 when the module, a mod's copy or the layout is stale. Edit
+`tokens.json` or `helpers.js`, never the module or a copy. The plugin owns these values: they
+started as Backlog's `components.css` tokens and no longer follow that stylesheet, so a Backlog
+restyle reaches herdr only by an edit here. The generator refuses a `tokens.json` group that is
+missing, extra or holds a value of the wrong kind. `tests/theme.test.mjs` holds every token the
+module exports to `tokens.json`, and the module and layout to what the generator writes; `tests/shared-copies.test.mjs`
 fails on any mod's copy that drifted from `theme/backlog-theme.js`.
 
 Every mod draws from it, Backlog's own and the four vendored ones alike, so each matches its

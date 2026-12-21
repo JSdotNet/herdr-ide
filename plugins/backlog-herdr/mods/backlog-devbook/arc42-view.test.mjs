@@ -3,7 +3,6 @@
 // the chapter "Open view" falls back to.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
 import { arc42NumberOf, blocksOf, breadcrumbOf, c4ChapterOf, contextsOf, modulesIn, sectionsOf, stripOf } from "./arc42-view.js";
 import { bodyStart } from "./reading-header.js";
 
@@ -144,22 +143,6 @@ test("Open view falls back to a c4/ chapter named for the view, or one whose c4 
   assert.equal(c4ChapterOf("container-view", models), ".devbook/arc42/c4/containers.md");
   assert.equal(c4ChapterOf("components-mobile", models), null);
   assert.equal(c4ChapterOf("", models), null);
-});
-
-test("Backlog's own chapter 05 reads with its views and the Desktop App's modules", () => {
-  const root = new URL("../../../../", import.meta.url);
-  const markdown = readFileSync(new URL(CH05, root), "utf8");
-  const own = readdirSync(new URL(".devbook/domain/", root), { withFileTypes: true })
-    .filter((d) => d.isDirectory())
-    .map((d) => `.devbook/domain/${d.name}/context.md`);
-  const sections = sectionsOf(markdown);
-  const marked = sections.filter((s) => s.views.length).map((s) => s.anchor);
-  for (const a of ["container-view", "desktop-app", "mobile-app", "cloud-service"]) assert.ok(marked.includes(a), a);
-  const blocks = blocksOf(markdown, { start: bodyStart(markdown), anchor: "desktop-app", contexts: contextsOf(own) });
-  assert.ok(blocks.some((b) => b.kind === "c4" && b.view === "components-desktop"));
-  const modules = blocks.find((b) => b.kind === "modules" && b.anchor === "desktop-app");
-  assert.ok(modules, "the Desktop App lists its modules");
-  for (const key of ["work", "inbox", "devbook", "sessions"]) assert.ok(modules.chips.some((c) => c.key === key), key);
 });
 
 test("a heading below ### counts its modules toward the section over it", () => {
