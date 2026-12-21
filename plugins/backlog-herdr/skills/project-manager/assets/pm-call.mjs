@@ -673,13 +673,13 @@ async function gates(repository) {
 // null when unread.
 function changedFiles(worktree, base) {
     const git = (args) => run("git", ["-C", worktree, ...args]);
-    const diff = git(["diff", "--name-only", `${base}...HEAD`]);
+    // --no-renames lists a moved file's old name too: a decision record moved onto a spec path still counts.
+    const diff = git(["diff", "--name-only", "--no-renames", `${base}...HEAD`]);
     const status = git(["status", "--porcelain"]);
     if (diff.status !== 0 || status.status !== 0) return null;
     const files = new Set(diff.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
     for (const line of status.stdout.split(/\r?\n/)) {
-        const file = line.slice(3).split(" -> ").pop()?.trim();
-        if (file) files.add(file);
+        for (const file of line.slice(3).split(" -> ").map((f) => f.trim())) if (file) files.add(file);
     }
     return [...files];
 }
@@ -715,7 +715,7 @@ const judgeOnOf = (rest) => {
 };
 
 function facts(repository, runId, spec, rest = []) {
-    const { worktree = null, stages = null, protectedPaths = [], base = null, itemSpentTokens = null } = spec ? readFileArg(spec) : {};
+    const { worktree = null, flow = null, stages = null, protectedPaths = [], base = null, itemSpentTokens = null } = spec ? readFileArg(spec) : {};
     const state = readState(repository);
     const gate = state.held.find((g) => String(g.runId) === String(runId));
     if (!gate) throw new Error(`Run ${runId} stands at no gate held for ${repository} in the last gates.`);
@@ -725,7 +725,7 @@ function facts(repository, runId, spec, rest = []) {
         const listed = pr ? filesOf(pr) : null;
         files = listed && listed.length < GH_FILES_CAP ? listed : changedFiles(worktree, base || "origin/HEAD");
     }
-    const failures = gateChecksOf({ files, protectedPaths, pr, stages, limits: state.limits, entryId: gate.entryId, itemSpentTokens });
+    const failures = gateChecksOf({ files, protectedPaths, flow, pr, stages, limits: state.limits, entryId: gate.entryId, itemSpentTokens });
     if (!head) failures.push("its head commit could not be read, so the checks cannot be tied to what is approved");
     const judgeOn = judgeOnOf(rest) ?? gateJudgeOf();
     state.facts[gateKey(gate)] = { failures, pr: pr?.number ?? null, head, worktree, judgeOn };

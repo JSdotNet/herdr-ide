@@ -657,6 +657,42 @@ test("a gate with no queue approval — a fixer's — goes to the person and is 
   assert.match(d.reasons[0], /fixer/);
 });
 
+const gateOn = (files, flow = "flow-code") => logic.gateChecksOf({ files, flow, stages: doneStages, limits: okLimits });
+
+test("a requirement or invariant chapter is proof and fails no check", () => {
+  for (const spec of [
+    ".devbook/domain/work/requirements.md",
+    ".devbook/domain/work/requirements.plans.md",
+    ".devbook/domain/work/domain.invariants.md",
+    ".devbook/domain/work/domain.plan.invariants.md",
+  ]) assert.deepEqual(gateOn(["src/a.cs", spec]), [], spec);
+});
+
+test("any other devbook path fails, named, a spec beside it or not", () => {
+  for (const record of [
+    ".devbook/arc42/adr/0080-x.md",
+    ".devbook/arc42/requirements.md",
+    ".devbook/domain/work/context.md",
+    ".devbook/domain/work/domain.md",
+    ".devbook/domain/work/requirements/notes.md",
+    ".devbook/Domain/work/requirements.md",
+    ".devbook/domain/work/REQUIREMENTS.md",
+  ]) {
+    assert.deepEqual(
+      gateOn([".devbook/domain/work/requirements.md", record]),
+      [`it touches the decision record or devbook chapter ${record}`],
+      record);
+  }
+});
+
+test("a spec lane's gate fails even when it touches specs alone, and so does a spec with its flow unknown", () => {
+  const spec = [".devbook/domain/work/requirements.md"];
+  assert.match(gateOn(spec, "flow-spec")[0], /spec lane/);
+  assert.match(gateOn(spec, "delivery:flow-spec")[0], /spec lane/);
+  assert.match(gateOn(spec, null)[0], /flow is unknown/);
+  assert.deepEqual(gateOn(["src/a.cs"], null), []);
+});
+
 test("the scripted checks: protected paths, decision records, checks or stages, budget and cap", () => {
   assert.deepEqual(logic.gateChecksOf({ files: ["src/a.cs"], stages: doneStages, limits: okLimits }), []);
   assert.match(logic.gateChecksOf({ files: [".github/workflows/ci.yml"], stages: doneStages, limits: okLimits })[0], /protected path/);
