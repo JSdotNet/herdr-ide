@@ -853,6 +853,7 @@ test("the idle notification title always fits Backlog's title limit and keeps th
     assert.ok(idleTitle({ repository: `${owner}/${"n".repeat(100)}`, title: "Fix it", idleMinutes: 31 }).length <= 80);
     // No title or repository.
     assert.equal(idleTitle({ repository: null, title: null, idleMinutes: 5 }), "Idle 5 min");
+    assert.equal(idleTitle({ repository: "  ", title: "Fix", idleMinutes: 5 }), "Fix · Idle 5 min");
 });
 
 test("a session quiet for thirty minutes is flagged once a spell where no project manager runs, never one waiting or limited", () => {

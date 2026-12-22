@@ -599,7 +599,8 @@ export const NOTIFICATION_TITLE_MAX = 80;
 // out, so the repository prefix a project manager grant's notify check reads is kept whole while
 // it fits at all.
 export function idleTitle({ repository, title, idleMinutes }) {
-    const prefix = repository ? `${String(repository).trim()} · ` : "";
+    const owner = String(repository ?? "").trim();
+    const prefix = owner ? `${owner} · ` : "";
     const suffix = `Idle ${idleMinutes} min`;
     const name = String(title ?? "").trim();
     const room = NOTIFICATION_TITLE_MAX - prefix.length - suffix.length - " · ".length;
