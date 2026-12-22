@@ -164,11 +164,12 @@ async function recordAfter(line) {
     }
 }
 
-// This project manager's heartbeat, one file per repository: the orchestrator flags a long-idle
-// session only for a repository whose project manager has not ticked lately (local ADR 0080 §1).
-function heartbeat(repository) {
+// This project manager's heartbeat, one file per repository, with the pace it checked in with:
+// the orchestrator flags a long-idle session only for a repository whose project manager has not
+// ticked within that pace and its grace (local ADR 0080 §1).
+function heartbeat(repository, heartbeatMinutes) {
     fs.mkdirSync(CHECKED_IN, { recursive: true });
-    fs.writeFileSync(path.join(CHECKED_IN, `${fileName(repository)}.json`), JSON.stringify({ repository, at: new Date().toISOString() }));
+    fs.writeFileSync(path.join(CHECKED_IN, `${fileName(repository)}.json`), JSON.stringify({ repository, at: new Date().toISOString(), heartbeatMinutes }));
 }
 
 // The orchestrator's records for this repository, each with its transcript's last write.
@@ -386,7 +387,7 @@ async function tick(repository, rest) {
     writeState(repository, kept);
     if (checkIn.stop) return { repository, checkIn };
     // A paused tick still beats, so the orchestrator does not take its sessions for unwatched.
-    heartbeat(repository);
+    heartbeat(repository, every);
     if (checkIn.pause) return { repository, checkIn };
 
     const listed = (await call(repository, "list_sessions", { repository }))?.sessions ?? [];
