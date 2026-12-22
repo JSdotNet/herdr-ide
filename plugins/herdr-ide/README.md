@@ -61,7 +61,7 @@ Every other tool, every route but `/mcp` and `/change-notes`, and `request_acces
 
 This list is one of the two things the plugin still holds to Backlog's source, both in
 `tests/backlog-contract.test.mjs`: every tool a mod calls must be on the grant's list in
-`src/App/Backlog.Desktop.UI/Mcp/McpModAccess.cs`, and the `run-stages` fence language and its
+`src/App/Backlog.Channel.Mcp/McpModAccess.cs`, and the `run-stages` fence language and its
 no-evidence words in `mods/backlog-notify/stages.js` must be the ones `RunStagesFence.cs` and
 `ValidationQuestions.cs` write. Both can break a mod when Backlog changes. The test reads Backlog
 from `BACKLOG_SOURCE`, else from the checkout the plugin sits in, and skips with neither.

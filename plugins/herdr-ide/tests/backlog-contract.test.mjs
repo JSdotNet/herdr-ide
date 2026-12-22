@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { LANGUAGE, NO_EVIDENCE } from "../mods/backlog-notify/stages.js";
 
 const PLUGIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const MOD_ACCESS = "src/App/Backlog.Desktop.UI/Mcp/McpModAccess.cs";
+const MOD_ACCESS = "src/App/Backlog.Channel.Mcp/McpModAccess.cs";
 const FENCE = "src/Core/Backlog.UI.Components/Feedback/RunStagesFence.cs";
 const QUESTIONS = "src/Modules/Sessions/Backlog.Modules.Sessions/ValidationQuestions.cs";
 
