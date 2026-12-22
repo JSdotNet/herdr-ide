@@ -531,8 +531,9 @@ export const GATE_STAGES = ["Review", "Build & Test", "Verify"];
 //             to show; one touching the devbook with its flow unknown cannot be told from it
 //   pr        the open pull request, when one exists: its checks must be green
 //   stages    otherwise the run's stages: Review, Build & Test and Verify must be done (or skipped)
-//   limits    the check-in's limits: the day's budget not reached, and the per-item cap
-//   itemSpentTokens  what the entry's runs spent so far, held to that cap when one is set
+//   limits    the check-in's limits with the herdr IDE's quotas: neither day's budget reached,
+//             neither per-item cap, and no Stop all
+//   itemSpentTokens  what the entry's runs spent so far, held to each cap when one is set
 export function gateChecksOf({ files = null, protectedPaths = [], flow = null, pr = null, stages = null, limits = null, entryId = null, itemSpentTokens = null } = {}) {
   const failures = [];
   const lane = String(flow ?? "").trim().split(":").pop();
@@ -563,6 +564,15 @@ export function gateChecksOf({ files = null, protectedPaths = [], flow = null, p
     if (!Number.isFinite(spent)) failures.push("the entry's spend could not be read against its per-item cap");
     else if (spent >= Number(limits.budget.itemCapTokens)) failures.push("the entry is at its per-item cap");
   }
+  // The herdr IDE's quotas, merged into `limits` by limitsFrom (local ADR 0080 §4, §6): its budget
+  // and cap are held against Backlog's count of the spend — the budget's spentTodayTokens and
+  // `itemSpentTokens` — and an unknown spend adds no failure of its own.
+  const ide = limits?.ide;
+  if (ide?.stopAll) failures.push("the herdr IDE's Stop all is on");
+  if (ide?.budgetReached) failures.push("the herdr IDE's daily token budget is spent, by Backlog's count");
+  const ideCap = ide?.itemCapTokens;
+  const spentOnEntry = itemSpentTokens === null || itemSpentTokens === undefined ? NaN : Number(itemSpentTokens);
+  if (entryId && Number.isInteger(ideCap) && Number.isFinite(spentOnEntry) && spentOnEntry >= ideCap) failures.push("the entry is at the herdr IDE's per-item cap, by Backlog's count");
   return failures;
 }
 
@@ -611,7 +621,7 @@ export const FINISHED_PR_STATES = Object.freeze(["MERGED", "CLOSED"]);
 // still running, or whose pull request is open or not found, is passed over in silence.
 export async function releaseEnded({ host, records, repository, limits = null, pullRequestOf }) {
   sessionHost(host);
-  if (limits?.killSwitch) return { stopped: true, outcomes: [] };
+  if (limits?.killSwitch || limits?.ide?.stopAll) return { stopped: true, outcomes: [] };
   if (!canCleanUp(host)) return { stopped: false, outcomes: [] };
   const listed = await host.list();
   const outcomes = [];

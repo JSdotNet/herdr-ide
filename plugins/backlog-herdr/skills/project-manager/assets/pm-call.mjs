@@ -54,10 +54,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { claudeFolders, repositoryOfOrigin, settingsFrom, settingsPath } from "../../execute-plan/assets/agent-settings.mjs";
+import { appHomeFrom, claudeFolders, repositoryOfOrigin, settingsFrom, settingsPath } from "../../execute-plan/assets/agent-settings.mjs";
 import { labelsOf } from "../../execute-plan/assets/plan-children.mjs";
 import { herdrHost, planParentsOf, sendOutcome } from "../../orchestrator/assets/herdr-host.mjs";
-import { limitsFrom } from "../../orchestrator/assets/orchestrator-logic.mjs";
+import { limitsFrom, quotasPath, readQuotas, stoppedBy } from "../../orchestrator/assets/orchestrator-logic.mjs";
 import { callAsProjectManager } from "./pm-grant.mjs";
 import {
     blockedOf,
@@ -104,6 +104,9 @@ const CHECKED_IN = path.join(STATE_DIR, "checked-in");
 const ORCHESTRATED = path.join(CONFIG, "orchestrator-sessions.json");
 // What execute-plan started: its children, kept by children-call.mjs; read only, for Release.
 const PLAN_CHILDREN = path.join(CONFIG, "plan-children.json");
+// The herdr IDE's quotas (local ADR 0080 §4, §6), under herdr's app home, read afresh at each use.
+const QUOTAS = quotasPath(appHomeFrom(process.env, os.homedir()));
+const quotasNow = () => readQuotas(() => fs.readFileSync(QUOTAS, "utf8"));
 
 // `gh`, `git`, `hc`, `docker` and `herdr-app` may be stood in for by a script (tests).
 const STAND_IN = { gh: "BACKLOG_HERDR_PM_GH", git: "BACKLOG_HERDR_PM_GIT", hc: "BACKLOG_HERDR_PM_HC", docker: "BACKLOG_HERDR_PM_DOCKER", "herdr-app": "BACKLOG_HERDR_PM_HERDR_APP" };
@@ -247,15 +250,15 @@ function releaseRecords(repository) {
 
 // Release (local ADR 0080 §2 item 9): each of its repository's sessions whose pull request merged or
 // closed and whose tab ended, through herdr-host.mjs' cleanUp. The limits are read now, by a check-in
-// under its grant — never the last tick's — and nothing is released while the kill switch is on or
-// when they cannot be read.
+// under its grant — never the last tick's — and nothing is released while the kill switch or the
+// herdr IDE's Stop all is on or when they cannot be read.
 async function release(repository, rest = []) {
     const sessionId = optionOf(rest, "session", process.env.CLAUDE_CODE_SESSION_ID ?? null);
     const held = (why) => ({ repository, stopped: false, held: why, outcomes: [], line: null });
     if (!sessionId) return held("the limits cannot be read: release needs --session <this session's id> to check in");
     let limits;
     try {
-        limits = limitsFrom({ checkIn: await call(repository, "check_in", { kind: "project-manager", sessionId, state: "working", repository }) });
+        limits = limitsFrom({ checkIn: await call(repository, "check_in", { kind: "project-manager", sessionId, state: "working", repository }), quotas: quotasNow() });
     } catch (failure) {
         return held(`the limits cannot be read: ${failure?.message ?? String(failure)}`);
     }
@@ -374,13 +377,19 @@ async function tick(repository, rest) {
     // A check-in that fails holds nothing back: the tick carries on and says so (standing-session.md).
     let checkIn;
     let limits = null;
+    const quotas = quotasNow();
     try {
         const answer = await call(repository, "check_in", { kind: "project-manager", sessionId, state: "working", heartbeatMinutes: every, repository });
         checkIn = checkInOf(answer, repository);
-        limits = limitsFrom({ checkIn: answer });
+        limits = limitsFrom({ checkIn: answer, quotas });
     } catch (failure) {
         checkIn = { command: null, stop: false, pause: false, repositoryPaused: false, failed: failure?.message ?? String(failure) };
+        limits = limitsFrom({ quotas });
     }
+    // The herdr IDE's Stop all ends the tick and the loop as the kill switch does (local ADR 0080 §6).
+    if (stoppedBy(limits) === "stop-all") checkIn = { ...checkIn, stop: true, pause: false, stopAll: true };
+    // Said each tick until the file reads again (local ADR 0080 §4).
+    if (quotas?.problems?.length) checkIn = { ...checkIn, quotas: { read: quotas.read, problems: quotas.problems } };
     // The budget and caps a gate is judged against (ADR 0080 §3–§4); unread, no gate is approved.
     const kept = readState(repository);
     kept.limits = limits;

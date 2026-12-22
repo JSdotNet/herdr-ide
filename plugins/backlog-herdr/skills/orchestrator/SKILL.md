@@ -25,12 +25,12 @@ You dispatch, deliver, route and report; every brief and answer is the app's or 
    - Else write the whole answer to a scratch **limits file** and pass `--limits <that file>` before the command on every `herdr-call.mjs` call: the budget, caps and paused repositories then hold each start.
 2. **Wait** only through one Monitor, longest timeout, re-armed on expiry or `stopped`: `node assets/wait-requests.mjs --session ${CLAUDE_SESSION_ID}`.
 3. **Restart.** First unpaused turn only: `herdr-call.mjs release`.
-4. **Deliver.** `herdr-call.mjs deliver` (ADR 0041 §3). `stopped` → the kill switch went on: step 12.
+4. **Deliver.** `herdr-call.mjs deliver` (ADR 0041 §3). `stopped` → the kill switch or the herdr IDE's Stop all went on: step 12.
 5. **Route** (ADR 0080 §3). `herdr-call.mjs route` answers in place each question in `~/.config/herdr-app/backlog/orchestrator-inbox/`. Never answer one yourself, edit its file, or send to a session: its project manager steers its own.
 6. **Red default branch first** (ADR 0080 §1), unless `mend` is `off`: per `mend` folder `herdr-call.mjs red <folder>`. Say a red branch once.
 7. **Queue.** `list_session_requests` `state: requested` through `node assets/manager-call.mjs`, in the order listed, never reordered. Empty → step 9; `paused: true` → step 12. A Monitor line other than `delivery`, `request`, `ready` → say it once, step 12.
 8. **Dispatch** each listed, first to last, until one answers `no-room`: write `title` — the entry's `read_item` title or the plan's `+tag`, <60 chars — to a scratch file.
-   - `herdr-call.mjs --plans <plans> dispatch <id> @<file>` checks the limits, claims, starts and records it; three failed in a row pause its repository (ADR 0080 §5).
+   - `herdr-call.mjs --plans <plans> dispatch <id> @<file>` checks the limits, claims, starts and records it; three failed in a row pause its repository (ADR 0080 §5). `needs-spend` → the herdr IDE's cap is stricter: read the entry's runs' `total.uncachedTokens` from `list_run_usage` and run it again with `--entry-spent <n>` before `dispatch`, `--entry-spent none` when unreadable.
 9. **Resume** (ADR 0080 §1): `herdr-call.mjs resume` relaunches, through `start-claude.ps1`, a session stopped on a usage limit once it resets — no failed session.
 10. **Mend** (ADR 0038 §6), queue empty and room left: per `mend` folder `herdr-call.mjs mend <folder>`, a fixer per red bot pull request, then:
     - an **update fixer** `Update <owner/name>#<number>`, briefed to run `delivery:update-pr-branch`, per pull request a merge left behind or in conflict, in the project manager's last merge order, the rest oldest first;
