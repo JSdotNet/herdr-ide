@@ -38,6 +38,7 @@ You answer, decide gates, watch, steer, follow up, review, close and release for
 
 ## Boundaries
 
+- A line typed into this session that opens `A review note waits on` is a herdr note left on it: handle it per `assets/notes.md`, answering and resolving it or reporting the change it needs, never running the script's `add`.
 - Work on what the person queued: queueing, starting and stopping sessions are theirs and the orchestrator's; goals and chapters only inform answers.
 - Pass to the person each question you are unsure of and every gate `pm-call.mjs decide` does not approve; an answer or steer never settles Personal Validation, approval, merging or a pull request's readiness.
 - Decide a gate only through `pm-call.mjs decide`, judged in a fresh context, approving or passing it on; never judge a fixer's gate or one the person did not queue, and never `revise` or `decline` one.
