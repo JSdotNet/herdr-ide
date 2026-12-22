@@ -28,9 +28,23 @@ export const OWN_HOLDS = Object.freeze(["red-branch", "plans"]);
 // session with no transcript activity is flagged where no project manager runs (§15).
 export const DEFAULTS = Object.freeze({ sessions: 10, plans: 2, idleMinutes: 30 });
 
-// A project manager counts as checked in while its last tick is younger than its 30-minute pace
-// plus Backlog's 10 minutes of grace before a loop reads Stalled (ADR 0094 §12).
-export const MANAGER_FRESH_MINUTES = 40;
+// A project manager counts as checked in while its last tick is younger than the pace its
+// heartbeat declares (`heartbeatMinutes`, the `--every` it checks in with, 30 when the heartbeat
+// names none) plus Backlog's 10 minutes of grace before a loop reads Stalled (ADR 0094 §12).
+export const MANAGER_PACE_MINUTES = 30;
+export const MANAGER_GRACE_MINUTES = 10;
+// The longest pace a heartbeat may declare (LoopSessions.MaxHeartbeatMinutes): one day.
+export const MANAGER_MAX_PACE_MINUTES = 1440;
+// The span a heartbeat at the default pace stays fresh.
+export const MANAGER_FRESH_MINUTES = MANAGER_PACE_MINUTES + MANAGER_GRACE_MINUTES;
+
+// How long one heartbeat stays fresh: its declared pace, a whole number of minutes from 1 to a day,
+// else the default pace, plus the grace.
+export function managerFreshMinutes(beat) {
+    const pace = Number(beat?.heartbeatMinutes);
+    const declared = Number.isInteger(pace) && pace >= 1 && pace <= MANAGER_MAX_PACE_MINUTES ? pace : MANAGER_PACE_MINUTES;
+    return declared + MANAGER_GRACE_MINUTES;
+}
 
 const sameRepository = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase() && String(a ?? "").trim() !== "";
 
@@ -563,20 +577,49 @@ export function resumeDecision({ record, limit, row, now = Date.now() }) {
 
 // ── Liveness (ADR 0094 §15) ──────────────────────────────────────────────────────────────────
 
-// The repositories whose project manager checked in lately, from its heartbeats { repository, at }.
-export function managersCheckedIn(heartbeats, now = Date.now(), freshMinutes = MANAGER_FRESH_MINUTES) {
+// The repositories whose project manager checked in lately, from its heartbeats
+// { repository, at, heartbeatMinutes }: each fresh for managerFreshMinutes, or for `freshMinutes`
+// when one is given.
+export function managersCheckedIn(heartbeats, now = Date.now(), freshMinutes = null) {
     const fresh = new Set();
     for (const beat of heartbeats ?? []) {
         const at = Date.parse(beat?.at ?? "");
-        if (beat?.repository && Number.isFinite(at) && now - at <= freshMinutes * 60_000) fresh.add(String(beat.repository).trim().toLowerCase());
+        const span = Number.isFinite(freshMinutes) ? freshMinutes : managerFreshMinutes(beat);
+        if (beat?.repository && Number.isFinite(at) && now - at <= span * 60_000) fresh.add(String(beat.repository).trim().toLowerCase());
     }
     return fresh;
+}
+
+// The most characters a notification title holds (Notification.MaxTitleLength): a longer one is
+// refused by Backlog.
+export const NOTIFICATION_TITLE_MAX = 80;
+
+// The idle notification's title, `<repository> · <session title> · Idle <n> min`, within
+// NOTIFICATION_TITLE_MAX: the session title is shortened first, ending in an ellipsis, then left
+// out, so the repository prefix a project manager grant's notify check reads is kept whole while
+// it fits at all.
+export function idleTitle({ repository, title, idleMinutes }) {
+    const owner = String(repository ?? "").trim();
+    const prefix = owner ? `${owner} · ` : "";
+    const suffix = `Idle ${idleMinutes} min`;
+    const name = String(title ?? "").trim();
+    const room = NOTIFICATION_TITLE_MAX - prefix.length - suffix.length - " · ".length;
+    if (name && room >= name.length) return `${prefix}${name} · ${suffix}`;
+    if (name && room >= 2) {
+        let cut = name.slice(0, room - 1).trimEnd();
+        // Never split a surrogate pair.
+        if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
+        return `${prefix}${cut}… · ${suffix}`;
+    }
+    return `${prefix}${suffix}`.slice(0, NOTIFICATION_TITLE_MAX);
 }
 
 // One running session read for liveness: idle when its transcript has been quiet `idleMinutes` or
 // longer while it is not waiting on a question nor stopped on a usage limit, and no project
 // manager checked in for its repository — there, watching progress is the manager's (§16). `notify`
-// is true the first time this idle spell is flagged. Never stops the session.
+// is true until this idle spell's notification is recorded as sent (`idleFlaggedAt`), so a refused
+// notify is tried again next tick; `notifyTitle` is its title, within the title limit. Never stops
+// the session.
 export function idleOf({ record, row, lastActivity, now = Date.now(), managers = new Set(), idleMinutes = DEFAULTS.idleMinutes }) {
     if (!row || row.state !== "live" || shellOnly(row, record, now) || record?.usageLimit) return null;
     if (stateOf(row) === "waiting") return null;
@@ -584,7 +627,16 @@ export function idleOf({ record, row, lastActivity, now = Date.now(), managers =
     const since = Number.isFinite(lastActivity) ? lastActivity : record?.startedAt;
     if (!Number.isFinite(since) || now - since < idleMinutes * 60_000) return null;
     const notify = !Number.isFinite(record?.idleFlaggedAt) || record.idleFlaggedAt < since;
-    return { transcriptId: record.transcriptId, title: record.title ?? null, repository: record.repository ?? null, fixer: isFixer(record.title) || isUpdater(record.title), idleMinutes: Math.floor((now - since) / 60_000), notify };
+    const minutes = Math.floor((now - since) / 60_000);
+    return {
+        transcriptId: record.transcriptId,
+        title: record.title ?? null,
+        repository: record.repository ?? null,
+        fixer: isFixer(record.title) || isUpdater(record.title),
+        idleMinutes: minutes,
+        notify,
+        notifyTitle: idleTitle({ repository: record.repository, title: record.title, idleMinutes: minutes }),
+    };
 }
 
 // ── Budget forecast (ADR 0094 §15 and §18) ───────────────────────────────────────────────────────

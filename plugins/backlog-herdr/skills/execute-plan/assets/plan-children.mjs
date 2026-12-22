@@ -96,11 +96,12 @@ export function launcherMarks(text) {
 }
 
 // Whether a project manager is checked in for `repository`, from the heartbeats its pm-call.mjs
-// writes ({ repository, at } each), by the orchestrator's own liveness rule (managersCheckedIn,
-// MANAGER_FRESH_MINUTES): { repository, checkedIn, at }, `at` its last tick or null. Decides an
+// writes ({ repository, at, heartbeatMinutes } each), by the orchestrator's own liveness rule
+// (managersCheckedIn: the pace the heartbeat declares plus 10 minutes of grace):
+// { repository, checkedIn, at }, `at` its last tick or null. Decides an
 // entry's gates at dispatch: checked in, the entry waits on its gate through `wait_gate`; not, it
 // parks and lands its draft as before (item-brief.md **Gates with a project manager**).
-export function managerOf(heartbeats, repository, now = Date.now(), freshMinutes = MANAGER_FRESH_MINUTES) {
+export function managerOf(heartbeats, repository, now = Date.now(), freshMinutes = null) {
     const key = String(repository ?? "").trim().toLowerCase();
     const mine = (heartbeats ?? []).filter((beat) => key && String(beat?.repository ?? "").trim().toLowerCase() === key);
     const times = mine.map((beat) => Date.parse(beat?.at ?? "")).filter(Number.isFinite);

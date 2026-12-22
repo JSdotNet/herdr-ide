@@ -358,6 +358,13 @@ test("a project manager is checked in while its last heartbeat for the repositor
     assert.equal(managerOf([{ repository: "JSdotNet/Backlog", at: minutesAgo(41) }], "JSdotNet/Backlog", NOW).checkedIn, false);
 });
 
+test("a project manager on a slower or faster pace is checked in for that pace plus ten minutes", () => {
+    assert.equal(managerOf([{ repository: "JSdotNet/Backlog", at: minutesAgo(70), heartbeatMinutes: 60 }], "JSdotNet/Backlog", NOW).checkedIn, true);
+    assert.equal(managerOf([{ repository: "JSdotNet/Backlog", at: minutesAgo(71), heartbeatMinutes: 60 }], "JSdotNet/Backlog", NOW).checkedIn, false);
+    assert.equal(managerOf([{ repository: "JSdotNet/Backlog", at: minutesAgo(16), heartbeatMinutes: 5 }], "JSdotNet/Backlog", NOW).checkedIn, false);
+    assert.equal(managerOf([{ repository: "JSdotNet/Backlog", at: minutesAgo(1440), heartbeatMinutes: 1440 }], "JSdotNet/Backlog", NOW).checkedIn, true);
+});
+
 test("no heartbeat, another repository's, or an unreadable one leaves the entry to park as before", () => {
     assert.deepEqual(managerOf([], "JSdotNet/Backlog", NOW), { repository: "JSdotNet/Backlog", checkedIn: false, at: null });
     assert.equal(managerOf(null, "JSdotNet/Backlog", NOW).checkedIn, false);

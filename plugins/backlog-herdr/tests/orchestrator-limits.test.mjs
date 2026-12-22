@@ -24,10 +24,12 @@ import {
     fixerHoldOf,
     holdOf,
     idleOf,
+    idleTitle,
     inMergeOrder,
     isUpdater,
     limitsFrom,
     managersCheckedIn,
+    NOTIFICATION_TITLE_MAX,
     mayDeliver,
     memoryInbox,
     mendMax,
@@ -800,10 +802,58 @@ test("a resume is held by Backlog's kill switch, budget and pause, like any star
 
 // ── Liveness (ADR 0094 §15) ──────────────────────────────────────────────────────────────────
 
-test("a project manager counts as checked in for forty minutes after its last tick", () => {
+test("a project manager counts as checked in for forty minutes after its last tick when its heartbeat names no pace", () => {
     const now = AT;
     const fresh = managersCheckedIn([{ repository: "JSdotNet/Backlog", at: new Date(now - 39 * 60_000).toISOString() }, { repository: "o/old", at: new Date(now - 41 * 60_000).toISOString() }, { repository: "o/bad", at: "x" }], now);
     assert.deepEqual([...fresh], ["jsdotnet/backlog"]);
+});
+
+test("a project manager counts as checked in for the pace its heartbeat declares plus ten minutes", () => {
+    const now = AT;
+    const beat = (repository, minutesAgo, heartbeatMinutes) => ({ repository, at: new Date(now - minutesAgo * 60_000).toISOString(), heartbeatMinutes });
+    const fresh = managersCheckedIn(
+        [
+            // A two-hour pace: still checked in 125 minutes on, not 131.
+            beat("o/slow", 125, 120),
+            beat("o/slower", 131, 120),
+            // A one-minute pace: stale after eleven minutes.
+            beat("o/fast", 10, 1),
+            beat("o/faster", 12, 1),
+            // The longest pace Backlog takes, one day.
+            beat("o/daily", 1440 + 9, 1440),
+            // A pace out of range or not a whole number reads as the default 30.
+            beat("o/huge", 41, 5000),
+            beat("o/half", 41, 1.5),
+            beat("o/zero", 39, 0),
+        ],
+        now,
+    );
+    assert.deepEqual([...fresh].sort(), ["o/daily", "o/fast", "o/slow", "o/zero"]);
+});
+
+test("the idle notification title always fits Backlog's title limit and keeps the repository prefix", () => {
+    assert.equal(NOTIFICATION_TITLE_MAX, 80);
+    assert.equal(idleTitle({ repository: "o/r", title: "6 - Put", idleMinutes: 31 }), "o/r · 6 - Put · Idle 31 min");
+    const long = idleTitle({ repository: "JSdotNet/Backlog", title: "x".repeat(200), idleMinutes: 1234 });
+    assert.equal(long.length, 80);
+    assert.ok(long.startsWith("JSdotNet/Backlog · xxx"));
+    assert.ok(long.endsWith("x… · Idle 1234 min"));
+    // A title that exactly fits is kept whole.
+    const room = 80 - "JSdotNet/Backlog · ".length - " · Idle 31 min".length;
+    assert.equal(idleTitle({ repository: "JSdotNet/Backlog", title: "y".repeat(room), idleMinutes: 31 }).length, 80);
+    assert.ok(!idleTitle({ repository: "JSdotNet/Backlog", title: "y".repeat(room), idleMinutes: 31 }).includes("…"));
+    // A surrogate pair at the cut is never split.
+    const emoji = idleTitle({ repository: "JSdotNet/Backlog", title: "a".repeat(room - 2) + "\u{1F600}" + "bbb", idleMinutes: 31 });
+    assert.ok(emoji.length <= 80);
+    assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(emoji));
+    // No room for the session title: it is left out, the repository kept.
+    const owner = "o".repeat(39);
+    const name = "n".repeat(36);
+    assert.equal(idleTitle({ repository: `${owner}/${name}`, title: "Fix it", idleMinutes: 31 }), `${owner}/${name} · Idle 31 min`.slice(0, 80));
+    assert.ok(idleTitle({ repository: `${owner}/${"n".repeat(100)}`, title: "Fix it", idleMinutes: 31 }).length <= 80);
+    // No title or repository.
+    assert.equal(idleTitle({ repository: null, title: null, idleMinutes: 5 }), "Idle 5 min");
+    assert.equal(idleTitle({ repository: "  ", title: "Fix", idleMinutes: 5 }), "Fix · Idle 5 min");
 });
 
 test("a session quiet for thirty minutes is flagged once a spell where no project manager runs, never one waiting or limited", () => {
@@ -811,12 +861,14 @@ test("a session quiet for thirty minutes is flagged once a spell where no projec
     const row = { address: "t1", state: "live", agent: "claude-code", status: "working" };
     const quiet = AT - 31 * 60_000;
     const flagged = idleOf({ record, row, lastActivity: quiet, now: AT });
-    assert.deepEqual(flagged, { transcriptId: "s1", title: "6 - Put", repository: "o/r", fixer: false, idleMinutes: 31, notify: true });
+    assert.deepEqual(flagged, { transcriptId: "s1", title: "6 - Put", repository: "o/r", fixer: false, idleMinutes: 31, notify: true, notifyTitle: "o/r · 6 - Put · Idle 31 min" });
     assert.equal(idleOf({ record, row, lastActivity: AT - 29 * 60_000, now: AT }), null);
     assert.equal(idleOf({ record, row, lastActivity: quiet, now: AT, managers: new Set(["o/r"]) }), null);
     assert.equal(idleOf({ record, row: { ...row, status: "blocked" }, lastActivity: quiet, now: AT }), null);
     assert.equal(idleOf({ record: { ...record, usageLimit: { at: 1, resetsAt: 2 } }, row, lastActivity: quiet, now: AT }), null);
     assert.equal(idleOf({ record, row: { ...row, state: "finished" }, lastActivity: quiet, now: AT }), null);
+    // Until a sent notification is recorded, every tick notifies again: a refused one retries.
+    assert.equal(idleOf({ record, row, lastActivity: quiet, now: AT + 30 * 60_000 }).notify, true);
     // Flagged already this spell: still reported, not notified again; active since, a new spell is.
     assert.equal(idleOf({ record: { ...record, idleFlaggedAt: quiet + 1 }, row, lastActivity: quiet, now: AT }).notify, false);
     assert.equal(idleOf({ record: { ...record, idleFlaggedAt: quiet - 1 }, row, lastActivity: quiet, now: AT }).notify, true);
