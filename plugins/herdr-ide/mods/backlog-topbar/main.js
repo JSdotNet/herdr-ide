@@ -21,10 +21,13 @@
 //   rail (./reviews-poll.js, backlog-reviews' own, byte for byte). It sits here, as the bell's poll
 //   does, so it runs in every mode and with the Menu collapsed. It raises no toast. Until the
 //   first read of a herdr start answers, it publishes the list reviews.mjs kept on disk.
-// - The budget meter and Stop all agents read get_agent_limits every LIMITS_MS under the same
-//   grant (local ADR 0094 §18 and §20). The meter is today's uncached spend over the daily budget set
-//   in Backlog's Settings, Agent limits; a click opens Agent Usage. Stop all agents sets the kill
-//   switch through set_kill_switch, and once it is on the button releases it.
+// - The budget meter and Stop all agents are the herdr IDE's own pickup quotas (local ADR 0094 §18 and
+//   §20), not Backlog's limits: ./quotas.js reads <app home>/backlog/quotas.json every POLL_MS, so a
+//   change the settings dialog keeps shows within seconds. The meter is today's uncached
+//   spend over the IDE's daily budget, both of the UTC day; quota-spend.mjs counts the spend every
+//   SPEND_MS from the transcripts of the sessions herdr started (./topbar.js sessionsOf). A click
+//   opens the Agents tab of the Backlog settings, where the quotas are set. Stop all agents writes
+//   `stopAll` against the text last read, and once it is on the button releases it.
 // - The bar is the window's title bar (the layout's `titlebar: none` and `window_drag`): a drag on
 //   the brand or the empty space moves the window and a double-click maximises it, so every control
 //   here takes its own press (own()). Where the system draws no window buttons (Windows, Linux),
@@ -33,17 +36,23 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, props, shared, setShared, notify, checking, nextCommand, exec, appHome, run, terminals, panes, spaces, readTextFile, window as app } from "herdr";
+import { mkdir } from "fs/promises";
+import { theme, props, shared, setShared, notify, checking, nextCommand, exec, appHome, home, run, terminals, panes, spaces, readTextFile, writeTextFile, window as app } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { badge, fonts, palette } from "./backlog-theme.js";
 import { SHARED, PICKED, OPEN_PAGE, FILTER, ALL, publish, unreachable, fresh, toast, bellLabel, pickOf, aliasesOf, sessionNames, revealing } from "./needs-you.js";
 import { REPOSITORIES_CHANGED, readList } from "./repositories.js";
 import { REVIEWS, POLL_MS as REVIEWS_POLL_MS, readKept, readReviews } from "./reviews-poll.js";
-import { USAGE_SHARED, USAGE_MOD, accountsLine, claudeWeek, level, weekTip, budgetDay, budgetTip, stopButton, windowButtons, brandInset } from "./topbar.js";
+import { USAGE_SHARED, USAGE_MOD, accountsLine, claudeWeek, level, weekTip, budgetDay, budgetTip, stopButton, sessionsOf, sessionArgs, windowButtons, brandInset } from "./topbar.js";
+import { quotasFrom, quotasPath, quotasText, withQuota } from "./quotas.js";
 
 const POLL_MS = 5_000;
-// The limits change slowly (a run's tokens, a setting): read every 30 s, and at once after a click.
-const LIMITS_MS = 30_000;
+// Today's spend changes with every reply: counted every minute.
+const SPEND_MS = 60_000;
+const SPEND_TIMEOUT = 60_000;
+const SPEND = () => `${appHome()}/mods/backlog-topbar/quota-spend.mjs`;
+// The Backlog settings dialog, opened on its Agents tab (backlog-area's buttons.js SETTINGS_TAB).
+const SETTINGS_TAB = "backlog.settingsTab";
 // After a failure (the app closed, no grant) the bell backs off to this.
 const RETRY_MS = 30_000;
 const STUCK_MS = 60_000;
@@ -71,11 +80,17 @@ export default class TopBar extends View {
     this.nextAt = 0;
     this.step = null;
     this.reading = false;
-    this.limits = null;
-    this.limitsError = null;
-    this.limitsBusy = false;
-    // Bumped by every Stop or Release, so an older poll's answer is dropped.
-    this.limitsGeneration = 0;
+    // The IDE's quotas: the text last read (what a write must still match) and quotasFrom's reading.
+    this.quotasText = null;
+    this.quotas = null;
+    this.quotasError = null;
+    this.quotasBusy = false;
+    this.stopping = false;
+    // Bumped by every Stop or Release, so a read started before it cannot put the old state back.
+    this.quotasGeneration = 0;
+    this.spend = null;
+    this.spendError = null;
+    this.spendBusy = false;
     this.reviewsReading = false;
     // The repository list's last change the Reviews poll read after.
     this.reviewsFor = null;
@@ -84,18 +99,20 @@ export default class TopBar extends View {
     if (checking()) return;
     this.refresh(cx);
     this.readWeek(cx);
-    this.readLimits(cx);
+    this.readQuotas(cx);
+    this.readSpend(cx);
     this.publishKeptReviews(cx);
     this.readReviews(cx);
     cx.timer.every(REVIEWS_POLL_MS, (cx) => {
       if (app()?.visible === false) return;
       this.readReviews(cx);
     });
-    cx.timer.every(LIMITS_MS, (cx) => {
+    cx.timer.every(SPEND_MS, (cx) => {
       if (app()?.visible === false) return;
-      this.readLimits(cx);
+      this.readSpend(cx);
     });
     cx.timer.every(POLL_MS, (cx) => {
+      this.readQuotas(cx);
       if (app()?.visible !== false && this.reviewsFor !== (shared(REPOSITORIES_CHANGED)?.at ?? 0)) this.readReviews(cx);
       if (app()?.visible === false || Date.now() < this.nextAt) return;
       this.refresh(cx);
@@ -165,37 +182,78 @@ export default class TopBar extends View {
     });
   }
 
-  // --- Backlog's limits on the agents ----------------------------------------------------------
+  // --- The IDE's quotas ------------------------------------------------------------------------
 
-  readLimits(cx) {
-    this.callLimits(cx, "get_agent_limits", {});
-  }
-
-  // Stop all agents, or Release them: the answer is the limits read back.
-  setKillSwitch(cx, on) {
-    this.callLimits(cx, "set_kill_switch", { on });
-  }
-
-  callLimits(cx, tool, args) {
-    // A poll already reading is enough; a click is never dropped, and a poll started before it
-    // cannot put the old state back.
-    if (this.limitsBusy && tool === "get_agent_limits") return;
-    this.limitsBusy = true;
-    const generation = tool === "get_agent_limits" ? this.limitsGeneration : ++this.limitsGeneration;
+  readQuotas(cx) {
+    if (this.quotasBusy || this.stopping) return;
+    this.quotasBusy = true;
+    const generation = this.quotasGeneration;
     cx.spawn(async (cx) => {
       try {
-        const answered = await this.client.call(tool, args);
-        if (generation !== this.limitsGeneration) return;
-        this.limits = answered;
-        this.limitsError = null;
-      } catch (e) {
-        this.client.forget();
-        this.limitsError = String(e?.message ?? e);
+        const text = await readTextFile(quotasPath(appHome()));
+        if (generation !== this.quotasGeneration) return;
+        if (text !== this.quotasText || this.quotas === null) {
+          this.quotasText = text;
+          this.quotas = quotasFrom(text);
+          cx.notify();
+        }
+      } catch {
+        // A read that failed reads as no file: the last reading stands until the next.
       } finally {
-        this.limitsBusy = false;
+        this.quotasBusy = false;
+      }
+    });
+  }
+
+  // Stop all agents, or Release them: `stopAll` written against the text last read. A file changed
+  // since is read again and the click is not kept; the button says why.
+  setStopAll(cx, on) {
+    const button = stopButton(this.quotas);
+    if (this.stopping || button.refused || this.quotas === null) return;
+    this.stopping = true;
+    this.quotasGeneration += 1;
+    cx.spawn(async (cx) => {
+      const path = quotasPath(appHome());
+      try {
+        const next = quotasText(withQuota(this.quotas.quotas, "stopAll", on));
+        await mkdir(`${appHome()}/backlog`, { recursive: true });
+        await writeTextFile(path, next, this.quotasText);
+        this.quotasText = next;
+        this.quotas = quotasFrom(next);
+        this.quotasError = null;
+      } catch (e) {
+        this.quotasError = String(e?.message ?? e);
+        this.quotasText = await readTextFile(path).catch(() => this.quotasText);
+        this.quotas = quotasFrom(this.quotasText);
+      } finally {
+        this.stopping = false;
         cx.notify();
       }
     });
+  }
+
+  readSpend(cx) {
+    if (this.spendBusy) return;
+    this.spendBusy = true;
+    const args = [SPEND(), "--app-home", appHome(), "--home", home(), ...sessionArgs(sessionsOf(terminals()))];
+    cx.spawn(async (cx) => {
+      try {
+        const r = await exec("node", args, { timeout: SPEND_TIMEOUT });
+        if (r.code !== 0) throw new Error(String(r.stderr || r.stdout || `exit ${r.code}`).trim().split("\n", 1)[0]);
+        this.spend = JSON.parse(r.stdout);
+        this.spendError = null;
+      } catch (e) {
+        this.spendError = String(e?.message ?? e);
+      } finally {
+        this.spendBusy = false;
+        cx.notify();
+      }
+    });
+  }
+
+  openQuotas() {
+    setShared(SETTINGS_TAB, { tab: "agents", at: Date.now() });
+    run("mod.open", { name: "backlog-area" });
   }
 
   // --- Needs you -------------------------------------------------------------------------------
@@ -308,7 +366,7 @@ export default class TopBar extends View {
     const others = accountsLine(this.step);
     const lv = week ? level(week.pct) : "ok";
     const fill = lv === "over" ? t.blocked : lv === "tight" ? t.working : t.accent;
-    const day = budgetDay(this.limits);
+    const day = budgetDay(this.quotas, this.spend);
     const dayLv = day.reached ? "over" : day.pct == null ? "ok" : level(day.pct);
     const dayFill = dayLv === "over" ? t.blocked : dayLv === "tight" ? t.working : t.accent;
     return h_flex()
@@ -319,7 +377,7 @@ export default class TopBar extends View {
       .items_center()
       .child(this.meter(t, "topbar-claude-week", "Claude, week", week?.pct ?? null, fill, weekTip(week, Date.now(), others), () => run("mod.open", { name: USAGE_MOD })))
       .when(others !== null, (el) => el.child(own(div()).id("topbar-accounts").text_size(11).text_color(t.muted).child(others)))
-      .child(this.meter(t, "topbar-budget-today", "Budget, today", day.pct, dayFill, budgetTip(this.limits, this.limitsError), () => run("mod.open", { name: USAGE_MOD })));
+      .child(this.meter(t, "topbar-budget-today", "Budget, today", day.pct, dayFill, budgetTip(this.quotas, this.spend, this.spendError), () => this.openQuotas()));
   }
 
   // The notifications button, as the design draws it: a bell with the count of backlog.needsYou.
@@ -354,9 +412,10 @@ export default class TopBar extends View {
         .child(String(count))));
   }
 
-  // Stop all agents (local ADR 0094 §20): sets the kill switch; once on, Release agents clears it.
+  // Stop all agents (local ADR 0094 §20): sets the IDE's Stop all; once on, Release agents clears it.
   stop(t) {
-    const button = stopButton(this.limits, this.limitsError);
+    const button = stopButton(this.quotas);
+    const tip = this.quotasError ? `Not kept: ${this.quotasError}. quotas.json was read again; try once more.` : button.tip;
     const stopped = !button.on;
     return own(div())
       .id("topbar-stop-agents")
@@ -374,8 +433,8 @@ export default class TopBar extends View {
       .font_semibold()
       .cursor_pointer()
       .hover((s) => s.opacity(0.85))
-      .tooltip(button.tip)
-      .on_click((_e, cx) => { cx.stop_propagation(); this.setKillSwitch(cx, button.on); })
+      .tooltip(tip)
+      .on_click((_e, cx) => { cx.stop_propagation(); this.setStopAll(cx, button.on); })
       .when(!stopped, (el) => el.child(svg("mods/backlog-topbar/stop.svg").size(14)))
       .child(button.label);
   }

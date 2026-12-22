@@ -38,6 +38,13 @@ for (const copy of [
   });
 }
 
+// The IDE's pickup quotas: backlog-area's quotas.js, which the settings dialog's Agents tab writes,
+// copied into the top bar for its budget meter and Stop all.
+test("mods/backlog-topbar/quotas.js is mods/backlog-area/quotas.js, unchanged", () => {
+  const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "quotas.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("backlog-topbar"), read("backlog-area"), "edit mods/backlog-area/quotas.js and copy it to mods/backlog-topbar/quotas.js");
+});
+
 // Which plugins a Claude folder has installed: the Agents mod's installed-plugins.js, copied into
 // backlog-area for the settings dialog's Agents tab and into Projects for a project manager's Start.
 for (const mod of ["backlog-area", "backlog-projects"]) {

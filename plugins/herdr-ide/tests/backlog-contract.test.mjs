@@ -44,6 +44,12 @@ test("the mods' calls are found", () => {
   for (const tool of ["list_needs_you", "answer_question", "list_session_requests"]) assert.ok(calls.has(tool), tool);
 });
 
+// The IDE holds its own pickup quotas (local ADR 0094 §18 and §20): no mod reads or sets Backlog's limits.
+test("no mod calls Backlog's agent limits or its kill switch", () => {
+  const calls = calledTools();
+  for (const tool of ["get_agent_limits", "set_kill_switch"]) assert.equal(calls.has(tool), false, `${tool} is called by ${[...(calls.get(tool) ?? [])].join(", ")}`);
+});
+
 test("every tool a mod calls is on the herdr mods grant's list in Backlog", { skip }, () => {
   const listed = new Set([...read(MOD_ACCESS).matchAll(/"([a-z][a-z0-9_]*)"/g)].map((m) => m[1]));
   for (const [tool, where] of calledTools()) {

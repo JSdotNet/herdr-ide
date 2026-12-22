@@ -18,7 +18,8 @@
 // under, with the account each agent, each repository and each profile uses — and the permission
 // profiles, kept in <app home>/backlog/agent-settings.json (./agent-settings.js, backlog-agents'
 // copy) — and the GitHub account gh runs as per shown repository, kept in
-// <app home>/backlog/github-accounts.json (./github-accounts.js). Repositories: the IDE's own list of
+// <app home>/backlog/github-accounts.json (./github-accounts.js) — and the IDE's pickup quotas and
+// Stop all, kept in <app home>/backlog/quotas.json (./quotas.js). Repositories: the IDE's own list of
 // repositories, each with its short name, clone folder and whether it is shown, kept in
 // <app home>/backlog/repositories.json (./repositories.js); while it is empty the tab offers the ones
 // the IDE already knows (./find-repositories.js). Mods: the mods'
@@ -45,6 +46,7 @@ import os from "os";
 import { agents, appHome, checking, closeOverlay, exec, home, layout, nextCommand, panes, pickFolder, focused, props, readTextFile, run, shared, setShared, spaces, terminals, theme, updates, window as app, writeTextFile } from "herdr";
 import { badge, button as buttonStyle, fonts, message as messageStyle, palette, sectionHeader } from "./backlog-theme.js";
 import { PARTS, applyTo, canTurnOff, find, isOn, layoutCommands, settingsFrom, settingsPath, settingsText, withPart } from "./layout-settings.js";
+import { COUNT_FIELDS, LABELS as QUOTA_LABELS, TOKEN_FIELDS, parseQuota, quotaShown, quotasFrom, quotasPath, quotasText, withQuota } from "./quotas.js";
 import { newestPluginIn, stampFrom, stampPath, updateState, updateText } from "./mods-update.js";
 import {
   DEFAULT_ACCOUNT, EFFORTS as AGENT_EFFORTS, MODELS as AGENT_MODELS, MODES, accountUses, accountWarnings, claudeFolders, ensurePluginCacheFile, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath,
@@ -279,6 +281,28 @@ async function loadAgentSettings() {
   const text = await readTextFile(agentSettingsPath(appHome())).catch(() => null);
   return { text, settings: agentSettingsFrom(text, { home: home() }) };
 }
+
+// The IDE's quotas, as stored (`text`, the snapshot a write must still match) and read (quotasFrom).
+async function loadQuotas() {
+  const text = await readTextFile(quotasPath(appHome())).catch(() => null);
+  return { text, read: quotasFrom(text) };
+}
+
+// Keeps the quotas, unless the file changed since `text` was read (rejects then).
+async function saveQuotas(text, quotas) {
+  const next = quotasText(quotas);
+  await mkdir(`${appHome()}/backlog`, { recursive: true });
+  await writeTextFile(quotasPath(appHome()), next, text);
+  return next;
+}
+
+// What each quota's box says beside it.
+const QUOTA_NOTES = {
+  dailyTokens: "Uncached tokens the sessions herdr started may spend in a UTC day",
+  itemCapTokens: "Uncached tokens one entry's sessions may spend in all",
+  sessions: "Sessions running at once, a plan's own included",
+  plans: "Plan sessions running at once",
+};
 
 // Keeps the agent settings, unless the file changed since `text` was read (rejects then).
 async function saveAgentSettings(text, settings) {
@@ -544,6 +568,13 @@ export default class Area extends View {
     this.newRepository = InputState.new({ placeholder: "owner/name" });
     this.accountNames = new Map();
     this.mods = { loaded: false, plugin: null, state: updateState(null, null), busy: false, error: null, info: null };
+    // The Agents tab's pickup quotas: the file as read, and one box per number, Enter keeping it.
+    this.quotas = { text: null, read: quotasFrom(null), loaded: false, busy: false, error: null };
+    this.quotaBoxes = new Map([...TOKEN_FIELDS, ...COUNT_FIELDS].map((field) => {
+      const state = InputState.new({ placeholder: "None" });
+      state.on("submit", (_e, cx) => { if (cx) this.keepQuotaBox(cx, field); });
+      return [field, state];
+    }));
     // The Repositories tab: the list as read, what is wrong with each kept clone folder by
     // repository, and the repositories offered while the list is empty ({ ...entry, on }; null while
     // git is asked). Its boxes: an owner/name to add, and one per repository for its short name.
@@ -584,6 +615,11 @@ export default class Area extends View {
       cx.notify();
     });
     cx.spawn(async (cx) => this.loadGithub(cx));
+    cx.spawn(async (cx) => {
+      Object.assign(this.quotas, await loadQuotas(), { loaded: true });
+      this.syncQuotaBoxes();
+      cx.notify();
+    });
     cx.spawn(async (cx) => {
       try {
         Object.assign(this.mods, await loadModsUpdate());
@@ -1066,7 +1102,85 @@ export default class Area extends View {
       .child(this.modelsBlock(t))
       .child(this.profileBlock(t, "agents"))
       .child(this.profileBlock(t, "entries"))
+      .child(this.quotasBlock(t))
       .child(hint(t, "A change applies to the next start. Read installed plugin files hands Claude a settings file allowing Read(<the account's folder>/plugins/cache/**), ~/.claude's for Default, and nothing more."));
+  }
+
+  // Each quota's box shows what is kept.
+  syncQuotaBoxes() {
+    for (const [field, state] of this.quotaBoxes) state.set_value(quotaShown(this.quotas.read.quotas[field]));
+  }
+
+  // Applies one quota change and keeps it against the text last read. A value refused, a newer IDE's
+  // file, or a file changed elsewhere since it was read leaves the stored quotas as they were, and
+  // says why.
+  changeQuota(cx, field, value) {
+    const q = this.quotas;
+    if (q.busy || !q.loaded) return;
+    let next;
+    try {
+      if (q.read.newer) throw new Error(`quotas.json is a newer herdr IDE's (${q.read.problems.join("; ")}); this one does not change it.`);
+      next = withQuota(q.read.quotas, field, value);
+    } catch (e) {
+      q.error = message(e);
+      this.syncQuotaBoxes();
+      cx.notify();
+      return;
+    }
+    q.busy = true;
+    q.error = null;
+    cx.spawn(async (cx) => {
+      try {
+        q.text = await saveQuotas(q.text, next);
+        q.read = quotasFrom(q.text);
+      } catch (e) {
+        Object.assign(q, await loadQuotas());
+        q.error = `Not kept: ${message(e)}. The quotas were read again; try once more.`;
+      }
+      this.syncQuotaBoxes();
+      q.busy = false;
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  keepQuotaBox(cx, field) {
+    let value;
+    try {
+      value = parseQuota(field, this.quotaBoxes.get(field).value());
+    } catch (e) {
+      this.quotas.error = message(e);
+      cx.notify();
+      return;
+    }
+    if (value === this.quotas.read.quotas[field]) return;
+    this.changeQuota(cx, field, value);
+  }
+
+  // The pickup quotas: how much herdr picks up from Backlog's queue (local ADR 0094 §18 and §20). Backlog's
+  // own limits hold beside them, the stricter winning.
+  quotasBlock(t) {
+    const q = this.quotas;
+    const read = q.read;
+    const row = (field) => h_flex().id(`quota-${field}`).flex_none().h(32).px(8).gap(8).items_center()
+      .child(div().w(150).flex_none().truncate().child(QUOTA_LABELS[field]))
+      .child(div().w(110).flex_none().child(this.inputBox(t, this.quotaBoxes.get(field))))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(QUOTA_NOTES[field]));
+    const stopped = read.quotas.stopAll;
+    const problem = read.state === "unreadable"
+      ? `quotas.json cannot be read (${read.problems.join("; ")}), so herdr sets no quota.${read.newer ? "" : " Keeping a quota writes the file anew."}`
+      : read.problems.length > 0 ? `Not read, so not limiting: ${read.problems.join("; ")}.` : null;
+    return v_flex().id("pickup-quotas").flex_none()
+      .child(sectionHeader(h_flex().flex_none(), "Pickup quotas"))
+      .child(hint(t, "How much herdr picks up from Backlog's queue. Backlog's own limits hold beside these; the stricter wins. Empty is none. Enter keeps a box; tokens take 2M or 400k."))
+      .when(!q.loaded, (el) => el.child(hint(t, "Reading quotas.json…")))
+      .when(q.loaded, (el) => el.children([...TOKEN_FIELDS, ...COUNT_FIELDS].map(row))
+        .child(h_flex().id("quota-stopAll").flex_none().h(32).px(8).gap(8).items_center().cursor_pointer()
+          .on_click((_e, cx) => this.changeQuota(cx, "stopAll", !stopped))
+          .child(div().flex_1().min_w(0).truncate().text_color(stopped ? t.errorText : t.foreground).child(stopped ? "Stop all is on: the orchestrator and project managers start nothing" : "Stop all agents"))
+          .child(switchView(t, stopped))))
+      .when(problem !== null, (el) => el.child(div().flex_none().px(8).pb(4).text_size(11).text_color(t.errorText).child(problem)))
+      .when(q.error !== null, (el) => el.child(div().flex_none().px(8).pb(4).text_size(11).text_color(t.errorText).child(q.error)));
   }
 
   // What to offer for an empty list, each ticked.
