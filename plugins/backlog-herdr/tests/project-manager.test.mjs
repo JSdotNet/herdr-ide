@@ -1335,3 +1335,17 @@ test("a plan-children.json that does not parse is said, and the orchestrator's s
   assert.deepEqual(r.out.outcomes.map((o) => [o.transcriptId, o.outcome]), [["s-a", "cleaned"], ["s-b", "skipped"]]);
   assert.match(r.err, /plan-children\.json/);
 });
+
+// ── Notes left on its own session in herdr ──────────────────────────────────────────────────
+
+test("a herdr note typed into its session is read, answered and resolved, or left open as a change; never added", () => {
+  const skill = fs.readFileSync(path.join(SKILL, "SKILL.md"), "utf8");
+  assert.match(skill, /`A review note waits on`[^\n]*`assets\/notes\.md`/);
+  const notes = fs.readFileSync(path.join(SKILL, "assets", "notes.md"), "utf8");
+  for (const phrase of ["`read` command", "`resolve` command", "leave it open, never resolve it", "needs a change", "§ <heading>", "Never run the script's `add`", "never edit `change-notes.json`", "`repository` set and not this one"]) {
+    assert.ok(notes.includes(phrase), `notes.md never says ${phrase}`);
+  }
+  // The line it answers to is the one herdr-ide's Send to session types.
+  const ide = fs.readFileSync(path.join(HERE, "..", "..", "herdr-ide", "mods", "backlog-changes", "change-notes.js"), "utf8");
+  assert.match(ide, /`A review note waits on \$\{where\}/);
+});
