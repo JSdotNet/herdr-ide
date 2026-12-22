@@ -115,7 +115,7 @@ export function treeOf(answer, query = "", { related = null, only = false } = {}
   return tree;
 }
 
-// A heading's anchor by the devbook checker's rule (GitHub's), as DecisionTools reads an address:
+// A heading's anchor by the devbook checker's rule (GitHub's), as DecisionNotes reads an address:
 // lower case and trimmed, letters, numbers, "_" and "-" kept, each whitespace turned into "-".
 export function slugOf(headingLine) {
   const text = String(headingLine).trimStart().replace(/^#+/, "").toLowerCase().trim();
