@@ -80,9 +80,15 @@ test("wait_gate gets a long timeout, every other operation a short one", () => {
     for (const operation of OPERATIONS.filter((o) => o !== "wait_gate")) assert.ok(timeoutOf(operation) < timeoutOf("wait_gate"));
 });
 
-const stale = [[], [{ repository: REPO, at: new Date(NOW - 41 * 60_000).toISOString() }], [{ repository: "other/repo", at: new Date(NOW).toISOString() }]];
+const stale = [
+    [],
+    [{ repository: REPO, at: new Date(NOW - 41 * 60_000).toISOString() }],
+    // A five-minute pace is stale after fifteen minutes.
+    [{ repository: REPO, at: new Date(NOW - 16 * 60_000).toISOString(), heartbeatMinutes: 5 }],
+    [{ repository: "other/repo", at: new Date(NOW).toISOString() }],
+];
 
-test("no heartbeat, or one older than 40 minutes, makes get_configuration and start_run unavailable without calling Backlog", async () => {
+test("no heartbeat, or one older than its declared pace (30 when it names none) plus 10 minutes, makes get_configuration and start_run unavailable without calling Backlog", async () => {
     const b = await backlog();
     try {
         for (const heartbeats of stale) {

@@ -461,6 +461,13 @@ test("tick lists its own sessions and questions under its repository, and queues
   assert.deepEqual(r.out.watch.map((w) => w.id), [MINE]);
   assert.deepEqual(calls().map((c) => [c.tool, c.args.repository]), [["check_in", REPO], ["list_sessions", REPO], ["list_needs_you", REPO]]);
   assert.ok(fs.existsSync(path.join(stateDir, "checked-in", "JSdotNet__Backlog.json")), "no heartbeat for the orchestrator");
+  // The heartbeat carries the pace the tick checked in with, so its freshness follows it.
+  const beat = JSON.parse(fs.readFileSync(path.join(stateDir, "checked-in", "JSdotNet__Backlog.json"), "utf8"));
+  assert.equal(beat.heartbeatMinutes, 30);
+  assert.equal(calls()[0].args.heartbeatMinutes, 30);
+  const slow = pm("tick", REPO, "--session", "pm-session", "--every", "120");
+  assert.equal(slow.status, 0, slow.err);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(stateDir, "checked-in", "JSdotNet__Backlog.json"), "utf8")).heartbeatMinutes, 120);
 });
 
 test("an answer without its settling line is refused before it is sent; with one it travels with the answer to the app's digest", () => {
