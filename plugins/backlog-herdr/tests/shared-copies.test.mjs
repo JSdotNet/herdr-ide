@@ -24,7 +24,7 @@ const dispatchAssets = fs.readdirSync(path.join(SHARED, DISPATCH)).filter((file)
 // heartbeat reader it shares with the sequencer skill.
 const PLAN = "resources/execute-plan/assets";
 const PLAN_OWN_FOLDER = "skills/execute-plan/assets";
-const PLAN_OWN = ["plan-children.mjs", "children-call.mjs", "agent-settings.mjs", "manager-heartbeats.mjs"];
+const PLAN_OWN = ["plan-children.mjs", "children-call.mjs", "agent-settings.mjs", "manager-heartbeats.mjs", "plan-file.mjs", "write-plan-file.mjs"];
 const planAssets = fs.readdirSync(path.join(SHARED, PLAN));
 
 const copies = [
@@ -57,7 +57,7 @@ test("the adapter's assets folder holds every shared dispatch asset and the herd
   assert.deepEqual(held, [...dispatchAssets, ...OWN].sort());
 });
 
-test("execute-plan's assets folder holds every shared plan asset and its child-start helper alone besides", () => {
+test("execute-plan's assets folder holds every shared plan asset and its own helpers alone besides", () => {
   const held = fs.readdirSync(path.join(ROOT, PLAN_OWN_FOLDER)).sort();
   assert.deepEqual(held, [...planAssets, ...PLAN_OWN].sort());
 });

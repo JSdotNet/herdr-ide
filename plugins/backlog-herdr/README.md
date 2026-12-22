@@ -210,11 +210,12 @@ starts runs this skill, not `backlog-desktop`'s, both installed in one `~/.claud
 | Read, steer | `hc read`, `hc send` (never `--force`: a blocked child waits on the person) |
 | Stop | no `--outlive-parent`: ending the plan session ends every child still running |
 | Gates | `assets/children-call.mjs manager <owner/name>` at each dispatch reads the repository's project manager heartbeat; ticked within its declared pace plus 10 minutes, the child's brief has it wait on each gate through `wait_gate` — Personal Validation the project manager approves inside the queued work or passes to the person, any other gate is the person's — and carry on to its pull request, which leaves draft by its own run when the project manager approved it and it targets the plan's base (local ADR 0080 §3); otherwise it parks at its first gate and lands a draft, as Claude Desktop's `execute-plan` always does |
+| Plan file | after each plan read — `get_plan_items`, or a plan file with its statuses by `read_item` — `assets/write-plan-file.mjs @<answer>` writes `<herdr app home>/backlog/plans/<tag>.json`, version 1 of local ADR 0080 §8: `source` `backlog`, the tag without `+`, the title `--title` gives — the plan file's `plan` entry's, else the `get_planned_work` item's with the tag — `writtenAt` and every other entry as `{ id, title, type, status, effort, after, repo }`, `status` kebab-case (`unknown` when none was read) and `after` the ids it waits on, the plan's entry ids where they resolve. A temp file, then a rename, so herdr's Plan view and Projects never read half a file; the app home is `$HERDR_APP_HOME`, else `~/.config/herdr-app`. `assets/plan-file.mjs` maps, without herdr or the file system. Claude Desktop's `execute-plan` writes no plan file |
 
 The brief, the landing modes, the handoff and the plan checks are
 `backlog-tools/resources/execute-plan/assets/`'s,
 byte for byte, held by `tests/shared-copies.test.mjs`; `tests/plan-children.test.mjs` drives the
-child start against hc's recorded answers.
+child start against hc's recorded answers, and `tests/plan-file.test.mjs` the plan file.
 
 ## The sequencer
 
