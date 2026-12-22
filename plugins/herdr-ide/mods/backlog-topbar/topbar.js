@@ -1,5 +1,5 @@
-// The top bar's logic without herdr: Claude's weekly limit as the bar shows it, the bell's
-// label, and the window buttons it draws as the window's title bar. main.js draws it;
+// The top bar's logic without herdr: Claude's weekly limit and the IDE's quotas as the bar shows
+// them, and the window buttons it draws as the window's title bar. main.js draws it;
 // topbar.test.mjs holds it.
 
 // What the Agent Usage dialog publishes after each collection (backlog-usage/glance.js,
@@ -73,9 +73,9 @@ Other accounts: ${others}` : ""}`;
 Other accounts: ${others}`;
 }
 
-// get_agent_limits (local ADR 0080 §4, §6), as the daily budget meter and the Stop all agents
-// button read it: { killSwitch, killSwitchSetAt, budget: { day, dailyTokens, spentTodayTokens,
-// leftTodayTokens, reached, itemCapTokens }, pausedRepositories, entriesAtCap }.
+// The herdr IDE's pickup quotas (local ADR 0080 §4, §6), as the daily budget meter and the Stop all
+// agents button read them: `read` is ./quotas.js quotasFrom's answer, `spend` quota-spend.mjs's
+// document ({ day, spentTodayTokens, byEntry }), both null before the first read.
 
 // "1.2 M", "350 k", "900": a token count as the tooltip says it.
 export function tokens(n) {
@@ -84,37 +84,75 @@ export function tokens(n) {
   return String(n);
 }
 
-// Today's spend against the daily budget: { pct, reached }, pct null with no budget set or no
+const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+// Today's spend: 0 when the reading is of an earlier UTC day, null with no reading.
+export function spentToday(spend, now = Date.now()) {
+  if (!spend || typeof spend.spentTodayTokens !== "number") return null;
+  return spend.day === utcDay(now) ? spend.spentTodayTokens : 0;
+}
+
+// Today's spend against the IDE's daily budget: { pct, reached }, pct null with no budget set or no
 // reading. Clamped to 0..100; a budget spent past reads 100.
-export function budgetDay(limits) {
-  const b = limits?.budget;
-  if (!b || typeof b.dailyTokens !== "number" || b.dailyTokens <= 0) return { pct: null, reached: false };
-  const spent = b.spentTodayTokens ?? 0;
-  const pct = Math.max(0, Math.min(100, Math.round((100 * spent) / b.dailyTokens)));
-  return { pct, reached: Boolean(b.reached) || spent >= b.dailyTokens };
+export function budgetDay(read, spend, now = Date.now()) {
+  const budget = read?.quotas?.dailyTokens;
+  const spent = spentToday(spend, now);
+  if (typeof budget !== "number" || budget <= 0 || spent === null) return { pct: null, reached: false };
+  return { pct: Math.max(0, Math.min(100, Math.round((100 * spent) / budget))), reached: spent >= budget };
 }
 
-// The budget meter's tooltip.
-export function budgetTip(limits, error) {
-  if (error) return `Backlog unreachable: ${error}`;
-  const b = limits?.budget;
-  if (!b) return "No reading of today's token budget yet";
-  const spent = tokens(b.spentTodayTokens ?? 0);
-  if (typeof b.dailyTokens !== "number") return `Today (UTC): ${spent} tokens spent, no daily budget — set one in Backlog's Settings, Agent limits`;
-  const tail = b.reached ? " — reached: no session starts until tomorrow (UTC)" : `, ${tokens(b.leftTodayTokens ?? 0)} left`;
-  return `Today's token budget: ${spent} of ${tokens(b.dailyTokens)} spent${tail}`;
+// The entries whose sessions spent the IDE's per-entry cap: [entry id].
+export function entriesAtCap(read, spend) {
+  const cap = read?.quotas?.itemCapTokens;
+  if (typeof cap !== "number") return [];
+  return Object.entries(spend?.byEntry ?? {}).filter(([, n]) => n >= cap).map(([id]) => id).sort();
 }
 
-// The kill switch button: its label, its tooltip, and the value a click sets.
-export function stopButton(limits, error) {
-  if (limits?.killSwitch) {
-    return { label: "Release agents", on: false, tip: "Every orchestrating agent is stopped — click to let them start sessions again" };
+const WHERE = "the Agents tab of the Backlog settings";
+
+// The budget meter's tooltip. `error`: why today's spend could not be counted.
+export function budgetTip(read, spend, error = null, now = Date.now()) {
+  if (read?.state === "unreadable") return `quotas.json cannot be read (${read.problems.join("; ")}), so herdr sets no quota — set them again in ${WHERE}`;
+  const spent = spentToday(spend, now);
+  if (spent === null) return error ? `Today's spend could not be counted: ${error}` : "Counting today's spend…";
+  const capped = entriesAtCap(read, spend).length;
+  const caps = capped ? `\n${capped} ${capped === 1 ? "entry is" : "entries are"} at the per-entry cap` : "";
+  const budget = read?.quotas?.dailyTokens;
+  if (typeof budget !== "number") return `Today (UTC): ${tokens(spent)} tokens spent by the sessions herdr started, no daily budget — click to set one in ${WHERE}${caps}`;
+  const tail = spent >= budget ? " — reached: herdr picks up no session until tomorrow (UTC)" : `, ${tokens(budget - spent)} left`;
+  return `herdr's token budget, today (UTC): ${tokens(spent)} of ${tokens(budget)} spent${tail} — click to change it in ${WHERE}${caps}`;
+}
+
+// The Stop all button: its label, its tooltip, the value a click sets, and whether a click may write
+// (never over a newer IDE's file).
+export function stopButton(read) {
+  if (read?.newer) return { label: "Stop all agents", on: true, refused: true, tip: `quotas.json is a newer herdr IDE's (${read.problems.join("; ")}): this one does not change it` };
+  if (read?.quotas?.stopAll) {
+    return { label: "Release agents", on: false, refused: false, tip: "herdr's Stop all is on: every orchestrating agent stops at its next check-in — click to let them start sessions again" };
   }
-  const tip = error
-    ? `Backlog unreachable: ${error}`
-    : "Stops the orchestrator and every project manager at their next check-in; running sessions finish their turn";
-  return { label: "Stop all agents", on: true, tip };
+  return { label: "Stop all agents", on: true, refused: false, tip: "Stops the orchestrator and every project manager at their next check-in; running sessions finish their turn. Backlog's own kill switch stays the app's and the phone's" };
 }
+
+// The sessions the IDE started, from herdr's terminals(): [{ id, entry, agent }], one per transcript
+// id (`claude.session`) beside a `backlog.entry`, `backlog.agent` or `backlog.request` label.
+const ID = /^[A-Za-z0-9-]+$/;
+const STARTED = ["backlog.entry", "backlog.agent", "backlog.request"];
+export function sessionsOf(terminals) {
+  const out = new Map();
+  for (const t of terminals ?? []) {
+    const labels = (t && typeof t.labels === "object" && t.labels) || {};
+    const id = labels["claude.session"];
+    if (typeof id !== "string" || !ID.test(id) || !STARTED.some((l) => labels[l])) continue;
+    const own = (label) => (typeof labels[label] === "string" && ID.test(labels[label]) ? labels[label] : null);
+    const key = id.toLowerCase();
+    const had = out.get(key);
+    out.set(key, { id: key, entry: own("backlog.entry") ?? had?.entry ?? null, agent: own("backlog.agent") ?? had?.agent ?? null });
+  }
+  return [...out.values()];
+}
+
+// quota-spend.mjs's --session arguments for `sessions`.
+export const sessionArgs = (sessions) => sessions.flatMap((s) => ["--session", `${s.id},${s.entry ?? ""},${s.agent ?? ""}`]);
 
 // The window buttons the bar draws itself, from herdr's window(): none where the system draws its
 // own (macOS's traffic lights) or with no window, else minimise, maximise — restore once

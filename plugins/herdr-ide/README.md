@@ -47,8 +47,8 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Start a session for a prompt entry | `start_session` |
 | Post a Devbook note. No mod calls it since 0.59.0 | `devbook_post_note` |
 | Pause or resume dispatching | `set_dispatch_paused` |
-| Read Backlog's limits on the agents: today's budget, the kill switch, the paused repositories | `get_agent_limits` |
-| Stop or release every orchestrating agent | `set_kill_switch` |
+| Read Backlog's limits on the agents: today's budget, the kill switch, the paused repositories. No mod calls it since 0.62.0: the top bar reads the IDE's own [pickup quotas](#pickup-quotas); mods installed before 0.62.0 still do | `get_agent_limits` |
+| Stop or release every orchestrating agent. No mod calls it since 0.62.0: Stop all is the IDE's own; mods installed before 0.62.0 still do | `set_kill_switch` |
 | Resume a repository paused after failed sessions | `resume_repository` |
 | Note a changed line for a session | `POST /change-notes`, for a Changes mod older than 0.54.0; no mod here calls it |
 
@@ -1322,6 +1322,43 @@ through their copy of `mods/backlog-agents/claude-files.js`, held byte for byte 
 herdr's `readTextFile`. An account folder anywhere on disk is read, and one that cannot be read
 leaves the others as they were.
 
+### Pickup quotas
+
+The Agents tab's **Pickup quotas** limit how much herdr picks up from Backlog's queue (local ADR
+0080 §4, §6), in `<herdr app home>/backlog/quotas.json`. Backlog keeps the queue and its own
+limits; the orchestrator and every project manager merge this file into them, and the stricter
+value wins.
+
+```json
+{ "version": 1, "dailyTokens": 2000000, "itemCapTokens": 400000, "sessions": 6, "plans": 1, "stopAll": false }
+```
+
+| Quota | Means | Empty |
+| --- | --- | --- |
+| Daily token budget | the uncached tokens the sessions herdr started may spend in a UTC day | no IDE budget |
+| Per-entry token cap | the uncached tokens one entry's sessions may spend in all | no IDE cap |
+| Sessions at once, Plans at once | the sessions, and the plan sessions, running at once | the orchestrator's own limit |
+| Stop all agents | the IDE's Stop all, the same switch as the [top bar](#the-top-bar)'s | off |
+
+Each box keeps its number on Enter; a token box takes `2 000 000`, `2M` or `400k`. A save is
+written against the text last read, as the Layout tab's are: a file changed elsewhere since is read
+again, and the change is not kept. A missing file limits nothing. An unreadable one, or a field of
+the wrong type, is read as absent and the tab says so; a file of a higher `version` is a newer
+IDE's, and neither the tab nor the top bar writes over it. `mods/backlog-area/quotas.js` reads and
+writes it, free of herdr and Node (`tests/quotas.test.mjs`); the top bar holds a byte copy.
+
+The spend is herdr's own count, not Backlog's: the top bar runs
+`mods/backlog-topbar/quota-spend.mjs` every minute over the transcripts of the sessions herdr
+started — each terminal labelled `claude.session` beside `backlog.entry`, `backlog.agent` or
+`backlog.request` — under `~/.claude` and every account's folder. A reply counts its input, cache
+writes and output, cache reads left out, as Backlog counts a run's, once, on the UTC day of its
+timestamp; an entry's spend is the sum over the sessions labelled with its id, all time. It keeps
+the sessions it saw in `backlog/quota-sessions.json`, so one whose terminal is gone still counts
+until it has not been seen for 30 days, and reads only what a transcript gained since the last
+count. It writes the count to `backlog/quota-spend.json`:
+`{ version: 1, at, day, spentTodayTokens, byEntry }`. A dispatched session labelled only
+`backlog.request` counts toward the day, not toward an entry.
+
 ### GitHub account per repository
 
 gh can be signed in with several GitHub accounts, and a review must read and post as the right one.
@@ -1616,13 +1653,15 @@ its `settings.json`:
 `"statusLine": { "type": "command", "command": "node <herdr app home>/mods/backlog-usage/statusline.mjs -- <the command there before>" }`.
 Claude Code passes `rate_limits` only to claude.ai subscribers, after a session's first reply.
 
-The budget meter and Stop all agents read `get_agent_limits` every 30 seconds while the window is
-visible (local ADR 0080 §4, §6). The meter is today's uncached spend — the figure
-`list_run_usage` reports — over the daily budget set in Backlog's Settings, *Agent limits*; it
-reads *—* while no budget is set, and turns blocked once the budget is reached. Stop all agents
-sets the kill switch through `set_kill_switch`: the orchestrator and every project manager stop
-at their next check-in, and running sessions finish their turn. While it is on the button reads
-Release agents and clears it.
+The budget meter and Stop all agents are the IDE's own [pickup quotas](#pickup-quotas) (local ADR
+0080 §4, §6), not Backlog's limits: the bar reads `quotas.json` every 5 seconds and counts today's
+spend every minute while the window is visible. The meter is the uncached tokens the sessions herdr
+started spent today, the UTC day, over the IDE's daily budget; it reads *—* while no budget is set,
+turns blocked once the budget is reached, and its tooltip names the entries at the per-entry cap. A
+click opens the Agents tab, where the quotas are set. Stop all agents writes `stopAll` to
+`quotas.json`: the orchestrator and every project manager stop at their next check-in, and running
+sessions finish their turn. While it is on the button reads Release agents and clears it. Backlog's
+kill switch stays the app's and the phone's.
 
 The notifications button is the [needs-you](#needs-you) bell: it polls Backlog, raises the toasts
 and shows the count `backlog.needsYou` holds, from byte copies of `backlog-notify`'s `needs-you.js` and
