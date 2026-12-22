@@ -52,7 +52,7 @@ function resume({ record, terminals }) {
         const log = path.join(root, "herdr-calls.jsonl");
         const result = spawnSync(process.execPath, ["--import", pathToFileURL(standIn).href, path.join(skills, "orchestrator", "assets", "herdr-call.mjs"), "resume"], {
             encoding: "utf8",
-            env: { ...process.env, HOME: home, USERPROFILE: home, FAKE_HERDR_LOG: log, FAKE_TERMINALS: JSON.stringify(terminals) },
+            env: { ...process.env, HOME: home, USERPROFILE: home, HERDR_APP_HOME: "", FAKE_HERDR_LOG: log, FAKE_TERMINALS: JSON.stringify(terminals) },
         });
         assert.equal(result.status, 0, result.stderr);
         const calls = fs.readFileSync(log, "utf8").split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
