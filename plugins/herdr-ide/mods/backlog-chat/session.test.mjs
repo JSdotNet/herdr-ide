@@ -1,0 +1,165 @@
+// node --test plugins/herdr-ide/mods/backlog-chat/session.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { followed, titleParts, stateWord, subtitle, sessionTitle, dispatched, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE } from "./session.js";
+
+const agents = [{ address: "t1", tab: "a" }, { address: "t2", tab: "b" }];
+
+test("no selection falls back to focus", () => {
+  assert.equal(followed(null, "a", agents, {}), null);
+});
+
+test("a menu pick is followed, even before its tab is focused", () => {
+  const follow = {};
+  assert.equal(followed({ terminal: "t2", tab: "b", from: "agents" }, "a", agents, follow), "t2");
+  assert.equal(followed({ terminal: "t2", tab: "b", from: "agents" }, "b", agents, follow), "t2");
+});
+
+test("moving focus to another tab after the pick lets focus lead again", () => {
+  const follow = {};
+  const sel = { terminal: "t2", tab: "b", from: "agents" };
+  followed(sel, "a", agents, follow);
+  assert.equal(followed(sel, "c", agents, follow), null);
+  // Coming back to the tab the pick was made from does not bring the pick back.
+  assert.equal(followed(sel, "a", agents, follow), null);
+});
+
+test("a new pick is followed again", () => {
+  const follow = {};
+  followed({ terminal: "t2", tab: "b" }, "a", agents, follow);
+  followed({ terminal: "t2", tab: "b" }, "c", agents, follow);
+  assert.equal(followed({ terminal: "t1", tab: "a" }, "c", agents, follow), "t1");
+});
+
+test("a pick whose terminal is gone is not followed", () => {
+  assert.equal(followed({ terminal: "t9", tab: "z" }, "a", agents, {}), null);
+});
+
+test("the title's prefix is split off", () => {
+  assert.deepEqual(titleParts("RESEARCH herdr as a Backlog IDE"), { prefix: "RESEARCH", rest: "herdr as a Backlog IDE" });
+  assert.deepEqual(titleParts("+PLAN herdr-ide"), { prefix: "+PLAN", rest: "herdr-ide" });
+  assert.deepEqual(titleParts("herdr-ide:14 - Extend the chat"), { prefix: null, rest: "herdr-ide:14 - Extend the chat" });
+  assert.deepEqual(titleParts("A small fix"), { prefix: null, rest: "A small fix" });
+});
+
+test("a plan's bare +tag is a prefix with no rest", () => {
+  // The orchestrator names a plan's tab with the plan's tag alone (dispatcher-logic.mjs titleOf).
+  assert.deepEqual(titleParts("+devbook-folder-ownership"), { prefix: "+devbook-folder-ownership", rest: "" });
+  assert.deepEqual(titleParts(" +herdr-ide2 "), { prefix: "+herdr-ide2", rest: "" });
+  assert.deepEqual(titleParts("+herdr-ide Extend the chat"), { prefix: "+herdr-ide", rest: "Extend the chat" });
+  assert.deepEqual(titleParts("+PLAN"), { prefix: "+PLAN", rest: "" });
+  // A lone capitalised word with no plus stays the title, as before.
+  assert.deepEqual(titleParts("RESEARCH"), { prefix: null, rest: "RESEARCH" });
+  assert.deepEqual(titleParts("BL-12 Something"), { prefix: "BL-12", rest: "Something" });
+  assert.deepEqual(titleParts("+"), { prefix: null, rest: "+" });
+});
+
+test("the state word", () => {
+  assert.equal(stateWord("working", false), "working");
+  assert.equal(stateWord("working", true), "needs you");
+  assert.equal(stateWord("blocked", false), "needs you");
+  assert.equal(stateWord(undefined, false), "starting");
+  assert.equal(subtitle("Backlog", "idle", false), "Claude Code · Backlog · idle");
+});
+
+test("Backlog's title wins over herdr's", () => {
+  const sessions = [{ id: "s1", title: "PLAN herdr-ide" }];
+  assert.equal(sessionTitle(sessions, "s1", "claude"), "PLAN herdr-ide");
+  assert.equal(sessionTitle(sessions, "s2", "claude"), "claude");
+  assert.equal(sessionTitle([], null, ""), "Claude");
+});
+
+// A session the orchestrator or execute-plan started opens on the fixed run-plan-item brief, so
+// Claude's own title reads "Backlog import plan entry"; the tab name the dispatcher gave is the
+// entry's title (or the plan's `+tag`).
+const listed = [{ id: "s1", title: "Backlog import plan entry", repository: "JSdotNet/backlog", resolvedRepository: "JSdotNet/Backlog" }];
+const tabbed = { tab_name: "Fix the chat header", pane_name: "pane", title: "claude" };
+
+test("an orchestrator-started session is titled by its tab name", () => {
+  const terminal = { address: "t1", name: "term", labels: { "backlog.request": "r1", "claude.session": "s1" } };
+  assert.equal(dispatched(terminal), true);
+  assert.equal(sessionTitle(listed, "s1", "claude", { agent: tabbed, terminal }), "Fix the chat header");
+});
+
+test("an execute-plan child is titled by its tab name", () => {
+  const terminal = { address: "t1", name: "term", labels: { "backlog.entry": "e1" } };
+  assert.equal(sessionTitle(listed, "s1", "claude", { agent: tabbed, terminal }), "Fix the chat header");
+});
+
+test("a dispatched session's +tag keeps its prefix", () => {
+  const terminal = { labels: { "backlog.request": "r1" } };
+  const title = sessionTitle(listed, "s1", "claude", { agent: { tab_name: " +devbook-folder-ownership " }, terminal });
+  assert.equal(title, "+devbook-folder-ownership");
+  assert.deepEqual(titleParts(title), { prefix: "+devbook-folder-ownership", rest: "" });
+});
+
+test("a dispatched session with no tab name takes the terminal's name, then the pane's", () => {
+  const terminal = { name: "Entry title", labels: { "backlog.entry": "e1" } };
+  assert.equal(sessionTitle(listed, "s1", "claude", { agent: { tab_name: "  " }, terminal }), "Entry title");
+  assert.equal(sessionTitle(listed, "s1", "claude", { agent: { pane_name: "Pane title" }, terminal: { labels: { "backlog.entry": "e1" } } }), "Pane title");
+  // No name anywhere: today's rule.
+  assert.equal(sessionTitle(listed, "s1", "claude", { agent: {}, terminal: { labels: { "backlog.entry": "e1" } } }), "Backlog import plan entry");
+});
+
+test("an unlabelled terminal keeps Backlog's title", () => {
+  const terminal = { name: "term", labels: { "claude.session": "s1" } };
+  assert.equal(dispatched(terminal), false);
+  assert.equal(dispatched(null), false);
+  assert.equal(sessionTitle(listed, "s1", "claude", { agent: tabbed, terminal }), "Backlog import plan entry");
+  assert.equal(sessionTitle(listed, "s1", "claude", { agent: tabbed }), "Backlog import plan entry");
+  assert.equal(sessionTitle(listed, "s9", "claude", { agent: tabbed, terminal }), "claude");
+});
+
+test("the subtitle names the session's repository, else the space", () => {
+  assert.equal(repositoryFor(listed, "s1"), "JSdotNet/Backlog");
+  assert.equal(repositoryFor([{ id: "s1", repository: "JSdotNet/backlog" }], "s1"), "JSdotNet/backlog");
+  assert.equal(repositoryFor([{ id: "s1", title: "x" }], "s1"), null);
+  assert.equal(repositoryFor(listed, "s9"), null);
+  assert.equal(repositoryFor(listed, null), null);
+  assert.equal(repositoryFor(undefined, "s1"), null);
+  assert.equal(subtitle(repositoryFor(listed, "s1") ?? "devbook", "working", false), "Claude Code · JSdotNet/Backlog · working");
+  assert.equal(subtitle(repositoryFor([], "s1") ?? "devbook", "idle", false), "Claude Code · devbook · idle");
+});
+
+test("only this session's questions, oldest first", () => {
+  const q = (id, session, createdAt) => ({ id, createdAt, subject: session ? { context: "sessions", type: "session", id: session } : null });
+  const list = [q("n2", "s1", "2026-12-04T02:00:00Z"), q("n1", "s1", "2026-12-04T01:00:00Z"), q("n3", "s2", "2026-12-04T00:00:00Z"), q("n4", null, "x")];
+  assert.deepEqual(questionsFor(list, "s1").map((x) => x.id), ["n1", "n2"]);
+  assert.deepEqual(questionsFor(list, null), []);
+});
+
+test("the bell's state says when there is nothing to ask Backlog for", () => {
+  assert.equal(bellSaysNone(null, "s1"), null);
+  assert.equal(bellSaysNone({ sessions: ["s1"], error: true }, "s1"), null);
+  assert.equal(bellSaysNone({ sessions: ["s2"] }, "s1"), true);
+  assert.equal(bellSaysNone({ sessions: ["s1"] }, "s1"), false);
+});
+
+// pickBlocker: why a model, effort or mode pick can't send its keys now, or null.
+// Terminals t1m–t1s, 2026-12-09: Claude had exited under them (the shell lived on), herdr still
+// said done, and "More models" typed /model into PowerShell.
+test("no pick once a look found no Claude in the tab", () => {
+  assert.equal(pickBlocker({ status: "done", located: false }), NO_CLAUDE);
+  assert.equal(pickBlocker({ status: "working", located: false }), NO_CLAUDE);
+});
+
+test("no pick while the chat is still looking for the tab's Claude", () => {
+  assert.equal(pickBlocker({ status: "done", located: null }), "Looking for Claude in this tab…");
+});
+
+test("a found Claude takes picks while it waits", () => {
+  assert.equal(pickBlocker({ status: "done", located: true }), null);
+  assert.equal(pickBlocker({ status: "idle", located: true }), null);
+});
+
+test("no pick while Claude works, is blocked, or a pick is under way", () => {
+  assert.equal(pickBlocker({ status: "working", located: true }), "Can change once Claude stops");
+  assert.equal(pickBlocker({ status: "blocked", located: true }), "Can change once Claude stops");
+  assert.equal(pickBlocker({ status: "done", located: true, busy: true }), "Can change once Claude stops");
+});
+
+test("a box open in Claude's terminal blocks only the picks that ask, and is named first", () => {
+  assert.equal(pickBlocker({ status: "done", located: true, box: true }), null);
+  assert.equal(pickBlocker({ status: "done", located: true, box: true }, { needsPrompt: true }), "Close the box in Claude's terminal first");
+  assert.equal(pickBlocker({ status: "done", located: true, box: true, busy: true }, { needsPrompt: true }), "Close the box in Claude's terminal first");
+});

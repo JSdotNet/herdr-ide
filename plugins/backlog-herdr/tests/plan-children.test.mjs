@@ -295,7 +295,7 @@ test("the skill starts an entry only as a child, never in this session or as a s
     assert.match(SKILL, /no child can start[^\n]*stop the run and tell the person/);
 });
 
-const REAL_LAUNCHER = fs.readFileSync(path.join(HERE, "..", "scripts", "start-claude.ps1"), "utf8");
+const REAL_LAUNCHER = fs.readFileSync(path.join(HERE, "..", "..", "herdr-ide", "scripts", "start-claude.ps1"), "utf8");
 
 test("a child of a plan is marked unattended for the launcher, before the profile and the brief", () => {
     const args = runArguments({ name: "n", folder: "D:/w", space: null, tab: "tb2", entryId: ENTRY, transcriptId: "id-1", launcher: LAUNCHER, brief: "brief", marks: true });
@@ -318,7 +318,7 @@ test("planChildren marks each child only when the installed launcher takes the m
 });
 
 test("a launcher takes the marker when it declares it; an older one does not, and is passed none", () => {
-    assert.equal(launcherMarks(REAL_LAUNCHER), true, "scripts/start-claude.ps1");
+    assert.equal(launcherMarks(REAL_LAUNCHER), true, "herdr-ide's scripts/start-claude.ps1");
     assert.equal(launcherMarks("<#\n  Starts Claude Code …\n#>\n$ErrorActionPreference = 'Stop'\n"), false);
     assert.equal(launcherMarks(null), false);
 });

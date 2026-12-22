@@ -1,5 +1,5 @@
 // The herdr adapter of the session-host port (session-host-port.mjs, local ADR 0038 §4): each of
-// the five operations as the herdr command that does it, measured in docs/rehearsal.md against
+// the five operations as the herdr command that does it, measured in herdr-ide's docs/rehearsal.md against
 // herdr-app 0.1.18 and hc 0.1.23.
 //
 //   Start       `git worktree add -b herdr/<name> <root>/<repo>/<name> origin/HEAD` in the clone
@@ -49,7 +49,7 @@
 // ones; the tests give recorded ones.
 // `marks`: the installed launcher takes --backlog-unattended (launcherMarks), so every start — a
 // project manager's entry, a plan the app queued, a red pull request's fixer — is marked
-// `orchestrator`, the marker that lets it open its pull request unattended (hooks/pr-policy.mjs).
+// `orchestrator`, the marker that lets it open its pull request unattended (herdr-ide's hooks/pr-policy.mjs).
 
 import { profileArguments } from "./agent-settings.mjs";
 import { portSession, sessionHost, WORKTREE_LABEL } from "./session-host-port.mjs";
@@ -115,7 +115,7 @@ export function launcherTakesWorktree(text) {
 // a conversation named up front, under the entry-session profile the person set (agent-settings.mjs;
 // auto when none is) and the chosen account's config folder (`configDir`, null for Default;
 // `defaultAccount` when Default was chosen on purpose). herdr wraps it in the default shell and
-// appends `task` as one more argument (docs/rehearsal.md).
+// appends `task` as one more argument (herdr-ide's docs/rehearsal.md).
 // -NoExit, before -File (after it every argument is the script's): once Claude ends, the launcher's
 // own shell stays, holding the BACKLOG_UNATTENDED and CLAUDE_CONFIG_DIR it set, so a bare
 // `claude --resume <id>` the person types in that tab stays marked and on the same account. herdr's
