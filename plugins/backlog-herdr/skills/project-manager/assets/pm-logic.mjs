@@ -494,15 +494,24 @@ export function mergeOrderOf(prs, verdicts = {}) {
 
 // The paths always protected — the plugin's own list, first copied from Backlog's stand-in
 // (StandIn.AlwaysProtected) and no longer held to it — and the devbook, where every decision record
-// lives: a gate touching one is the person's.
+// lives, but for its requirement and invariant chapters, which are proof (ADR 0094 §17): a gate
+// touching one of the rest is the person's. tests/stand-in-contract.test.mjs holds these two lists to
+// StandIn.DecisionRecords and StandIn.Specs.
 export const ALWAYS_PROTECTED = [".devbook/config.json", ".github/workflows/**", "LICENSE", "LICENSE.*", "infra/**", "**/*.bicep"];
 export const DECISION_RECORDS = [".devbook/**"];
+export const SPECS = [".devbook/domain/**/requirements*.md", ".devbook/domain/**/*invariants*.md"];
 
-// A path glob: `**` any depth, `*` within one segment.
-export function globMatches(glob, file) {
+// A path glob: `**` any depth, `*` within one segment; case-insensitive unless `exact`, which a glob
+// that exempts a path asks for, as Backlog's matching is.
+export function globMatches(glob, file, { exact = false } = {}) {
   const source = String(glob).replace(/\\/g, "/").split("**").map((part) => part.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")).join(".*");
-  return new RegExp(`^${source.replace(/\.\*\//g, "(?:.*/)?")}$`, "i").test(String(file).replace(/\\/g, "/"));
+  return new RegExp(`^${source.replace(/\.\*\//g, "(?:.*/)?")}$`, exact ? "" : "i").test(String(file).replace(/\\/g, "/"));
 }
+
+const inDevbook = (file) => DECISION_RECORDS.some((g) => globMatches(g, file));
+
+// Whether a path is a decision record or another devbook chapter that is no requirement or invariant.
+export const isDecisionRecord = (file) => inDevbook(file) && !SPECS.some((g) => globMatches(g, file, { exact: true }));
 
 // Where one held gate goes before anything is judged: a gate with no queue approval — a fixer's,
 // or a run the person did not queue — is the person's, and so is every gate but Personal
@@ -518,19 +527,24 @@ export const GATE_STAGES = ["Review", "Build & Test", "Verify"];
 
 // The checks a script can make of a gate, each failure a reason for the person:
 //   files     the change's paths, or null when they could not be read
+//   flow      the run's flow (its skillId): a spec lane's change has no code behind it, so no evidence
+//             to show; one touching the devbook with its flow unknown cannot be told from it
 //   pr        the open pull request, when one exists: its checks must be green
 //   stages    otherwise the run's stages: Review, Build & Test and Verify must be done (or skipped)
 //   limits    the check-in's limits: the day's budget not reached, and the per-item cap
 //   itemSpentTokens  what the entry's runs spent so far, held to that cap when one is set
-export function gateChecksOf({ files = null, protectedPaths = [], pr = null, stages = null, limits = null, entryId = null, itemSpentTokens = null } = {}) {
+export function gateChecksOf({ files = null, protectedPaths = [], flow = null, pr = null, stages = null, limits = null, entryId = null, itemSpentTokens = null } = {}) {
   const failures = [];
+  const lane = String(flow ?? "").trim().split(":").pop();
+  if (same(lane, "flow-spec")) failures.push("it ran on the spec lane, which has no code behind it and so no evidence to show");
   if (!Array.isArray(files)) failures.push("the change's files could not be read, so a protected path cannot be ruled out");
   else {
     const guarded = [...ALWAYS_PROTECTED, ...(protectedPaths ?? [])];
     const hit = files.find((f) => guarded.some((g) => globMatches(g, f)));
     if (hit) failures.push(`it touches the protected path ${hit}`);
-    const record = files.find((f) => DECISION_RECORDS.some((g) => globMatches(g, f)));
+    const record = files.find(isDecisionRecord);
     if (record && record !== hit) failures.push(`it touches the decision record or devbook chapter ${record}`);
+    if (!lane && !record && files.some((f) => f !== hit && inDevbook(f))) failures.push("the run's flow is unknown and it touches a requirement or invariant, so a spec lane cannot be ruled out");
   }
   if (pr) {
     const checks = checksStateOf(pr.statusCheckRollup);
