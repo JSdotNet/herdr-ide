@@ -54,10 +54,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { claudeFolders, repositoryOfOrigin, settingsFrom, settingsPath } from "../../execute-plan/assets/agent-settings.mjs";
+import { appHomeFrom, claudeFolders, repositoryOfOrigin, settingsFrom, settingsPath } from "../../execute-plan/assets/agent-settings.mjs";
 import { labelsOf } from "../../execute-plan/assets/plan-children.mjs";
 import { herdrHost, planParentsOf, sendOutcome } from "../../orchestrator/assets/herdr-host.mjs";
-import { limitsFrom } from "../../orchestrator/assets/orchestrator-logic.mjs";
+import { limitsFrom, quotasPath, readQuotas, stoppedBy } from "../../orchestrator/assets/orchestrator-logic.mjs";
 import { callAsProjectManager } from "./pm-grant.mjs";
 import {
     blockedOf,
@@ -104,6 +104,9 @@ const CHECKED_IN = path.join(STATE_DIR, "checked-in");
 const ORCHESTRATED = path.join(CONFIG, "orchestrator-sessions.json");
 // What execute-plan started: its children, kept by children-call.mjs; read only, for Release.
 const PLAN_CHILDREN = path.join(CONFIG, "plan-children.json");
+// The herdr IDE's quotas (local ADR 0080 §4, §6), under herdr's app home, read afresh at each use.
+const QUOTAS = quotasPath(appHomeFrom(process.env, os.homedir()));
+const quotasNow = () => readQuotas(() => fs.readFileSync(QUOTAS, "utf8"));
 
 // `gh`, `git`, `hc`, `docker` and `herdr-app` may be stood in for by a script (tests).
 const STAND_IN = { gh: "BACKLOG_HERDR_PM_GH", git: "BACKLOG_HERDR_PM_GIT", hc: "BACKLOG_HERDR_PM_HC", docker: "BACKLOG_HERDR_PM_DOCKER", "herdr-app": "BACKLOG_HERDR_PM_HERDR_APP" };
@@ -247,15 +250,15 @@ function releaseRecords(repository) {
 
 // Release (local ADR 0080 §2 item 9): each of its repository's sessions whose pull request merged or
 // closed and whose tab ended, through herdr-host.mjs' cleanUp. The limits are read now, by a check-in
-// under its grant — never the last tick's — and nothing is released while the kill switch is on or
-// when they cannot be read.
+// under its grant — never the last tick's — and nothing is released while the kill switch or the
+// herdr IDE's Stop all is on or when they cannot be read.
 async function release(repository, rest = []) {
     const sessionId = optionOf(rest, "session", process.env.CLAUDE_CODE_SESSION_ID ?? null);
     const held = (why) => ({ repository, stopped: false, held: why, outcomes: [], line: null });
     if (!sessionId) return held("the limits cannot be read: release needs --session <this session's id> to check in");
     let limits;
     try {
-        limits = limitsFrom({ checkIn: await call(repository, "check_in", { kind: "project-manager", sessionId, state: "working", repository }) });
+        limits = limitsFrom({ checkIn: await call(repository, "check_in", { kind: "project-manager", sessionId, state: "working", repository }), quotas: quotasNow() });
     } catch (failure) {
         return held(`the limits cannot be read: ${failure?.message ?? String(failure)}`);
     }
@@ -374,13 +377,19 @@ async function tick(repository, rest) {
     // A check-in that fails holds nothing back: the tick carries on and says so (standing-session.md).
     let checkIn;
     let limits = null;
+    const quotas = quotasNow();
     try {
         const answer = await call(repository, "check_in", { kind: "project-manager", sessionId, state: "working", heartbeatMinutes: every, repository });
         checkIn = checkInOf(answer, repository);
-        limits = limitsFrom({ checkIn: answer });
+        limits = limitsFrom({ checkIn: answer, quotas });
     } catch (failure) {
         checkIn = { command: null, stop: false, pause: false, repositoryPaused: false, failed: failure?.message ?? String(failure) };
+        limits = limitsFrom({ quotas });
     }
+    // The herdr IDE's Stop all ends the tick and the loop as the kill switch does (local ADR 0080 §6).
+    if (stoppedBy(limits) === "stop-all") checkIn = { ...checkIn, stop: true, pause: false, stopAll: true };
+    // Said each tick until the file reads again (local ADR 0080 §4).
+    if (quotas?.problems?.length) checkIn = { ...checkIn, quotas: { read: quotas.read, problems: quotas.problems } };
     // The budget and caps a gate is judged against (ADR 0080 §3–§4); unread, no gate is approved.
     const kept = readState(repository);
     kept.limits = limits;
@@ -674,13 +683,13 @@ async function gates(repository) {
 // null when unread.
 function changedFiles(worktree, base) {
     const git = (args) => run("git", ["-C", worktree, ...args]);
-    const diff = git(["diff", "--name-only", `${base}...HEAD`]);
+    // --no-renames lists a moved file's old name too: a decision record moved onto a spec path still counts.
+    const diff = git(["diff", "--name-only", "--no-renames", `${base}...HEAD`]);
     const status = git(["status", "--porcelain"]);
     if (diff.status !== 0 || status.status !== 0) return null;
     const files = new Set(diff.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
     for (const line of status.stdout.split(/\r?\n/)) {
-        const file = line.slice(3).split(" -> ").pop()?.trim();
-        if (file) files.add(file);
+        for (const file of line.slice(3).split(" -> ").map((f) => f.trim())) if (file) files.add(file);
     }
     return [...files];
 }
@@ -716,7 +725,7 @@ const judgeOnOf = (rest) => {
 };
 
 function facts(repository, runId, spec, rest = []) {
-    const { worktree = null, stages = null, protectedPaths = [], base = null, itemSpentTokens = null } = spec ? readFileArg(spec) : {};
+    const { worktree = null, flow = null, stages = null, protectedPaths = [], base = null, itemSpentTokens = null } = spec ? readFileArg(spec) : {};
     const state = readState(repository);
     const gate = state.held.find((g) => String(g.runId) === String(runId));
     if (!gate) throw new Error(`Run ${runId} stands at no gate held for ${repository} in the last gates.`);
@@ -726,7 +735,7 @@ function facts(repository, runId, spec, rest = []) {
         const listed = pr ? filesOf(pr) : null;
         files = listed && listed.length < GH_FILES_CAP ? listed : changedFiles(worktree, base || "origin/HEAD");
     }
-    const failures = gateChecksOf({ files, protectedPaths, pr, stages, limits: state.limits, entryId: gate.entryId, itemSpentTokens });
+    const failures = gateChecksOf({ files, protectedPaths, flow, pr, stages, limits: state.limits, entryId: gate.entryId, itemSpentTokens });
     if (!head) failures.push("its head commit could not be read, so the checks cannot be tied to what is approved");
     const judgeOn = judgeOnOf(rest) ?? gateJudgeOf();
     state.facts[gateKey(gate)] = { failures, pr: pr?.number ?? null, head, worktree, judgeOn };

@@ -89,11 +89,21 @@ The orchestrator also follows local ADR 0080; `assets/orchestrator-logic.mjs` ho
 herdr's own beside the shared copies, and `tests/orchestrator-limits.test.mjs` drives each
 against the fake session host. The skill writes its `check_in` answer to a file and hands it to
 every `herdr-call.mjs` step as `--limits <file>`; each step also reads the kill switch and the
-paused repositories again from `list_session_requests`.
+paused repositories again from `list_session_requests`, and the herdr IDE's quotas from
+`<herdr app home>/backlog/quotas.json` (`$HERDR_APP_HOME`, else `~/.config/herdr-app`; local ADR
+0080 §4, §6). The stricter of Backlog's limit and the IDE's holds, and each hold line names whose
+held. The IDE's budget and cap are held against Backlog's count of the spend, so the IDE's own
+meter, counted from its sessions' transcripts, may show another figure. A missing file limits
+nothing more than Backlog does; an unreadable one, an unknown `version` or a field of the wrong
+type is read as absent there, and `report` says so each tick until it reads.
 
 | Rule | What the orchestrator does |
 | --- | --- |
 | Kill switch on | `check_in` answers `stop`: the loop ends. A step that finds it on since starts, delivers and routes nothing |
+| The IDE's Stop all on | As the kill switch: every start answers `held` with `hold: "stop-all"`, `all: true`, and `deliver` and `route` answer `stopped` |
+| The IDE's budget spent | Backlog's `spentTodayTokens` reached the IDE's `dailyTokens`: `held` with `hold: "ide-budget"`, `all: true`, as Backlog's budget. With no spend read from Backlog it holds nothing |
+| The IDE's cap stricter than Backlog's | An entry request first answers `needs-spend`, unclaimed; the skill reads the entry's spend from `list_run_usage` and runs `dispatch` again with `--entry-spent <n>` (`none` when unreadable, which holds nothing): at or past the cap it answers `held`, `hold: "ide-cap"`, `all: false` |
+| The IDE's `sessions` and `plans` | Lower `--sessions` and `--plans` when smaller; a plan hold says whose limit it was |
 | Day's budget spent | `dispatch` answers `held` with `all: true`: the rest of the queue waits; no fixer starts |
 | An entry past its cap | That request answers `held`, `all: false`; the next is looked at. A plan request or a fixer has no cap |
 | Repository paused | Its requests and fixers answer `held`; other repositories' start |
@@ -127,11 +137,11 @@ person queues, and the orchestrator starts — and reads the repository's goals 
 
 | Step | Through |
 | --- | --- |
-| Checks in as the `project-manager` loop kind with its repository, so Backlog shows a stalled project manager; `stop` (the person's, or the kill switch) ends the turn and the loop, `pause` skips the tick. A paused repository holds its sessions' starts, never this tick | `check_in` |
+| Checks in as the `project-manager` loop kind with its repository, so Backlog shows a stalled project manager; `stop` (the person's, the kill switch, or the herdr IDE's Stop all in `quotas.json`, read even when the check-in fails) ends the turn and the loop, `pause` skips the tick. A paused repository holds its sessions' starts, never this tick | `check_in` |
 | Answers a waiting question of one of its sessions that the entry, its plan and the chapters settle; Backlog hands the answer to the session (local ADR 0041 §3) | `list_needs_you`, `answer_question` |
 | Passes a question that crosses projects — the budget, a cap, capacity, a paused repository, another repository its machine works in — up to the orchestrator as one file in its inbox, in the shape above; next tick it answers the session with the orchestrator's answer, or notifies the person with its reason, and removes the file | `orchestrator-inbox/<id>.json`, `answer_question`, `notify` |
 | Leaves a question it cannot settle to the person, on the top bar's bell (`backlog-topbar`) and in Notifications (`backlog-notify`) where it already waits | — |
-| Decides each Personal Validation gate Backlog holds for it for one tick (local ADR 0080 §3); Backlog holds no other gate for it, since the delivery engine takes a delegated answer there alone. A gate with no queue approval — every fixer's, any run the person did not queue — goes to the person unjudged. Any other passes the scripted checks first: no protected path (the always-protected list, first copied from the app stand-in's and the `protected` argument's globs) and no decision record or devbook chapter touched against the branch the run targets, its pull request's checks green or else the run's Review, Build & Test and Verify done, today's budget not spent and the entry's spend under its cap; its head commit is read again before the approval goes out. Then a judge in a fresh context — a sub-agent on `gateModel`, or `gateProvider`'s own command line, by `assets/gate-judge.md` — reads the entry, its plan, the diff and its evidence. `facts` and `decide` take `--gate-provider` and `--gate-model`; with neither the judge runs on this session's, and `decide` passes `decide_gate` the provider and model that judged it — the settings, else the judge's own report. It approves through `decide_gate` only when every check passed and the judge found it in scope, with its evidence, and approved; anything else, or a refusal from Backlog, it passes to the person with every reason. It never revises or declines a gate | `list_held_gates`, `get_run`, `git`, `gh pr list`, `decide_gate`, `notify` |
+| Decides each Personal Validation gate Backlog holds for it for one tick (local ADR 0080 §3); Backlog holds no other gate for it, since the delivery engine takes a delegated answer there alone. A gate with no queue approval — every fixer's, any run the person did not queue — goes to the person unjudged. Any other passes the scripted checks first: no protected path (the always-protected list, first copied from the app stand-in's and the `protected` argument's globs) and no decision record or devbook chapter touched — a requirement or invariant chapter excepted, which is proof — against the branch the run targets, no run on the spec lane, its pull request's checks green or else the run's Review, Build & Test and Verify done, today's budget not spent and the entry's spend under its cap — Backlog's and the herdr IDE's, both on Backlog's count, and no Stop all; its head commit is read again before the approval goes out. Then a judge in a fresh context — a sub-agent on `gateModel`, or `gateProvider`'s own command line, by `assets/gate-judge.md` — reads the entry, its plan, the diff and its evidence. `facts` and `decide` take `--gate-provider` and `--gate-model`; with neither the judge runs on this session's, and `decide` passes `decide_gate` the provider and model that judged it — the settings, else the judge's own report. It approves through `decide_gate` only when every check passed and the judge found it in scope, with its evidence, and approved; anything else, or a refusal from Backlog, it passes to the person with every reason. It never revises or declines a gate | `list_held_gates`, `get_run`, `git`, `gh pr list`, `decide_gate`, `notify` |
 | Watches the sessions the orchestrator started for its repository, fixers included, and the herdr children of a plan session it started there — the entry sessions `execute-plan` runs under the plan's tab, or under one the plan was resumed away from, each whose worktree is in that repository — never a person's own: one with no transcript activity for `stall` minutes (30), or whose run passed one stage three times, is stuck. It reads the run, the entry and the plan and sends one message — a nudge, a fact from the entry or plan, a review finding to look at — to the terminal labelled `claude.session=<id>`, never `--force`, once per stuck spell. A steer never answers a gate, stops a session, changes its brief or runs a command | `list_sessions`, `list_runs`, `get_run`, `hc ls`, `hc get`, `git remote`, `hc send` |
 | Follows up a run of one of those sessions, a plan's children included, that ended `blocked`: notifies the person once with why and a proposal to retry, split or drop; the person decides | `get_run`, `notify` |
 | Reviews, read only, each open pull request of its repository at a new head commit: its fit to its entry and plan, its readiness — checks, behind its base, conflicts, open review threads — and the open pull requests whose files it overlaps. One verdict per head commit — `ready`, `fix` or `hold`, a `ready` refused for a draft, while GitHub disagrees or while the review threads are unread — recorded against the entry `find_item` names for it as a note — held and handed back until `noted` — and the order to merge in: a stacked parent and an earlier overlapping pull request first, then ready before fix before hold. It never posts to GitHub, approves, marks ready or merges | `gh pr list`, `gh api graphql` (review threads), `gh pr view`, `gh pr diff`, `find_item`, `comment` |
@@ -145,7 +155,9 @@ whether to steer it, which words a steer may not carry, which run wants a follow
 request's readiness, which verdict GitHub allows and the merge order, a gate's scripted checks and
 whether it may be approved, which merge closes an entry and each digest line — and
 `tests/project-manager.test.mjs` holds those rules and runs `pm-call.mjs` over a stand-in grant,
-`gh` and `git`. `assets/pm-call.mjs` runs each step and keeps, per
+`gh` and `git`. Its `DECISION_RECORDS` and `SPECS` are held to `StandIn.DecisionRecords` and `StandIn.Specs` in
+Backlog's source by `tests/stand-in-contract.test.mjs`, so it and the app send the same devbook
+paths to the person. `assets/pm-call.mjs` runs each step and keeps, per
 repository in `~/.config/herdr-app/backlog/project-manager/<owner__name>.json`, the questions it
 routed, the sessions it steered, the runs it followed up, the head commit each verdict was for,
 the gates it decided, the limits its last check-in read and the sessions it released
@@ -173,7 +185,7 @@ released.
 It skips, and its `line` names, a worktree with uncommitted changes (`git status --porcelain`):
 nothing of it is removed until the person commits or discards them. While Docker's engine is down
 it skips every worktree, since its resources cannot be read; with no `docker` on the machine there
-is nothing to remove. The kill switch holds it, and so do limits its check-in could not read. It
+is nothing to remove. The kill switch and the herdr IDE's Stop all hold it, and so do limits its check-in could not read. It
 warns, naming each, of unlabelled containers whose `com.docker.compose.project.working_dir` or
 `devcontainer.local_folder` lies inside the worktree, and removes none of them.
 
@@ -209,11 +221,12 @@ starts runs this skill, not `backlog-desktop`'s, both installed in one `~/.claud
 | Read, steer | `hc read`, `hc send` (never `--force`: a blocked child waits on the person) |
 | Stop | no `--outlive-parent`: ending the plan session ends every child still running |
 | Gates | `assets/children-call.mjs manager <owner/name>` at each dispatch reads the repository's project manager heartbeat; ticked within its declared pace plus 10 minutes, the child's brief has it wait on each gate through `wait_gate` — Personal Validation the project manager approves inside the queued work or passes to the person, any other gate is the person's — and carry on to its pull request, which leaves draft by its own run when the project manager approved it and it targets the plan's base (local ADR 0080 §3); otherwise it parks at its first gate and lands a draft, as Claude Desktop's `execute-plan` always does |
+| Plan file | after each plan read — `get_plan_items`, or a plan file with its statuses by `read_item` — `assets/write-plan-file.mjs @<answer>` writes `<herdr app home>/backlog/plans/<tag>.json`, version 1 of local ADR 0080 §8: `source` `backlog`, the tag without `+`, the title `--title` gives — the plan file's `plan` entry's, else the `get_planned_work` item's with the tag — `writtenAt` and every other entry as `{ id, title, type, status, effort, after, repo }`, `status` kebab-case (`unknown` when none was read) and `after` the ids it waits on, the plan's entry ids where they resolve. A temp file, then a rename, so herdr's Plan view and Projects never read half a file; the app home is `$HERDR_APP_HOME`, else `~/.config/herdr-app`. `assets/plan-file.mjs` maps, without herdr or the file system. Claude Desktop's `execute-plan` writes no plan file |
 
 The brief, the landing modes, the handoff and the plan checks are
 `backlog-tools/resources/execute-plan/assets/`'s,
 byte for byte, held by `tests/shared-copies.test.mjs`; `tests/plan-children.test.mjs` drives the
-child start against hc's recorded answers.
+child start against hc's recorded answers, and `tests/plan-file.test.mjs` the plan file.
 
 ## The sequencer
 

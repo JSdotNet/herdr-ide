@@ -8,9 +8,9 @@ Backlog holds each for one tick only.
   `pm-call.mjs decide <repo> <run>` with no judge, which passes it to the person.
 - **`judge`**:
   1. Find the run's worktree (the `watch` session's `get_run`, or the `watch` session of its
-     entry) and write `{"worktree":"…","base":"origin/<the branch the run targets>","stages":[the run's stages],"itemSpentTokens":<the entry's runs' tokens so far, from list_run_usage>,"protectedPaths":[the protected argument's globs]}`.
+     entry) and write `{"worktree":"…","base":"origin/<the branch the run targets>","flow":"<the run's skillId>","stages":[the run's stages],"itemSpentTokens":<the entry's runs' tokens so far, from list_run_usage>,"protectedPaths":[the protected argument's globs]}`.
   2. `pm-call.mjs facts <repo> <run> @<file>`, with `--gate-provider <gateProvider>` and `--gate-model <gateModel>` when given, runs the scripted checks: no protected path, decision
-     record or devbook chapter touched; checks green, else Review, Build & Test and Verify done;
+     record or devbook chapter touched, but for a requirement or invariant; not a `flow-spec` run; checks green, else Review, Build & Test and Verify done;
      the day's budget and the entry's cap not reached. `judge: false` → `pm-call.mjs decide <repo> <run>`, no judge.
   3. `judge: true` → have it judged in a **fresh context** by `gate-judge.md`, handed the `facts`
      answer: its `gateProvider` null, on this session's provider, a sub-agent (the Agent tool), `model`
