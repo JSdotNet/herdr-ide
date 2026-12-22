@@ -37,6 +37,16 @@ const answers = {
 console.log(JSON.stringify(answers[tool] ?? {}));
 `;
 
+// hc as a stand-in where a script can stand for it: herdr with no terminals. On Windows, where a
+// spawn without a shell finds only an .exe, the dispatch reads the machine's own hc.
+function standInHc(root) {
+    if (process.platform === "win32") return {};
+    const bin = path.join(root, "bin");
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, "hc"), `#!/usr/bin/env node\nconsole.log(JSON.stringify({ hidden_finished: 0, terminals: [] }));\n`, { mode: 0o755 });
+    return { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+}
+
 // A scratch home and a copy of the assets with the stand-in in place; `dispatch` run with `args`.
 function dispatch(args, { limits, quotas = null, before = [], refuse = false }) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-call-dispatch-"));
@@ -54,7 +64,7 @@ function dispatch(args, { limits, quotas = null, before = [], refuse = false }) 
     const log = path.join(root, "backlog-calls.jsonl");
     const result = spawnSync(process.execPath, [path.join(assets, "herdr-call.mjs"), "--limits", limitsFile, ...before, "dispatch", REQUEST, ...args(root)], {
         encoding: "utf8",
-        env: { ...process.env, HOME: home, USERPROFILE: home, HERDR_APP_HOME: "", FAKE_REFUSE: refuse ? "1" : "", FAKE_BACKLOG_LOG: log, BACKLOG_HERDR_WORKTREES: path.join(root, "worktrees") },
+        env: { ...process.env, ...standInHc(root), HOME: home, USERPROFILE: home, HERDR_APP_HOME: "", FAKE_REFUSE: refuse ? "1" : "", FAKE_BACKLOG_LOG: log, BACKLOG_HERDR_WORKTREES: path.join(root, "worktrees") },
     });
     const calls = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l)) : [];
     fs.rmSync(root, { recursive: true, force: true });
