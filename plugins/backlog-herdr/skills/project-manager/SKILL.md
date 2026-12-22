@@ -18,7 +18,7 @@ You answer, decide gates, watch, steer, follow up, review, close and release for
 ## Each turn
 
 1. **Check in** per `backlog-tools/resources/standing-session.md#check-in`, through `pm-call.mjs tick <repo> --session ${CLAUDE_SESSION_ID} --every <minutes>`, the pace as `30` or `30m` (kind `project-manager`, `state` `working`).
-   - `checkIn.stop` (the person's stop or the kill switch) → obey it as that file says and end the turn; `checkIn.pause` → no work this tick. A paused repository holds its sessions' starts, never this tick.
+   - `checkIn.stop` (the person's stop, the kill switch or the herdr IDE's Stop all) → obey it as that file says and end the turn; `checkIn.pause` → no work this tick. A paused repository holds its sessions' starts, never this tick.
 2. **Answer** each `questions` row, oldest first, from its entry, its plan, the repository's goals (`list_goals`) and arc42 chapters (`devbook_read_chapter`: `.devbook/arc42/01-introduction-and-goals.md`, `02-constraints.md`, `10-quality-requirements.md`), read once a session and when one changed.
    - `answer` → read its entry (`find_item`: `title` `entry.title`, `tag` `entry.plan`, `repository` the repo) and plan (`get_plan_items`). Unsettled by a choice or fact they state → `pm-call.mjs person <repo> <id>`.
    - Settled → write `{"choiceIds":[…],"text":"…","settledBy":"<the line, quoted, and where>"}`, fitting the row's `answer` spec, and run `pm-call.mjs answer <repo> <id> @<file>`.

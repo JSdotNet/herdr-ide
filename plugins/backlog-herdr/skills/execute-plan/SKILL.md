@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Open and shape the reply per `backlog-tools/resources/skill-reply.md`; `backlog-tools/` is `../../../backlog-tools/` in a checkout of this repository, else the newest version folder under `../../../../backlog-tools/`. This skill needs `backlog-tools@jsdotnet-backlog`, a dependency of this plugin: when neither folder holds `backlog-tools`, say to install it and stop.
 
-herdr's `execute-plan`: run in the plan's herdr tab, in the repository's checkout, it orders the plan, hands each entry to a child of this terminal and changes no file itself.
+herdr's `execute-plan`: run in the plan's herdr tab, in the repository's checkout, it orders the plan, hands each entry to a child of this terminal and changes no file in a checkout itself.
 Read `backlog-tools/skills/import-plan/assets/backlog-import-grammar.md` (`## Metadata line`, `## Entry kinds`, `## Two levels`), `assets/landing-modes.md` (modes, branch names, every merge), `assets/item-brief.md` (the brief) and `assets/handoff.md` (names, other repositories).
 Those assets are shared with Claude Desktop's `execute-plan`; where they name a Claude Desktop tool, use herdr's:
 
@@ -26,6 +26,7 @@ Those assets are shared with Claude Desktop's `execute-plan`; where they name a 
 ## Inputs
 
 - The plan: a `+tag` (`get_plan_items`) or a plan file (statuses by `read_item`); neither → stop. `ticket:<value>` per **Repository conventions**.
+  After each read, save the answer outside the checkout — for a plan file, `{ planId, entries }` with their statuses — and run `node <this skill>/assets/write-plan-file.mjs @<that file> --title <title>` (herdr's plan file), the title the plan file's `plan` entry's, else the `get_planned_work` item's with the plan's tag.
 - **Landing** *branch* (default) or *stacked*; `attended` or *per item* stops the run. At most 3 children working at once unless the person names another number.
 
 ## Workflow
@@ -42,7 +43,7 @@ Those assets are shared with Claude Desktop's `execute-plan`; where they name a 
 4. **Gate.** None reaches this session (`landing-modes.md` **Gates**); each child returns `pr <url>`.
    - A child started with a project manager checked in waits on each gate through `wait_gate`, working, never blocked, and is never sent a gate's answer; any other child parks at its first gate, its pull request a draft whose body is the review handoff.
 5. **Land** per `assets/landing-modes.md`: branch — merge each settled entry into `<integration>`, then `transition` it to Done; stacked — a dependent may start on its parent's open pull request, a merge into `<base>` is Done and restacks the children.
-   - Re-read the graph (`get_plan_items`) for follow-ups; go to 3. A failure blocks the entry and its dependents only.
+   - Re-read the graph (`get_plan_items`, then `write-plan-file.mjs` as in **Inputs**) for follow-ups; go to 3. A failure blocks the entry and its dependents only.
 6. **Wait.** End the turn on the background wait. On each wake — its answer, or a note herdr typed in (`<hc>t7 exited …</hc>`, a block, an error) — run `children-call.mjs children`, then `hc read` each child whose turn ended.
    - Its last message's first line is its return: `pr <url>`, `done-before` or `blocked <stage>: …`. A child blocked on a dialog is waiting on the person: list it.
 7. **Stop.** Nothing ready or running: list each `task`/`test` with the prompts waiting on it, each blocked entry with reason and dependents, each pull request and handoff waiting on the person.
