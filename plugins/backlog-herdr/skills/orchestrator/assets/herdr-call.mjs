@@ -27,6 +27,10 @@
 // `--sessions <n>` before the command is the sessions limit (10): dispatch, red, resume and mend
 // start nothing beyond the room left under it (orchestrator-logic.mjs' roomLeft), a given [max]
 // only lowering it — working sessions, fixers and a plan's working children all count.
+// The herdr IDE's quotas, <herdr app home>/backlog/quotas.json, are read at every step beside them
+// (local ADR 0094 §18, §20): its Stop all holds as the kill switch does, its budget and cap beside
+// Backlog's, and its `sessions` and `plans` lower the two above. `--entry-spent <n>|none` before
+// dispatch is the entry's spend its stricter cap is held on, after dispatch answered needs-spend.
 // The default branches `red` read are kept in orchestrator-red.json, so every later start of a
 // repository whose branch is red is held until a read finds it green.
 //
@@ -52,7 +56,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { launchFrom, repositoryOfOrigin } from "./agent-settings.mjs";
+import { appHomeFrom, launchFrom, repositoryOfOrigin } from "./agent-settings.mjs";
 import { countSessions, deliverAnswers, releaseHeld } from "./dispatcher-logic.mjs";
 import { deliveryTarget, herdrHost, launcherMarks, launcherTakesWorktree, runningRowOf, terminalsOf } from "./herdr-host.mjs";
 import {
@@ -68,6 +72,9 @@ import {
     managersCheckedIn,
     mayDeliver,
     planLoad,
+    quotaOf,
+    quotasPath,
+    readQuotas,
     recordWatchedPullRequests,
     redBranchOf,
     reportedMergeOrder,
@@ -95,6 +102,9 @@ const RECORD = path.join(CONFIG, "backlog", "orchestrator-sessions.json");
 const INBOX = path.join(CONFIG, "backlog", "orchestrator-inbox");
 const TICK = path.join(CONFIG, "backlog", "orchestrator-tick.jsonl");
 const RED = path.join(CONFIG, "backlog", "orchestrator-red.json");
+// The herdr IDE's quotas, under herdr's app home as herdr resolves it, read afresh at every step.
+const QUOTAS = quotasPath(appHomeFrom(process.env, os.homedir()));
+const quotasNow = () => readQuotas(() => fs.readFileSync(QUOTAS, "utf8"));
 // Each project manager's last tick, one <owner__name>.json each, written by its pm-call.mjs.
 const MANAGERS = path.join(CONFIG, "backlog", "project-manager", "checked-in");
 // How far back the merge order a project manager last reported is read from Backlog's digest.
@@ -383,25 +393,38 @@ function optionsOf(argv) {
     };
     plans = whole("--plans") ?? plans;
     const sessions = whole("--sessions") ?? DEFAULTS.sessions;
-    return { args, given, plans, sessions };
+    // The entry's spend in tokens, or "none" when it could not be read: then the IDE's cap holds nothing.
+    let entrySpent = undefined;
+    const spent = args.indexOf("--entry-spent");
+    if (spent >= 0) {
+        const value = String(args[spent + 1] ?? "");
+        if (value !== "none" && !/^\d+$/.test(value)) throw new Error("--entry-spent takes a whole number of tokens, or none.");
+        entrySpent = value === "none" ? "none" : Number(value);
+        args = [...args.slice(0, spent), ...args.slice(spent + 2)];
+    }
+    return { args, given, plans, sessions, entrySpent };
 }
 
-// Backlog's limits now: the check-in's, with the kill switch and the pauses list_session_requests
-// answers, and the red default branches last read.
+// The limits now: the check-in's, with the kill switch and the pauses list_session_requests
+// answers, the red default branches last read, and the herdr IDE's quotas as the file stands.
 async function currentLimits(given, listed = null) {
     const fresh = listed ?? (await backlog.call("list_session_requests", { state: "requested" }));
-    return limitsFrom({ checkIn: given, listed: fresh, red: readRed() });
+    return limitsFrom({ checkIn: given, listed: fresh, red: readRed(), quotas: quotasNow() });
 }
 
 async function main(argv) {
-    const { args, given, plans, sessions } = optionsOf(argv);
+    const { args, given, plans: plansGiven, sessions: sessionsGiven, entrySpent } = optionsOf(argv);
     const [command, ...rest] = args;
-    const result = await step(command, rest, given, plans, sessions);
+    // The stricter of each argument and the IDE's quota of its name (local ADR 0094 §18).
+    const ide = { ide: quotasNow() };
+    const plans = quotaOf(ide, "plans", plansGiven);
+    const sessions = quotaOf(ide, "sessions", sessionsGiven);
+    const result = await step(command, rest, given, plans.limit, sessions.limit, { plansBy: plans.by, sessionsBy: sessions.by, entrySpent });
     if (["deliver", "dispatch", "mend", "route", "sessions", "red", "resume", "idle"].includes(command)) tickLog.add(command, result);
     return result;
 }
 
-async function step(command, rest, given, plans = DEFAULTS.plans, sessions = DEFAULTS.sessions) {
+async function step(command, rest, given, plans = DEFAULTS.plans, sessions = DEFAULTS.sessions, { plansBy, sessionsBy, entrySpent } = {}) {
     switch (command) {
         case "release":
             return { released: await releaseHeld({ backlog, dispatcher }) };
@@ -433,7 +456,7 @@ async function step(command, rest, given, plans = DEFAULTS.plans, sessions = DEF
             // An update fixer is no request either: it counts among the fixers, as a red pull request's does.
             return counts();
         case "room":
-            return roomNow(given, sessions);
+            return { ...(await roomNow(given, sessions)), sessions, sessionsBy };
         case "red": {
             const [folder, maxGiven] = rest;
             const repo = gh(folder, ["repo", "view", "--json", "nameWithOwner,defaultBranchRef"]);
@@ -466,7 +489,7 @@ async function step(command, rest, given, plans = DEFAULTS.plans, sessions = DEF
             // A request Backlog holds answers its hold; any other starts only into the room left.
             if (!holdOf(request, limits) && (await roomNow(given, sessions)).room < 1) return { id, outcome: "no-room" };
             const running = request.kind === "plan" ? planLoad({ records, rows: terminals() }).plans : 0;
-            return withStartAccount(await dispatchWithinLimits(request, { backlog, host, dispatcher, title: title ?? "", limits, plans: { plans, running }, record }), records);
+            return withStartAccount(await dispatchWithinLimits(request, { backlog, host, dispatcher, title: title ?? "", limits, plans: { plans, running, by: plansBy }, record, entrySpent }), records);
         }
         case "resume": {
             const max = await maxOf(given, sessions, rest[0]);
@@ -639,7 +662,7 @@ async function step(command, rest, given, plans = DEFAULTS.plans, sessions = DEF
         case "state":
             return { id: rest[0], state: await host.state(rest[0]) };
         default:
-            throw new Error("usage: herdr-call.mjs [--limits <file>] [--plans <n>] [--sessions <n>] release | deliver | count | room | red <clone folder> [max] | dispatch <request id> <title>|@<file> | resume [max] | mend <clone folder> [max] | idle [minutes] | flagged <transcript id> | route | sessions | report | list | state <id>");
+            throw new Error("usage: herdr-call.mjs [--limits <file>] [--plans <n>] [--sessions <n>] [--entry-spent <n>|none] release | deliver | count | room | red <clone folder> [max] | dispatch <request id> <title>|@<file> | resume [max] | mend <clone folder> [max] | idle [minutes] | flagged <transcript id> | route | sessions | report | list | state <id>");
     }
 }
 

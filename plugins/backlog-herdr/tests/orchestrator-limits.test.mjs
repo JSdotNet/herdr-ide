@@ -23,6 +23,8 @@ import {
     endedByRepository,
     fixerHoldOf,
     holdOf,
+    holdsAll,
+    ideCapNeedsSpend,
     idleOf,
     idleTitle,
     inMergeOrder,
@@ -35,6 +37,10 @@ import {
     mendMax,
     planHoldOf,
     planLoad,
+    quotaOf,
+    quotasOf,
+    quotasPath,
+    readQuotas,
     recordWatchedPullRequests,
     redBranchOf,
     reportedMergeOrder,
@@ -48,6 +54,7 @@ import {
     startFixerWithinLimits,
     startsThisTick,
     startUpdater,
+    stoppedBy,
     tickReport,
     updatersFor,
     updatersWorking,
@@ -275,7 +282,7 @@ test("a question's subject is what it names, else what its words cross", () => {
 
 test("a budget question is answered from Backlog's figures to the project manager", () => {
     const left = routeQuestion({ id: "q1", repository: "JSdotNet/Backlog", about: "budget", question: "Budget?" }, { limits: limitsFrom({ checkIn: checkIn() }) });
-    assert.deepEqual(left, { to: "project-manager", about: "budget", answer: "Today's budget has 750,000 tokens left of 1,000,000 tokens." });
+    assert.deepEqual(left, { to: "project-manager", about: "budget", answer: "Today's budget has 750,000 tokens left of Backlog's 1,000,000 tokens." });
     const spent = routeQuestion({ id: "q1", repository: "JSdotNet/Backlog", about: "budget", question: "Budget?" }, { limits: limitsFrom({ checkIn: checkIn({ reached: true }) }) });
     assert.equal(spent.to, "project-manager");
     assert.match(spent.answer, /nothing starts until tomorrow \(UTC\)/);
@@ -955,4 +962,160 @@ test("a pull request is behind when the compare of the default branch's head and
     const fixers = updatersFor({ repository: "o/r", branch: "main", baseHead: "base1234567", pullRequests: compared, sessions: [] });
     assert.deepEqual(fixers.map((f) => [f.number, f.why, f.skip ?? "start"]), [[1, "behind", "start"], [3, "conflicting", "start"], [7, "behind", "start"]]);
     assert.equal(updatersFor({ repository: "o/r", branch: "main", baseHead: "base1234567", pullRequests: compared, sessions: [], records })[0].skip, "gave-up");
+});
+
+// ── The herdr IDE's quotas (local ADR 0094 §18, §20) ─────────────────────────────────────────
+
+const quotas = (fields = {}) => quotasOf(JSON.stringify({ version: 1, ...fields }));
+
+test("no quotas file limits nothing more than Backlog does", async () => {
+    assert.equal(quotasOf(null), null);
+    assert.equal(readQuotas(() => { throw Object.assign(new Error("gone"), { code: "ENOENT" }); }), null);
+    const limits = limitsFrom({ checkIn: checkIn(), quotas: null });
+    assert.equal(limits.ide, null);
+    assert.equal(holdOf(request("r1"), limits), null);
+    assert.equal(limitsFrom({ quotas: null }), null);
+    assert.deepEqual(quotaOf(limits, "sessions", 10), { limit: 10, by: "the orchestrator's" });
+    assert.equal(ideCapNeedsSpend(request("r1"), limits), false);
+    assert.doesNotMatch(tickReport({ limits }), /IDE/);
+});
+
+test("an unreadable quotas file — no JSON, no object, an unknown version, no read — is read as absent and said each tick", () => {
+    for (const [text, why] of [["{ not json", /does not parse/], ["[1]", /holds no object/], [JSON.stringify({ version: 2, stopAll: true, sessions: 1 }), /version is 2, not 1/], [JSON.stringify({ stopAll: true }), /version is null, not 1/]]) {
+        const read = quotasOf(text);
+        assert.equal(read.read, false);
+        assert.match(read.problems.join(), why);
+        assert.equal(read.stopAll, false);
+        assert.equal(read.sessions, null);
+        const limits = limitsFrom({ checkIn: checkIn(), quotas: read });
+        assert.equal(holdOf(request("r1"), limits), null, `${text} holds nothing`);
+        assert.match(tickReport({ limits }), /IDE quotas\.json unreadable, so only Backlog's limits hold: .*/);
+    }
+    const locked = readQuotas(() => { throw Object.assign(new Error("EACCES: denied"), { code: "EACCES" }); });
+    assert.equal(locked.read, false);
+    assert.match(locked.problems[0], /cannot be read \(EACCES: denied\)/);
+});
+
+test("a partial quotas file limits by the fields it sets alone; a field of the wrong type is read as absent and said", () => {
+    const read = quotas({ sessions: 3, dailyTokens: "lots", plans: -1, stopAll: "yes", itemCapTokens: null });
+    assert.equal(read.read, true);
+    assert.equal(read.sessions, 3);
+    assert.equal(read.dailyTokens, null);
+    assert.equal(read.plans, null);
+    assert.equal(read.stopAll, false);
+    assert.equal(read.itemCapTokens, null);
+    assert.equal(read.problems.length, 3);
+    const limits = limitsFrom({ checkIn: checkIn(), quotas: read });
+    assert.equal(holdOf(request("r1"), limits), null);
+    assert.deepEqual(quotaOf(limits, "sessions", 10), { limit: 3, by: "the herdr IDE's" });
+    assert.deepEqual(quotaOf(limits, "plans", 2), { limit: 2, by: "the orchestrator's" });
+    assert.match(tickReport({ limits }), /IDE quotas\.json read in part: dailyTokens is "lots"/);
+});
+
+test("the IDE's Stop all holds every start, delivery and routing as the kill switch does, even with nothing read from Backlog", async () => {
+    for (const limits of [limitsFrom({ checkIn: checkIn(), quotas: quotas({ stopAll: true }) }), limitsFrom({ quotas: quotas({ stopAll: true }) })]) {
+        const host = fakeSessionHost();
+        const backlog = fakeBacklog();
+        const outcome = await dispatchWithinLimits(request("r1"), { backlog, host, dispatcher: "d", title: "t", limits });
+        assert.equal(outcome.hold, "stop-all");
+        assert.equal(outcome.all, true);
+        assert.match(outcome.reason, /^The herdr IDE's Stop all is on/);
+        assert.equal(claims(backlog).length, 0);
+        assert.equal(stoppedBy(limits), "stop-all");
+        assert.equal(mayDeliver(limits), false);
+        assert.equal(routeInbox({ inbox: memoryInbox([{ id: "q", repository: "r", question: "Budget?" }]), limits }).stopped, true);
+        assert.equal(fixerHoldOf("JSdotNet/Backlog", limits)?.hold, "stop-all");
+        assert.equal(backlogHoldOf("JSdotNet/Backlog", limits)?.hold, "stop-all", "a resume and a red branch's fixer wait too");
+        assert.match(tickReport({ limits }), /IDE STOP ALL ON, nothing started/);
+    }
+    const both = limitsFrom({ checkIn: checkIn({ killSwitch: true }), quotas: quotas({ stopAll: true }) });
+    assert.equal(holdOf(request("r1"), both).hold, "kill-switch", "Backlog's kill switch is named first");
+    assert.match(holdOf(request("r1"), both).reason, /^Backlog's kill switch is on/);
+    assert.equal(holdOf(request("r1"), limitsFrom({ checkIn: checkIn(), quotas: quotas({ stopAll: false }) })), null);
+});
+
+test("a stricter IDE budget holds every start against Backlog's count of today's spend, and says so", () => {
+    const limits = limitsFrom({ checkIn: checkIn({ dailyTokens: 1_000_000, spent: 250_000 }), quotas: quotas({ dailyTokens: 200_000 }) });
+    const held = holdOf(request("r1"), limits);
+    assert.equal(held.hold, "ide-budget");
+    assert.match(held.reason, /^The herdr IDE's daily token budget is spent \(250,000 tokens of 200,000 tokens, by Backlog's count of the spend, which the IDE's own meter may show otherwise\)/);
+    assert.equal(holdsAll(held), true);
+    assert.equal(backlogHoldOf("JSdotNet/Backlog", limits)?.hold, "ide-budget");
+    assert.equal(fixerHoldOf("JSdotNet/Backlog", limits)?.hold, "ide-budget");
+    assert.match(tickReport({ limits }), /IDE budget 250,000 tokens of 200,000 tokens by Backlog's count \(spent\)/);
+    const question = routeQuestion({ id: "q", repository: "r", about: "budget", question: "Budget?" }, { limits });
+    assert.match(question.answer, /herdr IDE's daily token budget is spent/);
+    const tighter = limitsFrom({ checkIn: checkIn({ dailyTokens: 1_000_000, spent: 250_000 }), quotas: quotas({ dailyTokens: 400_000, itemCapTokens: 50_000 }) });
+    assert.equal(routeQuestion({ id: "q", repository: "r", about: "budget", question: "Budget?" }, { limits: tighter }).answer, "Today's budget has 150,000 tokens left of the herdr IDE's 400,000 tokens, by Backlog's count.");
+    const cap = routeQuestion({ id: "q", repository: "r", entryId: OTHER_ENTRY, about: "cap", question: "Cap?" }, { limits: tighter });
+    assert.equal(cap.to, "person");
+    assert.match(cap.reason, /herdr IDE's per-item cap of 50,000 tokens/);
+});
+
+test("a looser IDE budget holds nothing Backlog's does not; Backlog's spent budget is named as Backlog's", () => {
+    const looser = limitsFrom({ checkIn: checkIn({ dailyTokens: 1_000_000, spent: 250_000 }), quotas: quotas({ dailyTokens: 5_000_000 }) });
+    assert.equal(holdOf(request("r1"), looser), null);
+    const backlogs = limitsFrom({ checkIn: checkIn({ reached: true }), quotas: quotas({ dailyTokens: 5_000_000 }) });
+    assert.equal(holdOf(request("r1"), backlogs).hold, "budget");
+    assert.match(holdOf(request("r1"), backlogs).reason, /^Backlog's daily token budget is spent/);
+});
+
+test("with Backlog's spend unknown the IDE budget holds nothing; a budget answer with no spend is none spent", () => {
+    const unknown = limitsFrom({ listed: { killSwitch: false, pausedRepositories: [] }, quotas: quotas({ dailyTokens: 0 }) });
+    assert.equal(unknown.ide.spentTodayTokens, null);
+    assert.equal(holdOf(request("r1"), unknown), null);
+    const none = checkIn();
+    none.limits.budget.spentTodayTokens = null;
+    const zero = limitsFrom({ checkIn: none, quotas: quotas({ dailyTokens: 100 }) });
+    assert.equal(zero.ide.spentTodayTokens, 0);
+    assert.equal(holdOf(request("r1"), zero), null);
+});
+
+test("a stricter IDE cap asks for the entry's spend, then holds that entry alone on Backlog's count", async () => {
+    const limits = limitsFrom({ checkIn: checkIn({ itemCap: 300_000 }), quotas: quotas({ itemCapTokens: 100_000 }) });
+    assert.equal(ideCapNeedsSpend(request("r1"), limits), true);
+    assert.equal(ideCapNeedsSpend(request("p1", { kind: "plan", entryId: null }), limits), false, "a plan has no entry cap");
+    const backlog = fakeBacklog();
+    const host = fakeSessionHost();
+    const asked = await dispatchWithinLimits(request("r1"), { backlog, host, dispatcher: "d", title: "t", limits });
+    assert.deepEqual(asked, { id: "r1", outcome: "needs-spend", entryId: ENTRY, repository: "JSdotNet/Backlog" });
+    const held = await dispatchWithinLimits(request("r1"), { backlog, host, dispatcher: "d", title: "t", limits, entrySpent: 150_000 });
+    assert.equal(held.hold, "ide-cap");
+    assert.equal(held.all, false, "another entry may still start");
+    assert.match(held.reason, /herdr IDE's per-item cap of 100,000 tokens \(150,000 tokens, by Backlog's count/);
+    assert.equal(claims(backlog).length, 0);
+    assert.equal(fixerHoldOf("JSdotNet/Backlog", limits), null, "no cap holds a fixer");
+    const under = await dispatchWithinLimits(request("r2"), { backlog, host, dispatcher: "d", title: "t", limits, entrySpent: 50_000 });
+    assert.equal(under.outcome, "started");
+    assert.doesNotMatch(tickReport({ limits, dispatched: [asked, under] }), /needs-spend/);
+    const unknown = await dispatchWithinLimits(request("r3"), { backlog, host, dispatcher: "d", title: "t", limits, entrySpent: "none" });
+    assert.equal(unknown.outcome, "started", "an unreadable spend holds nothing more than Backlog does");
+});
+
+test("a looser IDE cap asks for nothing: Backlog's own cap and its entriesAtCap hold, named as Backlog's", async () => {
+    const limits = limitsFrom({ checkIn: checkIn({ itemCap: 300_000, atCap: [ENTRY] }), quotas: quotas({ itemCapTokens: 900_000 }) });
+    assert.equal(ideCapNeedsSpend(request("r1"), limits), false);
+    const held = holdOf(request("r1"), limits);
+    assert.equal(held.hold, "cap");
+    assert.match(held.reason, /Backlog's per-item cap of 300,000 tokens/);
+    const other = await dispatchWithinLimits(request("r2", { entryId: OTHER_ENTRY }), { backlog: fakeBacklog(), host: fakeSessionHost(), dispatcher: "d", title: "t", limits });
+    assert.equal(other.outcome, "started");
+});
+
+test("the IDE's sessions and plans lower the orchestrator's arguments only when stricter, and the plan hold names whose", () => {
+    const stricter = limitsFrom({ checkIn: checkIn(), quotas: quotas({ sessions: 4, plans: 1 }) });
+    assert.deepEqual(quotaOf(stricter, "sessions", 10), { limit: 4, by: "the herdr IDE's" });
+    const plans = quotaOf(stricter, "plans", 2);
+    assert.deepEqual(plans, { limit: 1, by: "the herdr IDE's" });
+    const held = planHoldOf(request("p1", { kind: "plan" }), { plans: plans.limit, running: 1, by: plans.by });
+    assert.match(held.reason, /1 plan sessions run, the herdr IDE's plans limit of 1/);
+    const looser = limitsFrom({ checkIn: checkIn(), quotas: quotas({ sessions: 40, plans: 9 }) });
+    assert.deepEqual(quotaOf(looser, "sessions", 10), { limit: 10, by: "the orchestrator's" });
+    assert.deepEqual(quotaOf(looser, "plans", 2), { limit: 2, by: "the orchestrator's" });
+    assert.match(planHoldOf(request("p1", { kind: "plan" }), { plans: 2, running: 2 }).reason, /the orchestrator's plans limit of 2/);
+});
+
+test("the quotas file is read under herdr's app home", () => {
+    assert.equal(quotasPath("C:/Users/p/.config/herdr-app"), "C:/Users/p/.config/herdr-app/backlog/quotas.json");
+    assert.equal(quotasPath("C:/Users/p/.config/herdr-app/"), "C:/Users/p/.config/herdr-app/backlog/quotas.json");
 });

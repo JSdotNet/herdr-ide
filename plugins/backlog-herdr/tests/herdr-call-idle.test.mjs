@@ -57,7 +57,7 @@ function orchestrator({ title, heartbeat } = {}) {
     const run = (...args) => {
         const result = spawnSync(process.execPath, ["--import", pathToFileURL(standIn).href, path.join(skills, "orchestrator", "assets", "herdr-call.mjs"), ...args], {
             encoding: "utf8",
-            env: { ...process.env, HOME: home, USERPROFILE: home, FAKE_TERMINALS: JSON.stringify(terminals) },
+            env: { ...process.env, HOME: home, USERPROFILE: home, HERDR_APP_HOME: "", FAKE_TERMINALS: JSON.stringify(terminals) },
         });
         return { status: result.status, out: result.status === 0 ? JSON.parse(result.stdout) : null, err: result.stderr };
     };

@@ -425,7 +425,7 @@ function harness(answers, records = []) {
   const fake = path.join(home, "fake-grant.mjs");
   fs.writeFileSync(fake, FAKE_GRANT);
   fs.writeFileSync(path.join(home, "answers.json"), JSON.stringify(answers));
-  const env = { ...process.env, HOME: home, USERPROFILE: home, BACKLOG_HERDR_PM_CALL: fake, PM_LOG: path.join(home, "log.jsonl"), PM_ANSWERS: path.join(home, "answers.json") };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, HERDR_APP_HOME: "", BACKLOG_HERDR_PM_CALL: fake, PM_LOG: path.join(home, "log.jsonl"), PM_ANSWERS: path.join(home, "answers.json") };
   const pm = (...args) => {
     const r = spawnSync(process.execPath, [PM_CALL, ...args], { env, encoding: "utf8" });
     return { status: r.status, out: r.stdout ? JSON.parse(r.stdout) : null, err: r.stderr };
@@ -583,7 +583,7 @@ test("a paused tick still beats for the orchestrator; a failed check-in carries 
 
   const failing = harness({ list_sessions: { sessions: [] }, list_needs_you: { questions: [] } });
   fs.writeFileSync(path.join(failing.home, "fail.mjs"), "process.stderr.write('check_in: refused'); process.exit(1);");
-  const env = { ...process.env, HOME: failing.home, USERPROFILE: failing.home, BACKLOG_HERDR_PM_CALL: path.join(failing.home, "fail.mjs") };
+  const env = { ...process.env, HOME: failing.home, USERPROFILE: failing.home, HERDR_APP_HOME: "", BACKLOG_HERDR_PM_CALL: path.join(failing.home, "fail.mjs") };
   const out = spawnSync(process.execPath, [PM_CALL, "tick", REPO, "--session", "pm"], { env, encoding: "utf8" });
   // Every call fails here, so the tick fails at list_sessions, past its check-in.
   assert.match(out.stderr, /refused/);
@@ -749,7 +749,7 @@ function withTools(h, toolAnswers) {
   fs.writeFileSync(tool, FAKE_TOOL);
   fs.writeFileSync(path.join(h.home, "tool-answers.json"), JSON.stringify(toolAnswers));
   const env = {
-    ...process.env, HOME: h.home, USERPROFILE: h.home, BACKLOG_HERDR_PM_CALL: path.join(h.home, "fake-grant.mjs"),
+    ...process.env, HOME: h.home, USERPROFILE: h.home, HERDR_APP_HOME: "", BACKLOG_HERDR_PM_CALL: path.join(h.home, "fake-grant.mjs"),
     PM_LOG: path.join(h.home, "log.jsonl"), PM_ANSWERS: path.join(h.home, "answers.json"),
     BACKLOG_HERDR_PM_GH: tool, BACKLOG_HERDR_PM_GIT: tool, BACKLOG_HERDR_PM_HC: tool, BACKLOG_HERDR_PM_DOCKER: tool, BACKLOG_HERDR_PM_HERDR_APP: tool, PM_TOOL_LOG: path.join(h.home, "tool-log.jsonl"), PM_TOOL_ANSWERS: path.join(h.home, "tool-answers.json"),
   };
@@ -973,7 +973,7 @@ test("tick watches a recorded plan's herdr children in its repository, and steer
   fs.utimesSync(transcript, hourAgo, hourAgo);
   const pm = (...args) => {
     const r = spawnSync(process.execPath, [PM_CALL, ...args], {
-      env: { ...process.env, HOME: h.home, USERPROFILE: h.home, BACKLOG_HERDR_PM_CALL: path.join(h.home, "fake-grant.mjs"), PM_LOG: path.join(h.home, "log.jsonl"), PM_ANSWERS: path.join(h.home, "answers.json"), BACKLOG_HERDR_PM_GIT: env.BACKLOG_HERDR_PM_HC, PM_TOOL_LOG: path.join(h.home, "tool-log.jsonl"), PM_TOOL_ANSWERS: path.join(h.home, "tool-answers.json"), ...env },
+      env: { ...process.env, HOME: h.home, USERPROFILE: h.home, HERDR_APP_HOME: "", BACKLOG_HERDR_PM_CALL: path.join(h.home, "fake-grant.mjs"), PM_LOG: path.join(h.home, "log.jsonl"), PM_ANSWERS: path.join(h.home, "answers.json"), BACKLOG_HERDR_PM_GIT: env.BACKLOG_HERDR_PM_HC, PM_TOOL_LOG: path.join(h.home, "tool-log.jsonl"), PM_TOOL_ANSWERS: path.join(h.home, "tool-answers.json"), ...env },
       encoding: "utf8",
     });
     return { status: r.status, out: r.stdout ? JSON.parse(r.stdout) : null, err: r.stderr };
@@ -1370,4 +1370,74 @@ test("a plan-children.json that does not parse is said, and the orchestrator's s
   assert.equal(r.status, 0, r.err);
   assert.deepEqual(r.out.outcomes.map((o) => [o.transcriptId, o.outcome]), [["s-a", "cleaned"], ["s-b", "skipped"]]);
   assert.match(r.err, /plan-children\.json/);
+});
+
+// ── The herdr IDE's quotas (local ADR 0094 §18, §20) ─────────────────────────────────────────
+
+// The quotas file under the harness home's herdr app home: an object as JSON, a string verbatim.
+const writeQuotas = (home, quotas) =>
+  fs.writeFileSync(path.join(home, ".config", "herdr-app", "backlog", "quotas.json"), typeof quotas === "string" ? quotas : JSON.stringify(quotas));
+const keptLimits = (stateDir) => JSON.parse(fs.readFileSync(path.join(stateDir, "JSdotNet__Backlog.json"), "utf8")).limits;
+const quietTick = { check_in: { command: null, limits: { killSwitch: false, budget: { day: "2026-12-22", dailyTokens: 1_000_000, spentTodayTokens: 250_000, leftTodayTokens: 750_000, reached: false, itemCapTokens: 300_000 }, pausedRepositories: [], entriesAtCap: [] } }, list_sessions: { sessions: [] }, list_needs_you: { questions: [] } };
+
+test("tick with no quotas file keeps Backlog's limits alone and carries on", () => {
+  const { pm, stateDir } = harness(quietTick);
+  const r = pm("tick", REPO, "--session", "pm");
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.out.checkIn.stop, false);
+  assert.equal(r.out.checkIn.quotas, undefined);
+  assert.equal(keptLimits(stateDir).ide, null);
+});
+
+test("tick ends on the IDE's Stop all as on the kill switch, even when the check-in fails, and beats no heartbeat", () => {
+  for (const answers of [quietTick, { check_in: { refused: "the app is closed" } }]) {
+    const { home, pm, calls, stateDir } = harness(answers);
+    writeQuotas(home, { version: 1, stopAll: true });
+    const r = pm("tick", REPO, "--session", "pm");
+    assert.equal(r.status, 0, r.err);
+    assert.equal(r.out.checkIn.stop, true);
+    assert.equal(r.out.checkIn.stopAll, true);
+    assert.deepEqual(calls().map((c) => c.tool), ["check_in"], "nothing is listed, steered or answered");
+    assert.equal(fs.existsSync(path.join(stateDir, "checked-in")), false);
+  }
+});
+
+test("tick reads an unreadable or partial quotas file as absent where it fails, says why, and carries on", () => {
+  for (const [text, read, why] of [["{ not json", false, /does not parse/], [JSON.stringify({ version: 3, stopAll: true }), false, /version is 3/], [JSON.stringify({ version: 1, stopAll: "on", dailyTokens: 500_000 }), true, /stopAll is "on"/]]) {
+    const { home, pm, stateDir } = harness(quietTick);
+    writeQuotas(home, text);
+    const r = pm("tick", REPO, "--session", "pm");
+    assert.equal(r.status, 0, r.err);
+    assert.equal(r.out.checkIn.stop, false, `${text} stops nothing`);
+    assert.equal(r.out.checkIn.quotas.read, read);
+    assert.match(r.out.checkIn.quotas.problems.join(), why);
+    assert.equal(keptLimits(stateDir).ide.stopAll, false);
+  }
+});
+
+test("release does nothing while the IDE's Stop all is on", () => {
+  const h = releaseHarness();
+  writeQuotas(h.home, { version: 1, stopAll: true });
+  const r = h.pm("release", REPO, "--session", "pm");
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual([r.out.stopped, r.out.outcomes], [true, []]);
+  assert.ok(!h.toolCalls().some((a) => a.join(" ").includes("worktree remove") || a.join(" ").includes("tab.close")));
+});
+
+test("a gate fails on the IDE's Stop all, or its budget or cap when stricter, held on Backlog's count; looser or unknown adds nothing", async () => {
+  const { limitsFrom, quotasOf } = await import("../skills/orchestrator/assets/orchestrator-logic.mjs");
+  const checkIn = { limits: { killSwitch: false, budget: { dailyTokens: 1_000_000, spentTodayTokens: 250_000, reached: false, itemCapTokens: 300_000 }, pausedRepositories: [], entriesAtCap: [] } };
+  const withQuotas = (fields) => limitsFrom({ checkIn, quotas: quotasOf(JSON.stringify({ version: 1, ...fields })) });
+  const checks = (limits, itemSpentTokens = 150_000) => logic.gateChecksOf({ files: [], stages: doneStages, limits, entryId: "e1", itemSpentTokens });
+  assert.deepEqual(checks(limitsFrom({ checkIn })), [], "no quotas file");
+  assert.deepEqual(checks(withQuotas({})), [], "a file setting nothing");
+  assert.deepEqual(checks(withQuotas({ stopAll: true })), ["the herdr IDE's Stop all is on"]);
+  assert.deepEqual(checks(withQuotas({ dailyTokens: 200_000 })), ["the herdr IDE's daily token budget is spent, by Backlog's count"]);
+  assert.deepEqual(checks(withQuotas({ dailyTokens: 2_000_000 })), [], "a looser budget");
+  assert.deepEqual(checks(withQuotas({ itemCapTokens: 100_000 })), ["the entry is at the herdr IDE's per-item cap, by Backlog's count"]);
+  assert.deepEqual(checks(withQuotas({ itemCapTokens: 900_000 })), [], "a looser cap");
+  assert.deepEqual(checks(withQuotas({ itemCapTokens: 100_000 }), 350_000), ["the entry is at its per-item cap", "the entry is at the herdr IDE's per-item cap, by Backlog's count"], "both caps spent: both said");
+  const noBacklogCap = limitsFrom({ checkIn: { limits: { ...checkIn.limits, budget: { ...checkIn.limits.budget, itemCapTokens: null } } }, quotas: quotasOf(JSON.stringify({ version: 1, itemCapTokens: 100_000 })) });
+  assert.deepEqual(checks(noBacklogCap, null), [], "an unknown spend holds nothing more than Backlog does");
+  assert.deepEqual(checks(limitsFrom({ checkIn, quotas: quotasOf("{ broken") })), [], "an unreadable file");
 });
