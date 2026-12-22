@@ -22,7 +22,7 @@ You relay; Backlog walks the factory configuration and holds the gates (local AD
 
 The script decides every case, so you decide none:
 
-- **Unavailable**: for `get_configuration` and `start_run` only, no heartbeat for the repository in `~/.config/herdr-app/backlog/project-manager/checked-in/` within 40 minutes (`managerOf`) —
+- **Unavailable**: for `get_configuration` and `start_run` only, no heartbeat for the repository in `~/.config/herdr-app/backlog/project-manager/checked-in/` within its declared pace plus 10 minutes (`managerOf`) —
   `next_step`, `complete_step`, `wait_gate` and `decide_gate` act on a run Backlog already holds and are relayed whatever the heartbeat (local ADR 0081 §8);
   no Backlog delivery grant in `settings.json` (no `BACKLOG_MCP_TOKEN` fallback) or no headers helper;
   Backlog not listening, dropping the answer, timed out, or answering 401, 403, another non-2xx status or no JSON-RPC.

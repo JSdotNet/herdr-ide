@@ -21,7 +21,7 @@ Those assets are shared with Claude Desktop's `execute-plan`; where they name a 
 - `wake_when_done`, the 2-hour wake-up: `hc wait --children any --json --timeout 3600` in the background, so its exit wakes this session; re-run it on a check-in (`ended: false`) and after each wake.
   After this session was resumed in a new tab it covers only children started since: for each other `parent` `children-call.mjs children` names with a live child, run `hc wait <parent> --children any --json --timeout 3600` beside it.
 - Titling a session: `herdr-app do tab.rename` with `id` this terminal's `herdr.tab` label (`hc get $HC_TERMINAL_ID --json`), per **Names**; `/backlog-desktop:execute-plan` in a handoff: `/backlog-herdr:execute-plan`.
-- A project manager checked in: `children-call.mjs manager <owner/name>` answers `checkedIn: true` when it ticked in the last 40 minutes.
+- A project manager checked in: `children-call.mjs manager <owner/name>` answers `checkedIn: true` when it ticked within the pace its heartbeat declares plus 10 minutes.
 
 ## Inputs
 

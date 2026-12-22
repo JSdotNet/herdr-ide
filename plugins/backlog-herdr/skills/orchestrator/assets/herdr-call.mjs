@@ -11,7 +11,9 @@
 //   node herdr-call.mjs resume [max]                  resume the sessions whose usage limit reset (ADR 0080 §1)
 //   node herdr-call.mjs mend <clone folder> [max]     start a fixer per red bot pull request, then an update
 //                                                     fixer per pull request a merge left behind (ADR 0038 §6)
-//   node herdr-call.mjs idle [minutes]                the sessions idle that long where no project manager runs
+//   node herdr-call.mjs idle [minutes]                the sessions idle that long where no project manager runs,
+//                                                     each with its notification's title (`notifyTitle`)
+//   node herdr-call.mjs flagged <transcript id>       record that session's idle notification as sent
 //   node herdr-call.mjs route                         answer the questions project managers passed up
 //   node herdr-call.mjs sessions                      the requests' sessions started here, running or ended
 //   node herdr-call.mjs report                        the tick's short report, from what the commands did
@@ -525,11 +527,19 @@ async function step(command, rest, given, plans = DEFAULTS.plans, sessions = DEF
                 const file = row ? transcriptOf(r) : null;
                 const lastActivity = file ? fs.statSync(file).mtimeMs : null;
                 const flagged = idleOf({ record: r, row, lastActivity, now, managers, idleMinutes: Number(minutes) });
-                if (!flagged) continue;
-                if (flagged.notify) records.put({ transcriptId: r.transcriptId, idleFlaggedAt: now });
-                idle.push(flagged);
+                if (flagged) idle.push(flagged);
             }
             return { idle };
+        }
+        case "flagged": {
+            // Recorded only once the idle notification was sent, so a refused one is sent again.
+            const [transcriptId] = rest;
+            if (!transcriptId) throw new Error("usage: herdr-call.mjs flagged <transcript id>");
+            const record = records.all().find((r) => r.transcriptId === transcriptId);
+            if (!record) throw new Error(`no session ${transcriptId} in the orchestrator's records`);
+            const idleFlaggedAt = Date.now();
+            records.put({ transcriptId, idleFlaggedAt });
+            return { transcriptId, idleFlaggedAt: new Date(idleFlaggedAt).toISOString() };
         }
         case "mend": {
             const [folder, maxGiven] = rest;
@@ -629,7 +639,7 @@ async function step(command, rest, given, plans = DEFAULTS.plans, sessions = DEF
         case "state":
             return { id: rest[0], state: await host.state(rest[0]) };
         default:
-            throw new Error("usage: herdr-call.mjs [--limits <file>] [--plans <n>] [--sessions <n>] release | deliver | count | room | red <clone folder> [max] | dispatch <request id> <title>|@<file> | resume [max] | mend <clone folder> [max] | idle [minutes] | route | sessions | report | list | state <id>");
+            throw new Error("usage: herdr-call.mjs [--limits <file>] [--plans <n>] [--sessions <n>] release | deliver | count | room | red <clone folder> [max] | dispatch <request id> <title>|@<file> | resume [max] | mend <clone folder> [max] | idle [minutes] | flagged <transcript id> | route | sessions | report | list | state <id>");
     }
 }
 
