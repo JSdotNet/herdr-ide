@@ -2,7 +2,7 @@
 // plan session's own terminal, started with `hc run --bg` from that tab, in its own worktree,
 // running Claude through the start-claude.ps1 launcher. As a child it ends when the plan session
 // ends (no --outlive-parent), herdr types a note into the plan session when it blocks, fails or
-// exits, and `hc wait --children any` returns its news. Measured in docs/rehearsal.md against
+// exits, and `hc wait --children any` returns its news. Measured in herdr-ide's docs/rehearsal.md against
 // hc 0.1.23: a child of `hc run` carries only `where`, so the plan session's own `herdr.space` is
 // copied onto it, with a `herdr.tab` of its own, so the herdr app shows it as a tab of its own
 // under the plan.
@@ -13,7 +13,7 @@
 // launches with (agent-settings.mjs).
 // children-call.mjs gives the real ones; tests/plan-children.test.mjs gives recorded ones. `marks`:
 // the installed launcher takes --backlog-unattended (launcherMarks), so each child is started marked
-// `plan`, the marker that lets it open its pull request unattended (hooks/pr-policy.mjs).
+// `plan`, the marker that lets it open its pull request unattended (herdr-ide's hooks/pr-policy.mjs).
 // `labelWorktree`: it takes --backlog-worktree (herdr-host.mjs' launcherTakesWorktree), so the
 // child's Docker resources carry its worktree's label and the project manager's Release can take
 // them. `childRecords.put` keeps each child started, for that Release (local ADR 0094 §16).

@@ -6,7 +6,7 @@ argument-hint: "<operation> <arguments as one JSON object>"
 
 # Answer one sequencer operation
 
-Open and shape the reply per `backlog-tools/resources/skill-reply.md`; `backlog-tools/` is `../../../backlog-tools/` in a checkout of this repository, else the newest version folder under `../../../../backlog-tools/`. This skill needs `backlog-tools@jsdotnet-backlog`, which the plugin no longer installs with it: when neither folder holds `backlog-tools`, say to install it and stop.
+Open and shape the reply per `backlog-tools/resources/skill-reply.md`; `backlog-tools/` is `../../../backlog-tools/` in a checkout of this repository, else the newest version folder under `../../../../backlog-tools/`. This skill needs `backlog-tools@jsdotnet-backlog`, a dependency of this plugin: when neither folder holds `backlog-tools`, say to install it and stop.
 
 You are a `delivery.sequencer@1` provider of the `<plugin>:<skill>` form (delivery's `agents/flow-runner.agent.md`, **Under a Sequencer**).
 The flow-runner invokes you once per operation, with its name and arguments, and reads your answer exactly as it would read the MCP tool's.

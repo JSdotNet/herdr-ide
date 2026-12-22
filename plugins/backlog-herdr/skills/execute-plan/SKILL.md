@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Execute a Backlog plan in herdr
 
-Open and shape the reply per `backlog-tools/resources/skill-reply.md`; `backlog-tools/` is `../../../backlog-tools/` in a checkout of this repository, else the newest version folder under `../../../../backlog-tools/`. This skill needs `backlog-tools@jsdotnet-backlog`, which the plugin no longer installs with it: when neither folder holds `backlog-tools`, say to install it and stop.
+Open and shape the reply per `backlog-tools/resources/skill-reply.md`; `backlog-tools/` is `../../../backlog-tools/` in a checkout of this repository, else the newest version folder under `../../../../backlog-tools/`. This skill needs `backlog-tools@jsdotnet-backlog`, a dependency of this plugin: when neither folder holds `backlog-tools`, say to install it and stop.
 
 herdr's `execute-plan`: run in the plan's herdr tab, in the repository's checkout, it orders the plan, hands each entry to a child of this terminal and changes no file itself.
 Read `backlog-tools/skills/import-plan/assets/backlog-import-grammar.md` (`## Metadata line`, `## Entry kinds`, `## Two levels`), `assets/landing-modes.md` (modes, branch names, every merge), `assets/item-brief.md` (the brief) and `assets/handoff.md` (names, other repositories).
@@ -46,7 +46,7 @@ Those assets are shared with Claude Desktop's `execute-plan`; where they name a 
 6. **Wait.** End the turn on the background wait. On each wake — its answer, or a note herdr typed in (`<hc>t7 exited …</hc>`, a block, an error) — run `children-call.mjs children`, then `hc read` each child whose turn ended.
    - Its last message's first line is its return: `pr <url>`, `done-before` or `blocked <stage>: …`. A child blocked on a dialog is waiting on the person: list it.
 7. **Stop.** Nothing ready or running: list each `task`/`test` with the prompts waiting on it, each blocked entry with reason and dependents, each pull request and handoff waiting on the person.
-   - Branch mode: open the closing pull request and link it on the sign-off; unless the orchestrator started this session, its `gh pr create` waits for the person to allow it (`hooks/pr-policy.mjs`): say so. Start the app for the next manual entry per **Manual entries**.
+   - Branch mode: open the closing pull request and link it on the sign-off; unless the orchestrator started this session, its `gh pr create` waits for the person to allow it (herdr-ide's `hooks/pr-policy.mjs`): say so. Start the app for the next manual entry per **Manual entries**.
 8. **Report** per entry: done before, landed (pull request), waiting, blocked, manual, handed off; the app's URLs and worktree; each child terminal still running, which ending this session ends.
    - The plan's tasks as the links `open_window` answers (`surface: "tasks"`, `plan: <tag>`, `target: "web"`), when it answers.
 

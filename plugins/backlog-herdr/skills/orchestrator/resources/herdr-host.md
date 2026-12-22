@@ -42,7 +42,7 @@ do each; this says what they do.
 - **Resume**: a session this orchestrator started whose transcript ends on Claude Code's usage-limit
   message `wait`s until the reset it names (`resetsAt`), else five hours. Then, unless the kill
   switch, the budget or its repository's pause holds it, it is `relaunched` in a new tab on its own
-  worktree through `../../../scripts/start-claude.ps1 --resume <transcript id>`, account and marker
+  worktree through `<herdr app home>/bin/start-claude.ps1 --resume <transcript id>`, account and marker
   kept — or, while Claude still runs in its tab, `sent` one line to carry on, since a second Claude
   would fork the conversation. A session that ended any other way is not resumed.
 - **Claim**: every start and resume passes its worktree to the launcher as `--backlog-worktree`,

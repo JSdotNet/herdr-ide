@@ -337,7 +337,7 @@ export function claudeFoldersReader({ read, appHome, home, now = () => Date.now(
   };
 }
 
-// What an account's folder lacks to run the agents herdr starts: a login, and the backlog-herdr
+// What an account's folder lacks to run the agents herdr starts: a login, and the herdr-ide
 // plugin in its plugins/installed_plugins.json (`installedText`, null when absent). A login is
 // `.credentials.json` (`credentials`) or an `oauthAccount` in the folder's `.claude.json`
 // (`claudeJson`, its text). macOS keeps the credentials in the keychain, which is not read: there a
@@ -357,7 +357,7 @@ export function accountWarnings({ credentials, claudeJson = null, installedText,
   } catch {
     plugins = null;
   }
-  if (!Object.keys(objectOr(plugins)).some((name) => name.startsWith("backlog-herdr@"))) warnings.push("no backlog-herdr plugin installed");
+  if (!Object.keys(objectOr(plugins)).some((name) => name.startsWith("herdr-ide@"))) warnings.push("no herdr-ide plugin installed");
   return warnings;
 }
 
