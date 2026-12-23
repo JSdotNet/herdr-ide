@@ -1,7 +1,7 @@
 // node --test mods/backlog-changes/review.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -101,12 +101,12 @@ test("stage and unstage just one hunk, keeping CRLF, the final newline state, an
   git(["init", "-q"]);
   const old = Array.from({ length: 36 }, (_, i) => `const field${i} = ${i};`);
   writeFileSync(path, old.join("\r\n"), { mode: 0o644 });
-  git(["add", "--", file]); git(["commit", "-qm", "Baseline"]);
+  // Executable in git, not on disk: a mode change Windows shows too, where chmod sets no such bit.
+  git(["add", "--chmod=+x", "--", file]); git(["commit", "-qm", "Baseline"]);
   const edited = old.slice();
   edited[3] = "\tconst initial = 16;";
   edited[35] = "\tconst final = 29;";
   writeFileSync(path, edited.join("\r\n"));
-  chmodSync(path, 0o755);
   const parsed = patch();
   assert.equal(parsed.hunks.length, 2);
   const picked = hunkPatch(parsed, 1);
@@ -115,7 +115,7 @@ test("stage and unstage just one hunk, keeping CRLF, the final newline state, an
   git(["apply", "--cached", "-"], picked);
   const staged = old.slice(); staged[35] = edited[35];
   assert.equal(git(["show", `:${file}`]), staged.join("\r\n"));
-  assert.match(git(["diff", "--summary"]), /mode change 100644 => 100755/);
+  assert.match(git(["diff", "--summary"]), /mode change 100755 => 100644/);
   assert.equal(readFileSync(path, "utf8"), edited.join("\r\n"));
   git(["apply", "--cached", "--reverse", "-"], hunkPatch(patch("--cached"), 0));
   assert.equal(git(["show", `:${file}`]), old.join("\r\n"));

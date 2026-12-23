@@ -18,7 +18,8 @@ const EMPTY_PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-nopath-'));
 // A fake `docker`: answers ps, inspect, cp and exec (find, tar) from $FAKE_DOCKER_ROOT, where
 // containers.json describes the containers and <id>/fs holds each one's files. Every call is
 // logged to $FAKE_DOCKER_ROOT/log. FAKE_DOCKER_HANG makes it never answer.
-const FAKE_BIN = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-fakebin-'));
+// The real path: the Windows preload finds this folder on PATH by its own __dirname.
+const FAKE_BIN = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'usage-fakebin-')));
 fs.writeFileSync(path.join(FAKE_BIN, 'docker'), `#!${process.execPath}
 const fs = require('fs'), path = require('path');
 const R = process.env.FAKE_DOCKER_ROOT || '/nonexistent';
@@ -118,6 +119,18 @@ if (cmd === 'exec') {
 }
 die('unknown command ' + cmd, 125);
 `, { mode: 0o755 });
+
+// Windows starts no script without an extension, so there `docker` would be the real one. This
+// preload hands the collector's docker calls to the fake while FAKE_BIN is on its PATH.
+const WINDOWS = process.platform === 'win32';
+const PRELOAD = path.join(FAKE_BIN, 'preload.cjs');
+if (WINDOWS) fs.writeFileSync(PRELOAD, `const cp = require('child_process'), path = require('path');
+const real = cp.spawn;
+cp.spawn = (cmd, args, opts) => cmd === 'docker' && (process.env.PATH || '').split(path.delimiter).includes(__dirname)
+  ? real(process.execPath, [path.join(__dirname, 'docker'), ...args], opts)
+  : real(cmd, args, opts);
+require('module').syncBuiltinESMExports();
+`);
 
 // ------------------------------------------------------------------ fixture
 
@@ -306,7 +319,7 @@ function makeHome() {
 function argsFor(mode, home, extra) {
   const flags = ['--home', home, '--now', String(NOW), ...extra];
   if (mode === 'eval') return ['--input-type=module', '-e', fs.readFileSync(SCRIPT, 'utf8'), '--', ...flags];
-  return [SCRIPT, ...flags, ...(mode === 'norg' ? ['--no-rg'] : [])];
+  return [...(WINDOWS ? ['--require', PRELOAD] : []), SCRIPT, ...flags, ...(mode === 'norg' ? ['--no-rg'] : [])];
 }
 // HERDR_APP_HOME emptied: the agent settings (accounts) are read under the fixture's home only.
 const envFor = (home, env) => ({ ...process.env, TZ, PATH: `${FAKE_BIN}${path.delimiter}${process.env.PATH}`, FAKE_DOCKER_ROOT: path.join(home, '.fake-docker'), HERDR_APP_HOME: '', ...env });
@@ -337,16 +350,18 @@ const base = run(fx.home, ['--no-state']);
 
 // ------------------------------------------------------------------ tests
 
-test('ripgrep, plain Node, no rg on PATH and the -e form give the same document', () => {
+test('ripgrep, plain Node and no rg on PATH give the same document', () => {
   const norg = run(fx.home, ['--no-state'], 'norg');
   const nopath = run(fx.home, ['--no-state'], 'file', { PATH: FAKE_BIN }); // docker but no rg
-  const evalForm = run(fx.home, ['--no-state'], 'eval');
   assert.equal(norg.took.via, 'node');
   assert.equal(nopath.took.via, 'node');
   if (HAS_RG) assert.equal(base.took.via, 'rg');
   assert.deepEqual(stable(norg), stable(base));
   assert.deepEqual(stable(nopath), stable(base));
-  assert.deepEqual(stable(evalForm), stable(base));
+});
+
+test('the -e form gives the same document', { skip: WINDOWS && 'the script is longer than a Windows command line may be (32,767)' }, () => {
+  assert.deepEqual(stable(run(fx.home, ['--no-state'], 'eval')), stable(base));
 });
 
 test('document shape', () => {
