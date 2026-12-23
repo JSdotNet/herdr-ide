@@ -2,13 +2,14 @@
 // folder, so backlog-queue carries a copy of this file, held equal by tests/shared-copies.test.mjs.
 
 // A plan's progress as the plan-based task list marks it: done (green), in a session (yellow),
-// ready (teal), out of every entry the plan holds that is not archived. From Backlog's
-// get_plan_items when it answered; else from the sub-sessions herdr shows.
+// ready (teal), out of every entry the plan holds that is not archived. From the plan's entries
+// when they are known — the plan file's statuses (`in-progress`) in Projects, Backlog's get_plan_items'
+// (`in_progress`) in the Queue — else from the sub-sessions herdr shows.
 export function progressOf({ entries = null, sessions = [] } = {}) {
   if (Array.isArray(entries)) {
     const live = entries.filter((e) => e?.status !== "archived");
     const count = (s) => live.filter((e) => e.status === s).length;
-    return { total: live.length, done: count("done"), inSession: count("in_progress"), ready: count("ready"), from: "backlog" };
+    return { total: live.length, done: count("done"), inSession: count("in-progress") + count("in_progress"), ready: count("ready"), from: "entries" };
   }
   const total = sessions.length;
   // Only a finished terminal is a finished entry: herdr's `done` is a turn ended unseen.

@@ -11,6 +11,7 @@ export { progressOf, segmentsOf } from "./progress.js";
 import { randomUUID } from "crypto";
 import { accountFor, profileArguments } from "./agent-settings.js";
 import { pluginListed } from "./installed-plugins.js";
+import { entriesNow } from "./plan-file.js";
 import { awaitsValidation, hasEnded, isOpen, isValidation, labelledSession, landsOnPlanBranch, namesSession } from "./run-state.js";
 
 // The label the Agents mod gives a long-running agent's terminal: those rows are part 2's.
@@ -198,13 +199,9 @@ const runBlocked = (run) => Boolean(run) && (statusOf(run) === "blocked" || (run
 const turnEnded = (terminal) => terminal?.status === "idle" || terminal?.status === "done";
 const prOpen = (pr) => lower(pr?.state) === "open";
 const prMerged = (pr) => lower(pr?.state) === "merged";
-// A gate parked on a draft execute-plan lands itself (run-state.js landsOnPlanBranch), unless it
-// blocked the entry: red checks it could not fix wait on the person.
-const runLands = (pr, entry) => landsOnPlanBranch(pr) && !entry?.blockedSince;
-
 // A session's delivery state for its row, once its worktree's runs are read (`known`):
 // a finished terminal ended; herdr blocked, a question Backlog holds for it, its run's Personal
-// Validation (unless parked on a draft the run lands: runLands) or a blocked
+// Validation (unless parked on a draft the run lands: run-state.js landsOnPlanBranch) or a blocked
 // run → needs; a turn under way → running; a turn ended on a Done entry, a
 // merged pull request, or a finished run with no pull request still open → landed; on an open pull
 // request (a finished run's too), an entry in progress or a run still open or parked → parked; else
@@ -212,10 +209,10 @@ const runLands = (pr, entry) => landsOnPlanBranch(pr) && !entry?.blockedSince;
 export function deliveryStateOf(terminal, { waiting = null, run = null, entry = null, pr = null, known = false } = {}) {
   if (known !== true) return stateOf(terminal, waiting);
   if (terminal?.state && terminal.state !== "live") return "ended";
-  if (terminal?.status === "blocked" || asked(terminal, waiting) || (awaitsValidation(run) && !runLands(pr, entry)) || runBlocked(run)) return "needs";
+  if (terminal?.status === "blocked" || asked(terminal, waiting) || (awaitsValidation(run) && !landsOnPlanBranch(pr)) || runBlocked(run)) return "needs";
   if (!turnEnded(terminal)) return "running";
-  if (lower(entry?.status) === "done" || prMerged(pr) || (statusOf(run) === "done" && !prOpen(pr))) return "landed";
-  if (prOpen(pr) || lower(entry?.status) === "in_progress" || runOpen(run) || statusOf(run) === "parked") return "parked";
+  if (entry?.status === "done" || prMerged(pr) || (statusOf(run) === "done" && !prOpen(pr))) return "landed";
+  if (prOpen(pr) || entry?.status === "in-progress" || runOpen(run) || statusOf(run) === "parked") return "parked";
   return "idle";
 }
 
@@ -232,7 +229,7 @@ function stageOf(run) {
 // it; null for running, idle and ended.
 export function reasonOf(state, terminal, { waiting = null, run = null, entry = null, pr = null } = {}) {
   if (state === "needs") {
-    if (awaitsValidation(run) && !runLands(pr, entry)) return String((run.stages ?? []).find(isValidation)?.name || "Personal Validation");
+    if (awaitsValidation(run) && !landsOnPlanBranch(pr)) return String((run.stages ?? []).find(isValidation)?.name || "Personal Validation");
     if (asked(terminal, waiting)) return "Question waiting";
     return "Blocked";
   }
@@ -240,11 +237,11 @@ export function reasonOf(state, terminal, { waiting = null, run = null, entry = 
     if (prOpen(pr) && pr.number) return `PR #${pr.number} ${pr.isDraft ? "draft" : "open"}`;
     const stage = runOpen(run) || statusOf(run) === "parked" ? stageOf(run) : null;
     if (stage) return stage;
-    return lower(entry?.status) === "in_progress" ? "Entry in progress" : null;
+    return entry?.status === "in-progress" ? "Entry in progress" : null;
   }
   if (state === "landed") {
     if (prMerged(pr) && pr.number) return `PR #${pr.number} merged`;
-    if (lower(entry?.status) === "done") return "Entry done";
+    if (entry?.status === "done") return "Entry done";
     return statusOf(run) === "done" ? "Run done" : null;
   }
   return null;
@@ -308,8 +305,8 @@ const byState = (a, b) => (RANK[a.state] ?? 9) - (RANK[b.state] ?? 9) || String(
 // A plan's entry an entry session works on (its backlog.entry label), of the plan's entries.
 const entryOf = (entries, id) => (Array.isArray(entries) && id ? entries.find((e) => lower(e?.id) === lower(id)) ?? null : null);
 
-// A plan row's state from its own row and its sub-sessions'. Backlog not answering for it, its most
-// urgent session's state, as before delivery facts. Else needs you when any of them does; landed
+// A plan row's state from its own row and its sub-sessions'. With neither its entries nor its runs known,
+// its most urgent session's state. Else needs you when any of them does; landed
 // when every entry the plan holds (archived ones left out) is done — its sign-off entry is Done only
 // once the closing pull request merged, so a finished run alone never lands a plan; ended when
 // every one of its sessions has; running while any runs; else parked.
@@ -318,8 +315,8 @@ function planStateOf(own, subs, { run = null, entries = null, known = false }) {
   const urgent = [...all].sort((a, b) => (RANK[a.state] ?? 9) - (RANK[b.state] ?? 9))[0];
   if (!known) return urgent.state === "ended" ? { state: own.state, reason: own.reason } : { state: urgent.state, reason: urgent.reason };
   if (urgent.state === "needs") return { state: "needs", reason: urgent.reason };
-  const live = Array.isArray(entries) ? entries.filter((e) => lower(e?.status) !== "archived") : [];
-  if (live.length > 0 && live.every((e) => lower(e?.status) === "done")) return { state: "landed", reason: "All entries done" };
+  const live = (entries ?? []).filter((e) => e.status !== "archived");
+  if (live.length > 0 && live.every((e) => e.status === "done")) return { state: "landed", reason: "All entries done" };
   if (all.every((s) => s.state === "ended")) return { state: "ended", reason: null };
   if (all.some((s) => RANK[s.state] === RANK.running)) return { state: "running", reason: null };
   return { state: "parked", reason: own.state === "parked" ? own.reason : null };
@@ -330,7 +327,8 @@ function planStateOf(own, subs, { run = null, entries = null, known = false }) {
 // sit under it, live and finished, and leave the repository's own rows. `info(t)` gives a row's
 // facts herdr knows beyond the terminal: { title, tab, app, reported } (main.js reads them);
 // `facts(t)` its delivery facts — { run, pr, known }, known once its worktree's
-// runs are read — and `entries(tag)` a plan's entries from get_plan_items, else null.
+// runs are read — and `entries(tag)` a plan's entries from its plan file (./plan-file.js), else null. A plan row's
+// `plan.entries` are those entries as its sessions' pull requests and runs have them now (entriesNow).
 export function groupsOf(terminals, { reporting = new Set(), waiting = null, repoOf = (t) => repositoryOf(t.cwd), info = () => ({}), facts = () => ({}), entries = () => null } = {}) {
   const all = (terminals ?? []).filter(Boolean);
   const children = new Map();
@@ -356,6 +354,8 @@ export function groupsOf(terminals, { reporting = new Set(), waiting = null, rep
       entry,
       state,
       reason: herdrOnly ? null : reasonOf(state, t, delivery),
+      merged: prMerged(delivery.pr),
+      runOpen: runOpen(delivery.run),
     };
   };
   const childAddresses = new Set([...children.values()].flat().map((t) => t.address));
@@ -389,11 +389,15 @@ export function groupsOf(terminals, { reporting = new Set(), waiting = null, rep
     r.ownNeeds = r.state === "needs";
     for (const s of subs) s.needs = s.state === "needs";
     if (subs.length > 0 || tag) {
-      r.plan = { tag, sessions: subs };
+      const now = entriesNow(planEntries, (entry) => {
+        const own = subs.filter((s) => lower(s.entry) === lower(entry.id));
+        return { merged: own.some((s) => s.merged), open: own.some((s) => s.runOpen) };
+      });
+      r.plan = { tag, sessions: subs, entries: now };
       // A plan row says what its sessions add up to, so a folded plan still says it needs you.
       const own = facts(t) ?? {};
       const known = own.known === true || Array.isArray(planEntries);
-      Object.assign(r, planStateOf(r, subs, { run: own.run ?? null, entries: planEntries, known }));
+      Object.assign(r, planStateOf(r, subs, { run: own.run ?? null, entries: now, known }));
     }
     r.needs = r.state === "needs";
     const group = groups.get(repo) ?? { repository: repo, rows: [] };

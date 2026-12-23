@@ -12,26 +12,25 @@
 // delivery run waits at Personal Validation or is blocked, and a click opens
 // its tab and selects it in the menu (`backlog.selectedSession`). A right-click on a session, plan
 // or sub-session row opens backlog-sessions' session menu; a row marked unread there carries an
-// accent dot until it is opened (`backlog.unread`). props: { build?: "release" | "debug", launcher? }.
+// accent dot until it is opened (`backlog.unread`). props: { launcher? }.
 //
 // Sessions come from herdr's live data (terminals(), agents(), spaces()), which re-renders the mod
 // on a change. What it reads beside them, each cached: the repository and worktree a folder
 // belongs to (`git rev-parse --git-common-dir --show-toplevel`, once per folder), its clone's
 // GitHub owner/name (`git remote get-url origin`, once per repository), a plan's entries from
-// Backlog's `get_plan_items` under the Herdr mods grant (./backlog.js, a copy of backlog-queue's),
-// once it shows and every POLL_MS after, each listed worktree's delivery runs from the run files on
+// its plan file (./plan-file.js, a copy of backlog-delivery's), once it shows and every POLL_MS after, each listed worktree's delivery runs from the run files on
 // this computer (./runs.js, at most LIST_MAX worktrees a tick, each again after POLL_MS), all while
 // the window is visible, and the pull request of a worktree whose row's turn ended (`gh pr view`, at
-// most every PR_MS). Without Backlog a plan's bar counts its sub-sessions; the rows still read their
-// runs and pull requests.
+// most every PR_MS). Without a plan file a plan's bar counts its sub-sessions. Nothing here asks the
+// Backlog app.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exists, mkdir, readdir, readFile } from "fs/promises";
 import { agents, appHome, checking, exec, hc, home, layout, openOverlay, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile, window as app } from "herdr";
 import { launchProfile, settingsFrom, settingsPath } from "./agent-settings.js";
-import { BacklogClient } from "./backlog.js";
 import { claudeFiles } from "./claude-files.js";
+import { freshnessOf, readPlan } from "./plan-file.js";
 import { RunFiles } from "./runs.js";
 import { badge, button, colors, fonts, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
 import { labelledSession, worktreeKey } from "./run-state.js";
@@ -53,7 +52,6 @@ const FOLDED = "backlog-projects.folded";
 // New folders and plans are looked up every TICK_MS; a plan's entries are read again every POLL_MS.
 const TICK_MS = 5_000;
 const POLL_MS = 30_000;
-const RETRY_MS = 120_000;
 // How often the installed plugins are read again: a folder outside home costs an exec per file.
 const INSTALLED_MS = 60_000;
 // A tick lists the runs of at most LIST_MAX worktrees; gh for at most PR_MAX pull requests, each
@@ -137,10 +135,8 @@ export default class Projects extends View {
     // The New session starts being labelled, by transcript id.
     this.labelling = new Set();
     this.error = null;
-    // plan tag → { entries, at }; a tag being read is held with its last answer.
+    // plan tag → { file, busy }, `file` as readPlan answers it; a tag being read keeps its last one.
     this.plans = new Map();
-    this.client = new BacklogClient(props()?.build);
-    this.backlogDown = 0;
     this.runFiles = new RunFiles({ files: claudeFs, exec, home: home() });
     this.polledAt = Date.now();
     if (checking()) return;
@@ -149,9 +145,9 @@ export default class Projects extends View {
     cx.timer.every(1_000, (cx) => this.claimStarts(cx));
   }
 
-  // Asks git for the folders not seen yet, Backlog for the plans not read yet — or for every plan
-  // once POLL_MS has passed —, the run files for the worktrees due, and gh for the pull requests due:
-  // one batched poll a tick.
+  // Asks git for the folders not seen yet, the plan files for the plans not read yet — or for every
+  // plan once POLL_MS has passed —, the run files for the worktrees due, and gh for the pull requests
+  // due: one batched poll a tick.
   tick(cx) {
     this.resolveRepos(cx);
     if (app()?.visible === false) return;
@@ -293,11 +289,10 @@ export default class Projects extends View {
   }
 
   // The menu's groups. A row reads its worktree's runs — its own, by ownRun — and pull request once
-  // they are read, herdr's states before; a plan reads its entries while Backlog answers.
+  // they are read, herdr's states before; a plan reads its entries once its plan file is read.
   groups() {
     const reported = new Map(agents().map((a) => [a.address, a]));
     const tabs = this.tabsById();
-    const up = Date.now() >= this.backlogDown;
     return groupsOf(terminals(), {
       reporting: new Set(reported.keys()),
       waiting: shared(NEEDS_YOU),
@@ -308,7 +303,7 @@ export default class Projects extends View {
         const known = Array.isArray(held?.runs);
         return { known, run: known ? ownRun(held.runs, t) : null, pr: known ? this.prs.get(worktree)?.pr ?? null : null };
       },
-      entries: (tag) => (up ? this.plans.get(tag)?.entries ?? null : null),
+      entries: (tag) => this.plans.get(tag)?.file?.entries ?? null,
       info: (t) => {
         const a = reported.get(t.address);
         const tab = tabs.get(a?.tab ?? t.labels?.["herdr.tab"]);
@@ -317,24 +312,18 @@ export default class Projects extends View {
     });
   }
 
-  // Reads each shown plan's entries from Backlog: the first time a tag shows, then every POLL_MS.
+  // Reads each shown plan's file: the first time a tag shows, then every POLL_MS.
   readPlans(cx, groups, again = false) {
-    if (checking() || Date.now() < this.backlogDown) return;
+    if (checking()) return;
     const tags = [];
     for (const g of groups) for (const r of g.rows) if (r.plan?.tag) tags.push(r.plan.tag);
     for (const tag of new Set(tags)) {
       const known = this.plans.get(tag);
       if (known && (known.busy || !again)) continue;
-      this.plans.set(tag, { ...(known ?? { entries: null }), busy: true });
+      this.plans.set(tag, { file: known?.file ?? null, busy: true });
       cx.spawn(async (cx) => {
-        try {
-          const answer = await this.client.call("get_plan_items", { planId: tag });
-          this.plans.set(tag, { entries: answer?.entries ?? [], busy: false });
-        } catch {
-          this.client.forget();
-          this.backlogDown = Date.now() + RETRY_MS;
-          this.plans.set(tag, { entries: this.plans.get(tag)?.entries ?? null, busy: false });
-        }
+        const file = await readPlan(claudeFs, appHome(), tag).catch(() => this.plans.get(tag)?.file ?? null);
+        this.plans.set(tag, { file, busy: false });
         cx.notify();
       });
     }
@@ -636,7 +625,8 @@ export default class Projects extends View {
     const key = `plan:${row.address}`;
     const open = !this.folded.has(key);
     const known = row.plan.tag ? this.plans.get(row.plan.tag) : null;
-    const progress = progressOf({ entries: known?.entries ?? null, sessions: row.plan.sessions });
+    const progress = progressOf({ entries: row.plan.entries, sessions: row.plan.sessions });
+    const freshness = freshnessOf(known?.file);
     const picked = row.address === selected;
     const head = v_flex()
       .id(`plan-${row.address}`)
@@ -654,7 +644,9 @@ export default class Projects extends View {
         .child(this.dot(t, row))
         .child(div().flex_1().truncate().font_semibold().child(row.title))
         .when(this.unread.has(row.address), (el) => el.child(this.unreadDot(t, row)))
-        .child(div().flex_none().text_size(11).text_color(t.muted).child(progress.total ? `${progress.done} / ${progress.total}` : ""))
+        .child(div().id(`progress-${row.address}`).flex_none().text_size(11).text_color(t.muted)
+          .when(Boolean(freshness), (el) => el.tooltip(freshness))
+          .child(progress.total ? `${progress.done} / ${progress.total}` : ""))
         .when(row.needs, (el) => el.child(this.badge(t))))
       .child(this.bar(t, progress))
       .on_click(() => this.open(row))
