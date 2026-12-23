@@ -321,9 +321,13 @@ export function steerRefusal(text) {
 
 // ── Closing merged entries (close-merged, ADR 0094 §16.8) ─────────────────────────────────────
 
+// The statuses `close` asks list_entries for; an app that predates the filter answers every entry,
+// so closableEntries applies them again.
+export const CLOSABLE_STATUSES = ["in_progress", "ready"];
+
 // The entries a merge may move to Done: prompts in progress or ready, as close-merged keeps them.
 export function closableEntries(entries) {
-  return (entries ?? []).filter((e) => e?.id && (e.type ?? "prompt") === "prompt" && ["in_progress", "ready"].includes(String(e.status ?? "").replace(/-/g, "_").toLowerCase()));
+  return (entries ?? []).filter((e) => e?.id && (e.type ?? "prompt") === "prompt" && CLOSABLE_STATUSES.includes(String(e.status ?? "").replace(/-/g, "_").toLowerCase()));
 }
 
 // The day the merged search starts from: the oldest `startedOn` of the in-progress entries, else

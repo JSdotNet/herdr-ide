@@ -60,6 +60,7 @@ import { herdrHost, planParentsOf, sendOutcome } from "../../orchestrator/assets
 import { limitsFrom, quotasPath, readQuotas, stoppedBy } from "../../orchestrator/assets/orchestrator-logic.mjs";
 import { callAsProjectManager } from "./pm-grant.mjs";
 import {
+    CLOSABLE_STATUSES,
     blockedOf,
     checkInOf,
     closableEntries,
@@ -498,7 +499,7 @@ async function followed(repository, runId, spec) {
 // close-merged for its own repository: each entry whose pull request merged into the default
 // branch or a plan/ branch moves to Done; a refused move or an ambiguous pull request is reported.
 async function close(repository) {
-    const entries = closableEntries((await call(repository, "list_entries", { repository }))?.entries ?? []);
+    const entries = closableEntries((await call(repository, "list_entries", { repository, status: CLOSABLE_STATUSES }))?.entries ?? []);
     if (entries.length === 0) return { repository, moved: [], refused: [], needsPerson: [] };
     const defaultBranch = gh(["repo", "view", repository, "--json", "defaultBranchRef"])?.defaultBranchRef?.name ?? "main";
     const prs = closingPullRequests(

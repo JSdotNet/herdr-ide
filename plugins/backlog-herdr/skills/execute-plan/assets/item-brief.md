@@ -105,4 +105,4 @@ You run one entry of the Backlog plan `<tag>`: `<n> - <Title>` (id `<id>`) in `<
 Entry:
 
 /backlog-tools:run-plan-item entry `<id>`:
-<entry text, exactly as the plan or `read_item` gives it>
+<entry text, exactly as `read_item` or the plan file gives it>
