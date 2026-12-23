@@ -446,6 +446,14 @@ tab cannot be shown, the tools column or the tab turned off in Layout settings o
 screen, it opens the conversation as any other card does; the running sub-agent chips over the box
 always do. `delivery-card.js` decides, held by `delivery-card.test.mjs`.
 
+On Windows the microphone at the box's right end is the talk button: it puts the keyboard in the box
+and presses Win+H, which opens Windows voice typing there, and pressed again stops it. Windows
+listens in the person's input language and types the words at the caret; nothing is sent until Enter.
+Its speech recognition is Microsoft's online service, so the audio goes to Microsoft; Backlog and the mod
+never hear or keep it. The keys are pressed only while herdr is the window in front, else a line above
+the box says so. `voice.js` holds it, with `voice.test.mjs`; `backlog-sessions` holds a
+byte-for-byte copy.
+
 Left of the model / effort dropdown at the right of the box, a chip names the session's permission
 mode in New session's words, `Auto ▾`, and switches it for this session only:
 
@@ -2296,7 +2304,8 @@ When the list is missing, cannot be read or offers no repository with a clone, t
 live session works in (git's common dir), the live sessions' folders and the recent starts stand in, under a
 **Choose the repositories listed here…** row that opens the Repositories tab (*Set a clone folder…*
 when the list holds only repositories without one). At the bottom, where the chat's composer sits,
-one box — *Describe a task or ask a question*, Enter starts, Shift+Enter a new line — and under it
+one box — *Describe a task or ask a question*, one line high until the text needs more, Enter starts,
+Shift+Enter a new line, **+** at its left end and the chat's talk button at its right — and under it
 the chips, each with a small dropdown of its own:
 
 | Chip | Offers | Becomes |

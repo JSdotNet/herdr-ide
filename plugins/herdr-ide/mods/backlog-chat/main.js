@@ -28,6 +28,7 @@ import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, 
 import { cleanScreen, promptGone, pickMono, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel, turnOver, screenHeight, SCREEN_LINE, SCREEN_PAD } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
+import { VOICE_TOOLTIP, voiceNote, voiceScript } from "./voice.js";
 import { deliveryCommands, isDeliveryRun } from "./delivery-card.js";
 import { queuePick, cancelPick, queuedFor, statusOf, idleSince, canApply, nextPick, prune, queuedLabel, QUEUED_FOOTER, QUEUED_TOOLTIP } from "./deferred-picks.js";
 import { ANNOTATED, annotatedFor, attachmentsFrom, clipboardResult, clipboardScript, composeMessage, containerTarget, dockerCopyArgs, viewerRequestId, nameOf, withAttachments, withReplacedAttachment, withoutAttachment } from "./attachments.js";
@@ -2269,6 +2270,23 @@ export default class ClaudeChat extends View {
     cx.timer.after(6000, (cx) => { if (this.pasteNote === text) { this.pasteNote = null; cx.notify(); } });
   }
 
+  // Opens Windows voice typing on the box, which types what it hears at the caret.
+  // A click while the last one's keys are on their way is ignored: a second Win+H would undo them.
+  talk(cx) {
+    this.box.focus();
+    if (this.talking) return;
+    this.talking = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const r = await exec("powershell", ["-NoProfile", "-Command", voiceScript()], { timeout: 15_000 })
+        .catch((e) => ({ code: -1, stderr: String(e?.message ?? e) }));
+      this.talking = false;
+      cx.notify();
+      const note = voiceNote(r);
+      if (note) this.note(note, cx);
+    });
+  }
+
   send(cx) {
     const text = this.box.value().trim();
     if (!this.address || (!text && !this.imageCount(this.address) && !this.attachedTo(this.address).length)) return;
@@ -2378,6 +2396,16 @@ export default class ClaudeChat extends View {
     if (!(await this.leaveMenu(address, cx))) return this.note("Claude's terminal has a box open that Esc didn't close: answer it there first.", cx);
     await hc(["send", address, `/add-dir ${folder}`]);
     this.toTerminal(address);
+  }
+
+  // The talk button at the box's right: voice.js opens Windows voice typing on the box.
+  talkButton(t) {
+    return div().id("talk-button").flex_none().size(22).flex().items_center().justify_center().rounded(7)
+      .cursor_pointer().text_color(this.talking ? t.accent : t.muted)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(VOICE_TOOLTIP)
+      .on_click((_e, cx) => this.talk(cx))
+      .child(svg("mods/backlog-chat/mic.svg").size(15));
   }
 
   // The "+" button left of the box and its popover: the four items, then Plugins, then a
@@ -3817,8 +3845,9 @@ export default class ClaudeChat extends View {
           .on_action("claude_chat_menu_leave", (_e, cx) => this.menuKey("leave", cx))
           .gap(6).items_end()
           .child(h_flex().flex_none().pb(4).child(this.plusButton(t)))
-          .child(div().flex_1().min_w(0).p(6).rounded(8).bg(t.background).border(1).border_color(t.input)
-            .child(Textarea.new(this.box)))
+          .child(h_flex().flex_1().min_w(0).gap(6).items_end().p(6).rounded(8).bg(t.background).border(1).border_color(t.input)
+            .child(div().flex_1().min_w(0).child(Textarea.new(this.box)))
+            .when(/^win/.test(os.platform()), (el) => el.child(this.talkButton(t))))
           .child(h_flex().flex_none().gap(6).pb(4).child(this.modeDropdown(t, agent)).child(this.dropdown(t, agent)))));
   }
 }
