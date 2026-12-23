@@ -74,6 +74,16 @@ export function areaFor(relatedPaths) {
   return DEFAULT_AREA;
 }
 
+// The session's related rows ([{ path, … }]) under the picked area: `rows` those in it, in order,
+// and `elsewhere` how many each other area holds, [{ label, count }] in the menu's order. A view
+// area holds none.
+export function relatedIn(related, area) {
+  const rows = (related ?? []).filter((r) => areaOf(r.path) === area);
+  const counts = areaCounts((related ?? []).map((r) => r.path));
+  const elsewhere = AREAS.filter((a) => a.key !== area && counts[a.key] > 0).map((a) => ({ label: a.label, count: counts[a.key] }));
+  return { rows, elsewhere };
+}
+
 // A domain file's part: the first dotted word of its name (domain.task.invariants → Invariants).
 const PARTS = { context: "Context", domain: "Domain", model: "Model", invariants: "Invariants", features: "Features", requirements: "Requirements", scenarios: "Scenarios", dependencies: "Dependencies" };
 const TAGS = { context: "CTX", dependencies: "CTX", domain: "DOM", model: "MOD", invariants: "INV", features: "FEAT", requirements: "REQ" };
