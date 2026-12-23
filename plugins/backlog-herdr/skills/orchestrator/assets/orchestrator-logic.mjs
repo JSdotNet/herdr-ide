@@ -698,7 +698,7 @@ export function managersCheckedIn(heartbeats, now = Date.now(), freshMinutes = n
     return fresh;
 }
 
-// The most characters a notification title holds (Notification.MaxTitleLength): a longer one is
+// The most characters a notification title holds (NotificationDraftRules.MaxTitleLength): a longer one is
 // refused by Backlog.
 export const NOTIFICATION_TITLE_MAX = 80;
 
