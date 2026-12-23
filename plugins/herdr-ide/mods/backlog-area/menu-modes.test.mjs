@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  MENU_MODES, MENU_STACK, MENU_STRIP, MENU_STARTED, START_MODE, activeMode, modeCount, modeLabel, railButtons, selectMode, startCommand, startReset, switcherButtons,
+  MENU_MODES, MENU_STACK, MENU_STARTED, START_MODE, activeMode, modeCount, modeLabel, railButtons, selectMode, startCommand, startReset, switcherButtons,
 } from "./menu-modes.js";
 
 const tree = (active) => ({ id: "root", children: [{ id: "sidebar", children: [{ id: MENU_STACK, type: "stack", active, children: [{ id: "menu-work" }, { id: "backlog-reviews" }, { id: "backlog-notifications" }] }] }] });
@@ -11,7 +11,6 @@ test("the menu has Work, Reviews, then the bell, and starts in Work", () => {
   assert.deepEqual(MENU_MODES.map((m) => m.id), ["work", "reviews", "notifications"]);
   assert.equal(START_MODE, "work");
   assert.equal(MENU_STACK, "menu-modes");
-  assert.equal(MENU_STRIP, "sidebar-modes");
 });
 
 test("the active mode is the stack's active child, Work when it names none", () => {
