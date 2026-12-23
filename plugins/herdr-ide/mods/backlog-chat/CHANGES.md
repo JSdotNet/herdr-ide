@@ -48,6 +48,7 @@ passed `herdr-app check` and opened on Windows (`../../docs/rehearsal.md`).
 | `main.js` | Every image path the transcript names — the `[Image: …]` lines of your messages, and an image a tool call's input or result names — shows as a link under its row that opens the viewer view-only; its Annotate attaches the annotated copy to the next message, a dev container's through `docker cp` as any attachment. |
 | `image-view.js`, `image-view.test.mjs` | New: the image paths a message or a tool call names, the fit, the view-to-image mapping, the strokes, an image's size from its header (backlog-evidence's reader, plus BMP) and the sweep of a viewer's leftover copies (`node --test image-view.test.mjs`). |
 | `attachments.js` | Follows `backlog-sessions`' copy, byte for byte: the annotated copy's replace, name and PowerShell, and the viewer's answer key. |
+| `main.js`, `voice.js`, `voice.test.mjs`, `mic.svg` | A talk button at the right end of the box, on Windows: it focuses the box and presses Win+H for Windows voice typing, only while herdr is the window in front. `voice.js` and the Lucide `mic.svg` are new, and the canonical copies `backlog-sessions` copies byte for byte (`node --test voice.test.mjs`). |
 
 The shared keys the original writes (`chat.look`, `chat.views`, `chat.flipped`, …) keep their
 names, so a person moving from `claude-chat` keeps their chat settings. Run one of the two, not

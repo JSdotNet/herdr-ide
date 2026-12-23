@@ -44,7 +44,8 @@
 // `herdr-app check` loads the mod. ↑/↓ move and scroll it, Tab, Enter or a click fills the name in,
 // Esc closes it (a second Esc leaves the view). The "+" left of the box adds files or photos as
 // "@" references, a folder as a removable chip (one `--add-dir` each at the start), opens the
-// / menu, or lists the plugins and, one drilled into, their skills.
+// / menu, or lists the plugins and, one drilled into, their skills. On Windows a microphone
+// at the box's right opens Windows voice typing on it (./voice.js, backlog-chat's file byte for byte).
 //
 // Start runs `tab.new` in the focused space with the start-claude.ps1 launcher on a conversation
 // named up front, the box's text as its first message, hands the start on as
@@ -53,7 +54,7 @@
 // area to the Chat view, where the session is. Esc, or Chat or Terminal in the area's header,
 // leaves the view.
 
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, ScrollHandle, Textarea, TextareaState } from "gpui-base";
 import { exists, readdir, readFile, rmdir, unlink } from "fs/promises";
 import { appHome, checking, exec, home, layout, machines, openOverlay, pickFiles, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
@@ -67,6 +68,7 @@ import COMMANDS from "./commands.js";
 import { fileRef, insertAt, matchSlash, pluginRows, pluginSkills, plusMenu, sameSlash, slashAt } from "./composer.js";
 import { REPOSITORIES_CHANGED, REPOSITORIES_TAB, SETTINGS_ASK, readList } from "./repositories.js";
 import { discoverSkills } from "./skills.js";
+import { VOICE_TOOLTIP, voiceNote, voiceScript } from "./voice.js";
 import {
   AGENT_LABEL, attachmentFolders, DEFAULT, EFFORTS, MODELS, PENDING_STARTS, PERMISSION_MODES, SESSION_LABEL,
   addPendingStart, branchFrom, cloneFolderOf, launchChoiceFrom, launchChoiceText, defaultFolder, effortLabel, folderChoices, modeDescription, modeLabel, modelLabel, newTranscriptId,
@@ -178,8 +180,8 @@ export default class NewSessionView {
     this.drop = null;
     // The branch an empty first message gets, drawn once so the hint does not change per frame.
     this.spareBranch = branchFrom("");
-    this.task = TextareaState.new({ placeholder: "Describe a task or ask a question  (Enter starts, Shift+Enter: new line; paste or drop files to attach)" });
-    this.task.set_auto_grow(2, 10);
+    this.task = TextareaState.new({ placeholder: "Describe a task or ask a question" });
+    this.task.set_auto_grow(1, 10);
     // The / menu: the "/word" being typed (composer.js slashAt) or null, the highlighted row, and
     // whether Esc closed it for this word.
     this.typed = "";
@@ -561,6 +563,23 @@ export default class NewSessionView {
     cx.timer.after(NOTE_MS, (cx) => { if (this.note === text) { this.note = null; cx.notify(); } });
   }
 
+  // Opens Windows voice typing on the box, which types what it hears at the caret.
+  // A click while the last one's keys are on their way is ignored: a second Win+H would undo them.
+  talk(cx) {
+    this.task.focus();
+    if (this.talking) return;
+    this.talking = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const r = await exec("powershell", ["-NoProfile", "-Command", voiceScript()], { timeout: 15_000 })
+        .catch((e) => ({ code: -1, stderr: String(e?.message ?? e) }));
+      this.talking = false;
+      cx.notify();
+      const note = voiceNote(r);
+      if (note) this.showNote(note, cx);
+    });
+  }
+
   // The clipboard is read with .NET (PowerShell -STA): copied files, else an image saved as a PNG.
   pasteOther(cx) {
     // As a drop: what arrives while a start runs would miss its first message.
@@ -843,12 +862,22 @@ export default class NewSessionView {
       .open(this.plus)
       .on_open_change((o, cx) => this.plusOpen(o, cx))
       .trigger(h_flex().id("plus-button").flex_none().w(26).h(26).items_center().justify_center().rounded(7)
-        .border(1).border_color(this.plus ? t.accent : t.border).bg(t.background).cursor_pointer()
-        .text_size(15).text_color(t.muted)
-        .hover((s) => s.text_color(t.foreground).border_color(t.input))
-        .tooltip("Add files, a folder, a command or a plugin's skill")
+        .cursor_pointer().text_size(18).text_color(this.plus ? t.foreground : t.muted)
+        .when(this.plus, (el) => el.bg(t.selected))
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip("Add files, a folder, a command or a plugin's skill. Files can be pasted or dropped too.")
         .child("+"))
       .content(v_flex().p(4).gap(1).mb(6).rounded(8).bg(t.popover).border(1).border_color(t.border).child(this.plusContent(t)));
+  }
+
+  // The talk button at the box's right: voice.js opens Windows voice typing on the box.
+  talkButton(t) {
+    return div().id("talk-button").flex_none().size(26).flex().items_center().justify_center().rounded(7)
+      .cursor_pointer().text_color(this.talking ? t.accent : t.muted)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(VOICE_TOOLTIP)
+      .on_click((_e, cx) => this.talk(cx))
+      .child(svg("mods/backlog-sessions/mic.svg").size(15));
   }
 
   // An added folder: its name, the whole path on hover, and × to take it off.
@@ -936,7 +965,7 @@ export default class NewSessionView {
           .children(this.addDirs.map((f) => this.dirChip(t, f)))))
         .when(this.attached.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6)
           .children(this.attached.map((a, i) => this.attachmentChip(t, a, i)))))
-        .child(h_flex().id("new-session-box").gap(6).items_end().p(6).rounded(8).bg(t.chrome).border(1).border_color(t.input)
+        .child(h_flex().id("new-session-box").gap(6).items_end().px(6).py(4).rounded(8).bg(t.chrome).border(1).border_color(t.input)
           .when(Boolean(menu), (el) => el.key_context("BacklogSlash"))
           .on_action(`${MENU}down`, (_e, cx) => this.menuKey("down", cx))
           .on_action(`${MENU}up`, (_e, cx) => this.menuKey("up", cx))
@@ -944,7 +973,8 @@ export default class NewSessionView {
           .on_action(`${MENU}close`, (_e, cx) => this.menuKey("close", cx))
           .on_action(`${MENU}leave`, (_e, cx) => this.menuKey("leave", cx))
           .child(this.plusButton(t))
-          .child(div().flex_1().min_w(0).child(Textarea.new(this.task))))
+          .child(div().flex_1().min_w(0).pb(3).child(Textarea.new(this.task)))
+          .when(windows(), (el) => el.child(this.talkButton(t))))
         .child(h_flex().gap(6).items_center()
           .child(folderDrop)
           .when(Boolean(git), (el) => el.child(worktree))

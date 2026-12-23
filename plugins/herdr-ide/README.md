@@ -446,6 +446,14 @@ tab cannot be shown, the tools column or the tab turned off in Layout settings o
 screen, it opens the conversation as any other card does; the running sub-agent chips over the box
 always do. `delivery-card.js` decides, held by `delivery-card.test.mjs`.
 
+On Windows the microphone at the box's right end is the talk button: it puts the keyboard in the box
+and presses Win+H, which opens Windows voice typing there, and pressed again stops it. Windows
+listens in the person's input language and types the words at the caret; nothing is sent until Enter.
+Its speech recognition is Microsoft's online service, so the audio goes to Microsoft; Backlog and the mod
+never hear or keep it. The keys are pressed only while herdr is the window in front, else a line above
+the box says so. `voice.js` holds it, with `voice.test.mjs`; `backlog-sessions` holds a
+byte-for-byte copy.
+
 Left of the model / effort dropdown at the right of the box, a chip names the session's permission
 mode in New session's words, `Auto ▾`, and switches it for this session only:
 
@@ -610,8 +618,8 @@ follows the session Changes follows: the one picked in the menu or in Notificati
 else the focused agent, else the session it shows while its terminal lives (`devbook.js` `tabAddress`);
 another session's *This session* list is read afresh. It reads that session's devbook the way the
 desktop app does, from the Markdown in the session's worktree (its pane's folder, else its
-terminal's), and draws it as soon as it opens. Its tab is drawn while *This session* lists a
-chapter for any reason — Referenced, Changed or Noted, or, for a project manager, read by it
+terminal's), and draws it as soon as it opens. Its tab is drawn while a chapter of any area
+relates to the session for any reason — Referenced, Changed or Noted, or, for a project manager, read by it
 (`session-list.js` `hasContent`) — and, for a question,
 when its evidence names the devbook. With no folder known it says so rather than waiting. It calls
 the Backlog app for nothing; where the app is installed, its links open it. Parsing the chapters and their delivery states runs
@@ -621,7 +629,7 @@ is more than that; a read still busy after two minutes was stopped, and the next
 For a plan session, "This session" lists the `.devbook` files `origin/plan/<slug>` changed since its
 merge base with the default branch, and those each entry branch on `origin` (`<slug>/<id>`) changed
 against the plan branch. For a project manager, the tree is the default branch's and "This session"
-lists arc42 chapters 1, 2 and 10, the ones it reads.
+lists arc42 chapters 1, 2 and 10, the ones it reads. Either way it draws those of the picked area.
 
 | Part | Shows | Through |
 | --- | --- | --- |
@@ -629,7 +637,7 @@ lists arc42 chapters 1, 2 and 10, the ones it reads.
 | Area menu | Domain, arc42, ADR, C4, Quality, Tech, Design, AI, each with its chapter count — C4 and Quality marked as views. One area is always picked, and there is none of everything: the tab opens on the area of the session's first related chapter, else Domain, until the reader picks one. Only the picked area's chapters are read; the others are counted from the file list, and while a search is typed only the picked area is counted. Domain, arc42, Tech, Design and AI lead with the desktop's `DevbookAreaIcon` glyph — Lucide's boxes, landmark, cpu, palette and sparkles — drawn at 14 px as a stroke SVG | `area-<key>.svg` beside the mod |
 | Search | filters the picked area's list to the chapters whose name or path holds every word | — |
 | States | the filter's popover: Built, Building, Planned and Drift toggles with their counts; a state toggled off is struck through and its chapters, requirements and invariants leave the list | the delivery states below |
-| This session | a 30 px strip under the bar: a teal dot, "This session", the session's name and its entry's title and how many chapters relate, and an "Only these" toggle that narrows the list to them. Pressed, it unfolds into each chapter related to the session with an 8 px dot in its sync verdict's ink — the header badge's verdict, none when it has none — and a chip per reason | see below |
+| This session | a 30 px strip under the bar: a teal dot, "This session", the session's name and its entry's title and how many of its related chapters are in the picked area (`1 of 3 chapters`, or `3 chapters` when all are), and an "Only these" toggle that narrows the list to them. Pressed, it unfolds into each related chapter of the picked area — with none there it names the areas that hold them, as it does for a view area — with an 8 px dot in its sync verdict's ink — the header badge's verdict, none when it has none — and a chip per reason | see below |
 | Body | one region under the strip, its scrollbar always drawn: the picked area's list; an open chapter, under a back bar that returns to the area; the C4 view; or Quality's proof per boundary | — |
 | List | the picked area's subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); arc42 holds its C4 chapters and its quality chapter, ADR its decision records; each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), the picked area's chapters read with `readTextFile`; read again every 30 seconds and when another area is picked |
 | Quality | the desktop's Quality tab: a boundary picker — Architecture, then each bounded context, each with how many of its claims block the next testing level — over the boundary's proof: the trace's commit, run and testing level, the blocking count, the testing-level ladder, a bar per kind of claim by highest linked level, its shape, then its claims grouped by the first flag that blocks them, each row with its level chips, proof mark and level-tagged flags. A claim opens its chapter's Requirement view at that rule, its card shown | the latest `trace.json` on `origin/evidence/main` (else `evidence/main`), `git show` from the session's checkout; the domain requirements and invariants files and arc42 10 with `readTextFile`; `mods/backlog-devbook/quality-proof.js` ports `Backlog.Modules.Devbook/Quality`, held by `quality-proof.test.mjs`; an untraced claim carries no `no run` or `stale run` flag, since herdr has no scenario catalog to check runs against |
@@ -2297,7 +2305,8 @@ When the list is missing, cannot be read or offers no repository with a clone, t
 live session works in (git's common dir), the live sessions' folders and the recent starts stand in, under a
 **Choose the repositories listed here…** row that opens the Repositories tab (*Set a clone folder…*
 when the list holds only repositories without one). At the bottom, where the chat's composer sits,
-one box — *Describe a task or ask a question*, Enter starts, Shift+Enter a new line — and under it
+one box — *Describe a task or ask a question*, one line high until the text needs more, Enter starts,
+Shift+Enter a new line, **+** at its left end and the chat's talk button at its right — and under it
 the chips, each with a small dropdown of its own:
 
 | Chip | Offers | Becomes |
