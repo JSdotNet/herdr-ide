@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { AREAS, AREA_GLYPHS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, domainPartOf, isViewArea, kindTagOf, navigatorOf, shownOf, unitsOf } from "./navigator.js";
+import { AREAS, AREA_GLYPHS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, domainPartOf, isViewArea, kindTagOf, navigatorOf, relatedIn, shownOf, unitsOf } from "./navigator.js";
 import { devbookOf, statusOf } from "./devbook-source.js";
 import { chip, colors, delivery as tones, state, statusTones } from "./backlog-theme.js";
 import { STATES } from "./delivery-state.js";
@@ -222,4 +222,22 @@ test("the five folder areas wear the desktop's glyphs in the area menu; no tree 
     assert.doesNotMatch(text, /#[0-9a-f]{3,8}\b/i, `${key} carries no colour of its own`);
   }
   assert.equal(GLYPH_SIZE, 14);
+});
+
+test("This session lists the related chapters of the picked area alone", () => {
+  const rows = [
+    { path: ".devbook/arc42/01-introduction-and-goals.md" },
+    { path: ".devbook/arc42/10-quality-requirements.md" },
+    { path: ".devbook/arc42/adr/0002-sqlite.md" },
+    { path: ".devbook/tech/shared.md" },
+  ];
+  assert.deepEqual(relatedIn(rows, "tech"), { rows: [rows[3]], elsewhere: [{ label: "arc42", count: 2 }, { label: "ADR", count: 1 }] });
+  assert.deepEqual(relatedIn(rows, "arc42").rows, [rows[0], rows[1]], "a decision record is ADR's, not arc42's");
+  assert.deepEqual(relatedIn(rows.slice(0, 2), "tech"), { rows: [], elsewhere: [{ label: "arc42", count: 2 }] });
+});
+
+test("a view area holds no related chapter of its own", () => {
+  const rows = [{ path: ".devbook/arc42/10-quality-requirements.md" }];
+  for (const view of ["c4", "quality"]) assert.deepEqual(relatedIn(rows, view), { rows: [], elsewhere: [{ label: "arc42", count: 1 }] });
+  assert.deepEqual(relatedIn(null, "tech"), { rows: [], elsewhere: [] }, "not read yet");
 });

@@ -20,7 +20,7 @@
 // Between the search and the tree, "This session" lists the chapters related to that session
 // (./session-list.js): those its entry references (the entry its transcript names, with the
 // references its transcript last read), those its worktree changes against the default branch, and
-// those an open note left for it here is on.
+// those an open note left for it here is on. It draws the ones in the picked area (navigator.js).
 // A plan session (execute-plan) counts as changed what its integration branch changes since it
 // left the default branch and what each open entry branch changes against it, on the remote; a
 // project manager's list is arc42 chapters 1, 2 and 10. The entries of every session open in herdr
@@ -53,7 +53,7 @@ import { defaultCopy } from "./default-copy.js";
 import { HEADING_SIZES, chapterNoteCount, chapterNoteCounts, notedRuns, openChapterNotes, sectionNoteCounts } from "./section-notes.js";
 import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
 import { canonicalPath, chapterDelivery, deliveryContext, verdictsOf } from "./delivery-state.js";
-import { AREAS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, isViewArea, navigatorOf } from "./navigator.js";
+import { AREAS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, isViewArea, navigatorOf, relatedIn } from "./navigator.js";
 import { proofPane, proofReading, readProof } from "./quality-proof-pane.js";
 import { backlogLinkOf, bodyStart, chapterVerdict, headerOf, linksOf } from "./reading-header.js";
 import { recordOf } from "./adr-view.js";
@@ -1116,13 +1116,15 @@ export default class DevbookTab extends View {
       .text_size(11).text_color(reason.colour).child(reason.label);
   }
 
-  // "This session": a 30 px strip — the line and how many chapters relate — that unfolds into one
-  // row per related chapter with a chip per reason.
+  // "This session": a 30 px strip — the line and how many of the related chapters are in the picked
+  // area — that unfolds into one row per chapter of that area with a chip per reason.
   sessionList(t) {
     const r = this.related;
     const line = sessionLine(r?.name ?? null, r?.entryTitle ?? null);
-    const n = r?.rows?.length ?? 0;
-    const strip = [line, r ? `${n} chapter${n === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ");
+    const total = r?.rows?.length ?? 0;
+    const { rows: shown, elsewhere } = relatedIn(r?.rows, this.area);
+    const count = `${shown.length === total ? "" : `${shown.length} of `}${total} chapter${total === 1 ? "" : "s"}`;
+    const strip = [line, r ? count : null].filter(Boolean).join(" · ");
     const section = v_flex().id("devbook-session").flex_none().px(10).border_b(1).border_color(t.border)
       .when(this.sessionOpen, (el) => el.pb(8))
       .child(h_flex().h(30).gap(8).items_center()
@@ -1148,9 +1150,13 @@ export default class DevbookTab extends View {
     if (!r.rows.length && r.session === "manager") return quiet("This repository's devbook has no arc42 chapter 1, 2 or 10 for the project manager to read.");
     if (!r.rows.length && r.session === "plan") return quiet("Nothing in the devbook changes on the plan's branch or its entries' yet.");
     if (!r.rows.length) return quiet(r.sessionId ? "Nothing in the devbook relates to this session yet." : "No Claude session found in this terminal: only its changes count.");
+    if (!shown.length) {
+      const label = AREAS.find((a) => a.key === this.area)?.label ?? this.area;
+      return quiet(`Nothing under ${label} relates to this session${elsewhere.length ? `: ${elsewhere.map((e) => `${e.count} in ${e.label}`).join(", ")}` : ""}.`);
+    }
     const rows = v_flex().id("devbook-session-rows").gap(1).max_h(168).overflow_y_scrollbar().mode("always");
     const models = new Map(this.knownModels().map((c) => [c.path, c]));
-    for (const row of r.rows) {
+    for (const row of shown) {
       const on = this.open?.path === row.path;
       // The chapter's sync verdict as a dot, the header badge's ink; none when it has no verdict.
       const verdict = rowVerdict(this.verdicts, row.path, models.get(row.path) ?? null);

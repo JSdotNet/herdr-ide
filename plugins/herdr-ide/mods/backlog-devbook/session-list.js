@@ -265,7 +265,7 @@ export function contentReport(startedOn, now, related, noDevbook) {
   return { key: startedOn, has: noDevbook ? false : hasContent(related) };
 }
 
-// Whether the Devbook tab has content for the session: "This session" lists a chapter for any
+// Whether the Devbook tab has content for the session: a chapter of any area relates to it for any
 // reason (Referenced, Changed or Noted, or read by the project manager). Null before the list is read.
 export function hasContent(related) {
   if (!related) return null;
