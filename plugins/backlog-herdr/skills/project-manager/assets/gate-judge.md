@@ -12,7 +12,7 @@ touched, its checks are green, and it is within the day's budget and the item's 
 
 ## Read
 
-1. The entry (`read_item`) and its plan (`get_plan_items`): its scope, its acceptance criteria.
+1. The entry (`read_item`) and its plan (`get_plan_items`, another entry's text by `read_item`): its scope, its acceptance criteria.
 2. The change: `gh pr diff <number> -R <repository>` when a pull request is open, else
    `git -C <worktree> diff <base>...HEAD` — `base` the branch the run targets, as `facts` was
    given it — and the uncommitted files.
