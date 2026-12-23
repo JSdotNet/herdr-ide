@@ -276,6 +276,15 @@ export function dueWorktrees(worktrees, held, now, listMs, max) {
   return { due, gone: [...map.keys()].filter((w) => !kept.has(w)) };
 }
 
+// The worktrees to ask gh for this tick, as dueWorktrees answers them: those of the terminals whose
+// turn ended, and of a plan's finished sessions until their pull request has merged — a merge its
+// session did not live to see still counts, and once merged it is kept for as long as the row shows.
+export function duePullRequests(terminals, worktreeOf, held, now, listMs, max) {
+  const asks = (t) => (t.state === "live" ? turnEnded(t) : !prMerged(held.get(worktreeOf(t))?.pr));
+  const { gone } = dueWorktrees(terminals.map(worktreeOf), held, now, listMs, 0);
+  return { due: dueWorktrees(terminals.filter(asks).map(worktreeOf), held, now, listMs, max).due, gone };
+}
+
 // The pull request `gh pr view --json number,state,isDraft,baseRefName` answered for a worktree's branch, else
 // null: no pull request, gh missing or failing.
 export function pullRequestOf(stdout) {
@@ -328,8 +337,9 @@ function planStateOf(own, subs, { run = null, entries = null, known = false }) {
 // facts herdr knows beyond the terminal: { title, tab, app, reported } (main.js reads them);
 // `facts(t)` its delivery facts — { run, pr, known }, known once its worktree's
 // runs are read — and `entries(tag)` a plan's entries from its plan file (./plan-file.js), else null. A plan row's
-// `plan.entries` are those entries as its sessions' pull requests and runs have them now (entriesNow).
-export function groupsOf(terminals, { reporting = new Set(), waiting = null, repoOf = (t) => repositoryOf(t.cwd), info = () => ({}), facts = () => ({}), entries = () => null } = {}) {
+// `plan.entries` are those entries as its sessions' pull requests and runs have them now (entriesNow);
+// `merged(tag, id)` says a pull request of an entry was seen merged before its session closed.
+export function groupsOf(terminals, { reporting = new Set(), waiting = null, repoOf = (t) => repositoryOf(t.cwd), info = () => ({}), facts = () => ({}), entries = () => null, merged = () => false } = {}) {
   const all = (terminals ?? []).filter(Boolean);
   const children = new Map();
   for (const t of all) {
@@ -391,7 +401,7 @@ export function groupsOf(terminals, { reporting = new Set(), waiting = null, rep
     if (subs.length > 0 || tag) {
       const now = entriesNow(planEntries, (entry) => {
         const own = subs.filter((s) => lower(s.entry) === lower(entry.id));
-        return { merged: own.some((s) => s.merged), open: own.some((s) => s.runOpen) };
+        return { merged: merged(tag, entry.id) || own.some((s) => s.merged), open: own.some((s) => s.runOpen) };
       });
       r.plan = { tag, sessions: subs, entries: now };
       // A plan row says what its sessions add up to, so a folded plan still says it needs you.

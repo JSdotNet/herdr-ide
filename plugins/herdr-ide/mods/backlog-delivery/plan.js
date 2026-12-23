@@ -76,12 +76,22 @@ export function assignSessions(items, sessions) {
 // The session running one item, of the plan's sessions; null when none has started.
 export const sessionOfItem = (item, sessions) => assignSessions([item], sessions).get(item.id) ?? null;
 
+// Whether a plan's session (delivery.js planEntries) holds something for the person that its run does
+// not say: herdr reports it blocked, or a question waits for it (`needsYou`, as backlog-topbar
+// publishes `backlog.needsYou`).
+export function asksPerson(session, agents, needsYou) {
+  const { address, sessionId } = session;
+  const asking = Array.isArray(needsYou?.sessions) ? needsYou.sessions : [];
+  return (Boolean(address) && agents.some((a) => a.address === address && a.status === "blocked"))
+    || (Boolean(sessionId) && asking.some((id) => lower(id) === lower(sessionId)));
+}
+
 // An item's state, as the bar and its dot colour it: done (in the plan file, or its pull request
 // merged since it was written), needs (its Personal Validation waits on the person), working (its run or entry is under
 // way, or its parked draft is the run's to land: run-state.js landsOnPlanBranch — unless its
-// session is `blocked`: it asks the person something), or waiting (everything else: queued, ready,
-// waiting on another entry). The plan file carries no blocked state, so an entry execute-plan blocked
-// in its source without its session asking reads as working.
+// session is `blocked`, asksPerson, which counts at that gate alone), or waiting (everything else:
+// queued, ready, waiting on another entry). The plan file carries no blocked state, so a parked draft
+// execute-plan gave up on reads as working until its session asks.
 export function itemState(item, run, pr, blocked = false) {
   if (item.status === "done" || pr?.state === "MERGED") return "done";
   const lands = landsOnPlanBranch(pr);

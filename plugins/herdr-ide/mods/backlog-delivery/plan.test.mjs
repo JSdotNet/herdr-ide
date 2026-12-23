@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  assignSessions, dependencyTitles, integrationOf, itemLine, itemState, planItemsOf, planMark, planModel, planName, planSegments, sessionOfItem, wavesOf,
+  asksPerson, assignSessions, dependencyTitles, integrationOf, itemLine, itemState, planItemsOf, planMark, planModel, planName, planSegments, sessionOfItem, wavesOf,
 } from "./plan.js";
 
 const item = (id, title, { status = "ready", after = [], effort = null, type = "prompt" } = {}) =>
@@ -66,6 +66,14 @@ test("a parked Personal Validation on a draft into the plan branch is the run's 
   assert.equal(model.counts.needs, 0);
   assert.equal(model.status.label, "Running");
   assert.deepEqual(model.needs, []);
+});
+
+test("a session asks the person when herdr reports it blocked or a question waits for it", () => {
+  const session = { address: "t5", sessionId: "abc-1" };
+  assert.equal(asksPerson(session, [{ address: "t5", status: "blocked" }], null), true);
+  assert.equal(asksPerson(session, [{ address: "t5", status: "idle" }, { address: "t6", status: "blocked" }], { sessions: ["other"] }), false);
+  assert.equal(asksPerson(session, [], { sessions: ["ABC-1"] }), true);
+  assert.equal(asksPerson({ address: null, sessionId: null }, [{ address: null, status: "blocked" }], { sessions: [null] }), false, "a sub-agent has neither");
 });
 
 test("an item's line names its flow, stage with slice and round, what it needs, and points until it runs", () => {

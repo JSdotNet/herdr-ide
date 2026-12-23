@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { agoOf, entriesNow, freshnessOf, planFilePath, planFrom, planSlug, readPlan } from "./plan-file.js";
+import { MergedEntries, agoOf, entriesNow, freshnessOf, planFilePath, planFrom, planSlug, readPlan } from "./plan-file.js";
 
 const entry = (over = {}) => ({ id: "a", title: "A", type: "prompt", status: "ready", effort: 3, after: [], repo: "o/r", ...over });
 const file = (over = {}) => JSON.stringify({ version: 1, source: "backlog", tag: "t", title: "T", writtenAt: "2026-12-22T09:00:00Z", entries: [entry()], ...over });
@@ -69,6 +69,14 @@ test("between two writes a merged pull request is done and an open run in progre
   const facts = { 0: { merged: true, open: true }, 1: { merged: false, open: true }, 2: { merged: false, open: false }, 3: { merged: false, open: true }, 4: { merged: true, open: false } };
   assert.deepEqual(entriesNow(list, (e) => facts[e.id] ?? null).map((e) => e.status), ["done", "in-progress", "ready", "done", "archived", "unknown"]);
   assert.equal(entriesNow(null, () => null), null);
+});
+
+test("a merge once seen is kept for its plan's entry, in any case, after its session is gone", () => {
+  const merged = new MergedEntries();
+  merged.add("+t", "A-1");
+  assert.deepEqual([merged.has("t", "a-1"), merged.has("+t", "a-2"), merged.has("+other", "a-1")], [true, false, false]);
+  const list = planFrom(file({ entries: [entry({ id: "a-1", status: "in-progress" })] })).entries;
+  assert.equal(entriesNow(list, (e) => ({ merged: merged.has("+t", e.id), open: false }))[0].status, "done");
 });
 
 test("the freshness line says when the file was written, that there is none, or what is wrong with it", () => {

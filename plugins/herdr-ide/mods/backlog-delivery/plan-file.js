@@ -93,6 +93,15 @@ export function entriesNow(entries, factsOf) {
   }) ?? null;
 }
 
+// The entries seen with a merged pull request, by plan: herdr forgets a closed session, and its pull
+// request with it, often before the file is written again. Kept while the mod runs.
+export class MergedEntries {
+  constructor() { this.seen = new Set(); }
+  key(tag, id) { return `${planSlug(tag)}/${String(id).toLowerCase()}`; }
+  add(tag, id) { this.seen.add(this.key(tag, id)); }
+  has(tag, id) { return this.seen.has(this.key(tag, id)); }
+}
+
 // How long ago a time was, in words; null for no time. A clock a little behind the writer's reads
 // as just now.
 export function agoOf(time, now = Date.now()) {

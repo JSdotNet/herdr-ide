@@ -39,8 +39,8 @@ import {
   followedAddress, hasContent, labelledSession, pickRun, planEntries, pullRequestOf, recentMoves, runLine, runMark, sessionCwd, sessionKind, slicesOf,
   statusChip, stepsOf, worktreeKey,
 } from "./delivery.js";
-import { freshnessOf, readPlan } from "./plan-file.js";
-import { STATE_WORDS, planItemsOf, planMark, planModel, planName, planSegments, stateTone } from "./plan.js";
+import { MergedEntries, entriesNow, freshnessOf, readPlan } from "./plan-file.js";
+import { STATE_WORDS, asksPerson, assignSessions, planItemsOf, planMark, planModel, planName, planSegments, stateTone } from "./plan.js";
 import { CONTENT, reported } from "./tool-tabs.js";
 
 // How often the shown run is re-read, and a worktree's run list looked at again.
@@ -151,13 +151,7 @@ const planTitle = (info) => [info?.tab_name, info?.title].find((x) => /:execute-
 // The Claude sessions a question waits on the person for, published by the top bar (backlog-topbar).
 const NEEDS_YOU = "backlog.needsYou";
 
-// Whether a plan's session holds something for the person that its run does not say: herdr reports it
-// blocked, or a question waits for it.
-function sessionBlocked(entry) {
-  const asking = shared(NEEDS_YOU)?.sessions;
-  return (Boolean(entry.address) && agents().some((a) => a.address === entry.address && a.status === "blocked"))
-    || (Boolean(entry.sessionId) && Array.isArray(asking) && asking.some((id) => String(id).toLowerCase() === entry.sessionId));
-}
+const sessionBlocked = (entry) => asksPerson(entry, agents(), shared(NEEDS_YOU));
 
 // Hands a backlog:// link to the system, which opens it in the installed app (local ADR 0043 §7):
 // the Sessions surface, where the delivery surface lists every run.
@@ -173,6 +167,7 @@ export default class DeliveryTab extends View {
     // file as readPlan answers it, null before the first read;
     // neither: { mode: "none", address, reason }.
     this.shown = null;
+    this.merged = new MergedEntries();
     // Terminal → when Approve typed into it: its callout reads "Approval sent" for APPROVAL_SHOWN_MS.
     // approveNote: { address, text } — why Approve typed nothing, shown in that callout for a while.
     this.approved = new Map();
@@ -351,6 +346,8 @@ export default class DeliveryTab extends View {
       if (stale()) return false;
       s.prs.set(e.key, { at: Date.now(), pr: got.pr });
     }
+    for (const [id, session] of assignSessions(s.items, this.sessions())) if (session.pr?.state === "MERGED") this.merged.add(s.tag, id);
+    s.items = entriesNow(s.items, (e) => ({ merged: this.merged.has(s.tag, e.id), open: false }));
     const key = JSON.stringify([s.tag, s.items, freshnessOf(s.file), s.base, s.entries.map((e) => [e.key, s.runs.get(e.key)?.run, s.prs.get(e.key)?.pr ?? null, sessionBlocked(e)])]);
     const problemMoved = this.problem !== s.file.problem;
     this.problem = s.file.problem;

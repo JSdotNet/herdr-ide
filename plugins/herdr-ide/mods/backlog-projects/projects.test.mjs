@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AGENTS } from "../backlog-agents/agents.js";
 import { settingsFrom } from "./agent-settings.js";
-import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, PENDING_STARTS, RANK, REPOSITORY_LABEL, UNREAD, deliveryStateOf, dueWorktrees, errorLineOf, ownRun, pullRequestOf, reasonOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, sessionIdOf, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, PENDING_STARTS, RANK, REPOSITORY_LABEL, UNREAD, deliveryStateOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, reasonOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, sessionIdOf, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -610,6 +610,10 @@ test("between two writes of the plan file, a merged pull request and an open run
   assert.deepEqual(row.plan.entries.map((e) => e.status), ["done", "in-progress", "ready"]);
   assert.deepEqual(progressOf({ entries: row.plan.entries }), { total: 3, done: 1, inSession: 1, ready: 1, from: "entries" });
   assert.equal(rowOf([plan, child("c0", E[0]), child("c1", E[0], { pr: merged })], [{ id: E[0], status: "in-progress" }]).state, "landed", "a second session of an entry counts too");
+  const exited = rowOf([plan, child("c1", E[0], { state: "finished", status: null, pr: merged })], [{ id: E[0], status: "in-progress" }]);
+  assert.deepEqual([exited.state, exited.plan.sessions[0].state, exited.plan.entries[0].status], ["landed", "ended", "done"], "its session exited after the merge");
+  const closed = groupsOf([plan], { facts: () => ({ known: true }), entries: () => [{ id: E[0], status: "in-progress" }], merged: (tag, id) => tag === "+herdr-ide" && id === E[0] })[0].rows[0];
+  assert.equal(closed.state, "landed", "its session is gone, the merge was seen");
   assert.equal(rowOf([plan, child("c1", E[0])], null).plan.entries, null, "no plan file: the bar counts the sessions");
 });
 
@@ -637,6 +641,14 @@ test("the worktrees to list this tick: the longest unlisted first, at most max, 
   assert.deepEqual(dueWorktrees(worktrees, new Map([["D:\\w\\a", { listedAt: 990, busy: false }]]), 1000, 30, 4).due, ["D:\\w\\b", "D:\\w\\c", "D:\\w\\new"]);
   assert.deepEqual(dueWorktrees(["x"], new Map([["x", { listedAt: 0, busy: true }]]), 1000, 30, 4).due, [], "one being read is not asked again");
   assert.deepEqual(dueWorktrees(null, null, 1000, 30, 4), { due: [], gone: [] });
+});
+
+test("a plan's finished session is asked for its pull request until that merged, and the merge is kept", () => {
+  const at = (cwd, over) => ({ cwd, state: "live", status: "idle", ...over });
+  const exited = { state: "finished", status: null };
+  const list = [at("idle"), at("busy", { status: "working" }), at("open", exited), at("merged", exited), at("again")];
+  const held = new Map([["open", { listedAt: 1, pr: { state: "OPEN" } }], ["merged", { listedAt: 1, pr: { state: "MERGED" } }], ["again", { listedAt: 2, pr: { state: "MERGED" } }], ["left", { listedAt: 1, pr: { state: "MERGED" } }]]);
+  assert.deepEqual(duePullRequests(list, (t) => t.cwd, held, 1000, 30, 9), { due: ["idle", "open", "again"], gone: ["left"] });
 });
 
 test("a pull request from gh pr view: its number, state and draft flag, else none", () => {

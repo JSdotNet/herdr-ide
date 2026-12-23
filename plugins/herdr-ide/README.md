@@ -1142,13 +1142,13 @@ Projects read it through `mods/backlog-delivery/plan-file.js`, the second throug
 
 | The file | Shows |
 | --- | --- |
-| Read | its entries. It is as fresh as its last write, so an entry whose pull request has merged counts as done, and one whose run is open as under way, whatever its status says |
+| Read | its entries. It is as fresh as its last write, so an entry whose pull request has merged counts as done, and one whose run is open as under way, unless the file has it done or archived; a merge once seen still counts after its session closed, until herdr restarts |
 | Missing | the plan's sessions, and *No plan file yet* |
 | Not JSON, or not a plan file | the plan's sessions, and that its file cannot be read. A read caught during a write is tried again first |
 | A later `version` | the plan's sessions, and that the IDE needs an update |
 
-The file has no blocked state. An entry `execute-plan` blocked in Backlog while its session asks
-nothing therefore reads as working, not as needing you.
+The file has no blocked state. A draft into the `plan/` branch that `execute-plan` gave up on therefore
+reads as working while its session asks nothing.
 `plan-file.test.mjs` holds the reader, against the writer too while both are in one repository.
 
 ## The Evidence tab
@@ -2264,8 +2264,8 @@ written, or that there is none. A row's delivery facts are one batched
 poll a tick (every 5 seconds while the window is visible): [the run files](#the-run-files) of at
 most four of the listed rows' worktrees (`git rev-parse --show-toplevel`), the longest unread first,
 each again after 30 seconds; and `gh pr view --json
-number,state,isDraft` in the worktree of a row whose turn ended, at most every two minutes per
-worktree — `gh` missing or failing means no pull request known. Nothing here asks the Backlog app. Until
+number,state,isDraft` in the worktree of a row whose turn ended, or of a plan's finished session until its
+pull request merged, at most every two minutes per worktree — `gh` missing or failing means no pull request known. Nothing here asks the Backlog app. Until
 a worktree's runs are first read, a row reads as herdr says alone: blocked or asked needs you, working, idle, a turn ended unseen green
 (done), a finished terminal ended; a plan row takes its most urgent session's state. A click opens
 the session's tab (`agent.focus`, else `tab.select`) and selects it in the menu
