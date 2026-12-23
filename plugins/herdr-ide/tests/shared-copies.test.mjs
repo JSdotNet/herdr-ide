@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-// Each mod that calls Backlog carries backlog-queue's client.
+// Each mod that calls Backlog carries backlog-queue's client; the Delivery tab only finds with it
+// whether the app is set up.
 for (const mod of ["backlog-notify", "backlog-chat", "backlog-delivery", "backlog-topbar"]) {
   test(`mods/${mod}/backlog.js is mods/backlog-queue/backlog.js, unchanged`, () => {
     const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "backlog.js"), "utf8").replace(/\r\n/g, "\n");
@@ -57,7 +58,7 @@ for (const mod of ["backlog-area", "backlog-projects"]) {
 // Every mod that reads a Claude folder reads it through the Agents mod's claude-files.js, so an
 // account's folder outside home is read and an unreadable one degrades only itself: the Agents row's
 // resume, the settings dialog's Agents tab, New session's skills, the chat, Activity, artifacts and
-// Devbook, and the delivery run files the Delivery and Plan tabs, Projects and Notifications read.
+// Devbook, and the delivery run files the Delivery and Plan tabs, Projects and Notifications read, and the plan files the Plan tab and Projects read.
 for (const mod of ["backlog-area", "backlog-sessions", "backlog-chat", "backlog-session", "backlog-artifacts", "backlog-devbook", "backlog-delivery", "backlog-projects", "backlog-notify"]) {
   test(`mods/${mod}/claude-files.js is mods/backlog-agents/claude-files.js, unchanged`, () => {
     const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "claude-files.js"), "utf8").replace(/\r\n/g, "\n");
@@ -173,6 +174,12 @@ for (const mod of ["backlog-projects", "backlog-notify"]) {
     assert.equal(read(mod), read("backlog-delivery"), `edit mods/backlog-delivery/runs.js and copy it to mods/${mod}/runs.js`);
   });
 }
+
+// A plan's file is read by one reader: backlog-delivery's plan-file.js, copied into the Projects menu.
+test("mods/backlog-projects/plan-file.js is mods/backlog-delivery/plan-file.js, unchanged", () => {
+  const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "plan-file.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("backlog-projects"), read("backlog-delivery"), "edit mods/backlog-delivery/plan-file.js and copy it to mods/backlog-projects/plan-file.js");
+});
 
 // The Devbook tab keeps its chapter notes in the list the Changes tab keeps its line notes in, and
 // runs that mod's change-notes.mjs: it reads and writes them through the same change-notes.js.

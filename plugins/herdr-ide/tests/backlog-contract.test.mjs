@@ -50,6 +50,21 @@ test("no mod calls Backlog's agent limits or its kill switch", () => {
   for (const tool of ["get_agent_limits", "set_kill_switch"]) assert.equal(calls.has(tool), false, `${tool} is called by ${[...(calls.get(tool) ?? [])].join(", ")}`);
 });
 
+// Plans reach the IDE through the plan file (local ADR 0094 §29), so its tool panes' Delivery and Plan
+// tabs and Projects ask Backlog for nothing. The Delivery tab keeps the client to find whether the app
+// is set up, for Open in Backlog alone.
+test("the Delivery and Plan tabs and Projects call no Backlog tool, and only the Queue reads a plan from Backlog", () => {
+  const calls = calledTools();
+  for (const [tool, where] of calls) {
+    for (const at of where) assert.doesNotMatch(at, /^backlog-(delivery|projects)\//, `${at} calls ${tool}`);
+  }
+  assert.deepEqual([...calls.get("get_plan_items")], ["backlog-queue/main.js"]);
+  const source = (file) => fs.readFileSync(path.join(PLUGIN, "mods", file), "utf8");
+  assert.deepEqual([...source("backlog-delivery/main.js").matchAll(/this\.backlog\.(\w+)/g)].map((m) => m[1]), ["locate"]);
+  assert.doesNotMatch(source("backlog-projects/main.js"), /"\.\/backlog\.js"|BacklogClient|backlogDown/);
+  assert.equal(fs.existsSync(path.join(PLUGIN, "mods", "backlog-projects", "backlog.js")), false);
+});
+
 test("every tool a mod calls is on the herdr mods grant's list in Backlog", { skip }, () => {
   const listed = new Set([...read(MOD_ACCESS).matchAll(/"([a-z][a-z0-9_]*)"/g)].map((m) => m[1]));
   for (const [tool, where] of calledTools()) {

@@ -9,16 +9,17 @@
 // name, its latest moves and Open in Backlog. A plan session or a project manager has no run of its
 // own here, so the tab reports no content and the header leaves it out.
 //
-// Plan (design artboard Plan): a plan session's entries from Backlog's get_plan_items, grouped into
-// waves by their dependsOn edges — name, plan/ branch → base once the entries' pull requests name
-// it, the current wave, a status chip, a segmented progress bar with its counts, a callout for each
+// Plan (design artboard Plan): a plan session's entries from its plan file (./plan-file.js),
+// grouped into waves by their `after` edges — name, plan/ branch → base once the entries' pull
+// requests name it, when the file was written, the current wave, a status chip, a segmented progress bar with its counts, a callout for each
 // entry whose Personal Validation waits on the person, and a row per entry: its state, flow and
 // stage, what it waits on and its pull request.
 //
 // The runs come from the run files on this computer (./runs.js), so both tabs work while the Backlog
 // app is closed: a worktree's runs are listed every LIST_MS, and the shown run's files re-read every
-// TICK_MS. Only the plan's items come from Backlog, get_plan_items under the Herdr mods grant
-// (./backlog.js), and Open in Backlog is drawn only where the app is set up. A plan's sessions are the
+// TICK_MS. Neither calls the Backlog app: ./backlog.js only finds whether it is set up, which Open in
+// Backlog is drawn by. The plan file is as fresh as its last write, so an entry's merged pull request
+// or open run counts over it; with no file the tab lists the plan's sessions. A plan's sessions are the
 // sub-agents its transcript holds (backlog-desktop execute-plan,
 // ~/.claude/projects/<folder>/<session>/subagents/agent-*.meta.json) and the herdr terminals under it
 // labelled backlog.entry (backlog-herdr execute-plan); each one's runs are listed every LIST_MS. A
@@ -38,16 +39,16 @@ import {
   followedAddress, hasContent, labelledSession, pickRun, planEntries, pullRequestOf, recentMoves, runLine, runMark, sessionCwd, sessionKind, slicesOf,
   statusChip, stepsOf, worktreeKey,
 } from "./delivery.js";
-import { STATE_WORDS, planItemsOf, planMark, planModel, planName, planSegments, stateTone } from "./plan.js";
+import { MergedEntries, entriesNow, freshnessOf, readPlan } from "./plan-file.js";
+import { STATE_WORDS, asksPerson, assignSessions, planItemsOf, planMark, planModel, planName, planSegments, stateTone } from "./plan.js";
 import { CONTENT, reported } from "./tool-tabs.js";
 
 // How often the shown run is re-read, and a worktree's run list looked at again.
 const TICK_MS = 3_000;
 const LIST_MS = 15_000;
-// How often a worktree's branch and pull request, and a plan's items, are read again.
+// How often a worktree's branch and pull request, and a plan's base branch, are read again.
 const PR_MS = 60_000;
-// After Backlog fails to answer, it is asked again only this much later: each try may start the
-// token helper.
+// After a refresh fails, the next one waits this long.
 const RETRY_MS = 30_000;
 // How often whether the Backlog app is set up here is looked at again, for Open in Backlog.
 const SETUP_MS = 60_000;
@@ -62,7 +63,8 @@ const NARROW = 560;
 const failure = (e) => String(e?.message ?? e);
 const slash = (path) => String(path).replace(/\\/g, "/");
 
-const runFiles = new RunFiles({ files: claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() }), exec, home: home() });
+const files = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
+const runFiles = new RunFiles({ files, exec, home: home() });
 
 // The worktree a folder sits in — a session may have moved into a subfolder — and the clone it
 // belongs to: { worktree, clone }, clone null outside git. Held per folder: neither moves.
@@ -146,6 +148,11 @@ async function agentMetas(folder) {
 // The title a terminal's tab or Claude carries that names a plan, if any.
 const planTitle = (info) => [info?.tab_name, info?.title].find((x) => /:execute-plan/.test(String(x ?? ""))) ?? null;
 
+// The Claude sessions a question waits on the person for, published by the top bar (backlog-topbar).
+const NEEDS_YOU = "backlog.needsYou";
+
+const sessionBlocked = (entry) => asksPerson(entry, agents(), shared(NEEDS_YOU));
+
 // Hands a backlog:// link to the system, which opens it in the installed app (local ADR 0098 §10):
 // the Sessions surface, where the delivery surface lists every run.
 const SESSIONS_LINK = "backlog://window/sessions";
@@ -156,9 +163,11 @@ export default class DeliveryTab extends View {
     this.tab = this.view === "plan" ? "plan" : "delivery";
     this.backlog = new BacklogClient();
     // Delivery: { mode: "task", address, cwd, worktree, sessionId, listedAt, run, runs, branch, pr, prAt };
-    // Plan: { mode: "plan", address, tag, cwd, sessionId, subagents, metasAt, agentEntries, entries, runs, prs, items, itemsAt, itemsFailedAt, itemsProblem, base, key };
+    // Plan: { mode: "plan", address, tag, cwd, sessionId, subagents, metasAt, agentEntries, entries, runs, prs, file, items, fileAt, base, baseAt, key },
+    // file as readPlan answers it, null before the first read;
     // neither: { mode: "none", address, reason }.
     this.shown = null;
+    this.merged = new MergedEntries();
     // Terminal → when Approve typed into it: its callout reads "Approval sent" for APPROVAL_SHOWN_MS.
     // approveNote: { address, text } — why Approve typed nothing, shown in that callout for a while.
     this.approved = new Map();
@@ -290,31 +299,22 @@ export default class DeliveryTab extends View {
   async refreshPlan(address, tag, cwd, sessionId, children) {
     let changed = false;
     if (this.shown?.mode !== "plan" || this.shown.address !== address || this.shown.sessionId !== sessionId) {
-      this.shown = { mode: "plan", address, tag, cwd, sessionId, subagents: null, metasAt: 0, agentEntries: [], entries: [], runs: new Map(), prs: new Map(), items: null, itemsAt: 0, itemsFailedAt: 0, itemsProblem: null, base: null, key: null };
+      this.shown = { mode: "plan", address, tag, cwd, sessionId, subagents: null, metasAt: 0, agentEntries: [], entries: [], runs: new Map(), prs: new Map(), file: null, items: [], fileAt: 0, base: null, baseAt: 0, key: null };
       this.problem = null;
       changed = true;
     }
     const s = this.shown;
-    // The pick moved while Backlog or a file answered: that answer belongs to a plan no longer shown.
+    // The pick moved while a file or git answered: that answer belongs to a plan no longer shown.
     const stale = () => this.shown !== s || this.address() !== address;
-    s.tag = tag ?? s.tag;
-    // Backlog failing to answer leaves the items as they were, and the entries' runs, which come from
-    // files, are read all the same.
-    let itemsProblem = s.itemsProblem ?? null;
-    if (s.tag && Date.now() - s.itemsAt > PR_MS && Date.now() - (s.itemsFailedAt ?? 0) > RETRY_MS) {
-      try {
-        const answer = await this.backlog.call("get_plan_items", { planId: s.tag });
-        if (stale()) return false;
-        s.itemsAt = Date.now();
-        s.items = planItemsOf(answer);
-        itemsProblem = null;
-      } catch (e) {
-        if (stale()) return false;
-        this.backlog.forget();
-        s.itemsFailedAt = Date.now();
-        itemsProblem = failure(e);
-      }
-      if (cwd && !s.base) s.base = await defaultBranch(cwd);
+    if (tag && tag !== s.tag) Object.assign(s, { tag, fileAt: 0 });
+    if (Date.now() - s.fileAt > LIST_MS) {
+      const file = await readPlan(files, appHome(), s.tag);
+      if (stale()) return false;
+      Object.assign(s, { file, items: planItemsOf(file.entries), fileAt: Date.now() });
+    }
+    if (cwd && !s.base && Date.now() - s.baseAt > PR_MS) {
+      s.baseAt = Date.now();
+      s.base = await defaultBranch(cwd);
       if (stale()) return false;
     }
     // s.subagents: the folder, null while unlooked-for, false after a look found none.
@@ -346,34 +346,37 @@ export default class DeliveryTab extends View {
       if (stale()) return false;
       s.prs.set(e.key, { at: Date.now(), pr: got.pr });
     }
-    const key = JSON.stringify([s.tag, s.items, s.base, s.entries.map((e) => [e.key, s.runs.get(e.key)?.run, s.prs.get(e.key)?.pr ?? null])]);
-    const problemMoved = this.problem !== itemsProblem;
-    s.itemsProblem = itemsProblem;
-    this.problem = itemsProblem;
+    for (const [id, session] of assignSessions(s.items, this.sessions())) if (session.pr?.state === "MERGED") this.merged.add(s.tag, id);
+    s.items = entriesNow(s.items, (e) => ({ merged: this.merged.has(s.tag, e.id), open: false }));
+    const key = JSON.stringify([s.tag, s.items, freshnessOf(s.file), s.base, s.entries.map((e) => [e.key, s.runs.get(e.key)?.run, s.prs.get(e.key)?.pr ?? null, sessionBlocked(e)])]);
+    const problemMoved = this.problem !== s.file.problem;
+    this.problem = s.file.problem;
     const moved = key !== s.key;
     s.key = key;
     return changed || problemMoved || moved;
   }
 
-  // The plan's sessions with their run and pull request, as plan.js planModel reads them.
+  // The plan's sessions with their run, their pull request and whether they wait on the person, as
+  // plan.js planModel reads them.
   sessions() {
     const s = this.shown;
-    return s.entries.map((e) => ({ ...e, run: s.runs.get(e.key)?.run ?? null, pr: s.prs.get(e.key)?.pr ?? null }));
+    return s.entries.map((e) => ({ ...e, run: s.runs.get(e.key)?.run ?? null, pr: s.prs.get(e.key)?.pr ?? null, blocked: sessionBlocked(e) }));
   }
 
-  // The plan as drawn: from Backlog's items, else — Backlog has none for the tag — one row per
-  // session found, all in one wave.
+  // The plan as drawn: from its file's items, else — no file, or one that cannot be read — one row
+  // per session found, all in one wave.
   model() {
     const s = this.shown;
-    const items = s.items?.length ? s.items : s.entries.map((e) => ({ id: e.key, itemId: null, title: e.description, status: "", type: "prompt", effort: null, dependsOn: [] }));
-    const sessions = s.items?.length ? this.sessions() : this.sessions().map((e) => ({ ...e, entryId: e.key }));
+    const items = s.items.length ? s.items : s.entries.map((e) => ({ id: e.key, title: e.description, status: "", type: "prompt", effort: null, after: [] }));
+    const sessions = s.items.length ? this.sessions() : this.sessions().map((e) => ({ ...e, entryId: e.key }));
     return planModel(items, sessions);
   }
 
   // Tells the Tool panes header whether this tab has content for the session followed
   // (backlog.toolContent, ./tool-tabs.js) and what its title carries: the Delivery tab a run of its
   // worktree that names it, with a live dot while it runs; the Plan tab a plan with items or
-  // sessions, with done/total. The Plan tab is unknown until Backlog answers or a session is found.
+  // sessions, or a file it says is unreadable, with done/total. The Plan tab is unknown until the plan
+  // file and the plan's transcript are looked for.
   report() {
     const s = this.shown;
     if (!s) return;
@@ -381,8 +384,8 @@ export default class DeliveryTab extends View {
     let mark = null;
     if (s.mode === "none") has = false;
     else if (s.mode === "plan") {
-      const any = (s.items?.length ?? 0) > 0 || s.entries.length > 0;
-      has = any ? true : s.items === null && (!s.sessionId || s.metasAt === 0) ? null : false;
+      const any = s.items.length > 0 || s.entries.length > 0;
+      has = any || s.file?.problem ? true : s.file === null ? null : false;
       if (any) mark = planMark(this.model());
     } else {
       has = !s.worktree ? false : hasContent(s.runs, s.sessionId);
@@ -578,8 +581,8 @@ export default class DeliveryTab extends View {
     const m = this.model();
     if (m.total === 0 && m.others.length === 0) {
       if (this.problem) return root.child(message(h_flex().mx(16).my(14), { marker: div() })
-        .child(div().flex_1().min_w(0).child(`Backlog: ${this.problem}`)));
-      return say(s.tag ? "Backlog has no entries for this plan, and none of its sessions has started." : "No entries of this plan have started yet.");
+        .child(div().flex_1().min_w(0).child(this.problem)));
+      return say(s.file?.state === "read" ? "This plan's file lists no entries, and none of its sessions has started." : "No plan file yet, and none of this plan's sessions has started.");
     }
     const name = planName(s.tag) ?? "Plan";
     const where = m.integration ? `${m.integration}${s.base ? ` → ${s.base}` : ""}` : null;
@@ -587,7 +590,8 @@ export default class DeliveryTab extends View {
     const header = h_flex().id("plan-head").gap(12).items_start().flex_wrap()
       .child(v_flex().flex_1().min_w(0).gap(4)
         .child(div().font_family(fonts.heading).font_semibold().text_size(design.headingSize).truncate().child(name))
-        .when(Boolean(where), (el) => el.child(div().font_family(fonts.mono).text_size(12).text_color(t.muted).truncate().child(where))))
+        .when(Boolean(where), (el) => el.child(div().font_family(fonts.mono).text_size(12).text_color(t.muted).truncate().child(where)))
+        .when(Boolean(s.file) && !s.file.problem, (el) => el.child(div().id("plan-freshness").text_size(12).text_color(t.muted).truncate().child(freshnessOf(s.file)))))
       .child(h_flex().flex_none().gap(6).items_center()
         .when(m.waveCount > 1 && m.current != null, (el) => el.child(this.chip(t, "plan-wave", `Wave ${m.current} of ${m.waveCount}`)))
         .child(this.chip(t, "plan-status", m.status.label, m.status.tone)));
