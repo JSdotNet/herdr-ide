@@ -486,14 +486,13 @@ rules, held by `deferred-picks.test.mjs`. Leaving Don't ask changes what
 `gh pr create` it denied there now asks the person. `screen.js` reads the footer and the command
 line and lists the choices, held by `screen.test.mjs`.
 
-The chips at the right of the chat header's subtitle line, before search and ⚙, set per group of
-tool calls whether its rows show (the chip lit in the accent) or collapse (dim); a click flips one,
-its tooltip names the group's tools, and nothing is hidden. Every chat follows them (`chat.look`'s
-`groups`). In a pane too narrow for them beside the title, they move to a line of their own
-under the header, wrapping right-aligned onto more lines rather than cutting a chip. A fork note
-in the header truncates instead of moving them.
+The filter button left of search and ⚙ in the chat header opens a dropdown with a row per group of
+tool calls: ticked, the group's rows show; unticked, they collapse. A click flips one and leaves the
+dropdown open, its tooltip names the group's tools, and nothing is hidden. Every chat follows them
+(`chat.look`'s `groups`). The button's tooltip names the groups that show, and it is lit in the
+accent while one differs from its default.
 
-| Chip | Calls | By default |
+| Group | Calls | By default |
 | --- | --- | --- |
 | (none) | messages: yours, Claude's, notes and its questions | always shown |
 | Failed | any call whose result is an error, whatever its tool | Show |
@@ -507,9 +506,9 @@ in the header truncates instead of moving them.
 Consecutive collapsed calls fold into one row, `▸ 7 steps · 3 commands · 4 reading`, that a
 click opens in place, in the last turn, each earlier turn's reply, an earlier turn once opened, and
 a sub-agent's conversation. A search hit inside one opens it, and a folded one says how many hits
-it holds. The Reset at the chips' end, there while a group differs from its default, takes the
+it holds. The Reset at the dropdown's foot, there while a group differs from its default, takes the
 defaults for the groups alone; the ⚙ Reset leaves them. A look saved with the old Tool calls: Hide
-collapses every group. `filter.js` holds the groups, the chips' words and placement, and the runs,
+collapses every group. `filter.js` holds the groups, the dropdown's words, and the runs,
 held by `filter.test.mjs`.
 
 Claude's text keeps its line breaks, as the terminal shows them: a multi-line report, such as the
