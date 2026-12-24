@@ -95,6 +95,7 @@ import {
     steerRefusal,
     stuckOf,
     watchListOf,
+    worktreeGone,
 } from "./pm-logic.mjs";
 
 const CONFIG = path.join(os.homedir(), ".config", "herdr-app", "backlog");
@@ -402,15 +403,17 @@ async function tick(repository, rest) {
 
     const listed = (await call(repository, "list_sessions", { repository }))?.sessions ?? [];
     const records = orchestrated(repository);
-    const watch = watchListOf({ sessions: listed, records: [...records, ...planChildren(repository, records)] });
+    const own = watchListOf({ sessions: listed, records: [...records, ...planChildren(repository, records)] });
+    // Nothing runs in a worktree that is gone, and Backlog can no longer place it: it is not watched.
+    const watch = own.filter((s) => !worktreeGone(s.worktree, fs.existsSync));
     const state = readState(repository);
     state.watch = watch;
     writeState(repository, state);
 
-    // Questions are routed for every session in the clone and every plan child; only `watch`, the ones it was started for, is steered.
-    const sessions = new Set(watch.map((s) => s.id));
+    // Questions are routed for every session in the clone and every plan child, a gone worktree's included; only `watch` is steered.
+    const sessions = new Set(own.map((s) => s.id));
     for (const s of listed) sessions.add(String(s.id));
-    const hints = new Map(watch.map((s) => [s.id, { plan: s.plan, title: s.entryTitle }]));
+    const hints = new Map(own.map((s) => [s.id, { plan: s.plan, title: s.entryTitle }]));
     const questions = routeAll((await call(repository, "list_needs_you", { repository }))?.questions ?? [], {
         repository,
         sessions,

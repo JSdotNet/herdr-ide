@@ -25,7 +25,7 @@ You answer, decide gates, watch, steer, follow up, review, close and release for
    - `orchestrator` → `pm-call.mjs up <repo> <id>`; `person` → `pm-call.mjs person <repo> <id>`; it already waits on the person's bell.
    - A `returned` row, or an answer refused with `relay.hold_ended`: read `assets/returned.md`.
 3. **Gates**, before anything slower: `pm-call.mjs gates <repo>`, then decide each by its `route` per `assets/gates.md`.
-4. **Watch** each `watch` session — the orchestrator's for this repository, its fixers, and each herdr child of a plan session it started there whose worktree is in this repository (`parent` the plan's session, `entryId` its entry), never a person's own:
+4. **Watch** each `watch` session — the orchestrator's for this repository, its fixers, and each herdr child of a plan session it started there whose worktree is in this repository (`parent` the plan's session, `entryId` its entry), never a person's own, nor one whose worktree is gone, which `tick` leaves out:
    `list_runs` on its `worktree`, write `{"<session id>": [runs…]}` to a scratch file and run `pm-call.mjs watch <repo> @<file> --stall <minutes>`, `stall` as `30` or `30m`.
 5. **Steer** each `stuck` row with `steer: true`, and **follow up** each `blocked` row, per `assets/steer.md`.
 6. **Review** with `pm-call.mjs prs <repo>`: `pm-call.mjs noted <repo> <n>` for each `unposted` row, then one verdict per `targets` row per `assets/review.md`.
