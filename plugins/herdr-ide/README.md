@@ -559,7 +559,7 @@ the button and both.
 | Tasks | the task list, done, now and to do | the transcript's `update_plan` (the Code tab's plan), `TodoWrite` and `TaskCreate`/`TaskUpdate` calls |
 | Context | as Claude Desktop's Context view: "N% used", used / window and the auto-compact point, a stacked bar, a row per category — System tools, MCP tools, Messages, Memory files, System prompt, Skills, MCP server instructions, Custom agents — then the autocompact buffer and free space; MCP tools, Memory files, Skills and Custom agents open in place to their names; the deferred tools' counts on a "Not in context" line; the compactions so far. Clicking the heading folds the section to it, "N% used" kept; it opens expanded | see below |
 | Outputs | the artifacts the session published, each a link | the transcript's `Artifact` publishes and the url each answered |
-| Changes | the lines added and removed, and the files touched, against the base; then the pull request: `PR #N` and a Draft, Open, Merged or Closed chip. A click on the counts opens the Changes tab, or the pull request's files on GitHub when the counts are its own; one on the pull request opens its page in the browser. A pull request that appears while the pane watches reads "PR #N opened" on a tinted row for ten minutes. The orchestrator and a project manager change no repository, so they have no Changes section | `git diff --shortstat` from the merge base with `origin/<pull request base>`, else `origin/HEAD`, uncommitted edits included, every 10 s, nothing fetched; once the checkout matches its base, the pull request's own counts from GitHub. The pull request a `link_change` or `gh pr create` named, in the main thread or a sub-agent's, else the one GitHub has for the branch unless it merged or closed before the session started, else the first one the entry's text links; its state from GitHub |
+| Changes | as Claude Desktop's Changes section, folded by its heading: a row per pull request the session named, the last first — an icon in its state's colour (open green, draft gray, merged purple, closed red), its title and `#N`, a click on which opens its page, the lines added and removed, a dot for its checks (green passed, amber running, red failed) and a `⋯` menu (Open on GitHub, Open checks, Copy link); a merged or closed one shows `#N` alone. Above them, work the branch has no open pull request for: its lines and **Create PR**, whose chevron offers a draft; a click on the lines opens the Changes tab. A pull request that appears while the pane watches sits on a tinted row for ten minutes. The orchestrator and a project manager change no repository, so they have no Changes section | the pull requests every `link_change` or `gh pr create` named, in the main thread or a sub-agent's, the one GitHub has for the branch unless it merged or closed before the session started, and with neither the first one the entry's text links; titles, states, lines and checks from GitHub. The branch's own lines are `git diff --shortstat` from the merge base with `origin/<base of the branch's pull request>`, else `origin/HEAD` — after a merge, from where the merged pull request ended — uncommitted edits and files git does not track yet included, every 10 s, nothing fetched. Create PR types a request into the session through `hc send`, so the repository's rules and the [pull request policy](#pull-requests) still hold |
 
 The session is the terminal's `claude.session` label, else the Claude found in its process tree
 (`~/.claude/sessions/<pid>.json`), looked up again each minute so a `/clear` moves it to the new
@@ -575,15 +575,15 @@ title and type under its marker, and no status, since the pasted one is as old a
 title known the row reads `Entry` and the start of its id. A change made outside the session shows
 once the session reads the entry again.
 
-The pull request is also read off the session's sub-agent transcripts, `<session>/subagents/*.jsonl` beside
-its own, each a new part at a time and skipped while its size holds, until the transcripts name one;
-their lines count for the pull request only, never for the entry, Tasks, Context or Outputs. Its state comes from `gh` in the
-session's checkout (`git rev-parse --show-toplevel` of its folder): `gh pr view <n>` for the one the
-transcripts name, else `gh pr list --head <branch> --state all --limit 1`, else `gh pr view <n>` for
-the one the entry links, kept only when it is that same pull request. GitHub is
-asked at most once a minute per checkout and branch, and at once after either thread runs
-`git push` or `gh pr create`; a missing or signed-out `gh`, or a failure, leaves the row as the
-transcripts have it, "No pull request yet" when they name none.
+The pull requests are also read off the session's sub-agent transcripts, `<session>/subagents/*.jsonl` beside
+its own, each a new part at a time and skipped while its size holds, at most every 10 seconds once one is
+named; their lines count for the pull requests only, never for the entry, Tasks, Context or Outputs.
+GitHub is asked through `gh`: `gh pr list --head <branch> --state all --limit 1` in the session's
+checkout (`git rev-parse --show-toplevel` of its folder) for the branch's own pull request, at most
+once a minute per checkout and branch, and at once after either thread runs `git push` or `gh pr create`;
+and `gh pr view <url>` for each other one shown, as often, until it is merged or closed. A missing or
+signed-out `gh`, or a failure, leaves the rows as the transcripts have them, and Create PR hidden until
+GitHub has answered about the branch once.
 
 The Context section reads the main thread only; a sub-agent's request and reply never count.
 
