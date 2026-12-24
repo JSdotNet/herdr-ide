@@ -44,6 +44,7 @@
 // (./c4-open.js, ./c4-artboard.js), held in this.c4 until a chapter opens.
 
 import { exists } from "fs/promises";
+import os from "os";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { agents, appHome, checking, exec, focused, hc, home, panes, readTextFile, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
@@ -63,6 +64,7 @@ import { beginProofRead, proofReadDue, withContexts } from "./quality-proof.js";
 import { proofPane, proofReading, readProof } from "./quality-proof-pane.js";
 import { backlogLinkOf, bodyStart, chapterVerdict, headerOf, linksOf } from "./reading-header.js";
 import { metaRunsOf, sectionMetaOf } from "./section-meta.js";
+import { openBacklogLink } from "./open-link.js";
 import { recordOf } from "./adr-view.js";
 import { adrArtboard, readRecordFacts, recordTile, recordTitle } from "./adr-artboard.js";
 import { qualityArtboard, readQualityFacts } from "./quality-artboard.js";
@@ -1663,15 +1665,16 @@ export default class DevbookTab extends View {
     else if (chip.entryId && this.backlogInstalled) this.openInBacklog(backlogLinkOf("tasks", [["entry", chip.entryId]]), cx);
   }
 
-  // Hands a backlog:// link to the system, which opens it in the installed app; a failure says so
-  // under the chapter.
+  // Opens a backlog:// link in the installed app; a failure says so under the chapter.
   openInBacklog(link, cx) {
-    try {
-      cx.open_url(link);
-    } catch (e) {
-      this.said = { ok: false, text: `Not opened in Backlog: ${failure(e)}` };
-      cx.notify();
-    }
+    cx.spawn(async (cx) => {
+      try {
+        await openBacklogLink({ exec, platform: os.platform() }, link);
+      } catch (e) {
+        this.said = { ok: false, text: `Not opened in Backlog: ${failure(e)}` };
+        cx.notify();
+      }
+    });
   }
 
   render(cx) {

@@ -417,3 +417,47 @@ test("Approve types into an idle session's prompt, never into a box or a busy on
   assert.match(approveBlocker("idle", null).why, /could not be read/);
   assert.deepEqual(approveBlocker("idle", "❯ 1. Yes\n  2. No\r\nEnter to select · Esc to cancel"), { why: "the session asks in a question box: answer it there", box: true });
 });
+
+const AT_GATE = ["done", "done", "skipped", "done", "done", "done", "done", "done", "done", "in_progress"];
+const PLAN_DRAFT = { number: 2898, state: "OPEN", draft: true, base: "plan/proof-of-intent" };
+const HELD = { question: null, heldUntil: "2026-12-24T02:09:16.930Z" };
+const DISMISSED = { question: null, dismissed: true, heldUntil: null };
+const ASKED = { question: "839f4ef3-1606-4080-81ea-0fdb127304c3", heldUntil: null };
+
+test("a gate Backlog holds for the project manager can be approved, on a draft into the plan branch too", async () => {
+  const { gateCallout } = await import("./delivery.js");
+  const r = flow(AT_GATE, { validation: HELD });
+  assert.match(gateCallout(r, PLAN_DRAFT, Date.parse("2026-12-24T01:50:00Z"), () => "03:09"), /project manager until 03:09.*approve it now/);
+  assert.match(gateCallout(r, PLAN_DRAFT, Date.parse("2026-12-24T02:10:00Z")), /did not decide/, "the hold is over and no question went out");
+  assert.deepEqual(statusChip(r, PLAN_DRAFT), { label: "With project manager", tone: "working" });
+});
+
+test("a gate Backlog asks the person at waits on them, on a draft into the plan branch too", async () => {
+  const { gateCallout } = await import("./delivery.js");
+  const r = flow(AT_GATE, { validation: ASKED });
+  assert.match(gateCallout(r, PLAN_DRAFT), /waits on you/);
+  assert.equal(stepsOf(r, PLAN_DRAFT)[8].mark, "needs");
+  assert.deepEqual(statusChip(r, PLAN_DRAFT), { label: "Needs you", tone: "needsYou" });
+  assert.equal(statusChip(flow(AT_GATE, { validation: DISMISSED }), PLAN_DRAFT).label, "Needs you", "a dismissed question decided nothing");
+});
+
+test("a run parked for the plan to merge offers no approval, whatever question it left open", async () => {
+  const { gateCallout } = await import("./delivery.js");
+  const left = flow(AT_GATE, { status: "parked", inProgress: false, validation: ASKED });
+  assert.equal(gateCallout(left, PLAN_DRAFT), null);
+  assert.equal(statusChip(left, PLAN_DRAFT).label, "Landing");
+  assert.equal(gateCallout(flow(AT_GATE), PLAN_DRAFT), null);
+  assert.equal(gateCallout(flow(["done", "in_progress"], { validation: HELD }), PLAN_DRAFT), null, "not at the gate yet");
+});
+
+test("Approve answers Backlog's question for a session waiting on it, else types into the session", async () => {
+  const { approvalRoute, approveBlocker, APPROVAL } = await import("./delivery.js");
+  assert.deepEqual(approvalRoute("working", flow(AT_GATE, { validation: ASKED })), { via: "backlog", args: { notificationId: ASKED.question, choiceIds: ["approve"] } });
+  assert.deepEqual(approvalRoute("working", flow(AT_GATE, { validation: HELD })), { via: "chat", text: "I approve Personal Validation of delivery run run-2. Record my approval on its gate and carry on.", midTurn: true });
+  assert.equal(approvalRoute("working", flow(AT_GATE, { validation: DISMISSED })).midTurn, true);
+  assert.deepEqual(approvalRoute("working", flow(AT_GATE)), { via: "chat", text: APPROVAL, midTurn: false });
+  assert.deepEqual(approvalRoute("done", flow(AT_GATE, { validation: ASKED })), { via: "chat", text: APPROVAL, midTurn: false }, "an idle session goes on from its chat");
+  assert.equal(approveBlocker("working", "❯ \n  esc to interrupt", true), null);
+  assert.equal(approveBlocker("working", "Enter to select · Esc to cancel", true).box, true);
+  assert.match(approveBlocker("blocked", "", true).why, /working/);
+});
