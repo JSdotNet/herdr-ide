@@ -23,7 +23,9 @@
       "phase-review": {},
       "phase-build-test": {},
       "phase-verify": {
-        "app": null
+        "app": {
+          "provider": "repo:run"
+        }
       },
       "phase-spec-check": {
         "skill": "devbook:verify-change"
@@ -372,6 +374,16 @@
         ".github/skills/diagnose/SKILL.md": {
           "from": "1.50.0",
           "hash": "sha256:b37f7cad127f68a84528a5298c803ed838acdda5179114c949985b7447ac0449",
+          "managed": true
+        },
+        ".claude/skills/run-herdr-board/SKILL.md": {
+          "from": "1.50.0",
+          "hash": "sha256:ca10e536cdcf8c61c425aef230b326a29a830a6e8a3eaab104dddcd6aeec482e",
+          "managed": false
+        },
+        ".github/skills/run/SKILL.md": {
+          "from": "1.50.0",
+          "hash": "sha256:a1cc50a919f82af7f59aa471b2424692a2b787509be8bccda78ecd722559b3b0",
           "managed": true
         }
       },
