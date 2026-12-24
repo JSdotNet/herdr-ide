@@ -8,8 +8,8 @@ import assert from "node:assert/strict";
 import {
   ARCHITECTURE, BLOCKS_FROM, NOTHING_BLOCKS, QUALITY_LEVELS, SHAPES, TEST_LEVELS,
   blocksFrom, boundariesOf, boundaryOf, checkExpected, checkFlags, claimOf, claimsOfChapter, configuredTestingLevel,
-  expectedLevels, flagLabel, headlineOf, ladderOf, levelName, parseTrace, pickTrace, proofMarkOf, proofReadingOf,
-  ruleDocumentsOf, severity, shapeOf, sourceLineOf, traceFilesOf,
+  expectedLevels, flagLabel, headlineOf, ladderOf, levelName, parseTrace, pickRunFolder, pickTrace, proofMarkOf, proofReadingOf,
+  ruleDocumentsOf, severity, shapeOf, sourceLineOf, runFoldersOf, traceFilesOf,
 } from "./quality-proof.js";
 
 const REQUIREMENT_LEVELS = ["seam", "integration", "e2e"];
@@ -444,4 +444,13 @@ test("the testing level comes from the config's policy when no trace names one",
   assert.equal(configuredTestingLevel(null), 1);
   assert.equal(proofReadingOf({ testingLevel: 3 }).testingLevel, 3);
   assert.equal(proofReadingOf({ testingLevel: 9 }).testingLevel, 4);
+});
+
+test("journey runs without a trace are read from the default branch's newest run folder", () => {
+  const listing = ["old/journeys/a/run.json", "new/journeys/a/run.json", "new/journeys/b/run.json", "side/journeys/a/run.json", "none/manifest.json"].join("\n");
+  assert.deepEqual(runFoldersOf(listing), ["old", "new", "side"]);
+  const at = (folder, branch, ranAt) => ({ folder, text: JSON.stringify({ branch, ranAt, commit: `${folder}456789abc` }) });
+  assert.deepEqual(pickRunFolder([at("old", "main", "2026-12-01T00:00:00Z"), at("new", "main", "2026-12-20T00:00:00Z"), at("side", "topic", "2026-12-22T00:00:00Z")]), { folder: "new", commit: "new4567" });
+  assert.deepEqual(pickRunFolder([{ folder: "051a37c50", text: null }]), { folder: "051a37c50", commit: "051a37c" });
+  assert.equal(pickRunFolder([]), null);
 });

@@ -2,12 +2,13 @@
 // the area menu, the search and the delivery-state filter — a folding "This session" strip, and one
 // body under them: the picked area's chapter list (navigator.js: each row with its kind tag, status,
 // built bar and open notes), or the open chapter under a back bar, drawn with TextView.markdown, or
-// a view the Architecture list opens — C4, or Quality's proof per boundary
-// (./quality-proof-pane.js). Only the picked area's chapters are read; every path counts the
-// others. Selecting words in a chapter opens a note box; Save note
-// keeps a note for the session on that section, in the list the Changes tab keeps its
-// notes in (./change-notes.js, run through backlog-changes' change-notes.mjs), and the
-// notes bar's Send to session types into the session the commands that read and resolve it.
+// a view: C4, opened from the Architecture list, the Quality area's proof per boundary
+// (./quality-proof-pane.js), or a context's Behaviour view (./behaviour-pane.js), its features,
+// requirements and journeys. Only the picked area's chapters are read; every path counts the
+// others. Selecting words in a chapter opens a note box; Save note keeps a note for the session on
+// that section, in the list the Changes tab keeps its notes in (./change-notes.js, run through
+// backlog-changes' change-notes.mjs), and the notes bar's Send to session types into the session
+// the commands that read and resolve it.
 //
 // The tab follows the session the other tool panes follow (./devbook.js tabAddress): the one picked
 // in the menu or Notifications (`backlog.selectedSession`), else the focused agent, else the one it
@@ -43,7 +44,7 @@
 
 import { exists } from "fs/promises";
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { agents, appHome, checking, exec, focused, hc, home, panes, readTextFile, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
 import { backlogInstalled } from "./backlog-app.js";
 import { badge, button as buttonStyle, colors, delivery as tones, fontWeight, fonts, message, palette, statusTones } from "./backlog-theme.js";
@@ -54,7 +55,9 @@ import { defaultCopy } from "./default-copy.js";
 import { HEADING_SIZES, chapterNoteCount, chapterNoteCounts, notedRuns, openChapterNotes, sectionNoteCounts } from "./section-notes.js";
 import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
 import { canonicalPath, chapterDelivery, deliveryContext, verdictsOf } from "./delivery-state.js";
-import { AREAS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, navigatorOf, placeLabel, relatedIn } from "./navigator.js";
+import { AREAS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, behaviourFilesOf, isViewArea, navigatorOf, placeLabel, relatedIn } from "./navigator.js";
+import { rowsOf } from "./behaviour.js";
+import { LINES, behaviourPane, readBehaviour } from "./behaviour-pane.js";
 import { proofPane, proofReading, readProof } from "./quality-proof-pane.js";
 import { backlogLinkOf, bodyStart, chapterVerdict, headerOf, linksOf } from "./reading-header.js";
 import { recordOf } from "./adr-view.js";
@@ -66,6 +69,7 @@ import { isModelChapter } from "./model-view.js";
 import { diagramBody, readDiagramFacts, withDiagramContext } from "./diagram-block-view.js";
 import { hasDrawnBlock, hasOwnView } from "./diagram-blocks.js";
 import { requirementBody, requirementSwitch } from "./requirement-pane.js";
+import { readyRules, ruleKindOf } from "./requirement-view.js";
 import { arc42Body, arc42Switch } from "./arc42-pane.js";
 import { c4Pane } from "./c4-artboard.js";
 import { openC4Area, openC4Element } from "./c4-open.js";
@@ -166,7 +170,10 @@ export default class DevbookTab extends View {
     this.menuOpen = false; // the area menu
     this.filterOpen = false; // the delivery-state popover
     this.sessionOpen = false; // "This session" unfolded under its strip
-    this.proof = null; // the Quality view: { root, answer, reading, selected, reason, pickOpen }
+    this.proof = null; // the Quality area: { root, answer, reading, selected, reason, pickOpen }
+    this.behaviour = null; // the Behaviour view held: { context, label, root, unfolded, rung, from, graph, problem }
+    this.behaviourSeq = 0;
+    this.behaviourScroll = ScrollHandle.new();
     this.off = new Set(); // the delivery states toggled off
     this.delivery = new Map(); // chapter path → chapterDelivery
     this.verdicts = null; // deliveryContext's verdictsIn, for the reading pane's verdict badge
@@ -306,14 +313,15 @@ export default class DevbookTab extends View {
     }
     const { root, repository } = await this.placeNow();
     if (root !== this.root || repository !== this.repository) {
-      Object.assign(this, { root, repository, c4: null, proof: null, source: null, listing: null, chapters: null, local: null, paths: null, counts: null, everything: null, areaRead: null, related: null, delivery: new Map(), verdicts: null, treeAt: 0, open: null, selection: null, said: null, problem: null, modelState: null });
+      Object.assign(this, { root, repository, c4: null, proof: null, behaviour: null, source: null, listing: null, chapters: null, local: null, paths: null, counts: null, everything: null, areaRead: null, related: null, delivery: new Map(), verdicts: null, treeAt: 0, open: null, selection: null, said: null, problem: null, modelState: null });
       if (!root && !repository) return true;
     }
     // The Quality view of a session just switched to reads its own checkout's proof.
-    const proofDue = this.view === "quality" && root && this.proof?.root !== root;
+    const proofDue = this.area === "quality" && root && this.proof?.root !== root;
     if (proofDue) await this.loadQuality();
     if ((!root && !repository) || Date.now() - this.treeAt < TREE_MS) return proofDue;
     await this.readTree(cx);
+    if (this.behaviour) await this.loadBehaviour(cx);
     return true;
   }
 
@@ -568,14 +576,14 @@ export default class DevbookTab extends View {
     if (this.areaPicked || this.areaFollowed || !this.related) return;
     this.areaFollowed = true;
     // A chapter or view the reader opened meanwhile stays.
-    if (this.open || this.c4) return;
+    if (this.open || this.c4 || this.behaviour) return;
     const area = areaFor((this.related.rows ?? []).map((r) => r.path));
     if (area !== this.area || this.view) this.setArea(area);
   }
 
-  // Picks an area: its list takes the body; the area's chapters are read afresh.
+  // Picks an area: its list, or its view, takes the body; the area's chapters are read afresh.
   setArea(area, cx = null) {
-    Object.assign(this, { area, view: null, menuOpen: false, filterOpen: false, open: null, selection: null, said: null, c4: null, popoverAt: Date.now() });
+    Object.assign(this, { area, view: null, menuOpen: false, filterOpen: false, open: null, selection: null, said: null, c4: null, behaviour: null, popoverAt: Date.now() });
     // A read already under way for another area is set aside.
     const reread = area !== this.areaRead;
     if (reread) {
@@ -583,6 +591,7 @@ export default class DevbookTab extends View {
       this.treeSeq++;
     }
     if (!cx) return;
+    if (area === "quality") this.openQuality(cx);
     if (reread) this.tick(cx);
     cx.notify();
   }
@@ -590,13 +599,12 @@ export default class DevbookTab extends View {
   // Opens a view of the picked area (navigator.js VIEWS) in place of its list.
   openView(view, cx) {
     Object.assign(this, { view, areaPicked: true, filterOpen: false, open: null, selection: null, said: null, c4: null, fromC4: false });
-    if (view === "c4") openC4Area(this, cx);
-    else this.openQuality(cx);
+    openC4Area(this, cx);
     cx.notify();
   }
 
-  // Back from a view to what it was opened over: a C4 view to the chapter or the Quality view whose
-  // card or chip opened it, else a view to its area's list.
+  // Back from a view to what it was opened over: a C4 view to the chapter, Behaviour or Quality
+  // view it was opened over, else a view to its area's list.
   closeView(cx) {
     if (this.blocked(cx)) return;
     if (this.c4 && (this.open || this.view !== "c4")) Object.assign(this, { c4: null, selection: null, said: null });
@@ -604,7 +612,94 @@ export default class DevbookTab extends View {
     cx.notify();
   }
 
-  // The Quality view: the proof per boundary from the evidence branch's trace (./quality-proof.js),
+  // A context's Behaviour row: its view takes the body until the back bar closes it.
+  openBehaviour(context, label, cx) {
+    this.behaviour = { context, label, root: "features", unfolded: new Set(), rung: null, from: 0, graph: null, problem: null };
+    this.behaviourScroll.scroll_to_item(0);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      await this.loadBehaviour(cx);
+      cx.notify();
+    });
+  }
+
+  // Reads the open Behaviour view's graph, again with every tree read. Each read is numbered, so a
+  // slow answer never replaces a newer one; a failed one keeps the graph shown and says why.
+  async loadBehaviour(cx) {
+    const { root, source, listing } = this;
+    const { context } = this.behaviour;
+    const seq = ++this.behaviourSeq;
+    const current = () => this.behaviour?.context === context && this.root === root && this.behaviourSeq === seq;
+    const committed = source === "worktree"
+      ? (file) => readTextFile(`${root}/${file}`)
+      : async (file) => {
+        const out = listing?.commit ? await exec("git", ["-C", root, "show", `${listing.commit}:${file}`], { timeout: 10_000 }) : null;
+        return out?.code === 0 ? out.stdout : null;
+      };
+    try {
+      const graph = await readBehaviour({
+        root, paths: behaviourFilesOf(this.allPaths(), context), read: this.reader(source, root, listing), readCommitted: committed,
+        readText: readTextFile, exec, inSlices: (items, work) => inSlices(items, work, cx),
+      });
+      if (!current()) return;
+      this.behaviour = { ...this.behaviour, graph, problem: null };
+      this.behaviourRows();
+    } catch (e) {
+      if (current()) this.behaviour = { ...this.behaviour, problem: failure(e) };
+    }
+  }
+
+  // The lines the Behaviour view draws. What changes them asks for them first, so a render, which
+  // herdr allows the least time, finds them ready.
+  behaviourRows() {
+    const { graph, root, unfolded, rung } = this.behaviour;
+    return graph ? this.kept("behaviour-rows", [graph, root, unfolded, rung], () => rowsOf(graph, { root, unfolded, rung })) : null;
+  }
+
+  // The Behaviour view under a bar back to the area's list.
+  behaviourBody(t) {
+    const b = this.behaviour;
+    const change = (patch, cx) => {
+      this.behaviour = { ...this.behaviour, ...patch };
+      this.behaviourRows();
+      cx.notify();
+    };
+    const guarded = (act) => (...args) => { if (!this.blocked(args.at(-1))) act(...args); };
+    const files = behaviourFilesOf(this.allPaths(), b.context).map((path) => ({
+      path, name: chapterName(path), notes: this.treeChapter(path)?.openNotes ?? 0, mine: Boolean(this.related?.paths?.has(path)),
+    }));
+    const on = {
+      set: guarded((patch, cx) => {
+        // Another root, mark or page starts at its top.
+        if ("root" in patch || "rung" in patch || "from" in patch) this.behaviourScroll.scroll_to_item(0);
+        change("root" in patch || "rung" in patch ? { from: 0, ...patch } : patch, cx);
+      }),
+      toggle: guarded((id, cx) => {
+        const unfolded = new Set(this.behaviour.unfolded);
+        if (!unfolded.delete(id)) unfolded.add(id);
+        change({ unfolded }, cx);
+      }),
+      show: guarded((root, ids, cx) => {
+        change({ root, rung: null, unfolded: new Set([...this.behaviour.unfolded, ...ids]) }, cx);
+        const rows = this.behaviourRows();
+        const at = Math.max(0, rows.findIndex((r) => r.id === ids.at(-1)));
+        const from = Math.floor(at / LINES) * LINES;
+        const shown = { ...this.behaviour, from };
+        this.behaviour = shown;
+        this.behaviourScroll.scroll_to_item(at - from);
+        // Shown at the pane's foot it would hide what it holds: a few lines past it come in too.
+        cx.timer.after(60, (cx) => { if (this.behaviour !== shown) return; this.behaviourScroll.scroll_to_item(Math.min(at - from + 5, Math.min(LINES, rows.length - from) - 1)); cx.notify(); });
+      }),
+      openFile: guarded((path, cx) => this.openChapter(path, cx)),
+      openRule: guarded((path, anchor, cx) => this.openClaim({ path, anchor }, cx)),
+    };
+    const back = placeLabel(this.area);
+    return v_flex().id("devbook-behaviour").flex_1().min_h(0)
+      .child(this.backTo(t, back, `Back to the ${back} list`, `${b.label} · Behaviour`, null, (cx) => { if (!this.blocked(cx)) { this.behaviour = null; cx.notify(); } }))
+      .child(behaviourPane(t, b, this.behaviourRows(), files, on, this.behaviourScroll));
+  }
+
+  // The Quality area: the proof per boundary from the evidence branch's trace (./quality-proof.js),
   // read from the session's checkout, held per commit by readProof.
   openQuality(cx) {
     cx.spawn(async (cx) => {
@@ -645,7 +740,7 @@ export default class DevbookTab extends View {
     const record = await this.recordFacts(open.path, markdown);
     const diagrams = await this.diagramFacts(open.path, markdown);
     const model = chapterOf(open.path, markdown);
-    await this.readyLinks(model);
+    await this.readyLinks(model, markdown);
     if (this.open?.path !== open.path || this.root !== root || this.repository !== repository) return;
     // A selection's range is the body's: once the title or meta above it changed length, it no
     // longer points at the words the reader chose. A selection in one block of the arc42 view, or in
@@ -801,7 +896,7 @@ export default class DevbookTab extends View {
         if (current() && !this.delivery.has(path) && this.deliveryOf?.root === root) {
           this.delivery = new Map(this.delivery).set(path, chapterDelivery(path, text, this.deliveryOf.context, model.headings));
         }
-        await this.readyLinks(model);
+        await this.readyLinks(model, text);
         if (current()) this.open = { path, markdown: text, changedHere, base, record, diagrams, model };
       } catch (e) {
         if (current()) this.open = { path, markdown: null, error: failure(e) };
@@ -979,7 +1074,7 @@ export default class DevbookTab extends View {
   // its count, the search, and the delivery-state filter's button, badged with the states off.
   topBar(t, nav) {
     const picked = this.areas(nav).find((a) => a.selected) ?? this.areas(nav)[0];
-    const list = !this.view && !this.c4;
+    const list = !this.view && !this.c4 && !isViewArea(this.area);
     return h_flex().id("devbook-bar").flex_none().h(40).px(10).gap(6).items_center().border_b(1).border_color(t.border)
       .child(h_flex().id("area-menu-button").flex_none().h(28).px(10).gap(6).items_center().rounded(6).border(1).border_color(colors.primary)
         .cursor_pointer().hover((s) => s.bg(t.hover))
@@ -1063,10 +1158,15 @@ export default class DevbookTab extends View {
     return this.kept("links", [model, models, JSON.stringify(entries)], () => linksOf(model, { models, entries }));
   }
 
-  // Works the LINKS row out on a script turn of its own, ahead of the render that first draws it.
-  async readyLinks(model) {
+  // Works the LINKS row, and a requirements or invariants chapter's rules, out on script turns of
+  // their own, ahead of the render that first draws them.
+  async readyLinks(model, markdown) {
     const pause = async () => { if (this.sleep) await this.sleep(0); };
     await pause();
+    if (ruleKindOf(model)) {
+      readyRules(model, markdown);
+      await pause();
+    }
     this.linkChips(model);
     await pause();
   }
@@ -1107,11 +1207,14 @@ export default class DevbookTab extends View {
         continue;
       }
       const on = this.open?.path === r.path;
-      list.child(h_flex().id(`chapter-${r.path}`).gap(8).h(26).pl(indent).pr(8).items_center().rounded(4).cursor_pointer()
+      list.child(h_flex().id(`chapter-${r.key}`).gap(8).h(26).pl(indent).pr(8).items_center().rounded(4).cursor_pointer()
         .when(on, (el) => el.bg(t.selected))
         .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
-        .tooltip(r.path)
-        .on_click((_e, cx) => { if (!this.blocked(cx)) this.openChapter(r.path, cx); })
+        .tooltip(r.path ?? "Features, requirements with their proof, and journeys, as one graph")
+        .on_click((_e, cx) => {
+          if (this.blocked(cx)) return;
+          if (r.behaviour) this.openBehaviour(r.behaviour, r.context, cx); else this.openChapter(r.path, cx);
+        })
         .child(div().w(10).flex_none())
         .when(Boolean(r.tag), (el) => el.child(div().w(30).flex_none().text_size(10).font_weight(fontWeight.semibold).text_color(t.dim).child(r.tag)))
         .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(r.label))
@@ -1222,7 +1325,8 @@ export default class DevbookTab extends View {
   content(t, nav) {
     if (this.c4) return this.viewBody(t, c4Pane(this, t));
     if (this.open) return v_flex().id("devbook-reading").flex_1().min_h(0).child(this.backBar(t)).child(this.chapter(t));
-    if (this.view === "quality") return this.viewBody(t, this.qualityBody(t));
+    if (this.behaviour) return this.behaviourBody(t);
+    if (this.area === "quality") return this.qualityBody(t);
     if (this.view === "c4") {
       return this.viewBody(t, v_flex().flex_1().min_h(0).p(14).gap(10).child(div().text_size(12).text_color(t.muted).child("The C4 view is closed."))
         .child(this.button(t, "c4-reopen", "Open the C4 view", true, true, (cx) => openC4Area(this, cx))));
@@ -1230,33 +1334,42 @@ export default class DevbookTab extends View {
     return this.tree(t, nav);
   }
 
-  // A view under its back bar, which names what closeView returns to.
+  // What lies under an open chapter or C4 view, as a back button's [label, tooltip]: the Behaviour
+  // view, else the area's view or list.
+  underneath() {
+    if (this.behaviour) return ["Behaviour", `Back to ${this.behaviour.label}'s Behaviour view`];
+    const label = placeLabel(this.area, this.view);
+    return [label, `Back to the ${label} ${this.view || isViewArea(this.area) ? "view" : "list"}`];
+  }
+
+  // The C4 view under its back bar, which names what closeView returns to.
   viewBody(t, body) {
-    const under = this.c4 && this.view !== "c4" ? this.view : null;
-    const [label, kind] = this.c4 && this.open ? [chapterName(this.open.path), "chapter"] : [placeLabel(this.area, under), under ? "view" : "list"];
+    const area = placeLabel(this.area);
+    const chapter = this.open ? chapterName(this.open.path) : null;
+    const [label, tooltip] = this.view === "c4" ? [area, `Back to the ${area} list`]
+      : chapter ? [chapter, `Back to the ${chapter} chapter`] : this.underneath();
     return v_flex().id("devbook-view").flex_1().min_h(0)
-      .child(this.backTo(t, label, kind, placeLabel(this.area, this.c4 ? "c4" : this.view), null, (cx) => this.closeView(cx)))
+      .child(this.backTo(t, label, tooltip, "C4", null, (cx) => this.closeView(cx)))
       .child(body);
   }
 
   // Over an open chapter: back to the list or view it was opened from, and the chapter's name.
   backBar(t) {
+    const [label, tooltip] = this.fromC4 ? ["C4", "Back to the C4 view"] : this.underneath();
     const path = this.open.path;
-    const view = this.fromC4 ? "c4" : this.view;
-    return this.backTo(t, placeLabel(this.area, view), view ? "view" : "list", chapterName(path), path, (cx) => this.closeChapter(cx));
+    return this.backTo(t, label, tooltip, chapterName(path), path, (cx) => this.closeChapter(cx));
   }
 
-  // A back bar: the button to `label`, a `kind` ("list", "view" or "chapter"), then what is shown now.
-  backTo(t, label, kind, name, tooltip, onBack) {
+  // The 30 px bar over a view: a button back, and what is shown.
+  backTo(t, label, tooltip, title, path, onBack) {
     return h_flex().id("devbook-back-bar").flex_none().h(30).px(10).gap(8).items_center().border_b(1).border_color(t.border)
       .child(h_flex().id("devbook-back").flex_none().h(24).px(8).gap(4).items_center().rounded(5).border(1).border_color(t.strong)
         .cursor_pointer().hover((s) => s.bg(t.hover))
-        .tooltip(`Back to the ${label} ${kind}`)
+        .tooltip(tooltip)
         .on_click((_e, cx) => onBack(cx))
         .child(svg("mods/backlog-devbook/chevron-left.svg").size(10))
         .child(div().text_size(12).child(label)))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted)
-        .when(Boolean(tooltip), (el) => el.tooltip(tooltip)).child(name));
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).when(Boolean(path), (el) => el.tooltip(path)).child(title));
   }
 
   closeChapter(cx) {
@@ -1537,6 +1650,6 @@ export default class DevbookTab extends View {
         .child(div().truncate().child(footer)))
       // The popovers last, so they draw over the body.
       .when(this.menuOpen, (el) => el.child(this.areaMenu(t, nav)))
-      .when(this.filterOpen && !this.view && !this.c4, (el) => el.child(this.stateFilter(t, nav)));
+      .when(this.filterOpen && !this.view && !this.c4 && !isViewArea(this.area), (el) => el.child(this.stateFilter(t, nav)));
   }
 }

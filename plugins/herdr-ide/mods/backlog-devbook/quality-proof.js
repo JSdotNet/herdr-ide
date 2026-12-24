@@ -10,6 +10,7 @@
 //   parseTrace(text) → table | null           one trace.json, as DevbookTraceTable.Parse reads it
 //   pickTrace(tables) → table | null          the default branch's latest run among several
 //   traceFilesOf(lsTree) → [path]             the trace.json files a `git ls-tree -r` lists
+//   runFoldersOf(lsTree), pickRunFolder(manifests)   the journey runs to read without a trace
 //   ruleDocumentsOf(lsFiles) → [path]         the chapter files claims are read from
 //   configuredTestingLevel(configText) → n    policy testing.level of .devbook/config.json
 //   proofReadingOf({ trace, chapters, contexts, testingLevel }) → reading
@@ -186,6 +187,22 @@ export function pickTrace(tables) {
 export const traceFilesOf = (lsTree) => String(lsTree ?? "").split(/\r?\n/).map((l) => l.trim())
   .filter((l) => l && /(^|\/)trace\.json$/i.test(l));
 
+// The run folders a `git ls-tree -r --name-only <ref>` lists that hold journey runs.
+export const runFoldersOf = (lsTree) => [...new Set(String(lsTree ?? "").split(/\r?\n/)
+  .map((l) => /^([^/]+)\/journeys\/.+\/run\.json$/.exec(l.trim())?.[1]).filter(Boolean))];
+
+// The folder whose journey runs to read when no trace says: pickTrace's choice over `manifests`,
+// [{ folder, text }] with each folder's manifest.json. { folder, commit }, or null without one.
+export function pickRunFolder(manifests) {
+  const picked = pickTrace((manifests ?? []).map(({ folder, text }) => {
+    let said = null;
+    try { said = JSON.parse(text); } catch { /* A folder without a readable manifest still holds its runs. */ }
+    const ranAt = new Date(said?.ranAt ?? NaN);
+    return { folder, branch: said?.branch ?? null, ranAt: Number.isNaN(ranAt.getTime()) ? null : ranAt, commit: String(said?.commit ?? folder).slice(0, 7) };
+  }));
+  return picked && { folder: picked.folder, commit: picked.commit };
+}
+
 // How far a row's proof reached (DevbookTraceRow.Rung): a skipped test did not run.
 export function rungOf(row) {
   const linked = (row?.linked ?? []).length > 0;
@@ -279,7 +296,7 @@ function journeyCount(lines) {
 }
 
 // The trace's rule rows by `path#anchor`, the path canonical and lower-cased.
-function rowsByAddress(trace) {
+export function rowsByAddress(trace) {
   const rows = new Map();
   for (const row of trace?.rows ?? []) {
     if (!kindOf(row.kind)) continue;

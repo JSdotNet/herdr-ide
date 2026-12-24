@@ -10,12 +10,13 @@ import { v_flex, h_flex } from "gpui-base";
 import { colors, fontWeight, state as ink } from "./backlog-theme.js";
 import {
   ARCHITECTURE, DEFAULT_REF, NO_TEST, configuredTestingLevel, flagLabel, flagsShown, headlineOf, ladderOf, parseTrace,
-  pickTrace, proofMarkOf, proofReadingOf, ruleDocumentsOf, shapeOf, traceFilesOf,
+  pickRunFolder, pickTrace, proofMarkOf, proofReadingOf, ruleDocumentsOf, runFoldersOf, shapeOf, traceFilesOf,
 } from "./quality-proof.js";
 
 // The refs tried, in order: the remote's evidence branch, then a local one.
 const REFS = ["origin/evidence/main", DEFAULT_REF];
-const kept = new Map(); // root|sha → trace table
+const kept = new Map(); // root|sha → { trace, folder, commit, runs }, a commit's
+const runTexts = new Map(); // root|sha|file → a run.json's text
 
 const git = (exec, root, args) => exec("git", ["-C", root, ...args], { timeout: 30_000 }).catch(() => null);
 const ok = (out) => out?.code === 0 ? String(out.stdout ?? "") : null;
@@ -38,15 +39,46 @@ async function readTrace(root, exec) {
     const sha = ok(await git(exec, root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]))?.trim();
     if (!sha) continue;
     const key = `${root}|${sha}`;
-    if (kept.has(key)) return { trace: kept.get(key), ref, reason: kept.get(key) ? null : `${DEFAULT_REF} holds no trace.json this tab can read.` };
-    const files = traceFilesOf(ok(await git(exec, root, ["ls-tree", "-r", "--name-only", sha])));
+    const reasonOf = (trace) => (trace ? null : `${DEFAULT_REF} holds no trace.json this tab can read.`);
+    if (kept.has(key)) return { ...kept.get(key), sha, ref, reason: reasonOf(kept.get(key).trace) };
+    const listing = ok(await git(exec, root, ["-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", sha]));
+    const files = traceFilesOf(listing);
     const tables = await Promise.all(files.map(async (f) => parseTrace(ok(await git(exec, root, ["show", `${sha}:${f}`])) ?? "")));
     const trace = pickTrace(tables);
     if (trace) trace.evidenceRef = DEFAULT_REF;
-    kept.set(key, trace);
-    return { trace, ref, reason: trace ? null : `${DEFAULT_REF} holds no trace.json this tab can read.` };
+    // The picked trace's folder: the journey runs published with it are under its journeys/. Runs
+    // published without a readable trace are still the evidence, off the newest folder of them.
+    const traced = trace ? files[tables.indexOf(trace)].split("/").slice(0, -1).join("/") : null;
+    const picked = trace ? { folder: traced, commit: traced.slice(0, 7) }
+      : pickRunFolder(await Promise.all(runFoldersOf(listing).map(async (f) => ({ folder: f, text: ok(await git(exec, root, ["show", `${sha}:${f}/manifest.json`])) }))));
+    const { folder, commit } = picked ?? { folder: null, commit: null };
+    const runs = new Set(folder ? String(listing ?? "").split(/\r?\n/).filter((f) => f.startsWith(`${folder}/journeys/`) && f.endsWith("/run.json")) : []);
+    kept.set(key, { trace, folder, commit, runs });
+    return { trace, folder, commit, runs, sha, ref, reason: reasonOf(trace) };
   }
-  return { trace: null, ref: null, reason: `No ${DEFAULT_REF} branch here: fetch it, or no run has published one.` };
+  return { trace: null, folder: null, commit: null, runs: new Set(), sha: null, ref: null, reason: `No ${DEFAULT_REF} branch here: fetch it, or no run has published one.` };
+}
+
+// What the Behaviour view (./behaviour-pane.js) reads of the evidence branch: the same trace,
+// run(file) → the text of the run.json published for that repository path, null when none was, and
+// `commit`, the short sha those runs are of.
+export async function evidenceOf(root, exec) {
+  if (!root) return { trace: null, commit: null, run: async () => null };
+  const { trace, folder, commit, runs, sha } = await readTrace(root, exec);
+  return {
+    trace, commit,
+    run: async (file) => {
+      const path = `${folder}/journeys/${file}`;
+      if (!runs.has(path)) return null;
+      const key = `${root}|${sha}|${path}`;
+      if (!runTexts.has(key)) {
+        const text = ok(await git(exec, root, ["show", `${sha}:${path}`]));
+        if (text === null) return null;
+        runTexts.set(key, text);
+      }
+      return runTexts.get(key);
+    },
+  };
 }
 
 async function readChapters(root, exec, readText) {
@@ -56,8 +88,9 @@ async function readChapters(root, exec, readText) {
   return read.filter((c) => typeof c.markdown === "string");
 }
 
-async function readLevel(root, readText) {
-  if (!readText) return 1;
+// The repository's testing level, for when no trace names one.
+export async function readLevel(root, readText) {
+  if (!root || !readText) return 1;
   return configuredTestingLevel(await readText(`${root}/.devbook/config.json`).catch(() => null));
 }
 
@@ -71,9 +104,9 @@ const MARK_INK = Object.freeze({ proven: TONE.settled, passed: TONE.settled, lin
 const KIND_PLURAL = Object.freeze({ requirement: "Requirements", invariant: "Invariants", quality: "Quality scenarios" });
 const BAR_WIDTH = 480;
 
-const small = (text, colour = colors.textSecondary) => div().text_size(11).text_color(colour).child(text);
+export const small = (text, colour = colors.textSecondary) => div().text_size(11).text_color(colour).child(text);
 // A pill: the label in its tone, outlined in it.
-const pill = (id, text, colour) => div().id(id).flex_none().px(6).h(18).flex().items_center().rounded(9).border(1).border_color(colour)
+export const pill = (id, text, colour) => div().id(id).flex_none().px(6).h(18).flex().items_center().rounded(9).border(1).border_color(colour)
   .text_size(11).text_color(colour).child(text);
 
 // The pane for the picked boundary: `state` { reading, selected } — `reading` proofReadingOf's

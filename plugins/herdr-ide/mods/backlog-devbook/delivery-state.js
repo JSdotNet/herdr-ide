@@ -221,12 +221,16 @@ function rollUp(counts, { drift, building }) {
 // large chapter again is most of what herdr lets a script turn run.
 export function chapterDelivery(path, markdown, context = deliveryContext(), headings = headingsOf(markdown)) {
   const rules = rulesOf(markdown, headings).map((r) => ({ ...r, state: stateOf(path, r, context) }));
+  const ruleAt = new Map(rules.map((r) => [r.line, r]));
   const sections = [];
   headings.forEach((h, i) => {
     if (REQUIREMENT.test(h.text) || INVARIANT.test(h.text)) return;
-    const end = headings.findIndex((o, j) => j > i && o.level <= h.level);
-    const last = end < 0 ? Infinity : headings[end].line;
-    const under = rules.filter((r) => r.line > h.line && r.line < last);
+    // Only the headings under this one are looked at: a large chapter has hundreds.
+    const under = [];
+    for (let j = i + 1; j < headings.length && headings[j].level > h.level; j++) {
+      const rule = ruleAt.get(headings[j].line);
+      if (rule) under.push(rule);
+    }
     if (under.length === 0) return;
     const counts = tally(under.map((r) => r.state));
     // A file's own verdict is drawn at its level-1 heading, as DevbookSyncAdornment draws it.
