@@ -251,6 +251,17 @@ export function watchListOf({ sessions = [], records = [], now = Date.now() }) {
     });
 }
 
+// Whether a session's worktree is gone: no `.git` in its folder or in one above it, so a released
+// worktree whose folder was left behind counts as gone — unless it lies inside a clone — and a
+// session started in a subfolder does not. A session with no folder recorded is not known to be gone. `exists` answers for one path.
+export function worktreeGone(folder, exists) {
+  let at = String(folder ?? "").trim().replaceAll("\\", "/").replace(/\/+$/, "");
+  if (!at) return false;
+  if (!exists(at)) return true;
+  for (; at; at = at.slice(0, Math.max(at.lastIndexOf("/"), 0))) if (exists(`${at}/.git`)) return false;
+  return true;
+}
+
 // The latest in-progress run of a session's runs, or null.
 const liveRunOf = (runs) =>
   (runs ?? []).filter((r) => r?.inProgress || r?.status === "in_progress")

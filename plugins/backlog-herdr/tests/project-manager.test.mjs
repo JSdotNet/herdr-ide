@@ -18,7 +18,7 @@ import { fakeSessionHost } from "../../backlog-tools/resources/dispatch/assets/f
 
 const {
   aboutOf, blockedOf, checkInOf, closableEntries, closingPullRequests, answerArgsOf, digestLineOf, DIGEST_KINDS, entryHintOf, mergedSinceOf,
-  passUpOf, projectManagerGrantOf, repeatedStageOf, returnedOf, routeAll, routeQuestion, sessionOf, steerRefusal, stuckOf, watchListOf,
+  passUpOf, projectManagerGrantOf, repeatedStageOf, returnedOf, routeAll, routeQuestion, sessionOf, steerRefusal, stuckOf, watchListOf, worktreeGone,
   childStateOf, planChildRecordsOf,
 } = logic;
 
@@ -418,6 +418,14 @@ if (answers[tool]?.refused) { process.stderr.write(answers[tool].refused); proce
 process.stdout.write(JSON.stringify(answers[tool] ?? {}));
 `;
 
+// A linked worktree on disk, which a tick watches: a folder of that name holding a `.git` file.
+function worktree(name) {
+  const folder = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pm-worktree-")), name).replaceAll("\\", "/");
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, ".git"), "gitdir: x\n");
+  return folder;
+}
+
 function harness(answers, records = []) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "pm-call-"));
   fs.mkdirSync(path.join(home, ".config", "herdr-app", "backlog"), { recursive: true });
@@ -452,7 +460,7 @@ test("tick checks in as the project manager of its repository first, and a stop 
 test("tick lists its own sessions and questions under its repository, and queues nothing", () => {
   const { pm, calls, stateDir } = harness({
     check_in: { command: null },
-    list_sessions: { sessions: [{ id: MINE, title: "orchestrator-pm-roles:4 - Rework the tick", workingFolder: "D:/w/x", state: "Running", lastActivityAt: new Date().toISOString() }] },
+    list_sessions: { sessions: [{ id: MINE, title: "orchestrator-pm-roles:4 - Rework the tick", workingFolder: worktree("x"), state: "Running", lastActivityAt: new Date().toISOString() }] },
     list_needs_you: { questions: [question("Which folder?", { id: "q1" }), question("Budget left?", { id: "q2" })] },
   }, [{ transcriptId: MINE, repository: REPO, kind: "entry" }]);
   const r = pm("tick", REPO, "--session", "pm-session");
@@ -495,10 +503,34 @@ test("an answer Backlog refuses because the question's hold ended passes it to t
   assert.equal(fs.existsSync(path.join(stateDir, "digest")), false, "no local digest");
 });
 
+test("a worktree is gone with its folder, or once no .git is left in or above it; an unrecorded one is not known to be", () => {
+  const disk = new Set(["D:/w/live", "D:/w/live/.git", "D:/w/live/src", "D:/w/husk"]);
+  const gone = (folder) => worktreeGone(folder, (p) => disk.has(p));
+  assert.deepEqual(["D:/w/live", "D:\\w\\live\\", "D:/w/live/src", null, ""].map(gone), [false, false, false, false, false]);
+  assert.deepEqual(["D:/w/removed", "D:/w/husk", "D:/w/live/removed"].map(gone), [true, true, true]);
+});
+
+test("tick leaves out a session whose worktree is gone, and still routes its question", () => {
+  const removed = `${worktree("x")}-removed`;
+  const at = new Date().toISOString();
+  const { pm } = harness({
+    check_in: { command: null },
+    list_sessions: { sessions: [] },
+    list_needs_you: { questions: [question("Which folder?", { id: "q1", session: THEIRS })] },
+  }, [
+    { transcriptId: MINE, repository: REPO, kind: "entry", folder: worktree("kept"), state: "running", lastActivityAt: at },
+    { transcriptId: THEIRS, repository: REPO, kind: "entry", folder: removed, state: "running", lastActivityAt: at },
+  ]);
+  const r = pm("tick", REPO, "--session", "pm");
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual(r.out.watch.map((w) => w.id), [MINE]);
+  assert.deepEqual(r.out.questions.map((q) => [q.id, q.session]), [["q1", THEIRS]]);
+});
+
 test("watch flags its stuck sessions and blocked runs; steer refuses one not stuck, not its own, or a gate answer", () => {
   const { pm, file } = harness({
     check_in: { command: null },
-    list_sessions: { sessions: [{ id: MINE, title: "t", workingFolder: "D:/w/x", state: "Running", lastActivityAt: new Date(Date.now() - 45 * 60_000).toISOString() }] },
+    list_sessions: { sessions: [{ id: MINE, title: "t", workingFolder: worktree("x"), state: "Running", lastActivityAt: new Date(Date.now() - 45 * 60_000).toISOString() }] },
     list_needs_you: { questions: [] },
   }, [{ transcriptId: MINE, repository: REPO, kind: "entry" }]);
   assert.equal(pm("tick", REPO, "--session", "pm").status, 0);
@@ -953,8 +985,9 @@ test("tick watches a recorded plan's herdr children in its repository, and steer
     list_sessions: { sessions: [] },
     list_needs_you: { questions: [question("Which folder?", { id: "qc", session: CHILD })] },
   }, planRecords);
+  const a1 = worktree("a-1");
   const t = withTools(h, {
-    "ls --json --all": { terminals: planRows },
+    "ls --json --all": { terminals: planRows.map((row) => (row.address === "t2" ? { ...row, cwd: a1 } : row)) },
     "get t2 --json": { labels: planLabels.t2 },
     "get t3 --json": { labels: planLabels.t3 },
     "get t4 --json": { labels: planLabels.t4 },
@@ -966,7 +999,7 @@ test("tick watches a recorded plan's herdr children in its repository, and steer
   });
   const env = { BACKLOG_HERDR_PM_HC: path.join(h.home, "fake-tool.mjs") };
   // The child's transcript, last written an hour ago: the plan's account folder has none, ~/.claude has it.
-  const transcript = path.join(h.home, ".claude", "projects", "D--worktrees-herdr-Backlog-a-1", `${CHILD}.jsonl`);
+  const transcript = path.join(h.home, ".claude", "projects", a1.replace(/[^A-Za-z0-9]/g, "-"), `${CHILD}.jsonl`);
   fs.mkdirSync(path.dirname(transcript), { recursive: true });
   fs.writeFileSync(transcript, "{}\n");
   const hourAgo = new Date(Date.now() - 60 * 60_000);
@@ -1190,7 +1223,7 @@ test("release releases nothing when the limits cannot be read now, whatever the 
 
 test("tick watches a resumed plan's child while the orchestrator has recorded no new terminal", () => {
   const h = withTools(harness({ check_in: { command: null } }, [{ transcriptId: PLAN, repository: REPO, kind: "plan", folder: "D:/w/plan", terminal: null, previousTerminal: "t1" }]), {
-    "ls --json --all": { terminals: [{ address: "t1", parent: null, cwd: "D:/w/plan", state: "exited" }, { address: "t2", parent: "t1", cwd: "D:/w/child", state: "live", status: "working" }] },
+    "ls --json --all": { terminals: [{ address: "t1", parent: null, cwd: "D:/w/plan", state: "exited" }, { address: "t2", parent: "t1", cwd: worktree("child"), state: "live", status: "working" }] },
     "get t2 --json": { address: "t2", labels: planLabels.t2 },
     "remote get-url origin": "https://github.com/JSdotNet/Backlog.git\n",
   });
