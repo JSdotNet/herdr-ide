@@ -689,9 +689,9 @@ test("the view draws each delivery state's dot, the parked one in the brand yell
 
 test("a repository's + and its project manager's button show on hover only, the starting spinner always", () => {
   const main = fs.readFileSync(path.join(HERE, "main.js"), "utf8");
-  assert.equal(main.match(/this\.revealing\(h_flex\(\)\.id\(id\), id\)/g)?.length, 2);
+  assert.equal(main.match(/hoverItem\(h_flex\(\)\.id\(id\), this, id\)/g)?.length, 2);
   assert.match(main, /"Stop the project manager: closes its tab", shown\)/);
   assert.match(main, /"Start the project manager", shown\)/);
   assert.match(main, /"New session", this\.hovered === id\)/);
-  assert.match(main, /\.opacity\(shown \? 1 : 0\)\s*\.tooltip\(label\)/);
+  assert.match(main, /hoverButton\(button\(div\(\)\.id\(id\)\), shown\)/);
 });

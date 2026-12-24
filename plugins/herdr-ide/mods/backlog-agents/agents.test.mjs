@@ -33,13 +33,13 @@ test("Start and Stop are play and stop icon buttons, shipped beside the mod, the
   assert.doesNotMatch(main, /\.child\("(Start|Stop)"\)/);
 });
 
-test("a row's button and the header's gear show on hover only, and only turn transparent at rest", () => {
+test("a row's button and the header's gear show on hover only", () => {
   const main = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "main.js"), "utf8");
-  assert.match(main, /this\.revealing\(rowStyle\(h_flex\(\)\.id\(`agent-\$\{agent\.key\}`\)/);
+  assert.match(main, /hoverItem\(rowStyle\(h_flex\(\)\.id\(`agent-\$\{agent\.key\}`\), \{ selected, hover: opens \}\), this, agent\.key\)/);
   assert.match(main, /const shown = this\.hovered === agent\.key;/);
-  assert.match(main, /\.opacity\(shown \? 1 : 0\)\s*\.tooltip\(label\)/);
-  assert.match(main, /this\.revealing\(sectionHeader\(h_flex\(\)\.id\("agents-header"\)\), HEADER\)/);
-  assert.match(main, /id\("agents-settings"\)[^;]*?\.opacity\(this\.hovered === HEADER \? 1 : 0\)/);
+  assert.match(main, /hoverButton\(button\(div\(\)\.id\(id\)\), shown\)/);
+  assert.match(main, /hoverItem\(sectionHeader\(h_flex\(\)\.id\("agents-header"\)\), this, HEADER\)/);
+  assert.match(main, /hoverButton\(div\(\)\.id\("agents-settings"\), this\.hovered === HEADER\)/);
 });
 
 test("layout overrides set a folder, a pace and a skill; nonsense is ignored", () => {

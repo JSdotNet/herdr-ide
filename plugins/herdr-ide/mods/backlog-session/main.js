@@ -36,7 +36,7 @@ import os from "os";
 import { agents, appHome, checking, exec, focused, hc, home, layout, panes, props, readTextFile, run, shared, terminals, theme, window as app } from "herdr";
 import { claudeFoldersReader } from "./agent-settings.js";
 import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
-import { design, fonts, message, palette } from "./backlog-theme.js";
+import { design, fonts, hoverButton, hoverItem, message, palette } from "./backlog-theme.js";
 import {
   SELECTED, branchPullRequest, changesNothing, contextBreakdown, emptyFacts, followedSessionFrom, foldSubagentText, foldText, formatShare, formatTokens,
   ASK_GITHUB_MS, COUNT_CHANGES_MS, changesFromShortstat, checksLook, createPrState, createPrText, diffBase, formatCount, ghArguments, githubTarget, labelledSession, linesFromGrep, looseChanges,
@@ -180,6 +180,8 @@ export default class SessionSidebar extends View {
     this.askErrors = new Map();
     // The copy button that just copied: { id }, until its tick times out.
     this.copied = null;
+    // The id of the hovered fact or pull request row, whose button shows (./backlog-theme.js hoverItem).
+    this.hovered = null;
     if (checking()) return;
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     cx.timer.after(50, (cx) => this.tick(cx));
@@ -458,13 +460,15 @@ export default class SessionSidebar extends View {
       .when(note !== null, (el) => el.child(div().flex_shrink(1).min_w(0).max_w(120).truncate().text_size(12).text_color(t.muted).child(note)));
   }
 
-  // A small button that copies `text` and shows a tick for a moment.
-  copyButton(t, id, text, what) {
+  // A small button that copies `text`, on the row `item`: it shows while the pointer is there, and
+  // while its tick does.
+  copyButton(t, item, id, text, what) {
     const done = this.copied?.id === id;
-    return div().id(id).flex_none().w(22).h(22).flex().items_center().justify_center().rounded(4).cursor_pointer()
+    return hoverButton(div().id(id), done || this.hovered === item).flex_none().w(22).h(22).flex().items_center().justify_center().rounded(4).cursor_pointer()
       .text_color(done ? t.successText : t.muted)
       .hover((s) => s.bg(t.selected).text_color(t.foreground))
       .tooltip(done ? "Copied" : `Copy ${what}`)
+      .accessibility_label(done ? "Copied" : `Copy ${what}`)
       .on_click((_e, cx) => {
         cx.write_to_clipboard(text);
         const mark = { id };
@@ -518,15 +522,15 @@ export default class SessionSidebar extends View {
     const folder = facts.cwd || pane?.cwd;
     return v_flex()
       .child(this.heading(t, "Environment"))
-      .when(Boolean(folder), (el) => el.child(this.line(t, "session-folder", "folder",
+      .when(Boolean(folder), (el) => el.child(hoverItem(this.line(t, "session-folder", "folder",
         h_flex().gap(4).items_center()
           .child(div().flex_1().min_w(0).truncate().tooltip(folder).child(worktreeText(folder)))
-          .child(this.copyButton(t, "copy-folder", folder, "folder path")))))
-      .child(this.line(t, "session-branch", "branch",
+          .child(this.copyButton(t, "session-folder", "copy-folder", folder, "folder path"))), this, "session-folder")))
+      .child(hoverItem(this.line(t, "session-branch", "branch",
         h_flex().gap(4).items_center()
           .child(div().flex_1().min_w(0).truncate().font_family(fonts.mono).text_size(12).when(!branch, (d) => d.text_color(t.muted)).child(branch || "No branch"))
-          .when(Boolean(branch), (el) => el.child(this.copyButton(t, "copy-branch", branch, "branch name"))),
-        folder && branch ? "Worktree" : null));
+          .when(Boolean(branch), (el) => el.child(this.copyButton(t, "session-branch", "copy-branch", branch, "branch name"))),
+        folder && branch ? "Worktree" : null), this, "session-branch"));
   }
 
   // What the session changed and where it goes, as Claude Desktop's Changes section: a row for work no
@@ -678,9 +682,10 @@ export default class SessionSidebar extends View {
     const id = `pr-${pr.url}`;
     const title = pr.title ?? `Pull request #${pr.number}`;
     const where = [pr.repository, look?.text, pr.base && `into ${pr.base}`, fresh && "opened just now"].filter(Boolean).join(" · ");
-    const more = div().id(`${id}-more`).w(22).h(18).flex().items_center().justify_center().rounded(4).cursor_pointer()
-      .text_color(t.muted).hover((s) => s.bg(t.selected).text_color(t.foreground)).child("⋯");
-    return h_flex().id(id).px(8).py(5).gap(10).items_start().rounded(design.rowRadius)
+    const more = hoverButton(div().id(`${id}-more`), this.hovered === id || this.menu === `${id}-menu`).w(22).h(18).flex().items_center().justify_center().rounded(4).cursor_pointer()
+      .text_color(t.muted).hover((s) => s.bg(t.selected).text_color(t.foreground))
+      .tooltip("More").accessibility_label(`More for pull request #${pr.number}`).child("⋯");
+    return hoverItem(h_flex().id(id), this, id).px(8).py(5).gap(10).items_start().rounded(design.rowRadius)
       .when(fresh, (el) => el.bg(t.selected)).hover((s) => s.bg(t.raised))
       .child(div().id(`${id}-state`).w(16).pt(2).flex_none().text_color(tone).tooltip(look?.text ?? "GitHub has not said its state yet")
         .child(svg(`mods/backlog-session/${pr.state === "merged" ? "merged" : "pull-request"}.svg`).size(15)))

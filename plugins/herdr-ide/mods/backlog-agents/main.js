@@ -29,7 +29,7 @@ import { AGENTS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, resum
 import { accountFor, ensurePluginCacheFile, settingsFrom, settingsPath, settingsText, withFolder } from "./agent-settings.js";
 import { claudeFiles } from "./claude-files.js";
 import { installedFor, shownAgents } from "./installed-plugins.js";
-import { badge, button, fonts, message as messageStyle, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
+import { badge, button, fonts, hoverButton, hoverItem, message as messageStyle, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -384,7 +384,7 @@ export default class Agents extends View {
     const opens = !offer || (state === "stopped" && Boolean(row.terminal));
     const ink = offer ? t.muted : t.foreground;
     const shown = this.hovered === agent.key;
-    const el = this.revealing(rowStyle(h_flex().id(`agent-${agent.key}`), { selected, hover: opens }), agent.key)
+    const el = hoverItem(rowStyle(h_flex().id(`agent-${agent.key}`), { selected, hover: opens }), this, agent.key)
       .child(div().w(8).h(8).rounded(4).flex_none().bg(offer ? t.dim : t[DOT[state]] ?? t.unknown))
       .child(div().w(14).flex_none().text_color(ink).child(svg(`mods/backlog-agents/${agent.icon}.svg`).size(14)))
       .child(div().flex_1().truncate().text_color(ink).child(agent.title))
@@ -403,26 +403,14 @@ export default class Agents extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); this.stop(row); cx.notify(); }));
   }
 
-  // Notes the row the pointer is on, so its icon buttons show. Leaving a row clears only that row:
-  // the next one's entry can arrive first.
-  revealing(el, key) {
-    return el.on_hover((over, cx) => {
-      if (!over && this.hovered !== key) return;
-      this.hovered = over ? key : null;
-      cx.notify();
-    });
-  }
-
   // A square Start or Stop button holding its glyph (play.svg, stop.svg beside the mod); its label
-  // is the tooltip and what a screen reader says. Not `shown`, it is only transparent: the row keeps
-  // its layout and a screen reader still finds it.
+  // is the tooltip and what a screen reader says. It shows while `shown`.
   iconButton(id, glyph, label, shown) {
-    return button(div().id(id))
+    return hoverButton(button(div().id(id)), shown)
       .h(22)
       .w(22)
       .px(0)
       .flex_none()
-      .opacity(shown ? 1 : 0)
       .tooltip(label)
       .accessibility_label(label)
       .child(svg(`mods/backlog-agents/${glyph}.svg`).size(12));
@@ -443,11 +431,10 @@ export default class Agents extends View {
       .font_family(fonts.base)
       .text_size(13)
       .text_color(t.foreground)
-      .child(this.revealing(sectionHeader(h_flex().id("agents-header")), HEADER)
+      .child(hoverItem(sectionHeader(h_flex().id("agents-header")), this, HEADER)
         .child(div().flex_1().child("2 · AGENTS"))
         .when(needs > 0, (el) => el.child(badge(div()).child(String(needs))))
-        .child(div().id("agents-settings").flex_none().p(2).rounded(5).text_color(t.dim).cursor_pointer()
-          .opacity(this.hovered === HEADER ? 1 : 0)
+        .child(hoverButton(div().id("agents-settings"), this.hovered === HEADER).flex_none().p(2).rounded(5).text_color(t.dim).cursor_pointer()
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .tooltip("Backlog agents settings")
           .on_click((_e, cx) => {

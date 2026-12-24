@@ -33,7 +33,7 @@ import { launchProfile, settingsFrom, settingsPath } from "./agent-settings.js";
 import { claudeFiles } from "./claude-files.js";
 import { MergedEntries, freshnessOf, readPlan } from "./plan-file.js";
 import { RunFiles } from "./runs.js";
-import { badge, button, colors, fonts, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
+import { badge, button, colors, fonts, hoverButton, hoverItem, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
 import { labelledSession, worktreeKey } from "./run-state.js";
 import { AGENT_LABEL, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, UNREAD, cloneFolderOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, markedRead, newTranscriptId, ownerNameOf, progressOf, providerIconOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
 
@@ -528,7 +528,7 @@ export default class Projects extends View {
     const m = group.manager;
     const id = `manager-${group.repository}`;
     const shown = this.hovered === id;
-    const head = this.revealing(h_flex().id(id), id)
+    const head = hoverItem(h_flex().id(id), this, id)
       .h(30)
       .pl(28)
       .pr(8)
@@ -565,26 +565,14 @@ export default class Projects extends View {
     run(OPEN_NEW_SESSION);
   }
 
-  // Notes the row the pointer is on, so its icon buttons show. Leaving a row clears only that row:
-  // the next one's entry can arrive first.
-  revealing(el, key) {
-    return el.on_hover((over, cx) => {
-      if (!over && this.hovered !== key) return;
-      this.hovered = over ? key : null;
-      cx.notify();
-    });
-  }
-
   // A square icon button holding its glyph; its label is the tooltip and what a screen
-  // reader says. Not `shown`, it is only transparent: the row keeps its layout and a screen reader
-  // still finds it.
+  // reader says. It shows while `shown`.
   iconButton(id, glyph, label, shown) {
-    return button(div().id(id))
+    return hoverButton(button(div().id(id)), shown)
       .h(22)
       .w(22)
       .px(0)
       .flex_none()
-      .opacity(shown ? 1 : 0)
       .tooltip(label)
       .accessibility_label(label)
       .child(glyph);
@@ -694,7 +682,7 @@ export default class Projects extends View {
     const key = `repo:${group.repository}`;
     const open = !this.folded.has(key);
     const id = `repo-${group.repository}`;
-    const head = this.revealing(h_flex().id(id), id)
+    const head = hoverItem(h_flex().id(id), this, id)
       .h(30)
       .px(8)
       .gap(8)
