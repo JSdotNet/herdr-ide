@@ -1,5 +1,5 @@
 // Which tool rows the chat shows and which it collapses into one summary row, without herdr.
-// main.js draws the header's group chips and the run rows; filter.test.mjs holds the rules.
+// main.js draws the header's filter dropdown and the run rows; filter.test.mjs holds the rules.
 //
 // Each item is a message (yours, Claude's, a note, a question: always shown) or a call in one of
 // GROUPS. The person picks per group "show" or "collapse"; a stretch of consecutive collapsed
@@ -14,7 +14,7 @@ const COMMANDS = new Set(["Bash", "PowerShell", "BashOutput", "KillShell"]);
 const READING = new Set(["Read", "Grep", "Glob", "WebFetch", "WebSearch", "LSP", "NotebookRead", "ListMcpResourcesTool", "ReadMcpResourceTool"]);
 const names = (set) => [...set].join(", ");
 
-// The groups in the header chips' order: `label` is its chip, `tools` what its tooltip says it
+// The groups in the filter dropdown's order: `label` is its row, `tools` what its tooltip says it
 // holds, `one` / `many` the run row's words.
 export const GROUPS = [
   { id: "failed", label: "Failed", tools: "any call whose result is an error", one: "failed", many: "failed" },
@@ -61,8 +61,8 @@ export function lookGroups(look) {
   return groups;
 }
 
-// The ⚙ settings Reset: every choice back to its default but the groups, which only the header
-// chips' own Reset touches. `stored` is chat.look as saved (an old `tools` migrates).
+// The ⚙ settings Reset: every choice back to its default but the groups, which only the filter
+// dropdown's own Reset touches. `stored` is chat.look as saved (an old `tools` migrates).
 export function lookReset(stored) {
   return { groups: lookGroups(stored) };
 }
@@ -123,7 +123,7 @@ export function seekRows(build, id, open) {
   return rows;
 }
 
-// A run row's words: "7 steps · 3 commands · 4 reading", the groups in the chips' order.
+// A run row's words: "7 steps · 3 commands · 4 reading", the groups in the dropdown's order.
 export function runSummary(entries) {
   const counts = new Map();
   for (const [item] of entries) {
@@ -138,65 +138,20 @@ export function runSummary(entries) {
   return parts.join(" · ");
 }
 
-// A group chip's tooltip: "Commands: Bash, PowerShell, … — collapsed; click to show".
-export function chipTip(id, choice) {
+// A filter row's tooltip: "Commands: Bash, PowerShell, … — collapsed; click to show".
+export function groupTip(id, choice) {
   const { label, tools } = GROUPS.find((g) => g.id === id);
   return choice === "collapse" ? `${label}: ${tools} — collapsed; click to show` : `${label}: ${tools} — shown; click to collapse`;
 }
 
-// Whether any group is set other than its default: the chips' Reset shows only then.
+// The filter button's tooltip, naming the groups that show: "Filter tool calls (shown: Failed, Changes)".
+export function filterTip(groups) {
+  const shown = GROUPS.filter(({ id }) => groups[id] === "show").map((g) => g.label);
+  return `Filter tool calls (shown: ${shown.length === GROUPS.length ? "all" : shown.join(", ") || "none"})`;
+}
+
+// Whether any group is set other than its default: the dropdown's Reset shows, and its button is
+// lit, only then.
 export function groupsChanged(groups) {
   return GROUPS.some(({ id }) => groups[id] !== GROUP_DEFAULTS[id]);
-}
-
-// The chips as main.js draws them (groupChips builds them from these): text 11 px (a character
-// taken as `char` of it, wide enough for the UI fonts), `padX` px padding and a `border` either
-// side, `height` px tall, `gap` px apart. Their row is measured with the Reset, so it does not move
-// to another line when the Reset shows.
-export const CHIP = { text: 11, char: 0.6, padX: 5, border: 1, height: 18, gap: 3 };
-export function chipsWidth({ char = CHIP.char * CHIP.text } = {}) {
-  const labels = [...GROUPS.map((g) => g.label), "Reset"];
-  return labels.reduce((w, label) => w + label.length * char + 2 * (CHIP.padX + CHIP.border), 0) + (labels.length - 1) * CHIP.gap;
-}
-
-// The chat's header as main.js draws it (its header and `button` are built from these, so the
-// room chipsFit leaves cannot drift from the header): `padX` px padding either side, `gap` px
-// between its parts, the state dot `dot` px, then the title column, then `icons` icons (search, ⚙)
-// each `icon` px padded `iconPad` px, then, beside a pane that is not stacked, the Terminal button.
-export const HEADER = { padX: 12, gap: 8, dot: 8, icon: 14, iconPad: 4, icons: 2 };
-export const BUTTON = { padX: 10, text: 12 };
-export const TERMINAL = "Terminal";
-
-// A text button's width (main.js `button`): its label, by the chips' character width, and padding.
-export function buttonWidth(label) {
-  return label.length * CHIP.char * BUTTON.text + 2 * BUTTON.padX;
-}
-
-// What the header's parts other than the title column take: the padding, the dot and the gaps, the
-// icons, and the Terminal button when `terminal` (its label) shows. A fork note is not counted: it
-// gives way to the chips (see chipsRoom), so a note that comes and goes never moves them.
-export function headerReserved({ terminal = null } = {}) {
-  const icon = HEADER.icon + 2 * HEADER.iconPad;
-  return 2 * HEADER.padX + HEADER.dot + HEADER.gap + HEADER.icons * (HEADER.gap + icon)
-    + (terminal ? HEADER.gap + buttonWidth(terminal) : 0);
-}
-
-// The least the subtitle keeps beside the chips ("Claude Code · <repository> · <state>" cut short),
-// and the gap between them.
-export const SUBTITLE_MIN = 160;
-export const SUBTITLE_GAP = 8;
-
-// Whether the chips go on the header's subtitle line, in a pane `width` px wide whose header's
-// other parts take `reserved` px (headerReserved); else they get a line of their own under the
-// header, which wraps them rather than cut one. A pane not yet measured: the subtitle line.
-export function chipsFit(width, reserved) {
-  if (width == null) return true;
-  return width >= reserved + chipsWidth() + SUBTITLE_GAP + SUBTITLE_MIN;
-}
-
-// The least width the title column keeps while the chips are on the subtitle line: the chips and
-// their gap. A fork note shrinks (and truncates) before the column goes under it, taking at most
-// the subtitle's room, so it never pushes the chips out of view.
-export function chipsRoom() {
-  return chipsWidth() + SUBTITLE_GAP;
 }

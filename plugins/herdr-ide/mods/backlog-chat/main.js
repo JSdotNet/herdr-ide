@@ -28,12 +28,13 @@ import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, 
 import { cleanScreen, promptGone, pickMono, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel, turnOver, screenHeight, SCREEN_LINE, SCREEN_PAD } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
+import { VOICE_TOOLTIP, voiceNote, voiceScript } from "./voice.js";
 import { deliveryCommands, isDeliveryRun } from "./delivery-card.js";
 import { queuePick, cancelPick, queuedFor, statusOf, idleSince, canApply, nextPick, prune, queuedLabel, QUEUED_FOOTER, QUEUED_TOOLTIP } from "./deferred-picks.js";
 import { ANNOTATED, annotatedFor, attachmentsFrom, clipboardResult, clipboardScript, composeMessage, containerTarget, dockerCopyArgs, viewerRequestId, nameOf, withAttachments, withReplacedAttachment, withoutAttachment } from "./attachments.js";
 import ImageViewer from "./image-viewer.js";
 import { hostPath, imagePathsIn, imagePathsOfTool } from "./image-view.js";
-import { AGENT_TOOLS, BUTTON, CHIP, GROUPS, GROUP_DEFAULTS, HEADER, TERMINAL, chipTip, chipsFit, chipsRoom, collapseRuns, forgetRuns, groupsChanged, headerReserved, lookGroups, lookReset, runKey, runSummary, seekRows } from "./filter.js";
+import { AGENT_TOOLS, GROUPS, GROUP_DEFAULTS, collapseRuns, filterTip, forgetRuns, groupTip, groupsChanged, lookGroups, lookReset, runKey, runSummary, seekRows } from "./filter.js";
 import { closesFence, fenceOpener, hardBreaks } from "./markdown.js";
 
 // Backlog's open questions are read at most this often while the chat shows; after a failure (the
@@ -53,7 +54,7 @@ const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, 
 // The chat's look, shared by every copy and kept across restarts; the ⚙ popup changes it.
 // size: the message text in px (the rest scales with it); font: "ui", "mono" (the terminals') or a family on this computer;
 // width: "full" or "narrow" (a readable column); groups: each tool group's rows "show" or
-// "collapse" (./filter.js GROUPS; the header's chips change them);
+// "collapse" (./filter.js GROUPS; the header's filter dropdown changes them);
 // accent: a key of ACCENTS; mine (your messages): "box", "tint" or "bar"; bg: the color
 // behind the messages, "theme" or a "#rrggbb"; fg: the text color, "theme" or a "#rrggbb" (a picked
 // accent, "#rrggbb" background or text color is the whole app's: syncColors);
@@ -382,6 +383,10 @@ function caretAfter(was, now) {
   while (b < was.length - a && b < now.length - a && was[was.length - 1 - b] === now[now.length - 1 - b]) b++;
   return now.length - b;
 }
+
+// The header's measures, in px: its side padding, the gap between its parts, the state dot, and
+// each icon with the padding around it.
+const HEADER = { padX: 12, gap: 8, dot: 8, icon: 14, iconPad: 4 };
 
 // AGENT_TOOLS (./filter.js) start a sub-agent; its card opens the sub-agent's own conversation,
 // read from <session>/subagents/agent-<id>.jsonl.
@@ -863,6 +868,8 @@ export default class ClaudeChat extends View {
     this.disk = new Map();
     // The "+" menu: null (closed), "root", "plugins" or { plugin: name } (that plugin's skills).
     this.plus = null;
+    // Whether the header's filter dropdown is open.
+    this.filterOpen = false;
     // The "/word" being typed, anywhere in the box (see slashAt), or null.
     this.slash = null;
     // The right-click menu over the log: { x, y (in the log), text (the message under the pointer),
@@ -964,7 +971,7 @@ export default class ClaudeChat extends View {
     this.model = kept.model ?? null; this.effort = kept.effort ?? null;
     // The permission mode as the transcript's last user line carried it, and as Claude's footer
     // last showed it (see modeNow).
-    this.modeSaid = kept.modeSaid ?? null; this.modeSeen = kept.modeSeen ?? null; this.modeDrop = false;
+    this.modeSaid = kept.modeSaid ?? null; this.modeSeen = kept.modeSeen ?? null; this.modeDrop = false; this.filterOpen = false;
     this.fill = kept.fill ?? null;
     this.drop = null; this.pickNote = null;
     this.missing = kept.missing ?? false;
@@ -1724,46 +1731,57 @@ export default class ClaudeChat extends View {
   // The header's title line: the tab name a dispatcher gave its session, else Backlog's title for
   // it (`sessionTitle`), its prefix coloured as the design's Chat artboard draws it — a plan's bare
   // `+tag` is the prefix alone, truncated in the rest's place; then the session's repository as
-  // Backlog knows it, else herdr's space, and herdr's state; the group chips at the subtitle's right
-  // when `chips` is given (render puts them on a line of their own in a narrow pane). With the chips
-  // the column keeps their room (./filter.js chipsRoom), so a fork note beside it gives way instead.
-  headerTitle(t, agent, chips) {
+  // Backlog knows it, else herdr's space, and herdr's state. The column keeps 160 px, so a long
+  // fork note beside it truncates instead.
+  headerTitle(t, agent) {
     const terminal = terminals().find((x) => x.address === agent.address);
     const id = this.sessionId();
     const { prefix, rest } = titleParts(sessionTitle(this.titles, id, agent.title, { agent, terminal }));
-    return v_flex().flex_1().min_w(chips ? chipsRoom() : 0)
+    return v_flex().flex_1().min_w(160)
       .child(h_flex().min_w(0).gap(6).font_family(backlogFonts.heading).text_size(design.titleSize).font_semibold().text_color(t.foreground)
         .when(Boolean(prefix), (el) => el.child((rest ? div().flex_none() : div().flex_1().min_w(0).truncate()).text_color(t.accent).child(prefix)))
         .when(!prefix || Boolean(rest), (el) => el.child(div().flex_1().min_w(0).truncate().child(rest || "Claude"))))
-      .child(h_flex().min_w(0).gap(8).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted)
-          .child(subtitle(repositoryFor(this.titles, id) ?? agent.space_name, agent.status, this.bq.length > 0)))
-        .when(Boolean(chips), (el) => el.child(chips)));
+      .child(div().min_w(0).truncate().text_size(12).text_color(t.muted)
+        .child(subtitle(repositoryFor(this.titles, id) ?? agent.space_name, agent.status, this.bq.length > 0)));
   }
 
-  // The tool groups' chips (./filter.js GROUPS), in the header: lit in the accent for Show, dim for
-  // Collapse, a click flips the group for every chat at once (the shared look's `groups`); a
-  // stretch of collapsed calls is one row that opens in place. Messages always show and have none.
-  // The Reset, back to the groups' defaults, shows only while one differs. Sized by ./filter.js CHIP,
-  // which chipsFit measures them by. `wrap`, on their own line: the row takes the line and wraps
-  // its chips onto more lines, each right-aligned, rather than cut one.
-  groupChips(t, wrap = false) {
+  // The filter button left of search and its dropdown: a row per tool group (./filter.js GROUPS),
+  // ticked for Show, a click flipping the group for every chat at once (the shared look's
+  // `groups`) with the dropdown left open; a stretch of collapsed calls is one row that opens in
+  // place. Messages always show and have no row. While a group differs from its default the button
+  // is lit in the accent and a Reset row takes the defaults for the groups alone.
+  filterDropdown(t) {
     const groups = chatLook().groups;
-    const chip = (id, label, tip, on, click) => div().id(`chip-${id}`).flex_none().h(CHIP.height).px(CHIP.padX).flex().items_center()
-      .rounded(CHIP.height / 2).border(CHIP.border).text_size(CHIP.text).cursor_pointer().tooltip(tip)
-      .when(on, (el) => el.bg(fade(t.accent, "26")).border_color(fade(t.accent, "80")).text_color(t.accent))
-      .when(!on, (el) => el.border_color(t.border).text_color(t.dim).hover((s) => s.text_color(t.foreground)))
-      .on_click((_e, cx) => { click(); cx.notify(); })
-      .child(label);
-    return h_flex().gap(CHIP.gap).items_center()
-      .when(wrap, (el) => el.flex_1().min_w(0).flex_wrap().justify_end())
-      .when(!wrap, (el) => el.flex_none())
-      .children(GROUPS.map(({ id, label }) => chip(id, label, chipTip(id, groups[id]), groups[id] === "show",
-        () => setLook({ groups: { ...chatLook().groups, [id]: chatLook().groups[id] === "show" ? "collapse" : "show" } }))))
-      .when(groupsChanged(groups), (el) => el.child(div().id("chip-reset").flex_none().h(CHIP.height).px(CHIP.padX + CHIP.border).flex().items_center()
-        .text_size(CHIP.text).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
-        .tooltip("Every group back to its default")
-        .on_click((_e, cx) => { setLook({ groups: { ...GROUP_DEFAULTS } }); cx.notify(); }).child("Reset")));
+    const changed = groupsChanged(groups);
+    const open = this.filterOpen;
+    const row = ({ id, label }) => h_flex().id(`filter-${id}`).gap(8).px(8).h(26).items_center().rounded(5).text_size(12.5)
+      .cursor_pointer().text_color(groups[id] === "show" ? t.foreground : t.dim).hover((s) => s.bg(t.hover))
+      .tooltip(groupTip(id, groups[id]))
+      .on_click((_e, cx) => {
+        const now = chatLook().groups;
+        setLook({ groups: { ...now, [id]: now[id] === "show" ? "collapse" : "show" } });
+        cx.notify();
+      })
+      .child(div().w(12).flex_none().text_color(t.accent).child(groups[id] === "show" ? "✓" : ""))
+      .child(div().flex_1().min_w(0).truncate().child(label));
+    const trigger = div().id("chat-filter").flex_none().p(HEADER.iconPad).rounded(6).cursor_pointer()
+      .text_color(changed ? t.accent : open ? t.foreground : t.dim).when(open, (el) => el.bg(t.selected))
+      .hover((s) => (changed ? s.bg(t.hover) : s.bg(t.hover).text_color(t.foreground)))
+      .tooltip(filterTip(groups))
+      .child(svg("mods/backlog-chat/filter.svg").size(HEADER.icon));
+    return Popover.new("filter-drop").anchor("top_right")
+      .open(open)
+      .on_open_change((o, cx) => { this.filterOpen = o; cx.notify(); })
+      .trigger(trigger)
+      .content(v_flex().w(200).p(4).gap(1).mt(4).rounded(8).bg(t.popover).border(1).border_color(t.border)
+        .child(div().px(8).pt(4).pb(2).text_size(10.5).text_color(t.dim).child("Show tool calls"))
+        .children(GROUPS.map(row))
+        .when(changed, (el) => el
+          .child(div().my(4).h(1).bg(t.border))
+          .child(h_flex().id("filter-reset").px(8).pl(28).h(26).items_center().rounded(5).text_size(12.5).text_color(t.dim)
+            .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+            .tooltip("Every group back to its default")
+            .on_click((_e, cx) => { setLook({ groups: { ...GROUP_DEFAULTS } }); cx.notify(); }).child("Reset"))));
   }
 
   // Every 2 s: which session the agent is on now (/clear and /resume change it), and while
@@ -2252,6 +2270,23 @@ export default class ClaudeChat extends View {
     cx.timer.after(6000, (cx) => { if (this.pasteNote === text) { this.pasteNote = null; cx.notify(); } });
   }
 
+  // Opens Windows voice typing on the box, which types what it hears at the caret.
+  // A click while the last one's keys are on their way is ignored: a second Win+H would undo them.
+  talk(cx) {
+    this.box.focus();
+    if (this.talking) return;
+    this.talking = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const r = await exec("powershell", ["-NoProfile", "-Command", voiceScript()], { timeout: 15_000 })
+        .catch((e) => ({ code: -1, stderr: String(e?.message ?? e) }));
+      this.talking = false;
+      cx.notify();
+      const note = voiceNote(r);
+      if (note) this.note(note, cx);
+    });
+  }
+
   send(cx) {
     const text = this.box.value().trim();
     if (!this.address || (!text && !this.imageCount(this.address) && !this.attachedTo(this.address).length)) return;
@@ -2361,6 +2396,16 @@ export default class ClaudeChat extends View {
     if (!(await this.leaveMenu(address, cx))) return this.note("Claude's terminal has a box open that Esc didn't close: answer it there first.", cx);
     await hc(["send", address, `/add-dir ${folder}`]);
     this.toTerminal(address);
+  }
+
+  // The talk button at the box's right: voice.js opens Windows voice typing on the box.
+  talkButton(t) {
+    return div().id("talk-button").flex_none().size(22).flex().items_center().justify_center().rounded(7)
+      .cursor_pointer().text_color(this.talking ? t.accent : t.muted)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(VOICE_TOOLTIP)
+      .on_click((_e, cx) => this.talk(cx))
+      .child(svg("mods/backlog-chat/mic.svg").size(15));
   }
 
   // The "+" button left of the box and its popover: the four items, then Plugins, then a
@@ -3142,7 +3187,7 @@ export default class ClaudeChat extends View {
   mono() { return monoFace(); }
 
   button(t, id, label, onClick, strong) {
-    return div().id(id).px(BUTTON.padX).py(4).rounded(6).text_size(px(BUTTON.text)).cursor_pointer()
+    return div().id(id).px(10).py(4).rounded(6).text_size(px(12)).cursor_pointer()
       .bg(strong ? t.solid : t.raised).text_color(strong ? t.solid_foreground : t.foreground)
       .hover((s) => s.opacity(0.85))
       .on_click(onClick)
@@ -3738,16 +3783,9 @@ export default class ClaudeChat extends View {
     if (hidden > 0) rows.unshift(h_flex().w_full().justify_center().child(
       this.button(t, "earlier", `Show earlier (${hidden})`, (_e, cx) => { this.limit += PAGE; cx.notify(); })));
 
-    // The group chips go on the header's subtitle line while the pane leaves the subtitle room
-    // beside them (./filter.js chipsFit): the header's padding, state dot and gaps, search and ⚙,
-    // and the Terminal button when shown take the rest of its width (headerReserved, from the
-    // HEADER measures the header below is built with). A fork note is not counted: it truncates
-    // before the title column goes under the chips' room, so it never moves them between lines.
-    const terminalShown = !props()?.stack;
-    const chipsInline = chipsFit(this.rootW, headerReserved({ terminal: terminalShown ? TERMINAL : null }));
     // Ctrl+F from anywhere in the chat (the box, the search box) opens the search, or goes back to it.
     return root.id("chat-root").track_focus(this.rootKeys)
-      .on_size_change((s, cx) => { if (s.height !== this.rootH || s.width !== this.rootW) { this.rootH = s.height; this.rootW = s.width; cx.notify(); } })
+      .on_size_change((s, cx) => { if (s.height !== this.rootH) { this.rootH = s.height; cx.notify(); } })
       // Files dropped on the chat attach to the next message (not on a sub-agent's read-only view).
       // herdr reports no drag hovering a mod, so nothing lights up while dragging.
       .on_drop((e, cx) => { if (!sub) this.dropFiles(e?.paths ?? [], cx); })
@@ -3759,10 +3797,10 @@ export default class ClaudeChat extends View {
       })
       .child(h_flex().h(48).flex_none().text_size(13).px(HEADER.padX).gap(HEADER.gap).items_center().border_b(1).border_color(t.border).bg(t.chrome)
         .child(div().size(HEADER.dot).flex_none().rounded(HEADER.dot / 2).bg(this.bq.length ? t.blocked : t[agent.status] ?? t.dim))
-        .child(this.headerTitle(t, agent, chipsInline ? this.groupChips(t) : null))
+        .child(this.headerTitle(t, agent))
         .when(Boolean(this.forkNote), (el) => el.child(div().id("fork-note").flex_shrink_1().min_w(0).truncate()
           .text_size(11).text_color(t.accent).tooltip(this.forkNote).child(this.forkNote)))
-        // HEADER.icons counts these two (search, ⚙).
+        .child(this.filterDropdown(t))
         .child(div().id("chat-find").flex_none().p(HEADER.iconPad).rounded(6).cursor_pointer()
           .text_color(this.findOpen ? t.foreground : t.dim).when(this.findOpen, (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
@@ -3775,11 +3813,7 @@ export default class ClaudeChat extends View {
           .on_click(() => openOverlay({ mod: "backlog-chat", kind: "popup", width: 360, height: 680, props: { settings: true } }))
           .child(svg("mods/workspace-chrome/settings.svg").size(HEADER.icon)))
         // Stacked, the session area's header (backlog-area) carries the Chat / Terminal switch.
-        .when(terminalShown, (el) => el.child(this.button(t, "terminal", TERMINAL, () => this.toTerminal(agent.address)))))
-      // Too narrow for the chips beside the subtitle: a line of their own under the header, as tall
-      // as their rows, which wrap right-aligned so every chip stays whole and clickable.
-      .when(!chipsInline, (el) => el.child(h_flex().flex_none().px(HEADER.padX).py(5).items_center()
-        .border_b(1).border_color(t.border).bg(t.chrome).child(this.groupChips(t, true))))
+        .when(!props()?.stack, (el) => el.child(this.button(t, "terminal", "Terminal", () => this.toTerminal(agent.address)))))
       .when(Boolean(sub), (el) => el.child(this.subBar(t, sub)))
       .when(this.findOpen, (el) => el.child(this.findBar(t)))
       .child(font(this.log(t, agent, rows, sub)))
@@ -3811,8 +3845,9 @@ export default class ClaudeChat extends View {
           .on_action("claude_chat_menu_leave", (_e, cx) => this.menuKey("leave", cx))
           .gap(6).items_end()
           .child(h_flex().flex_none().pb(4).child(this.plusButton(t)))
-          .child(div().flex_1().min_w(0).p(6).rounded(8).bg(t.background).border(1).border_color(t.input)
-            .child(Textarea.new(this.box)))
+          .child(h_flex().flex_1().min_w(0).gap(6).items_end().p(6).rounded(8).bg(t.background).border(1).border_color(t.input)
+            .child(div().flex_1().min_w(0).child(Textarea.new(this.box)))
+            .when(/^win/.test(os.platform()), (el) => el.child(this.talkButton(t))))
           .child(h_flex().flex_none().gap(6).pb(4).child(this.modeDropdown(t, agent)).child(this.dropdown(t, agent)))));
   }
 }

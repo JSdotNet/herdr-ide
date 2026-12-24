@@ -7,8 +7,8 @@
 // no Chat, Terminal or Activity, and the pane is hidden until the pages are left (activityOnPage). The strip names no area: what the area shows
 // already says it, so `label` is the rail's text and the buttons' tooltips. With props.footer it is
 // instead the Menu's footer: one row, Add machine with the layout settings and Settings buttons
-// beside it. With props.modes it is the Menu's mode switcher under that header (./menu-modes.js), and the
-// Menu's rail draws one icon per mode with its count.
+// beside it. With props.modes (the Menu's header) the strip starts with the Menu's mode switcher
+// (./menu-modes.js), left of its buttons, and the Menu's rail draws one icon per mode with its count.
 // Opened as an overlay it is the Backlog settings dialog, in four tabs (./buttons.js SETTINGS_TABS).
 // Layout (that button, or the palette's "Backlog layout settings", the way back while the Menu is
 // off): a switch per part of the layout (./layout-settings.js), kept in
@@ -1463,21 +1463,21 @@ export default class Area extends View {
       .child(div().text_size(12).text_color(on ? t.muted : t.errorText).child(on ? "Dispatch on" : "Dispatch paused"));
   }
 
-  // The Menu's mode switcher, under its header: Work, Reviews, then the bell — icon and count only,
-  // each count shown in every mode. A click selects that child of the menu-modes stack.
-  modesView(t) {
+  // The Menu's mode switcher, in its header left of the buttons: Work, Reviews, then the bell — icon
+  // and count only, each count shown in every mode. A click selects that child of the menu-modes stack.
+  // 24 px high, so it fits the 28 px every area header has.
+  modesSwitch(t) {
     const buttons = switcherButtons(tree(), shared(NEEDS_YOU), shared(REVIEWS));
-    return div().id("menu-modes-strip").size_full().pt(2).px(8).pb(8).bg(t.chrome).font_family(fonts.base)
-      .child(h_flex().id("menu-modes-switch").w_full().p(2).gap(2).rounded(8).bg(t.background)
-        .children(buttons.map((b) => h_flex().id(`menu-mode-${b.id}`).flex_auto().min_w(0).h(28).px(4).gap(6)
-          .items_center().justify_center().rounded(6).whitespace_nowrap().text_size(12).cursor_pointer()
-          .tooltip(b.label)
-          .when(b.on, (el) => el.bg(t.selected).text_color(t.foreground).font_semibold())
-          .when(!b.on, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
-          .on_click((_e, cx) => { cx.stop_propagation(); showMode(b.id); })
-          .when(b.word === null, (el) => el.child(svg(`mods/backlog-area/${b.icon}.svg`).size(15)))
-          .when(b.word !== null, (el) => el.child(b.word))
-          .when(b.count > 0, (el) => el.child(badge(div(), { tone: "needsYou" }).child(String(b.count)))))));
+    return h_flex().id("menu-modes-switch").flex_1().min_w(0).p(2).gap(2).rounded(6).bg(t.background)
+      .children(buttons.map((b) => h_flex().id(`menu-mode-${b.id}`).flex_auto().min_w(0).h(20).px(4).gap(4)
+        .items_center().justify_center().rounded(5).whitespace_nowrap().text_size(11).cursor_pointer()
+        .tooltip(b.label)
+        .when(b.on, (el) => el.bg(t.selected).text_color(t.foreground).font_semibold())
+        .when(!b.on, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
+        .on_click((_e, cx) => { cx.stop_propagation(); showMode(b.id); })
+        .when(b.word === null, (el) => el.child(svg(`mods/backlog-area/${b.icon}.svg`).size(14)))
+        .when(b.word !== null, (el) => el.child(b.word))
+        .when(b.count > 0, (el) => el.child(badge(div(), { tone: "needsYou" }).h(16).min_w(16).px(4).child(String(b.count))))));
   }
 
   // The collapsed Menu's icons under Expand: one per mode, its count under it; a click opens the
@@ -1558,7 +1558,6 @@ export default class Area extends View {
     const t = palette(theme());
     const { area, label = area ?? "", rail: isRail, stack, scope, full: fullScreen, newSession, activity, footer, modes } = props() ?? {};
     if (footer) return this.footerView(t);
-    if (modes) return this.modesView(t);
     if (!area) return div();
     if (isRail) return this.railView(t, area, label);
 
@@ -1603,14 +1602,15 @@ export default class Area extends View {
     return h_flex()
       .id(`head-${area}`)
       .size_full()
-      .pl(10)
+      .pl(modes ? 6 : 10)
       .pr(6)
       .gap(4)
       .items_center()
       .bg(t.chrome)
       .font_family(fonts.base)
       .when(ofSession, (el) => el.border_b_2().border_color(t.accent))
-      .child(h_flex().flex_1().min_w(0).gap(6).items_center()
+      .when(Boolean(modes), (el) => el.child(this.modesSwitch(t)))
+      .when(!modes, (el) => el.child(h_flex().flex_1().min_w(0).gap(6).items_center()
         .when(Boolean(sessionName), (el) => el.child(div().id(`scope-${area}`).min_w(0).truncate().text_size(11)
           .text_color(t.foreground).tooltip(sessionHeaderTip(area === "session" ? views?.active : null, sessionName)).child(sessionName)))
         .when(Boolean(sessionKind), (el) => el.child(div().id(`kind-${area}`).flex_none().text_size(11).text_color(t.muted).child(sessionKind)))
@@ -1626,7 +1626,7 @@ export default class Area extends View {
           .child(`← ${back}`)))
         .when(shown.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
           .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id, toolTabs ? tabMark(shared(CONTENT), c.id, toolTabs.key) : null)))))
-        .when(Boolean(nothing), (el) => el.child(div().id("tools-nothing").min_w(0).truncate().text_size(11).text_color(t.muted).child(nothing))))
+        .when(Boolean(nothing), (el) => el.child(div().id("tools-nothing").min_w(0).truncate().text_size(11).text_color(t.muted).child(nothing)))))
       .when(sessionViews.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
         .children(sessionViews.map((v) => tab(views, VIEWS.stack, v.child, v.text)))))
       .when(area === "queue", (el) => { const sw = this.dispatchSwitch(t); return sw ? el.child(sw) : el; })

@@ -2,7 +2,8 @@
 // the area menu, the search and the delivery-state filter — a folding "This session" strip, and one
 // body under them: the picked area's chapter list (navigator.js: each row with its kind tag, status,
 // built bar and open notes), or the open chapter under a back bar, drawn with TextView.markdown, or
-// a view area's view — C4, or Quality's proof per boundary (./quality-proof-pane.js). Only the
+// a view area's view — C4, or Quality's proof per boundary (./quality-proof-pane.js) — or a
+// context's Behaviour view (./behaviour-pane.js), its features, requirements and journeys. Only the
 // picked area's chapters are read; every path counts the others. Selecting words in a chapter opens
 // a note box; Save note keeps a note for the session on that section, in the list the Changes tab
 // keeps its notes in (./change-notes.js, run through backlog-changes' change-notes.mjs), and the
@@ -20,7 +21,7 @@
 // Between the search and the tree, "This session" lists the chapters related to that session
 // (./session-list.js): those its entry references (the entry its transcript names, with the
 // references its transcript last read), those its worktree changes against the default branch, and
-// those an open note left for it here is on.
+// those an open note left for it here is on. It draws the ones in the picked area (navigator.js).
 // A plan session (execute-plan) counts as changed what its integration branch changes since it
 // left the default branch and what each open entry branch changes against it, on the remote; a
 // project manager's list is arc42 chapters 1, 2 and 10. The entries of every session open in herdr
@@ -43,7 +44,7 @@
 
 import { exists } from "fs/promises";
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { agents, appHome, checking, exec, focused, hc, home, panes, readTextFile, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
 import { backlogInstalled } from "./backlog-app.js";
 import { badge, button as buttonStyle, colors, delivery as tones, fontWeight, fonts, message, palette, statusTones } from "./backlog-theme.js";
@@ -54,7 +55,9 @@ import { defaultCopy } from "./default-copy.js";
 import { HEADING_SIZES, chapterNoteCount, chapterNoteCounts, notedRuns, openChapterNotes, sectionNoteCounts } from "./section-notes.js";
 import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
 import { canonicalPath, chapterDelivery, deliveryContext, verdictsOf } from "./delivery-state.js";
-import { AREAS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, isViewArea, navigatorOf } from "./navigator.js";
+import { AREAS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, behaviourFilesOf, isViewArea, navigatorOf, relatedIn } from "./navigator.js";
+import { rowsOf } from "./behaviour.js";
+import { LINES, behaviourPane, readBehaviour } from "./behaviour-pane.js";
 import { proofPane, proofReading, readProof } from "./quality-proof-pane.js";
 import { backlogLinkOf, bodyStart, chapterVerdict, headerOf, linksOf } from "./reading-header.js";
 import { metaRunsOf, sectionMetaOf } from "./section-meta.js";
@@ -67,6 +70,7 @@ import { isModelChapter } from "./model-view.js";
 import { diagramBody, readDiagramFacts, withDiagramContext } from "./diagram-block-view.js";
 import { hasDrawnBlock, hasOwnView } from "./diagram-blocks.js";
 import { requirementBody, requirementSwitch } from "./requirement-pane.js";
+import { readyRules, ruleKindOf } from "./requirement-view.js";
 import { arc42Body, arc42Strip, arc42Switch } from "./arc42-pane.js";
 import { c4Pane } from "./c4-artboard.js";
 import { openC4Area, openC4Element } from "./c4-open.js";
@@ -167,6 +171,9 @@ export default class DevbookTab extends View {
     this.filterOpen = false; // the delivery-state popover
     this.sessionOpen = false; // "This session" unfolded under its strip
     this.proof = null; // the Quality area: { root, answer, reading, selected, reason, pickOpen }
+    this.behaviour = null; // the Behaviour view held: { context, label, root, unfolded, rung, from, graph, problem }
+    this.behaviourSeq = 0;
+    this.behaviourScroll = ScrollHandle.new();
     this.off = new Set(); // the delivery states toggled off
     this.delivery = new Map(); // chapter path → chapterDelivery
     this.verdicts = null; // deliveryContext's verdictsIn, for the reading pane's verdict badge
@@ -306,7 +313,7 @@ export default class DevbookTab extends View {
     }
     const { root, repository } = await this.placeNow();
     if (root !== this.root || repository !== this.repository) {
-      Object.assign(this, { root, repository, c4: null, proof: null, source: null, listing: null, chapters: null, local: null, paths: null, counts: null, everything: null, areaRead: null, related: null, delivery: new Map(), verdicts: null, treeAt: 0, open: null, selection: null, said: null, problem: null, modelState: null });
+      Object.assign(this, { root, repository, c4: null, proof: null, behaviour: null, source: null, listing: null, chapters: null, local: null, paths: null, counts: null, everything: null, areaRead: null, related: null, delivery: new Map(), verdicts: null, treeAt: 0, open: null, selection: null, said: null, problem: null, modelState: null });
       if (!root && !repository) return true;
     }
     // The Quality area of a session just switched to reads its own checkout's proof.
@@ -314,6 +321,7 @@ export default class DevbookTab extends View {
     if (proofDue) await this.loadQuality();
     if ((!root && !repository) || Date.now() - this.treeAt < TREE_MS) return proofDue;
     await this.readTree(cx);
+    if (this.behaviour) await this.loadBehaviour(cx);
     return true;
   }
 
@@ -568,14 +576,14 @@ export default class DevbookTab extends View {
     if (this.areaPicked || this.areaFollowed || !this.related) return;
     this.areaFollowed = true;
     // A chapter or view the reader opened meanwhile stays.
-    if (this.open || this.c4) return;
+    if (this.open || this.c4 || this.behaviour) return;
     const area = areaFor((this.related.rows ?? []).map((r) => r.path));
     if (area !== this.area) this.setArea(area);
   }
 
   // Picks an area: its list, or its view, takes the body; the area's chapters are read afresh.
   setArea(area, cx = null) {
-    Object.assign(this, { area, menuOpen: false, filterOpen: false, open: null, selection: null, said: null, c4: null, popoverAt: Date.now() });
+    Object.assign(this, { area, menuOpen: false, filterOpen: false, open: null, selection: null, said: null, c4: null, behaviour: null, popoverAt: Date.now() });
     // A read already under way for another area is set aside.
     const reread = area !== this.areaRead;
     if (reread) {
@@ -587,6 +595,93 @@ export default class DevbookTab extends View {
     else if (area === "quality") this.openQuality(cx);
     if (reread) this.tick(cx);
     cx.notify();
+  }
+
+  // A context's Behaviour row: its view takes the body until the back bar closes it.
+  openBehaviour(context, label, cx) {
+    this.behaviour = { context, label, root: "features", unfolded: new Set(), rung: null, from: 0, graph: null, problem: null };
+    this.behaviourScroll.scroll_to_item(0);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      await this.loadBehaviour(cx);
+      cx.notify();
+    });
+  }
+
+  // Reads the open Behaviour view's graph, again with every tree read. Each read is numbered, so a
+  // slow answer never replaces a newer one; a failed one keeps the graph shown and says why.
+  async loadBehaviour(cx) {
+    const { root, source, listing } = this;
+    const { context } = this.behaviour;
+    const seq = ++this.behaviourSeq;
+    const current = () => this.behaviour?.context === context && this.root === root && this.behaviourSeq === seq;
+    const committed = source === "worktree"
+      ? (file) => readTextFile(`${root}/${file}`)
+      : async (file) => {
+        const out = listing?.commit ? await exec("git", ["-C", root, "show", `${listing.commit}:${file}`], { timeout: 10_000 }) : null;
+        return out?.code === 0 ? out.stdout : null;
+      };
+    try {
+      const graph = await readBehaviour({
+        root, paths: behaviourFilesOf(this.allPaths(), context), read: this.reader(source, root, listing), readCommitted: committed,
+        readText: readTextFile, exec, inSlices: (items, work) => inSlices(items, work, cx),
+      });
+      if (!current()) return;
+      this.behaviour = { ...this.behaviour, graph, problem: null };
+      this.behaviourRows();
+    } catch (e) {
+      if (current()) this.behaviour = { ...this.behaviour, problem: failure(e) };
+    }
+  }
+
+  // The lines the Behaviour view draws. What changes them asks for them first, so a render, which
+  // herdr allows the least time, finds them ready.
+  behaviourRows() {
+    const { graph, root, unfolded, rung } = this.behaviour;
+    return graph ? this.kept("behaviour-rows", [graph, root, unfolded, rung], () => rowsOf(graph, { root, unfolded, rung })) : null;
+  }
+
+  // The Behaviour view under a bar back to the area's list.
+  behaviourBody(t) {
+    const b = this.behaviour;
+    const change = (patch, cx) => {
+      this.behaviour = { ...this.behaviour, ...patch };
+      this.behaviourRows();
+      cx.notify();
+    };
+    const guarded = (act) => (...args) => { if (!this.blocked(args.at(-1))) act(...args); };
+    const files = behaviourFilesOf(this.allPaths(), b.context).map((path) => ({
+      path, name: chapterName(path), notes: this.treeChapter(path)?.openNotes ?? 0, mine: Boolean(this.related?.paths?.has(path)),
+    }));
+    const on = {
+      set: guarded((patch, cx) => {
+        // Another root, mark or page starts at its top.
+        if ("root" in patch || "rung" in patch || "from" in patch) this.behaviourScroll.scroll_to_item(0);
+        change("root" in patch || "rung" in patch ? { from: 0, ...patch } : patch, cx);
+      }),
+      toggle: guarded((id, cx) => {
+        const unfolded = new Set(this.behaviour.unfolded);
+        if (!unfolded.delete(id)) unfolded.add(id);
+        change({ unfolded }, cx);
+      }),
+      show: guarded((root, ids, cx) => {
+        change({ root, rung: null, unfolded: new Set([...this.behaviour.unfolded, ...ids]) }, cx);
+        const rows = this.behaviourRows();
+        const at = Math.max(0, rows.findIndex((r) => r.id === ids.at(-1)));
+        const from = Math.floor(at / LINES) * LINES;
+        const shown = { ...this.behaviour, from };
+        this.behaviour = shown;
+        this.behaviourScroll.scroll_to_item(at - from);
+        // Shown at the pane's foot it would hide what it holds: a few lines past it come in too.
+        cx.timer.after(60, (cx) => { if (this.behaviour !== shown) return; this.behaviourScroll.scroll_to_item(Math.min(at - from + 5, Math.min(LINES, rows.length - from) - 1)); cx.notify(); });
+      }),
+      openFile: guarded((path, cx) => this.openChapter(path, cx)),
+      openRule: guarded((path, anchor, cx) => this.openClaim({ path, anchor }, cx)),
+    };
+    const back = AREAS.find((a) => a.key === this.area)?.label ?? "Back";
+    return v_flex().id("devbook-behaviour").flex_1().min_h(0)
+      .child(this.backTo(t, back, `Back to the ${back} list`, `${b.label} · Behaviour`, null, (cx) => { if (!this.blocked(cx)) { this.behaviour = null; cx.notify(); } }))
+      .child(behaviourPane(t, b, this.behaviourRows(), files, on, this.behaviourScroll));
   }
 
   // The Quality area: the proof per boundary from the evidence branch's trace (./quality-proof.js),
@@ -630,7 +725,7 @@ export default class DevbookTab extends View {
     const record = await this.recordFacts(open.path, markdown);
     const diagrams = await this.diagramFacts(open.path, markdown);
     const model = chapterOf(open.path, markdown);
-    await this.readyLinks(model);
+    await this.readyLinks(model, markdown);
     const meta = await this.readMeta(model, markdown);
     if (this.open?.path !== open.path || this.root !== root || this.repository !== repository) return;
     // A selection's range is the body's: once the title or meta above it changed length, it no
@@ -788,7 +883,7 @@ export default class DevbookTab extends View {
         if (current() && !this.delivery.has(path) && this.deliveryOf?.root === root) {
           this.delivery = new Map(this.delivery).set(path, chapterDelivery(path, text, this.deliveryOf.context, model.headings));
         }
-        await this.readyLinks(model);
+        await this.readyLinks(model, text);
         const meta = await this.readMeta(model, text);
         if (current()) this.open = { path, markdown: text, changedHere, base, record, diagrams, model, meta };
       } catch (e) {
@@ -1053,10 +1148,15 @@ export default class DevbookTab extends View {
     return this.kept("links", [model, models, JSON.stringify(entries)], () => linksOf(model, { models, entries }));
   }
 
-  // Works the LINKS row out on a script turn of its own, ahead of the render that first draws it.
-  async readyLinks(model) {
+  // Works the LINKS row, and a requirements or invariants chapter's rules, out on script turns of
+  // their own, ahead of the render that first draws them.
+  async readyLinks(model, markdown) {
     const pause = async () => { if (this.sleep) await this.sleep(0); };
     await pause();
+    if (ruleKindOf(model)) {
+      readyRules(model, markdown);
+      await pause();
+    }
     this.linkChips(model);
     await pause();
   }
@@ -1102,11 +1202,14 @@ export default class DevbookTab extends View {
         continue;
       }
       const on = this.open?.path === r.path;
-      list.child(h_flex().id(`chapter-${r.path}`).gap(8).h(26).pl(indent).pr(8).items_center().rounded(4).cursor_pointer()
+      list.child(h_flex().id(`chapter-${r.key}`).gap(8).h(26).pl(indent).pr(8).items_center().rounded(4).cursor_pointer()
         .when(on, (el) => el.bg(t.selected))
         .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
-        .tooltip(r.path)
-        .on_click((_e, cx) => { if (!this.blocked(cx)) this.openChapter(r.path, cx); })
+        .tooltip(r.path ?? "Features, requirements with their proof, and journeys, as one graph")
+        .on_click((_e, cx) => {
+          if (this.blocked(cx)) return;
+          if (r.behaviour) this.openBehaviour(r.behaviour, r.context, cx); else this.openChapter(r.path, cx);
+        })
         .child(div().w(10).flex_none())
         .when(Boolean(r.tag), (el) => el.child(div().w(30).flex_none().text_size(10).font_weight(fontWeight.semibold).text_color(t.dim).child(r.tag)))
         .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(r.label))
@@ -1128,13 +1231,15 @@ export default class DevbookTab extends View {
       .text_size(11).text_color(reason.colour).child(reason.label);
   }
 
-  // "This session": a 30 px strip — the line and how many chapters relate — that unfolds into one
-  // row per related chapter with a chip per reason.
+  // "This session": a 30 px strip — the line and how many of the related chapters are in the picked
+  // area — that unfolds into one row per chapter of that area with a chip per reason.
   sessionList(t) {
     const r = this.related;
     const line = sessionLine(r?.name ?? null, r?.entryTitle ?? null);
-    const n = r?.rows?.length ?? 0;
-    const strip = [line, r ? `${n} chapter${n === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ");
+    const total = r?.rows?.length ?? 0;
+    const { rows: shown, elsewhere } = relatedIn(r?.rows, this.area);
+    const count = `${shown.length === total ? "" : `${shown.length} of `}${total} chapter${total === 1 ? "" : "s"}`;
+    const strip = [line, r ? count : null].filter(Boolean).join(" · ");
     const section = v_flex().id("devbook-session").flex_none().px(10).border_b(1).border_color(t.border)
       .when(this.sessionOpen, (el) => el.pb(8))
       .child(h_flex().h(30).gap(8).items_center()
@@ -1160,9 +1265,13 @@ export default class DevbookTab extends View {
     if (!r.rows.length && r.session === "manager") return quiet("This repository's devbook has no arc42 chapter 1, 2 or 10 for the project manager to read.");
     if (!r.rows.length && r.session === "plan") return quiet("Nothing in the devbook changes on the plan's branch or its entries' yet.");
     if (!r.rows.length) return quiet(r.sessionId ? "Nothing in the devbook relates to this session yet." : "No Claude session found in this terminal: only its changes count.");
+    if (!shown.length) {
+      const label = AREAS.find((a) => a.key === this.area)?.label ?? this.area;
+      return quiet(`Nothing under ${label} relates to this session${elsewhere.length ? `: ${elsewhere.map((e) => `${e.count} in ${e.label}`).join(", ")}` : ""}.`);
+    }
     const rows = v_flex().id("devbook-session-rows").gap(1).max_h(168).overflow_y_scrollbar().mode("always");
     const models = new Map(this.knownModels().map((c) => [c.path, c]));
-    for (const row of r.rows) {
+    for (const row of shown) {
       const on = this.open?.path === row.path;
       // The chapter's sync verdict as a dot, the header badge's ink; none when it has no verdict.
       const verdict = rowVerdict(this.verdicts, row.path, models.get(row.path) ?? null);
@@ -1200,6 +1309,7 @@ export default class DevbookTab extends View {
   content(t, nav) {
     if (this.c4) return c4Pane(this, t);
     if (this.open) return v_flex().id("devbook-reading").flex_1().min_h(0).child(this.backBar(t)).child(this.chapter(t));
+    if (this.behaviour) return this.behaviourBody(t);
     if (this.area === "quality") return this.qualityBody(t);
     if (this.area === "c4") {
       return v_flex().flex_1().min_h(0).p(14).gap(10).child(div().text_size(12).text_color(t.muted).child("The C4 view is closed."))
@@ -1208,18 +1318,27 @@ export default class DevbookTab extends View {
     return this.tree(t, nav);
   }
 
-  // Over an open chapter: back to the area it was opened from, and the chapter's name.
+  // Over an open chapter: back to the area, or the Behaviour view, it was opened from, and the
+  // chapter's name.
   backBar(t) {
-    const label = AREAS.find((a) => a.key === this.area)?.label ?? "Back";
+    const area = AREAS.find((a) => a.key === this.area)?.label ?? "Back";
+    const [label, tooltip] = this.behaviour && !this.fromC4
+      ? ["Behaviour", `Back to ${this.behaviour.label}'s Behaviour view`]
+      : [area, `Back to the ${area} ${isViewArea(this.area) ? "view" : "list"}`];
     const path = this.open.path;
+    return this.backTo(t, label, tooltip, chapterName(path), path, (cx) => this.closeChapter(cx));
+  }
+
+  // The 30 px bar over a view: a button back, and what is shown.
+  backTo(t, label, tooltip, title, path, onBack) {
     return h_flex().id("devbook-back-bar").flex_none().h(30).px(10).gap(8).items_center().border_b(1).border_color(t.border)
       .child(h_flex().id("devbook-back").flex_none().h(24).px(8).gap(4).items_center().rounded(5).border(1).border_color(t.strong)
         .cursor_pointer().hover((s) => s.bg(t.hover))
-        .tooltip(`Back to the ${label} ${isViewArea(this.area) ? "view" : "list"}`)
-        .on_click((_e, cx) => this.closeChapter(cx))
+        .tooltip(tooltip)
+        .on_click((_e, cx) => onBack(cx))
         .child(svg("mods/backlog-devbook/chevron-left.svg").size(10))
         .child(div().text_size(12).child(label)))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).tooltip(path).child(chapterName(path)));
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).when(Boolean(path), (el) => el.tooltip(path)).child(title));
   }
 
   closeChapter(cx) {

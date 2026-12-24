@@ -124,9 +124,9 @@ test("mods/backlog-chat/attachments.js is mods/backlog-sessions/attachments.js, 
 });
 
 // The New session box offers the chat's / and "+" menus from its own copies of the chat's
-// composer helpers, skill discovery and Claude's command list, and so carries Herdr Zoo's licence
+// composer helpers, skill discovery, Claude's command list and the talk button, and so carries Herdr Zoo's licence
 // and notice as the chat does.
-for (const file of ["composer.js", "skills.js", "commands.js", "LICENSE", "NOTICE"]) {
+for (const file of ["composer.js", "skills.js", "commands.js", "voice.js", "mic.svg", "LICENSE", "NOTICE"]) {
   test(`mods/backlog-sessions/${file} is mods/backlog-chat/${file}, unchanged`, () => {
     const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, file), "utf8").replace(/\r\n/g, "\n");
     assert.equal(read("backlog-sessions"), read("backlog-chat"), `edit mods/backlog-chat/${file} and copy it to mods/backlog-sessions/${file}`);
