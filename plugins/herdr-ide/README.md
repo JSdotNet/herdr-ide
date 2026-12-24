@@ -2445,6 +2445,9 @@ the chips, each with a small dropdown of its own:
 | Permission mode | Auto (default), Accept edits, Manual, Plan, Don't ask — most permission to least, each with Claude Code's one-line description; the last pick, kept across windows | `--permission-mode`; never `bypassPermissions`, which the launcher refuses |
 | Account | only once the Agents tab lists an account: Default and each account, the chosen repository's account selected until another is picked; a new folder choice goes back to it | `--config-dir <folder>` ([Accounts](#accounts)); Default picked while accounts exist adds `--default-account`, else none |
 
+Each model shows its version, `Opus 5.6`: the newest of its family in the built-in names (`models.js`)
+and in Claude's own list, once the chat has read that. The start still passes the alias.
+
 Files dropped anywhere on the view, files copied in Explorer and a clipboard image pasted into the
 box attach to the first message as in the chat: chips over the box, each a line after the text. A
 pasted image is saved under the new conversation's id, `%TEMP%\backlog-herdr\<id>\paste-<n>.png`, as

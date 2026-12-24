@@ -8,6 +8,7 @@
 
 import { randomUUID } from "crypto";
 import { folderName } from "./attachments.js";
+import { modelName } from "./models.js";
 import { shownOf } from "./repositories.js";
 
 // The labels the menu column reads: a long-running agent (backlog-agents, and a repository's
@@ -415,9 +416,10 @@ export const modeLabel = (mode) => MODE_LABELS[mode] ?? String(mode);
 export const modeDescription = (mode) => MODE_DESCRIPTIONS[mode] ?? "";
 export const effortLabel = (effort) => (effort === "xhigh" ? "Extra high" : capital(String(effort)));
 
-// The model chip: the model, then the effort when one is set.
-export function modelLabel(model, effort) {
-  const m = !model || model === DEFAULT ? "Default model" : capital(model);
+// The model chip: the model with its version (models.js; `names` is Claude's own list, when read),
+// then the effort when one is set.
+export function modelLabel(model, effort, names) {
+  const m = !model || model === DEFAULT ? "Default model" : modelName(model, names);
   return !effort || effort === DEFAULT ? m : `${m} · ${effortLabel(effort)}`;
 }
 

@@ -69,6 +69,7 @@ import COMMANDS from "./commands.js";
 import { fileRef, insertAt, matchSlash, pluginRows, pluginSkills, plusMenu, sameSlash, slashAt } from "./composer.js";
 import { REPOSITORIES_CHANGED, REPOSITORIES_TAB, SETTINGS_ASK, readList } from "./repositories.js";
 import { discoverSkills } from "./skills.js";
+import { MODEL_LIST } from "./models.js";
 import { VOICE_TOOLTIP, voiceNote, voiceScript } from "./voice.js";
 import {
   AGENT_LABEL, askedFolder, attachmentFolders, DEFAULT, EFFORTS, MODELS, NEW_SESSION_FOLDER, PENDING_STARTS, PERMISSION_MODES, SESSION_LABEL,
@@ -930,10 +931,12 @@ export default class NewSessionView {
 
     const folderDrop = this.dropdown(t, "folder", "bottom_left", folderLabel, "Where Claude works",
       v_flex().w(360).gap(1).children(choices.map((c) => this.folderRow(t, c, "drop-folder"))).child(this.browseRow(t, "drop-browse")));
-    const modelDrop = this.dropdown(t, "model", "bottom_right", modelLabel(this.model, this.effort), "Model and effort",
+    // Claude's own list, once the chat has read it off a /model picker on this computer.
+    const names = shared(MODEL_LIST)?.local?.main;
+    const modelDrop = this.dropdown(t, "model", "bottom_right", modelLabel(this.model, this.effort, names), "Model and effort",
       v_flex().w(220).gap(1)
         .child(this.head(t, "Model"))
-        .children([DEFAULT, ...MODELS].map((m) => this.pickRow(t, `model-${m}`, m === DEFAULT ? "Default" : modelLabel(m, DEFAULT), m === this.model, () => { this.model = m; this.keepLaunch(); })))
+        .children([DEFAULT, ...MODELS].map((m) => this.pickRow(t, `model-${m}`, m === DEFAULT ? "Default" : modelLabel(m, DEFAULT, names), m === this.model, () => { this.model = m; this.keepLaunch(); })))
         .child(div().my(4).h(1).bg(t.border))
         .child(this.head(t, "Effort"))
         .children([DEFAULT, ...EFFORTS].map((e) => this.pickRow(t, `effort-${e}`, e === DEFAULT ? "Default" : effortLabel(e), e === this.effort, () => { this.effort = e; this.keepLaunch(); }))));
