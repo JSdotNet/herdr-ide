@@ -486,9 +486,9 @@ test("the resume command keeps -NoExit before -File when the launcher's own star
 });
 
 // Host plugins: Claude Desktop and herdr share ~/.claude/settings.json, so every start through the
-// launcher turns herdr-ide on, backlog-desktop off, and backlog-herdr on only where it is installed. Claude Code keeps only the last
-// --settings, so the overlay is merged over the start's own into the one file claude gets.
-const OVERLAY = { "herdr-ide@jsdotnet-backlog": true, "backlog-desktop@jsdotnet-backlog": false };
+// launcher turns herdr-ide on, backlog-desktop and the herdr-ide of Backlog's marketplace off, and
+// backlog-herdr on only where it is installed. Claude Code keeps only the last --settings, so the overlay is merged over the start's own into the one file claude gets.
+const OVERLAY = { "herdr-ide@jsdotnet-herdr": true, "herdr-ide@jsdotnet-backlog": false, "backlog-desktop@jsdotnet-backlog": false };
 
 // Each --settings value claude was handed, one per line of the stand-in's output, and the files' JSON.
 function settingsGiven(stdout) {
@@ -497,7 +497,7 @@ function settingsGiven(stdout) {
   return { args, values: at, json: at.map((file) => JSON.parse(fs.readFileSync(file, "utf8"))) };
 }
 
-test("claude gets one --settings that turns herdr-ide on and backlog-desktop off, and says nothing of a backlog-herdr that is not installed", { skip: windowsOnly }, () => {
+test("claude gets one --settings that turns herdr-ide on, its old id and backlog-desktop off, and says nothing of a backlog-herdr that is not installed", { skip: windowsOnly }, () => {
   const ran = launchStandIn(["--permission-mode", "acceptEdits", "task"]);
   assert.equal(ran.status, 0, ran.stderr);
   const { args, values, json } = settingsGiven(ran.stdout);
@@ -542,11 +542,11 @@ test("the menu's own starts — Agents, Projects, New session — never mark a s
   }
 });
 
-test("the overlay is merged over the start's own --settings file and inline JSON, the launcher's two plugins winning", { skip: windowsOnly }, () => {
+test("the overlay is merged over the start's own --settings file and inline JSON, the launcher's own plugins winning", { skip: windowsOnly }, () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-"));
   try {
     const cache = path.join(folder, "plugin-cache-read.json");
-    const own = { permissions: { allow: ["Read(~/.claude/plugins/cache/**)"] }, enabledPlugins: { "other@market": true, "backlog-desktop@jsdotnet-backlog": true } };
+    const own = { permissions: { allow: ["Read(~/.claude/plugins/cache/**)"] }, enabledPlugins: { "other@market": true, "backlog-desktop@jsdotnet-backlog": true, "herdr-ide@jsdotnet-backlog": true } };
     fs.writeFileSync(cache, JSON.stringify(own));
     const ran = launchStandIn(["--permission-mode", "dontAsk", "--settings", cache, "task"]);
     assert.equal(ran.status, 0, ran.stderr);

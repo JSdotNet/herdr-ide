@@ -37,8 +37,9 @@
   It never answers a dialog Claude Code shows, nor records workspace trust for it.
 
   Claude Desktop and herdr share ~/.claude/settings.json, so the launcher scopes the Backlog plugins
-  to herdr: claude gets one --settings file whose enabledPlugins sets herdr-ide@jsdotnet-backlog true
-  and backlog-desktop@jsdotnet-backlog false, and backlog-herdr@jsdotnet-backlog true only where the
+  to herdr: claude gets one --settings file whose enabledPlugins sets herdr-ide@jsdotnet-herdr true,
+  herdr-ide@jsdotnet-backlog, the herdr-ide of Backlog's marketplace, and
+  backlog-desktop@jsdotnet-backlog false, so neither ever loads beside it, and backlog-herdr@jsdotnet-backlog true only where the
   Claude folder claude starts under lists it as installed — false in a --backlog-review session, since
   one before the split carries a review hook of its own that refuses herdr-ide's scripts. It is merged
   over every --settings value the arguments carry (Claude Code keeps only the last --settings),
@@ -373,11 +374,12 @@ function Test-PluginInstalled {
 }
 
 # Each host loads only its own Backlog plugins: herdr this one and backlog-herdr, never
-# backlog-desktop, whatever the shared ~/.claude/settings.json enables. Claude Code keeps only the last --settings, so the overlay
+# backlog-desktop nor a herdr-ide left installed from Backlog's marketplace, whatever the shared
+# ~/.claude/settings.json enables. Claude Code keeps only the last --settings, so the overlay
 # is merged over every --settings value the start carries — each already checked above — into one
 # file claude gets in their place. The resume command, announced above, keeps the arguments as
 # given, so a restore merges again.
-$hostPlugins = [ordered]@{ 'herdr-ide@jsdotnet-backlog' = $true; 'backlog-desktop@jsdotnet-backlog' = $false }
+$hostPlugins = [ordered]@{ 'herdr-ide@jsdotnet-herdr' = $true; 'herdr-ide@jsdotnet-backlog' = $false; 'backlog-desktop@jsdotnet-backlog' = $false }
 if ($review) { $hostPlugins['backlog-herdr@jsdotnet-backlog'] = $false }
 elseif (Test-PluginInstalled -Id 'backlog-herdr@jsdotnet-backlog') { $hostPlugins['backlog-herdr@jsdotnet-backlog'] = $true }
 
