@@ -1,0 +1,159 @@
+{
+  "id": "root",
+  "type": "column",
+  "theme": "graphite",
+  "colors": { "background": "#121214", "canvas": "#121214", "chrome": "#202023", "surface": "#202023", "popover": "#353539", "raised": "#353539", "hover": "#353539", "selected": "#353539", "border": "#545459", "input": "#545459", "foreground": "#F8F9FA", "muted": "#CED4DA", "dim": "#6C757D", "accent": "#F2C14E", "accent_foreground": "#212529", "solid": "#F2C14E", "solid_foreground": "#212529", "working": "#7FD1C1", "blocked": "#F0A868", "done": "#72C086", "idle": "#8595AD", "unknown": "#ADB5BD" },
+  "font": "Fira Code",
+  "ui_font": "Inter",
+  "background": "canvas",
+  "titlebar": "none",
+  "traffic_lights": [16, 24],
+  "terminal_padding": [14, 12],
+  "divider": { "width": 1, "color": "border" },
+  "children": [
+    { "id": "topbar", "type": "block", "size": { "px": 48 }, "background": "chrome", "window_drag": true, "content": { "mod": "backlog-topbar" } },
+    {
+      "id": "body",
+      "type": "row",
+      "divider": { "width": 1, "color": "border" },
+      "children": [
+        {
+          "id": "sidebar",
+          "type": "column",
+          "size": { "px": 268 },
+          "min": 240,
+          "max": 480,
+          "background": "chrome",
+          "resizable": false,
+          "children": [
+            { "id": "sidebar-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "sidebar", "label": "Menu", "full": false, "newSession": true, "modes": true } } },
+            {
+              "id": "menu-modes",
+              "type": "stack",
+              "active": "menu-work",
+              "children": [
+                {
+                  "id": "menu-work",
+                  "title": "Work",
+                  "type": "column",
+                  "children": [
+                    { "id": "backlog-shaping", "type": "block", "size": { "weight": 1 }, "min": 34, "content": { "mod": "backlog-shaping" } },
+                    { "id": "backlog-agents", "type": "block", "size": { "px": 166 }, "content": { "mod": "backlog-agents" } },
+                    { "id": "backlog-projects", "type": "block", "size": { "weight": 2 }, "min": 120, "content": { "mod": "backlog-projects" } }
+                  ]
+                },
+                { "id": "backlog-reviews", "title": "Reviews", "type": "block", "content": { "mod": "backlog-reviews" } },
+                { "id": "backlog-notifications", "title": "Notifications", "type": "block", "content": { "mod": "backlog-notify", "props": { "role": "menu" } } }
+              ]
+            },
+            { "id": "sidebar-footer", "type": "block", "size": { "px": 37 }, "content": { "mod": "backlog-area", "props": { "footer": true } } }
+          ]
+        },
+        { "id": "sidebar-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "min": 36, "max": 36, "content": { "mod": "backlog-area", "props": { "area": "sidebar", "label": "Menu", "rail": true } } },
+        {
+          "id": "session",
+          "type": "column",
+          "size": { "weight": 3 },
+          "min": 521,
+          "children": [
+            { "id": "session-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "session", "label": "Session", "scope": "session", "activity": true } } },
+            {
+              "id": "session-body",
+              "type": "row",
+              "divider": { "width": 1, "color": "border" },
+              "children": [
+                {
+                  "id": "views",
+                  "type": "stack",
+                  "min": 320,
+                  "active": "chat",
+                  "children": [
+                    {
+                      "id": "chat",
+                      "title": "Chat",
+                      "type": "block",
+                      "content": { "mod": "backlog-chat", "props": { "stack": "views", "self": "chat", "other": "main" } }
+                    },
+                    {
+                      "id": "main",
+                      "title": "Terminal",
+                      "type": "block",
+                      "background": "border",
+                      "content": {
+                        "tab": "active",
+                        "pane": {
+                          "gap": 1,
+                          "background": "background",
+                          "lone": true,
+                          "border": { "width": 1, "color": "background" },
+                          "focus": { "width": 1, "color": "accent" },
+                          "focus_lone": false,
+                          "header": { "content": { "mod": "pane" }, "height": 30, "position": "top", "reveal": "always" }
+                        }
+                      }
+                    },
+                    {
+                      "id": "new",
+                      "title": "New session",
+                      "type": "block",
+                      "content": { "mod": "backlog-sessions", "props": { "view": "new" } }
+                    },
+                    {
+                      "id": "question",
+                      "title": "Notifications",
+                      "type": "block",
+                      "content": { "mod": "backlog-notify", "props": { "view": "question" } }
+                    },
+                    {
+                      "id": "review",
+                      "title": "Review",
+                      "type": "block",
+                      "content": { "mod": "backlog-reviews", "props": { "view": "review" } }
+                    }
+                  ]
+                },
+                { "id": "activity", "type": "block", "size": { "px": 232 }, "min": 200, "max": 420, "content": { "mod": "backlog-session" } }
+              ]
+            }
+          ]
+        },
+        { "id": "session-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "min": 36, "max": 36, "content": { "mod": "backlog-area", "props": { "area": "session", "label": "Session", "rail": true } } },
+        {
+          "id": "tools",
+          "type": "column",
+          "size": { "weight": 2 },
+          "min": 280,
+          "children": [
+            { "id": "tools-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "tools", "label": "Tool panes", "stack": "tool-tabs" } } },
+            {
+              "id": "tool-tabs",
+              "type": "stack",
+              "active": "changes",
+              "children": [
+                { "id": "changes", "title": "Changes", "type": "block", "content": { "mod": "backlog-changes" } },
+                { "id": "devbook", "title": "Devbook", "type": "block", "content": { "mod": "backlog-devbook" } },
+                { "id": "artifacts", "title": "Artifacts", "type": "block", "content": { "mod": "backlog-artifacts" } },
+                { "id": "plan", "title": "Plan", "type": "block", "content": { "mod": "backlog-delivery", "props": { "view": "plan" } } },
+                { "id": "delivery", "title": "Delivery", "type": "block", "content": { "mod": "backlog-delivery" } },
+                { "id": "evidence", "title": "Evidence", "type": "block", "content": { "mod": "backlog-evidence" } }
+              ]
+            }
+          ]
+        },
+        { "id": "tools-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "min": 36, "max": 36, "content": { "mod": "backlog-area", "props": { "area": "tools", "label": "Tool panes", "rail": true } } },
+        {
+          "id": "queue",
+          "type": "column",
+          "size": { "px": 260 },
+          "min": 220,
+          "max": 420,
+          "children": [
+            { "id": "queue-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "queue", "label": "Queue", "full": false } } },
+            { "id": "queue-list", "type": "block", "content": { "mod": "backlog-queue" } }
+          ]
+        },
+        { "id": "queue-rail", "type": "block", "hidden": true, "size": { "px": 36 }, "min": 36, "max": 36, "content": { "mod": "backlog-area", "props": { "area": "queue", "label": "Queue", "rail": true } } }
+      ]
+    }
+  ]
+}

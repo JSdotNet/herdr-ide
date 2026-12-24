@@ -1,0 +1,837 @@
+// The Activity pane (design artboard SessionSidebar): the `activity` block pinned on the right of
+// the Session column's views (layouts/backlog.json), shown and hidden by the Activity button at the
+// right of the Session header (backlog-area), the facts of the session that header names — its
+// Backlog entry with type and status, its branch and worktree, its pull request, its task list,
+// what its context holds, and the artifacts it published. It follows the header's rule
+// (./session.js followedSessionAddress): the session picked in the menu (`backlog.selectedSession`)
+// while focus stays on its tab, else the focused tab's agent. backlog-area hides the pane on the
+// Notifications page. It sits flat on the session's canvas;
+// the layout's divider on its left is its edge and its drag handle.
+//
+// The task list, context, artifacts, branch and worktree come from the session's Claude Code
+// transcript (~/.claude/projects/<folder>/<session>.jsonl), read a new part at a time
+// (./session.js folds it). So does the entry: what Backlog last answered about it in the session,
+// else the pasted entry's title, else the terminal's `backlog.entry` label. This mod never asks
+// Backlog, so a status is only as fresh as that answer and is shown with its time. The context's
+// window also reads the Claude Code settings files —
+// the settings.json of the Claude folder the session runs under (~/.claude, or its account's) and
+// the session folder's .claude/settings.json and settings.local.json —
+// once a minute. The pull requests it names are also read off the session's sub-agent
+// transcripts (<session>/subagents/*.jsonl, for them alone). GitHub says the rest through gh: `gh pr
+// list --head <branch>` in the session's checkout for the branch's own, at most once a minute per
+// checkout and branch, at once after a push or gh pr create, and quietly nothing when gh is missing
+// or fails; the ones the transcripts name, else the one the entry's text links, are
+// asked by url as often, until they are merged or closed. The Changes section at the bottom has a
+// row per pull request, and one for work none of them carries: the checkout's lines added and
+// removed against the branch's pull request's base (else origin's default branch) with
+// `git diff --shortstat` from the merge base, every 10 s, with Create PR, which asks the session
+// for the pull request through `hc send`. A click on those lines opens the Changes tab. The
+// orchestrator and a project manager change no repository, so they have no Changes section. props: { contextWindow? } — the window to
+// measure the context against, over anything the settings or the transcript say.
+
+import { View, div, svg } from "gpui-kit";
+import { v_flex, h_flex, Popover } from "gpui-base";
+import { readFile, readdir, exists } from "fs/promises";
+import os from "os";
+import { agents, appHome, checking, exec, focused, hc, home, layout, panes, props, readTextFile, run, shared, terminals, theme, window as app } from "herdr";
+import { claudeFoldersReader } from "./agent-settings.js";
+import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
+import { design, fonts, hoverButton, hoverItem, message, palette } from "./backlog-theme.js";
+import {
+  SELECTED, branchPullRequest, changesNothing, contextBreakdown, emptyFacts, followedSessionFrom, foldSubagentText, foldText, formatShare, formatTokens,
+  ASK_GITHUB_MS, COUNT_CHANGES_MS, changesFromShortstat, checksLook, createPrState, createPrText, diffBase, formatCount, ghArguments, githubTarget, labelledSession, linesFromGrep, looseChanges,
+  prLook, prOpened, pullRequestFromGh, resolveWindow, samePullRequest, sessionEntry, shouldAskGitHub, shownPullRequests, taskLook, windowLabel, worktreeText,
+} from "./session.js";
+import { tabCommands } from "./tab-commands.js";
+
+const CLAUDE = `${home()}/.claude`;
+// Every Claude folder a session may run under: ~/.claude, then each account's in the Backlog agent
+// settings (./agent-settings.js claudeFoldersReader, backlog-agents' copy), read again at most every 30 s.
+const claudeFoldersNow = claudeFoldersReader({ read: (path) => readFile(path, "utf8"), appHome, home: home() });
+// Those folders' files, an account's outside home included (./claude-files.js, backlog-agents' copy).
+const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
+// How often the shown session's transcript is looked at.
+const TICK_MS = 2_000;
+const IDLE_MS = 15_000;
+// A terminal's session is looked up again this often: /clear starts a new transcript.
+const LOCATE_MS = 60_000;
+// At most this much of a transcript is decoded per tick; a long one catches up over a few ticks.
+const CHUNK = 4 * 1024 * 1024;
+// The sub-agent transcripts are looked at again at least this often while the main one is quiet.
+const SUBAGENTS_MS = 10_000;
+// How long a pull request that appeared while the pane watched stays marked as just opened.
+const OPENED_MS = 10 * 60_000;
+// How long a Create PR that could not be sent says so.
+const ERROR_MS = 60_000;
+// At most this many files git does not track yet have their lines counted.
+const MAX_NEW_FILES = 200;
+// How long a copy button shows its tick.
+const COPIED_MS = 1_500;
+
+// The process tree, parent pid → [{ pid }], as backlog-chat reads it.
+async function children() {
+  const win = /^win/.test(os.platform());
+  const r = win
+    ? await exec("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { '{0}|{1}' -f $_.ProcessId, $_.ParentProcessId }"])
+    : await exec("ps", ["-A", "-o", "pid=,ppid="]);
+  const map = new Map();
+  for (const line of r.stdout.split("\n")) {
+    const m = /^(\d+)\D+(\d+)/.exec(line.trim());
+    if (m) map.set(Number(m[2]), [...(map.get(Number(m[2])) ?? []), Number(m[1])]);
+  }
+  return map;
+}
+
+// The transcript id of the Claude running under a terminal: its sessions/<pid>.json, found by
+// walking the terminal's process tree.
+async function sessionUnder(address) {
+  const got = await hc(["get", address, "--json"]);
+  if (got.code !== 0) return null;
+  const shell = JSON.parse(got.stdout)?.pid;
+  if (!Number.isFinite(shell)) return null;
+  // pid → the Claude folder whose sessions/ holds it.
+  const known = await sessionFolders(claudeFs, await claudeFoldersNow());
+  const tree = known.has(shell) ? null : await children();
+  const queue = [shell];
+  while (queue.length) {
+    const pid = queue.shift();
+    if (known.has(pid)) {
+      const file = JSON.parse(await claudeFs.readText(`${known.get(pid)}/sessions/${pid}.json`));
+      return typeof file?.sessionId === "string" ? file.sessionId : null;
+    }
+    queue.push(...(tree?.get(pid) ?? []));
+  }
+  return null;
+}
+
+// A shown session's state that is read from its files and from GitHub, before any is read.
+const unread = () => ({ entry: null, side: new Map(), sideAt: 0, nudgesSeen: 0, github: null, prUrls: [], primed: false, opened: null, changes: null, changesSeen: 0 });
+
+// A session's transcript, under whichever Claude folder it ran in.
+async function transcriptOf(sessionId, cwd) {
+  return transcriptIn(claudeFs, await claudeFoldersNow(), sessionId, cwd);
+}
+
+// A settings file's JSON, or null when it is missing or does not parse.
+async function settingsAt(file) {
+  try {
+    const text = await claudeFs.readText(file);
+    if (!text) return null;
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+// The Claude folder a transcript is under: <folder>/projects/<project>/<session>.jsonl.
+const claudeOf = (file) => (file ? file.split("/").slice(0, -3).join("/") || CLAUDE : CLAUDE);
+
+// The settings files that can set the auto-compact window, the most specific first: the session
+// folder's, then the settings.json of the Claude folder the session runs under (`claude`).
+async function settingsFor(cwd, claude = CLAUDE) {
+  const files = cwd ? [`${cwd}/.claude/settings.local.json`, `${cwd}/.claude/settings.json`] : [];
+  files.push(`${claude}/settings.json`);
+  return (await Promise.all(files.map(settingsAt))).filter(Boolean);
+}
+
+// The merged purple GitHub and Claude Desktop use: the tokens hold no such hue.
+const MERGED = "#A78BFA";
+
+const failure = (e) => String(e?.message ?? e);
+
+// Each Context category's colour in the bar and before its row, from the palette's names — none
+// of the needs-you or error colours, so the bar never reads as a warning.
+const CATEGORY_COLOR = {
+  systemTools: "idle", mcpTools: "working", messages: "accent", memory: "done", systemPrompt: "unknown",
+  skills: "muted", mcpInstructions: "strong", agents: "light", buffer: "dim",
+};
+// The rows that open in place to what they count.
+const EXPANDS = new Set(["mcpTools", "memory", "skills", "agents"]);
+const SOURCE_WORDS = { layout: "the layout's contextWindow", settings: "the Claude Code settings", compaction: "where the session last compacted", auto: "Claude Code's auto setting for this model" };
+const ESTIMATE_TIP = "Estimated: counted from characters and scaled to the measured total";
+
+export default class SessionSidebar extends View {
+  init(_props, cx) {
+    // The terminal shown and what is known of it: { address, sessionId, locatedAt, file, pos, facts }.
+    this.shown = null;
+    this.problem = null;
+    // "info" for a terminal with no session or transcript yet, "error" for a failure.
+    this.problemTone = "error";
+    this.busy = false;
+    // The Claude Code settings read for the shown session's folder: { cwd, at, list }.
+    this.settings = { cwd: undefined, at: 0, list: [] };
+    // The Context rows opened in place, by key.
+    this.open = new Set();
+    // The Context section folded to its heading; it opens expanded.
+    this.contextCollapsed = false;
+    // What GitHub last said: { at, pr }, per pull request's url in lower case, and per checkout and
+    // branch ("<root>\0<branch>") with `answered`, whether it ever did.
+    this.github = new Map();
+    // A session folder's git top level, once asked: folder → root or null.
+    this.roots = new Map();
+    // What the checkout last counted against its base, per checkout and base: { at, changes }.
+    this.changes = new Map();
+    // The Changes section folded to its heading, and the id of its menu that is open.
+    this.changesCollapsed = false;
+    this.menu = null;
+    // The last Create PR per terminal: { at }, null while it is being sent; and what went wrong.
+    this.asked = new Map();
+    this.askErrors = new Map();
+    // The copy button that just copied: { id }, until its tick times out.
+    this.copied = null;
+    // The id of the hovered fact or pull request row, whose button shows (./backlog-theme.js hoverItem).
+    this.hovered = null;
+    if (checking()) return;
+    cx.timer.every(TICK_MS, (cx) => this.tick(cx));
+    cx.timer.after(50, (cx) => this.tick(cx));
+  }
+
+  address() {
+    return followedSessionFrom(shared(SELECTED), focused(), agents());
+  }
+
+  tick(cx) {
+    if (this.busy || app()?.visible === false) return;
+    this.busy = true;
+    cx.spawn(async (cx) => {
+      try {
+        if (await this.refresh()) cx.notify();
+      } catch (e) {
+        this.problem = failure(e);
+        this.problemTone = "error";
+        cx.notify();
+      } finally {
+        this.busy = false;
+      }
+    });
+  }
+
+  // Answers whether anything shown changed.
+  async refresh() {
+    const address = this.address();
+    if (!address) {
+      const had = this.shown !== null;
+      this.shown = null;
+      return had;
+    }
+    let changed = false;
+    if (this.shown?.address !== address) {
+      this.shown = { address, sessionId: null, locatedAt: 0, file: null, pos: 0, facts: emptyFacts(), ...unread() };
+      this.problem = null;
+      changed = true;
+    }
+    const s = this.shown;
+    if (!s.sessionId || Date.now() - s.locatedAt > LOCATE_MS) {
+      const terminal = terminals().find((t) => t.address === address);
+      const id = labelledSession(terminal) ?? (await sessionUnder(address).catch(() => null));
+      s.locatedAt = Date.now();
+      if (id !== s.sessionId) {
+        Object.assign(s, { sessionId: id, file: null, pos: 0, facts: emptyFacts(), ...unread() });
+        changed = true;
+      }
+      if (!id) {
+        if (this.problem === null) changed = true;
+        this.problem = "No Claude session runs in this terminal.";
+        this.problemTone = "info";
+        return changed;
+      }
+    }
+    if (!s.file) {
+      const pane = panes().find((p) => p.terminal === address);
+      s.file = await transcriptOf(s.sessionId, pane?.cwd ?? null);
+      if (!s.file) {
+        this.problem = "No transcript yet: the session has not said anything.";
+        this.problemTone = "info";
+        return true;
+      }
+    }
+    if (await this.readSettings(s.facts.cwd || panes().find((p) => p.terminal === address)?.cwd || null, claudeOf(s.file))) changed = true;
+    // A whole transcript is read as bytes to find its new part, so an idle session whose herdr
+    // state has not changed is read only every IDLE_MS.
+    const agent = agents().find((a) => a.address === address);
+    const stamp = `${agent?.status ?? "?"}:${agent?.since ?? ""}`;
+    if (s.pos > 0 && agent?.status !== "working" && stamp === s.stamp && Date.now() - s.readAt < IDLE_MS) return (await this.settle(s, address, false)) || changed;
+    s.stamp = stamp;
+    s.readAt = Date.now();
+    const shownFacts = (f) => JSON.stringify([f.tasks, f.context, f.artifacts, f.entryId, f.pullRequests, f.cwd, f.branch, f.contextRevision]);
+    const before = shownFacts(s.facts);
+    let got = await claudeFs.readAfter(s.file, s.pos, CHUNK);
+    if (got?.text === null) {
+      Object.assign(s, { pos: 0, facts: emptyFacts(), ...unread() });
+      got = await claudeFs.readAfter(s.file, 0, CHUNK);
+    }
+    if (!got) throw new Error(`The transcript cannot be read: ${s.file}`);
+    const grew = got.end > s.pos || got.more;
+    if (got.text) foldText(s.facts, got.text);
+    s.pos = got.end;
+    // Once a pull request is named the sub-agents are read at leisure: another may still open one.
+    if ((grew && !s.facts.pullRequest) || Date.now() - s.sideAt > SUBAGENTS_MS) await this.readSubagents(s);
+    this.problem = null;
+    changed = changed || before !== shownFacts(s.facts);
+    return (await this.settle(s, address, !got.more)) || changed;
+  }
+
+  // After the transcripts: the entry they name, what GitHub says of the pull request, and whether
+  // it just appeared. `caughtUp`: the main transcript was read to its end, so the pane is primed once
+  // this ends. Answers whether anything shown changed.
+  async settle(s, address, caughtUp) {
+    const was = JSON.stringify(s.entry);
+    s.entry = sessionEntry(s.facts, terminals().find((t) => t.address === address));
+    const entry = was !== JSON.stringify(s.entry);
+    const idle = this.changesNothing();
+    const cleared = idle && (s.github !== null || s.changes !== null);
+    if (cleared) Object.assign(s, { github: null, changes: null });
+    const github = !idle && await this.readGitHub(s, address);
+    const counted = !idle && await this.readChanges(s, address);
+    let changed = entry || cleared || github || counted;
+    const prs = idle ? [] : this.pullRequests(s);
+    const urls = prs.map((pr) => pr.url);
+    if (JSON.stringify(urls) !== JSON.stringify(s.prUrls)) {
+      const linked = !s.facts.pullRequests.length && !branchPullRequest(s.github?.pr, s.facts.startedAt);
+      const url = prOpened({ primed: s.primed, before: s.prUrls, after: prs, linked });
+      if (url) s.opened = { url, at: Date.now() };
+      s.prUrls = urls;
+      changed = true;
+    }
+    if (caughtUp) s.primed = true;
+    return changed;
+  }
+
+  // The sub-agents' transcripts, beside the session's (<session>/subagents/*.jsonl), folded for the
+  // pull request alone, each from where it was last read.
+  async readSubagents(s) {
+    s.sideAt = Date.now();
+    const folder = `${s.file.replace(/\.jsonl$/, "")}/subagents`;
+    const names = (await claudeFs.list(folder)).filter((f) => f.endsWith(".jsonl"));
+    for (const name of names) {
+      const file = `${folder}/${name}`;
+      let got = await claudeFs.readAfter(file, s.side.get(file) ?? 0);
+      if (got?.text === null) got = await claudeFs.readAfter(file, 0);
+      if (!got) continue;
+      if (got.text) foldSubagentText(s.facts, got.text);
+      s.side.set(file, got.end);
+    }
+  }
+
+  // Whether the shown session is an agent that changes no repository.
+  changesNothing() {
+    return changesNothing(terminals().find((t) => t.address === this.shown?.address));
+  }
+
+  // The rows' pull requests, with what GitHub said of each.
+  pullRequests(s) {
+    return shownPullRequests({ named: s.facts.pullRequests, branchPr: branchPullRequest(s.github?.pr, s.facts.startedAt), entry: s.entry?.pr, askedOf: (url) => this.github.get(url.toLowerCase())?.pr });
+  }
+
+  // Asks GitHub through gh: for the branch's own pull request, in its checkout, at most once a minute
+  // and at once after a push or gh pr create, then about the others shown, by url, as often — and no
+  // more once one is merged or closed. A missing gh, a failure or no answer changes nothing shown.
+  // Answers whether what is shown changed.
+  async readGitHub(s, address) {
+    const was = JSON.stringify([s.github, this.pullRequests(s)]);
+    const { folder, branch } = githubTarget(s.facts, panes().find((p) => p.terminal === address));
+    const root = folder ? await this.rootOf(folder) : null;
+    const key = `${root}\0${branch}`;
+    const nudged = s.facts.nudges !== s.nudgesSeen;
+    s.nudgesSeen = s.facts.nudges;
+    const held = this.github.get(key);
+    if (shouldAskGitHub({ now: Date.now(), last: held?.at ?? null, root, branch, nudged })) {
+      const answer = await exec("gh", ghArguments({ branch }), { cwd: root, timeout: 15_000 }).catch(() => null);
+      const answered = answer?.code === 0;
+      const pr = answered ? pullRequestFromGh(answer.stdout) : held?.pr ?? null;
+      this.github.set(key, { at: Date.now(), answered: answered || held?.answered === true, pr });
+      if (answered && pr) this.github.set(pr.url.toLowerCase(), { at: Date.now(), pr });
+    }
+    s.github = this.github.get(key) ?? null;
+    await Promise.all(this.pullRequests(s).map(async ({ url }) => {
+      if (samePullRequest({ url }, s.github?.pr)) return;
+      const own = url.toLowerCase();
+      const known = this.github.get(own);
+      if (known?.pr?.state === "merged" || known?.pr?.state === "closed") return;
+      if (known && !nudged && Date.now() - known.at < ASK_GITHUB_MS) return;
+      const answer = await exec("gh", ghArguments({ url }), { timeout: 15_000 }).catch(() => null);
+      this.github.set(own, { at: Date.now(), pr: (answer?.code === 0 ? pullRequestFromGh(answer.stdout) : null) ?? known?.pr ?? null });
+    }));
+    return was !== JSON.stringify([s.github, this.pullRequests(s)]);
+  }
+
+  // A folder's git top level, asked once: null outside a repository.
+  async rootOf(folder) {
+    if (!this.roots.has(folder)) {
+      const top = await exec("git", ["-C", folder, "rev-parse", "--show-toplevel"], { timeout: 10_000 }).catch(() => null);
+      this.roots.set(folder, top?.code === 0 ? top.stdout.trim().replace(/\\/g, "/") : null);
+    }
+    return this.roots.get(folder);
+  }
+
+  // Counts what the session's checkout changed against its base — `git diff --shortstat` from the
+  // merge base, and the files git does not track yet, so uncommitted edits count and what landed on the base since does not. Once the
+  // branch's pull request merged, from where that one ended (landedAt): a squash merge leaves its
+  // commits out of the base, and they are not new work. At most
+  // every COUNT_CHANGES_MS per checkout and base, at once after a push or gh pr create. Nothing is
+  // fetched. A failure keeps what was counted. Answers whether what is shown changed.
+  async readChanges(s, address) {
+    const { folder } = githubTarget(s.facts, panes().find((p) => p.terminal === address));
+    const root = folder ? await this.rootOf(folder) : null;
+    if (!root) {
+      const had = s.changes !== null;
+      s.changes = null;
+      return had;
+    }
+    const pr = s.github?.pr ?? null;
+    const base = diffBase(pr);
+    const landed = pr?.state === "merged" ? pr : null;
+    const key = `${root}\0${base}\0${landed?.headOid ?? ""}`;
+    const held = this.changes.get(key) ?? null;
+    const nudged = s.facts.nudges !== s.changesSeen;
+    s.changesSeen = s.facts.nudges;
+    const was = JSON.stringify(s.changes ?? null);
+    if (nudged || !held || Date.now() - held.at >= COUNT_CHANGES_MS) {
+      const git = (args) => exec("git", ["-C", root, ...args], { timeout: 10_000 }).catch(() => null);
+      const forkOf = async (ref) => {
+        const met = await git(["merge-base", "HEAD", ref]);
+        return met?.code === 0 ? { ref, at: met.stdout.trim() } : null;
+      };
+      // The pull request's base may be a branch this clone never fetched.
+      const fork = (await forkOf(base)) ?? (base === diffBase(null) ? null : await forkOf(diffBase(null)));
+      const from = fork && ((landed && (await this.landedAt(git, landed, fork.at))) || fork.at);
+      const stat = from ? await git(["diff", "--shortstat", from]) : null;
+      const tracked = stat?.code === 0 ? changesFromShortstat(stat.stdout) : null;
+      const changes = tracked && (await this.withNewFiles(git, tracked));
+      this.changes.set(key, { at: Date.now(), base: fork?.ref ?? base, changes: changes ?? held?.changes ?? null, failed: changes === null });
+    }
+    s.changes = this.changes.get(key) ?? null;
+    return was !== JSON.stringify(s.changes);
+  }
+
+  // The counts with the files git does not track yet, ignored ones left out.
+  async withNewFiles(git, changes) {
+    const listed = await git(["ls-files", "--others", "--exclude-standard", "-z"]);
+    const files = listed?.code === 0 ? listed.stdout.split("\0").filter(Boolean) : [];
+    if (!files.length) return changes;
+    const lines = await git(["--literal-pathspecs", "grep", "--untracked", "-I", "-c", "-z", "", "--", ...files.slice(0, MAX_NEW_FILES)]);
+    return { ...changes, files: changes.files + files.length, additions: changes.additions + (lines?.code === 0 ? linesFromGrep(lines.stdout) : 0) };
+  }
+
+  // The commit up to which HEAD's work is in the merged pull request `landed`, or null when the
+  // branch has moved past it onto a newer base. The pull request's head may never have been fetched
+  // (GitHub updated the branch itself): then the branch as last pushed stands in for it, and without
+  // that HEAD, so merged work is never offered again.
+  async landedAt(git, landed, fork) {
+    for (const head of [landed.headOid, `origin/${landed.head}`].filter(Boolean)) {
+      const met = await git(["merge-base", "HEAD", head]);
+      if (met?.code !== 0) continue;
+      const at = met.stdout.trim();
+      return (await git(["merge-base", "--is-ancestor", fork, at]))?.code === 0 ? at : null;
+    }
+    return "HEAD";
+  }
+
+  // The settings files for the session's folder and Claude folder, read again when either changes
+  // and every LOCATE_MS — not every tick. Answers whether what they say changed.
+  async readSettings(cwd, claude) {
+    if (cwd === this.settings.cwd && claude === this.settings.claude && Date.now() - this.settings.at < LOCATE_MS) return false;
+    const list = await settingsFor(cwd, claude).catch(() => []);
+    const was = JSON.stringify(this.settings.list);
+    this.settings = { cwd, claude, at: Date.now(), list };
+    return was !== JSON.stringify(list);
+  }
+
+  // The card reads like the Code tab's environment popover: title-case headings, one 28px row per
+  // fact with a muted icon in front and a muted note behind, and a rule between the sections.
+  heading(t, text, right = null) {
+    return h_flex().h(24).px(8).items_center().justify_between()
+      .child(div().font_semibold().text_size(13).text_color(t.foreground).child(text))
+      .when(right !== null, (el) => el.child(right));
+  }
+
+  icon(t, name) {
+    return div().w(16).flex_none().text_color(t.muted).child(svg(`mods/backlog-session/${name}.svg`).size(15));
+  }
+
+  // One fact: icon, text (a node or a string), and an optional muted note on the right.
+  line(t, id, iconName, text, note = null) {
+    const body = typeof text === "string" ? div().flex_1().min_w(0).truncate().child(text) : text.flex_1().min_w(0);
+    return h_flex().id(id).h(28).px(8).gap(10).items_center().rounded(design.rowRadius)
+      .hover((s) => s.bg(t.raised))
+      .child(this.icon(t, iconName))
+      .child(body)
+      .when(note !== null, (el) => el.child(div().flex_shrink(1).min_w(0).max_w(120).truncate().text_size(12).text_color(t.muted).child(note)));
+  }
+
+  // A small button that copies `text`, on the row `item`: it shows while the pointer is there, and
+  // while its tick does.
+  copyButton(t, item, id, text, what) {
+    const done = this.copied?.id === id;
+    return hoverButton(div().id(id), done || this.hovered === item).flex_none().w(22).h(22).flex().items_center().justify_center().rounded(4).cursor_pointer()
+      .text_color(done ? t.successText : t.muted)
+      .hover((s) => s.bg(t.selected).text_color(t.foreground))
+      .tooltip(done ? "Copied" : `Copy ${what}`)
+      .accessibility_label(done ? "Copied" : `Copy ${what}`)
+      .on_click((_e, cx) => {
+        cx.write_to_clipboard(text);
+        const mark = { id };
+        this.copied = mark;
+        cx.notify();
+        cx.timer.after(COPIED_MS, (cx) => {
+          if (this.copied === mark) this.copied = null;
+          cx.notify();
+        });
+      })
+      .child(svg(`mods/backlog-session/${done ? "check" : "copy"}.svg`).size(13));
+  }
+
+  muted(t, text) {
+    return div().px(8).py(4).text_size(12).text_color(t.muted).child(text);
+  }
+
+  // An inline message, inset like a muted line.
+  said(text, tone) {
+    return message(h_flex().mx(8).my(4), { tone, marker: div() }).child(div().flex_1().min_w(0).child(text));
+  }
+
+  rule(t) {
+    return div().h(1).mx(8).my(6).bg(t.border);
+  }
+
+  link(t, id, text, url) {
+    return div().id(id).truncate().cursor_pointer()
+      .hover((s) => s.text_color(t.accent))
+      .tooltip(url)
+      .on_click((_e, cx) => cx.open_url(url))
+      .child(text);
+  }
+
+  // The entry's title and type, and under them its status with when the session last heard it.
+  entrySection(t) {
+    const section = v_flex().child(this.heading(t, "Backlog entry"));
+    const entry = this.shown?.entry;
+    if (!entry) return section.child(this.muted(t, "No Backlog entry named in this session."));
+    const status = entry.status && [entry.status, entry.asOf && `as of ${entry.asOf}`].filter(Boolean).join(" · ");
+    return section
+      .child(this.line(t, "session-entry", "entry", div().id("session-entry-title").truncate().tooltip(entry.title).child(entry.title), entry.type))
+      .when(Boolean(status), (el) => el.child(div().id("session-entry-status").pl(34).pr(8).pb(4).text_size(12).text_color(t.muted).truncate()
+        .tooltip("The status this session last read; Backlog may have changed it since").child(status)));
+  }
+
+  // Where the session works: its folder and its branch, each with a copy button.
+  environment(t, facts) {
+    const pane = panes().find((p) => p.terminal === this.shown?.address);
+    const branch = pane?.branch || facts.branch;
+    const folder = facts.cwd || pane?.cwd;
+    return v_flex()
+      .child(this.heading(t, "Environment"))
+      .when(Boolean(folder), (el) => el.child(hoverItem(this.line(t, "session-folder", "folder",
+        h_flex().gap(4).items_center()
+          .child(div().flex_1().min_w(0).truncate().tooltip(folder).child(worktreeText(folder)))
+          .child(this.copyButton(t, "session-folder", "copy-folder", folder, "folder path"))), this, "session-folder")))
+      .child(hoverItem(this.line(t, "session-branch", "branch",
+        h_flex().gap(4).items_center()
+          .child(div().flex_1().min_w(0).truncate().font_family(fonts.mono).text_size(12).when(!branch, (d) => d.text_color(t.muted)).child(branch || "No branch"))
+          .when(Boolean(branch), (el) => el.child(this.copyButton(t, "session-branch", "copy-branch", branch, "branch name"))),
+        folder && branch ? "Worktree" : null), this, "session-branch"));
+  }
+
+  // What the session changed and where it goes, as Claude Desktop's Changes section: a row for work no
+  // pull request carries yet, then a row per pull request. Clicking the heading folds it.
+  changesSection(t) {
+    const title = h_flex().gap(6).items_center().child("Changes")
+      .child(div().text_size(10).text_color(t.muted).child(this.changesCollapsed ? "▸" : "▾"));
+    const section = v_flex().child(this.heading(t, title).id("changes-heading").rounded(design.rowRadius).cursor_pointer()
+      .hover((s) => s.bg(t.raised))
+      .on_click((_e, cx) => {
+        this.changesCollapsed = !this.changesCollapsed;
+        cx.notify();
+      }));
+    if (this.changesCollapsed) return section;
+    const s = this.shown;
+    const prs = this.pullRequests(s);
+    const counted = s.changes;
+    const loose = looseChanges(counted?.changes ?? null, s.github?.pr);
+    const base = counted?.base?.replace(/^origin\//, "");
+    const against = base && base !== "HEAD" ? base : "the default branch";
+    const error = loose ? this.askErrors.get(s.address) ?? null : null;
+    return section
+      .when(loose !== null, (el) => el.child(this.looseRow(t, loose, against)))
+      .when(error !== null, (el) => el.child(this.said(error, "error")))
+      .children(prs.map((pr) => this.prRow(t, pr)))
+      .when(loose === null && prs.length === 0, (el) => el.child(this.muted(t,
+        !counted ? "No checkout to count." : counted.failed ? `Can't count: no ${counted.base} here.` : `No changes against ${against}.`)));
+  }
+
+  counts(t, { additions, deletions }) {
+    return h_flex().gap(6).items_center()
+      .child(div().text_color(t.successText).child(`+${formatCount(additions)}`))
+      .child(div().text_color(t.errorText).child(`\u2212${formatCount(deletions)}`));
+  }
+
+  // The lines' block, clickable to the Changes tab; left as it is when the tab cannot be shown
+  // (./tab-commands.js).
+  openChanges(block) {
+    const commands = () => tabCommands(layout(), "changes", { full: Boolean(shared("backlog.full")) });
+    if (commands() === null) return block;
+    return block.cursor_pointer().on_click(() => {
+      for (const c of commands() ?? []) run(c.command, c.args);
+    });
+  }
+
+  // Work no pull request carries: its lines, and Create PR once GitHub said the branch has none open.
+  looseRow(t, changes, against) {
+    const files = `${changes.files} file${changes.files === 1 ? "" : "s"}`;
+    return h_flex().id("session-changes").h(36).px(8).gap(8).items_center().rounded(design.rowRadius)
+      .hover((s) => s.bg(t.raised))
+      .child(this.icon(t, "diff"))
+      .child(this.openChanges(this.counts(t, changes).id("session-changes-count").flex_1().min_w(0).overflow_hidden().text_size(12)
+        .tooltip(`${files} against ${against}, uncommitted edits included`)))
+      .when(this.shown.github?.answered === true, (el) => el.child(this.createPr(t)));
+  }
+
+  // Create PR and, behind its chevron, the draft: both ask the session, which knows its repository's
+  // rules, and read "Asked" while it is on it.
+  createPr(t) {
+    const address = this.shown.address;
+    const status = agents().find((a) => a.address === address)?.status;
+    const state = createPrState(this.asked.get(address), status, Date.now());
+    const ready = state === "ready";
+    const part = (id) => div().id(id).h(24).flex().items_center().text_size(12)
+      .text_color(ready ? t.foreground : t.muted)
+      .when(ready, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected)));
+    const main = part("create-pr").px(8).tooltip(ready ? "Ask the session to commit, push and open the pull request" : "The session was asked")
+      .when(ready, (el) => el.on_click((_e, cx) => this.askForPr(false, cx)))
+      .child(state === "sending" ? "Asking…" : ready ? "Create PR" : "Asked");
+    const frame = h_flex().flex_none().rounded(design.rowRadius).border(1).border_color(t.border).overflow_hidden().child(main);
+    if (!ready) return frame;
+    return frame.child(div().w(1).h(24).bg(t.border))
+      .child(this.menuOf(t, "create-pr-menu", part("create-pr-more").px(6).text_size(10).child("▾"), [
+        ["Create pull request", (cx) => this.askForPr(false, cx)],
+        ["Create draft pull request", (cx) => this.askForPr(true, cx)],
+      ]));
+  }
+
+  // Types the request into the session shown, through `hc send`, which waits for a person's
+  // unfinished draft and refuses a session blocked on a question.
+  askForPr(draft, cx) {
+    const address = this.shown?.address;
+    if (!address || this.asked.get(address)?.at === null) return;
+    const asked = { at: null };
+    this.asked.set(address, asked);
+    this.askErrors.delete(address);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const r = await hc(["send", address, createPrText(draft)]);
+        if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n", 1)[0] || "the session could not be reached");
+        asked.at = Date.now();
+        // Nothing the ticks read may change when the turn ends, so the button is drawn again after it.
+        this.watchAsked(cx, address, asked);
+      } catch (e) {
+        const text = `Not asked: ${failure(e)}`;
+        this.asked.delete(address);
+        this.askErrors.set(address, text);
+        cx.timer.after(ERROR_MS, (cx) => {
+          if (this.askErrors.get(address) === text) this.askErrors.delete(address);
+          cx.notify();
+        });
+      }
+      cx.notify();
+    });
+  }
+
+  // Draws again until the asked turn is over.
+  watchAsked(cx, address, asked) {
+    cx.timer.after(TICK_MS, (cx) => {
+      if (this.asked.get(address) !== asked) return;
+      const status = agents().find((a) => a.address === address)?.status;
+      if (createPrState(asked, status, Date.now()) === "ready") this.asked.delete(address);
+      else this.watchAsked(cx, address, asked);
+      cx.notify();
+    });
+  }
+
+  // A small menu under its trigger: rows of [label, (cx) => …].
+  menuOf(t, id, trigger, items) {
+    return Popover.new(id).anchor("top_right")
+      .open(this.menu === id)
+      .on_open_change((open, cx) => {
+        this.menu = open ? id : null;
+        cx.notify();
+      })
+      .trigger(trigger)
+      .content(v_flex().w(190).p(4).gap(1).mt(4).rounded(8).bg(t.popover).border(1).border_color(t.border)
+        .children(items.map(([label, act], i) => h_flex().id(`${id}-${i}`).h(26).px(8).items_center().rounded(5)
+          .text_size(12.5).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.border))
+          .on_click((_e, cx) => {
+            this.menu = null;
+            act(cx);
+            cx.notify();
+          })
+          .child(label))));
+  }
+
+  // A pull request: its icon in its state's colour, its title and, under it, its number, its
+  // lines and its checks — a merged or closed one its number alone. A click on the text opens its page. One that appeared while the
+  // pane watched sits on a tinted row for a while.
+  prRow(t, pr) {
+    const opened = this.shown.opened;
+    const fresh = opened?.url === pr.url && Date.now() - opened.at < OPENED_MS;
+    const look = prLook(pr);
+    const tone = look?.tone === "merged" ? MERGED : t[look?.tone] ?? t.muted;
+    const checks = checksLook(pr);
+    const live = pr.state === "open" && Number.isInteger(pr.additions) && Number.isInteger(pr.deletions);
+    const id = `pr-${pr.url}`;
+    const title = pr.title ?? `Pull request #${pr.number}`;
+    const where = [pr.repository, look?.text, pr.base && `into ${pr.base}`, fresh && "opened just now"].filter(Boolean).join(" · ");
+    const more = hoverButton(div().id(`${id}-more`), this.hovered === id || this.menu === `${id}-menu`).w(22).h(18).flex().items_center().justify_center().rounded(4).cursor_pointer()
+      .text_color(t.muted).hover((s) => s.bg(t.selected).text_color(t.foreground))
+      .tooltip("More").accessibility_label(`More for pull request #${pr.number}`).child("⋯");
+    return hoverItem(h_flex().id(id), this, id).px(8).py(5).gap(10).items_start().rounded(design.rowRadius)
+      .when(fresh, (el) => el.bg(t.selected)).hover((s) => s.bg(t.raised))
+      .child(div().id(`${id}-state`).w(16).pt(2).flex_none().text_color(tone).tooltip(look?.text ?? "GitHub has not said its state yet")
+        .child(svg(`mods/backlog-session/${pr.state === "merged" ? "merged" : "pull-request"}.svg`).size(15)))
+      .child(v_flex().id(`${id}-text`).flex_1().min_w(0).gap(2).cursor_pointer().hover((s) => s.text_color(t.accent))
+        .tooltip(`${title}\n${where}`).on_click((_e, cx) => cx.open_url(pr.url))
+        .child(div().truncate().child(title))
+        .child(h_flex().gap(6).items_center().text_size(12)
+          .child(div().text_color(t.muted).child(`#${pr.number}`))
+          .when(live, (el) => el.child(this.counts(t, pr)))))
+      .child(v_flex().w(22).flex_none().gap(5).items_center()
+        .child(this.menuOf(t, `${id}-menu`, more, [
+          ["Open on GitHub", (cx) => cx.open_url(pr.url)],
+          ...(checks ? [["Open checks", (cx) => cx.open_url(`${pr.url}/checks`)]] : []),
+          ["Copy link", (cx) => cx.write_to_clipboard(pr.url)],
+        ]))
+        .when(checks !== null, (el) => el.child(div().id(`${id}-checks`).w(8).h(8).rounded(4).bg(t[checks.tone]).tooltip(checks.text))));
+  }
+
+  // Context, as Claude Desktop's Context view: how full against the auto-compact window, a stacked
+  // bar, a row per category (≈ where estimated) that opens in place to what it counts, the buffer
+  // and free space, the tools kept out of context and the compactions so far. Clicking the heading
+  // folds the section to it, the share used kept on the right.
+  context(t, facts) {
+    const resolved = resolveWindow({
+      model: facts.model ?? facts.context?.model ?? null,
+      settings: this.settings.list,
+      compactions: facts.compactions,
+      tokens: facts.context?.tokens ?? null,
+      configured: props()?.contextWindow ?? null,
+    });
+    const b = contextBreakdown(facts, resolved);
+    const title = h_flex().gap(6).items_center()
+      .child(div().w(10).flex_none().text_size(10).text_color(t.muted).child(this.contextCollapsed ? "▸" : "▾"))
+      .child("Context");
+    const heading = this.heading(t, title, div().text_size(12)
+      .text_color(b.percent !== null && b.percent >= 85 ? t.blocked : t.muted)
+      .child(b.percent === null ? "—" : `${b.percent}% used`))
+      .id("context-heading").rounded(design.rowRadius).cursor_pointer()
+      .hover((s) => s.bg(t.raised))
+      .on_click((_e, cx) => {
+        this.contextCollapsed = !this.contextCollapsed;
+        cx.notify();
+      });
+    const section = v_flex().child(heading);
+    if (this.contextCollapsed) return section;
+    if (b.used === null) return section.child(this.muted(t, "No reply yet to measure."));
+    const auto = windowLabel(resolved.source);
+    const model = facts.model ?? facts.context?.model ?? "unknown model";
+    const tip = `${model} · model window ${formatTokens(b.modelWindow)} · auto-compact window from ${SOURCE_WORDS[resolved.source]}`;
+    const colour = (key) => t[CATEGORY_COLOR[key]] ?? t.muted;
+    const segments = b.rows.length
+      ? [...b.rows, ...b.reserve.filter((r) => r.key === "buffer")].map((r) => [r.key, r.share])
+      : [["messages", (b.used / b.window) * 100]];
+    return section
+      .child(div().id("context-window").px(8).pb(6).text_size(12).text_color(t.muted).truncate().tooltip(tip)
+        .child(`${formatTokens(b.used)} / ${formatTokens(b.window)} · Auto-compact at ${formatTokens(b.window)} (${auto})`))
+      .child(div().px(8).pb(6).child(h_flex().w_full().h(6).rounded(3).overflow_hidden().bg(t.raised)
+        .children(segments.filter(([, share]) => share > 0).map(([key, share]) =>
+          div().h(6).flex_none().w(`${Math.min(100, share)}%`).bg(colour(key))))))
+      .children(b.rows.map((r) => this.contextRow(t, r, colour(r.key), true)))
+      .children(b.reserve.map((r) => this.contextRow(t, r, colour(r.key), false)))
+      .when(b.deferred.mcp + b.deferred.system > 0, (el) => el.child(this.muted(t,
+        `Not in context: MCP tools (deferred) ${b.deferred.mcp} · System tools (deferred) ${b.deferred.system}`)
+        .id("context-deferred").tooltip("Loaded on demand; the transcript names them but not their size")))
+      .when(b.compactions.length > 0, (el) => {
+        const last = b.compactions.at(-1);
+        const how = last.trigger === "auto" ? "" : ` (${last.trigger})`;
+        const at = last.pre ? `${formatTokens(last.pre)} → ` : "";
+        return el.child(this.muted(t, `Compacted ${b.compactions.length}× · last at ${at}${formatTokens(last.post)}${how}`));
+      });
+  }
+
+  // One Context row: a dot (filled for what is in context), the label and count, the size, the
+  // share of the window; MCP tools, Memory files, Skills and Custom agents open to their names.
+  contextRow(t, r, colour, filled) {
+    const opens = EXPANDS.has(r.key) && (r.items?.length ?? 0) > 0;
+    const open = opens && this.open.has(r.key);
+    const dot = div().w(8).h(8).flex_none().rounded(4)
+      .when(filled, (d) => d.bg(colour)).when(!filled, (d) => d.border(1.5).border_color(colour));
+    const label = r.count == null ? r.label : `${r.label} (${r.count})`;
+    const size = div().flex_none().text_size(12).text_color(t.muted)
+      .child(`${r.estimated ? "≈ " : ""}${formatTokens(r.tokens)} · ${formatShare(r.share)}`);
+    const row = h_flex().id(`context-${r.key}`).h(24).px(8).gap(8).items_center().rounded(design.rowRadius)
+      .hover((s) => s.bg(t.raised))
+      .child(div().w(10).flex_none().text_size(10).text_color(t.muted).child(opens ? (open ? "▾" : "▸") : ""))
+      .child(dot)
+      .child(div().flex_1().min_w(0).truncate().text_size(12).child(label))
+      .child(r.estimated ? size.id(`context-${r.key}-size`).tooltip(ESTIMATE_TIP) : size)
+      .when(opens, (el) => el.cursor_pointer().on_click((_e, cx) => {
+        if (this.open.has(r.key)) this.open.delete(r.key);
+        else this.open.add(r.key);
+        cx.notify();
+      }));
+    if (!open) return row;
+    return v_flex().child(row).children(r.items.map((item, i) =>
+      div().id(`context-${r.key}-${i}`).pl(34).pr(8).py(1).text_size(11).text_color(t.muted).truncate().tooltip(item).child(item)));
+  }
+
+  tasks(t, facts) {
+    const look = {
+      done: { ring: t.done, fill: t.done, ink: t.muted },
+      now: { ring: t.accent, fill: null, ink: t.foreground },
+      todo: { ring: t.strong, fill: null, ink: t.muted },
+    };
+    const doneCount = facts.tasks.filter((task) => taskLook(task.status) === "done").length;
+    const count = facts.tasks.length ? div().text_size(12).text_color(t.muted).child(`${doneCount}/${facts.tasks.length}`) : null;
+    return v_flex()
+      .child(this.heading(t, "Tasks", count))
+      .when(facts.tasks.length === 0, (el) => el.child(this.muted(t, "No task list yet.")))
+      .children(facts.tasks.map((task, i) => {
+        const l = look[taskLook(task.status)];
+        return h_flex().id(`task-${i}`).px(8).py(4).gap(10).items_start()
+          .child(div().w(16).flex_none().pt(2).child(div().w(12).h(12).ml(2).rounded(6).border(1.5).border_color(l.ring).when(l.fill !== null, (el) => el.bg(l.fill))))
+          .child(div().flex_1().min_w(0).line_height(1.35).text_color(l.ink).child(task.label));
+      }));
+  }
+
+  outputs(t, facts) {
+    return v_flex()
+      .child(this.heading(t, "Outputs"))
+      .when(facts.artifacts.length === 0, (el) => el.child(this.muted(t, "Nothing published yet.")))
+      .children(facts.artifacts.map((a, i) =>
+        this.line(t, `artifact-${i}`, "output", this.link(t, `artifact-link-${i}`, a.title, a.url), a.kind)));
+  }
+
+  render(_cx) {
+    const t = palette(theme());
+    // The pane belongs to the session, so it takes the session's canvas, not the chrome gray the
+    // layout keeps for what lies outside a session, and draws no card: its sections lie flat.
+    const root = v_flex().id("backlog-session").size_full()
+      .bg(t.background).font_family(fonts.base).text_size(13).text_color(t.foreground).overflow_y_scrollbar();
+    const card = v_flex().w_full().flex_none().py(8).px(4);
+    if (!this.shown) return root.child(card.child(this.muted(t, "Pick a session in the menu, or focus a Claude tab.")));
+    if (this.problem && !this.shown.file) return root.child(card.child(this.said(this.problem, this.problemTone)));
+    const facts = this.shown.facts;
+    return root.child(card
+      .child(this.entrySection(t))
+      .child(this.rule(t))
+      .child(this.environment(t, facts))
+      .child(this.rule(t))
+      .child(this.context(t, facts))
+      .child(this.rule(t))
+      .child(this.tasks(t, facts))
+      .child(this.rule(t))
+      .child(this.outputs(t, facts))
+      .when(!this.changesNothing(), (el) => el.child(this.rule(t)).child(this.changesSection(t)))
+      .when(Boolean(this.problem), (el) => el.child(this.said(this.problem, this.problemTone))));
+  }
+}
