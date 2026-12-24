@@ -1,14 +1,13 @@
-// The Devbook tab's arc42 view drawn (design artboard Arc42): the 01–12 strip above the header,
-// then the breadcrumb, the "In this chapter" list, and the body — Markdown, a card per C4 view
-// with "Open view", and the module chips. arc42-view.js reads the chapter; this file only draws
-// it. An arc42 / Markdown switch reads the chapter as text again; a selection takes a note in
-// either.
+// The Devbook tab's arc42 view drawn (design artboard Arc42): the breadcrumb, the "In this chapter"
+// list, and the body — Markdown, a card per C4 view with "Open view", and the module chips.
+// arc42-view.js reads the chapter; this file only draws it. An arc42 / Markdown switch reads the
+// chapter as text again; a selection takes a note in either.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { badge, colors, fontWeight } from "./backlog-theme.js";
 import { RELATED_COLOUR } from "./session-list.js";
-import { arc42NumberOf, blocksOf, breadcrumbOf, contextsOf, sectionsOf, stripOf } from "./arc42-view.js";
+import { arc42NumberOf, blocksOf, breadcrumbOf, contextsOf, sectionsOf } from "./arc42-view.js";
 import { bodyStart } from "./reading-header.js";
 import { openC4View } from "./c4-open.js";
 import { diagramRuns } from "./diagram-block-view.js";
@@ -44,24 +43,6 @@ function stateOf(tab, path) {
   if (!arc42NumberOf(path) || tab.open?.path !== path || tab.open.markdown === null) return null;
   if (tab.arc42View?.path !== path) tab.arc42View = { path, anchor: null, asText: false };
   return tab.arc42View;
-}
-
-// The twelve cells above the header of a numbered arc42 chapter; null for any other chapter.
-export function arc42Strip(tab, t, path) {
-  if (!stateOf(tab, path)) return null;
-  const strip = h_flex().id("arc42-strip").gap(3);
-  for (const c of stripOf(path, { paths: pathsOf(tab), related: relatedOf(tab) })) {
-    const line = c.open ? colors.primary : c.mine ? RELATED_COLOUR : t.border;
-    strip.child(div().id(`arc42-cell-${c.n}`).flex_1().min_w(0).h(28).flex().items_center().justify_center().rounded(4)
-      .border(1).border_color(line).text_size(11)
-      .bg(c.open ? colors.primary : colors.backgroundAlt)
-      .text_color(c.open ? colors.textInverse : c.path ? colors.textSecondary : colors.textDisabled)
-      .font_weight(c.open ? fontWeight.semibold : fontWeight.normal)
-      .tooltip(c.path ? `${c.n} ${c.title}${c.mine ? " · this session" : ""}` : `${c.n} ${c.title} · not in this devbook`)
-      .when(Boolean(c.path) && !c.open, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover)).on_click((_e, cx) => tab.openChapter(c.path, cx)))
-      .child(c.n));
-  }
-  return strip;
 }
 
 // The switch under the header: the arc42 view, or its Markdown; null for any other chapter.

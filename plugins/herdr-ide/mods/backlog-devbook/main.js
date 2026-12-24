@@ -2,12 +2,13 @@
 // the area menu, the search and the delivery-state filter — a folding "This session" strip, and one
 // body under them: the picked area's chapter list (navigator.js: each row with its kind tag, status,
 // built bar and open notes), or the open chapter under a back bar, drawn with TextView.markdown, or
-// a view area's view — C4, or Quality's proof per boundary (./quality-proof-pane.js) — or a
-// context's Behaviour view (./behaviour-pane.js), its features, requirements and journeys. Only the
-// picked area's chapters are read; every path counts the others. Selecting words in a chapter opens
-// a note box; Save note keeps a note for the session on that section, in the list the Changes tab
-// keeps its notes in (./change-notes.js, run through backlog-changes' change-notes.mjs), and the
-// notes bar's Send to session types into the session the commands that read and resolve it.
+// a view: C4, opened from the Architecture list, the Quality area's proof per boundary
+// (./quality-proof-pane.js), or a context's Behaviour view (./behaviour-pane.js), its features,
+// requirements and journeys. Only the picked area's chapters are read; every path counts the
+// others. Selecting words in a chapter opens a note box; Save note keeps a note for the session on
+// that section, in the list the Changes tab keeps its notes in (./change-notes.js, run through
+// backlog-changes' change-notes.mjs), and the notes bar's Send to session types into the session
+// the commands that read and resolve it.
 //
 // The tab follows the session the other tool panes follow (./devbook.js tabAddress): the one picked
 // in the menu or Notifications (`backlog.selectedSession`), else the focused agent, else the one it
@@ -39,7 +40,7 @@
 // class diagram too outside a model chapter. A section heading with open notes carries their orange
 // count (./section-notes.js), and so does its row in the arc42 view's contents; a section's meta
 // block reads as a row of its fields (./section-meta.js). The C4
-// area, a C4 card's Open view and a C4 link chip open the C4 view in the pane instead
+// row, a C4 card's Open view and a C4 link chip open the C4 view in the pane instead
 // (./c4-open.js, ./c4-artboard.js), held in this.c4 until a chapter opens.
 
 import { exists } from "fs/promises";
@@ -55,7 +56,7 @@ import { defaultCopy } from "./default-copy.js";
 import { HEADING_SIZES, chapterNoteCount, chapterNoteCounts, notedRuns, openChapterNotes, sectionNoteCounts } from "./section-notes.js";
 import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
 import { canonicalPath, chapterDelivery, deliveryContext, verdictsOf } from "./delivery-state.js";
-import { AREAS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, behaviourFilesOf, isViewArea, navigatorOf, relatedIn } from "./navigator.js";
+import { AREAS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, behaviourFilesOf, isViewArea, navigatorOf, placeLabel, relatedIn } from "./navigator.js";
 import { rowsOf } from "./behaviour.js";
 import { LINES, behaviourPane, readBehaviour } from "./behaviour-pane.js";
 import { beginProofRead, proofReadDue, withContexts } from "./quality-proof.js";
@@ -72,7 +73,7 @@ import { diagramBody, readDiagramFacts, withDiagramContext } from "./diagram-blo
 import { hasDrawnBlock, hasOwnView } from "./diagram-blocks.js";
 import { requirementBody, requirementSwitch } from "./requirement-pane.js";
 import { readyRules, ruleKindOf } from "./requirement-view.js";
-import { arc42Body, arc42Strip, arc42Switch } from "./arc42-pane.js";
+import { arc42Body, arc42Switch } from "./arc42-pane.js";
 import { c4Pane } from "./c4-artboard.js";
 import { openC4Area, openC4Element } from "./c4-open.js";
 import { sessionIdOf, transcriptAfter, transcriptOf } from "./claude-session.js";
@@ -163,7 +164,8 @@ export default class DevbookTab extends View {
     this.keptBy = new Map(); // what kept() holds, by name
     this.collapsed = new Set(); // group keys the reader closed
     this.area = DEFAULT_AREA; // the area picked in the area menu; only its chapters are read
-    this.areaPicked = false; // the reader picked it: the session's first related chapter no longer moves it
+    this.view = null; // the picked area's view in place of its list, a VIEWS key
+    this.areaPicked = false; // the reader picked the area or a view: the session's first related chapter no longer moves it
     this.areaRead = null; // the area this.local and this.delivery were read for
     this.paths = null; // every chapter path, read with no file opened
     this.counts = null; // areaCounts(this.paths), for the area menu
@@ -257,8 +259,8 @@ export default class DevbookTab extends View {
 
   tick(cx) {
     if (app()?.visible === false) return;
-    // The C4 area of a session just switched to opens its own checkout's view.
-    if (this.area === "c4" && !this.c4 && !this.open && this.root && this.c4Last?.root !== this.root) openC4Area(this, cx);
+    // The C4 view of a session just switched to opens its own checkout's view.
+    if (this.view === "c4" && !this.c4 && !this.open && this.root && this.c4Last?.root !== this.root) openC4Area(this, cx);
     // A note the session resolved shows within a tick, whatever the reads below are busy with.
     if (!this.readingNotes) {
       this.readingNotes = true;
@@ -349,8 +351,8 @@ export default class DevbookTab extends View {
     return source === "worktree" ? (path) => readTextFile(`${root}/${path}`) : (path) => this.defaultBranch.read(listing, path);
   }
 
-  // The chapters of one area read and parsed — every chapter when `area` is null, none for a view
-  // area: [{ chapter, markdown }].
+  // The chapters of one area read and parsed — every chapter when `area` is null:
+  // [{ chapter, markdown }].
   async readChapters({ paths, read }, cx, area) {
     const wanted = area === null ? paths : paths.filter((p) => areaOf(p) === area);
     const texts = await inBatches(wanted, READS, async (path) => {
@@ -580,12 +582,12 @@ export default class DevbookTab extends View {
     // A chapter or view the reader opened meanwhile stays.
     if (this.open || this.c4 || this.behaviour) return;
     const area = areaFor((this.related.rows ?? []).map((r) => r.path));
-    if (area !== this.area) this.setArea(area);
+    if (area !== this.area || this.view) this.setArea(area);
   }
 
   // Picks an area: its list, or its view, takes the body; the area's chapters are read afresh.
   setArea(area, cx = null) {
-    Object.assign(this, { area, menuOpen: false, filterOpen: false, open: null, selection: null, said: null, c4: null, behaviour: null, popoverAt: Date.now() });
+    Object.assign(this, { area, view: null, menuOpen: false, filterOpen: false, open: null, selection: null, said: null, c4: null, behaviour: null, popoverAt: Date.now() });
     // A read already under way for another area is set aside.
     const reread = area !== this.areaRead;
     if (reread) {
@@ -593,9 +595,24 @@ export default class DevbookTab extends View {
       this.treeSeq++;
     }
     if (!cx) return;
-    if (area === "c4") openC4Area(this, cx);
-    else if (area === "quality") this.openQuality(cx);
+    if (area === "quality") this.openQuality(cx);
     if (reread) this.tick(cx);
+    cx.notify();
+  }
+
+  // Opens a view of the picked area (navigator.js VIEWS) in place of its list.
+  openView(view, cx) {
+    Object.assign(this, { view, areaPicked: true, filterOpen: false, open: null, selection: null, said: null, c4: null, fromC4: false });
+    openC4Area(this, cx);
+    cx.notify();
+  }
+
+  // Back from a view to what it was opened over: a C4 view to the chapter, Behaviour or Quality
+  // view it was opened over, else a view to its area's list.
+  closeView(cx) {
+    if (this.blocked(cx)) return;
+    if (this.c4 && (this.open || this.view !== "c4")) Object.assign(this, { c4: null, selection: null, said: null });
+    else Object.assign(this, { view: null, c4: null, selection: null, said: null, fromC4: false });
     cx.notify();
   }
 
@@ -680,7 +697,7 @@ export default class DevbookTab extends View {
       openFile: guarded((path, cx) => this.openChapter(path, cx)),
       openRule: guarded((path, anchor, cx) => this.openClaim({ path, anchor }, cx)),
     };
-    const back = AREAS.find((a) => a.key === this.area)?.label ?? "Back";
+    const back = placeLabel(this.area);
     return v_flex().id("devbook-behaviour").flex_1().min_h(0)
       .child(this.backTo(t, back, `Back to the ${back} list`, `${b.label} · Behaviour`, null, (cx) => { if (!this.blocked(cx)) { this.behaviour = null; cx.notify(); } }))
       .child(behaviourPane(t, b, this.behaviourRows(), files, on, this.behaviourScroll));
@@ -1061,14 +1078,14 @@ export default class DevbookTab extends View {
 
   // The areas as the menu lists them: the navigator's, with their counts, else the bare list.
   areas(nav) {
-    return nav?.areas ?? AREAS.map((a) => ({ ...a, view: Boolean(a.view), glyph: areaGlyphOf(a.key), count: null, selected: a.key === this.area }));
+    return nav?.areas ?? AREAS.map((a) => ({ ...a, glyph: areaGlyphOf(a.key), count: null, selected: a.key === this.area }));
   }
 
   // The one 40 px bar (design artboard Compact): the area menu's button with the picked area and
   // its count, the search, and the delivery-state filter's button, badged with the states off.
   topBar(t, nav) {
     const picked = this.areas(nav).find((a) => a.selected) ?? this.areas(nav)[0];
-    const list = !isViewArea(this.area);
+    const list = !this.view && !this.c4 && !isViewArea(this.area);
     return h_flex().id("devbook-bar").flex_none().h(40).px(10).gap(6).items_center().border_b(1).border_color(t.border)
       .child(h_flex().id("area-menu-button").flex_none().h(28).px(10).gap(6).items_center().rounded(6).border(1).border_color(colors.primary)
         .cursor_pointer().hover((s) => s.bg(t.hover))
@@ -1091,8 +1108,7 @@ export default class DevbookTab extends View {
           .child(String(this.off.size))))));
   }
 
-  // The area menu, over the body under the bar's left edge: each area with its count, a view
-  // marked as one.
+  // The area menu, over the body under the bar's left edge: each area with its count.
   areaMenu(t, nav) {
     const menu = v_flex().id("area-menu").absolute().top(46).left(10).w(240).p(4).gap(1).rounded(8).bg(t.chrome)
       .border(1).border_color(t.strong).shadow_lg();
@@ -1103,7 +1119,6 @@ export default class DevbookTab extends View {
         .on_click((_e, cx) => { this.areaPicked = true; this.setArea(a.key, cx); })
         .child(div().w(GLYPH_SIZE).flex_none().text_color(t.muted).when(Boolean(a.glyph), (el) => el.child(svg(a.glyph).size(GLYPH_SIZE))))
         .child(div().flex_1().text_size(12).child(a.label))
-        .when(a.view, (el) => el.child(div().text_size(11).text_color(t.dim).child("view")))
         .when(a.count !== null && a.count !== undefined, (el) => el.child(div().w(30).text_size(11).text_color(t.muted).text_right().child(String(a.count)))));
     }
     return menu.child(div().mt(3).pt(6).px(8).pb(2).border_t(1).border_color(t.border).text_size(11).text_color(t.muted)
@@ -1178,17 +1193,19 @@ export default class DevbookTab extends View {
   tree(t, nav) {
     const list = v_flex().id("devbook-tree").flex_1().min_h(0).gap(1).p(6).overflow_y_scrollbar().mode("always");
     if (this.source && this.areaRead !== this.area) {
-      const label = AREAS.find((a) => a.key === this.area)?.label ?? this.area;
+      const label = placeLabel(this.area);
       return list.child(div().px(6).text_size(12).text_color(t.muted).child(`Reading the ${label} chapters…`));
     }
     if (!this.chapters) return list.child(div().px(6).text_size(12).text_color(t.muted).child(this.problem ?? "Reading the devbook…"));
     if (this.problem) list.child(div().px(6).text_size(12).text_color(t.muted).child(this.problem));
     const query = this.search.value().trim();
-    if (nav.rows.length === 0) {
+    for (const r of nav.rows.filter((x) => x.view)) list.child(this.viewRow(t, r));
+    const rows = nav.rows.filter((x) => !x.view);
+    if (rows.length === 0) {
       const why = query || this.only ? "No chapter matches." : this.off.size ? "No chapter in this area and these states." : "No chapter in this area.";
       return list.child(div().px(6).text_size(12).text_color(t.muted).child(why));
     }
-    for (const r of nav.rows) {
+    for (const r of rows) {
       const indent = 8 + r.depth * 18;
       if (r.group) {
         list.child(h_flex().id(`group-${r.key}`).gap(8).h(26).pl(indent).pr(8).items_center().rounded(4).cursor_pointer()
@@ -1225,6 +1242,17 @@ export default class DevbookTab extends View {
         .when(r.notes > 0, (el) => el.child(this.count(t, r.notes))));
     }
     return list;
+  }
+
+  // A view's row at the top of its area's list, marked as one.
+  viewRow(t, r) {
+    return h_flex().id(`view-${r.view}`).gap(8).h(26).pl(8).pr(8).items_center().rounded(4).cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .tooltip(`Open the ${r.label} view`)
+      .on_click((_e, cx) => { if (!this.blocked(cx)) this.openView(r.view, cx); })
+      .child(div().w(10).flex_none())
+      .child(div().flex_1().truncate().font_weight(fontWeight.semibold).child(r.label))
+      .child(div().flex_none().text_size(11).text_color(t.dim).child("view"));
   }
 
   // The 7 px teal mark of a related chapter, and of each folder holding one.
@@ -1272,7 +1300,7 @@ export default class DevbookTab extends View {
     if (!r.rows.length && r.session === "plan") return quiet("Nothing in the devbook changes on the plan's branch or its entries' yet.");
     if (!r.rows.length) return quiet(r.sessionId ? "Nothing in the devbook relates to this session yet." : "No Claude session found in this terminal: only its changes count.");
     if (!shown.length) {
-      const label = AREAS.find((a) => a.key === this.area)?.label ?? this.area;
+      const label = placeLabel(this.area);
       return quiet(`Nothing under ${label} relates to this session${elsewhere.length ? `: ${elsewhere.map((e) => `${e.count} in ${e.label}`).join(", ")}` : ""}.`);
     }
     const rows = v_flex().id("devbook-session-rows").gap(1).max_h(168).overflow_y_scrollbar().mode("always");
@@ -1310,27 +1338,43 @@ export default class DevbookTab extends View {
     return box;
   }
 
-  // The body under the bar and the strip: the C4 view, the open chapter under its back bar, the
-  // Quality proof, or the picked area's list — one at a time, so each has the panel's height.
+  // The body under the bar and the strip: the C4 view, the open chapter or a Behaviour view,
+  // each under a back bar, or the Quality proof or the picked area's list — one at a time, so each
+  // has the panel's height.
   content(t, nav) {
-    if (this.c4) return c4Pane(this, t);
+    if (this.c4) return this.viewBody(t, c4Pane(this, t));
     if (this.open) return v_flex().id("devbook-reading").flex_1().min_h(0).child(this.backBar(t)).child(this.chapter(t));
     if (this.behaviour) return this.behaviourBody(t);
     if (this.area === "quality") return this.qualityBody(t);
-    if (this.area === "c4") {
-      return v_flex().flex_1().min_h(0).p(14).gap(10).child(div().text_size(12).text_color(t.muted).child("The C4 view is closed."))
-        .child(this.button(t, "c4-reopen", "Open the C4 view", true, true, (cx) => openC4Area(this, cx)));
+    if (this.view === "c4") {
+      return this.viewBody(t, v_flex().flex_1().min_h(0).p(14).gap(10).child(div().text_size(12).text_color(t.muted).child("The C4 view is closed."))
+        .child(this.button(t, "c4-reopen", "Open the C4 view", true, true, (cx) => openC4Area(this, cx))));
     }
     return this.tree(t, nav);
   }
 
-  // Over an open chapter: back to the area, or the Behaviour view, it was opened from, and the
-  // chapter's name.
+  // What lies under an open chapter or C4 view, as a back button's [label, tooltip]: the Behaviour
+  // view, else the area's view or list.
+  underneath() {
+    if (this.behaviour) return ["Behaviour", `Back to ${this.behaviour.label}'s Behaviour view`];
+    const label = placeLabel(this.area, this.view);
+    return [label, `Back to the ${label} ${this.view || isViewArea(this.area) ? "view" : "list"}`];
+  }
+
+  // The C4 view under its back bar, which names what closeView returns to.
+  viewBody(t, body) {
+    const area = placeLabel(this.area);
+    const chapter = this.open ? chapterName(this.open.path) : null;
+    const [label, tooltip] = this.c4 && chapter ? [chapter, `Back to the ${chapter} chapter`]
+      : this.view === "c4" ? [area, `Back to the ${area} list`] : this.underneath();
+    return v_flex().id("devbook-view").flex_1().min_h(0)
+      .child(this.backTo(t, label, tooltip, "C4", null, (cx) => this.closeView(cx)))
+      .child(body);
+  }
+
+  // Over an open chapter: back to the list or view it was opened from, and the chapter's name.
   backBar(t) {
-    const area = AREAS.find((a) => a.key === this.area)?.label ?? "Back";
-    const [label, tooltip] = this.behaviour && !this.fromC4
-      ? ["Behaviour", `Back to ${this.behaviour.label}'s Behaviour view`]
-      : [area, `Back to the ${area} ${isViewArea(this.area) ? "view" : "list"}`];
+    const [label, tooltip] = this.fromC4 ? ["C4", "Back to the C4 view"] : this.underneath();
     const path = this.open.path;
     return this.backTo(t, label, tooltip, chapterName(path), path, (cx) => this.closeChapter(cx));
   }
@@ -1349,7 +1393,7 @@ export default class DevbookTab extends View {
 
   closeChapter(cx) {
     if (this.blocked(cx)) return;
-    const back = this.area === "c4" || this.fromC4;
+    const back = this.view === "c4" || this.fromC4;
     Object.assign(this, { open: null, selection: null, said: null, diagramFocus: null, fromC4: false });
     if (back) openC4Area(this, cx);
     cx.notify();
@@ -1367,7 +1411,7 @@ export default class DevbookTab extends View {
     return true;
   }
 
-  // The Quality area: a boundary picker over the proof pane (./quality-proof-pane.js).
+  // The Quality view: a boundary picker over the proof pane (./quality-proof-pane.js).
   qualityBody(t) {
     const p = this.proof;
     if (!p || p.root !== this.root) return v_flex().flex_1().min_h(0).p(14).child(div().text_size(12).text_color(t.muted).child("Reading the claims and their proof…"));
@@ -1443,13 +1487,11 @@ export default class DevbookTab extends View {
     // A model chapter reads as the Model artboard: Diagram, Fields, Invariants and Source.
     else if (!ruled && !arc42 && isModelChapter(this.open.model)) view = modelArtboard(this, t, { path, markdown: md, facts: this.open.record ?? null, text: view });
     const ruleSwitch = requirementSwitch(this, t, path) ?? (quality ? null : arc42Switch(this, t, path));
-    const strip = quality ? null : arc42Strip(this, t, path);
     // A note is for a session, kept with its terminal and worktree: with none followed it has no one.
     const noOne = !this.session || !this.root;
     const changedHere = this.open.changedHere ?? [];
     const links = this.links(t, path, this.open.model ?? null);
     return pane
-      .when(Boolean(strip), (el) => el.child(strip))
       .child(this.header(t, path, this.open.model ?? null))
       .when(Boolean(ruleSwitch), (el) => el.child(ruleSwitch))
       .when(changedHere.length > 0, (el) => el.child(v_flex().gap(4)
@@ -1667,6 +1709,6 @@ export default class DevbookTab extends View {
         .child(div().truncate().child(footer)))
       // The popovers last, so they draw over the body.
       .when(this.menuOpen, (el) => el.child(this.areaMenu(t, nav)))
-      .when(this.filterOpen && !isViewArea(this.area), (el) => el.child(this.stateFilter(t, nav)));
+      .when(this.filterOpen && !this.view && !this.c4 && !isViewArea(this.area), (el) => el.child(this.stateFilter(t, nav)));
   }
 }
