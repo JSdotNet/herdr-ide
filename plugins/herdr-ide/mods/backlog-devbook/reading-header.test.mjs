@@ -27,6 +27,11 @@ test("the badge shows the file's own verdict, else the most serious section's, n
   assert.equal(chapterVerdict([v("a", "aligned"), v("b", "conflict"), v("c", "code-ahead")]).key, "conflict");
 });
 
+test("the header shows a rated chapter's rating as its status", () => {
+  const path = ".devbook/tech/shared.md";
+  assert.deepEqual(headerOf(path, chapterOf(path, file("Shared", ["rating: trial"]))).status, { word: "trial", tone: "provisional", modifier: "draft" });
+});
+
 test("the body starts after the title and its meta block, so the header is not drawn twice", () => {
   const md = file("ADR 0003: SQLite", ["related: []"]);
   const start = bodyStart(md);

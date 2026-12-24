@@ -6,6 +6,7 @@
 import { verdictTones } from "./backlog-theme.js";
 import { canonicalPath, chapterKey } from "./delivery-state.js";
 import { chapterName } from "./devbook.js";
+import { statusOf } from "./devbook-source.js";
 import { areaOf, kindTagOf } from "./navigator.js";
 
 // The verdicts the header draws a badge for, each with its tone; unresolved draws none.
@@ -69,7 +70,8 @@ export function bodyStart(markdown) {
   return Math.min(at, text.length);
 }
 
-const listOf = (value) => (Array.isArray(value) ? value : typeof value === "string" && value.trim() ? [value.trim()] : [])
+// A meta value as a list of its words: a list's entries, a string alone, [] for none.
+export const listOf = (value) => (Array.isArray(value) ? value : typeof value === "string" && value.trim() ? [value.trim()] : [])
   .map((v) => String(v).trim()).filter(Boolean);
 
 // A record's number from its file name: 0072-the-tasks… → 0072.
@@ -88,13 +90,14 @@ export function chapterLabel(path, anchor = "") {
 }
 
 // The header: { path, tag, title, status } of one chapter's model (devbook-source.js's chapterOf),
-// or of a path alone when the chapter has no model yet.
+// or of a path alone when the chapter has no model yet. The status is the title's `status`, or its
+// `rating` in the folders that rate instead.
 export function headerOf(path, model = null, status = null) {
   return {
     path,
     tag: kindTagOf(path) || String(model?.meta?.type ?? model?.folder ?? "").replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase(),
     title: model?.title ?? chapterName(path),
-    status: model?.status ?? status ?? null,
+    status: model?.status ?? statusOf(model?.folder, model?.meta?.rating) ?? status ?? null,
   };
 }
 

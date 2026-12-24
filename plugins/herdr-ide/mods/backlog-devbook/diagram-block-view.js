@@ -259,23 +259,19 @@ function contextList(view, t, path, facts) {
 
 // A run of a chapter's Markdown with its sequence, state and class blocks drawn; null when it has none.
 // `text` starts at `offset` in the chapter; each run of words between the blocks is a selectable
-// block of its own (main.js's body with `block` true), so a note still lands at its words. The
+// block of its own (main.js's words with `block` true), so a note still lands at its words. The
 // arc42 view hands each of its Markdown blocks here; diagramBody hands the whole body.
 export function diagramRuns(view, t, { path, text, offset, base }) {
   const blocks = diagramBlocksOf(text);
   const model = modelOpen(view, path);
   if (!blocks.some((b) => drawsBlock(b.kind, { model }))) return null;
   const pane = v_flex().id(`diagram-runs-${path}@${offset}`).gap(12).w_full();
-  const sel = view.selection?.path === path ? view.selection : null;
   for (const seg of segmentsOf(text, blocks, { model })) {
     if (seg.kind === "diagram") {
       pane.child(card(view, t, path, seg.block, base, offset + seg.block.start));
       continue;
     }
-    const at = offset + seg.start;
-    let run = view.body(t, path, text.slice(seg.start, seg.end), at, true);
-    if (sel?.range && sel.offset === at) run = run.highlight_range(sel.range.start, sel.range.end, t.selection);
-    pane.child(run);
+    pane.child(view.words(t, path, text.slice(seg.start, seg.end), offset + seg.start, true));
   }
   return pane;
 }

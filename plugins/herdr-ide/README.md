@@ -692,6 +692,14 @@ other kind reads as Markdown. In the arc42 view and in Markdown, Mermaid sequenc
 draw in place of their source, and class diagrams outside a model chapter (the Diagram artboard,
 below).
 
+Wherever the pane draws a chapter's words, in every area and behind every view's Markdown or Source
+toggle, a section's `meta` block reads as a row in place of its source: its `rating` or `status` in
+the tone the desktop app gives it, its other fields as words (`tests` as a count, listed in the
+tooltip), and a chip per chapter `related`, `depends-on` or any other field names, which opens that
+chapter. A chip into the same chapter names the section and opens nothing. The header shows a rated
+chapter's `rating` as its status. `mods/backlog-devbook/section-meta.js` reads the blocks as pure
+functions, held by `section-meta.test.mjs`.
+
 A section with open notes carries their count in the orange badge the tree row carries for the
 whole chapter: in Markdown, the body is drawn a section at a time from each such heading, the
 heading as a row at its level's size with the badge beside it and the words under it still

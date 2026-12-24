@@ -38,7 +38,8 @@
 // chapter as the Model artboard (./model-view.js, ./model-artboard.js). A Mermaid sequence or state
 // diagram in any other chapter is drawn in place of its source (./diagram-block-view.js), and a
 // class diagram too outside a model chapter. A section heading with open notes carries their orange
-// count (./section-notes.js), and so does its row in the arc42 view's contents. The C4
+// count (./section-notes.js), and so does its row in the arc42 view's contents; a section's meta
+// block reads as a row of its fields (./section-meta.js). The C4
 // row, a C4 card's Open view and a C4 link chip open the C4 view in the pane instead
 // (./c4-open.js, ./c4-artboard.js), held in this.c4 until a chapter opens.
 
@@ -60,6 +61,7 @@ import { rowsOf } from "./behaviour.js";
 import { LINES, behaviourPane, readBehaviour } from "./behaviour-pane.js";
 import { proofPane, proofReading, readProof } from "./quality-proof-pane.js";
 import { backlogLinkOf, bodyStart, chapterVerdict, headerOf, linksOf } from "./reading-header.js";
+import { metaRunsOf, sectionMetaOf } from "./section-meta.js";
 import { recordOf } from "./adr-view.js";
 import { adrArtboard, readRecordFacts, recordTile, recordTitle } from "./adr-artboard.js";
 import { qualityArtboard, readQualityFacts } from "./quality-artboard.js";
@@ -741,15 +743,17 @@ export default class DevbookTab extends View {
     const diagrams = await this.diagramFacts(open.path, markdown);
     const model = chapterOf(open.path, markdown);
     await this.readyLinks(model, markdown);
+    const meta = await this.readMeta(model, markdown);
     if (this.open?.path !== open.path || this.root !== root || this.repository !== repository) return;
     // A selection's range is the body's: once the title or meta above it changed length, it no
     // longer points at the words the reader chose. A selection in one block of the arc42 view, or in
-    // one run of Markdown between diagrams, holds while that text still stands at its offset.
+    // one run of Markdown between diagrams or meta rows, holds while that text still stands at its
+    // offset; one in an undivided body goes once a meta block divides it.
     const sel = this.selection?.path === open.path ? this.selection : null;
     if (sel && (typeof sel.block === "string"
       ? markdown.slice(sel.offset, sel.offset + sel.block.length) !== sel.block
-      : bodyStart(markdown) !== sel.offset)) this.selection = null;
-    this.open = { ...this.open, markdown, changedHere, base, record, diagrams, model };
+      : bodyStart(markdown) !== sel.offset || meta.some((b) => b.start >= sel.offset))) this.selection = null;
+    this.open = { ...this.open, markdown, changedHere, base, record, diagrams, model, meta };
   }
 
   // The open notes on each section of a chapter: Map slug → count (./section-notes.js).
@@ -897,7 +901,8 @@ export default class DevbookTab extends View {
           this.delivery = new Map(this.delivery).set(path, chapterDelivery(path, text, this.deliveryOf.context, model.headings));
         }
         await this.readyLinks(model, text);
-        if (current()) this.open = { path, markdown: text, changedHere, base, record, diagrams, model };
+        const meta = await this.readMeta(model, text);
+        if (current()) this.open = { path, markdown: text, changedHere, base, record, diagrams, model, meta };
       } catch (e) {
         if (current()) this.open = { path, markdown: null, error: failure(e) };
       }
@@ -1169,6 +1174,13 @@ export default class DevbookTab extends View {
     }
     this.linkChips(model);
     await pause();
+  }
+
+  // The chapter's meta blocks (./section-meta.js), read on a script turn of their own: a long
+  // requirements chapter has more than one render may parse.
+  async readMeta(model, markdown) {
+    if (this.sleep) await this.sleep(0);
+    return sectionMetaOf(model.path, markdown, model.headings);
   }
 
   // The picked area's chapters, filling the body; its scrollbar always shown.
@@ -1461,9 +1473,7 @@ export default class DevbookTab extends View {
     // Markdown whose section headings carry open notes is drawn a section at a time, each noted
     // heading with its badge.
     const noted = !ruled && !arc42 && !drawn ? this.notedBody(t, path, md.slice(offset), offset) : null;
-    let view = ruled ?? arc42 ?? drawn ?? noted ?? this.body(t, path, md.slice(offset), offset);
-    const range = this.selection?.path === path ? this.selection.range : null;
-    if (range && !ruled && !arc42 && !drawn && !noted) view = view.highlight_range(range.start, range.end, t.selection);
+    let view = ruled ?? arc42 ?? drawn ?? noted ?? this.words(t, path, md.slice(offset), offset);
     // A decision or debt record reads as the Adr artboard, its whole text behind a toggle.
     if (!ruled && recordOf(path) && this.open.model && this.open.record?.read) view = adrArtboard(this, t, { path, model: this.open.model, facts: this.open.record, text: view });
     // The quality chapter reads as the Quality artboard, one card per scenario.
@@ -1495,9 +1505,8 @@ export default class DevbookTab extends View {
 
   // The chapter's body below its header, as Markdown — a requirements or invariants chapter opens
   // as requirement-pane.js's view instead; a selection's range is the body's, `offset` where the
-  // body starts in the file. The arc42 view (arc42-pane.js) and a body drawn around its diagrams
-  // (diagram-block-view.js) call it once per block, `block` true: each block its own id, and its
-  // selection keeps the block's text.
+  // body starts in the file. words calls it once per run, `block` true where the body is split: each
+  // block its own id, and its selection keeps the block's text.
   body(_t, path, markdown, offset, block = false) {
     const id = block ? `devbook-md-${path}@${offset}` : `devbook-md-${path}`;
     return TextView.markdown(id, markdown).selectable(true).on_selection_change((s, cx) => {
@@ -1509,13 +1518,59 @@ export default class DevbookTab extends View {
     });
   }
 
+  // A run of the chapter's Markdown, its selection marked, with each section's meta block drawn as a
+  // row (./section-meta.js) and the words between them as selectable blocks of their own. The one
+  // way the pane draws a chapter's words: the whole body, and each block of the views that split it.
+  words(t, path, markdown, offset, block = false) {
+    const text = (source, at, own) => {
+      const view = this.body(t, path, source, at, own);
+      const sel = this.selection;
+      return sel?.path === path && sel.offset === at && sel.range ? view.highlight_range(sel.range.start, sel.range.end, t.selection) : view;
+    };
+    const runs = metaRunsOf(markdown, offset, this.open.meta ?? []);
+    if (!runs) return text(markdown, offset, block);
+    return v_flex().id(`devbook-words-${path}@${offset}`).gap(8).w_full()
+      .children(runs.map((r) => (r.kind === "meta"
+        ? this.metaRow(t, path, r)
+        : text(markdown.slice(r.start - offset, r.end - offset), r.start, true))));
+  }
+
+  // One section's meta: its rating or status and its plain fields on a line, then a line per field
+  // that names chapters, each chip opening its chapter. A chip into this chapter opens nothing.
+  metaRow(t, path, { start, row }) {
+    const id = `devbook-meta-${path}@${start}`;
+    const models = this.knownModels();
+    const known = this.kept("modelPaths", [models], () => new Map(models.map((m) => [canonicalPath(m.path).toLowerCase(), m.path])));
+    const key = (word) => div().flex_none().text_size(11).text_color(t.muted).child(word);
+    const el = v_flex().id(id).gap(5).w_full().px(10).py(7).rounded(6).bg(colors.backgroundAlt);
+    if (row.status || row.facts.length) {
+      el.child(h_flex().flex_wrap().gap(10).items_center()
+        .when(Boolean(row.status), (e) => e.child(this.status(t, row.status)))
+        .children(row.facts.map((f) => h_flex().id(`${id}-${f.key}`).gap(5).items_center().min_w(0).tooltip(f.tooltip)
+          .child(key(f.key)).child(div().min_w(0).text_size(12).child(f.value)))));
+    }
+    for (const link of row.links) {
+      el.child(h_flex().id(`${id}-${link.key}`).flex_wrap().gap(6).items_center()
+        .child(key(link.key))
+        .children(link.chips.map((c, i) => {
+          const target = known.get(c.target) ?? null;
+          const live = Boolean(target) && !c.here;
+          return div().id(`${id}-${link.key}-${i}`).px(7).py(1).rounded(4).border(1).border_color(t.border).text_size(12)
+            .when(!live && !c.here, (e) => e.opacity(0.6))
+            .when(live, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.openChapter(target, cx)))
+            .tooltip(c.tooltip)
+            .child(c.label);
+        })));
+    }
+    return el;
+  }
+
   // The body with each section heading that has open notes drawn as a row — its text at its
   // level's size and the orange count badge — and the Markdown between them as selectable blocks
-  // (body with `block` true), so a note still lands at its words; null when no heading has a note.
+  // (words with `block` true), so a note still lands at its words; null when no heading has a note.
   notedBody(t, path, body, offset) {
     const runs = notedRuns(body, this.sectionNotesOf(path));
     if (!runs) return null;
-    const sel = this.selection?.path === path ? this.selection : null;
     const pane = v_flex().id(`devbook-noted-${path}`).gap(8).w_full();
     for (const r of runs) {
       if (r.heading) {
@@ -1527,10 +1582,7 @@ export default class DevbookTab extends View {
       }
       const text = body.slice(r.start, r.end);
       if (!text.trim()) continue;
-      const at = offset + r.start;
-      let run = this.body(t, path, text, at, true);
-      if (sel?.range && sel.offset === at) run = run.highlight_range(sel.range.start, sel.range.end, t.selection);
-      pane.child(run);
+      pane.child(this.words(t, path, text, offset + r.start, true));
     }
     return pane;
   }
