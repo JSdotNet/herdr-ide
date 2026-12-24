@@ -524,6 +524,10 @@ orchestrator's end-of-tick report, reads a line each. Code blocks (in a list ite
 HTML blocks, tables, lists and headings are left as written (`markdown.js`, held by
 `markdown.test.mjs`).
 
+"Recommendation" and "Recommendations", written with a capital, are highlighted in the chat's accent
+colour in Claude's text, outside code, HTML blocks and link addresses. A message showing
+search hits marks only those.
+
 `mods/backlog-chat/CHANGES.md` lists every change to the original.
 
 ## The Activity pane
