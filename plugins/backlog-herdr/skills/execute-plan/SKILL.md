@@ -33,7 +33,7 @@ Those assets are shared with Claude Desktop's `execute-plan`; where they name a 
 
 1. **Graph.** Name this tab per **Names**; `link_session` the plan's first entry with `${CLAUDE_SESSION_ID}`.
    - Skip the `plan` entry; keep `prompt`, `task`, `test` with type, status, `after:`, `repo:`, title; refuse a cycle. Resolve every branch by **Repository conventions**, refusing a missing ticket or bad pattern.
-   - Read each entry's pull request (`gh pr list --head <entry-branch> --state all --json number,state,isDraft,baseRefName,headRefName,body`).
+   - Read each entry's pull request (`gh pr list --head <entry-branch> --state all --json number,url,state,isDraft,baseRefName,headRefName,body`).
    - *Done*: Done/Archived, or merged (into `<integration>` in branch mode). *Ready*: a `prompt` of this repository, not done, running or blocked, its `after:` edges met per the landing mode.
    - Check every entry's sources per **Sources** in `assets/plan-checks.md`. Show the graph, mode, branches and first frontier, then go.
 2. **Resume.** When an earlier run left pull requests, held or In progress entries, act on them first per **Resume** in `assets/plan-checks.md`; a child `children-call.mjs children` lists still live on an entry gets `hc send`, not a second start.
@@ -49,6 +49,7 @@ Those assets are shared with Claude Desktop's `execute-plan`; where they name a 
 7. **Stop.** Nothing ready or running: list each `task`/`test` with the prompts waiting on it, each blocked entry with reason and dependents, each pull request and handoff waiting on the person.
    - Branch mode: open the closing pull request and link it on the sign-off; unless the orchestrator started this session, its `gh pr create` waits for the person to allow it (herdr-ide's `hooks/pr-policy.mjs`): say so. Start the app for the next manual entry per **Manual entries**.
 8. **Report** per entry: done before, landed (pull request), waiting, blocked, manual, handed off; the app's URLs and worktree; each child terminal still running, which ending this session ends.
+   - Every pull request named is a link: `[#<n>](<url>)`, another repository's `[<owner/name>#<n>](<url>)`.
    - The plan's tasks as the links `open_window` answers (`surface: "tasks"`, `plan: <tag>`, `target: "web"`), when it answers.
 
 ## Never

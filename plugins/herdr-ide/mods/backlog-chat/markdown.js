@@ -176,21 +176,29 @@ function codeSpans(lines, apart, row = () => false) {
 
 // What is no prose outside code: a link's address or a bare URL. A reference
 // definition needs no rule: it is never drawn.
-const ADDRESS = /\]\([^)\n]*\)|https?:\/\/[^\s<>]+/g;
+const ADDRESS = /\]\((?:[^()\n]|\([^()\n]*\))*\)|https?:\/\/[^\s<>]+/g;
 // The word alone, an emphasis's underscores beside it no part of it.
 const RECOMMENDATION = /(?<![\p{L}\p{N}]_*)Recommendations?(?!_*[\p{L}\p{N}])/gu;
+
+// What of `md` is no prose, as { start, end } offsets into it: `code` its code spans, `apart` those,
+// its code and HTML blocks and its addresses.
+function notProse(md) {
+  const lines = md.split("\n");
+  const block = codeLines(lines);
+  const table = tableLines(lines, block);
+  const code = codeSpans(lines, (i) => block[i] || lines[i].trim() === "", (i) => table[i]);
+  const apart = [...code];
+  lineStarts(lines).forEach((start, i) => { if (block[i]) apart.push({ start, end: start + lines[i].length }); });
+  for (const m of md.matchAll(ADDRESS)) apart.push({ start: m.index, end: m.index + m[0].length });
+  return { code, apart };
+}
 
 // Where `md` says "Recommendation" or "Recommendations", capitalised as Claude labels its advice,
 // as { start, end } offsets into `md` for TextView's highlight_range. Never in code, an HTML block
 // or a link's address.
 export function recommendationRanges(md) {
   if (!md.includes("Recommendation")) return [];
-  const lines = md.split("\n");
-  const code = codeLines(lines);
-  const table = tableLines(lines, code);
-  const apart = codeSpans(lines, (i) => code[i] || lines[i].trim() === "", (i) => table[i]);
-  lineStarts(lines).forEach((start, i) => { if (code[i]) apart.push({ start, end: start + lines[i].length }); });
-  for (const m of md.matchAll(ADDRESS)) apart.push({ start: m.index, end: m.index + m[0].length });
+  const { apart } = notProse(md);
   return [...md.matchAll(RECOMMENDATION)]
     .map((m) => ({ start: m.index, end: m.index + m[0].length }))
     .filter((r) => !apart.some((s) => r.start < s.end && r.end > s.start));
@@ -255,6 +263,44 @@ export function linkCodePaths(md) {
     if (!address) continue;
     out += `${md.slice(last, s.start)}[${span}](${address})`;
     last = s.end;
+  }
+  return out + md.slice(last);
+}
+
+// "#12" or "owner/name#12" as GitHub reads it in prose: not a part of a word, a path, an entity or a
+// quoted value, and after no "!", which would make the link an image; a "-" or "/" before it only
+// after another number ("#12/#13"). Five digits at most: six are a colour.
+const PULL_REQUEST = /(?<![\p{L}\p{N}&\\#"'=.!]_{0,3})(?<!(?<!#\d{1,5})[-/])([A-Za-z0-9][\w-]*\/[\w.-]+)?#([1-9]\d{0,4})(?!-?_{0,3}[\p{L}\p{N}])/gu;
+// A file's name before the "#", not a repository's. No "js": next.js is a repository.
+const FILE = /\.(?:cs|css|html|json|md|mdx|mjs|ps1|py|razor|ts|tsx|txt|ya?ml)$/i;
+// An HTML tag or comment in a line, and a reference's definition with the label it defines.
+const TAG = /<!--[\s\S]*?-->|<\/?[A-Za-z][^<>\n]*>/g;
+const DEFINITION = /^ {0,3}\[([^\]\n]+)\]:.*$/gm;
+
+// `md` with each pull request it names by number made a link to it on GitHub, a bare "#12" in
+// `repository` (owner/name; null when not known: then only "owner/name#12" is). GitHub sends the
+// address on to the issue when the number is one's. None in code, HTML, a link or its definition.
+export function linkPullRequests(md, repository) {
+  if (!md.includes("#")) return md;
+  const named = [...md.matchAll(PULL_REQUEST)]
+    .map((m) => ({ start: m.index, end: m.index + m[0].length, repository: m[1] ?? repository, number: m[2] }))
+    .filter((r) => r.repository && !FILE.test(r.repository));
+  if (!named.length) return md;
+  const { code, apart } = notProse(md);
+  const defined = new Set();
+  for (const m of md.matchAll(TAG)) apart.push({ start: m.index, end: m.index + m[0].length });
+  for (const m of md.matchAll(DEFINITION)) {
+    defined.add(m[1].toLowerCase());
+    apart.push({ start: m.index, end: m.index + m[0].length });
+  }
+  const label = (r) => md[r.start - 1] === "[" && md[r.end] === "]" && defined.has(md.slice(r.start, r.end).toLowerCase());
+  const prose = named.filter((r) => !apart.some((s) => r.start < s.end && r.end > s.start));
+  const linked = linkedSpans(md, [...code, ...prose].sort((a, b) => a.start - b.start));
+  let out = "", last = 0;
+  for (const r of prose) {
+    if (linked.has(r) || label(r)) continue;
+    out += `${md.slice(last, r.start)}[${md.slice(r.start, r.end)}](https://github.com/${r.repository}/pull/${r.number})`;
+    last = r.end;
   }
   return out + md.slice(last);
 }

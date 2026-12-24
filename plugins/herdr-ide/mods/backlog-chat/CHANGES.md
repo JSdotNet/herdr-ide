@@ -59,6 +59,7 @@ passed `herdr-app check` and opened on Windows (`../../docs/rehearsal.md`).
 | `main.js`, `link-target.js`, `link-target.test.mjs`, `open-file.js`, `open-in-editor.mjs`, `open-in-editor.test.mjs` | A link to a file opens: an image in the image viewer, another kind with the desktop's app where `backlog-evidence`'s rules (`open-file.js`, a byte copy) allow it, and the rest, a script or source file, in VS Code at its line; what cannot be opened says why. Before, only web links did. `link-target.js` and `open-in-editor.mjs` are new (`node --test link-target.test.mjs open-in-editor.test.mjs`). |
 | `main.js`, `markdown.js`, `markdown.test.mjs` | A file's path in Claude's inline code is a link to it, still drawn as code (`linkCodePaths`): an absolute path, or one with a slash from the folder Claude worked in, each ending in an extension. |
 | `main.js`, `models.js` | The models' built-in names moved to `models.js`, brought to Opus 5.6 and Sonnet 5.6, with `modelName`, which takes a newer version from Claude's own list. `backlog-sessions` holds a byte for byte copy, and its `sessions.test.mjs` tests `modelName`. |
+| `main.js`, `markdown.js`, `markdown.test.mjs` | A pull request Claude names by number is a link to it on GitHub (`linkPullRequests`): `#12` in the repository the session folder's `origin` names (`readOrigin`), `owner/name#12` in its own. |
 
 The shared keys the original writes (`chat.look`, `chat.views`, `chat.flipped`, …) keep their
 names, so a person moving from `claude-chat` keeps their chat settings. Run one of the two, not

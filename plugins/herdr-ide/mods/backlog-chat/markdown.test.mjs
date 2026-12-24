@@ -1,7 +1,7 @@
 // node --test plugins/herdr-ide/mods/backlog-chat/markdown.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { closesFence, fenceOpener, hardBreaks, linkCodePaths, recommendationRanges } from "./markdown.js";
+import { closesFence, fenceOpener, hardBreaks, linkCodePaths, linkPullRequests, recommendationRanges } from "./markdown.js";
 
 test("the orchestrator's end-of-tick report keeps a line each", () => {
   const report = [
@@ -240,4 +240,22 @@ test("a long message full of open brackets is read in one pass", () => {
   const start = performance.now();
   linkCodePaths(md);
   assert.ok(performance.now() - start < 500);
+});
+
+test("a pull request named by number becomes a link to it", () => {
+  const link = (n, repository = "o/r") => `(https://github.com/${repository}/pull/${n})`;
+  assert.equal(linkPullRequests("| 6, 7 | Done: #2773, #2779 |\n| --- | --- |\n| 9 | Landed: #2898 |", "o/r"),
+    `| 6, 7 | Done: [#2773]${link(2773)}, [#2779]${link(2779)} |\n| --- | --- |\n| 9 | Landed: [#2898]${link(2898)} |`);
+  assert.equal(linkPullRequests("**#12** (#13). `x` #14", "o/r"), `**[#12]${link(12)}** ([#13]${link(13)}). \`x\` [#14]${link(14)}`);
+  assert.equal(linkPullRequests("#12 and a/b.c#13", "o/r"), `[#12]${link(12)} and [a/b.c#13]${link(13, "a/b.c")}`);
+  assert.equal(linkPullRequests("_#12_ #13/#14", "o/r"), `_[#12]${link(12)}_ [#13]${link(13)}/[#14]${link(14)}`);
+  assert.equal(linkPullRequests("#12 and a/b#13", null), `#12 and [a/b#13]${link(13, "a/b")}`);
+});
+
+test("a number that names no pull request, or is code or a link already, is left alone", () => {
+  for (const md of ["# 12", "#0", "C#12", "#12ab", "&#39;", "\\#12", "Wow!#12", "`#12`", "```\n#12\n```", "    #12", "[#12](https://example.com)", "[see #12 here][ref]",
+    "https://example.com/a#12", "[a](b.md#12)", "[a](b_(c)#12)", "[#12]\n\n[#12]: https://example.com", "[a]\n\n[a]: https://example.com \"t #12\"",
+    "docs/plan.md#3", "#123456", "<b title='a #12'>x</b>", "a <!-- #12 --> b"]) {
+    assert.equal(linkPullRequests(md, "o/r"), md);
+  }
 });

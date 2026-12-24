@@ -427,6 +427,10 @@ A file's path Claude writes as inline code is such a link too, still drawn as co
 or one with a slash in it, each ending in a file extension and with no `[` in it. Code
 blocks stay as written (`linkCodePaths` in `markdown.js`).
 
+A pull request Claude names by number is a link to it on GitHub: `#12` in the repository of the
+session's folder (its `origin`), `owner/name#12` in the one it names. Not in code, and a bare `#12`
+not in a dev container or a folder with no GitHub `origin` (`linkPullRequests` in `markdown.js`).
+
 A `/` at the start of the box or after a space opens the / menu: Claude's commands, then every
 skill the transcript's skill listing names, a plugin's as `plugin:skill` (`backlog-tools:catch-up`)
 and those listed without a description too. The skills on disk for the session's folder give a

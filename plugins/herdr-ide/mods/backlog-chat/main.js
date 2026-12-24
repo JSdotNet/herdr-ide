@@ -18,7 +18,7 @@ import { Buffer } from "buffer";
 import { agents, terminals, panes, focused, props, layout, hc, exec, home, run, theme, settings, watchFolder, shared, setShared, openOverlay, appHome, readTextFile, writeTextFile, fonts, checking, pickFiles, pickFolder, notify, window as app } from "herdr";
 // Backlog's look (../../theme): herdr's own `fonts()` keeps its name, so the theme's families come in as backlogFonts.
 import { design, fonts as backlogFonts, hoverButton, hoverItem, message as messageStyle, palette } from "./backlog-theme.js";
-import { claudeFoldersReader } from "./agent-settings.js";
+import { claudeFoldersReader, repositoryOfOrigin } from "./agent-settings.js";
 import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import COMMANDS from "./commands.js";
 import * as ask from "./question.js";
@@ -38,7 +38,7 @@ import { linkTarget } from "./link-target.js";
 import { openCommand } from "./open-file.js";
 import { AGENT_TOOLS, GROUPS, GROUP_DEFAULTS, collapseRuns, filterTip, forgetRuns, groupTip, groupsChanged, lookGroups, lookReset, runKey, runSummary, seekRows } from "./filter.js";
 import { MODELS, MODEL_LIST, modelName } from "./models.js";
-import { closesFence, fenceOpener, hardBreaks, linkCodePaths, recommendationRanges } from "./markdown.js";
+import { closesFence, fenceOpener, hardBreaks, linkCodePaths, linkPullRequests, recommendationRanges } from "./markdown.js";
 
 // Backlog's open questions are read at most this often while the chat shows; after a failure (the
 // app closed, the grant revoked) it backs off. Titles change rarely.
@@ -876,6 +876,8 @@ export default class ClaudeChat extends View {
     this.typed = ""; this.menuAt = 0; this.menuTop = 0; this.menuOff = false;
     // The skills on disk for each folder a session runs in: { at, plugins, skills } (see readDisk).
     this.disk = new Map();
+    // Each session folder's GitHub owner/name: { at, repository }, null when none was found (readOrigin).
+    this.origins = new Map();
     // The "+" menu: null (closed), "root", "plugins" or { plugin: name } (that plugin's skills).
     this.plus = null;
     // Whether the header's filter dropdown is open.
@@ -1805,6 +1807,7 @@ export default class ClaudeChat extends View {
     this.shareFill();
     // The skills on disk for the shown session's folder, for the / and "+" menus.
     this.readDisk(cx);
+    this.readOrigin(cx);
     // Claude's own settings, for the effort a session starts on (see effortNow), every 30 s, and
     // at once when the shown session runs under another Claude folder (another account).
     const claudeNow = this.where?.claude ?? CLAUDE;
@@ -2183,6 +2186,22 @@ export default class ClaudeChat extends View {
       try { found = await discoverSkills({ home: home(), folder, fs: DISK, claude }); } catch {}
       const now = this.disk.get(key);
       this.disk.set(key, { ...(found ?? { plugins: now?.plugins ?? [], skills: now?.skills ?? [] }), at: Date.now(), busy: false });
+      cx.notify();
+    });
+  }
+
+  // Reads the GitHub repository of the shown session's folder, again every DISK_MS until it is found.
+  // Not in a dev container, whose folder is not on this machine.
+  readOrigin(cx) {
+    const folder = this.session?.cwd;
+    const kept = this.origins.get(folder);
+    if (checking() || this.where?.container || !folder || kept?.repository || Date.now() - (kept?.at ?? 0) < DISK_MS) return;
+    this.origins.set(folder, { at: Date.now(), repository: null });
+    cx.spawn(async (cx) => {
+      const out = await exec("git", ["-C", folder, "remote", "get-url", "origin"], { timeout: 10_000 }).catch(() => null);
+      const repository = out?.code === 0 ? repositoryOfOrigin(out.stdout) : null;
+      if (!repository) return;
+      this.origins.set(folder, { at: Date.now(), repository });
       cx.notify();
     });
   }
@@ -2772,12 +2791,15 @@ export default class ClaudeChat extends View {
         .when(images.length > 0, (el) => el.child(this.imageLinks(t, images, `me-${i}`))));
     }
     if (item.kind === "claude") {
-      // A file's path in inline code made a link (./markdown.js linkCodePaths), kept on the holder too.
+      // A file's path in inline code and a pull request's number made links (./markdown.js
+      // linkCodePaths, linkPullRequests), kept on the holder too, until the repository is known.
       // Then hits marked, then each of Claude's line breaks kept (./markdown.js hardBreaks): a
       // single newline in markdown joins the lines, so a report's lines ran together. Unmarked,
       // the result is kept on the text's holder (`o`: the item, or a piece of it).
+      const repository = (!this.where?.container && this.origins.get(this.session?.cwd)?.repository) || null;
       const shown = (o, md) => {
-        const linked = (o.linked ??= linkCodePaths(md));
+        if (o.linkedIn !== repository) { o.linkedIn = repository; o.linked = o.broken = o.recommended = undefined; }
+        const linked = (o.linked ??= linkPullRequests(linkCodePaths(md), repository));
         return this.markIn(i) ? hardBreaks(markMarkdown(linked, this.marks.re, this.markIn(i))) : (o.broken ??= hardBreaks(linked));
       };
       // "Recommendation" stands out in the accent, except while the message shows search hits:
