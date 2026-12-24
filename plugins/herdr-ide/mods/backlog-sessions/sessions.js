@@ -163,6 +163,15 @@ export function projectChoices({ repositories, picked = [], recent = [], limit =
   return [...out, ...folders.slice(0, Math.max(0, limit))];
 }
 
+// The folder the view is asked to open on, { folder }, by a project header's + in the menu
+// (backlog-projects); null once taken.
+export const NEW_SESSION_FOLDER = "backlog.newSessionFolder";
+
+// The folder an ask names, else null.
+export function askedFolder(ask) {
+  return typeof ask?.folder === "string" && slashed(ask.folder) ? slashed(ask.folder) : null;
+}
+
 // The folder the view starts on: the last one used while it is still offered, else the first
 // repository, else the first folder offered.
 export function defaultFolder(choices, lastUsed, windows = true) {

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { AREAS, AREA_GLYPHS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, domainPartOf, isViewArea, kindTagOf, navigatorOf, shownOf, unitsOf } from "./navigator.js";
+import { AREAS, AREA_GLYPHS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, behaviourFilesOf, domainPartOf, isViewArea, kindTagOf, navigatorOf, relatedIn, shownOf, unitsOf } from "./navigator.js";
 import { devbookOf, statusOf } from "./devbook-source.js";
 import { chip, colors, delivery as tones, state, statusTones } from "./backlog-theme.js";
 import { STATES } from "./delivery-state.js";
@@ -93,31 +93,48 @@ test("a session opens on the area of its first related chapter in a list, else D
   assert.deepEqual(navigatorOf(tree, { area: "c4" }).rows, [], "a view area lists nothing");
 });
 
-test("the domain groups by context, then by aggregate: Domain, Model, Invariants, Features, Requirements", () => {
+test("the domain groups by context, then by aggregate; one Behaviour row stands for the context's features, requirements and scenarios", () => {
   const nav = navigatorOf(tree, { delivery: DELIVERY, area: "domain" });
   assert.deepEqual(nav.rows.map((r) => `${"  ".repeat(r.depth)}${r.tag ? `${r.tag} ` : ""}${r.label}`), [
     "Work",
     "  CTX Context",
     "  DOM Domain",
+    "  BEH Behaviour",
     "  Goal",
     "    DOM Domain",
-    "    REQ Requirements",
     "  Task",
     "    DOM Domain",
     "    MOD Model",
     "    INV Invariants",
-    "    FEAT Features",
-    "    REQ Requirements",
     "  CTX Dependencies",
   ]);
+  const row = rowOf(nav, "Behaviour");
+  assert.deepEqual([row.behaviour, row.context, row.path], ["work", "Work", null]);
+});
+
+test("a context's behaviour chapters: its own files alone, features, then requirements, then scenarios", () => {
+  const more = [...PATHS, ".devbook/domain/work/scenarios.md", ".devbook/domain/work/import/requirements.md", ".devbook/domain/inbox/features.md"];
+  assert.deepEqual(behaviourFilesOf(more, "work").map((p) => p.split("/").slice(3).join("/")),
+    ["features.task.md", "requirements.goals.md", "requirements.task.md", "scenarios.md"]);
+  // A file in a deeper folder is no part of the row: it lists under its folder.
+  const nested = navigatorOf(devbookOf(more.map((p) => chapter(p))), { area: "domain" });
+  assert.deepEqual(nested.rows.filter((r) => r.tag === "REQ").map((r) => r.path), [".devbook/domain/work/import/requirements.md"]);
+  assert.equal(nested.rows.filter((r) => r.behaviour).length, 2);
+  assert.equal(kindTagOf(".devbook/domain/work/scenarios.md"), "SCN");
+});
+
+test("a search finds the Behaviour row by its own name and by its files'", () => {
+  for (const query of ["behaviour", "requirements", "work features"]) {
+    assert.deepEqual(navigatorOf(tree, { area: "domain", query }).rows.map((r) => r.label), ["Work", "Behaviour"], query);
+  }
 });
 
 test("rows carry the status, the notes, and a built/building bar on requirement and invariant rows only", () => {
   const nav = navigatorOf(tree, { delivery: DELIVERY, area: "domain" });
   const task = nav.rows.filter((r) => r.path?.includes(".task"));
-  const reqs = task.find((r) => r.tag === "REQ");
-  assert.deepEqual(reqs.bar, { built: 50, building: 2, total: 77 });
-  assert.equal(reqs.notes, 3);
+  const behaviour = rowOf(nav, "Behaviour");
+  assert.deepEqual(behaviour.bar, { built: 53, building: 2, total: 82 }, "both requirements files' rules");
+  assert.equal(behaviour.notes, 3);
   assert.deepEqual(task.find((r) => r.tag === "INV").bar, { built: 11, building: 0, total: 11 });
   assert.equal(task.find((r) => r.tag === "DOM").bar, null);
   assert.equal(rowOf(nav, "Context").status.word, "active");
@@ -138,7 +155,7 @@ test("the toggles count each requirement and invariant, and a chapter without an
   assert.deepEqual(shownOf(fileDrift, new Set(["built"])), { shown: true, units: counts(0, 0, 0, 1) });
   // …while its bar still counts only its rules.
   const drifted = new Map([[".devbook/domain/work/requirements.task.md", fileDrift]]);
-  const row = navigatorOf(tree, { delivery: drifted, area: "domain" }).rows.find((r) => r.path?.endsWith("requirements.task.md"));
+  const row = navigatorOf(tree, { delivery: drifted, area: "domain" }).rows.find((r) => r.behaviour);
   assert.deepEqual(row.bar, { built: 4, building: 0, total: 4 });
 });
 
@@ -147,10 +164,10 @@ test("a toggled-off state hides its chapters and drops its requirements from the
   const nav = navigatorOf(tree, { delivery: DELIVERY, area: "domain", off });
   assert.equal(nav.states.find((s) => s.key === "planned").on, false);
   assert.equal(rowOf(nav, "Context"), undefined, "a planned chapter is hidden");
-  assert.deepEqual(nav.rows.find((r) => r.path?.endsWith("requirements.task.md")).bar, { built: 50, building: 0, total: 50 });
-  assert.ok(rowOf(nav, "Features"), "a chapter of unknown delivery always shows");
+  assert.deepEqual(rowOf(nav, "Behaviour").bar, { built: 53, building: 0, total: 54 });
+  assert.ok(rowOf(nav, "Model"), "a chapter of unknown delivery always shows");
   const onlyDrift = navigatorOf(tree, { delivery: DELIVERY, area: "domain", off: new Set(["built", "building", "planned"]) });
-  assert.deepEqual(onlyDrift.rows.filter((r) => r.bar).map((r) => r.path.split("/").at(-1)), ["requirements.goals.md"]);
+  assert.deepEqual(onlyDrift.rows.filter((r) => r.bar).map((r) => [r.label, r.bar]), [["Behaviour", { built: 0, building: 0, total: 1 }]]);
   assert.deepEqual(shownOf({ state: "built", counts: counts(4, 0, 0, 0) }, new Set(["built"])), { shown: false, units: counts(0, 0, 0, 0) });
 });
 
@@ -159,8 +176,10 @@ test("a closed group sums the notes and the bars under it; a search opens every 
   const nav = navigatorOf(tree, { delivery: DELIVERY, area: "domain", collapsed });
   const task = rowOf(nav, "Task");
   assert.equal(task.open, false);
-  assert.deepEqual(task.bar, { built: 61, building: 2, total: 88 });
-  assert.equal(task.notes, 3);
+  assert.deepEqual(task.bar, { built: 11, building: 0, total: 11 });
+  assert.equal(task.notes, 0);
+  const work = navigatorOf(tree, { delivery: DELIVERY, area: "domain", collapsed: new Set([".devbook/domain/work"]) }).rows[0];
+  assert.deepEqual([work.bar, work.notes], [{ built: 64, building: 2, total: 93 }, 3], "the Behaviour files count in the context");
   assert.equal(nav.rows.some((r) => r.path?.endsWith("model.task.md")), false);
   assert.ok(navigatorOf(tree, { area: "domain", collapsed, query: "model" }).rows.some((r) => r.path?.endsWith("model.task.md")));
 });
@@ -187,9 +206,9 @@ test("every colour the tab draws comes from the theme: the delivery scale, the c
 test("a chapter related to the session, and each group holding one, carries the dot; Only these keeps them alone", () => {
   const related = new Set([".devbook/domain/work/requirements.task.md"]);
   const nav = navigatorOf(tree, { delivery: DELIVERY, area: "domain", related, collapsed: new Set([".devbook/domain/work#task"]) });
-  assert.deepEqual(nav.rows.filter((r) => r.mine).map((r) => r.label), ["Work", "Task"]);
+  assert.deepEqual(nav.rows.filter((r) => r.mine).map((r) => r.label), ["Work", "Behaviour"]);
   const only = navigatorOf(tree, { delivery: DELIVERY, area: "domain", related, only: true, collapsed: new Set([".devbook/domain/work#task"]) });
-  assert.deepEqual(only.rows.map((r) => r.label), ["Work", "Task", "Requirements"]);
+  assert.deepEqual(only.rows.map((r) => r.label), ["Work", "Behaviour"]);
   assert.ok(only.rows.every((r) => r.mine));
 });
 
@@ -222,4 +241,22 @@ test("the five folder areas wear the desktop's glyphs in the area menu; no tree 
     assert.doesNotMatch(text, /#[0-9a-f]{3,8}\b/i, `${key} carries no colour of its own`);
   }
   assert.equal(GLYPH_SIZE, 14);
+});
+
+test("This session lists the related chapters of the picked area alone", () => {
+  const rows = [
+    { path: ".devbook/arc42/01-introduction-and-goals.md" },
+    { path: ".devbook/arc42/10-quality-requirements.md" },
+    { path: ".devbook/arc42/adr/0002-sqlite.md" },
+    { path: ".devbook/tech/shared.md" },
+  ];
+  assert.deepEqual(relatedIn(rows, "tech"), { rows: [rows[3]], elsewhere: [{ label: "arc42", count: 2 }, { label: "ADR", count: 1 }] });
+  assert.deepEqual(relatedIn(rows, "arc42").rows, [rows[0], rows[1]], "a decision record is ADR's, not arc42's");
+  assert.deepEqual(relatedIn(rows.slice(0, 2), "tech"), { rows: [], elsewhere: [{ label: "arc42", count: 2 }] });
+});
+
+test("a view area holds no related chapter of its own", () => {
+  const rows = [{ path: ".devbook/arc42/10-quality-requirements.md" }];
+  for (const view of ["c4", "quality"]) assert.deepEqual(relatedIn(rows, view), { rows: [], elsewhere: [{ label: "arc42", count: 1 }] });
+  assert.deepEqual(relatedIn(null, "tech"), { rows: [], elsewhere: [] }, "not read yet");
 });

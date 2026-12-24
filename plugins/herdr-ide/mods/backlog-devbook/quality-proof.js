@@ -10,10 +10,14 @@
 //   parseTrace(text) → table | null           one trace.json, as DevbookTraceTable.Parse reads it
 //   pickTrace(tables) → table | null          the default branch's latest run among several
 //   traceFilesOf(lsTree) → [path]             the trace.json files a `git ls-tree -r` lists
+//   runFoldersOf(lsTree), pickRunFolder(manifests)   the journey runs to read without a trace
 //   ruleDocumentsOf(lsFiles) → [path]         the chapter files claims are read from
 //   configuredTestingLevel(configText) → n    policy testing.level of .devbook/config.json
 //   proofReadingOf({ trace, chapters, contexts, testingLevel }) → reading
 //       { boundaries, testingLevel, trace, traced, rows, sourceLine, opening }
+//   proofReadingInSlices(input, inSlices) → Promise<reading>   the same, a document at a time
+//   withContexts(reading, contexts) → reading                  its boundaries for other contexts
+//   proofReadDue(held, root, now, stuckMs), beginProofRead(held, root, now, stuckMs)
 //   boundariesOf(claims, testingLevel, contexts), boundaryOf(key, label, claims, testingLevel)
 //   ladderOf(boundary, testingLevel), shapeOf(boundary), headlineOf(boundary)
 //   proofMarkOf(row), flagLabel(flag), flagsShown(flags)
@@ -186,6 +190,22 @@ export function pickTrace(tables) {
 export const traceFilesOf = (lsTree) => String(lsTree ?? "").split(/\r?\n/).map((l) => l.trim())
   .filter((l) => l && /(^|\/)trace\.json$/i.test(l));
 
+// The run folders a `git ls-tree -r --name-only <ref>` lists that hold journey runs.
+export const runFoldersOf = (lsTree) => [...new Set(String(lsTree ?? "").split(/\r?\n/)
+  .map((l) => /^([^/]+)\/journeys\/.+\/run\.json$/.exec(l.trim())?.[1]).filter(Boolean))];
+
+// The folder whose journey runs to read when no trace says: pickTrace's choice over `manifests`,
+// [{ folder, text }] with each folder's manifest.json. { folder, commit }, or null without one.
+export function pickRunFolder(manifests) {
+  const picked = pickTrace((manifests ?? []).map(({ folder, text }) => {
+    let said = null;
+    try { said = JSON.parse(text); } catch { /* A folder without a readable manifest still holds its runs. */ }
+    const ranAt = new Date(said?.ranAt ?? NaN);
+    return { folder, branch: said?.branch ?? null, ranAt: Number.isNaN(ranAt.getTime()) ? null : ranAt, commit: String(said?.commit ?? folder).slice(0, 7) };
+  }));
+  return picked && { folder: picked.folder, commit: picked.commit };
+}
+
 // How far a row's proof reached (DevbookTraceRow.Rung): a skipped test did not run.
 export function rungOf(row) {
   const linked = (row?.linked ?? []).length > 0;
@@ -279,7 +299,7 @@ function journeyCount(lines) {
 }
 
 // The trace's rule rows by `path#anchor`, the path canonical and lower-cased.
-function rowsByAddress(trace) {
+export function rowsByAddress(trace) {
   const rows = new Map();
   for (const row of trace?.rows ?? []) {
     if (!kindOf(row.kind)) continue;
@@ -541,28 +561,77 @@ export function configuredTestingLevel(config) {
 // from its anchor. `contexts` the bounded contexts in menu order. `testingLevel` is the trace's,
 // else the one given (configuredTestingLevel). `opening` is the key of the boundary the area opens
 // on: the first with a claim, else Architecture.
-export function proofReadingOf({ trace = null, chapters = [], contexts = [], testingLevel = LOWEST } = {}) {
+export function proofReadingOf(input = {}) {
+  const { documents, claimsOf, finish } = readingParts(input);
+  return finish(documents.map(claimsOf));
+}
+
+// proofReadingOf's answer with each document's claims read through `inSlices(items, work)`, which
+// resolves to work's answers in order and may hand the turn back between two items: herdr stops a
+// script turn that runs too long, and every rule document of a large devbook in one turn is that.
+export async function proofReadingInSlices(input, inSlices) {
+  const { documents, claimsOf, finish } = readingParts(input);
+  const lists = await inSlices(documents, claimsOf);
+  const [reading] = await inSlices([lists], finish);
+  return reading;
+}
+
+function readingParts({ trace = null, chapters = [], contexts = [], testingLevel = LOWEST } = {}) {
   const level = clampLevel(trace?.testingLevel ?? testingLevel);
   const rows = rowsByAddress(trace);
-  const read = new Set();
-  const claims = [];
-  // Architecture's chapter first, then the contexts' files in the order given.
-  const ordered = [...chapters].sort((a, b) => (boundaryOfPath(a.path)?.boundary === ARCHITECTURE.key ? 0 : 1) - (boundaryOfPath(b.path)?.boundary === ARCHITECTURE.key ? 0 : 1));
-  for (const c of ordered) {
-    if (!boundaryOfPath(c.path)) continue;
-    read.add(lower(canonicalPath(c.path)));
-    claims.push(...claimsOfChapter(c.path, c.markdown, { trace, testingLevel: level, rows }));
-  }
-  claims.push(...claimsOfTrace(trace, read));
-  const boundaries = boundariesOf(claims, level, contexts);
-  const byAddress = new Map(claims.filter((c) => c.row).map((c) => [c.address, c.row]));
+  const isArchitecture = (c) => boundaryOfPath(c.path).boundary === ARCHITECTURE.key;
+  const known = chapters.filter((c) => boundaryOfPath(c.path));
   return {
-    boundaries,
-    testingLevel: level,
-    trace,
-    traced: Boolean(trace),
-    rows: byAddress,
-    sourceLine: sourceLineOf(trace, level),
-    opening: (boundaries.find((b) => b.claims.length > 0) ?? boundaries[0]).key,
+    // Architecture's chapter first, then the contexts' files in the order given.
+    documents: [...known.filter(isArchitecture), ...known.filter((c) => !isArchitecture(c))],
+    claimsOf: (c) => claimsOfChapter(c.path, c.markdown, { trace, testingLevel: level, rows }),
+    finish(lists) {
+      const read = new Set(known.map((c) => lower(canonicalPath(c.path))));
+      const claims = [...lists.flat(), ...claimsOfTrace(trace, read)];
+      return {
+        ...boundariesPart(claims, level, contexts),
+        testingLevel: level,
+        trace,
+        traced: Boolean(trace),
+        rows: new Map(claims.filter((c) => c.row).map((c) => [c.address, c.row])),
+        sourceLine: sourceLineOf(trace, level),
+      };
+    },
+  };
+}
+
+function boundariesPart(claims, level, contexts) {
+  const boundaries = boundariesOf(claims, level, contexts);
+  return { boundaries, opening: (boundaries.find((b) => b.claims.length > 0) ?? boundaries[0]).key };
+}
+
+// A reading's boundaries listed for `contexts`, from the claims it already holds.
+export function withContexts(reading, contexts) {
+  return { ...reading, ...boundariesPart(reading.boundaries.flatMap((b) => b.claims), reading.testingLevel, contexts) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The read's state: { root, reading, selected, reason, pickOpen, loadingSince }
+
+// A read herdr stopped never settles, not even its catch, so its age is the only sign of it.
+const isStuck = (held, now, stuckMs) => Boolean(held?.loadingSince) && now - held.loadingSince >= stuckMs;
+
+// Whether the proof of `root` has to be read without the reader asking: none was begun, or the one
+// begun was stopped mid-way.
+export const proofReadDue = (held, root, now, stuckMs) => held?.root !== root || isStuck(held, now, stuckMs);
+
+// The state a read of `root` begins with, what `held` shows of the same root kept; null while one is
+// under way. The read may write its answer only while the state still carries its `loadingSince`.
+export function beginProofRead(held, root, now, stuckMs) {
+  const same = held?.root === root ? held : null;
+  const stuck = isStuck(same, now, stuckMs);
+  if (same?.loadingSince && !stuck) return null;
+  return {
+    root,
+    reading: same?.reading ?? null,
+    selected: same?.selected ?? null,
+    reason: stuck ? "The last read was stopped before it finished. Reading the claims and their proof again…" : null,
+    pickOpen: false,
+    loadingSince: now,
   };
 }

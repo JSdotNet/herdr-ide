@@ -8,8 +8,9 @@ import assert from "node:assert/strict";
 import {
   ARCHITECTURE, BLOCKS_FROM, NOTHING_BLOCKS, QUALITY_LEVELS, SHAPES, TEST_LEVELS,
   blocksFrom, boundariesOf, boundaryOf, checkExpected, checkFlags, claimOf, claimsOfChapter, configuredTestingLevel,
-  expectedLevels, flagLabel, headlineOf, ladderOf, levelName, parseTrace, pickTrace, proofMarkOf, proofReadingOf,
-  ruleDocumentsOf, severity, shapeOf, sourceLineOf, traceFilesOf,
+  beginProofRead, expectedLevels, flagLabel, headlineOf, ladderOf, levelName, parseTrace, pickRunFolder, pickTrace, proofMarkOf, proofReadDue,
+  proofReadingInSlices, proofReadingOf,
+  ruleDocumentsOf, severity, shapeOf, sourceLineOf, runFoldersOf, traceFilesOf, withContexts,
 } from "./quality-proof.js";
 
 const REQUIREMENT_LEVELS = ["seam", "integration", "e2e"];
@@ -444,4 +445,67 @@ test("the testing level comes from the config's policy when no trace names one",
   assert.equal(configuredTestingLevel(null), 1);
   assert.equal(proofReadingOf({ testingLevel: 3 }).testingLevel, 3);
   assert.equal(proofReadingOf({ testingLevel: 9 }).testingLevel, 4);
+});
+
+test("journey runs without a trace are read from the default branch's newest run folder", () => {
+  const listing = ["old/journeys/a/run.json", "new/journeys/a/run.json", "new/journeys/b/run.json", "side/journeys/a/run.json", "none/manifest.json"].join("\n");
+  assert.deepEqual(runFoldersOf(listing), ["old", "new", "side"]);
+  const at = (folder, branch, ranAt) => ({ folder, text: JSON.stringify({ branch, ranAt, commit: `${folder}456789abc` }) });
+  assert.deepEqual(pickRunFolder([at("old", "main", "2026-12-01T00:00:00Z"), at("new", "main", "2026-12-20T00:00:00Z"), at("side", "topic", "2026-12-22T00:00:00Z")]), { folder: "new", commit: "new4567" });
+  assert.deepEqual(pickRunFolder([{ folder: "051a37c50", text: null }]), { folder: "051a37c50", commit: "051a37c" });
+  assert.equal(pickRunFolder([]), null);
+});
+
+// herdr stops a script turn that runs too long, without an exception and without its finally.
+test("a reading in slices hands over each rule document, then what they add up to, as its own piece of work", async () => {
+  const chapters = [
+    { path: DOCUMENT, markdown: BODY },
+    { path: ".devbook/arc42/10-quality-requirements.md", markdown: "# Quality\n" },
+    { path: "README.md", markdown: "no rule document" },
+  ];
+  const input = { trace: parseTrace(TRACE), chapters, contexts: CONTEXTS };
+  const pieces = [];
+  const sliced = await proofReadingInSlices(input, async (items, work) => {
+    const out = [];
+    for (const item of items) { await null; pieces.push(item.path ?? "reading"); out.push(work(item)); }
+    return out;
+  });
+  assert.deepEqual(pieces, [".devbook/arc42/10-quality-requirements.md", DOCUMENT, "reading"]);
+  const shape = (r) => JSON.stringify([r.boundaries, r.testingLevel, r.traced, [...r.rows], r.sourceLine, r.opening]);
+  assert.equal(shape(sliced), shape(proofReadingOf(input)));
+});
+
+test("a reading takes the contexts that arrive after it without reading a document again", () => {
+  const input = { trace: parseTrace(TRACE), chapters: [{ path: DOCUMENT, markdown: BODY }] };
+  const late = withContexts(proofReadingOf(input), CONTEXTS);
+  const whole = proofReadingOf({ ...input, contexts: CONTEXTS });
+  assert.equal(JSON.stringify(late.boundaries), JSON.stringify(whole.boundaries));
+  assert.equal(late.opening, whole.opening);
+  assert.equal(late.rows.size, whole.rows.size);
+});
+
+test("a read under way is not begun twice, and one stopped mid-way is", () => {
+  const begun = beginProofRead(null, "/a", 1_000, 500);
+  assert.equal(begun.loadingSince, 1_000);
+  assert.equal(begun.reason, null);
+  assert.equal(beginProofRead(begun, "/a", 1_499, 500), null);
+  assert.equal(proofReadDue(begun, "/a", 1_499, 500), false);
+
+  assert.equal(proofReadDue(begun, "/a", 1_500, 500), true);
+  const again = beginProofRead(begun, "/a", 1_500, 500);
+  assert.equal(again.loadingSince, 1_500);
+  assert.match(again.reason, /stopped before it finished/);
+});
+
+test("a finished read keeps its reading and boundary while the same checkout is read again", () => {
+  const done = { root: "/a", reading: { boundaries: [] }, selected: "work", reason: "No trace", pickOpen: true, loadingSince: null };
+  assert.equal(proofReadDue(done, "/a", 9_000, 500), false);
+  const again = beginProofRead(done, "/a", 9_000, 500);
+  assert.deepEqual(again, { ...done, reason: null, pickOpen: false, loadingSince: 9_000 });
+});
+
+test("another checkout's proof is due at once and keeps nothing of the last one", () => {
+  const busy = beginProofRead({ root: "/a", reading: {}, selected: "work", loadingSince: null }, "/a", 1_000, 500);
+  assert.equal(proofReadDue(busy, "/b", 1_001, 500), true);
+  assert.deepEqual(beginProofRead(busy, "/b", 1_001, 500), { root: "/b", reading: null, selected: null, reason: null, pickOpen: false, loadingSince: 1_001 });
 });

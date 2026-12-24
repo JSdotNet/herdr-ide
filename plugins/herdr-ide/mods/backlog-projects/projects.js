@@ -331,6 +331,12 @@ function planStateOf(own, subs, { run = null, entries = null, known = false }) {
   return { state: "parked", reason: own.state === "parked" ? own.reason : null };
 }
 
+// What a group header's + hands New session, { folder }: the clone it opens on. backlog-sessions
+// (sessions.js) holds the same name and clears it once taken.
+export const NEW_SESSION_FOLDER = "backlog.newSessionFolder";
+// backlog-area's own command, which shows New session, expanding a collapsed Session area.
+export const OPEN_NEW_SESSION = "backlog-area.new-session";
+
 // The menu's groups: one per repository, in name order, each with its rows ordered by state. A plan
 // is the terminal its entry sessions name as parent (or one running execute-plan); its sub-sessions
 // sit under it, live and finished, and leave the repository's own rows. `info(t)` gives a row's
@@ -417,7 +423,6 @@ export function groupsOf(terminals, { reporting = new Set(), waiting = null, rep
   return [...groups.values()]
     .map((g) => {
       g.rows.sort(byState);
-      g.count = g.rows.reduce((n, r) => n + 1 + (r.plan?.sessions.filter((s) => s.state !== "ended").length ?? 0), 0);
       g.needs = g.rows.reduce((n, r) => n + (r.ownNeeds ? 1 : 0) + (r.plan?.sessions.filter((s) => s.needs).length ?? 0), 0)
         + (g.manager?.needs ? 1 : 0);
       g.manager ??= null;
@@ -504,10 +509,9 @@ export function withStarts(groups, starts, { repoOf = () => null, terminalOf = (
       continue;
     }
     const repo = repoOf(start.folder) ?? "Other folders";
-    const group = byRepo.get(repo) ?? { repository: repo, rows: [], count: 0, needs: 0, manager: null };
+    const group = byRepo.get(repo) ?? { repository: repo, rows: [], needs: 0, manager: null };
     byRepo.set(repo, group);
     group.starting = [...(group.starting ?? []), { key: start.transcriptId, title: start.name || "New session", selected: start.transcriptId === pick }];
-    group.count += 1;
   }
   return { groups: [...byRepo.values()].sort((a, b) => a.repository.localeCompare(b.repository)), selected };
 }

@@ -1,4 +1,4 @@
-// The Menu's modes: the switcher strip under the Menu header (layouts/backlog.json `sidebar-modes`)
+// The Menu's modes: the switcher in the Menu header (layouts/backlog.json `sidebar-head`, props.modes)
 // and the stack under it (`menu-modes`), one child per mode. Pure, so the tests load it without herdr.
 //
 // Switching a mode selects that child of the stack (`layout.select`), as the Session header switches
@@ -10,7 +10,6 @@
 // whatever opens the Notifications page also switches the menu to the bell (./buttons.js notificationsCommands).
 
 export const MENU_STACK = "menu-modes";
-export const MENU_STRIP = "sidebar-modes";
 export const START_MODE = "work";
 
 export const MENU_MODES = Object.freeze([

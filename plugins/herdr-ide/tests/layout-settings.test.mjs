@@ -19,7 +19,7 @@ import {
 } from "../mods/backlog-area/layout-settings.js";
 import { AGENT_SETTINGS_COMMAND, SETTINGS_TAB, SETTINGS_TABS, settingsTabFrom } from "../mods/backlog-area/buttons.js";
 import { AGENTS } from "../mods/backlog-agents/agents.js";
-import { MENU_MODES, MENU_STACK, MENU_STRIP } from "../mods/backlog-area/menu-modes.js";
+import { MENU_MODES, MENU_STACK } from "../mods/backlog-area/menu-modes.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const AREA = path.join(ROOT, "mods", "backlog-area");
@@ -83,7 +83,7 @@ test("the Menu's parts are Work's lists; the switcher, its stack and the modes a
   const menu = PARTS.filter((p) => p.parent === "sidebar").map((p) => p.id);
   assert.deepEqual(menu, ["backlog-shaping", "backlog-agents", "backlog-projects"]);
   for (const id of menu) assert.ok(find(find(LAYOUT, "menu-work"), id), `${id} sits in Work`);
-  for (const id of [MENU_STRIP, MENU_STACK, ...MENU_MODES.map((m) => m.child)]) {
+  for (const id of [MENU_STACK, ...MENU_MODES.map((m) => m.child)]) {
     assert.equal(PARTS.some((p) => p.id === id || p.stack === id), false, `${id} has no switch`);
   }
 });
@@ -96,7 +96,7 @@ test("Layout settings leave the menu's mode alone, in either mode", () => {
     for (const s of all) {
       for (const c of layoutCommands(s, tree)) {
         assert.notEqual(c.args.stack, MENU_STACK, "no select on the menu stack");
-        assert.ok(![MENU_STRIP, MENU_STACK, ...MENU_MODES.map((m) => m.child)].includes(c.args.id), `${c.command} ${c.args.id}`);
+        assert.ok(![MENU_STACK, ...MENU_MODES.map((m) => m.child)].includes(c.args.id), `${c.command} ${c.args.id}`);
       }
     }
     assert.equal(find(applyTo(tree, layoutCommands(off("sidebar"), tree)), MENU_STACK).active, active);

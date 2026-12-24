@@ -16,7 +16,7 @@
 //   (./attachments.js annotateScript, run from a .ps1 beside the copy so no stroke count meets the
 //   command line's limit), as %TEMP%\backlog-herdr\<folder>\<stem>-annotated[-n].png — never over
 //   an existing file — then hands { id: request, from, to } to the opener under the shared
-//   ANNOTATED key and closes. Cancel or Esc changes nothing.
+//   ANNOTATED key and closes. Cancel, the header's × or Esc changes nothing.
 
 import { div, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -254,6 +254,15 @@ export default class ImageViewer {
       .on_click((_e, cx) => { this.pen = pen; cx.notify(); })));
   }
 
+  // The header's ×, there while viewing and drawing alike: it closes the dialog and, like Esc, drops
+  // strokes not saved. Off while a save runs, as Cancel is.
+  closeButton(t) {
+    return h_flex().id("close-viewer").flex_none().size(24).items_center().justify_center().rounded(5).text_size(20).text_color(t.muted)
+      .tooltip("Close (Esc)")
+      .when(!this.saving, (el) => el.cursor_pointer().hover((s) => s.bg(t.background).text_color(t.foreground)).on_click(() => closeOverlay(this.id)))
+      .child("×");
+  }
+
   render(_cx) {
     const t = palette(theme());
     const fit = this.image ? fitSize(this.image, this.box) : null;
@@ -277,7 +286,8 @@ export default class ImageViewer {
       .child(h_flex().gap(8).items_center()
         .child(div().flex_none().font_semibold().text_size(14).child(this.name))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).tooltip(this.path).child(this.path))
-        .when(Boolean(info), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.muted).child(info))))
+        .when(Boolean(info), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.muted).child(info)))
+        .child(this.closeButton(t)))
       .child(this.canvas(t))
       .child(footer);
   }

@@ -17,6 +17,8 @@ carries them.
 `skills.js` is copied byte for byte from `../backlog-chat/skills.js` too, but is Backlog's own
 code, not Herdr Zoo's.
 
+So are `voice.js` and `mic.svg`, the talk button's, from `../backlog-chat`.
+
 `agent-settings.js`, a byte copy of `../backlog-agents/agent-settings.js`, is Backlog's own as well:
 the Account chip starts a session under one of the Claude accounts it lists (`--config-dir`).
 An account whose folder is outside the home folder is read through `claude-files.js`: herdr lets a

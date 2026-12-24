@@ -1,5 +1,6 @@
 // The Projects part of the menu column (layouts/backlog.json, design artboard MenuProjects): one
-// folding group per repository, headed by its project-manager row — the repository's
+// folding group per repository, whose header carries a + that opens New session on its clone. First
+// in a group is its project-manager row — the repository's
 // /loop /backlog-herdr:project-manager tab (local ADR 0094 §16), or Start while none runs, the
 // repository is a clone with a GitHub origin and the plugin holding that skill is installed in the
 // Claude folder it would start under; a folder with neither has no such row — then the
@@ -34,7 +35,7 @@ import { MergedEntries, freshnessOf, readPlan } from "./plan-file.js";
 import { RunFiles } from "./runs.js";
 import { badge, button, colors, fonts, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
 import { labelledSession, worktreeKey } from "./run-state.js";
-import { AGENT_LABEL, PENDING_STARTS, UNREAD, cloneFolderOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, markedRead, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
+import { AGENT_LABEL, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, UNREAD, cloneFolderOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, markedRead, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -554,7 +555,14 @@ export default class Projects extends View {
           .on_click((_e, cx) => { cx.stop_propagation(); this.startManager(group, cx); cx.notify(); }));
   }
 
-  // A square Start or Stop button holding its glyph; its label is the tooltip and what a screen
+  // Opens New session on the group's clone; with no clone known, on the folder it would offer anyway.
+  newSession(group) {
+    const folder = this.clones.get(group.repository);
+    if (folder) setShared(NEW_SESSION_FOLDER, { folder });
+    run(OPEN_NEW_SESSION);
+  }
+
+  // A square icon button holding its glyph; its label is the tooltip and what a screen
   // reader says.
   iconButton(id, glyph, label) {
     return button(div().id(id))
@@ -675,7 +683,8 @@ export default class Projects extends View {
       .child(this.chevron(t, open))
       .child(div().flex_1().truncate().font_semibold().child(group.repository))
       .when(!open && group.needs > 0, (el) => el.child(this.badge(t)))
-      .child(div().flex_none().text_size(11).text_color(t.muted).child(String(group.count)));
+      .child(this.iconButton(`new-session-${group.repository}`, svg("mods/backlog-projects/new.svg").size(12), this.clones.has(group.repository) ? `New session in ${group.repository}` : "New session")
+        .on_click((_e, cx) => { cx.stop_propagation(); this.newSession(group); cx.notify(); }));
     if (!open) return [head];
     const manager = this.manager(t, group, selected);
     const starts = (group.starting ?? []).map((s) => this.starting(t, s));

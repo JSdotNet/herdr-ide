@@ -21,13 +21,12 @@
           "id": "sidebar",
           "type": "column",
           "size": { "px": 268 },
-          "min": 200,
+          "min": 240,
           "max": 480,
           "background": "chrome",
           "resizable": false,
           "children": [
-            { "id": "sidebar-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "sidebar", "label": "Menu", "full": false, "newSession": true } } },
-            { "id": "sidebar-modes", "type": "block", "size": { "px": 42 }, "content": { "mod": "backlog-area", "props": { "modes": true } } },
+            { "id": "sidebar-head", "type": "block", "size": { "px": 28 }, "content": { "mod": "backlog-area", "props": { "area": "sidebar", "label": "Menu", "full": false, "newSession": true, "modes": true } } },
             {
               "id": "menu-modes",
               "type": "stack",
