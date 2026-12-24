@@ -1,24 +1,33 @@
-// The only checks that hold the plugin to Backlog's source: what a mod sends Backlog and reads back
-// can really break a mod, so these two stay. The plugin owns everything else it once copied — its
-// theme (theme/tokens.json), its texts and its devbook fixtures — and follows no Backlog file.
+// The only checks that hold the plugin to Backlog's source (JSdotNet/Backlog): what a mod sends
+// Backlog and reads back, the plan file backlog-herdr writes for the IDE, and Backlog's copies of
+// files whose original is here. The plugin owns everything else it once copied — its theme
+// (theme/tokens.json), its texts and its devbook fixtures — and follows no Backlog file.
 //   node --test plugins/herdr-ide/tests/backlog-contract.test.mjs
 //
-// Backlog's source is read from BACKLOG_SOURCE, else from the checkout this plugin sits in; with
-// neither, each check skips with its reason.
+// Backlog's source is read from BACKLOG_SOURCE, a Backlog checkout; unset, each check skips with its
+// reason. Set, a Backlog file that is gone fails its check, so a rename there shows.
+// .github/workflows/backlog-contract.yml runs this every week, never on a pull request.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { readPlan } from "../mods/backlog-delivery/plan-file.js";
 import { LANGUAGE, NO_EVIDENCE } from "../mods/backlog-notify/stages.js";
 
 const PLUGIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MOD_ACCESS = "src/App/Backlog.Channel.Mcp/McpModAccess.cs";
 const FENCE = "src/Core/Backlog.UI.Components/Feedback/RunStagesFence.cs";
 const QUESTIONS = "src/Modules/Sessions/Backlog.Modules.Sessions/ValidationQuestions.cs";
+const PLAN_WRITER = "plugins/backlog-herdr/skills/execute-plan/assets/write-plan-file.mjs";
+// Backlog's copy -> its original in this plugin.
+const COPIES = {
+  "plugins/backlog-herdr/skills/orchestrator/assets/agent-settings.mjs": "mods/backlog-agents/agent-settings.js",
+  "plugins/backlog-herdr/skills/execute-plan/assets/agent-settings.mjs": "mods/backlog-agents/agent-settings.js",
+};
 
-const backlog = [process.env.BACKLOG_SOURCE, path.join(PLUGIN, "..", "..")]
-  .find((root) => root && fs.existsSync(path.join(root, MOD_ACCESS)));
+const backlog = process.env.BACKLOG_SOURCE;
 const skip = backlog ? false : "no Backlog source: set BACKLOG_SOURCE to a Backlog checkout";
 const read = (file) => fs.readFileSync(path.join(backlog, file), "utf8");
 
@@ -80,3 +89,29 @@ test("the run-stages language and the no-evidence words are the ones Backlog wri
   assert.ok(fence.includes(`NoEvidence = "${NO_EVIDENCE}"`), FENCE);
   assert.ok(read(QUESTIONS).includes(`"\`\`\`${LANGUAGE}"`), QUESTIONS);
 });
+
+test("what execute-plan writes is what the Plan tab and Projects read", { skip }, async () => {
+  const { writePlanFile } = await import(pathToFileURL(path.resolve(backlog, PLAN_WRITER)).href);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "plan-file-"));
+  try {
+    writePlanFile({ planId: "+demo", entries: [
+      { id: "g1", planItemId: "first", title: "First", type: "Prompt", status: "in_progress", effort: 5, repositories: ["o/r"] },
+      { id: "g2", planItemId: "second", title: "Second", type: "prompt", status: "ready", dependsOn: ["first", "outside"] },
+    ] }, { appHome: home, title: "Demo" });
+    const files = { readText: async (p) => fs.readFileSync(p, "utf8"), exists: async (p) => fs.existsSync(p) };
+    const plan = await readPlan(files, home, "+demo");
+    assert.equal(plan.title, "Demo");
+    assert.equal(plan.source, "backlog");
+    assert.deepEqual(plan.entries.map((e) => [e.id, e.status, e.effort, e.after, e.repo]), [["g1", "in-progress", 5, [], "o/r"], ["g2", "ready", null, ["g1", "outside"], null]]);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+for (const [copy, original] of Object.entries(COPIES)) {
+  test(`Backlog's ${copy} is ${original}, unchanged`, { skip }, () => {
+    const lines = (text) => text.replace(/\r\n/g, "\n");
+    assert.equal(lines(read(copy)), lines(fs.readFileSync(path.join(PLUGIN, original), "utf8")),
+      `copy plugins/herdr-ide/${original} to ${copy} in JSdotNet/Backlog`);
+  });
+}

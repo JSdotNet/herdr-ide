@@ -42,7 +42,7 @@ export const SKILLS = Object.freeze([
 ]);
 
 export const NO_CLONE_CARD = "Clone this repository first, then set its clone folder in Backlog settings, Repositories: the session works there.";
-export const NO_POLICY_CARD = "Install or update the herdr-ide plugin for this session's account first: it is not installed there as herdr-ide@jsdotnet-backlog, the installed one has no review hook, or it lets a call through when its hook fails, so the session could not be held read-only.";
+export const NO_POLICY_CARD = "Install or update the herdr-ide plugin for this session's account first: it is not installed there as herdr-ide@jsdotnet-herdr, the installed one has no review hook, or it lets a call through when its hook fails, so the session could not be held read-only.";
 export const OLD_LAUNCHER = "Update the Backlog mods first, from the Mods tab: the installed launcher does not take --backlog-review, so the session could not be held read-only.";
 export const LOOKING = "Looking up where this repository is cloned…";
 export const READING_SESSION = "Reading this pull request's session…";

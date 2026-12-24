@@ -1,0 +1,7 @@
+[
+  { "title": "Pick a venue for the summer fair", "owner": "Amina", "state": "done" },
+  { "title": "Design the poster", "owner": "Joris", "state": "doing" },
+  { "title": "Book the brass band", "owner": "Mei", "state": "doing" },
+  { "title": "Order the tents", "owner": "Tomas", "state": "todo" },
+  { "title": "Find twenty volunteers", "owner": "Priya", "state": "todo" }
+]

@@ -48,14 +48,16 @@ test("installedPluginFrom picks the newest herdr-ide install of any marketplace"
       "backlog-tools@jsdotnet-backlog": [{ scope: "user", installPath: "C:\\x\\tools\\9.0.0", version: "9.0.0" }],
       "herdr-ide@jsdotnet-backlog": [
         { scope: "user", installPath: "C:\\Users\\me\\.claude\\plugins\\cache\\jsdotnet-backlog\\herdr-ide\\0.15.1", version: "0.15.1" },
-        { scope: "project", installPath: "C:\\Users\\me\\.claude\\plugins\\cache\\jsdotnet-backlog\\herdr-ide\\0.17.0\\", version: "0.17.0" },
+      ],
+      "herdr-ide@jsdotnet-herdr": [
+        { scope: "project", installPath: "C:\\Users\\me\\.claude\\plugins\\cache\\jsdotnet-herdr\\herdr-ide\\0.17.0\\", version: "0.17.0" },
       ],
       "herdr-ide@other": [{ scope: "user", installPath: "/x/old", version: "0.2.0" }, { scope: "user", version: "5.0.0" }],
     },
   });
   assert.deepEqual(installedPluginFrom(text), {
     version: "0.17.0",
-    installPath: "C:/Users/me/.claude/plugins/cache/jsdotnet-backlog/herdr-ide/0.17.0",
+    installPath: "C:/Users/me/.claude/plugins/cache/jsdotnet-herdr/herdr-ide/0.17.0",
   });
   assert.equal(installedPluginFrom(JSON.stringify({ plugins: { "backlog-tools@x": [] } })), null);
   assert.equal(installedPluginFrom("not json"), null);
@@ -65,7 +67,7 @@ test("installedPluginFrom picks the newest herdr-ide install of any marketplace"
 test("newestPluginIn picks the newest install across the Claude folders, the first folder's on a tie", async () => {
   const installed = (folder, version) => JSON.stringify({
     version: 2,
-    plugins: { "herdr-ide@jsdotnet-backlog": [{ scope: "user", installPath: `${folder}/plugins/cache/herdr-ide/${version}`, version }] },
+    plugins: { "herdr-ide@jsdotnet-herdr": [{ scope: "user", installPath: `${folder}/plugins/cache/herdr-ide/${version}`, version }] },
   });
   const files = {
     "C:/Users/me/.claude/plugins/installed_plugins.json": installed("C:/Users/me/.claude", "0.17.0"),

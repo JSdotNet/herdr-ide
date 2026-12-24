@@ -1,10 +1,6 @@
 // node --test plugins/herdr-ide/mods/backlog-delivery/plan-file.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { MergedEntries, agoOf, entriesNow, freshnessOf, planFilePath, planFrom, planSlug, readPlan } from "./plan-file.js";
 
 const entry = (over = {}) => ({ id: "a", title: "A", type: "prompt", status: "ready", effort: 3, after: [], repo: "o/r", ...over });
@@ -88,24 +84,4 @@ test("the freshness line says when the file was written, that there is none, or 
   assert.equal(freshnessOf(planFrom(file()), now + 5 * 60_000), "Plan file written 5 min ago");
   assert.equal(freshnessOf(planFrom(file({ writtenAt: null })), now), "Plan file written at an unknown time");
   assert.match(freshnessOf(planFrom(file({ version: 2 })), now), /version 2/);
-});
-
-// The writer lives in backlog-herdr, in this repository for now; skipped once the IDE stands alone.
-const WRITER = path.join(import.meta.dirname, "..", "..", "..", "backlog-herdr", "skills", "execute-plan", "assets", "write-plan-file.mjs");
-test("what execute-plan writes is what this reads", { skip: fs.existsSync(WRITER) ? false : "backlog-herdr is not beside this plugin" }, async () => {
-  const { writePlanFile } = await import(pathToFileURL(WRITER).href);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "plan-file-"));
-  try {
-    writePlanFile({ planId: "+demo", entries: [
-      { id: "g1", planItemId: "first", title: "First", type: "Prompt", status: "in_progress", effort: 5, repositories: ["o/r"] },
-      { id: "g2", planItemId: "second", title: "Second", type: "prompt", status: "ready", dependsOn: ["first", "outside"] },
-    ] }, { appHome: home, title: "Demo" });
-    const files = { readText: async (p) => fs.readFileSync(p, "utf8"), exists: async (p) => fs.existsSync(p) };
-    const plan = await readPlan(files, home, "+demo");
-    assert.equal(plan.title, "Demo");
-    assert.equal(plan.source, "backlog");
-    assert.deepEqual(plan.entries.map((e) => [e.id, e.status, e.effort, e.after, e.repo]), [["g1", "in-progress", 5, [], "o/r"], ["g2", "ready", null, ["g1", "outside"], null]]);
-  } finally {
-    fs.rmSync(home, { recursive: true, force: true });
-  }
 });

@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  herdr:
+    name: Check the herdr plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: plugins/herdr-ide
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.x'
+
+      # herdr loads a mod's .js files as ES modules, and with no package.json here a
+      # plain `node --check` would parse them as scripts when it can, passing what a
+      # module refuses (a `with` statement, say). Each file goes in as module input.
+      - name: Parse every script as a module
+        run: |
+          status=0
+          while IFS= read -r -d '' file; do
+            if ! node --input-type=module --check < "$file"; then
+              echo "::error file=plugins/herdr-ide/${file#./}::does not parse as an ES module"
+              status=1
+            fi
+          done < <(find . -type f \( -name '*.js' -o -name '*.mjs' \) -print0)
+          exit "$status"
+
+      # The next step runs these two again; named on their own, a lock mismatch
+      # reads as one in the checks list.
+      - name: Check mods.lock.json against the mods
+        run: node --test --test-name-pattern='the real mods.lock.json' tests/install-mods.test.mjs
+
+      # tests/backlog-contract.test.mjs skips its checks against Backlog here;
+      # backlog-contract.yml runs them.
+      - name: Run the tests
+        run: node --test '**/*.test.mjs'
+
+  samples:
+    name: Test the samples
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.x'
+
+      - name: Run the tests
+        run: node --test 'samples/**/*.test.mjs'

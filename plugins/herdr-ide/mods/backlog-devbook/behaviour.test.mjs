@@ -100,7 +100,7 @@ const rule = (graph, title) => graph.requirements.find((r) => r.title === title)
 const row = (anchor, over) => ({ kind: "requirement", chapter: `${DIR}/requirements.md#${anchor}`, linked: ["e2e"], expected: ["seam", "integration", "e2e"], flags: [], result: "passed", proof: null, ...over });
 
 test("a journey signs as devbook's own signature.mjs signs it: the shared vector", async () => {
-  const vector = JSON.parse(await readFile(new URL("../../../../.devbook/_tools/scenarios/scenario-page.vector.json", import.meta.url), "utf8"));
+  const vector = JSON.parse(await readFile(new URL("../../tests/fixtures/frozen-devbook/.devbook/_tools/scenarios/scenario-page.vector.json", import.meta.url), "utf8"));
   assert.ok(vector.cases.length > 0);
   for (const c of vector.cases) {
     const journey = parseBehaviourFile(c.path, c.markdown).journeys.find((j) => j.slug === c.journey);

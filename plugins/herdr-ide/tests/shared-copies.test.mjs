@@ -22,7 +22,7 @@ for (const mod of ["backlog-notify", "backlog-chat", "backlog-delivery", "backlo
 // agent-settings.js, copied into the Projects mod, into backlog-area for the settings dialog's Agents
 // tab, into New session for its account chip, into Reviews for a review session's start, into the chat, Activity, artifacts and Devbook mods for the
 // accounts' Claude folders a transcript may be under. backlog-herdr's orchestrator and execute-plan
-// carry it too; that plugin's own shared-copies test holds those.
+// carry it too, in JSdotNet/Backlog; backlog-contract.test.mjs holds those.
 for (const copy of [
   "mods/backlog-projects/agent-settings.js",
   "mods/backlog-area/agent-settings.js",
