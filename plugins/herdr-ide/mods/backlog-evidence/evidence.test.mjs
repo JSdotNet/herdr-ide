@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   MANAGER_NOTE, NO_SESSION, branchSlug, evidenceRunFolder, followedAddress, followedSession, fromHex, groupsOf, hasContent, imageSize,
   canOpen, fetchArgs, isManager, latestCwd, listedName, lsRemoteArgs, lsTreeFiles, manifestView, normalisePath, openCommand, previewKindOf, runFolderOf, sessionCwd, sourceLabel,
-  trxDigest, trxSummary, worktreeOf,
+  worktreeOf,
 } from "./evidence.js";
 
 const file = (path, mtime = 0, size = 10) => ({ path, mtime, size });
@@ -63,45 +63,16 @@ test("each file is previewed by what it is: image, test results, a run's manifes
   assert.equal(previewKindOf("verify/video.webm", 2_000), "open-only");
 });
 
-test("a text file past the size cap is open only; a small one is shown", () => {
-  assert.equal(previewKindOf("verify/huge.log", 50 * 1024 * 1024), "open-only");
-  assert.equal(previewKindOf("tests/huge.trx", 100 * 1024 * 1024), "open-only");
+test("a text file or a result previews at any size; only an image or a manifest has a cap", () => {
+  assert.equal(previewKindOf("judge-proof/dotnet-test.txt", 867_992), "text");
+  assert.equal(previewKindOf("publish/84215d463/trace.json", 647_161), "text");
+  assert.equal(previewKindOf("publish/84215d463/trace.md", 284_346), "markdown");
   assert.equal(previewKindOf("verify/huge.png", 500 * 1024 * 1024), "open-only");
+  assert.equal(previewKindOf("33b3a9780/manifest.json", 5 * 1024 * 1024), "open-only");
 });
 
-const TRX = `\uFEFF<?xml version="1.0" encoding="utf-8"?>
-<TestRun id="a" name="run" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
-  <Results>
-    <UnitTestResult executionId="1" testName="Ns.A.Passes" outcome="Passed" />
-    <UnitTestResult executionId="2" outcome="Failed" testName="Ns.B.Fails(x: &quot;1&quot;)" duration="00:00:01" />
-    <UnitTestResult executionId="3" testName="Ns.C.Breaks &amp; stays" computerName="PC" outcome="Failed">
-      <Output><ErrorInfo><Message>boom</Message></ErrorInfo></Output>
-    </UnitTestResult>
-  </Results>
-  <ResultSummary outcome="Failed">
-    <Counters total="3" executed="3" passed="1" failed="2" error="0" />
-  </ResultSummary>
-</TestRun>`;
-
-test("a TRX file reads as its outcome, total, passed and failed counts, and the names of the failed tests", () => {
-  assert.deepEqual(trxSummary(TRX), {
-    outcome: "Failed", total: 3, passed: 1, failed: 2,
-    failedTests: ['Ns.B.Fails(x: "1")', "Ns.C.Breaks & stays"], more: 0,
-  });
-});
-
-test("the failed tests a TRX file names are capped, and the rest are counted", () => {
-  const rows = Array.from({ length: 12 }, (_, i) => `<UnitTestResult testName="T${i}" outcome="Failed" />`).join("\n");
-  const text = `<TestRun><Results>${rows}</Results><ResultSummary outcome="Failed"><Counters total="12" passed="0" failed="12" /></ResultSummary></TestRun>`;
-  const summary = trxSummary(text, 5);
-  assert.deepEqual(summary.failedTests, ["T0", "T1", "T2", "T3", "T4"]);
-  assert.equal(summary.more, 7);
-});
-
-test("a file that is no TRX has no summary", () => {
-  assert.equal(trxSummary("<html><body>nope</body></html>"), null);
-  assert.equal(trxSummary(""), null);
-  assert.equal(trxSummary(null), null);
+test("a TAP run, XML and a patch are text", () => {
+  for (const ext of ["tap", "xml", "patch", "diff"]) assert.equal(previewKindOf(`verify/x.${ext}`, 10), "text", ext);
 });
 
 const MANIFEST = {
@@ -244,19 +215,6 @@ test("a proof item keeps its verdict, and a before/after item its role", () => {
   assert.equal(view.byPath["proof/p.json"][0].verdict, "PROVEN");
 });
 
-test("a failed test listed twice, as a data-driven test's parent and its row, is named once; an Error or Timeout is named with its outcome", () => {
-  const text = `<TestRun><Results>
-    <UnitTestResult testName="Ns.Rows" outcome="Failed" />
-    <UnitTestResult testName="Ns.Rows" outcome="Failed" />
-    <UnitTestResult testName="Ns.Crash" outcome="Error" />
-    <UnitTestResult testName="Ns.Slow" outcome="Timeout" />
-    <UnitTestResult testName="Ns.Fine" outcome="Passed" />
-  </Results><ResultSummary outcome="Failed"><Counters total="4" passed="1" failed="1" error="1" timeout="1" /></ResultSummary></TestRun>`;
-  const summary = trxSummary(text);
-  assert.deepEqual(summary.failedTests, ["Ns.Rows", "Ns.Crash (Error)", "Ns.Slow (Timeout)"]);
-  assert.equal(summary.more, 0);
-});
-
 test("a file's run folder: publish/<sha>/ in the worktree, <sha>/ on an evidence branch; anything else is in none", () => {
   assert.deepEqual(runFolderOf("publish/33b3a9780/tests/A.trx"), { folder: "publish/33b3a9780", rest: "tests/A.trx" });
   assert.deepEqual(runFolderOf("33b3a9780/manifest.json"), { folder: "33b3a9780", rest: "manifest.json" });
@@ -310,23 +268,10 @@ test("a big run's manifest still previews as one; a TRX file previews up to tens
   assert.equal(previewKindOf("tests/Backlog.Desktop.UI.UnitTests.trx", 9_460_774), "trx");
 });
 
-test("a TRX file's digest keeps only what its summary reads, so a large file crosses exec's output whole", () => {
-  const digest = trxDigest(TRX);
-  assert.deepEqual(trxSummary(digest), trxSummary(TRX));
-  assert.ok(digest.length < TRX.length);
-  assert.ok(!digest.includes("Ns.A.Passes"), "a passed test is left out");
-  assert.equal(trxDigest("<html/>"), null);
-});
-
-test("the digest runs on its own, as the mod's node helper runs its source", () => {
-  const alone = new Function(`return (${trxDigest.toString()})`)();
-  assert.deepEqual(trxSummary(alone(TRX)), trxSummary(TRX));
-});
-
 // Review S2 (review-evidence-tab-r1.md), advisories 1, 2, 5, 6 and 7, and the dot-folder smell.
 
 test("only an evidence kind opens; an executable, a script or a shortcut is refused, and so is any kind not on the list", () => {
-  for (const ext of ["png", "jpg", "jpeg", "gif", "webp", "svg", "webm", "mp4", "trx", "xml", "json", "txt", "md", "log", "html", "zip"]) {
+  for (const ext of ["png", "jpg", "jpeg", "gif", "webp", "svg", "webm", "mp4", "trx", "tap", "xml", "json", "txt", "md", "log", "patch", "diff", "html", "zip"]) {
     assert.equal(canOpen(`verify/x.${ext}`), true, ext);
     assert.equal(canOpen(`verify/X.${ext.toUpperCase()}`), true, ext.toUpperCase());
   }
