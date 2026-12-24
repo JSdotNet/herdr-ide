@@ -126,10 +126,7 @@ function contents(t, sections, picked, onPick, notes = null) {
 function markdownBlock(tab, t, path, b, diagrams) {
   const drawn = diagrams ? diagramRuns(tab, t, { path, text: b.text, offset: b.offset, base: diagrams.base }) : null;
   if (drawn) return drawn;
-  let view = tab.body(t, path, b.text, b.offset, true);
-  const sel = tab.selection;
-  if (sel?.path === path && sel.offset === b.offset && sel.range) view = view.highlight_range(sel.range.start, sel.range.end, t.selection);
-  return view;
+  return tab.words(t, path, b.text, b.offset, true);
 }
 
 // The card an image line becomes: C4, the view's title, and "Open view".
