@@ -58,6 +58,7 @@ test("a parked Personal Validation on a draft into the plan branch is the run's 
   assert.equal(itemState({ status: "in-progress" }, waiting(), draft("main")), "needs", "a draft into the base is the person's");
   assert.equal(itemState({ status: "in-progress" }, waiting(), draft("plan/code-comments", { draft: false })), "needs", "out of draft, nothing the run does is left");
   assert.equal(itemState({ status: "in-progress" }, waiting(), draft("plan/code-comments"), true), "needs", "its session asks the person");
+  assert.equal(itemState({ status: "in-progress" }, { ...waiting(), inProgress: true, validation: { question: "q1", heldUntil: null } }, draft("plan/code-comments")), "needs", "Backlog asks the person at its gate");
   assert.equal(planModel([{ id: "a", title: "A", status: "in-progress", after: [] }], [{ key: "t1", entryId: "a", run: waiting(), pr: draft("plan/code-comments"), blocked: true }]).counts.needs, 1);
   const model = planModel(
     [{ id: "a", title: "1 - A", status: "in-progress", after: [] }],

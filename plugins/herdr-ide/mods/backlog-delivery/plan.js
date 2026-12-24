@@ -4,7 +4,7 @@
 // delivery run and pull request. main.js reads and draws; plan.test.mjs holds this.
 
 import { awaitsValidation, currentStage, pullRequestRef } from "./delivery.js";
-import { landsOnPlanBranch } from "./run-state.js";
+import { landsItself } from "./run-state.js";
 
 const lower = (v) => String(v ?? "").trim().toLowerCase();
 
@@ -88,13 +88,13 @@ export function asksPerson(session, agents, needsYou) {
 
 // An item's state, as the bar and its dot colour it: done (in the plan file, or its pull request
 // merged since it was written), needs (its Personal Validation waits on the person), working (its run or entry is under
-// way, or its parked draft is the run's to land: run-state.js landsOnPlanBranch — unless its
+// way, or its parked draft is the run's to land: run-state.js landsItself — unless its
 // session is `blocked`, asksPerson, which counts at that gate alone), or waiting (everything else:
 // queued, ready, waiting on another entry). The plan file carries no blocked state, so a parked draft
 // execute-plan gave up on reads as working until its session asks.
 export function itemState(item, run, pr, blocked = false) {
   if (item.status === "done" || pr?.state === "MERGED") return "done";
-  const lands = landsOnPlanBranch(pr);
+  const lands = landsItself(run, pr);
   if (awaitsValidation(run) && (!lands || blocked)) return "needs";
   if (lands || run?.inProgress === true || item.status === "in-progress") return "working";
   return "waiting";

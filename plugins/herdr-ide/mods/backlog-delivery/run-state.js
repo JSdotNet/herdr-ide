@@ -55,6 +55,22 @@ export function landsOnPlanBranch(pr) {
   return open && draft && String(pr?.base ?? "").startsWith("plan/");
 }
 
+// The open question Backlog asks the person at a run's Personal Validation (a notification id), or
+// null: none is open, or the run no longer waits on it.
+export const gateQuestion = (run) => (isOpen(run) && awaitsValidation(run) ? run.validation?.question ?? null : null);
+
+// Whether the person dismissed that question: nothing was decided, so the run still waits on them.
+export const gateDismissed = (run) => isOpen(run) && awaitsValidation(run) && run.validation?.dismissed === true;
+
+// Until when Backlog holds a run's Personal Validation for the repository's project manager before
+// it asks the person (local ADR 0094 §17), as an ISO time; null when it holds nothing. A time gone by
+// means the question is still to be asked.
+export const gateHeldUntil = (run) => (isOpen(run) && awaitsValidation(run) ? run.validation?.heldUntil ?? null : null);
+
+// Whether a run's draft lands without the person: into a plan's integration branch, and Backlog has
+// not asked the person at its gate. A run under way whose question is open or dismissed waits for them.
+export const landsItself = (run, pr) => landsOnPlanBranch(pr) && !gateQuestion(run) && !gateDismissed(run);
+
 // Whether Personal Validation waits on the person: its stage is under way or parked, or the run
 // recorded a pending decision and every stage before it is done or skipped — and nobody has
 // decided, and the run has not ended. A pending decision alone is not enough: a run can record one

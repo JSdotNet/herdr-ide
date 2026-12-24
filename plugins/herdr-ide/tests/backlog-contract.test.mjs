@@ -51,16 +51,18 @@ test("no mod calls Backlog's agent limits or its kill switch", () => {
 });
 
 // Plans reach the IDE through the plan file (local ADR 0094 §29), so its tool panes' Delivery and Plan
-// tabs and Projects ask Backlog for nothing. The Delivery tab keeps the client to find whether the app
-// is set up, for Open in Backlog alone.
-test("the Delivery and Plan tabs and Projects call no Backlog tool, and only the Queue reads a plan from Backlog", () => {
+// tabs and Projects read nothing from Backlog. The Delivery tab keeps the client to find whether the app
+// is set up, for Open in Backlog, and to send the person's Approve on a gate Backlog asks them about.
+test("the Delivery and Plan tabs and Projects read no Backlog tool, and only the Queue reads a plan from Backlog", () => {
   const calls = calledTools();
   for (const [tool, where] of calls) {
+    if (tool === "answer_question") continue;
     for (const at of where) assert.doesNotMatch(at, /^backlog-(delivery|projects)\//, `${at} calls ${tool}`);
   }
   assert.deepEqual([...calls.get("get_plan_items")], ["backlog-queue/main.js"]);
   const source = (file) => fs.readFileSync(path.join(PLUGIN, "mods", file), "utf8");
-  assert.deepEqual([...source("backlog-delivery/main.js").matchAll(/this\.backlog\.(\w+)/g)].map((m) => m[1]), ["locate"]);
+  assert.deepEqual([...source("backlog-delivery/main.js").matchAll(/this\.backlog\.(\w+)/g)].map((m) => m[1]), ["locate", "call", "forget"]);
+  assert.equal([...calls.get("answer_question")].some((at) => at.startsWith("backlog-projects/")), false);
   assert.doesNotMatch(source("backlog-projects/main.js"), /"\.\/backlog\.js"|BacklogClient|backlogDown/);
   assert.equal(fs.existsSync(path.join(PLUGIN, "mods", "backlog-projects", "backlog.js")), false);
 });
