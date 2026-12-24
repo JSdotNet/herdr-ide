@@ -17,6 +17,9 @@ const ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\/)/;
 // The input fields a tool names a file in: Read's and Edit's file_path, a screenshot's path.
 const PATH_FIELDS = ["file_path", "filePath", "path", "image_path", "imagePath", "screenshot", "filename", "output"];
 
+// Whether a path names an image the viewer shows.
+export const isImagePath = (path) => IS_IMAGE.test(String(path ?? ""));
+
 const keyOf = (path) => String(path).replace(/\\/g, "/").toLowerCase();
 
 // Each path once, in order (on Windows `C:\A` and `c:/a` are one).

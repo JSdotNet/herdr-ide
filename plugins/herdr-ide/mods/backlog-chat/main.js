@@ -15,7 +15,7 @@ import { v_flex, h_flex, TextView, TextareaState, Textarea, InputState, Input, P
 import { readFile, readdir, exists, writeFile, unlink } from "fs/promises";
 import os from "os";
 import { Buffer } from "buffer";
-import { agents, terminals, panes, focused, props, layout, hc, exec, home, run, theme, settings, watchFolder, shared, setShared, openOverlay, appHome, readTextFile, writeTextFile, fonts, checking, pickFiles, pickFolder, window as app } from "herdr";
+import { agents, terminals, panes, focused, props, layout, hc, exec, home, run, theme, settings, watchFolder, shared, setShared, openOverlay, appHome, readTextFile, writeTextFile, fonts, checking, pickFiles, pickFolder, notify, window as app } from "herdr";
 // Backlog's look (../../theme): herdr's own `fonts()` keeps its name, so the theme's families come in as backlogFonts.
 import { design, fonts as backlogFonts, hoverButton, hoverItem, message as messageStyle, palette } from "./backlog-theme.js";
 import { claudeFoldersReader } from "./agent-settings.js";
@@ -34,8 +34,10 @@ import { queuePick, cancelPick, queuedFor, statusOf, idleSince, canApply, nextPi
 import { ANNOTATED, annotatedFor, attachmentsFrom, clipboardResult, clipboardScript, composeMessage, containerTarget, dockerCopyArgs, viewerRequestId, nameOf, withAttachments, withReplacedAttachment, withoutAttachment } from "./attachments.js";
 import ImageViewer from "./image-viewer.js";
 import { hostPath, imagePathsIn, imagePathsOfTool } from "./image-view.js";
+import { linkTarget } from "./link-target.js";
+import { openCommand } from "./open-file.js";
 import { AGENT_TOOLS, GROUPS, GROUP_DEFAULTS, collapseRuns, filterTip, forgetRuns, groupTip, groupsChanged, lookGroups, lookReset, runKey, runSummary, seekRows } from "./filter.js";
-import { closesFence, fenceOpener, hardBreaks, recommendationRanges } from "./markdown.js";
+import { closesFence, fenceOpener, hardBreaks, linkCodePaths, recommendationRanges } from "./markdown.js";
 
 // Backlog's open questions are read at most this often while the chat shows; after a failure (the
 // app closed, the grant revoked) it backs off. Titles change rarely.
@@ -289,6 +291,8 @@ const NARROW = 820;
 // The http(s) links in some markdown or plain text, in order, each once: [label](url), <url> and
 // bare addresses (trailing punctuation left off). label = the address without its scheme.
 const MAX_LINKS = 5;
+// Run by node: exits 0 when argv names an existing file (herdr's fs reads only its own roots).
+const IS_FILE = 'process.exit(require("fs").statSync(process.argv[1], { throwIfNoEntry: false })?.isFile() ? 0 : 1)';
 function linksIn(text) {
   const out = [], seen = new Set();
   // Code is left out (an address there is an example, and TextView doesn't link it): fenced blocks,
@@ -2123,7 +2127,7 @@ export default class ClaudeChat extends View {
         const held = (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0);
         if (into === this && held > 0) this.fill = { tokens: held + (u.output_tokens ?? 0), model: d.message.model };
         for (const b of content ?? []) {
-          if (b.type === "text" && b.text.trim()) into.items.push({ kind: "claude", text: b.text.trim() });
+          if (b.type === "text" && b.text.trim()) into.items.push({ kind: "claude", text: b.text.trim(), cwd: d.cwd });
           else if (b.type === "tool_use") {
             const tool = { kind: "tool", id: b.id, name: b.name, input: b.input };
             into.tools.set(b.id, tool);
@@ -2579,6 +2583,31 @@ export default class ClaudeChat extends View {
     } } });
   }
 
+  // Opens a link of the chat's text (./link-target.js): a web address in the browser, an image in the
+  // viewer, a file with the desktop's app where ./open-file.js allows its kind, and any other, which
+  // the desktop could run, as text (./open-in-editor.mjs). What is not opened says so.
+  openLink(url, folder, cx) {
+    const platform = os.platform();
+    const target = linkTarget(url, { folder: folder ?? this.session?.cwd, home: home(), windows: /^win/.test(platform) });
+    if (target?.kind === "web") return cx.open_url(target.url);
+    const refused = (body) => notify({ title: "Link not opened", body, level: "warning" });
+    if (!target) return refused(`The chat opens web links and files on this computer, not ${url}`);
+    if (this.where?.container) return refused(`${target.path} is in the dev container.`);
+    if (target.kind === "image") return this.openImage(target.path);
+    const opener = openCommand(platform, target.path)
+      ?? { command: "node", args: [`${appHome()}/mods/backlog-chat/open-in-editor.mjs`, target.path, ...(target.line ? [String(target.line)] : [])] };
+    cx.spawn(async () => {
+      try {
+        // A missing "x.md" makes Windows' `start` run an "x.md.cmd" beside it, so the file must be there.
+        const there = await exec("node", ["-e", IS_FILE, target.path], { timeout: 15_000 });
+        if (there.code !== 0) return refused(`There is no file ${target.path}`);
+        const r = await exec(opener.command, opener.args, { timeout: 15_000 });
+        // Explorer answers 1 whether or not it opened the file.
+        if (r.code !== 0 && opener.command !== "explorer.exe") throw new Error(String(r.stderr || `exit ${r.code}`).trim().slice(0, 200));
+      } catch (e) { refused(`${target.path}: ${e?.message ?? e}`); }
+    });
+  }
+
   // A viewer's save for one this view opened: the annotated copy takes its chip's place (a saved
   // paste it replaces is deleted, a file of the person's own never touched), or attaches as a new
   // image when it came from the transcript or the chip went with a send meanwhile. A dev container
@@ -2745,16 +2774,20 @@ export default class ClaudeChat extends View {
         .when(images.length > 0, (el) => el.child(this.imageLinks(t, images, `me-${i}`))));
     }
     if (item.kind === "claude") {
-      // Hits marked first, then each of Claude's line breaks kept (./markdown.js hardBreaks): a
+      // A file's path in inline code made a link (./markdown.js linkCodePaths), kept on the holder too.
+      // Then hits marked, then each of Claude's line breaks kept (./markdown.js hardBreaks): a
       // single newline in markdown joins the lines, so a report's lines ran together. Unmarked,
       // the result is kept on the text's holder (`o`: the item, or a piece of it).
-      const shown = (o, md) => this.markIn(i) ? hardBreaks(markMarkdown(md, this.marks.re, this.markIn(i))) : (o.broken ??= hardBreaks(md));
+      const shown = (o, md) => {
+        const linked = (o.linked ??= linkCodePaths(md));
+        return this.markIn(i) ? hardBreaks(markMarkdown(linked, this.marks.re, this.markIn(i))) : (o.broken ??= hardBreaks(linked));
+      };
       // "Recommendation" stands out in the accent, except while the message shows search hits:
       // their marks are HTML in the source, and only the hits should stand out then.
       const claudeView = (id, o, md) => {
         const src = shown(o, md);
         const ranges = this.markIn(i) ? [] : (o.recommended ??= recommendationRanges(src));
-        return ranges.reduce((view, r) => view.highlight_range(r.start, r.end, fade(t.accent, "59")), this.selView(id, src));
+        return ranges.reduce((view, r) => view.highlight_range(r.start, r.end, fade(t.accent, "59")), this.selView(id, src, item.cwd));
       };
       const parts = codeParts(item);
       return h_flex().w_full().gap(8).items_start()
@@ -2765,7 +2798,7 @@ export default class ClaudeChat extends View {
         // With code blocks: a TextView per piece, each block with its copy button on top.
         .when(Boolean(parts), (el) => el.child(v_flex().flex_1().min_w(0).gap(8).text_color(t.foreground)
           .children(parts.map((p, k) => {
-            const view = p.code === undefined ? claudeView(`md-${i}-${k}`, p, p.md) : this.selView(`md-${i}-${k}`, p.md);
+            const view = p.code === undefined ? claudeView(`md-${i}-${k}`, p, p.md) : this.selView(`md-${i}-${k}`, p.md, item.cwd);
             if (p.code === undefined) return div().w_full().child(view);
             const id = `copy-${i}-${k}`, done = this.copied === id;
             return hoverItem(div().id(`code-${i}-${k}`), this, id, { restMs: HOVER_REST_MS }).relative().w_full().child(view)
@@ -3545,9 +3578,10 @@ export default class ClaudeChat extends View {
 
   // A selectable message view that reports its selection (Herdr 0.1.18's on_selection_change: on
   // release, double/triple click, select-all; null when it's cleared). `src` is the markdown the
-  // view draws, so the selection's range maps into it and the links inside can be found.
-  selView(id, src) {
-    return TextView.markdown(id, src).selectable(true).on_selection_change((s) => {
+  // view draws, so the selection's range maps into it and the links inside can be found. A link in it opens
+  // through openLink, a relative one from `folder`, else the session's.
+  selView(id, src, folder) {
+    return TextView.markdown(id, src).selectable(true).on_link_click((url, cx) => this.openLink(url, folder, cx)).on_selection_change((s) => {
       if (s && s.text) {
         this.sel = { id, text: s.text, md: s.range ? src.slice(s.range.start, s.range.end) : s.text };
       } else if (this.sel?.id === id) {

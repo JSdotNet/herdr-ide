@@ -1,7 +1,7 @@
 // node --test plugins/herdr-ide/mods/backlog-chat/markdown.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { closesFence, fenceOpener, hardBreaks, recommendationRanges } from "./markdown.js";
+import { closesFence, fenceOpener, hardBreaks, linkCodePaths, recommendationRanges } from "./markdown.js";
 
 test("the orchestrator's end-of-tick report keeps a line each", () => {
   const report = [
@@ -210,4 +210,34 @@ test("a Recommendation in a table's code cell is left alone", () => {
   assert.deepEqual(recommended("a | b\n--- | ---\n`Recommendation` | x"), []);
   // A bracketed label is prose.
   assert.deepEqual(recommended("**[High]: Recommendation** drop it\n\n[High]: Recommendation drop it"), ["Recommendation", "Recommendation"]);
+});
+
+test("a file's path in inline code becomes a link, still drawn as code", () => {
+  assert.equal(linkCodePaths("See `D:\\.herdr\\shared\\settings.json`."), "See [`D:\\.herdr\\shared\\settings.json`](file:///D:/.herdr/shared/settings.json).");
+  assert.equal(linkCodePaths("`src/main.js:42` and `~/notes.md`"), "[`src/main.js:42`](src/main.js:42) and [`~/notes.md`](~/notes.md)");
+  assert.equal(linkCodePaths("- `/home/me/a b.md`"), "- [`/home/me/a b.md`](file:///home/me/a%20b.md)");
+  assert.equal(linkCodePaths("`D:/a (1)/100%.md:3`"), "[`D:/a (1)/100%.md:3`](file:///D:/a%20%281%29/100%25.md:3)");
+  assert.equal(linkCodePaths("`src/a.ts#L4`, `app/(group)/page.tsx`"), "[`src/a.ts#L4`](src/a.ts#L4), [`app/(group)/page.tsx`](app/%28group%29/page.tsx)");
+  assert.equal(linkCodePaths("`~\\.claude\\settings.json`, `repo\\.github\\ci.yml`"), "[`~\\.claude\\settings.json`](~/.claude/settings.json), [`repo\\.github\\ci.yml`](repo/.github/ci.yml)");
+  assert.equal(linkCodePaths("| `src/.gitignore` | x |\n| --- | --- |"), "| [`src/.gitignore`](src/.gitignore) | x |\n| --- | --- |");
+});
+
+test("inline code that names no file stays as it is", () => {
+  for (const code of ["application/json", "/permissions", "main.js", "origin/main", "v1.2/3.4", "src/**/*.ts", "https://example.com/a.html", "//server/share/a.png",
+    "\\\\server\\share\\a.png", "D:\\folder", "npm run a/b.js", "C:\\x\\y.exe --flag a.txt", "src/<name>/a.ts", "${dir}/a.ts", "a/b.method()", "foo\\.bar"]) {
+    assert.equal(linkCodePaths(`Use \`${code}\` here`), `Use \`${code}\` here`, code);
+  }
+});
+
+test("a path in a code block or already in a link is left alone", () => {
+  for (const md of ["```\n`src/a.js`\n```", "    `src/a.js`", "[`src/a.js`](https://example.com)", "[see `src/a.js` here](src/a.js)", "[`src/a.js`][ref]\n\n[ref]: src/a.js", "[a [b] `x[` `src/a.js`](y)", "Wow!`src/a.png`"]) {
+    assert.equal(linkCodePaths(md), md);
+  }
+});
+
+test("a long message full of open brackets is read in one pass", () => {
+  const md = `${"[\\`".repeat(20_000)} \`src/a.js\``;
+  const start = performance.now();
+  linkCodePaths(md);
+  assert.ok(performance.now() - start < 500);
 });

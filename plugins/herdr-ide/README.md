@@ -414,6 +414,19 @@ attaches to the next message. A path that is gone shows a message in the viewer.
 Windows (the save is System.Drawing through PowerShell); viewing works everywhere. `image-view.js`
 holds the path finding, the fit and the strokes (`image-view.test.mjs`).
 
+A link in a message opens on a click: a web address in the browser, an image file in the viewer, and
+another file with the desktop's app when it is of a kind the [Evidence tab](#the-evidence-tab) opens
+too (`open-file.js`, its copy). Any other file, a script or source file above all, is never run: it
+opens as text in VS Code, at its line; without VS Code, and for a `.code-workspace`, which VS Code
+would load, it is shown in its folder (`open-in-editor.mjs`). `file:` links, absolute paths, `~/` and
+paths relative to the folder Claude worked in all count, with a `:42`, `:42-50` or `#L42` after them (`link-target.js`). A file that is
+gone, a file in a dev container and a file on another computer are not opened; a toast says why, and
+for an image that is gone the viewer does.
+
+A file's path Claude writes as inline code is such a link too, still drawn as code: an absolute path,
+or one with a slash in it, each ending in a file extension and with no `[` in it. Code
+blocks stay as written (`linkCodePaths` in `markdown.js`).
+
 A `/` at the start of the box or after a space opens the / menu: Claude's commands, then every
 skill the transcript's skill listing names, a plugin's as `plugin:skill` (`backlog-tools:catch-up`)
 and those listed without a description too. The skills on disk for the session's folder give a

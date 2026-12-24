@@ -195,3 +195,66 @@ export function recommendationRanges(md) {
     .map((m) => ({ start: m.index, end: m.index + m[0].length }))
     .filter((r) => !apart.some((s) => r.start < s.end && r.end > s.start));
 }
+
+// The line, or the lines, after a path.
+const LINE = /(?:(?::\d+(?:-\d+)?){1,2}|#L\d+(?:-L?\d+)?)$/;
+// A path from a drive or the root, spaces allowed past its first folder, and one from the working
+// folder or "~", with a slash and no spaces; `foo\.bar` is a pattern. No "[": it would end the
+// link's text for main.js's search marks.
+const ROOTED = /^(?:[A-Za-z]:[\\/]|\/(?=[^\s\\/]+\/))(?![\\/])[^<>:"|?*[\]\r\n]+$/;
+const RELATIVE = /^(?![\\/])(?!\w+\\\.\w+$)[\p{L}\p{N}_.@+~()\\/-]*[\\/][\p{L}\p{N}_.@+~-]+$/u;
+// A file's name: it ends in an extension that starts with a letter.
+const FILE_NAME = /(?:^|[\\/]|[^\\/.\s])\.[A-Za-z][A-Za-z0-9]{0,11}$/;
+
+// The link address for what a code span holds, or null when it names no file.
+function pathAddress(code) {
+  const line = LINE.exec(code)?.[0] ?? "";
+  const path = code.slice(0, code.length - line.length);
+  // " -" is a command's option, not a path.
+  if (!FILE_NAME.test(path) || path.includes(" -")) return null;
+  const rooted = ROOTED.test(path);
+  if (!rooted && !RELATIVE.test(path)) return null;
+  const address = path.replace(/\\/g, "/").split("/")
+    .map((part, i) => (rooted && i === 0 ? part : encodeURIComponent(part).replace(/[()*']/g, (c) => `%${c.charCodeAt(0).toString(16)}`)))
+    .join("/");
+  return `${rooted ? `file://${address.startsWith("/") ? "" : "/"}` : ""}${address}${line}`;
+}
+
+// The spans that stand in a link's or an image's text: "[…](" and "[…][", read in one pass.
+function linkedSpans(md, spans) {
+  const linked = new Set();
+  const open = [];
+  let next = 0;
+  for (let i = 0; i < md.length; i++) {
+    if (spans[next]?.start === i) { i = spans[next++].end - 1; continue; }
+    const c = md[i];
+    if (c === "\\") i++;
+    else if (c === "[") open.push(next);
+    else if (c === "]" && open.length) {
+      const first = open.pop();
+      if (md[i + 1] === "(" || md[i + 1] === "[") for (let k = first; k < next; k++) linked.add(spans[k]);
+    }
+  }
+  return linked;
+}
+
+// `md` with each code span that names a file made a link to it (./link-target.js reads the
+// address), the span kept as the link's text. None in a code block, an HTML block or a link.
+export function linkCodePaths(md) {
+  if (!md.includes("`")) return md;
+  const lines = md.split("\n");
+  const code = codeLines(lines);
+  const table = tableLines(lines, code);
+  const spans = codeSpans(lines, (i) => code[i] || lines[i].trim() === "", (i) => table[i]);
+  const linked = linkedSpans(md, spans);
+  let out = "", last = 0;
+  for (const s of spans) {
+    const span = md.slice(s.start, s.end);
+    // After a "!" the link would be an image.
+    const address = linked.has(s) || md[s.start - 1] === "!" ? null : pathAddress(span.replace(/^`+|`+$/g, "").trim());
+    if (!address) continue;
+    out += `${md.slice(last, s.start)}[${span}](${address})`;
+    last = s.end;
+  }
+  return out + md.slice(last);
+}
