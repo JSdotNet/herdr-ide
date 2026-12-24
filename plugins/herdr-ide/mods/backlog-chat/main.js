@@ -24,7 +24,7 @@ import COMMANDS from "./commands.js";
 import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
-import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE } from "./session.js";
+import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE, pinnedPrompts, promptLine } from "./session.js";
 import { cleanScreen, promptGone, pickMono, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel, turnOver, screenHeight, SCREEN_LINE, SCREEN_PAD } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
@@ -383,6 +383,10 @@ function caretAfter(was, now) {
   while (b < was.length - a && b < now.length - a && was[was.length - 1 - b] === now[now.length - 1 - b]) b++;
   return now.length - b;
 }
+
+// How tall an opened pinned prompt may be before it scrolls: px, and a share of the chat's height,
+// so an opened one leaves room for a question's card in a short window (cardMax).
+const PIN_MAX = 180, PIN_SHARE = 0.2;
 
 // The header's measures, in px: its side padding, the gap between its parts, the state dot, and
 // each icon with the padding around it.
@@ -2902,6 +2906,31 @@ export default class ClaudeChat extends View {
     return this.foldRow(t, run, run.run, runSummary(run.run), found, this.runsOpen, run.run.map((e) => runKey(this.address, e)));
   }
 
+  // The session's first and latest prompt, kept under the header while the messages scroll
+  // (./session.js pinnedPrompts): a line each, one of them open at a time for its whole text.
+  // `pinOpen` names the session too, so a line opened in one is closed in the next.
+  pins(t) {
+    const { first, last } = pinnedPrompts(this.items);
+    if (!first) { this.pinsH = 0; return null; }
+    const line = (label, item) => {
+      const key = `${this.address}:${this.sessionId()}:${label}`;
+      const open = this.pinOpen === key;
+      return v_flex().w_full()
+        .child(h_flex().id(`pin-${label}`).h(26).px(HEADER.padX).gap(8).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
+          .tooltip(open ? "Show one line" : "Show the whole prompt")
+          .on_click((_e, cx) => { this.pinOpen = open ? null : key; cx.notify(); })
+          .child(div().w(28).flex_none().text_color(t.dim).child(label))
+          .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(promptLine(item.text)))
+          .child(div().flex_none().text_color(t.dim).child(open ? "▴" : "▾")))
+        .when(open, (el) => el.child(div().id(`pin-text-${key}`).max_h(Math.min(PIN_MAX, Math.round((this.rootH ?? 600) * PIN_SHARE))).overflow_y_scrollbar()
+          .px(HEADER.padX).pb(8).text_color(t.muted).child(item.text)));
+    };
+    return v_flex().id("pins").flex_none().w_full().text_size(12).border_b(1).border_color(t.border).bg(t.surface)
+      .on_size_change((s, cx) => { if (s.height !== this.pinsH) { this.pinsH = s.height; cx.notify(); } })
+      .child(line("First", first))
+      .when(Boolean(last), (el) => el.child(line("Last", last)));
+  }
+
   // The bar over an opened sub-agent's conversation: back to the chat (or the sub-agent that started it).
   subBar(t, sub) {
     return h_flex().h(30).flex_none().text_size(12).px(12).gap(8).items_center().border_b(1).border_color(t.border).bg(t.surface)
@@ -3208,10 +3237,10 @@ export default class ClaudeChat extends View {
   }
 
   // How tall the middle of a card over the box (a question's options, a prompt's screen) may be
-  // before it scrolls: the chat's height less its header, the box and the card's own head and
+  // before it scrolls: the chat's height less its header, the pinned prompts, the box and the card's own head and
   // buttons. Without it a long question pushed the card's top off the window (the user's report
   // 2026-11-18).
-  cardMax() { return Math.max(120, (this.rootH ?? 600) - 380); }
+  cardMax() { return Math.max(120, (this.rootH ?? 600) - 380 - (this.pinsH ?? 0)); }
 
   status(t, agent) {
     // A box of Claude's own while Herdr says idle or done (boxText): shown like a blocked prompt.
@@ -3786,7 +3815,10 @@ export default class ClaudeChat extends View {
       const queued = this.queuedNow(agent);
       rows.push(...queued.map((q, k) => this.queuedRow(t, q, k, agent)));
     }
-    // Built once each: they're shown only when there is one.
+    // Built once each: they're shown only when there is one. The pins come before the cards, whose
+    // height allows for them (cardMax).
+    const pins = sub ? null : this.pins(t);
+    if (sub) this.pinsH = 0;
     const chips = this.subChips(t);
     // Backlog's question for this session first: its relay holds Claude's own question until
     // Backlog answers it, so the card that answers through Backlog is the one to show.
@@ -3829,6 +3861,7 @@ export default class ClaudeChat extends View {
           .child(svg("mods/workspace-chrome/settings.svg").size(HEADER.icon)))
         // Stacked, the session area's header (backlog-area) carries the Chat / Terminal switch.
         .when(!props()?.stack, (el) => el.child(this.button(t, "terminal", "Terminal", () => this.toTerminal(agent.address)))))
+      .when(Boolean(pins), (el) => el.child(pins))
       .when(Boolean(sub), (el) => el.child(this.subBar(t, sub)))
       .when(this.findOpen, (el) => el.child(this.findBar(t)))
       .child(font(this.log(t, agent, rows, sub)))

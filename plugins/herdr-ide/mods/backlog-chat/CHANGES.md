@@ -55,6 +55,7 @@ passed `herdr-app check` and opened on Windows (`../../docs/rehearsal.md`).
 | `main.js`, `markdown.js`, `markdown.test.mjs` | "Recommendation" and "Recommendations", capitalised, are highlighted in the accent colour in Claude's text, but not in code, an HTML block or a link's address (`recommendationRanges`, which shares the code scan of `hardBreaks`), nor in a message while it shows search hits (`node --test markdown.test.mjs`). |
 | `main.js` | The fork button of a message and the copy button of a code block show only while the pointer rests on their message or block; a copy's tick stays until it is over ([Buttons on hover](../../README.md#buttons-on-hover)). |
 | `main.js` | The right-click menu is drawn with `Popup`, so the messages it covers take no hover or press |
+| `main.js`, `session.js`, `session.test.mjs` | The session's first prompt, and its latest when that is another, stay pinned under the header, a line each that opens to the whole text on a click ([The chat](../../README.md#the-chat)). |
 
 The shared keys the original writes (`chat.look`, `chat.views`, `chat.flipped`, …) keep their
 names, so a person moving from `claude-chat` keeps their chat settings. Run one of the two, not

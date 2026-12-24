@@ -1,7 +1,8 @@
 // node --test plugins/herdr-ide/mods/backlog-chat/session.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { followed, titleParts, stateWord, subtitle, sessionTitle, dispatched, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE } from "./session.js";
+import { followed, titleParts, stateWord, subtitle, sessionTitle, dispatched, repositoryFor, questionsFor, bellSaysNone, pickBlocker, pinnedPrompts, promptLine, SETTINGS, NO_CLAUDE } from "./session.js";
+import builtins from "./commands.js";
 
 const agents = [{ address: "t1", tab: "a" }, { address: "t2", tab: "b" }];
 
@@ -162,4 +163,49 @@ test("a box open in Claude's terminal blocks only the picks that ask, and is nam
   assert.equal(pickBlocker({ status: "done", located: true, box: true }), null);
   assert.equal(pickBlocker({ status: "done", located: true, box: true }, { needsPrompt: true }), "Close the box in Claude's terminal first");
   assert.equal(pickBlocker({ status: "done", located: true, box: true, busy: true }, { needsPrompt: true }), "Close the box in Claude's terminal first");
+});
+
+const said = (...texts) => texts.map((text) => ({ kind: "user", text }));
+const pinned = (...texts) => {
+  const { first, last } = pinnedPrompts(said(...texts));
+  return [first?.text ?? null, last?.text ?? null];
+};
+
+test("the pinned prompts are the session's first and latest, the latest only when it is another", () => {
+  assert.deepEqual(pinned(), [null, null]);
+  assert.deepEqual(pinned("fix the sync"), ["fix the sync", null]);
+  assert.deepEqual(pinned("fix the sync", "and the tests", "now push"), ["fix the sync", "now push"]);
+  assert.deepEqual(pinned("continue", "continue"), ["continue", null]);
+  const items = [{ kind: "note", text: "Conversation compacted" }, { kind: "claude", text: "hello" }, ...said("a"), { kind: "tool", name: "Bash" }];
+  assert.equal(pinnedPrompts(items).first.text, "a");
+});
+
+test("settings commands, shell lines and bare images are not prompts, a skill is", () => {
+  assert.deepEqual(pinned("/clear", "/model opus", "! git status", "🖼 image", "fix it", "/effort high", "/compact keep the plan"), ["fix it", null]);
+  assert.deepEqual(pinned("/backlog-tools:catch-up", "/code-review high"), ["/backlog-tools:catch-up", "/code-review high"]);
+  assert.deepEqual(pinned("/models are wrong in this file"), ["/models are wrong in this file", null]);
+  assert.deepEqual(pinned("/clear"), [null, null]);
+});
+
+test("a message of attachments alone is not a prompt, one with words is", () => {
+  assert.deepEqual(pinned("[Image: C:\\shots\\a.png]", "[Image #1]", "[Image: a[1].png]\n[File: b.pdf]"), [null, null]);
+  assert.deepEqual(pinned("[Image #1] why is this red", "look\n[File: b.pdf]"), ["[Image #1] why is this red", "look\n[File: b.pdf]"]);
+  assert.deepEqual(pinned("[Image: a.png] and this"), ["[Image: a.png] and this", null]);
+});
+
+test("every built-in command either gives Claude work or is a settings command", () => {
+  const work = ["artifact-capabilities", "artifact-diagramming", "autofix-pr", "batch", "claude-api", "code-review", "dataviz", "debug", "deep-research",
+    "design", "design-sync", "goal", "init", "loop", "plan", "plugin-authoring", "run", "run-skill-generator", "schedule", "security-review",
+    "simplify", "slides", "subtask", "team-onboarding", "update-config", "verify", "workflow-authoring"];
+  assert.deepEqual(builtins.map(([name]) => name).filter((name) => !SETTINGS.has(name)), work);
+});
+
+test("a prompt's line: on one line, a plan entry by its title", () => {
+  const id = "c0096ccf-0bb5-4388-8421-c71df51daaff";
+  assert.equal(promptLine("  fix\n\n the   sync "), "fix the sync");
+  assert.equal(promptLine(`/backlog-tools:run-plan-item entry \`${id}\`:\n# 3 - Read chapters\n\nBacklog plan item \`x\``), "3 - Read chapters");
+  assert.equal(promptLine(`You run one item.\n\nEntry:\n\n/backlog-tools:run-plan-item entry \`${id}\`:\n\n4 - Queue it\n\nbody`), "4 - Queue it");
+  assert.equal(promptLine(`/backlog-tools:run-plan-item entry \`${id}\`:`), `/backlog-tools:run-plan-item entry \`${id}\`:`);
+  assert.equal(promptLine("Backlog plan item `a` of plan `p`.\n\nTitle this session `p:2 - Add export` before you start."), "p:2 - Add export");
+  assert.equal(promptLine("x".repeat(5000)).length, 400);
 });

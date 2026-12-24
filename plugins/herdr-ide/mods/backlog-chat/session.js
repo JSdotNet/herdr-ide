@@ -120,3 +120,39 @@ export function pickBlocker({ status, located, busy = false, box = false }, { ne
   if (busy) return "Can change once Claude stops";
   return null;
 }
+
+// Claude's own commands that run the session or the app and give Claude no work: never what a
+// session is about. session.test.mjs holds that every built-in (./commands.js) is here or is work.
+export const SETTINGS = new Set([
+  "add-dir", "advisor", "agents", "artifacts", "auto-mode-setup", "autocompact", "background", "branch", "btw", "bug", "cd",
+  "chrome", "clear", "color", "compact", "config", "context", "copy", "cost", "design-login", "desktop", "diff",
+  "doctor", "effort", "exit", "export", "fast", "feedback", "fewer-permission-prompts", "focus", "fork", "help", "hooks", "ide",
+  "import", "insights", "install-github-app", "install-slack-app", "keybindings", "list-agents", "login", "logout", "mcp",
+  "memory", "mobile", "model", "output-style", "permissions", "plugin", "powerup", "quit", "radio", "rate-limit-options",
+  "recap", "release-notes", "reload-plugins", "reload-skills", "remote-control", "remote-env", "rename", "resume", "rewind",
+  "skill-doctor", "skills", "status", "statusline", "stickers", "tasks", "teleport", "terminal-setup",
+  "theme", "tui", "upgrade", "usage", "usage-credits", "vim", "voice", "workflows"]);
+// A message of attachments alone: the chat's own lines (./attachments.js) and Claude's pasted images.
+const ATTACHMENTS = /^(?:\s*(?:🖼 image|\[(?:Image|File): [^\n]+\]|\[Image #\d+\]))+\s*$/u;
+const isPrompt = (item) => {
+  if (item.kind !== "user" || !item.text || ATTACHMENTS.test(item.text) || item.text.startsWith("! ")) return false;
+  const command = /^\/(\S+)/.exec(item.text);
+  return !command || !SETTINGS.has(command[1]);
+};
+
+// The prompts pinned under the header: the session's first, and its latest when that says
+// something else. `items` is the chat's own list, a prompt being { kind: "user", text }.
+export function pinnedPrompts(items) {
+  const first = items.find(isPrompt) ?? null;
+  const last = items.findLast(isPrompt) ?? null;
+  return { first, last: last && last.text !== first.text ? last : null };
+}
+
+// A prompt on one line. A plan entry's is its title: the line under the marker the Backlog app
+// puts on an entry it copies, else the title the entry gives its session.
+const ENTRY_TITLE = /run-plan-item entry `[0-9a-f-]{36}`:[ \t]*\r?\n\s*(?:#+[ \t]+)?(\S.*)/i;
+const SESSION_TITLE = /^Title this session `([^`\n]+)`/m;
+export function promptLine(text) {
+  const title = ENTRY_TITLE.exec(text)?.[1] ?? SESSION_TITLE.exec(text)?.[1] ?? text;
+  return title.replace(/\s+/g, " ").trim().slice(0, 400);
+}
