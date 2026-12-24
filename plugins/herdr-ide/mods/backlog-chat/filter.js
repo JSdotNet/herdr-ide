@@ -61,10 +61,10 @@ export function lookGroups(look) {
   return groups;
 }
 
-// The ⚙ settings Reset: every choice back to its default but the groups, which only the filter
+// The ⚙ settings Reset: every choice back to its default but two not shown there: the pins, and the groups, which only the filter
 // dropdown's own Reset touches. `stored` is chat.look as saved (an old `tools` migrates).
 export function lookReset(stored) {
-  return { groups: lookGroups(stored) };
+  return { groups: lookGroups(stored), ...(stored?.pins ? { pins: stored.pins } : {}) };
 }
 
 // An entry's key in the set of opened runs: its call's id (the tool_use id, the same for the call

@@ -24,7 +24,7 @@ import COMMANDS from "./commands.js";
 import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
-import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE } from "./session.js";
+import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE, pinnedPrompts, promptLine } from "./session.js";
 import { cleanScreen, promptGone, pickMono, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel, turnOver, screenHeight, SCREEN_LINE, SCREEN_PAD } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
@@ -65,8 +65,9 @@ const LOOK = "chat.look";
 // The Chat / Terminal stack, for the tab bar and the agents list to flip ahead of a tab switch.
 const VIEWS = "chat.views";
 const FLIPPED = "chat.flipped";
-// history: earlier turns "fold" (one row each) or "show".
-const LOOK_DEFAULT = { size: 13, font: "ui", width: "full", history: "fold", accent: "theme", mine: "box", bg: "theme", fg: "theme", space: "normal" };
+// history: earlier turns "fold" (one row each) or "show"; pins: the first and last prompt under the
+// header on "two" lines or side by side on "one".
+const LOOK_DEFAULT = { size: 13, font: "ui", width: "full", history: "fold", accent: "theme", mine: "box", bg: "theme", fg: "theme", space: "normal", pins: "two" };
 const HEX = /^#[0-9a-f]{6}$/i;
 // Ready-made picks beside the hex boxes: dark and light backgrounds, and text for either.
 // Four each, so a row stays one line: the dial (the last swatch) does any other color.
@@ -134,7 +135,7 @@ const setLook = (change) => {
   setShared(LOOK, change ? { ...chatLook(), ...change } : null);
   if (!change || GLOBAL.some((key) => key in change)) syncColors();
 };
-// The ⚙ Reset: every choice back to its default but the tool groups (./filter.js lookReset).
+// The ⚙ Reset: every choice back to its default but the tool groups and the pins (./filter.js lookReset).
 const resetLook = () => {
   setShared(LOOK, lookReset(shared(LOOK)));
   syncColors();
@@ -387,6 +388,10 @@ function caretAfter(was, now) {
   while (b < was.length - a && b < now.length - a && was[was.length - 1 - b] === now[now.length - 1 - b]) b++;
   return now.length - b;
 }
+
+// How tall an opened pinned prompt may be before it scrolls: px, and a share of the chat's height,
+// so an opened one leaves room for a question's card in a short window (cardMax).
+const PIN_MAX = 180, PIN_SHARE = 0.2;
 
 // The header's measures, in px: its side padding, the gap between its parts, the state dot, and
 // each icon with the padding around it.
@@ -2935,6 +2940,41 @@ export default class ClaudeChat extends View {
     return this.foldRow(t, run, run.run, runSummary(run.run), found, this.runsOpen, run.run.map((e) => runKey(this.address, e)));
   }
 
+  // The session's first and latest prompt (./session.js pinnedPrompts), in a card of their own under
+  // the header while the messages scroll: a line each, or side by side on one line (the look's
+  // `pins`, for every chat). A click opens one's whole text under them, one at a time. `pinOpen`
+  // names the session too, so a prompt opened in one is closed in the next.
+  pins(t) {
+    const { first, last } = pinnedPrompts(this.items);
+    if (!first) { this.pinsH = 0; return null; }
+    const keyOf = (label) => `${this.address}:${this.sessionId()}:${label}`;
+    const head = (label, item) => {
+      const key = keyOf(label), open = this.pinOpen === key;
+      return h_flex().id(`pin-${label}`).flex_1().min_w(0).h(28).px(10).gap(8).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
+        .tooltip(open ? "Close the prompt" : "Show the whole prompt")
+        .on_click((_e, cx) => { this.pinOpen = open ? null : key; cx.notify(); })
+        .child(div().w(8).flex_none().text_color(t.dim).child(open ? "▾" : "▸"))
+        .child(div().flex_none().text_color(t.dim).child(label))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(promptLine(item.text)));
+    };
+    const text = (label, item) => (this.pinOpen !== keyOf(label) ? null
+      : div().id(`pin-text-${keyOf(label)}`).w_full().max_h(Math.min(PIN_MAX, Math.round((this.rootH ?? 600) * PIN_SHARE))).overflow_y_scrollbar()
+        .px(10).pb(8).text_color(t.muted).child(item.text));
+    const shown = [["First", first], ...(last ? [["Last", last]] : [])];
+    const one = Boolean(last) && chatLook().pins === "one";
+    const rows = one ? [h_flex().w_full().children(shown.map(([label, item]) => head(label, item))), ...shown.map(([label, item]) => text(label, item))]
+      : shown.flatMap(([label, item]) => [h_flex().w_full().child(head(label, item)), text(label, item)]);
+    return v_flex().id("pins").flex_none().w_full().px(HEADER.padX).py(10).text_size(12)
+      .on_size_change((s, cx) => { if (s.height !== this.pinsH) { this.pinsH = s.height; cx.notify(); } })
+      .child(h_flex().w_full().items_start().rounded(8).border(1).border_color(t.border).bg(t.surface).overflow_hidden()
+        .child(v_flex().flex_1().min_w(0).children(rows.filter(Boolean)))
+        .when(Boolean(last), (el) => el.child(h_flex().id("pins-lines").flex_none().h(28).px(10).items_center().cursor_pointer()
+          .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .tooltip(one ? "Give each prompt its own line" : "Put both prompts on one line")
+          .on_click((_e, cx) => { this.pinOpen = null; setLook({ pins: one ? "two" : "one" }); cx.notify(); })
+          .child(one ? "Two lines" : "One line"))));
+  }
+
   // The bar over an opened sub-agent's conversation: back to the chat (or the sub-agent that started it).
   subBar(t, sub) {
     return h_flex().h(30).flex_none().text_size(12).px(12).gap(8).items_center().border_b(1).border_color(t.border).bg(t.surface)
@@ -3241,10 +3281,10 @@ export default class ClaudeChat extends View {
   }
 
   // How tall the middle of a card over the box (a question's options, a prompt's screen) may be
-  // before it scrolls: the chat's height less its header, the box and the card's own head and
+  // before it scrolls: the chat's height less its header, the pinned prompts, the box and the card's own head and
   // buttons. Without it a long question pushed the card's top off the window (the user's report
   // 2026-11-18).
-  cardMax() { return Math.max(120, (this.rootH ?? 600) - 380); }
+  cardMax() { return Math.max(120, (this.rootH ?? 600) - 380 - (this.pinsH ?? 0)); }
 
   status(t, agent) {
     // A box of Claude's own while Herdr says idle or done (boxText): shown like a blocked prompt.
@@ -3820,7 +3860,10 @@ export default class ClaudeChat extends View {
       const queued = this.queuedNow(agent);
       rows.push(...queued.map((q, k) => this.queuedRow(t, q, k, agent)));
     }
-    // Built once each: they're shown only when there is one.
+    // Built once each: they're shown only when there is one. The pins come before the cards, whose
+    // height allows for them (cardMax).
+    const pins = sub ? null : this.pins(t);
+    if (sub) this.pinsH = 0;
     const chips = this.subChips(t);
     // Backlog's question for this session first: its relay holds Claude's own question until
     // Backlog answers it, so the card that answers through Backlog is the one to show.
@@ -3863,6 +3906,7 @@ export default class ClaudeChat extends View {
           .child(svg("mods/workspace-chrome/settings.svg").size(HEADER.icon)))
         // Stacked, the session area's header (backlog-area) carries the Chat / Terminal switch.
         .when(!props()?.stack, (el) => el.child(this.button(t, "terminal", "Terminal", () => this.toTerminal(agent.address)))))
+      .when(Boolean(pins), (el) => el.child(pins))
       .when(Boolean(sub), (el) => el.child(this.subBar(t, sub)))
       .when(this.findOpen, (el) => el.child(this.findBar(t)))
       .child(font(this.log(t, agent, rows, sub)))
