@@ -8,6 +8,7 @@ import { exec } from "herdr";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { colors, delivery as tones, fontWeight, state as stateInk } from "./backlog-theme.js";
+import { withGutterLine } from "./change-line-view.js";
 import { bareTitle, contextLeadOf, decisionRowsOf, recordOf, statusFacts, touchesOf, trackLineOf, trackOf } from "./adr-view.js";
 
 // What a record's view is drawn from: { changed, base, read }.
@@ -118,7 +119,7 @@ export function adrArtboard(view, t, { path, model, facts, text }) {
   if (rows.length) {
     const list = v_flex().id("devbook-record-decision").gap(6).child(label("DECISION"));
     for (const r of rows) {
-      list.child(h_flex().id(`record-decision-${r.anchor}`).gap(10).items_center().px(8).py(6).rounded(4)
+      list.child(withGutterLine(h_flex().id(`record-decision-${r.anchor}`), `decision-${r.anchor}`, view.sectionChange(r.anchor)).gap(10).items_center().px(8).py(6).rounded(4)
         .when(r.mark === "amending", (el) => el.bg(colors.backgroundAlt))
         .child(div().w(22).flex_none().text_size(12).text_color(colors.textDisabled).child(`§${r.n}`))
         .child(div().flex_1().min_w(0).child(r.title))
@@ -128,7 +129,7 @@ export function adrArtboard(view, t, { path, model, facts, text }) {
   }
 
   if (lead) {
-    pane.child(v_flex().id("devbook-record-context").gap(6).pt(10).border_t(1).border_color(colors.backgroundRaised)
+    pane.child(withGutterLine(v_flex().id("devbook-record-context"), "record-context", view.changeOf(lead)).gap(6).pt(10).border_t(1).border_color(colors.backgroundRaised)
       .child(label("CONTEXT"))
       .child(TextView.markdown(`devbook-record-context-${path}`, lead)));
   }
@@ -169,7 +170,7 @@ export function adrArtboard(view, t, { path, model, facts, text }) {
 
   const full = view.recordsOpen?.has(path) === true;
   pane.child(v_flex().gap(8).pt(10).border_t(1).border_color(colors.backgroundRaised)
-    .child(div().id("devbook-record-full").cursor_pointer().text_size(12).text_color(t.muted).hover((s) => s.text_color(t.foreground))
+    .child(withGutterLine(div().id("devbook-record-full"), "record-full", full ? null : view.changeAt(0, Infinity)).cursor_pointer().text_size(12).text_color(t.muted).hover((s) => s.text_color(t.foreground))
       .tooltip("The record as written; select words in it to leave a note")
       .on_click((_e, cx) => {
         view.recordsOpen ??= new Set();

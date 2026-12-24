@@ -10,6 +10,7 @@ import { colors, fontWeight, state as ink } from "./backlog-theme.js";
 import { ROOTS, behaviourOf, behaviourWork, countsOf, foldedIds, parseRun, rungCounts, runFileOf } from "./behaviour.js";
 import { evidenceOf, pill, readLevel, small } from "./quality-proof-pane.js";
 import { rowsByAddress } from "./quality-proof.js";
+import { withLine } from "./change-line-view.js";
 import { RELATED_COLOUR } from "./session-list.js";
 
 const READS = 8;
@@ -110,7 +111,7 @@ function emptyRoot(t, state, counts, on) {
 function fileChips(t, files, on) {
   const row = h_flex().id("behaviour-files").flex_wrap().gap(6);
   for (const f of files) {
-    row.child(h_flex().id(`behaviour-file-${f.path}`).gap(5).px(8).h(22).items_center().rounded(4).border(1).border_color(t.border).text_size(11).text_color(t.muted)
+    row.child(withLine(h_flex().id(`behaviour-file-${f.path}`), `behaviour-file-${f.path}`, f.change).gap(5).px(8).h(22).items_center().rounded(4).border(1).border_color(t.border).text_size(11).text_color(t.muted)
       .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(`Open ${f.path}`)
       .on_click((_e, cx) => on.openFile(f.path, cx))
       .when(f.mine, (el) => el.child(div().size(7).flex_none().rounded_full().bg(RELATED_COLOUR)))

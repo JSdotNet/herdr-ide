@@ -3,7 +3,7 @@
 // the chapter "Open view" falls back to.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { arc42NumberOf, blocksOf, breadcrumbOf, c4ChapterOf, contextsOf, modulesIn, sectionsOf } from "./arc42-view.js";
+import { arc42NumberOf, blocksOf, breadcrumbOf, c4ChapterOf, contextsOf, modulesIn, relatedTo, sectionsOf } from "./arc42-view.js";
 import { bodyStart } from "./reading-header.js";
 
 const CH05 = ".devbook/arc42/05-building-block-view.md";
@@ -115,8 +115,9 @@ test("a picked section shows itself and its subsections only", () => {
 test("one module named is no listing, and a session's context is marked", () => {
   const lines = ["Backlog.Modules.Work and Backlog.Modules.Sessions"];
   assert.deepEqual(modulesIn(["Only Backlog.Modules.Work"], 0, 1, contexts), []);
-  const chips = modulesIn(lines, 0, 1, contexts, [".devbook/domain/sessions/context.md"]);
-  assert.deepEqual(chips.map((c) => [c.key, c.mine]), [["work", false], ["sessions", true]]);
+  const chips = modulesIn(lines, 0, 1, contexts);
+  const related = relatedTo([".devbook/domain/sessions/context.md"]);
+  assert.deepEqual(chips.map((c) => [c.key, related(c.path)]), [["work", false], ["sessions", true]]);
 });
 
 test("Open view falls back to a c4/ chapter named for the view, or one whose c4 lists it", () => {

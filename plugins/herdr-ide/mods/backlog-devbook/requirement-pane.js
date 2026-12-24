@@ -8,6 +8,8 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { colors, delivery as tones, fontWeight } from "./backlog-theme.js";
 import { ORDER, STATES } from "./delivery-state.js";
+import { joinedChange } from "./change-lines.js";
+import { withLine } from "./change-line-view.js";
 import { RELATED_COLOUR } from "./session-list.js";
 import { barWidths, pickedOf, ruleKindOf, ruleViewOf } from "./requirement-view.js";
 
@@ -58,10 +60,10 @@ export function requirementBody(tab, t, path) {
   const body = v_flex().id(`requirement-view-${path}`).gap(12)
     .child(div().text_size(12).text_color(t.muted).child(`${view.total} ${noun}${view.total === 1 ? "" : "s"}`))
     .child(stackedBar(t, view))
-    .child(sectionRows(t, view, section, (anchor, cx) => { s.section = anchor; s.rule = null; cx.notify(); }));
+    .child(sectionRows(tab, t, view, section, (anchor, cx) => { s.section = anchor; s.rule = null; cx.notify(); }));
   if (!section) return body.child(div().text_size(12).text_color(t.muted).child(`This chapter lists no ${noun} yet.`));
   body.child(div().text_size(16).font_weight(fontWeight.medium).child(section.name))
-    .child(ruleRows(t, section, rule, (anchor, cx) => { s.section = section.anchor; s.rule = s.rule === anchor ? null : anchor; cx.notify(); }));
+    .child(ruleRows(tab, t, section, rule, (anchor, cx) => { s.section = section.anchor; s.rule = s.rule === anchor ? null : anchor; cx.notify(); }));
   if (rule) body.child(card(tab, t, rule));
   return body.child(div().text_size(11).text_color(colors.textDisabled).child(view.kind === "invariant"
     ? "Built = its Enforced at names a place. Building = an open entry references it, or the branch changes the file. Planned = neither."
@@ -85,12 +87,13 @@ function stackedBar(t, view) {
 }
 
 // One row per section: its name, the session dot when related, a 90 px bar and built/total.
-function sectionRows(t, view, picked, onPick) {
+function sectionRows(tab, t, view, picked, onPick) {
   const list = v_flex().id("requirement-sections").gap(2).py(6).border_t(1).border_b(1).border_color(t.border);
   for (const s of view.sections) {
     const on = picked?.anchor === s.anchor;
     const w = barWidths(s.counts, 90);
-    list.child(h_flex().id(`requirement-section-${s.anchor || "top"}`).gap(10).h(26).px(6).items_center().rounded(4).cursor_pointer()
+    const change = tab.sectionChange(s.anchor) ?? joinedChange(s.rules.map((r) => tab.sectionChange(r.anchor)));
+    list.child(withLine(h_flex().id(`requirement-section-${s.anchor || "top"}`), `rules-${s.anchor || "top"}`, change).gap(10).h(26).px(6).items_center().rounded(4).cursor_pointer()
       .when(on, (el) => el.bg(t.selected))
       .when(!on, (el) => el.hover((x) => x.bg(t.hover)))
       .on_click((_e, cx) => onPick(s.anchor, cx))
@@ -105,11 +108,11 @@ function sectionRows(t, view, picked, onPick) {
 }
 
 // The picked section's rules, each with its state square and word.
-function ruleRows(t, section, picked, onPick) {
+function ruleRows(tab, t, section, picked, onPick) {
   const list = v_flex().id(`requirement-rules-${section.anchor || "top"}`).gap(4);
   for (const r of section.rules) {
     const on = picked?.anchor === r.anchor;
-    list.child(h_flex().id(`requirement-rule-${r.anchor}`).gap(8).px(8).py(6).items_center().rounded(4).cursor_pointer()
+    list.child(withLine(h_flex().id(`requirement-rule-${r.anchor}`), `rule-${r.anchor}`, tab.sectionChange(r.anchor)).gap(8).px(8).py(6).items_center().rounded(4).cursor_pointer()
       .when(on, (el) => el.bg(t.selected))
       .when(!on, (el) => el.hover((x) => x.bg(t.hover)))
       .tooltip(r.title)
@@ -125,7 +128,7 @@ function ruleRows(t, section, picked, onPick) {
 // and Enforced at line), its scenarios with the keywords in the accent, and its chips.
 function card(tab, t, rule) {
   const prefix = rule.kind === "invariant" ? "Invariant" : "Requirement";
-  const box = v_flex().id(`requirement-card-${rule.anchor}`).gap(8).px(14).py(12).rounded(8).bg(colors.backgroundAlt)
+  const box = withLine(v_flex().id(`requirement-card-${rule.anchor}`), `card-${rule.anchor}`, tab.sectionChange(rule.anchor)).gap(8).px(14).py(12).rounded(8).bg(colors.backgroundAlt)
     .child(h_flex().gap(8).items_center()
       .child(div().flex_1().min_w(0).font_weight(fontWeight.medium).child(`${prefix}: ${rule.title}`))
       .child(div().flex_none().px(8).h(18).flex().items_center().rounded(9).border(1).border_color(rule.colour)

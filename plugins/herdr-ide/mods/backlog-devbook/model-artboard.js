@@ -10,6 +10,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { colors, fontWeight, fonts, state as stateInk } from "./backlog-theme.js";
+import { withLine } from "./change-line-view.js";
 import { chapterOf } from "./devbook-source.js";
 import { layoutGraph } from "./diagram-layout.js";
 import { DiagramSurface } from "./diagram-view.js";
@@ -67,10 +68,13 @@ function tabs(view, t, path, s) {
     Fields: s.model.groups.length ? ` · ${s.model.fieldCount}` : "",
     Invariants: s.model.invariants.path ? ` · ${s.model.invariants.enforced}/${s.model.invariants.total}` : "",
   };
+  // What the session's worktree changed, on the tab that shows it.
+  const at = s.markdown.search(/^[ \t]*classDiagram\b/m);
+  const changes = { Diagram: at < 0 ? null : view.changeAt(at, at + 1), Fields: view.sectionChange("fields"), Source: view.changeAt(0, Infinity) };
   const strip = h_flex().id("devbook-model-tabs").gap(4).border_b(1).border_color(colors.backgroundRaised);
   for (const name of TABS) {
     const on = s.tab === name;
-    strip.child(div().id(`devbook-model-tab-${name}`).px(10).py(6).border_b(2).text_size(13)
+    strip.child(withLine(div().id(`devbook-model-tab-${name}`), `model-tab-${name}`, changes[name]).px(10).py(6).border_b(2).text_size(13)
       .border_color(on ? colors.primary : "#00000000")
       .when(on, (el) => el.font_weight(fontWeight.medium).text_color(t.foreground))
       .when(!on, (el) => el.cursor_pointer().text_color(colors.textSecondary).hover((x) => x.text_color(t.foreground))
@@ -113,7 +117,7 @@ function diagramTab(_view, t, s) {
   return pane;
 }
 
-function fieldsTab(_view, t, s) {
+function fieldsTab(view, t, s) {
   if (!s.model.groups.length) return dim("This model has no ## Fields section.");
   const list = v_flex().id("devbook-model-groups").gap(2).child(label("FIELD GROUPS"));
   if (!s.facts?.pages?.some((p) => p.markdown !== null)) list.child(dim("The invariants pages could not be read: no invariant is counted."));
@@ -121,7 +125,7 @@ function fieldsTab(_view, t, s) {
     const open = s.open.has(g.anchor);
     const tally = tallyLabel(g.tally);
     const count = g.fields.reduce((n, f) => n + f.names.length, 0);
-    list.child(h_flex().id(`devbook-model-group-${g.anchor}`).gap(8).h(26).px(6).items_center().rounded(4).cursor_pointer()
+    list.child(withLine(h_flex().id(`devbook-model-group-${g.anchor}`), `model-group-${g.anchor}`, view.sectionChange(g.anchor)).gap(8).h(26).px(6).items_center().rounded(4).cursor_pointer()
       .hover((x) => x.bg(t.hover)).tooltip(g.question || g.name)
       .on_click((_e, cx) => { if (open) s.open.delete(g.anchor); else s.open.add(g.anchor); cx.notify(); })
       .child(div().w(10).text_size(10).text_color(colors.textSecondary).child(open ? "▾" : "▸"))

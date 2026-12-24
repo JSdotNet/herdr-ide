@@ -1,6 +1,6 @@
 // A chapter of the session's worktree against the copy where the worktree left the default branch:
-// the headings it added or renamed, which the reading pane marks "changed here", and the merge-base
-// text a decision record's artboard compares with. No herdr import, so node --test reads it.
+// the headings it added or renamed, which the Requirement view's session dot reads, and the merge-base
+// text the change lines (./change-lines.js) compare with. No herdr import, so node --test reads it.
 
 import { changedHeadings } from "./session-list.js";
 

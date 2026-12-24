@@ -7,6 +7,7 @@
 // chapter with none (not read yet) is never counted and never hidden.
 
 import { ORDER, STATES } from "./delivery-state.js";
+import { joinedChange } from "./change-lines.js";
 import { chapterMatches, chapterName, groupOf, searchWords } from "./devbook.js";
 
 // The areas, in the order the area menu lists them (design artboard Compact). One is always picked
@@ -276,13 +277,16 @@ function folderNodes(chapters, contextPath) {
 //   group that holds any; `notes` on a closed group is the sum under it; `mine` on a chapter
 //   related to the session and on each group holding one; a context's Behaviour row has no `path`
 //   but `behaviour`, the context's folder, and `context`, its name; it sums its files' bar, notes and `mine`;
+// - areas and rows also carry `change`, "added", "changed" or null: what the session's branch did to
+//   the chapter, or to those the group or area holds, whatever the search and toggles hide of an area;
 // - the area's views come first, as rows with `view` its key: a search keeps those its words name,
 //   the state toggles never hide one, and `only` hides them all.
 // `tree` is devbookOf-shaped; `delivery` a Map path → chapterDelivery; `area` an
 // AREAS key; `off` the states toggled off; `collapsed` the group keys the reader closed;
 // `related` a Set of the session's related chapter paths, and `only` keeps those alone, every group
-// held open, as a search does.
-export function navigatorOf(tree, { delivery = new Map(), query = "", area = DEFAULT_AREA, counts = null, off = new Set(), collapsed = new Set(), related = null, only = false } = {}) {
+// held open, as a search does; `changes` is a Map path → "added" | "changed", and `c4Change` the
+// C4 view's own, its sources being no chapters.
+export function navigatorOf(tree, { delivery = new Map(), query = "", area = DEFAULT_AREA, counts = null, off = new Set(), collapsed = new Set(), related = null, only = false, changes = new Map(), c4Change = null } = {}) {
   const words = searchWords(query);
   const mine = (path) => Boolean(related?.has(path));
   const narrowed = only && related !== null;
@@ -303,7 +307,8 @@ export function navigatorOf(tree, { delivery = new Map(), query = "", area = DEF
     if (counts && a.key !== area) return null;
     return all.filter((c) => areaOf(c.path) === a.key).length;
   };
-  const areas = AREAS.map((a) => ({ ...a, glyph: areaGlyphOf(a.key), count: countOf(a), selected: a.key === area }));
+  const areaChange = (key) => joinedChange([...[...changes].filter(([p]) => areaOf(p) === key).map(([, c]) => c), key === "arc42" ? c4Change : null]);
+  const areas = AREAS.map((a) => ({ ...a, glyph: areaGlyphOf(a.key), count: countOf(a), selected: a.key === area, change: areaChange(a.key) }));
   const counted = all.filter(inArea).reduce((n, c) => addUnits(n, unitsOf(delivery.get(c.path))), zero());
   const states = ORDER.map((s) => ({ key: s, label: STATES[s].label, count: counted[s], on: !off.has(s) }));
 
@@ -323,23 +328,24 @@ export function navigatorOf(tree, { delivery = new Map(), query = "", area = DEF
   }
 
   const views = narrowed ? [] : VIEWS.filter((v) => v.area === area && words.every((w) => v.label.toLowerCase().includes(w)));
-  const rows = views.map((v) => ({ key: `view:${v.key}`, depth: 0, label: v.label, group: false, view: v.key }));
+  const rows = views.map((v) => ({ key: `view:${v.key}`, depth: 0, label: v.label, group: false, view: v.key, change: v.key === "c4" ? c4Change : null }));
   // What a node stands for: a group's nodes, the Behaviour row's files.
   const under = (n) => n.children ?? n.files;
   const unitsUnder = (n) => (under(n) ? under(n).reduce((u, c) => addUnits(u, unitsUnder(c)), zero()) : ruled(n) ? rulesShown(delivery.get(n.path), off) ?? zero() : zero());
   const notesUnder = (n) => (under(n) ? sum(under(n).map(notesUnder)) : n.notes ?? 0);
   const mineUnder = (n) => (under(n) ? under(n).some(mineUnder) : mine(n.path));
+  const changeUnder = (n) => (under(n) ? joinedChange(under(n).map(changeUnder)) : changes.get(n.path) ?? null);
   const ruled = (n) => ["REQ", "INV"].includes(kindTagOf(n.path));
   const barOf = (u) => (u && u.total > 0 ? { built: u.built, building: u.building, total: u.total } : null);
   const walk = (n, depth) => {
     if (n.children) {
       const open = words.length > 0 || narrowed || !collapsed.has(n.key);
-      rows.push({ key: n.key, depth, label: n.label, group: true, glyph: null, open, message: n.message ?? null, notes: open ? 0 : notesUnder(n), bar: open ? null : barOf(unitsUnder(n)), mine: mineUnder(n) });
+      rows.push({ key: n.key, depth, label: n.label, group: true, glyph: null, open, message: n.message ?? null, notes: open ? 0 : notesUnder(n), bar: open ? null : barOf(unitsUnder(n)), mine: mineUnder(n), change: changeUnder(n) });
       if (open) for (const c of n.children) walk(c, depth + 1);
       return;
     }
     if (n.files) {
-      rows.push({ key: n.key, depth, label: n.label, group: false, behaviour: n.behaviour, context: n.context, path: null, tag: BEHAVIOUR_TAG, status: null, notes: notesUnder(n), bar: barOf(unitsUnder(n)), mine: mineUnder(n) });
+      rows.push({ key: n.key, depth, label: n.label, group: false, behaviour: n.behaviour, context: n.context, path: null, tag: BEHAVIOUR_TAG, status: null, notes: notesUnder(n), bar: barOf(unitsUnder(n)), mine: mineUnder(n), change: changeUnder(n) });
       return;
     }
     rows.push({
@@ -353,6 +359,7 @@ export function navigatorOf(tree, { delivery = new Map(), query = "", area = DEF
       notes: n.notes ?? 0,
       bar: ruled(n) ? barOf(rulesShown(delivery.get(n.path), off)) : null,
       mine: mine(n.path),
+      change: changeUnder(n),
     });
   };
   for (const n of tops) walk(n, 0);

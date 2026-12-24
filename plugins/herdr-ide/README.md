@@ -628,7 +628,8 @@ when its evidence names the devbook. With no folder known it says so rather than
 the Backlog app for nothing; where the app is installed, its links open it. Parsing the chapters, their delivery states
 and Quality's claims runs in slices of 10 ms: herdr stops a script turn that runs too long, and a
 whole devbook in one turn is more than that; a read still busy after two minutes was stopped, and
-the next tick starts again.
+the next tick starts again. An arc42 chapter's sections and blocks are
+read before the view is drawn, for the same reason.
 
 For a plan session, "This session" lists the `.devbook` files `origin/plan/<slug>` changed since its
 merge base with the default branch, and those each entry branch on `origin` (`<slug>/<id>`) changed
@@ -646,8 +647,8 @@ lists arc42 chapters 1, 2 and 10, the ones it reads. Either way it draws those o
 | List | the picked area's subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants), with one Behaviour row per context in place of its features, requirements and scenarios files; Architecture opens with a row for the C4 view — kept by the state toggles, dropped by "Only these" and by a search it does not match — then the arc42 chapters and a group per subfolder, ADR, ADR guidelines, C4 chapters and TDR among them; each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a Behaviour or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), the picked area's chapters read with `readTextFile`; read again every 30 seconds and when another area is picked |
 | Quality | the desktop's Quality tab: a boundary picker — Architecture, then each bounded context, each with how many of its claims block the next testing level — over the boundary's proof: the trace's commit, run and testing level, the blocking count, the testing-level ladder, a bar per kind of claim by highest linked level, its shape, then its claims grouped by the first flag that blocks them, each row with its level chips, proof mark and level-tagged flags. A claim opens its chapter's Requirement view at that rule, its card shown | the latest `trace.json` on `origin/evidence/main` (else `evidence/main`), `git show` from the session's checkout; the domain requirements and invariants files and arc42 10 with `readTextFile`; `mods/backlog-devbook/quality-proof.js` ports `Backlog.Modules.Devbook/Quality`, held by `quality-proof.test.mjs`; an untraced claim carries no `no run` or `stale run` flag, since herdr has no scenario catalog to check runs against |
 | Notes | each chapter's open notes, left from any worktree of the repository; in the reading pane, each section's too — see [Chapter notes](#chapter-notes) | `<herdr app home>/backlog/change-notes.json`, read every 2 seconds and at once after a note is saved or sent |
-| Chapter header | the chapter's path in mono 11 px, its kind tag and title, then a chip row: its status, its sync verdict, the session's reasons and its open notes — see below | the chapter's own `meta`, the verdicts, "This session" and the note counts |
-| Chapter | the chosen chapter's body as Markdown, selectable, below the title and `meta` block the header draws; above it, a "changed here" mark for each heading the session's worktree added or renamed | `readTextFile` from the worktree, else `git cat-file blob` from the default branch, into `TextView.markdown`; the headings against `git show <merge-base>:<path>`, a renamed chapter's at its old path |
+| Chapter header | the chapter's path in mono 11 px, its kind tag and title, then a chip row: its status, its sync verdict, the session's reasons — Changed as its [change line](#change-lines) — and its open notes; see below | the chapter's own `meta`, the verdicts, "This session" and the note counts |
+| Chapter | the chosen chapter's body as Markdown, selectable, below the title and `meta` block the header draws; a vertical line in the margin beside each block the session's worktree added or changed — see [Change lines](#change-lines) | `readTextFile` from the worktree, else `git cat-file blob` from the default branch, into `TextView.markdown`; the blocks against `git show <merge-base>:<path>`, a renamed chapter's at its old path |
 | Links | LINKS at the chapter's foot: a chip per C4 element, citing decision, related and depends-on chapter and referencing entry, then Open in Backlog — see below | the tree's chapter models, the open entries of the sessions in herdr and the session's; an entry chip and Open in Backlog only where the Backlog app is installed: its `settings.json` is in `%LOCALAPPDATA%\Backlog` or `Backlog.Debug` (`backlog-app.js`) |
 | Note box | opens on a selection while the tab follows a session in a worktree; it names the section the selection starts in, and Save note keeps the note for that session — see [Chapter notes](#chapter-notes) | `change-notes.mjs add --kind chapter` |
 | Notes bar | over the footer, while the session followed has chapter notes: each note's words and place, with Send to session, then *Sent* or *Resolved*; a click on the place opens its chapter | the same file |
@@ -712,6 +713,24 @@ selectable Markdown; in the arc42 view, on its row of IN THIS CHAPTER. The count
 open notes, a note on the chapter as a whole counting for none. A note stays on the path it was
 left at: a chapter renamed afterwards starts with none. `mods/backlog-devbook/section-notes.js`
 counts them and splits the body as pure functions, held by `section-notes.test.mjs`.
+
+### Change lines
+
+A 3 px vertical line marks what the branch added (green, `#72C086`) or changed (amber, `#F2C14E`),
+as spec-manager's comparison does; its tooltip says which.
+
+- **In a chapter**, beside each Markdown block, against the merge-base copy: blocks are matched in
+  order, and where some were replaced, the new ones are changed by position and any beyond them
+  added. Rewrapped text is unchanged. A block only removed has no line. In a drawn view the line
+  stands beside the row or card the text became, or the toggle that hides it; the header's line is
+  the whole chapter's.
+- **In the lists**, beside a chapter, a group, an area of the area menu, the C4 view (a changed
+  `.dsl` under `arc42/`), a *This session* row and an "In this chapter" section. A group or an area
+  is green when every change in it is a new chapter.
+
+The lists follow *This session*'s Changed, so a plan session's come from its pushed branches; the
+lines in a chapter always compare the worktree. `change-lines.js` decides, held by
+`change-lines.test.mjs`.
 
 ### Chapter notes
 
@@ -975,7 +994,7 @@ A step the session's branch changes is drawn in `#7FD1C1`: a message or transiti
 block of the same kind holds in the chapter's merge-base copy (`git show <merge-base>:<path>`, every
 step when the chapter is new on the branch), and in a state diagram the state it enters — the one it
 leaves when it enters End; the Steps
-tab adds "changed here". A class relation is changed when no class block of the merge-base copy has
+tab adds the amber change line. A class relation is changed when no class block of the merge-base copy has
 one with the same ends, kind, cardinalities and words; only its Relations row shows it, the drawing
 none. Under the body, DIAGRAMS IN THIS CONTEXT lists every Mermaid block in the
 chapters of the same context — the bounded context under `domain/`, else the devbook folder — with

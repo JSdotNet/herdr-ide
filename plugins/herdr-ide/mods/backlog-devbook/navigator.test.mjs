@@ -267,3 +267,19 @@ test("This session lists the related chapters of the picked area alone", () => {
   assert.deepEqual(relatedIn(rows.slice(0, 2), "tech"), { rows: [], elsewhere: [{ label: "Architecture", count: 2 }] });
   assert.deepEqual(relatedIn(null, "tech"), { rows: [], elsewhere: [] }, "not read yet");
 });
+
+test("the change lines: each changed chapter, the closed or open group over it, its area and the C4 view", () => {
+  const path = (p) => `.devbook/${p}`;
+  const folder = (key, files) => ({ context: { key, path: path(key), available: true }, chapters: files.map((f) => ({ path: path(`${key}/${f}`) })) });
+  const changeTree = { contexts: [folder("arc42", ["05-blocks.md", "adr/0001-a.md", "tdr/0028-b.md"])] };
+  const changes = new Map([[path("arc42/tdr/0028-b.md"), "added"], [path("domain/work/domain.md"), "changed"]]);
+  const lines = (nav) => Object.fromEntries(nav.rows.filter((r) => r.change).map((r) => [r.key, r.change]));
+  const nav = navigatorOf(changeTree, { area: "arc42", changes, collapsed: new Set([path("arc42/tdr")]) });
+  assert.deepEqual(lines(nav), { [path("arc42/tdr")]: "added" });
+  // An area is marked from the paths alone, its chapters read or not.
+  assert.deepEqual(nav.areas.filter((a) => a.change).map((a) => [a.key, a.change]), [["domain", "changed"], ["arc42", "added"]]);
+  const c4 = navigatorOf(changeTree, { area: "arc42", changes, c4Change: "changed" });
+  assert.deepEqual(lines(c4), { "view:c4": "changed", [path("arc42/tdr")]: "added", [path("arc42/tdr/0028-b.md")]: "added" });
+  assert.equal(c4.areas.find((a) => a.key === "arc42").change, "changed");
+  assert.deepEqual(navigatorOf(changeTree, { area: "arc42" }).areas.filter((a) => a.change), []);
+});

@@ -119,16 +119,21 @@ function contextNamed(name, contexts) {
     ?? null;
 }
 
-// The repository's modules lines [from, to) name, in the order first named: [{ key, label, path,
-// mine }]. A module is a `Backlog.Modules.<Name>` — in a diagram fence too — or a link into
+// Whether a chapter is one of the session's `related` paths: a test over a path.
+export function relatedTo(related = []) {
+  const mine = new Set(related.map((r) => canonicalPath(r).toLowerCase()));
+  return (path) => mine.has(canonicalPath(path).toLowerCase());
+}
+
+// The repository's modules lines [from, to) name, in the order first named: [{ key, label, path }].
+// A module is a `Backlog.Modules.<Name>` — in a diagram fence too — or a link into
 // `domain/<context>/`; a heading's `meta` block is left out, since its `related` is no listing.
 // Two or more are a listing; fewer answer none.
-export function modulesIn(lines, from, to, contexts = [], related = []) {
+export function modulesIn(lines, from, to, contexts = []) {
   const found = new Map();
-  const mine = new Set(related.map((r) => canonicalPath(r).toLowerCase()));
   const add = (context, label) => {
     if (!context || found.has(context.key)) return;
-    found.set(context.key, { key: context.key, label, path: context.path, mine: mine.has(canonicalPath(context.path).toLowerCase()) });
+    found.set(context.key, { key: context.key, label, path: context.path });
   };
   let meta = false;
   for (let i = from; i < to; i++) {
@@ -158,7 +163,7 @@ export function modulesIn(lines, from, to, contexts = [], related = []) {
 // title, anchor } for an image line, and { kind: "modules", anchor, chips } after the lines of a
 // `##` or `###` that lists modules, a deeper heading's lines counted with it. The whole chapter from `start` (where the header stops), or only
 // the section `anchor` names, its subsections included.
-export function blocksOf(markdown, { start = 0, anchor = null, contexts = [], related = [] } = {}) {
+export function blocksOf(markdown, { start = 0, anchor = null, contexts = [] } = {}) {
   const text = String(markdown ?? "");
   const { lines, starts } = linesOf(text);
   const headings = headingsOf(text);
@@ -180,7 +185,7 @@ export function blocksOf(markdown, { start = 0, anchor = null, contexts = [], re
     if (body.trim()) blocks.push({ kind: "markdown", text: body, offset: starts[chunk] ?? text.length });
   };
   const close = (end) => {
-    const chips = modulesIn(lines, current?.from ?? from, end, contexts, related);
+    const chips = modulesIn(lines, current?.from ?? from, end, contexts);
     if (chips.length) {
       flush(end);
       chunk = end;
@@ -198,7 +203,7 @@ export function blocksOf(markdown, { start = 0, anchor = null, contexts = [], re
     const m = C4_IMAGE.exec(plain[i - from]);
     if (m) {
       flush(i);
-      blocks.push({ kind: "c4", view: m[2], title: m[1].trim() || m[2], anchor: current?.anchor ?? "" });
+      blocks.push({ kind: "c4", offset: starts[i], view: m[2], title: m[1].trim() || m[2], anchor: current?.anchor ?? "" });
       chunk = i + 1;
     }
   }

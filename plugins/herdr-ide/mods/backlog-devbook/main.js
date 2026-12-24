@@ -30,7 +30,9 @@
 //
 // The reading pane frames every chapter the same way (./reading-header.js, design artboards Adr
 // and Arc42): its path in mono, kind tag and title, a chip row — status, sync verdict, the
-// session's reasons, open notes — then its body, and a LINKS row at the foot whose chips open
+// session's reasons, open notes — then its body, and a LINKS row at the foot. A vertical line stands
+// beside each part the session's worktree added (green) or changed (amber), and in the area menu and
+// the lists beside what holds one (./change-lines.js). The LINKS chips open
 // their chapter in the tab, or, where the Backlog app is installed, an entry or the chapter itself
 // there. A decision or debt record
 // reads as the Adr artboard instead of its Markdown (./adr-view.js, ./adr-artboard.js), and the
@@ -53,6 +55,8 @@ import { NOTES_CHANGED, chapterArgs, countText, deliveryText, notesFile, notesFo
 import { DefaultBranch, defaultLabel } from "./default-branch.js";
 import { SELECTED, chapterName, noteSection, repositoryOfRemote, sessionKindOf, tabAddress } from "./devbook.js";
 import { defaultCopy } from "./default-copy.js";
+import { changeIn, changeRuns, changedBlocks, chapterChanges, isC4Source, sectionChanges } from "./change-lines.js";
+import { withGutterLine, withLine } from "./change-line-view.js";
 import { HEADING_SIZES, chapterNoteCount, chapterNoteCounts, notedRuns, openChapterNotes, sectionNoteCounts } from "./section-notes.js";
 import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
 import { canonicalPath, chapterDelivery, deliveryContext, verdictsOf } from "./delivery-state.js";
@@ -73,7 +77,7 @@ import { diagramBody, readDiagramFacts, withDiagramContext } from "./diagram-blo
 import { hasDrawnBlock, hasOwnView } from "./diagram-blocks.js";
 import { requirementBody, requirementSwitch } from "./requirement-pane.js";
 import { readyRules, ruleKindOf } from "./requirement-view.js";
-import { arc42Body, arc42Switch } from "./arc42-pane.js";
+import { arc42Body, arc42Switch, readyArc42 } from "./arc42-pane.js";
 import { c4Pane } from "./c4-artboard.js";
 import { openC4Area, openC4Element } from "./c4-open.js";
 import { sessionIdOf, transcriptAfter, transcriptOf } from "./claude-session.js";
@@ -181,7 +185,7 @@ export default class DevbookTab extends View {
     this.delivery = new Map(); // chapter path → chapterDelivery
     this.verdicts = null; // deliveryContext's verdictsIn, for the reading pane's verdict badge
     this.entries = { repository: null, root: null, list: [] }; // the open sessions' entries on this repository (entryOf)
-    this.open = null; // { path, markdown, changedHere, model } of the chapter shown, markdown null while it is read
+    this.open = null; // { path, markdown, changedHere, blocks, sections, model } of the chapter shown, markdown null while it is read
     this.selection = null; // { path, text, range, offset } the note box is about: range in the body, offset where it starts
     this.posting = false;
     this.said = null; // a line under the note box: what happened to the last note
@@ -670,7 +674,7 @@ export default class DevbookTab extends View {
     };
     const guarded = (act) => (...args) => { if (!this.blocked(args.at(-1))) act(...args); };
     const files = behaviourFilesOf(this.allPaths(), b.context).map((path) => ({
-      path, name: chapterName(path), notes: this.treeChapter(path)?.openNotes ?? 0, mine: Boolean(this.related?.paths?.has(path)),
+      path, name: chapterName(path), notes: this.treeChapter(path)?.openNotes ?? 0, mine: Boolean(this.related?.paths?.has(path)), change: this.related?.changes?.get(path) ?? null,
     }));
     const on = {
       set: guarded((patch, cx) => {
@@ -738,7 +742,7 @@ export default class DevbookTab extends View {
     cx.notify();
   }
 
-  // The open chapter read again, with its "changed here" marks.
+  // The open chapter read again, with its change lines.
   async markOpen() {
     const open = this.open;
     if (!open || open.markdown === null) return;
@@ -750,16 +754,18 @@ export default class DevbookTab extends View {
     const model = chapterOf(open.path, markdown);
     await this.readyLinks(model, markdown);
     const meta = await this.readMeta(model, markdown);
+    const lines = await this.readLines(markdown, base);
     if (this.open?.path !== open.path || this.root !== root || this.repository !== repository) return;
     // A selection's range is the body's: once the title or meta above it changed length, it no
     // longer points at the words the reader chose. A selection in one block of the arc42 view, or in
     // one run of Markdown between diagrams or meta rows, holds while that text still stands at its
-    // offset; one in an undivided body goes once a meta block divides it.
+    // offset; one in an undivided body goes once a meta block or a change line divides it.
     const sel = this.selection?.path === open.path ? this.selection : null;
     if (sel && (typeof sel.block === "string"
       ? markdown.slice(sel.offset, sel.offset + sel.block.length) !== sel.block
-      : bodyStart(markdown) !== sel.offset || meta.some((b) => b.start >= sel.offset))) this.selection = null;
-    this.open = { ...this.open, markdown, changedHere, base, record, diagrams, model, meta };
+      : bodyStart(markdown) !== sel.offset || meta.some((b) => b.start >= sel.offset)
+        || (changeRuns(markdown.slice(sel.offset), sel.offset, lines.blocks)?.length ?? 1) > 1)) this.selection = null;
+    this.open = { ...this.open, markdown, changedHere, base, record, diagrams, model, meta, ...lines };
   }
 
   // The open notes on each section of a chapter: Map slug → count (./section-notes.js).
@@ -807,10 +813,10 @@ export default class DevbookTab extends View {
     const s = await this.readSession();
     if (s?.address === this.session) this.mine = s;
     const entry = entryOf(s?.facts);
-    const { base, changed, renamed } = kind.kind === "plan" ? await this.readPlanChanged(root, kind.slug) : await this.readChanged(root);
+    const { base, changed, added, renamed, c4 } = kind.kind === "plan" ? await this.readPlanChanged(root, kind.slug) : await this.readChanged(root);
     const noted = this.sessionNotes().filter((n) => n.state !== "resolved").map((n) => n.path);
     const rows = relatedChapters({ references: entry?.devbookReferences ?? [], changed, noted, paths });
-    return this.rowsOf({ kind, name, rows, sessionId: s?.sessionId ?? null, entryTitle: entry?.title ?? null, entry, changed, renamed, base });
+    return this.rowsOf({ kind, name, rows, sessionId: s?.sessionId ?? null, entryTitle: entry?.title ?? null, entry, changed, added, renamed, base, c4 });
   }
 
   // Every chapter path, the picked area's or not.
@@ -824,7 +830,7 @@ export default class DevbookTab extends View {
   }
 
   // The related list's state from its rows ([{ path, reasons }]), each row named and given its kind.
-  rowsOf({ kind, name, rows, sessionId = null, entryTitle = null, entry = null, changed = [], renamed = new Map(), base = null, problem = null }) {
+  rowsOf({ kind, name, rows, sessionId = null, entryTitle = null, entry = null, changed = [], added = [], renamed = new Map(), base = null, c4 = false, problem = null }) {
     const models = new Map(this.knownModels().map((c) => [c.path, c]));
     const named = rows.map((r) => {
       const model = models.get(r.path) ?? { path: r.path, folder: r.path.split("/")[1] ?? null, meta: null };
@@ -832,7 +838,7 @@ export default class DevbookTab extends View {
     });
     return {
       session: kind.kind, sessionId, name, entryTitle, entry, rows: named, paths: new Set(named.map((r) => r.path)),
-      changed: new Set(changed), renamed, base, problem,
+      changed: new Set(changed), changes: chapterChanges(changed, added), renamed, base, c4, problem,
     };
   }
 
@@ -841,7 +847,7 @@ export default class DevbookTab extends View {
   // branch names follow the checkout's .devbook/backlog-tools.json; the merge base and renames are
   // the integration branch's.
   async readPlanChanged(root, slug) {
-    const none = { base: null, changed: [], renamed: new Map() };
+    const none = { base: null, changed: [], added: [], renamed: new Map() };
     if (!root || !slug) return none;
     const git = (args) => exec("git", ["-C", root, "-c", "core.quotePath=false", ...args], { timeout: 20_000 }).catch(() => null);
     const [refs, conventions] = await Promise.all([
@@ -854,25 +860,30 @@ export default class DevbookTab extends View {
     const base = merged?.code === 0 ? merged.stdout.trim() || null : null;
     const [diff, ...entryDiffs] = await Promise.all([
       base ? git(["diff", "--name-status", "-M", base, plan, "--", ".devbook"]) : null,
-      ...entries.map((e) => git(["diff", "--name-only", `${plan}...${e}`, "--", ".devbook"])),
+      ...entries.map((e) => git(["diff", "--name-status", "-M", `${plan}...${e}`, "--", ".devbook"])),
     ]);
-    const { paths, renamed } = diffChanges(diff?.code === 0 ? diff.stdout : "");
-    const fromEntries = entryDiffs.map((d) => (d?.code === 0 ? d.stdout : ""));
-    return { base, changed: changedChapters(paths.join("\n"), ...fromEntries), renamed };
+    const { paths, added, renamed } = diffChanges(diff?.code === 0 ? diff.stdout : "");
+    const fromEntries = entryDiffs.map((d) => diffChanges(d?.code === 0 ? d.stdout : ""));
+    const all = [...paths, ...fromEntries.flatMap((d) => d.paths)];
+    return { base, changed: changedChapters(all.join("\n")), added: [...added, ...fromEntries.flatMap((d) => d.added)], renamed, c4: all.some(isC4Source) };
   }
 
   // The chapter files the worktree changes against where it left the default branch, committed or
   // not, untracked ones too; and that merge base, for the headings a chapter changes.
   async readChanged(root) {
-    if (!root) return { base: null, changed: [], renamed: new Map() };
+    if (!root) return { base: null, changed: [], added: [], renamed: new Map() };
     const git = (args) => exec("git", ["-C", root, "-c", "core.quotePath=false", ...args], { timeout: 20_000 }).catch(() => null);
     const base = await this.defaultBase(root, git);
     const [diff, others] = await Promise.all([
       base ? git(["diff", "--name-status", "-M", base, "--", ".devbook"]) : null,
       git(["ls-files", "--others", "--exclude-standard", "--", ".devbook"]),
     ]);
-    const { paths, renamed } = diffChanges(diff?.code === 0 ? diff.stdout : "");
-    return { base, changed: changedChapters(paths.join("\n"), others?.code === 0 ? others.stdout : ""), renamed };
+    const { paths, added, renamed } = diffChanges(diff?.code === 0 ? diff.stdout : "");
+    const untracked = others?.code === 0 ? others.stdout.split(/\r?\n/).filter(Boolean) : [];
+    return {
+      base, changed: changedChapters(paths.join("\n"), untracked.join("\n")), added: [...added, ...untracked], renamed,
+      c4: [...paths, ...untracked].some(isC4Source),
+    };
   }
 
   openChapter(path, cx) {
@@ -908,7 +919,8 @@ export default class DevbookTab extends View {
         }
         await this.readyLinks(model, text);
         const meta = await this.readMeta(model, text);
-        if (current()) this.open = { path, markdown: text, changedHere, base, record, diagrams, model, meta };
+        const lines = await this.readLines(text, base);
+        if (current()) this.open = { path, markdown: text, changedHere, base, record, diagrams, model, meta, ...lines };
       } catch (e) {
         if (current()) this.open = { path, markdown: null, error: failure(e) };
       }
@@ -1113,7 +1125,7 @@ export default class DevbookTab extends View {
     const menu = v_flex().id("area-menu").absolute().top(46).left(10).w(240).p(4).gap(1).rounded(8).bg(t.chrome)
       .border(1).border_color(t.strong).shadow_lg();
     for (const a of this.areas(nav)) {
-      menu.child(h_flex().id(`area-${a.key}`).h(30).px(8).gap(8).items_center().rounded(5).cursor_pointer()
+      menu.child(withLine(h_flex().id(`area-${a.key}`), `area-${a.key}`, a.change).h(30).px(8).gap(8).items_center().rounded(5).cursor_pointer()
         .when(a.selected, (el) => el.bg(t.selected))
         .when(!a.selected, (el) => el.hover((s) => s.bg(t.hover)))
         .on_click((_e, cx) => { this.areaPicked = true; this.setArea(a.key, cx); })
@@ -1145,10 +1157,10 @@ export default class DevbookTab extends View {
 
   navigator() {
     const related = this.related?.paths ?? null;
-    const inputs = [this.chapters, this.delivery, this.search.value(), this.area, this.counts, [...this.off].join("|"), [...this.collapsed].join("|"), related, this.only];
+    const inputs = [this.chapters, this.delivery, this.search.value(), this.area, this.counts, [...this.off].join("|"), [...this.collapsed].join("|"), related, this.only, this.related];
     return this.kept("navigator", inputs, () => navigatorOf(this.chapters, {
       delivery: this.delivery, query: this.search.value(), area: this.area, counts: this.counts, off: this.off, collapsed: this.collapsed,
-      related, only: this.only && related !== null,
+      related, only: this.only && related !== null, changes: this.related?.changes, c4Change: this.related?.c4 ? "changed" : null,
     }));
   }
 
@@ -1169,8 +1181,8 @@ export default class DevbookTab extends View {
     return this.kept("links", [model, models, JSON.stringify(entries)], () => linksOf(model, { models, entries }));
   }
 
-  // Works the LINKS row, and a requirements or invariants chapter's rules, out on script turns of
-  // their own, ahead of the render that first draws them.
+  // Works the LINKS row, a requirements or invariants chapter's rules, and an arc42 chapter's
+  // sections and blocks, out on script turns of their own, ahead of the render that first draws them.
   async readyLinks(model, markdown) {
     const pause = async () => { if (this.sleep) await this.sleep(0); };
     await pause();
@@ -1178,6 +1190,7 @@ export default class DevbookTab extends View {
       readyRules(model, markdown);
       await pause();
     }
+    await readyArc42(this, model.path, markdown, pause);
     this.linkChips(model);
     await pause();
   }
@@ -1187,6 +1200,32 @@ export default class DevbookTab extends View {
   async readMeta(model, markdown) {
     if (this.sleep) await this.sleep(0);
     return sectionMetaOf(model.path, markdown, model.headings);
+  }
+
+  // What the change lines are drawn from: { blocks, sections } (./change-lines.js), each on a script
+  // turn of its own.
+  async readLines(markdown, base) {
+    if (this.sleep) await this.sleep(0);
+    const blocks = changedBlocks(markdown, base);
+    if (this.sleep && blocks.length) await this.sleep(0);
+    return { blocks, sections: sectionChanges(markdown, blocks) };
+  }
+
+  // What the session's worktree did to a part of the open chapter: by its offsets; by its text, from
+  // its first line to its last, null for one the chapter does not hold; and to a section, by its anchor.
+  changeAt(from, to) {
+    return changeIn(this.open?.blocks, from, to);
+  }
+
+  changeOf(text) {
+    const markdown = this.open?.markdown ?? "";
+    const lines = String(text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+    const from = lines.length ? markdown.indexOf(lines[0]) : -1;
+    return from < 0 ? null : this.changeAt(from, Math.max(from, markdown.indexOf(lines.at(-1), from)) + 1);
+  }
+
+  sectionChange(anchor) {
+    return this.open?.sections?.get(anchor) ?? null;
   }
 
   // The picked area's chapters, filling the body; its scrollbar always shown.
@@ -1208,7 +1247,7 @@ export default class DevbookTab extends View {
     for (const r of rows) {
       const indent = 8 + r.depth * 18;
       if (r.group) {
-        list.child(h_flex().id(`group-${r.key}`).gap(8).h(26).pl(indent).pr(8).items_center().rounded(4).cursor_pointer()
+        list.child(withLine(h_flex().id(`group-${r.key}`), `group-${r.key}`, r.change).gap(8).h(26).pl(indent).pr(8).items_center().rounded(4).cursor_pointer()
           .hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => {
             if (this.blocked(cx) || query) return; // a search holds every group open
@@ -1225,7 +1264,7 @@ export default class DevbookTab extends View {
         continue;
       }
       const on = this.open?.path === r.path;
-      list.child(h_flex().id(`chapter-${r.key}`).gap(8).h(26).pl(indent).pr(8).items_center().rounded(4).cursor_pointer()
+      list.child(withLine(h_flex().id(`chapter-${r.key}`), `chapter-${r.key}`, r.change).gap(8).h(26).pl(indent).pr(8).items_center().rounded(4).cursor_pointer()
         .when(on, (el) => el.bg(t.selected))
         .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
         .tooltip(r.path ?? "Features, requirements with their proof, and journeys, as one graph")
@@ -1246,7 +1285,7 @@ export default class DevbookTab extends View {
 
   // A view's row at the top of its area's list, marked as one.
   viewRow(t, r) {
-    return h_flex().id(`view-${r.view}`).gap(8).h(26).pl(8).pr(8).items_center().rounded(4).cursor_pointer()
+    return withLine(h_flex().id(`view-${r.view}`), `view-${r.view}`, r.change).gap(8).h(26).pl(8).pr(8).items_center().rounded(4).cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .tooltip(`Open the ${r.label} view`)
       .on_click((_e, cx) => { if (!this.blocked(cx)) this.openView(r.view, cx); })
@@ -1309,7 +1348,7 @@ export default class DevbookTab extends View {
       const on = this.open?.path === row.path;
       // The chapter's sync verdict as a dot, the header badge's ink; none when it has no verdict.
       const verdict = rowVerdict(this.verdicts, row.path, models.get(row.path) ?? null);
-      rows.child(h_flex().id(`session-${row.path}`).gap(8).h(26).px(8).items_center().rounded(4).cursor_pointer()
+      rows.child(withLine(h_flex().id(`session-${row.path}`), `session-${row.path}`, r.changes?.get(row.path)).gap(8).h(26).px(8).items_center().rounded(4).cursor_pointer()
         .when(on, (el) => el.bg(t.selected))
         .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
         .tooltip(row.path)
@@ -1489,16 +1528,10 @@ export default class DevbookTab extends View {
     const ruleSwitch = requirementSwitch(this, t, path) ?? (quality ? null : arc42Switch(this, t, path));
     // A note is for a session, kept with its terminal and worktree: with none followed it has no one.
     const noOne = !this.session || !this.root;
-    const changedHere = this.open.changedHere ?? [];
     const links = this.links(t, path, this.open.model ?? null);
     return pane
       .child(this.header(t, path, this.open.model ?? null))
       .when(Boolean(ruleSwitch), (el) => el.child(ruleSwitch))
-      .when(changedHere.length > 0, (el) => el.child(v_flex().gap(4)
-        .children(changedHere.map((h) => h_flex().gap(8).items_center().text_size(12)
-          .child(div().px(7).h(18).flex().items_center().rounded(9).border(1).border_color(RELATED_COLOUR)
-            .text_size(11).text_color(RELATED_COLOUR).child("changed here"))
-          .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(h.text))))))
       .child(view)
       .when(this.selection?.path === path && !ruled && !noOne, (el) => el.child(this.noteBox(t)))
       .when(this.selection?.path === path && !ruled && noOne, (el) => el.child(div().text_size(12).text_color(t.muted)
@@ -1527,7 +1560,20 @@ export default class DevbookTab extends View {
   // A run of the chapter's Markdown, its selection marked, with each section's meta block drawn as a
   // row (./section-meta.js) and the words between them as selectable blocks of their own. The one
   // way the pane draws a chapter's words: the whole body, and each block of the views that split it.
+  // Where the session's worktree changed some of them, they are split there too, each changed run
+  // with its line.
   words(t, path, markdown, offset, block = false) {
+    const runs = changeRuns(markdown, offset, this.open.blocks);
+    if (!runs) return this.plainWords(t, path, markdown, offset, block);
+    if (runs.length === 1) return withGutterLine(div().w_full().child(this.plainWords(t, path, markdown, offset, block)), `words-${path}@${offset}`, runs[0].change);
+    return v_flex().id(`devbook-lines-${path}@${offset}`).gap(8).w_full()
+      .children(runs.map((r) => withGutterLine(
+        div().w_full().child(this.plainWords(t, path, markdown.slice(r.start - offset, r.end - offset), r.start, true)),
+        `words-${path}@${r.start}`, r.change,
+      )));
+  }
+
+  plainWords(t, path, markdown, offset, block) {
     const text = (source, at, own) => {
       const view = this.body(t, path, source, at, own);
       const sel = this.selection;
@@ -1581,7 +1627,8 @@ export default class DevbookTab extends View {
     for (const r of runs) {
       if (r.heading) {
         const n = r.heading.notes;
-        pane.child(h_flex().id(`section-notes-${r.heading.slug}`).gap(8).items_center().pt(r.heading.level <= 2 ? 6 : 2)
+        const at = offset + r.start; // the heading's own line ends here
+        pane.child(withGutterLine(h_flex().id(`section-notes-${r.heading.slug}`), `heading-${r.heading.slug}`, this.changeAt(at - 1, at)).gap(8).items_center().pt(r.heading.level <= 2 ? 6 : 2)
           .child(div().flex_1().min_w(0).text_size(HEADING_SIZES[r.heading.level] ?? 13).font_weight(fontWeight.semibold).child(r.heading.text))
           .child(div().id(`section-notes-count-${r.heading.slug}`).flex_none().tooltip(`${n} open note${n === 1 ? "" : "s"} on this section`)
             .child(this.count(t, n))));
@@ -1603,7 +1650,7 @@ export default class DevbookTab extends View {
   }
 
   // The header: the path in mono 11 px, the kind tag and the title, then the chip row — status,
-  // verdict, the session's reasons and the open notes.
+  // verdict, the session's reasons but Changed, which its line says, and the open notes.
   header(t, path, model) {
     const row = this.treeChapter(path);
     const h = headerOf(path, model, row?.status ?? null);
@@ -1615,10 +1662,13 @@ export default class DevbookTab extends View {
       .when(Boolean(h.status), (el) => el.child(this.status(t, h.status)))
       .when(Boolean(verdict), (el) => el.child(div().id("devbook-verdict").px(7).h(18).flex().items_center().rounded(3).text_size(11)
         .bg(verdict.bg).text_color(verdict.ink).tooltip("The latest sync verdict on this chapter").child(verdict.label)))
-      .children(reasons.map((reason) => this.chip(reason)))
+      .children(reasons.filter((reason) => reason.key !== "changed").map((reason) => this.chip(reason)))
       .when(notes > 0, (el) => el.child(h_flex().gap(5).items_center().text_size(11).text_color(t.muted)
         .child(this.count(t, notes)).child(notes === 1 ? "open note" : "open notes")));
-    return v_flex().id("devbook-header").gap(8)
+    // The whole chapter's line, as its row in the list has it, in place of a Changed chip.
+    const { base } = this.open;
+    const change = base === undefined ? this.related?.changes?.get(path) : base === null ? "added" : "changed";
+    return withGutterLine(v_flex().id("devbook-header"), "header", change).gap(8)
       .child(div().font_family(fonts.mono).text_size(11).text_color(t.muted).truncate().tooltip(path).child(path))
       .child(h_flex().gap(10).items_center()
         .when(Boolean(record), (el) => el.child(recordTile(record)))

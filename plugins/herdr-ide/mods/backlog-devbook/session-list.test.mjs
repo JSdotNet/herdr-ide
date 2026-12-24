@@ -85,13 +85,14 @@ test("the changed chapters: the diff and the untracked files under a devbook fol
 });
 
 test("the diff's paths, a deleted one left out, a renamed one with the path it had", () => {
-  const { paths, renamed } = diffChanges("M\t.devbook/arc42/a.md\nR087\t.devbook/arc42/old.md\t.devbook/arc42/new.md\nD\t.devbook/arc42/gone.md\nA\t.devbook/tech/x.md\n");
+  const { paths, added, renamed } = diffChanges("M\t.devbook/arc42/a.md\nR087\t.devbook/arc42/old.md\t.devbook/arc42/new.md\nD\t.devbook/arc42/gone.md\nA\t.devbook/tech/x.md\n");
   assert.deepEqual(paths, [".devbook/arc42/a.md", ".devbook/arc42/new.md", ".devbook/tech/x.md"]);
+  assert.deepEqual(added, [".devbook/tech/x.md"]);
   assert.deepEqual([...renamed], [[".devbook/arc42/new.md", ".devbook/arc42/old.md"]]);
-  assert.deepEqual(diffChanges(""), { paths: [], renamed: new Map() });
+  assert.deepEqual(diffChanges(""), { paths: [], added: [], renamed: new Map() });
 });
 
-test("changed here: the headings the base does not have, every one in a new chapter", () => {
+test("changed headings: those the base does not have, every one in a new chapter", () => {
   const base = "# Title\n\n## Kept\n\ntext\n\n## Old name\n";
   const now = "# Title\n\n## Kept\n\nmore text\n\n## New name\n\n### Added\n";
   assert.deepEqual(changedHeadings(base, now).map((h) => h.slug), ["new-name", "added"]);

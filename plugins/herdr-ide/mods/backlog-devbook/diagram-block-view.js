@@ -23,6 +23,7 @@ import { METRICS, SURFACE, TOOLS_FULL, boundsOf } from "./diagram.js";
 import { layoutGraph } from "./diagram-layout.js";
 import { DiagramSurface } from "./diagram-view.js";
 import { SEQUENCE, changedSteps, classGraph, contextDiagrams, contextOf, diagramBlocksOf, drawsBlock, parseSequence, parseState, segmentsOf, sequenceLayout, stateGraph, stepsOf } from "./diagram-blocks.js";
+import { withGutterLine, withLine } from "./change-line-view.js";
 import { isModelChapter } from "./model-view.js";
 
 // Whether the chapter open in the tab at `path` is a model chapter, whose class blocks its Model
@@ -193,19 +194,19 @@ function classPanel(t, id, block, s) {
   return s.surface.render(t, s.drawn, { height: h });
 }
 
-function stepsPanel(t, id, block, s, changed) {
+function stepsPanel(t, id, block, s, changed, fresh) {
   const list = v_flex().id(`${id}-steps`).gap(1);
   for (const st of stepsOf(block)) {
     const teal = changed.has(st.n);
     const on = s.step === st.n;
     const ink = on ? INK.on : teal ? INK.teal : colors.textSecondary;
-    list.child(h_flex().id(`${id}-step-${st.n}`).gap(10).px(8).py(4).items_start().rounded(4)
+    list.child(withLine(h_flex().id(`${id}-step-${st.n}`), `${id}-step-${st.n}`, teal ? fresh ? "added" : "changed" : null).gap(10).px(8).py(4).items_start().rounded(4)
       .when(on, (e) => e.bg(t.selected))
       .when(block.kind === "sequence", (e) => e.cursor_pointer().hover((x) => x.bg(t.hover))
         .tooltip("Light this message in the diagram").on_click((_e, cx) => { s.step = st.n; s.tab = "diagram"; cx.notify(); }))
       .child(div().w(22).flex_none().text_size(12).font_weight(fontWeight.semibold).text_color(ink).child(String(st.n)))
       .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().text_size(11).text_color(ink).child(`${st.from} → ${st.to}${teal ? " · changed here" : ""}`))
+        .child(div().text_size(11).text_color(ink).child(`${st.from} → ${st.to}`))
         .when(Boolean(st.label), (e) => e.child(div().text_size(12).text_color(teal || on ? ink : t.foreground).child(st.label)))));
   }
   return list;
@@ -224,11 +225,12 @@ function card(view, t, path, block, base, at) {
   const s = cardState(view, `${path}@${at}`);
   const changed = changedSteps(block, base);
   const count = stepsOf(block).length;
-  const shown = s.tab === "steps" ? stepsPanel(t, id, block, s, changed)
+  const shown = s.tab === "steps" ? stepsPanel(t, id, block, s, changed, base === null)
     : s.tab === "source" ? sourcePanel(id, block)
       : block.kind === "sequence" ? sequencePanel(id, block, s, changed)
         : block.kind === "class" ? classPanel(t, id, block, s) : statePanel(t, id, block, s, changed);
-  return v_flex().id(id).gap(8).w_full().child(tabs(t, id, s, count, block.kind === "class" ? "Relations" : "Steps")).child(shown);
+  const line = view.open?.path === path ? view.changeAt(at, at + 1) : null;
+  return withGutterLine(v_flex().id(id), id, line).gap(8).w_full().child(tabs(t, id, s, count, block.kind === "class" ? "Relations" : "Steps")).child(shown);
 }
 
 // DIAGRAMS IN THIS CONTEXT: each block's kind, name and chapter; a drawn one opens its view, any

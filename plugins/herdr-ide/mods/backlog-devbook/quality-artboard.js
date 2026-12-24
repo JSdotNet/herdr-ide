@@ -8,7 +8,10 @@ import { exec, readTextFile } from "herdr";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { colors, fontWeight } from "./backlog-theme.js";
+import { itemChange } from "./change-lines.js";
+import { withGutterLine, withLine } from "./change-line-view.js";
 import { chapterOf } from "./devbook-source.js";
+import { bodyStart } from "./reading-header.js";
 import { STATES, isQualityChapter, journeyPointsAt, journeysOf, qualityViewOf, testReferencesOf } from "./quality-view.js";
 
 // How long a worktree's test references are kept before they are searched again.
@@ -50,7 +53,7 @@ const label = (text) => div().text_size(11).font_weight(fontWeight.semibold).tex
 
 // One scenario's card: its id in the accent, the attribute and its state, the target, the evidence
 // as a dim line, and the bullets that open with its id.
-function card(view, t, c) {
+function card(view, t, c, change) {
   const evidence = c.evidence.length ? h_flex().id(`quality-evidence-${c.anchor}`).flex_wrap().gap(4).text_size(11).text_color(colors.textDisabled)
     .child(div().child("Proved by")) : null;
   c.evidence.forEach((e, i) => {
@@ -69,7 +72,7 @@ function card(view, t, c) {
   for (const note of c.notes) {
     body.child(div().pt(5).border_t(1).border_color(colors.backgroundRaised).text_size(12).text_color(t.muted).child(note));
   }
-  return h_flex().id(`quality-card-${c.anchor}`).gap(10).px(10).py(8).rounded(6).border(1).border_color(colors.border)
+  return withLine(h_flex().id(`quality-card-${c.anchor}`), `quality-${c.anchor}`, change).gap(10).px(10).py(8).rounded(6).border(1).border_color(colors.border)
     .tooltip(c.scenario ? `Scenario: ${c.scenario}` : c.id)
     .child(div().w(26).flex_none().text_size(12).font_weight(fontWeight.semibold).text_color(colors.primary).child(c.id))
     .child(body);
@@ -81,7 +84,7 @@ export function qualityArtboard(view, t, { path, markdown, model, facts, text })
   const q = qualityViewOf(model, markdown, { journeys: facts?.journeys ?? [], testRefs: facts?.testRefs ?? [] });
   const pane = v_flex().id("devbook-quality").gap(12);
   if (q.caveat) {
-    pane.child(div().id("devbook-quality-caveat").px(10).py(8).rounded(6).bg(colors.backgroundAlt)
+    pane.child(withGutterLine(div().id("devbook-quality-caveat"), "quality-caveat", view.changeAt(bodyStart(markdown), markdown.search(/^##\s/m))).px(10).py(8).rounded(6).bg(colors.backgroundAlt)
       .text_size(12).text_color(colors.textSecondary).child(q.caveat));
   }
   const legend = h_flex().id("devbook-quality-legend").flex_wrap().gap(14).items_center().text_size(12).text_color(t.muted)
@@ -93,9 +96,12 @@ export function qualityArtboard(view, t, { path, markdown, model, facts, text })
       .child(`${s.label} · ${s.meaning}`));
   }
   pane.child(legend);
-  if (q.before) pane.child(TextView.markdown(`devbook-quality-before-${path}`, q.before));
-  pane.child(v_flex().id("devbook-quality-cards").gap(6).children(q.cards.map((c) => card(view, t, c))));
-  if (q.after) pane.child(TextView.markdown(`devbook-quality-after-${path}`, q.after));
+  const { base } = view.open;
+  const changes = view.kept("quality-changes", [q.cards.map((c) => c.id).join("|"), markdown, base], () => new Map(q.cards.map((c) => [c.id, itemChange(markdown, base, c.id)])));
+  const words = (id, text) => withGutterLine(div().w_full().child(TextView.markdown(`devbook-quality-${id}-${path}`, text)), `quality-${id}`, view.changeOf(text));
+  if (q.before) pane.child(words("before", q.before));
+  pane.child(v_flex().id("devbook-quality-cards").gap(6).children(q.cards.map((c) => card(view, t, c, changes.get(c.id)))));
+  if (q.after) pane.child(words("after", q.after));
   if (facts?.worktree === false) {
     pane.child(div().text_size(11).text_color(colors.textDisabled)
       .child("No worktree to search for journeys and tests: only the chapter's tests: meta proves a scenario here."));
@@ -106,7 +112,7 @@ export function qualityArtboard(view, t, { path, markdown, model, facts, text })
     .child(label("PROOF"))
     .child(div().text_size(11).text_color(colors.textDisabled)
       .child("Proved = a tests: meta entry, a journey related to this chapter, or a test line naming this chapter's file names the scenario's id."))
-    .child(div().id("devbook-quality-full").cursor_pointer().text_size(12).text_color(t.muted).hover((s) => s.text_color(t.foreground))
+    .child(withGutterLine(div().id("devbook-quality-full"), "quality-full", full ? null : view.changeAt(0, Infinity)).cursor_pointer().text_size(12).text_color(t.muted).hover((s) => s.text_color(t.foreground))
       .tooltip("The chapter as written; select words in it to leave a note")
       .on_click((_e, cx) => {
         view.qualityOpen ??= new Set();
