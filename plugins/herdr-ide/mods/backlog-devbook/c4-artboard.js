@@ -148,6 +148,8 @@ export function openC4(tab, request, cx, otherwise = null) {
   };
   tab.c4 = c4;
   tab.c4Last = c4;
+  // The state filter is not drawn over the view; left open it would take the next press.
+  tab.filterOpen = false;
   tab.selection = null;
   tab.said = null;
   cx.notify();

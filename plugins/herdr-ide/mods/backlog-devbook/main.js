@@ -1320,8 +1320,9 @@ export default class DevbookTab extends View {
     return box;
   }
 
-  // The body under the bar and the strip: the C4 view, the open chapter or the Quality proof,
-  // each under a back bar, or the picked area's list — one at a time, so each has the panel's height.
+  // The body under the bar and the strip: the C4 view, the open chapter or a Behaviour view,
+  // each under a back bar, or the Quality proof or the picked area's list — one at a time, so each
+  // has the panel's height.
   content(t, nav) {
     if (this.c4) return this.viewBody(t, c4Pane(this, t));
     if (this.open) return v_flex().id("devbook-reading").flex_1().min_h(0).child(this.backBar(t)).child(this.chapter(t));
@@ -1346,8 +1347,8 @@ export default class DevbookTab extends View {
   viewBody(t, body) {
     const area = placeLabel(this.area);
     const chapter = this.open ? chapterName(this.open.path) : null;
-    const [label, tooltip] = this.view === "c4" ? [area, `Back to the ${area} list`]
-      : chapter ? [chapter, `Back to the ${chapter} chapter`] : this.underneath();
+    const [label, tooltip] = this.c4 && chapter ? [chapter, `Back to the ${chapter} chapter`]
+      : this.view === "c4" ? [area, `Back to the ${area} list`] : this.underneath();
     return v_flex().id("devbook-view").flex_1().min_h(0)
       .child(this.backTo(t, label, tooltip, "C4", null, (cx) => this.closeView(cx)))
       .child(body);
