@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/JSdotNet/devbook/plugins/devbook/tools/devbook-meta/evidence-manifest.schema.json",
+  "title": "Evidence manifest, version 1",
+  "description": "The one index a run's evidence is read through: every item an evidence procedure produced, each naming the claim it backs, its kind, and its outcome. The trace, the pull request, a notification, and a viewer read this file, never a runner's own format. Validated by evidence-manifest.mjs, which implements exactly these rules.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "branch", "commit", "ranAt", "depth", "items"],
+  "properties": {
+    "version": { "const": 1 },
+    "branch": { "type": "string", "minLength": 1 },
+    "commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+    "ranAt": { "type": "string", "format": "date-time" },
+    "depth": { "enum": ["full", "targeted", "startup-only", "skipped"] },
+    "artifact": {
+      "description": "The https URL of the CI artifact that holds the listed files, when publish-evidence put them there instead of on an evidence branch. Absent when the files sit beside the manifest.",
+      "type": "string",
+      "pattern": "^https://"
+    },
+    "items": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/item" }
+    }
+  },
+  "$defs": {
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "path", "outcome"],
+      "properties": {
+        "claim": { "type": "string", "minLength": 1 },
+        "link": { "description": "A test or perf item only: the entry of the claimed chapter's tests this result answers, as written there. Without it the item answers for the whole chapter.", "type": "string", "minLength": 1 },
+        "kind": { "enum": ["test", "red-run", "journey", "screenshot", "sequence", "video", "log", "proof", "perf"] },
+        "role": { "enum": ["before", "after"] },
+        "path": { "type": "string", "minLength": 1 },
+        "outcome": { "enum": ["passed", "failed", "skipped", "captured"] },
+        "verdict": {
+          "description": "A proof item only: what the proving test did with its claim switched off. PROVEN is the one passed verdict; the rest are failed.",
+          "enum": ["PROVEN", "VACUOUS", "MISWIRED", "INCONCLUSIVE"]
+        },
+        "value": { "description": "A perf item only: what was measured, in unit; absent when the item is skipped.", "type": "number", "minimum": 0 },
+        "budget": { "description": "A perf item only: the most value may be and pass, in unit.", "type": "number", "minimum": 0 },
+        "unit": { "description": "A perf item only: what value and budget count, such as queries or ms.", "type": "string", "minLength": 1 }
+      },
+      "dependentRequired": { "link": ["claim"] },
+      "allOf": [
+        {
+          "if": { "required": ["link"] },
+          "then": { "properties": { "kind": { "enum": ["test", "perf"] } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "proof" } }, "required": ["kind"] },
+          "then": { "required": ["verdict"] },
+          "else": { "not": { "required": ["verdict"] } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "perf" } }, "required": ["kind"] },
+          "then": {
+            "required": ["budget", "unit"],
+            "if": { "properties": { "outcome": { "const": "skipped" } } },
+            "else": { "required": ["value"] }
+          },
+          "else": {
+            "not": { "anyOf": [{ "required": ["value"] }, { "required": ["budget"] }, { "required": ["unit"] }] }
+          }
+        }
+      ]
+    }
+  }
+}
