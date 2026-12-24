@@ -1,3 +1,3 @@
 # herdr-ide
 
-_The purpose of herdr-ide is not written down yet._
+The herdr IDE: its plugin is in `plugins/herdr-ide`, moved here with its history from [JSdotNet/Backlog](https://github.com/JSdotNet/Backlog).
