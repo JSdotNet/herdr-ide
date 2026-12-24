@@ -2,65 +2,74 @@
   "id": "herdr-ide",
   "bindings": {
     "delivery.tracker": {
-      "provider": "github"
-    },
-    "delivery.sequencer": null
+      "provider": "mcp",
+      "server": "backlog"
+    }
   },
   "phases": {
     "flow-code": {
-      "phase-update-base": {},
-      "phase-scope": {},
-      "phase-plan": {
-        "model": "opus",
-        "effort": "medium"
+      "phase-update-base": {
+        "before": [
+          "devbook:validate"
+        ]
       },
-      "phase-implement": {
-        "model": "sonnet",
-        "effort": "medium"
+      "phase-scope": {
+        "mcp": [
+          "backlog"
+        ]
       },
-      "phase-review": {
-        "model": "opus",
-        "effort": "medium"
-      },
-      "phase-build-test": {
-        "model": "sonnet",
-        "effort": "low"
-      },
+      "phase-plan": {},
+      "phase-implement": {},
+      "phase-review": {},
+      "phase-build-test": {},
       "phase-verify": {
-        "model": "sonnet",
-        "effort": "medium"
+        "app": null
       },
       "phase-spec-check": {
-        "skill": "devbook:verify-change",
-        "model": "opus",
-        "effort": "medium"
+        "skill": "devbook:verify-change"
       },
-      "phase-create-pr": {},
-      "phase-report-back": {
-        "model": "sonnet",
-        "effort": "low"
+      "phase-create-pr": {
+        "mcp": [
+          "backlog"
+        ]
       },
-      "phase-summary": {}
+      "phase-report-back": {},
+      "phase-summary": {
+        "after": [
+          "devbook:init"
+        ]
+      }
     },
     "flow-spec": {
-      "phase-update-base": {},
-      "phase-scope": {},
-      "phase-drafting": {
-        "model": "opus",
-        "effort": "medium"
+      "phase-update-base": {
+        "before": [
+          "devbook:validate"
+        ]
       },
+      "phase-scope": {
+        "mcp": [
+          "backlog"
+        ]
+      },
+      "phase-drafting": {},
       "phase-check-review": {},
-      "phase-create-pr": {},
-      "phase-report-back": {
-        "model": "sonnet",
-        "effort": "low"
+      "phase-create-pr": {
+        "mcp": [
+          "backlog"
+        ]
       },
-      "phase-summary": {}
+      "phase-report-back": {},
+      "phase-summary": {
+        "after": [
+          "devbook:init"
+        ]
+      }
     }
   },
   "policy": {
-    "commit.at": "gate",
-    "autonomy.ceiling": "manual"
+    "qa.ceiling": "startup-only",
+    "testing.level": 1,
+    "prose.level": 1
   },
   "gates": [],
   "components": {
@@ -69,38 +78,25 @@
       "contractVersion": 48,
       "adopted": [
         "arc42",
-        "domain",
-        "tech",
-        "design",
-        "ai"
+        "domain"
       ],
       "procedures": {
         "adopted": [
-          "estimate",
-          "prototype",
-          "test-evidence",
-          "journey-run",
-          "proof",
-          "perf-evidence",
-          "publish-evidence",
-          "pr-evidence"
-        ],
-        "variants": {
-          "journey-run": {
-            "seed": "default",
-            "detected": null
-          }
-        }
+          "run",
+          "capture",
+          "diagnose",
+          "estimate"
+        ]
       },
       "materialized": {
         ".github/workflows/devbook-meta.yml": {
           "from": "1.50.0",
-          "hash": "sha256:a97f1862acbaf90c96e64e2d1047cdb233a602ece61db4984e8e719a8f8e63b9",
+          "hash": "sha256:e05536c4413bacf3a9d6e1a77c40f342e2d365bb25543ad713a2cd492a9bf40c",
           "managed": false
         },
         "CLAUDE.md": {
           "from": "1.50.0",
-          "hash": "sha256:b7c171a48bd9b28f7d7ce5d9d308bc78a20e82b23cc7f5663403a965a4b21e18",
+          "hash": "sha256:2dfb1b99b9b0447cbd4a669a14212819c47a2e7853e8f26ae59407de3fea0e8d",
           "managed": false
         },
         ".github/copilot-instructions.md": {
@@ -110,7 +106,7 @@
         },
         "AGENTS.md#devbook": {
           "from": "1.50.0",
-          "hash": "sha256:de399ac6f6add0e090f23140eb923bde7ff3f7c784c689121cef667e4c3b8cd9",
+          "hash": "sha256:17786f5245e9ca9114ef483974e8432d3120b1cb24479ce3b121d5f31bdaf542",
           "managed": true
         },
         ".devbook/_tools/devbook-meta": {
@@ -118,29 +114,9 @@
           "hash": "sha256:8f0215cc7185a749b3492aada4eaeb8d699788969526b63024ef8a6a3125ace8",
           "managed": true
         },
-        ".devbook/_tools/devbook-tech": {
-          "from": "1.50.0",
-          "hash": "sha256:516d3085d0036802d5592773dfb4d81778a0c30b486972c1cfa30b37c3416c49",
-          "managed": true
-        },
         ".devbook/_tools/scenarios": {
           "from": "1.50.0",
           "hash": "sha256:e19b0b88c49755bbc5b6fc236180bc1e44fc9513d6deca568947b79c8892fb52",
-          "managed": true
-        },
-        ".agents/rules/devbook-ai.md": {
-          "from": "1.50.0",
-          "hash": "sha256:ecd35f20172107fbbe9c987086614af462de07f5215af412de13e20c2c61cc8b",
-          "managed": true
-        },
-        ".claude/rules/devbook-ai.md": {
-          "from": "1.50.0",
-          "hash": "sha256:71565ce2531437853a08501a5631f5ee2ae0d17b012e499bf0d0a8f42a829b58",
-          "managed": true
-        },
-        ".github/instructions/devbook-ai.instructions.md": {
-          "from": "1.50.0",
-          "hash": "sha256:2b4060d4b8b3eb5a32783993eccb566f14ffa9fe08a3f4ed397584317a052664",
           "managed": true
         },
         ".agents/rules/devbook-arc42.md": {
@@ -231,21 +207,6 @@
         ".github/instructions/devbook-demos.instructions.md": {
           "from": "1.50.0",
           "hash": "sha256:9bc3373025d30766fe92d874df758ac73f0da6a92bfb7781c2606b455e634972",
-          "managed": true
-        },
-        ".agents/rules/devbook-design.md": {
-          "from": "1.50.0",
-          "hash": "sha256:64dcf1232aa05e0fdfb3cd294cde84a450c07b53cee6e15c06c61bc689d2faea",
-          "managed": true
-        },
-        ".claude/rules/devbook-design.md": {
-          "from": "1.50.0",
-          "hash": "sha256:83b34973226befcf2a37e5d1b35f57548188159cf4d4e3be1d0bb9ae2de53408",
-          "managed": true
-        },
-        ".github/instructions/devbook-design.instructions.md": {
-          "from": "1.50.0",
-          "hash": "sha256:06e93d3fbf4d512948e6a75c030cc174210db186ac5dcd7820da9451340adb51",
           "managed": true
         },
         ".agents/rules/devbook-domain.md": {
@@ -353,21 +314,6 @@
           "hash": "sha256:552462f07195ec7fbcb07d0c15431b0c4c4ddb32fd78e0520093cd7ba2dcfc20",
           "managed": true
         },
-        ".agents/rules/devbook-tech.md": {
-          "from": "1.50.0",
-          "hash": "sha256:8ffdf42a7d9e13c4bb2bf69b922ed22664072ed1da7b75c81c8069acdb996e80",
-          "managed": true
-        },
-        ".claude/rules/devbook-tech.md": {
-          "from": "1.50.0",
-          "hash": "sha256:6e8ad7dcafeb8fe02cb344761641e2123794195ec7e6cf9405760928e6d39e55",
-          "managed": true
-        },
-        ".github/instructions/devbook-tech.instructions.md": {
-          "from": "1.50.0",
-          "hash": "sha256:b5e876e4851849a2f9dc75fabb595cde1fb1a9e7eeb5d509a5bfa7fc0586ec97",
-          "managed": true
-        },
         ".agents/rules/devbook-writing.md": {
           "from": "1.50.0",
           "hash": "sha256:6e172b30aab8ffb7187979e824ed80543273efe2a3cdcf1322d82d76e8d0f94d",
@@ -385,8 +331,8 @@
         },
         ".agents/skills/estimate.md": {
           "from": "1.50.0",
-          "hash": "sha256:e29e4b5a83ddc2925ad6cbe3ca2101d9e4ebbfcb021d4bdd3b576e9c58fd5878",
-          "managed": true
+          "hash": "sha256:dc83d6fa9626653f586126443ab8c29291955f63adc36804287a58aa5fa5e65b",
+          "managed": false
         },
         ".claude/skills/estimate/SKILL.md": {
           "from": "1.50.0",
@@ -398,114 +344,34 @@
           "hash": "sha256:90d99556f22584fea2572df63c3134fee99c727e689e5e6de34e89034a5d1319",
           "managed": true
         },
-        ".agents/skills/prototype.md": {
+        ".agents/skills/capture.md": {
           "from": "1.50.0",
-          "hash": "sha256:9f5149700a27a2a3fbc9ac1efd2bbb3aa701d9b7570e64158e011924c6552b31",
+          "hash": "sha256:d4af771f02ad453f0c1533ef2b4becb28d179d6cf1d2b97442670b4ec536e3e3",
           "managed": true
         },
-        ".claude/skills/prototype/SKILL.md": {
+        ".claude/skills/capture/SKILL.md": {
           "from": "1.50.0",
-          "hash": "sha256:45b35b520d802f080f47580ad542db0a4dab56e49c2b79f05f18bf89f271af4d",
+          "hash": "sha256:d020c2185bbec3e32bf1f9d80fa31fc886d7526dce91a3e47028fe34474c6439",
           "managed": true
         },
-        ".github/skills/prototype/SKILL.md": {
+        ".github/skills/capture/SKILL.md": {
           "from": "1.50.0",
-          "hash": "sha256:45b35b520d802f080f47580ad542db0a4dab56e49c2b79f05f18bf89f271af4d",
+          "hash": "sha256:d020c2185bbec3e32bf1f9d80fa31fc886d7526dce91a3e47028fe34474c6439",
           "managed": true
         },
-        ".agents/skills/test-evidence.md": {
+        ".agents/skills/diagnose.md": {
           "from": "1.50.0",
-          "hash": "sha256:20cff7b2970a614cef0aa71e1a944e0a5bfe4cada66d2deba5a0a69cc3e91fa0",
+          "hash": "sha256:a80b7071a1f64a97519f233c223ccf950620af02f8cac5f6ff0545253aa57fe5",
+          "managed": false
+        },
+        ".claude/skills/diagnose/SKILL.md": {
+          "from": "1.50.0",
+          "hash": "sha256:b37f7cad127f68a84528a5298c803ed838acdda5179114c949985b7447ac0449",
           "managed": true
         },
-        ".claude/skills/test-evidence/SKILL.md": {
+        ".github/skills/diagnose/SKILL.md": {
           "from": "1.50.0",
-          "hash": "sha256:05dd515b00ae2e918d9cf830fcf7cc8914050184fc3d810e5bb021de0d2521e3",
-          "managed": true
-        },
-        ".github/skills/test-evidence/SKILL.md": {
-          "from": "1.50.0",
-          "hash": "sha256:05dd515b00ae2e918d9cf830fcf7cc8914050184fc3d810e5bb021de0d2521e3",
-          "managed": true
-        },
-        ".agents/skills/journey-run.md": {
-          "from": "1.50.0",
-          "hash": "sha256:0130940e7d69a7239cc3cf08294735cc13b2c78ecdc212aaeaeb7e70fa7171f8",
-          "managed": true
-        },
-        ".claude/skills/journey-run/SKILL.md": {
-          "from": "1.50.0",
-          "hash": "sha256:1b8cbd272e679d86d33473bea49d32193b7a8f0c42c8f9bae2d1ed0cb1e213a0",
-          "managed": true
-        },
-        ".github/skills/journey-run/SKILL.md": {
-          "from": "1.50.0",
-          "hash": "sha256:1b8cbd272e679d86d33473bea49d32193b7a8f0c42c8f9bae2d1ed0cb1e213a0",
-          "managed": true
-        },
-        ".agents/skills/proof.md": {
-          "from": "1.50.0",
-          "hash": "sha256:03a5fa5ec5a7b957a766a4dd85e21041cc1a3d394a946d70f2f2820ad3e93cca",
-          "managed": true
-        },
-        ".claude/skills/proof/SKILL.md": {
-          "from": "1.50.0",
-          "hash": "sha256:d23b584e3633ec548387d4bd43de0d0f991b603ac071036fe930ef1588057b5b",
-          "managed": true
-        },
-        ".github/skills/proof/SKILL.md": {
-          "from": "1.50.0",
-          "hash": "sha256:d23b584e3633ec548387d4bd43de0d0f991b603ac071036fe930ef1588057b5b",
-          "managed": true
-        },
-        ".agents/skills/perf-evidence.md": {
-          "from": "1.50.0",
-          "hash": "sha256:074f0ca4f922a624c866c21897a2f7dacd360d5f7a8cd47da298804a28e92cb4",
-          "managed": true
-        },
-        ".claude/skills/perf-evidence/SKILL.md": {
-          "from": "1.50.0",
-          "hash": "sha256:9c991481414dd82c8b2addfe7a913f3cb81b57d3f6a9aa9d929354b4357515ea",
-          "managed": true
-        },
-        ".github/skills/perf-evidence/SKILL.md": {
-          "from": "1.50.0",
-          "hash": "sha256:9c991481414dd82c8b2addfe7a913f3cb81b57d3f6a9aa9d929354b4357515ea",
-          "managed": true
-        },
-        ".agents/skills/publish-evidence.md": {
-          "from": "1.50.0",
-          "hash": "sha256:c15778ff8f21ef70876da6b3532a56312c60936c77bd1cf69d71b9d11821ac71",
-          "managed": true
-        },
-        ".claude/skills/publish-evidence/SKILL.md": {
-          "from": "1.50.0",
-          "hash": "sha256:8be10935fa27598ddb75c05a25560d0f41f02d3d1ad7e79d0ad8c04310210e1e",
-          "managed": true
-        },
-        ".github/skills/publish-evidence/SKILL.md": {
-          "from": "1.50.0",
-          "hash": "sha256:8be10935fa27598ddb75c05a25560d0f41f02d3d1ad7e79d0ad8c04310210e1e",
-          "managed": true
-        },
-        ".agents/skills/pr-evidence.md": {
-          "from": "1.50.0",
-          "hash": "sha256:abb966f2dbd56ff1230527b70af59f78543ada4d928d4bd1ab44e97ed21b8096",
-          "managed": true
-        },
-        ".claude/skills/pr-evidence/SKILL.md": {
-          "from": "1.50.0",
-          "hash": "sha256:9168bd5f70d762966beed7a21669ab6530357e9f2f692b80e03a31de2cea556b",
-          "managed": true
-        },
-        ".github/skills/pr-evidence/SKILL.md": {
-          "from": "1.50.0",
-          "hash": "sha256:9168bd5f70d762966beed7a21669ab6530357e9f2f692b80e03a31de2cea556b",
-          "managed": true
-        },
-        ".devbook/design/demo-template.html": {
-          "from": "1.50.0",
-          "hash": "sha256:ecb6a5e798488429b6587860857832f486231a50cb4f0592f9be3ac1047e0b01",
+          "hash": "sha256:b37f7cad127f68a84528a5298c803ed838acdda5179114c949985b7447ac0449",
           "managed": true
         }
       },
@@ -635,7 +501,6 @@
         "c4-update",
         "devbook-validate",
         "devbook-verify",
-        "tech-update",
         "prose-check",
         "instruction-review",
         "weekly-retro",
