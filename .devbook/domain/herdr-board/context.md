@@ -4,6 +4,7 @@
 index: root
 type: context
 c4: [system.board]
+code: [samples/herdr-board]
 related: [.devbook/arc42/05-building-block-view.md, .devbook/arc42/10-quality-requirements.md#a-simulated-plan-step-is-short]
 ```
 

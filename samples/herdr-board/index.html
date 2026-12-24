@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Herd board</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Herd board</h1>
+    <ul id="cards" role="list"></ul>
+    <p id="problem" role="alert"></p>
+  </main>
+  <script type="module">
+    import { renderCards } from './board.js';
+
+    try {
+      const response = await fetch('cards.json');
+      if (!response.ok) throw new Error(`cards.json answered ${response.status}`);
+      document.querySelector('#cards').innerHTML = renderCards(await response.json());
+    } catch (error) {
+      document.querySelector('#problem').textContent = `The cards could not be loaded: ${error.message}`;
+    }
+  </script>
+</body>
+</html>

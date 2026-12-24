@@ -17,6 +17,7 @@ related: [.devbook/domain/herdr-board/features.md#showing-the-board]
 
 ```meta
 type: requirement
+tests: [integration:node:samples/herdr-board/board.test.mjs#A person opens the board]
 ```
 
 The board SHALL show every card in `cards.json` with its title, owner and state, under the heading "Herd board".
@@ -32,6 +33,7 @@ The board SHALL show every card in `cards.json` with its title, owner and state,
 
 ```meta
 type: requirement
+tests: [seam:node:samples/herdr-board/board.test.mjs#PORT is not set]
 ```
 
 The board SHALL be served on port 4317, or on `PORT` when set.
