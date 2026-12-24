@@ -5,7 +5,7 @@
 // A graph is what the views know, with no coordinate in it:
 //
 //   { nodes: [{ id, title, stereotype?, lines?, border?, state?, stateNote?, badge?, w? }],
-//     edges: [{ id?, from, to, label?, arrow? }],
+//     edges: [{ id?, from, to, label?, arrow?, both?, dashed? }],
 //     root?:  the node id forced to the top rank,
 //     tags?:  [text…] }
 //
@@ -430,6 +430,8 @@ export function layoutGraph(graph, options = {}) {
       start: route.length > 1 && Math.abs(route[0].x - route[1].x) < EPSILON ? "v" : "h",
     };
     if (e.arrow === false) connector.arrow = false;
+    if (e.both) connector.both = true;
+    if (e.dashed) connector.dashed = true;
     if (e.label) {
       connector.label = e.label;
       const at = placeLabel(route, labelSize(e.label), [...rects, ...placedLabels], o);

@@ -77,7 +77,7 @@ export function arc42Switch(tab, t, path) {
 
 // The body of a numbered arc42 chapter; null when the chapter is any other or the reader switched
 // to its Markdown.
-// `diagrams` ({ base }, the chapter's merge-base copy) draws its sequence, state and class diagrams.
+// `diagrams` ({ base }, the chapter's merge-base copy) draws its sequence, state and class diagrams and flowcharts.
 export function arc42Body(tab, t, path, diagrams = null) {
   const s = stateOf(tab, path);
   if (!s || s.asText) return null;
@@ -120,7 +120,7 @@ function contents(t, sections, picked, onPick, notes, changeOf) {
 }
 
 // A Markdown block, selectable: its range is the block's, `offset` where it starts in the chapter.
-// A sequence, state or class diagram in it is drawn in place of its source (./diagram-block-view.js).
+// A sequence, state or class diagram or flowchart in it is drawn in place of its source (./diagram-block-view.js).
 function markdownBlock(tab, t, path, b, diagrams) {
   const drawn = diagrams ? diagramRuns(tab, t, { path, text: b.text, offset: b.offset, base: diagrams.base }) : null;
   if (drawn) return drawn;

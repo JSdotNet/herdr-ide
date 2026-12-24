@@ -1,12 +1,12 @@
 // The Evidence tab of the tool panes (layouts/backlog.json): the files the followed session's runs
-// left under its worktree's `.evidence/` — QA's stills and logs in verify/, a new test's failing run
-// in red/, the suites' TRX files in tests/, each publish run's manifest in publish/<sha>/ — grouped,
-// with a preview of the one picked:
+// left under its worktree's `.evidence/`, by what they say rather than where they are — a line saying
+// how much needs a look, then what failed or is unproven, pictures to judge, runs that failed on
+// purpose, what passed, and the rest (./findings.js) — with a preview of the one picked:
 // - an image, drawn at the pane's width, from a copy under the app's data/ (GPUI's image() loads
 //   from the application's own folder, as backlog-artifacts' stills do);
-// - a TRX file's outcome, counts and failed tests;
+// - a result's counts and what failed, then its text; a trace's changed rules alone;
 // - a publish run's manifest: its branch, commit, time and depth, and each item's claim and outcome;
-// - Markdown, text, logs and JSON up to a size cap;
+// - Markdown and text, a large file in part;
 // - every file: Open, with the desktop's own opener, and Copy path.
 // With no `.evidence/` files it falls back to the session branch's `evidence/<branch-slug>` on
 // origin (.agents/skills/publish-evidence.md): the run folder for HEAD's commit, else the newest,
@@ -17,18 +17,22 @@
 // agent, in the checkout that session works in now, found as backlog-changes finds it. Everything it
 // reads in the worktree goes through `exec` — herdr limits fs/promises to its read roots, and a
 // worktree is often outside home — and nothing it runs writes the checkout but Fetch. ./evidence.js
-// holds the logic; evidence.test.mjs holds that.
+// and ./findings.js hold the logic; their .test.mjs files hold that.
 
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { readFile, readdir, exists, mkdir, unlink, rmdir } from "fs/promises";
 import os from "os";
-import { agents, appHome, checking, exec, focused, home, notify, panes, setShared, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, home, notify, panes, setShared, settings, shared, terminals, theme, window as app } from "herdr";
 import {
-  SELECTED, MANAGER_NOTE, NO_SESSION, MANIFEST_CAP, TEXT_CAP, TRX_CAP, branchSlug, canOpen, evidenceRunFolder, fetchArgs, followedSession,
-  fromHex, groupsOf, hasContent, imageSize, latestCwd, listedName, lsRemoteArgs, lsTreeFiles, manifestView, openCommand, previewKindOf,
-  runFolderOf, sessionCwd, sourceLabel, trxDigest, trxSummary, worktreeOf,
+  SELECTED, MANAGER_NOTE, NO_SESSION, MANIFEST_CAP, branchSlug, canOpen, evidenceRunFolder, fetchArgs, followedSession,
+  fromHex, hasContent, imageSize, latestCwd, listedName, lsRemoteArgs, lsTreeFiles, manifestView, openCommand, previewKindOf,
+  runFolderOf, sessionCwd, sourceLabel, worktreeOf,
 } from "./evidence.js";
+import {
+  FACTS_CAP, UNREAD, describe, excerptNote, excerptRange, excerptText, fileFacts, headline, mayHoldResult, ruleWords, sectionsOf, stateOf,
+  unnamedNote,
+} from "./findings.js";
 import { CONTENT, reported } from "./tool-tabs.js";
 import { button as buttonStyle, design, fonts, message, palette } from "./backlog-theme.js";
 
@@ -56,6 +60,11 @@ const NETWORK_MS = 30_000;
 const COPIES = "data/backlog-evidence";
 // A manifest's items drawn in its own preview; each file shows its own items beside it.
 const MANIFEST_ROWS = 200;
+// One read of results takes files up to this many characters of paths, so the helper stays under
+// Windows' 32,767-character command line, and up to this many bytes, so it answers in time.
+const FACTS_PATHS = 8_000;
+const FACTS_BYTES = 64 * 1024 * 1024;
+const LONE_FAILURES = 3;
 // A read writes nothing under .git (backlog-changes' READ).
 const READ = ["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false"];
 
@@ -67,10 +76,11 @@ const READ = ["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonito
 // - text file cap: the file as a string, null past cap
 // - copy file dest head: copies file to dest, answers the hex of its first `head` bytes
 // - blob cwd spec dest head: `git cat-file blob spec` in cwd into dest, the same answer
-// - digest file cap, digestblob cwd spec: a TRX file's digest (./evidence.js trxDigest, its source
-//   run here), so a file of many megabytes crosses exec's 8 MiB output as a few kilobytes
+// - part file start length, partblob cwd spec start length: those bytes of the file as a string
+// - facts root path…, factsblob cwd commit path…: each file's result (./findings.js fileFacts, its
+//   source run here), in order; `false` for one that could not be read
 const HELPER = [
-  `const digest=(${trxDigest.toString()});`,
+  `const facts=(${fileFacts.toString()});`,
   `const listed=(${listedName.toString()});`,
   "const fs=require('fs'),p=require('path'),cp=require('child_process');const a=process.argv.slice(1);const out=(v)=>process.stdout.write(JSON.stringify(v));",
   "const hex=(f,n)=>{const fd=fs.openSync(f,'r');try{const b=Buffer.alloc(n);return b.subarray(0,fs.readSync(fd,b,0,n,0)).toString('hex')}finally{fs.closeSync(fd)}};",
@@ -78,7 +88,7 @@ const HELPER = [
   "if(op==='list'){const root=a[1],max=+a[2],depth=+a[3];if(!fs.existsSync(root)){out(null);return}const files=[];let more=false;",
   "const walk=(d,rel,lvl)=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const r=rel?rel+'/'+e.name:e.name;",
   "if(!listed(r,e.isDirectory()))continue;",
-  "if(e.isDirectory()){if(lvl<depth)walk(p.join(d,e.name),r,lvl+1)}else if(e.isFile()){if(files.length>=max){more=true;return}const s=fs.statSync(p.join(d,e.name));files.push({path:r,size:s.size,mtime:s.mtimeMs})}}};",
+  "if(e.isDirectory()){if(lvl<depth)walk(p.join(d,e.name),r,lvl+1);else more=true}else if(e.isFile()){if(files.length>=max){more=true;return}const s=fs.statSync(p.join(d,e.name));files.push({path:r,size:s.size,mtime:s.mtimeMs})}}};",
   "walk(root,'',0);out({files,more});return}",
   "if(op==='sig'){const root=a[1],depth=+a[2];if(!fs.existsSync(root)){out(null);return}const parts=[];",
   "const walk=(d,rel,lvl)=>{parts.push(fs.statSync(d).mtimeMs);if(lvl>=depth)return;for(const e of fs.readdirSync(d,{withFileTypes:true})){const r=rel?rel+'/'+e.name:e.name;if(e.isDirectory()&&listed(r,true))walk(p.join(d,e.name),r,lvl+1)}};",
@@ -87,8 +97,15 @@ const HELPER = [
   "if(op==='copy'){fs.mkdirSync(p.dirname(a[2]),{recursive:true});fs.copyFileSync(a[1],a[2]);out(hex(a[2],+a[3]));return}",
   "if(op==='blob'){const b=cp.execFileSync('git',['--no-optional-locks','cat-file','blob',a[2]],{cwd:a[1],maxBuffer:64*1024*1024});",
   "fs.mkdirSync(p.dirname(a[3]),{recursive:true});fs.writeFileSync(a[3],b);out(hex(a[3],+a[4]));return}",
-  "if(op==='digest'){const s=fs.statSync(a[1]);if(s.size>+a[2]){out(null);return}out(digest(fs.readFileSync(a[1],'utf8')));return}",
-  "if(op==='digestblob'){out(digest(cp.execFileSync('git',['--no-optional-locks','cat-file','blob',a[2]],{cwd:a[1],maxBuffer:128*1024*1024}).toString('utf8')));return}",
+  "const show=(spec,cwd)=>cp.execFileSync('git',['--no-optional-locks','cat-file','blob',spec],{cwd,maxBuffer:128*1024*1024,stdio:['ignore','pipe','ignore']});",
+  // Windows PowerShell writes a redirected log as UTF-16, told by its first two bytes; a part of one
+  // starts on an even byte.
+  "const wide=(b)=>b[0]===255&&b[1]===254;const dec=(b,w)=>b.toString(w?'utf16le':'utf8').replace(/^\\uFEFF/,'');",
+  "if(op==='part'){const fd=fs.openSync(a[1],'r');try{const at=(n,i)=>{const b=Buffer.alloc(n);return b.subarray(0,fs.readSync(fd,b,0,n,i))};const w=wide(at(2,0));out(dec(at(+a[3],w?a[2]&~1:+a[2]),w))}finally{fs.closeSync(fd)}return}",
+  "if(op==='partblob'){const b=show(a[2],a[1]),w=wide(b),i=w?a[3]&~1:+a[3];out(dec(b.subarray(i,i+ +a[4]),w));return}",
+  "const each=(paths,read)=>out(paths.map((f)=>{try{const b=read(f);return facts(f,dec(b,wide(b)))}catch{return false}}));",
+  "if(op==='facts'){each(a.slice(2),(f)=>fs.readFileSync(p.join(a[1],f)));return}",
+  "if(op==='factsblob'){each(a.slice(3),(f)=>show(a[2]+':'+f,a[1]));return}",
   "out(null)}catch{out(null)}};run();",
 ].join("");
 
@@ -140,8 +157,14 @@ export default class Evidence extends View {
     // The session followed and what is known of it — see follow().
     this.shown = null;
     this.picked = null; // the path of the file shown
-    // path → { key, busy, error, image?: { dir, asset, width, height }, text?, trx?, manifest? }
+    // path → { key, busy, error, image?: { dir, asset, width, height }, text?, manifest? }
     this.previews = new Map();
+    // path → { key, facts }: the result each file holds (./findings.js fileFacts), kept while a
+    // rewritten file is read anew.
+    this.facts = new Map();
+    this.reading = false; // one read of results at a time
+    this.auto = null; // the path shown while none is picked
+    this.folds = new Map(); // section → whether the person folded it
     // run folder → manifestView, for the claims shown against each file; read once per listing.
     this.manifests = new Map();
     this.manifestsRead = false;
@@ -171,6 +194,7 @@ export default class Evidence extends View {
         this.busy = false;
       }
       this.report();
+      this.ensureFacts(cx);
       this.ensurePreview(cx);
     });
   }
@@ -328,6 +352,7 @@ export default class Evidence extends View {
   forget() {
     this.dropPreviews();
     this.clearManifests();
+    this.folds.clear();
     this.shown = null;
     this.problem = null;
   }
@@ -339,6 +364,8 @@ export default class Evidence extends View {
     for (const pending of this.opened.values()) pending.then(dropCopy, () => {});
     this.opened.clear();
     this.picked = null;
+    this.auto = null;
+    this.facts.clear();
   }
 
   clearManifests() {
@@ -358,11 +385,57 @@ export default class Evidence extends View {
     return `${this.shown.source.root}/.evidence/${f.path}`;
   }
 
-  // A TRX file's digest (./evidence.js trxDigest), made beside the file by the helper.
-  async readDigest(f) {
-    const src = this.shown.source;
-    if (src.kind === "local") return helper("digest", this.absolute(f), TRX_CAP);
-    return f.size > TRX_CAP ? null : helper("digestblob", this.shown.root, `${src.commit}:${f.path}`);
+  // ---- the results the files hold
+
+  factsOf(f) {
+    return this.facts.get(f.path)?.facts ?? null;
+  }
+
+  // The files whose result is not read yet, or was read for an older version of them.
+  unreadFiles() {
+    return (this.shown?.files ?? []).filter((f) => mayHoldResult(f.path) && this.facts.get(f.path)?.key !== this.keyOf(f));
+  }
+
+  // Reads them beside the files, a batch at a time, the tab drawn again after each.
+  ensureFacts(cx) {
+    if (this.reading || !this.unreadFiles().length) return;
+    this.reading = true;
+    // Files of a batch that failed as a whole, read again one by one; after LONE_FAILURES in a row
+    // the rest of them are unread too, so a helper that hangs does not hold the tab for long.
+    const alone = new Set();
+    let failures = 0;
+    cx.spawn(async (cx) => {
+      try {
+        for (;;) {
+          const source = this.shown?.source;
+          const batch = [];
+          let chars = 0, bytes = 0;
+          for (const f of this.unreadFiles()) {
+            if (f.size > FACTS_CAP || (alone.has(f.path) && failures >= LONE_FAILURES)) { this.facts.set(f.path, { key: this.keyOf(f), facts: UNREAD }); continue; }
+            if (batch.length && (alone.has(batch[0].path) || alone.has(f.path) || chars + f.path.length > FACTS_PATHS || bytes + f.size > FACTS_BYTES)) break;
+            batch.push({ path: f.path, key: this.keyOf(f) });
+            chars += f.path.length + 3;
+            bytes += f.size;
+          }
+          if (!source || !batch.length) break;
+          const paths = batch.map((f) => f.path);
+          const read = source.kind === "local"
+            ? await helper("facts", `${source.root}/.evidence`, ...paths)
+            : await helper("factsblob", this.shown.root, source.commit, ...paths);
+          // The tab moved on to another source while it was read: those results are not its files'.
+          const now = this.shown?.source;
+          if (now?.kind !== source.kind || now.root !== source.root || now.commit !== source.commit) continue;
+          if (!read && batch.length > 1) { for (const path of paths) alone.add(path); continue; }
+          failures = read ? 0 : failures + 1;
+          batch.forEach(({ path, key }, i) => this.facts.set(path, { key, facts: !read || read[i] === false ? UNREAD : read[i] }));
+          cx.notify();
+        }
+      } finally {
+        this.reading = false;
+        this.ensurePreview(cx);
+        cx.notify();
+      }
+    });
   }
 
   // A file's text: from the worktree through the helper, from the branch through git; null past `cap`.
@@ -408,6 +481,16 @@ export default class Evidence extends View {
     return run ? this.manifests.get(run.folder)?.byPath?.[run.rest] ?? [] : [];
   }
 
+  // The part of a text file its preview shows (./findings.js excerptRange).
+  async readPart(f) {
+    const src = this.shown.source;
+    const { start, length, shown } = excerptRange(f.path, f.size);
+    const raw = src.kind === "local"
+      ? await helper("part", this.absolute(f), start, length)
+      : await helper("partblob", this.shown.root, `${src.commit}:${f.path}`, start, length);
+    return raw === null ? null : excerptText(raw, shown);
+  }
+
   // Reads the preview of the file shown when it is missing or for an older version of the file.
   ensurePreview(cx) {
     const f = this.current();
@@ -434,14 +517,11 @@ export default class Evidence extends View {
             if (!size) { await dropCopy(copy); throw new Error("Not an image this tab can size."); }
             if (this.previews.get(f.path) !== entry) { await dropCopy(copy); return; }
             entry.image = { dir: copy.dir, asset: `${COPIES}/${copy.dir.slice(copiesRoot().length + 1)}/${base(copy.path)}`, ...size };
-          } else if (kind === "trx") {
-            entry.trx = trxSummary(await this.readDigest(f));
-            if (!entry.trx) throw new Error("No test results could be read from this file.");
           } else if (kind === "manifest") {
             // Its run's manifest, read and parsed once by ensureManifests.
             entry.manifest = this.manifests.get(runFolderOf(f.path)?.folder) ?? manifestView(await this.readText(f, MANIFEST_CAP));
           } else if (kind === "markdown" || kind === "text") {
-            const text = await this.readText(f, TEXT_CAP);
+            const text = await this.readPart(f);
             if (text === null) throw new Error("The file could not be read.");
             entry.text = text;
           }
@@ -528,9 +608,19 @@ export default class Evidence extends View {
 
   // ---- drawing
 
+  sections() {
+    return sectionsOf(this.shown?.files ?? [], (f) => this.factsOf(f));
+  }
+
+  // The file shown: the one picked, else the first of the first section. That one is chosen once the
+  // results are read and then stays, so a result that lands later never takes the preview away.
   current() {
     const files = this.shown?.files ?? [];
-    return files.find((f) => f.path === this.picked) ?? groupsOf(files)[0]?.files[0] ?? null;
+    const kept = files.find((f) => f.path === this.picked) ?? files.find((f) => f.path === this.auto);
+    if (kept || !files.length || this.unreadFiles().length) return kept ?? null;
+    const first = this.sections()[0]?.files[0] ?? null;
+    this.auto = first?.path ?? null;
+    return first;
   }
 
   button(t, id, label, hint, action, primary = false) {
@@ -552,17 +642,51 @@ export default class Evidence extends View {
   }
 
   row(t, f, on, index) {
-    const claims = this.claimsOf(f);
-    const failed = claims.some((c) => c.outcome === "failed");
-    const run = runFolderOf(f.path);
-    return h_flex().id(`evidence-${index}`).h(28).px(8).gap(8).items_center().rounded(6).cursor_pointer()
+    const facts = this.factsOf(f);
+    const state = stateOf(f.path, facts);
+    const ink = state === "check" ? t.errorText : state === "passed" ? t.successText : t.muted;
+    return h_flex().id(`evidence-${index}`).h(42).flex_none().px(8).gap(8).items_center().rounded(6).cursor_pointer()
       .when(on, (el) => el.bg(t.hover))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
       .tooltip(f.path)
       .on_click((_e, cx) => { this.picked = f.path; this.ensurePreview(cx); cx.notify(); })
-      .child(div().flex_1().min_w(0).truncate().font_family(fonts.mono).text_size(12).child(run ? run.rest : f.path.split("/").slice(1).join("/") || f.path))
-      .when(claims.length > 0, (el) => el.child(div().flex_none().text_size(11).text_color(this.tone(t, failed ? "failed" : "passed"))
-        .child(`${claims.length} claim${claims.length === 1 ? "" : "s"}`)));
+      .child(div().flex_none().w(12).text_size(12).text_color(ink).child(state === "check" ? "✕" : state === "passed" ? "✓" : "·"))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().truncate().text_size(13).child(describe(f.path, facts)))
+        .child(div().truncate().font_family(fonts.mono).text_size(11).text_color(t.muted).child(f.path)));
+  }
+
+  // A section's heading, which folds and unfolds it, over its rows.
+  section(t, s, f, from) {
+    const folded = this.folds.get(s.key) ?? s.folded;
+    return [
+      h_flex().id(`evidence-section-${s.key}`).flex_none().px(8).pt(6).pb(2).gap(6).items_center().cursor_pointer()
+        .text_size(11).font_semibold().text_color(t.muted)
+        .tooltip(folded ? "Show these files" : "Hide these files")
+        .on_click((_e, cx) => { this.folds.set(s.key, !folded); cx.notify(); })
+        .child(div().flex_none().w(12).child(folded ? "▸" : "▾"))
+        .child(div().flex_1().min_w(0).truncate().child(`${s.title} (${s.files.length})`)),
+      ...(folded ? [] : s.files.map((file, i) => this.row(t, file, file.path === f?.path, from + i))),
+    ];
+  }
+
+  // What a file's result says needs a look: the failed tests, errors, checks or claims by name, or a
+  // trace's changed rules, each with what is missing. Null when it names nothing.
+  detail(t, facts) {
+    if (facts?.type === "trace") {
+      if (!facts.rows.length || !facts.based) return null;
+      return v_flex().gap(6)
+        .children(facts.rows.map((r, i) => v_flex().id(`rule-${i}`).gap(1).tooltip(r.chapter)
+          .child(div().text_size(12).child(ruleWords(r.chapter)))
+          .child(div().text_size(11).text_color(r.why ? t.errorText : t.successText).child(r.why ?? "its test passed"))
+          .child(div().truncate().font_family(fonts.mono).text_size(11).text_color(t.muted).child(r.chapter))))
+        .when(facts.changed > facts.rows.length, (el) => el.child(div().text_size(11).text_color(t.muted).child(`and ${facts.changed - facts.rows.length} more`)))
+        .when(facts.open > 0 && facts.depth === "skipped", (el) => el.child(div().text_size(12).text_color(t.muted).child("This run was published with its verification skipped.")));
+    }
+    if (!facts?.names?.length) return null;
+    return v_flex().gap(4)
+      .children(facts.names.map((name, i) => div().id(`failed-${i}`).font_family(fonts.mono).text_size(11).text_color(t.errorText).child(name)))
+      .when(facts.more > 0, (el) => el.child(div().text_size(11).text_color(t.muted).child(`and ${facts.more} more`)));
   }
 
   preview(t, f) {
@@ -573,26 +697,24 @@ export default class Evidence extends View {
     const withClaims = (el) => (claims.length ? el.child(v_flex().gap(2).children(claims.map((c, i) => h_flex().id(`claim-${i}`).gap(8).text_size(12)
       .child(div().flex_none().text_color(this.tone(t, c.verdict ?? c.outcome)).child(c.verdict ?? c.outcome ?? "?"))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(`${c.claim ?? "(no claim)"}${c.role ? ` · ${c.role}` : ""}`))))) : el);
+    const facts = this.factsOf(f);
+    const detail = this.detail(t, facts);
+    if (kind === "trx") {
+      if (!facts) return withClaims(frame.child(this.note(t, this.unreadFiles().includes(f) ? "Reading…" : "No test results in this file.")));
+      return withClaims(detail ? frame.child(detail) : frame.child(this.note(t, unnamedNote(facts))));
+    }
     if (kind === "open-only") {
       // A kind that previews when small is open-only past its cap.
       const big = previewKindOf(f.path, 0) !== "open-only";
       return withClaims(frame.child(this.note(t, big ? "Too large to preview here: open it." : "No preview for this kind of file: open it.")));
     }
+    if (facts?.type === "trace" && detail) return withClaims(frame.child(detail));
     if (!p || p.busy) return withClaims(frame.child(this.note(t, "Reading…")));
     if (p.error) return withClaims(frame.child(this.note(t, p.error).text_color(t.errorText)));
     if (kind === "image" && p.image) {
-      const width = Math.max(20, Math.min(p.image.width, this.width - 42));
+      // The pane's size comes in window pixels; lengths are laid out at herdr's zoom.
+      const width = Math.max(20, Math.min(p.image.width, this.width / (Number(settings()?.zoom) || 1) - 42));
       return withClaims(frame).child(image(p.image.asset).w(width).h(width * p.image.height / p.image.width));
-    }
-    if (kind === "trx" && p.trx) {
-      const r = p.trx;
-      return withClaims(frame
-        .child(h_flex().gap(12).items_center()
-          .child(div().font_semibold().text_color(this.tone(t, r.failed > 0 ? "failed" : r.outcome)).child(r.outcome ?? "?"))
-          .child(div().text_size(12).child(`${r.total} total · ${r.passed} passed · ${r.failed} failed`)))
-        .when(r.failedTests.length > 0, (el) => el.child(v_flex().gap(2)
-          .children(r.failedTests.map((name, i) => div().id(`failed-${i}`).truncate().font_family(fonts.mono).text_size(11).text_color(t.errorText).tooltip(name).child(name)))
-          .when(r.more > 0, (l) => l.child(div().text_size(11).text_color(t.muted).child(`and ${r.more} more`))))));
     }
     if (kind === "manifest" && p.manifest) {
       const { header, items } = p.manifest;
@@ -607,11 +729,13 @@ export default class Evidence extends View {
         .when(items.length > MANIFEST_ROWS, (el) => el.child(div().text_size(11).text_color(t.muted)
           .child(`and ${items.length - MANIFEST_ROWS} more items: pick a file to see its own`)));
     }
-    if (kind === "markdown" && p.text !== undefined) {
-      return withClaims(frame).child(TextView.markdown(`evidence-md-${p.key}`, p.text).raw_html(false).selectable(true));
-    }
-    if (kind === "text" && p.text !== undefined) {
-      return withClaims(frame).child(TextView.markdown(`evidence-text-${p.key}`, `\`\`\`\n${p.text.replace(/```/g, "ˋˋˋ")}\n\`\`\``).raw_html(false).selectable(true));
+    if (p.text !== undefined) {
+      const part = excerptNote(f.path, f.size);
+      const source = kind === "markdown" ? p.text : `\`\`\`\n${p.text.replace(/```/g, "ˋˋˋ")}\n\`\`\``;
+      return withClaims(frame)
+        .when(Boolean(detail), (el) => el.child(detail))
+        .when(Boolean(part), (el) => el.child(div().text_size(12).text_color(t.muted).child(part)))
+        .child(TextView.markdown(`evidence-${kind}-${p.key}`, source).raw_html(false).selectable(true));
     }
     return frame.child(this.note(t, "Reading…"));
   }
@@ -640,21 +764,25 @@ export default class Evidence extends View {
           `git ${fetchArgs(s.branch).join(" ")}`, (cx) => this.fetch(cx), true)))))
         .child(footer(s.root ? `${s.root}` : "Read-only"));
     }
-    const groups = groupsOf(s.files);
+    const sections = this.sections();
     const f = this.current();
-    let index = 0;
+    const head = headline(sections, this.unreadFiles().length > 0, s.more);
+    let from = 0;
     return root
       .child(h_flex().px(14).pt(10).pb(4).gap(8).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.muted).child(sourceLabel(s.source)))
-        .when(s.more, (el) => el.child(div().text_size(11).text_color(t.muted).child("first 2,000 files"))))
-      .child(v_flex().id("evidence-list").flex_none().max_h(220).px(8).pb(6).overflow_y_scrollbar()
-        .children(groups.flatMap((g) => [
-          div().id(`evidence-group-${g.key || "top"}`).px(8).pt(6).pb(2).truncate().text_size(11).font_semibold().text_color(t.muted).child(g.key || ".evidence/"),
-          ...g.files.map((file) => this.row(t, file, file.path === f?.path, index++)),
-        ])))
+        .child(div().flex_1().min_w(0).truncate().text_size(design.titleSize).font_semibold()
+          .text_color(head.tone === "check" ? t.errorText : head.tone === "passed" ? t.successText : t.foreground).child(head.text))
+        .when(s.more, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("not all files listed")))
+        .child(div().flex_none().text_size(11).text_color(t.muted).child(sourceLabel(s.source))))
+      .child(v_flex().id("evidence-list").flex_none().max_h(280).px(8).pb(6).overflow_y_scrollbar()
+        .children(sections.flatMap((section) => {
+          const rows = this.section(t, section, f, from);
+          from += section.files.length;
+          return rows;
+        })))
       .when(Boolean(f), (el) => el.child(v_flex().flex_1().min_h(0).mx(8).gap(8)
         .child(h_flex().gap(8).items_center()
-          .child(div().flex_1().min_w(0).truncate().font_family(fonts.heading).font_semibold().text_size(design.titleSize).tooltip(f.path).child(base(f.path)))
+          .child(div().flex_1().min_w(0).truncate().font_family(fonts.heading).font_semibold().text_size(design.titleSize).tooltip(f.path).child(describe(f.path, this.factsOf(f))))
           .child(this.button(t, "evidence-copy", "Copy path", "Copy where this file is", (cx) => this.copyPath(f, cx)))
           .child(this.button(t, "evidence-open", "Open", "Open with the desktop's default app", (cx) => this.open(f, cx), true)))
         .child(this.preview(t, f))))

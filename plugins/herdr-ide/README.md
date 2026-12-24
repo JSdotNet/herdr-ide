@@ -628,8 +628,8 @@ when its evidence names the devbook. With no folder known it says so rather than
 the Backlog app for nothing; where the app is installed, its links open it. Parsing the chapters, their delivery states
 and Quality's claims runs in slices of 10 ms: herdr stops a script turn that runs too long, and a
 whole devbook in one turn is more than that; a read still busy after two minutes was stopped, and
-the next tick starts again. An arc42 chapter's sections and blocks are
-read before the view is drawn, for the same reason.
+the next tick starts again. An arc42 chapter's sections and blocks, and any
+chapter's diagrams, are read before the view is drawn, for the same reason.
 
 For a plan session, "This session" lists the `.devbook` files `origin/plan/<slug>` changed since its
 merge base with the default branch, and those each entry branch on `origin` (`<slug>/<id>`) changed
@@ -978,16 +978,16 @@ as pure functions, held by `diagram.test.mjs`; `diagram-layout.js` lays a graph 
 by `diagram-layout.test.mjs`; `diagram-view.js` draws it.
 
 In any chapter but a decision or debt record and the quality chapter, a `mermaid` fenced block that
-opens with `sequenceDiagram`, `stateDiagram-v2` (or `stateDiagram`) or `classDiagram` draws in place of its source, the design's Diagram artboard; the words around it stay Markdown a note can be left on,
-and a flowchart or other block stays its source. A `classDiagram` in a `type: model` chapter stays
+opens with `sequenceDiagram`, `stateDiagram-v2` (or `stateDiagram`), `classDiagram` or `flowchart` (or `graph`) draws in place of its source, the design's Diagram artboard; the words around it stay Markdown a note can be left on,
+and any other block, such as `gantt`, stays its source. A `classDiagram` in a `type: model` chapter stays
 source there too, since the Model artboard draws it. In the arc42 view the blocks draw inside its
 Markdown blocks, and its Markdown switch shows every one as source. Each block is a card with three
 tabs:
 
 | Tab | Shows |
 | --- | --- |
-| Diagram | a sequence: a header per participant across the top, a dashed lifeline under each, each message on its own row numbered from 1 with its label above its line and a head at its receiver (`->>` filled, `->` none, `-x` and `-)` filled too; `-->` dashed), a self-message as a hook on its lane's right with its label beside it, a label over 44 characters cut with an ellipsis; fragments, notes and activations are left out. Step through ▸ lights one message at a time in `#F2C14E`, ◂ and ▸ walk them and Done shows them all again. A state diagram: its states as rounded boxes laid out by the layered layout above from `[*]` (Start, at the top) to End, each transition a connector labelled with its number and words, on the diagram surface. A class diagram: read by the Model artboard's parser (`model-view.js`) and laid out by the layered layout as the Model artboard lays its own out — each aggregate root in the accent with its first four members, entities on a solid edge, value objects in teal, another context's types dashed, each relation a connector labelled with its far end's cardinality and words, enumerations as dashed tags |
-| Steps · n | the messages or transitions as a numbered list, `from → to` over the whole label; a message opens lit in the Diagram tab. A class diagram's tab is Relations · n: each relation `whole → part` (`source → target`, `parent → child`) with its cardinality and words, else its kind |
+| Diagram | a sequence: a header per participant across the top, a dashed lifeline under each, each message on its own row numbered from 1 with its label above its line and a head at its receiver (`->>` filled, `->` none, `-x` and `-)` filled too; `-->` dashed), a self-message as a hook on its lane's right with its label beside it, a label over 44 characters cut with an ellipsis; fragments, notes and activations are left out. Step through ▸ lights one message at a time in `#F2C14E`, ◂ and ▸ walk them and Done shows them all again. A state diagram: its states as rounded boxes laid out by the layered layout above from `[*]` (Start, at the top) to End, each transition a connector labelled with its number and words, on the diagram surface. A class diagram: read by the Model artboard's parser (`model-view.js`) and laid out by the layered layout as the Model artboard lays its own out — each aggregate root in the accent with its first four members, entities on a solid edge, value objects in teal, another context's types dashed, each relation a connector labelled with its far end's cardinality and words, enumerations as dashed tags. A flowchart: each node a box with its label, its innermost subgraph's name above it, a subgraph a link names a dashed box, each link a connector with its words, a dotted one dashed, `<-->` with a head at both ends; it runs top to bottom whatever direction it names, and node shapes, styling and `~~~` links are not drawn; `==>` is a plain line, `--x` and `--o` end in an arrow head, and a link's words over 44 characters are cut. One with a statement that cannot be read, over 200 nodes or 300 links, or wider than 9000 px shows its source under a line that says why |
+| Steps · n | the messages or transitions as a numbered list, `from → to` over the whole label; a message opens lit in the Diagram tab. A class diagram's tab is Relations · n: each relation `whole → part` (`source → target`, `parent → child`) with its cardinality and words, else its kind. A flowchart's is Links · n |
 | Mermaid source | the block as written, in mono |
 
 A step the session's branch changes is drawn in `#7FD1C1`: a message or transition whose line no
@@ -995,16 +995,17 @@ block of the same kind holds in the chapter's merge-base copy (`git show <merge-
 step when the chapter is new on the branch), and in a state diagram the state it enters — the one it
 leaves when it enters End; the Steps
 tab adds the amber change line. A class relation is changed when no class block of the merge-base copy has
-one with the same ends, kind, cardinalities and words; only its Relations row shows it, the drawing
+one with the same ends, kind, cardinalities and words, and a flowchart's link when none has the same
+ends, line, heads and words; the node a changed link enters is teal. For a class relation only its Relations row shows it, the drawing
 none. Under the body, DIAGRAMS IN THIS CONTEXT lists every Mermaid block in the
 chapters of the same context — the bounded context under `domain/`, else the devbook folder — with
 its kind (SEQ, STATE, CLASS, FLOW, ER, MMD), the heading it sits under and its chapter, read from the
-worktree and kept 30 seconds, and only for a chapter that draws a diagram. A sequence, state or
-class row opens that block's view, the card alone with Whole chapter to go back, until another
+worktree and kept 30 seconds, and only for a chapter that draws a diagram. A sequence, state,
+class or flowchart row opens that block's view, the card alone with Whole chapter to go back, until another
 chapter opens; any other row, one in a record or the quality chapter, and a class row in a model
 chapter open its chapter. `mods/backlog-devbook/diagram-blocks.js`
 finds and parses the blocks, lays a sequence out and finds the changed steps as pure functions,
-held by `diagram-blocks.test.mjs`; `diagram-block-view.js` draws them.
+held by `diagram-blocks.test.mjs`; `flowchart.js` reads a flowchart, held by `flowchart.test.mjs`; `diagram-block-view.js` draws them.
 
 The C4 view, the design's C4 artboard, takes the reading pane in place of a chapter; opening a
 chapter closes it, and that chapter's back bar opens it again. The C4 row of the Architecture list opens it where it was last left, at Context the first time; a
@@ -1218,29 +1219,57 @@ reads as working while its session asks nothing.
 
 `backlog-evidence` is the tool panes' Evidence tab: the files the followed session's runs left under
 its worktree's `.evidence/`, the layout the repository's evidence procedures write
-(`.agents/skills/test-evidence.md`, `publish-evidence.md`), with a preview of the one picked. It
+(`.agents/skills/test-evidence.md`, `publish-evidence.md`), listed by what they say rather than where
+they are, with a preview of the one picked. It
 follows the session picked in the menu (`backlog.selectedSession`), else the focused tab's agent,
 in the checkout that session works in now, found as [the Changes tab](#the-changes-tab) finds it:
 the transcript's latest main-thread cwd, then its `sessions/<pid>.json` cwd, then the pane's, then
 `git rev-parse --show-toplevel`. Its tab is drawn while it lists a file, or while the session
 branch's evidence branch is on origin and not fetched yet (`evidence.js` `hasContent`).
 
-| Group, in this order | Holds | Preview |
-| --- | --- | --- |
-| `verify` | QA's stills, logs and TRX files | an image drawn at the pane's width; a TRX file's outcome, counts and failed tests; text, logs and JSON up to 256 KiB as text; Markdown rendered |
-| `red` | a new test's failing run, per area | the same |
-| `tests` | the suites' TRX files | the same, a TRX file up to 64 MiB, digested beside the file |
-| `publish/<sha>`, newest run first | a publish run's `manifest.json` and its copies | the manifest's branch, commit, time and depth, with each item's outcome and claim; every file of the run shows the claims its manifest makes for it |
-| any other folder, then the files at the top | — | the same by kind |
+Its first line says how much needs a look — *2 things to check*, or *Nothing failed.* once every
+result is read. Under it each file is one row, in plain words with its result (*Test run: 32,386
+passed, 38 skipped*) over its path. The first row of the first section opens by itself.
+
+| Section, in this order | Holds |
+| --- | --- |
+| Check these | a test run or build that failed, a command that exited badly, a check not met, a trace with a changed rule not shown to work, a published run with a failed claim, a result that could not be read or was cut off |
+| Screenshots and recordings | pictures only a person can judge |
+| Failed on purpose, before the fix | a failed run under a `red/` folder, or named `red.*`, `red-run*` or `*-red.*` |
+| Passed | the results with nothing wrong |
+| Other files | notes, logs and data that hold no result |
+| Earlier runs and published copies | every publish run but the newest, and a published copy of a file listed above it |
+
+A section of more than six rows starts folded, except the first; the last always does. A click on a
+heading folds and unfolds it.
+
+A result is read from a TRX file, a TAP run, a `dotnet` test or build log, a log's last `EXIT=<n>`,
+a run's `trace.json` or `manifest.json`, and a JSON file with a `failures` list. A log's runs and builds
+are added up, so one failure in it counts. A trace counts only
+the rules its change touched, and only when it was compared with a base.
+
+| File | Preview |
+| --- | --- |
+| Image | drawn at the pane's width |
+| A result | what failed, by name, then the file's text; a TRX file shows the names alone |
+| `trace.json` | each rule the change touched, with what is missing: no test linked, its test not run, skipped or failed, or its proof |
+| A run's `manifest.json` | its branch, commit, time and depth, with each item's outcome and claim; every file of the run shows the claims its manifest makes for it |
+| Markdown | rendered |
+| Any other text: `.txt`, `.log`, `.json`, `.jsonl`, `.tap`, `.xml`, `.patch`, `.diff`, `.yml`, `.yaml`, `.csv` | as text |
+
+Text over 256 KiB shows 64 KiB of it — a log's end, any other file's beginning — under a line saying
+so. A result file over 64 MiB reads as *Result could not be read*.
 
 Every file offers **Open**, with the desktop's own opener (`cmd /c start`, or Explorer for a path of
 anything but plain characters, on Windows; `open` on a Mac; `xdg-open` elsewhere), since herdr's
 `open_url` takes only web links, and **Copy path**. Open hands only evidence kinds to the desktop —
-images, video, `.trx`, `.xml`, `.json`, `.txt`, `.md`, `.log`, `.html`, `.zip` — and refuses a
+images, video, `.trx`, `.tap`, `.xml`, `.json`, `.txt`, `.md`, `.log`, `.patch`, `.diff`, `.html`,
+`.zip` — and refuses a
 script, an executable, a shortcut or any other kind with a toast, as the desktop would run it rather
 than show it; Copy path stays. Dot-files and the dot-folders a tool leaves are not listed, but a
 dot-folder inside a run, where a journey's files mirror the repository's paths, is. The listing
-stops at 2,000 files, six folders deep.
+stops at 2,000 files, six folders deep; the tab says when that left files out, and then never that
+nothing failed.
 
 With no `.evidence/` files the tab falls back to `evidence/<branch-slug>` on origin, the branch
 publish-evidence pushes when `policy["evidence.featureBranch"]` is on — never `evidence/main`, the
@@ -1258,7 +1287,9 @@ the session works and every 15 when idle, never while the window is hidden, and 
 when the folders moved or every 30 seconds. An image, and an evidence branch's file opened, is
 copied into a folder of its own under the app's `data/backlog-evidence/` until the tab leaves the
 session, its checkout or its source; the next start removes any an earlier run left.
-`mods/backlog-evidence/evidence.js` groups, sizes and summarises, held by `evidence.test.mjs`.
+Results are read by the same helper, a batch at a time, again only for a file that changed.
+`mods/backlog-evidence/evidence.js` finds and groups the files and `findings.js` says what they hold,
+held by `evidence.test.mjs` and `findings.test.mjs`.
 
 ## Claude after a reboot
 
