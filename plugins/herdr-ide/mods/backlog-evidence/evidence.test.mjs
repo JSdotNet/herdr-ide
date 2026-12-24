@@ -3,9 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   MANAGER_NOTE, NO_SESSION, branchSlug, evidenceRunFolder, followedAddress, followedSession, fromHex, groupsOf, hasContent, imageSize,
-  canOpen, fetchArgs, isManager, latestCwd, listedName, lsRemoteArgs, lsTreeFiles, manifestView, normalisePath, openCommand, previewKindOf, runFolderOf, sessionCwd, sourceLabel,
+  fetchArgs, isManager, latestCwd, listedName, lsRemoteArgs, lsTreeFiles, manifestView, normalisePath, previewKindOf, runFolderOf, sessionCwd, sourceLabel,
   worktreeOf,
 } from "./evidence.js";
+import { canOpen, openCommand } from "./open-file.js";
 
 const file = (path, mtime = 0, size = 10) => ({ path, mtime, size });
 

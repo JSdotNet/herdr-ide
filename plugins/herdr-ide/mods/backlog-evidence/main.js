@@ -25,10 +25,11 @@ import { readFile, readdir, exists, mkdir, unlink, rmdir } from "fs/promises";
 import os from "os";
 import { agents, appHome, checking, exec, focused, home, notify, panes, setShared, settings, shared, terminals, theme, window as app } from "herdr";
 import {
-  SELECTED, MANAGER_NOTE, NO_SESSION, MANIFEST_CAP, branchSlug, canOpen, evidenceRunFolder, fetchArgs, followedSession,
-  fromHex, hasContent, imageSize, latestCwd, listedName, lsRemoteArgs, lsTreeFiles, manifestView, openCommand, previewKindOf,
+  SELECTED, MANAGER_NOTE, NO_SESSION, MANIFEST_CAP, branchSlug, evidenceRunFolder, fetchArgs, followedSession,
+  fromHex, hasContent, imageSize, latestCwd, listedName, lsRemoteArgs, lsTreeFiles, manifestView, previewKindOf,
   runFolderOf, sessionCwd, sourceLabel, worktreeOf,
 } from "./evidence.js";
+import { canOpen, openCommand } from "./open-file.js";
 import {
   FACTS_CAP, UNREAD, describe, excerptNote, excerptRange, excerptText, fileFacts, headline, mayHoldResult, ruleWords, sectionsOf, stateOf,
   unnamedNote,
@@ -539,7 +540,7 @@ export default class Evidence extends View {
   // ---- actions
 
   // Opens the file with the desktop's default app. herdr's open_url takes only web links, so the
-  // platform's opener runs (./evidence.js openCommand); a file on the evidence branch is written to a
+  // platform's opener runs (./open-file.js openCommand); a file on the evidence branch is written to a
   // copy first, one per commit and path. A kind the desktop would run rather than show (canOpen) is
   // never handed to it. Where it is refused, Copy path is offered.
   open(f, cx) {

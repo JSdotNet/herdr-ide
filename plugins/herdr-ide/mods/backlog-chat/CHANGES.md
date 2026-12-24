@@ -55,6 +55,8 @@ passed `herdr-app check` and opened on Windows (`../../docs/rehearsal.md`).
 | `main.js`, `markdown.js`, `markdown.test.mjs` | "Recommendation" and "Recommendations", capitalised, are highlighted in the accent colour in Claude's text, but not in code, an HTML block or a link's address (`recommendationRanges`, which shares the code scan of `hardBreaks`), nor in a message while it shows search hits (`node --test markdown.test.mjs`). |
 | `main.js` | The fork button of a message and the copy button of a code block show only while the pointer rests on their message or block; a copy's tick stays until it is over ([Buttons on hover](../../README.md#buttons-on-hover)). |
 | `main.js` | The right-click menu is drawn with `Popup`, so the messages it covers take no hover or press |
+| `main.js`, `link-target.js`, `link-target.test.mjs`, `open-file.js`, `open-in-editor.mjs`, `open-in-editor.test.mjs` | A link to a file opens: an image in the image viewer, another kind with the desktop's app where `backlog-evidence`'s rules (`open-file.js`, a byte copy) allow it, and the rest, a script or source file, in VS Code at its line; what cannot be opened says why. Before, only web links did. `link-target.js` and `open-in-editor.mjs` are new (`node --test link-target.test.mjs open-in-editor.test.mjs`). |
+| `main.js`, `markdown.js`, `markdown.test.mjs` | A file's path in Claude's inline code is a link to it, still drawn as code (`linkCodePaths`): an absolute path, or one with a slash from the folder Claude worked in, each ending in an extension. |
 
 The shared keys the original writes (`chat.look`, `chat.views`, `chat.flipped`, …) keep their
 names, so a person moving from `claude-chat` keeps their chat settings. Run one of the two, not
