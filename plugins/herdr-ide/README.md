@@ -1464,7 +1464,7 @@ is not checked instead — or no `herdr-ide` in its `plugins/installed_plugins.j
 nothing into it. The chat, the Activity pane, the
 artifacts and the Agents row's resume look for a session's transcript under every account's
 folder as well as `~/.claude`, and Agent Usage counts each account's sessions. herdr lets a mod's
-file reads into home alone, so those mods, Devbook and New session's skills read a Claude folder
+file reads into home alone, so those mods, Devbook and New session's skills and login emails read a Claude folder
 through their copy of `mods/backlog-agents/claude-files.js`, held byte for byte by
 `tests/shared-copies.test.mjs`: inside home with the file system, outside it through `node` and
 herdr's `readTextFile`. An account folder anywhere on disk is read, and one that cannot be read
@@ -2450,7 +2450,7 @@ over with its composer at the bottom. Under the box are the chips, each with a s
 | Worktree | for a folder inside a clone; on until the person unticks it, kept across starts and folders | `git -C <clone> worktree add -b <branch> <root>/<repo>/<slug>` first, the branch `claude/` and the message's first words (else `claude/session-<hex>`), `<root>` being `BACKLOG_HERDR_WORKTREES` or else `D:/worktrees/herdr`; a git failure shows above the box and starts nothing |
 | Model · effort | Default, Opus, Fable, Sonnet, Haiku; Default, Low, Medium, High, Extra high, Max; the last picks, kept across windows | `--model <alias>`, `--effort`; Default adds neither |
 | Permission mode | Auto (default), Accept edits, Manual, Plan, Don't ask — most permission to least, each with Claude Code's one-line description; the last pick, kept across windows | `--permission-mode`; never `bypassPermissions`, which the launcher refuses |
-| Account | only once the Agents tab lists an account: Default and each account, the chosen repository's account selected until another is picked; a new folder choice goes back to it | `--config-dir <folder>` ([Accounts](#accounts)); Default picked while accounts exist adds `--default-account`, else none |
+| Account | only once the Agents tab lists an account: Default and each account with its login email (`oauthAccount` in the account's `.claude.json`, `~/.claude.json` for Default; the name alone when none can be read), the chosen repository's account selected until another is picked; a new folder choice goes back to it | `--config-dir <folder>` ([Accounts](#accounts)); Default picked while accounts exist adds `--default-account`, else none |
 
 Each model shows its version, `Opus 5.6`: the newest of its family in the built-in names (`models.js`)
 and in Claude's own list, once the chat has read that. The start still passes the alias.

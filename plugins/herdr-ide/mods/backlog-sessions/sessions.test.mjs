@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_PERMISSION_MODE, DEFAULT_ROOT, PENDING_STARTS, PERMISSION_MODES, RECENT_LIMIT, SHAPING_PREFIXES, UNREAD, addPendingStart, askedFolder,
-  DEFAULT, MODELS, attachmentFolders, branchFrom, launchChoiceFrom, launchChoiceText, branchProblem, defaultFolder, effortLabel, folderChoices, greeting, modeDescription, modeLabel, projectChoices, usableRepositories, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
+  DEFAULT, MODELS, attachmentFolders, branchFrom, launchChoiceFrom, launchChoiceText, branchProblem, defaultFolder, effortLabel, folderChoices, greeting, loginEmail, loginFile, modeDescription, modeLabel, projectChoices, usableRepositories, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
   shapingName, slugOf, spaceAfter, startArguments, unreadList, withUnread, worktreePlan, worktreeRoot,
 } from "./sessions.js";
 import { MODELS as MODEL_NAMES, modelName } from "./models.js";
@@ -404,6 +404,18 @@ test("the launch choice written is read back as itself", () => {
 test("start: Default picked while accounts exist passes the launcher's --default-account before the mode", () => {
   assert.deepEqual(startArguments({ ...BASE, configDir: null, defaultAccount: true }).argv, [...LAUNCH, "--default-account", "--permission-mode", "auto"]);
   assert.deepEqual(startArguments({ ...BASE, configDir: "D:/claude-work", defaultAccount: true }).argv, [...LAUNCH, "--config-dir", "D:/claude-work", "--permission-mode", "auto"]);
+});
+
+test("an account's login file: in its config folder, wherever that is; Default's is in home itself", () => {
+  assert.equal(loginFile({ id: "default", configDir: null }, "C:\\Users\\me"), "C:/Users/me/.claude.json");
+  assert.equal(loginFile({ id: "work", configDir: "D:\\claude-work\\" }, "C:/Users/me"), "D:/claude-work/.claude.json");
+});
+
+test("an account's login email: the one its .claude.json names, else null", () => {
+  assert.equal(loginEmail(JSON.stringify({ oauthAccount: { emailAddress: "you@example.com" } })), "you@example.com");
+  for (const none of [null, undefined, "", "{not json", "null", "{}", '{"oauthAccount":null}', '{"oauthAccount":{}}', '{"oauthAccount":{"emailAddress":" "}}', '{"oauthAccount":{"emailAddress":3}}']) {
+    assert.equal(loginEmail(none), null, String(none));
+  }
 });
 
 test("the folder a project's + asks for: slashed as the choices are, null when the ask names none", () => {

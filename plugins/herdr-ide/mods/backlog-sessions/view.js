@@ -18,7 +18,8 @@
 //   the permission mode, these three as last picked (kept across windows), and, once the Backlog
 //   settings' Agents tab lists an account (./agent-settings.js, backlog-agents' copy), the account:
 //   the chosen repository's, else the entry sessions', until the person picks another; the pick
-//   holds until the folder changes. Each opens a small dropdown on its chip.
+//   holds until the folder changes. Its dropdown shows each account's login email beside its name.
+//   Each opens a small dropdown on its chip.
 //
 // The first message names the tab (./sessions.js sessionNameFrom, a Shaping prefix kept) and, with
 // Worktree on, the branch: `git -C <clone> worktree add -b <branch> <root>/<repository>/<slug>`
@@ -73,7 +74,7 @@ import { MODEL_LIST } from "./models.js";
 import { VOICE_TOOLTIP, voiceNote, voiceScript } from "./voice.js";
 import {
   AGENT_LABEL, askedFolder, attachmentFolders, DEFAULT, EFFORTS, MODELS, NEW_SESSION_FOLDER, PENDING_STARTS, PERMISSION_MODES, SESSION_LABEL,
-  addPendingStart, branchFrom, cloneFolderOf, launchChoiceFrom, launchChoiceText, defaultFolder, effortLabel, folderChoices, greeting, modeDescription, modeLabel, modelLabel, newTranscriptId,
+  addPendingStart, branchFrom, cloneFolderOf, launchChoiceFrom, launchChoiceText, defaultFolder, effortLabel, folderChoices, greeting, loginEmail, loginFile, modeDescription, modeLabel, modelLabel, newTranscriptId,
   projectChoices, rememberFolder, repositoryOf, sessionNameFrom, slashed, spaceAfter, startArguments, usableRepositories, worktreePlan, worktreeRoot,
 } from "./sessions.js";
 import { DEFAULT_ACCOUNT, accountFor, defaultChosen, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath } from "./agent-settings.js";
@@ -182,6 +183,8 @@ export default class NewSessionView {
     // The person's agent settings, for the account chip, and the account picked (null: the default).
     this.agentSettings = agentSettingsFrom(null);
     this.accountPick = null;
+    // The login email of each account, by account id; null where none could be read.
+    this.accountEmails = {};
     // The dropdown open on a chip: "folder", "model", "mode", "account" or null.
     this.drop = null;
     // The branch an empty first message gets, drawn once so the hint does not change per frame.
@@ -264,13 +267,22 @@ export default class NewSessionView {
     cx.timer.every(ASKED_MS, (cx) => this.takeAsked(cx));
   }
 
-  // The accounts the Agents tab keeps, for the account chip; unreadable is none.
+  // The accounts the Agents tab keeps, for the account chip, and each one's login email; unreadable
+  // is none.
   readAgentSettings(cx) {
     cx.spawn(async (cx) => {
       const text = await readTextFile(agentSettingsPath(appHome())).catch(() => null);
       this.agentSettings = agentSettingsFrom(text, { home: home() });
       // The account a start runs under may have changed, and with it the skills on offer.
       if (this.folder) this.discover(this.folder, cx);
+      cx.notify();
+      const settings = this.agentSettings;
+      if (settings.accounts.length === 0) return;
+      const emails = Object.fromEntries(await Promise.all([DEFAULT_ACCOUNT, ...settings.accounts].map(async (a) =>
+        [a.id, loginEmail(await claudeFs.readText(loginFile(a, home())))])));
+      // A later read has replaced the settings these emails belong to.
+      if (settings !== this.agentSettings) return;
+      this.accountEmails = emails;
       cx.notify();
     });
   }
@@ -775,14 +787,17 @@ export default class NewSessionView {
       .content(v_flex().p(4).gap(1).mb(6).rounded(8).bg(t.popover).border(1).border_color(t.border).child(content));
   }
 
-  pickRow(t, id, label, on, onPick) {
+  // One choice of a dropdown, with an optional dim `detail` at its right, whole on hover.
+  pickRow(t, id, label, on, onPick, detail = null) {
     return h_flex().id(id).gap(8).px(8).h(26).items_center().rounded(5).text_size(12.5).cursor_pointer()
       .text_color(on ? t.foreground : t.muted)
       .when(on, (el) => el.bg(t.selected))
+      .when(Boolean(detail), (el) => el.tooltip(`${label}: ${detail}`))
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => { onPick(cx); this.drop = null; this.task.focus(); cx.notify(); })
       .child(div().w(12).flex_none().text_color(t.accent).child(on ? "✓" : ""))
-      .child(label);
+      .child(detail ? div().flex_none().max_w(120).truncate().child(label) : label)
+      .when(Boolean(detail), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(detail)));
   }
 
   // An attachment above the box: its kind, its name (the path on hover) and ×. An image's kind and
@@ -950,8 +965,8 @@ export default class NewSessionView {
     const accounts = this.agentSettings.accounts;
     const account = this.account(chosen);
     const accountDrop = accounts.length === 0 ? null : this.dropdown(t, "account", "bottom_right", account.name, "The Claude account it runs under",
-      v_flex().w(220).gap(1).child(this.head(t, "Account"))
-        .children([DEFAULT_ACCOUNT, ...accounts].map((a) => this.pickRow(t, `account-${a.id}`, a.name, a.id === account.id, (cx) => { this.accountPick = a.id; if (this.folder) this.discover(this.folder, cx); }))));
+      v_flex().w(340).gap(1).child(this.head(t, "Account"))
+        .children([DEFAULT_ACCOUNT, ...accounts].map((a) => this.pickRow(t, `account-${a.id}`, a.name, a.id === account.id, (cx) => { this.accountPick = a.id; if (this.folder) this.discover(this.folder, cx); }, this.accountEmails[a.id]))));
     const worktree = h_flex().id("chip-worktree").min_w(0).max_w_full().flex_shrink_1().gap(6).px(8).h(26).items_center().rounded(7).cursor_pointer()
       .text_size(12).text_color(this.worktree ? t.foreground : t.muted)
       .hover((s) => s.bg(t.hover))
