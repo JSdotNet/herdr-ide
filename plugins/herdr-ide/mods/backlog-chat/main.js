@@ -10,7 +10,7 @@
 // question answered on the phone or in the Backlog app closes the card (./session.js).
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, TextView, TextareaState, Textarea, InputState, Input, Popover, ScrollHandle, Scrollbar,
+import { v_flex, h_flex, TextView, TextareaState, Textarea, InputState, Input, Popover, Popup, ScrollHandle, Scrollbar,
   SliderState, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
 import { readFile, readdir, exists, writeFile, unlink } from "fs/promises";
 import os from "os";
@@ -3559,7 +3559,7 @@ export default class ClaudeChat extends View {
         .hover((s) => s.bg(t.surface).text_color(t.foreground)).tooltip("Copy link")
         .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(l.url); close(cx); })
         .child("Copy"));
-    return v_flex().id("ctx-menu").absolute().left(x).top(y).w(W).p(4).gap(1).rounded(8)
+    const menu = v_flex().id("ctx-menu").w(W).p(4).gap(1).rounded(8)
       .bg(t.popover).border(1).border_color(t.border).shadow_md()
       .on_mouse_down_out((_e, cx) => close(cx))
       .when(Boolean(sel), (el) => el.child(row("copy-sel", "Copy selection", (cx) => cx.write_to_clipboard(sel.text))))
@@ -3568,6 +3568,8 @@ export default class ClaudeChat extends View {
       .when(links.length > 0, (el) => el
         .child(div().my(4).h(1).bg(t.border))
         .children(links.map(linkRow)));
+    // A Popup, unlike an absolute element, keeps the pointer from the messages the menu covers.
+    return Popup.new("ctx-popup", div()).absolute().left(x).top(y).anchor("top_left").content(menu);
   }
 
   // Puts text into the box as a markdown quote, after what's there, and gives the box the keyboard.

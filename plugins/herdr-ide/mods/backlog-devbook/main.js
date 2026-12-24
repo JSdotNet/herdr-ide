@@ -45,7 +45,7 @@
 
 import { exists } from "fs/promises";
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, Popup, TextareaState, Textarea } from "gpui-base";
 import { agents, appHome, checking, exec, focused, hc, home, panes, readTextFile, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
 import { backlogInstalled } from "./backlog-app.js";
 import { badge, button as buttonStyle, colors, delivery as tones, fontWeight, fonts, message, palette, statusTones } from "./backlog-theme.js";
@@ -587,7 +587,7 @@ export default class DevbookTab extends View {
 
   // Picks an area: its list, or its view, takes the body; the area's chapters are read afresh.
   setArea(area, cx = null) {
-    Object.assign(this, { area, view: null, menuOpen: false, filterOpen: false, open: null, selection: null, said: null, c4: null, behaviour: null, popoverAt: Date.now() });
+    Object.assign(this, { area, view: null, menuOpen: false, filterOpen: false, open: null, selection: null, said: null, c4: null, behaviour: null });
     // A read already under way for another area is set aside.
     const reread = area !== this.areaRead;
     if (reread) {
@@ -1082,35 +1082,39 @@ export default class DevbookTab extends View {
   }
 
   // The one 40 px bar (design artboard Compact): the area menu's button with the picked area and
-  // its count, the search, and the delivery-state filter's button, badged with the states off.
+  // its count, the search, and the delivery-state filter's button, badged with the states off. A
+  // Popup, unlike an absolute element, keeps the pointer from the rows its menu covers; the gap
+  // above a menu is padding, since a margin falls outside what the Popup blocks.
   topBar(t, nav) {
     const picked = this.areas(nav).find((a) => a.selected) ?? this.areas(nav)[0];
     const list = !this.view && !this.c4 && !isViewArea(this.area);
     return h_flex().id("devbook-bar").flex_none().h(40).px(10).gap(6).items_center().border_b(1).border_color(t.border)
-      .child(h_flex().id("area-menu-button").flex_none().h(28).px(10).gap(6).items_center().rounded(6).border(1).border_color(colors.primary)
+      .child(Popup.new("area-menu-popup", h_flex().id("area-menu-button").flex_none().h(28).px(10).gap(6).items_center().rounded(6).border(1).border_color(colors.primary)
         .cursor_pointer().hover((s) => s.bg(t.hover))
         .tooltip("Pick the area: only its chapters are read")
-        .on_click((_e, cx) => { this.menuOpen = !this.menuOpen; this.filterOpen = false; cx.notify(); })
+        .on_click((_e, cx) => { this.menuOpen = !this.menuOpen; this.filterOpen = false; this.closePicker(); cx.notify(); })
         .when(Boolean(picked.glyph), (el) => el.child(svg(picked.glyph).size(GLYPH_SIZE).flex_none()))
         .child(div().font_semibold().text_size(12).child(picked.label))
         .when(picked.count !== null && picked.count !== undefined, (el) => el.child(div().text_size(11).text_color(t.muted).child(String(picked.count))))
         .child(svg(`mods/backlog-devbook/chevron-${this.menuOpen ? "up" : "down"}.svg`).size(10).flex_none()))
+        .flex_none().anchor("top_left").when(this.menuOpen, (el) => el.content(div().pt(12).child(this.areaMenu(t, nav)))))
       .child(div().flex_1().min_w(0).h(28).px(8).flex().items_center().rounded(6).border(1).border_color(t.strong).bg(t.chrome)
         .when(!list, (el) => el.opacity(0.5))
         .child(Input.new(this.search).flex_1().text_size(12)))
-      .when(list, (el) => el.child(h_flex().id("state-filter-button").relative().flex_none().size(28).items_center().justify_center().rounded(6)
+      .when(list, (el) => el.child(Popup.new("state-filter-popup", h_flex().id("state-filter-button").relative().flex_none().size(28).items_center().justify_center().rounded(6)
         .border(1).border_color(this.filterOpen ? colors.primary : t.strong).cursor_pointer().hover((s) => s.bg(t.hover))
         .tooltip("Show or hide chapters by delivery state")
         .on_click((_e, cx) => { this.filterOpen = !this.filterOpen; this.menuOpen = false; cx.notify(); })
         .child(svg("mods/backlog-devbook/filter.svg").size(14))
         .when(this.off.size > 0, (el) => el.child(div().id("state-filter-badge").absolute().top(-5).right(-5).min_w(14).h(14).px(3).rounded(7)
           .flex().items_center().justify_center().bg(tones.drift).text_color(colors.textInverse).text_size(9).font_semibold()
-          .child(String(this.off.size))))));
+          .child(String(this.off.size)))))
+        .flex_none().anchor("top_right").when(this.filterOpen, (p) => p.content(div().pt(12).child(this.stateFilter(t, nav))))));
   }
 
-  // The area menu, over the body under the bar's left edge: each area with its count.
+  // The area menu, under its button: each area with its count.
   areaMenu(t, nav) {
-    const menu = v_flex().id("area-menu").absolute().top(46).left(10).w(240).p(4).gap(1).rounded(8).bg(t.chrome)
+    const menu = v_flex().id("area-menu").w(240).p(4).gap(1).rounded(8).bg(t.chrome)
       .border(1).border_color(t.strong).shadow_lg();
     for (const a of this.areas(nav)) {
       menu.child(h_flex().id(`area-${a.key}`).h(30).px(8).gap(8).items_center().rounded(5).cursor_pointer()
@@ -1125,9 +1129,9 @@ export default class DevbookTab extends View {
       .child("Counts come from the file list. Only the picked area is read."));
   }
 
-  // The delivery-state toggles, over the body under the filter button.
+  // The delivery-state toggles, under the filter button.
   stateFilter(t, nav) {
-    const box = v_flex().id("state-filter").absolute().top(46).right(10).w(200).p(8).gap(2).rounded(8).bg(t.chrome)
+    const box = v_flex().id("state-filter").w(200).p(8).gap(2).rounded(8).bg(t.chrome)
       .border(1).border_color(t.strong).shadow_lg()
       .child(div().px(4).pb(4).text_size(11).text_color(t.muted).child("Show"));
     for (const s of nav?.states ?? []) {
@@ -1135,7 +1139,7 @@ export default class DevbookTab extends View {
         .text_color(s.on ? t.foreground : t.dim)
         .when(!s.on, (el) => el.line_through())
         .hover((x) => x.bg(t.hover))
-        .on_click((_e, cx) => { if (s.on) this.off.add(s.key); else this.off.delete(s.key); this.popoverAt = Date.now(); cx.notify(); })
+        .on_click((_e, cx) => { if (s.on) this.off.add(s.key); else this.off.delete(s.key); cx.notify(); })
         .child(div().w(8).h(8).rounded(2).bg(s.on ? tones[s.key] : tones.off))
         .child(div().flex_1().child(s.label))
         .child(String(s.count)));
@@ -1399,16 +1403,18 @@ export default class DevbookTab extends View {
     cx.notify();
   }
 
-  // herdr draws a popover over the body but hands a press on it to what lies under it too, so a
-  // press while a popover is open, or just after a popover row took one, only closes the popovers.
+  // A press beside an open menu only closes it.
   blocked(cx) {
-    const open = this.menuOpen || this.filterOpen || Boolean(this.proof?.pickOpen);
-    if (!open && Date.now() - (this.popoverAt ?? 0) > 250) return false;
+    if (!this.menuOpen && !this.filterOpen && !this.proof?.pickOpen) return false;
     this.menuOpen = false;
     this.filterOpen = false;
-    if (this.proof?.pickOpen) this.proof = { ...this.proof, pickOpen: false };
+    this.closePicker();
     cx.notify();
     return true;
+  }
+
+  closePicker() {
+    if (this.proof?.pickOpen) this.proof = { ...this.proof, pickOpen: false };
   }
 
   // The Quality view: a boundary picker over the proof pane (./quality-proof-pane.js).
@@ -1417,33 +1423,36 @@ export default class DevbookTab extends View {
     if (!p || p.root !== this.root) return v_flex().flex_1().min_h(0).p(14).child(div().text_size(12).text_color(t.muted).child("Reading the claims and their proof…"));
     const boundaries = p.reading?.boundaries ?? [];
     const picked = boundaries.find((b) => b.key === p.selected) ?? boundaries.find((b) => b.key === p.reading?.opening) ?? boundaries[0] ?? null;
-    const body = v_flex().id("devbook-quality").flex_1().min_h(0).relative();
+    const body = v_flex().id("devbook-quality").flex_1().min_h(0);
     if (picked) {
       body.child(h_flex().id("quality-boundary-bar").flex_none().h(36).px(10).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().text_size(12).text_color(t.muted).child("Boundary"))
-        .child(h_flex().id("quality-boundary-button").flex_1().min_w(0).h(26).px(10).gap(8).items_center().rounded(6).border(1).border_color(t.strong)
+        .child(Popup.new("quality-boundary-popup", h_flex().id("quality-boundary-button").w_full().min_w(0).h(26).px(10).gap(8).items_center().rounded(6).border(1).border_color(t.strong)
           .cursor_pointer().hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => { if (!p.pickOpen && this.blocked(cx)) return; this.proof = { ...this.proof, pickOpen: !p.pickOpen }; cx.notify(); })
           .child(div().flex_1().min_w(0).truncate().font_semibold().text_size(12).child(picked.label))
           .when(picked.blockingCount > 0, (el) => el.child(this.count(t, picked.blockingCount)))
-          .child(svg(`mods/backlog-devbook/chevron-${p.pickOpen ? "up" : "down"}.svg`).size(10))));
+          .child(svg(`mods/backlog-devbook/chevron-${p.pickOpen ? "up" : "down"}.svg`).size(10)))
+          .flex_1().min_w(0).anchor("top_left").when(Boolean(p.pickOpen), (el) => el.content(this.boundaryMenu(t, boundaries, picked)))));
     }
     body.child(proofPane(t, { reading: p.reading, selected: picked?.key ?? null, reason: p.reason }, { onOpenClaim: (claim, cx) => { if (!this.blocked(cx)) this.openClaim(claim, cx); } }));
-    if (picked && p.pickOpen) {
-      const list = v_flex().id("quality-boundaries").absolute().top(36).left(70).w(260).max_h(420).p(4).gap(1).rounded(8).bg(t.chrome)
-        .border(1).border_color(t.strong).shadow_lg().overflow_y_scrollbar().mode("always");
-      for (const b of boundaries) {
-        const on = b.key === picked.key;
-        list.child(h_flex().id(`quality-boundary-${b.key}`).flex_none().h(26).px(8).gap(8).items_center().rounded(5).cursor_pointer()
-          .when(on, (el) => el.bg(t.selected))
-          .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
-          .on_click((_e, cx) => { this.proof = { ...this.proof, selected: b.key, pickOpen: false }; this.popoverAt = Date.now(); cx.notify(); })
-          .child(div().flex_1().min_w(0).truncate().text_size(12).child(b.label))
-          .child(div().text_size(11).text_color(t.muted).child(String(b.blockingCount))));
-      }
-      body.child(list);
-    }
     return body;
+  }
+
+  // The boundary picker's menu, under its button: each boundary with its blocking count.
+  boundaryMenu(t, boundaries, picked) {
+    const list = v_flex().id("quality-boundaries").max_h(420).p(4).gap(1).rounded(8).bg(t.chrome)
+      .border(1).border_color(t.strong).shadow_lg().overflow_y_scrollbar().mode("always");
+    for (const b of boundaries) {
+      const on = b.key === picked.key;
+      list.child(h_flex().id(`quality-boundary-${b.key}`).flex_none().h(26).px(8).gap(8).items_center().rounded(5).cursor_pointer()
+        .when(on, (el) => el.bg(t.selected))
+        .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+        .on_click((_e, cx) => { this.proof = { ...this.proof, selected: b.key, pickOpen: false }; cx.notify(); })
+        .child(div().flex_1().min_w(0).truncate().text_size(12).child(b.label))
+        .child(div().text_size(11).text_color(t.muted).child(String(b.blockingCount))));
+    }
+    return v_flex().w(260).pt(5).child(list);
   }
 
   // A claim opens its chapter at its rule: the Requirement view picks the rule and shows its card.
@@ -1700,15 +1709,12 @@ export default class DevbookTab extends View {
     const where = this.source === "worktree" ? `worktree ${baseName(this.root)}` : this.source === "default" ? defaultLabel(this.listing) : null;
     const nav = this.chapters ? this.navigator() : null;
     const footer = [this.repository ?? baseName(this.root), where].filter(Boolean).join(" · ");
-    return root.relative()
+    return root
       .child(this.topBar(t, nav))
       .child(this.sessionList(t))
       .child(this.content(t, nav))
       .child(this.notesBar(t))
       .child(div().flex_none().h(30).px(12).flex().items_center().border_t(1).border_color(t.border).text_size(11).text_color(t.muted)
-        .child(div().truncate().child(footer)))
-      // The popovers last, so they draw over the body.
-      .when(this.menuOpen, (el) => el.child(this.areaMenu(t, nav)))
-      .when(this.filterOpen && !this.view && !this.c4 && !isViewArea(this.area), (el) => el.child(this.stateFilter(t, nav)));
+        .child(div().truncate().child(footer)));
   }
 }
