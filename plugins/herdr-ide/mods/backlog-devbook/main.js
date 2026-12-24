@@ -1476,7 +1476,7 @@ export default class DevbookTab extends View {
     const ruled = requirementBody(this, t, path);
     // The quality chapter has an artboard of its own (below), so it is no arc42 view.
     const quality = !ruled && Boolean(this.open.model) && isQualityChapter(this.open.model, md);
-    // A sequence, state or class diagram draws in place of its source (./diagram-block-view.js): inside the
+    // A sequence, state or class diagram or flowchart draws in place of its source (./diagram-block-view.js): inside the
     // arc42 view's blocks, else across the body; one opened from DIAGRAMS IN THIS CONTEXT alone.
     const diagrams = { path, base: this.open.base, facts: this.open.diagrams ?? null };
     const asText = this.arc42View?.path === path && this.arc42View.asText;

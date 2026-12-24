@@ -1,4 +1,4 @@
-// A chapter's Mermaid sequence, state and class diagrams drawn in place of their source (design artboard
+// A chapter's Mermaid sequence, state and class diagrams and flowcharts drawn in place of their source (design artboard
 // Diagram). The body is split at each drawn block (./diagram-blocks.js): the words between stay
 // selectable Markdown, and each block becomes a card with three tabs — Diagram, Steps · n and
 // Mermaid source. A sequence diagram is drawn here: lane headers, dashed lifelines, numbered
@@ -6,7 +6,7 @@
 // lights one message at a time. A state diagram is laid out by ./diagram-layout.js and drawn on
 // ./diagram-view.js's surface, and so is a class diagram outside a `type: model` chapter, as the
 // Model artboard draws its own (Relations · n in place of Steps; a model chapter's class block stays
-// source, its artboard drawing it). A step the session's branch changes is drawn in teal. Under the
+// source, its artboard drawing it) and a flowchart (Links · n), read by ./flowchart.js. A step the session's branch changes is drawn in teal. Under the
 // body, DIAGRAMS IN THIS CONTEXT lists every diagram block in the chapters of the same context;
 // a row opens that block's view — the card alone, with the way back to the whole chapter.
 //
@@ -19,10 +19,11 @@ import { PathBuilder, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { readTextFile, run } from "herdr";
 import { colors, fontWeight, fonts, state as stateTones } from "./backlog-theme.js";
-import { METRICS, SURFACE, TOOLS_FULL, boundsOf } from "./diagram.js";
+import { METRICS, MIN_ZOOM, SURFACE, TOOLS_FULL, boundsOf } from "./diagram.js";
 import { layoutGraph } from "./diagram-layout.js";
 import { DiagramSurface } from "./diagram-view.js";
-import { SEQUENCE, changedSteps, classGraph, contextDiagrams, contextOf, diagramBlocksOf, drawsBlock, parseSequence, parseState, segmentsOf, sequenceLayout, stateGraph, stepsOf } from "./diagram-blocks.js";
+import { SEQUENCE, changedSteps, classGraph, clip, contextDiagrams, contextOf, diagramBlocksOf, drawsBlock, parseSequence, parseState, segmentsOf, sequenceLayout, stateGraph, stepsOf } from "./diagram-blocks.js";
+import { flowGraph, notDrawn, parseFlowchart } from "./flowchart.js";
 import { isModelChapter } from "./model-view.js";
 
 // Whether the chapter open in the tab at `path` is a model chapter, whose class blocks its Model
@@ -168,30 +169,34 @@ function sequencePanel(id, block, s, changed) {
     .child(foot);
 }
 
-function statePanel(t, id, block, s, changed) {
+// The graph a block is laid out from, for each kind drawn on the diagram surface. A class diagram
+// outside a model chapter is the Model artboard's; it draws no changed step.
+const GRAPHS = {
+  state: (source, changed) => stateGraph(parseState(source), { changed }),
+  flow: (source, changed) => flowGraph(parseFlowchart(source), { changed, clip }),
+  class: (source) => classGraph(source),
+};
+
+// The widest flowchart drawn, px at 100%: past it even the smallest zoom shows only a part.
+const MAX_W = 900 / MIN_ZOOM;
+
+function graphPanel(t, id, block, s, changed) {
   s.surface ??= new DiagramSurface(`${id}-surface`);
   const key = `${block.source}|${[...changed].join(",")}`;
   if (s.source !== key) {
     s.source = key;
-    s.drawn = layoutGraph(stateGraph(parseState(block.source), { changed }));
+    s.why = block.kind === "flow" ? notDrawn(parseFlowchart(block.source)) : null;
+    s.drawn = s.why ? null : layoutGraph(GRAPHS[block.kind](block.source, changed));
+    if (block.kind === "flow" && !s.why && boundsOf(s.drawn).w > MAX_W) s.why = "Not drawn: too wide to show.";
   }
+  if (s.why) return v_flex().gap(6).child(div().text_size(11).text_color(colors.textSecondary).child(s.why)).child(sourcePanel(id, block));
   // Tall enough for the whole graph at 100% and the surface's controls, up to MAX_H.
   const h = Math.min(MAX_H, Math.max(220, Math.ceil((boundsOf(s.drawn)?.h ?? 0) + 32 + FOOT)));
   return s.surface.render(t, s.drawn, { height: h });
 }
 
-// A class diagram outside a model chapter, laid out as the Model artboard lays its own out — the
-// root in the accent, entities, value objects in teal, another context's types dashed, enums as
-// dashed tags — on the same surface as a state diagram.
-function classPanel(t, id, block, s) {
-  s.surface ??= new DiagramSurface(`${id}-surface`);
-  if (s.source !== block.source) {
-    s.source = block.source;
-    s.drawn = layoutGraph(classGraph(block.source));
-  }
-  const h = Math.min(MAX_H, Math.max(220, Math.ceil((boundsOf(s.drawn)?.h ?? 0) + 32 + FOOT)));
-  return s.surface.render(t, s.drawn, { height: h });
-}
+// What a kind's steps are called on their tab.
+const STEP_WORDS = { class: "Relations", flow: "Links" };
 
 function stepsPanel(t, id, block, s, changed) {
   const list = v_flex().id(`${id}-steps`).gap(1);
@@ -226,9 +231,8 @@ function card(view, t, path, block, base, at) {
   const count = stepsOf(block).length;
   const shown = s.tab === "steps" ? stepsPanel(t, id, block, s, changed)
     : s.tab === "source" ? sourcePanel(id, block)
-      : block.kind === "sequence" ? sequencePanel(id, block, s, changed)
-        : block.kind === "class" ? classPanel(t, id, block, s) : statePanel(t, id, block, s, changed);
-  return v_flex().id(id).gap(8).w_full().child(tabs(t, id, s, count, block.kind === "class" ? "Relations" : "Steps")).child(shown);
+      : block.kind === "sequence" ? sequencePanel(id, block, s, changed) : graphPanel(t, id, block, s, changed);
+  return v_flex().id(id).gap(8).w_full().child(tabs(t, id, s, count, STEP_WORDS[block.kind])).child(shown);
 }
 
 // DIAGRAMS IN THIS CONTEXT: each block's kind, name and chapter; a drawn one opens its view, any
@@ -257,7 +261,7 @@ function contextList(view, t, path, facts) {
     .child(rows);
 }
 
-// A run of a chapter's Markdown with its sequence, state and class blocks drawn; null when it has none.
+// A run of a chapter's Markdown with its drawn kinds of block drawn; null when it has none.
 // `text` starts at `offset` in the chapter; each run of words between the blocks is a selectable
 // block of its own (main.js's words with `block` true), so a note still lands at its words. The
 // arc42 view hands each of its Markdown blocks here; diagramBody hands the whole body.
@@ -282,7 +286,7 @@ export function withDiagramContext(view, t, el, { path, facts }) {
   return list ? el.child(list) : el;
 }
 
-// The body with its sequence, state and class blocks drawn and DIAGRAMS IN THIS CONTEXT under it; null
+// The body with its drawn kinds of block drawn and DIAGRAMS IN THIS CONTEXT under it; null
 // when it has none, so main.js keeps its Markdown. `body` is the chapter's text below its header,
 // `offset` where it starts in the file, `base` the merge-base copy (undefined when the branch does
 // not change the chapter, null when it is new or could not be read) and `facts` what

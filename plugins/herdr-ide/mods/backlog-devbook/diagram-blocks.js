@@ -1,16 +1,17 @@
 // A chapter's Mermaid blocks, read for the Devbook tab's diagram views (design artboard Diagram):
 // where each block sits, its kind, the participants and messages of a sequence diagram and the
-// states and transitions of a state diagram, where each step of a sequence is drawn, the steps the
+// states and transitions of a state diagram, the links of a flowchart, where each step of a sequence is drawn, the steps the
 // session's branch changes, and every diagram block in the same context's chapters. Pure functions,
 // no herdr import, so node --test reads it; ./diagram-block-view.js draws what they answer.
 //
 // A sequence diagram is drawn here; a state diagram is handed to ./diagram-layout.js as a graph and
 // drawn on ./diagram-view.js's surface, and so is a class diagram, read and turned into a graph by
-// the Model artboard's own ./model-view.js.
+// the Model artboard's own ./model-view.js, and a flowchart, read by ./flowchart.js.
 
 import { METRICS, textWidth } from "./diagram.js";
 import { chapterOf, headingsOf } from "./devbook-source.js";
 import { chapterName } from "./devbook.js";
+import { parseFlowchart } from "./flowchart.js";
 import { isModelChapter, modelGraphOf, parseClassDiagram, relationLabel } from "./model-view.js";
 
 // The first word of a block and the kind it names, with the short tag a list row carries.
@@ -22,7 +23,7 @@ const KINDS = [
   [/^erDiagram\b/, "er", "ER"],
 ];
 // The kinds the tab draws natively; any other block stays its Markdown.
-export const DRAWN = Object.freeze(new Set(["sequence", "state", "class"]));
+export const DRAWN = Object.freeze(new Set(["sequence", "state", "class", "flow"]));
 
 // Whether a block of `kind` is drawn in a chapter: a drawn kind, except a class diagram in a
 // `type: model` chapter (`model` true), whose Model artboard draws it already.
@@ -354,12 +355,18 @@ export const classGraph = (source) => modelGraphOf(parseClassDiagram(source));
 const relationText = (r) => [r.from, r.kind, r.to, r.fromCard ?? "", r.toCard ?? "", r.label ?? ""].join(" | ");
 
 // The steps of a drawn block, as the Steps tab lists them: { n, from, to, label, line, text } with
-// the participants' and states' names, a sequence's messages, a state diagram's transitions or a
-// class diagram's relations (its words led by the far end's cardinality, else the relation's kind;
+// the participants', states' and nodes' names, a sequence's messages, a state diagram's transitions,
+// a flowchart's links (`line` null, `text` as parseFlowchart gives it) or a class diagram's
+// relations (its words led by the far end's cardinality, else the relation's kind;
 // `line` null, `text` the relation as one comparable line).
 export function stepsOf(block) {
   if (block?.kind === "class") {
     return parseClassDiagram(block.source).relations.map((r, i) => ({ n: i + 1, from: r.from, to: r.to, label: relationLabel(r) ?? r.kind, line: null, text: relationText(r) }));
+  }
+  if (block?.kind === "flow") {
+    const flow = parseFlowchart(block.source);
+    const name = new Map(flow.nodes.map((n) => [n.id, n.label]));
+    return flow.links.map((l) => ({ n: l.n, from: name.get(l.from), to: name.get(l.to), label: l.label, line: null, text: l.text }));
   }
   if (block?.kind === "sequence") {
     const seq = parseSequence(block.source);
@@ -380,7 +387,7 @@ const normal = (line) => String(line ?? "").trim().replace(/\s+/g, " ");
 // branch does not change the chapter), every one when it is null (a chapter new on the branch, or
 // one whose merge-base copy could not be read), else each step that no block of the same kind in
 // the merge-base copy has: the same source line for a message or transition, the same ends, kind,
-// cardinalities and words for a class relation.
+// cardinalities and words for a class relation, the same ends, line, heads and words for a link.
 export function changedSteps(block, base) {
   const steps = stepsOf(block);
   if (base === undefined) return new Set();
@@ -414,7 +421,7 @@ export const hasDrawnBlock = (markdown, { model = false } = {}) => diagramBlocks
 // Every diagram block in the chapters of `path`'s context, in the order `files` lists them:
 // [{ path, index, kind, tag, name, where, drawn }]. `files` are [{ path, markdown }]; the name is
 // the heading the block sits under, else its chapter's name, and `where` its chapter's name.
-// `drawn` when the tab draws it: a sequence, state or class block outside a chapter with a view of
+// `drawn` when the tab draws it: a sequence, state, class or flowchart block outside a chapter with a view of
 // its own — a class block in a model chapter is its Model artboard's, so its row opens the chapter.
 export function contextDiagrams(files, path) {
   const context = contextOf(path);

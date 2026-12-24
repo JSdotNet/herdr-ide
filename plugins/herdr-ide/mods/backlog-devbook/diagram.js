@@ -8,7 +8,7 @@
 //   { boxes:      [{ id, x, y, w, h?, title, stereotype?, lines?, border?, state?,
 //                    stateNote?, badge? }],
 //     connectors: [{ id?, from: [x, y], to: [x, y], via?: [[x, y]…], start?, label?, labelAt?,
-//                    arrow? }],
+//                    arrow?, both?, dashed? }],
 //     tags:       [{ id?, x, y, text }] }
 //
 // A box's `lines` are its body, each a string or { text, muted }; `border` is solid (the default),
@@ -17,7 +17,8 @@
 // here"); `badge`, a short count, ends the title line. A connector runs from `from` through each
 // `via` to `to` in horizontal and vertical segments only, `start` ("h" or "v") saying which way it
 // leaves; `labelAt` ([x, y], the label's top-left) places its label, which otherwise centres on the
-// longest segment; `arrow: false` drops its head. ./diagram-layout.js places boxes and routes
+// longest segment; `arrow: false` drops its head, `both` adds one at `from`,
+// and `dashed` draws its line dashed. ./diagram-layout.js places boxes and routes
 // connectors from a graph instead. A tag is a dashed chip, an enum on a class diagram. No
 // coordinate is negative: the layer the view draws in starts at (0, 0).
 
@@ -246,12 +247,12 @@ export const diagramKey = (diagram) =>
   JSON.stringify(diagram ?? null, (_, v) => (v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
 
 // Every part of a diagram in diagram space, px at 100%: each box's rectangle and style, each
-// connector's route, head and label, and each tag's rectangle.
+// connector's route, its heads (`tail` the one at `from`) and label, and each tag's rectangle.
 export function layoutOf(diagram) {
   const boxes = listOf(diagram, "boxes").map((b, i) => ({ id: b.id ?? `box-${i}`, box: b, rect: boxRect(b), style: boxStyle(b) }));
   const connectors = listOf(diagram, "connectors").map((c, i) => {
     const route = routeOf(c);
-    return { id: c.id ?? `connector-${i}`, connector: c, route, head: c.arrow === false ? null : arrowHead(route), label: labelRect(route, c.label, c.labelAt) };
+    return { id: c.id ?? `connector-${i}`, connector: c, route, head: c.arrow === false ? null : arrowHead(route), tail: c.both ? arrowHead([...route].reverse()) : null, label: labelRect(route, c.label, c.labelAt) };
   });
   const tags = listOf(diagram, "tags").map((t, i) => ({ id: t.id ?? `tag-${i}`, tag: t, rect: tagRect(t) }));
   return { boxes, connectors, tags };
@@ -263,7 +264,7 @@ export function boundsOf(diagram) {
   return union([
     ...l.boxes.map((b) => b.rect),
     ...l.tags.map((t) => t.rect),
-    ...l.connectors.flatMap((c) => [...[...c.route, ...(c.head ?? [])].map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 })), c.label]),
+    ...l.connectors.flatMap((c) => [...[...c.route, ...(c.head ?? []), ...(c.tail ?? [])].map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 })), c.label]),
   ]);
 }
 
@@ -375,6 +376,7 @@ export function scene(diagram, zoom) {
       ...c,
       route: c.route.map((p) => scaledPoint(p, z)),
       head: c.head ? c.head.map((p) => scaledPoint(p, z)) : null,
+      tail: c.tail ? c.tail.map((p) => scaledPoint(p, z)) : null,
       label: scaled(c.label, z),
     })),
     tags: l.tags.map((t) => ({ ...t, rect: scaled(t.rect, z) })),
