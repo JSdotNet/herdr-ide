@@ -5,8 +5,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AGENTS } from "../backlog-agents/agents.js";
+import { NEW_SESSION_COMMAND } from "../backlog-area/buttons.js";
+import { NEW_SESSION_FOLDER as TAKEN_FOLDER } from "../backlog-sessions/sessions.js";
 import { settingsFrom } from "./agent-settings.js";
-import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, PENDING_STARTS, RANK, REPOSITORY_LABEL, UNREAD, deliveryStateOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, reasonOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, sessionIdOf, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, RANK, REPOSITORY_LABEL, UNREAD, deliveryStateOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, reasonOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, sessionIdOf, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -61,7 +63,6 @@ test("one group per repository, in name order, rows ordered needs, working, idle
   assert.deepEqual(groups.map((g) => g.repository), ["Backlog", "Brain"]);
   assert.deepEqual(groups[0].rows.map((r) => r.title), ["asks", "busy", "idle one", "done one"]);
   assert.deepEqual(groups[0].rows.map((r) => r.needs), [true, false, false, false]);
-  assert.equal(groups[0].count, 4);
   assert.equal(groups[0].needs, 1);
 });
 
@@ -85,7 +86,6 @@ test("a plan folds its sub-sessions, live and finished, and takes their most urg
   assert.equal(planRow.plan.sessions[1].provider, "Claude");
   assert.equal(planRow.plan.sessions[1].tab, "b2");
   assert.equal(own.title, "my own");
-  assert.equal(g.count, 4);
   assert.equal(g.needs, 1);
 });
 
@@ -170,7 +170,6 @@ test("a repository's project manager heads its group and is no session row", () 
   assert.equal(group.manager.address, "pm");
   assert.equal(group.manager.repository, "JSdotNet/Backlog");
   assert.deepEqual(group.rows.map((r) => r.address), ["s1"]);
-  assert.equal(group.count, 1);
   assert.equal(isManager(manager), true);
   assert.equal(isManager(orchestrator), false);
 });
@@ -428,26 +427,25 @@ test("a claimed start takes the pick while it waits on it or nothing is picked, 
 });
 
 test("an unclaimed start shows as a Starting row in its folder's group, selected while the pick waits on it", () => {
-  const groups = [{ repository: "Backlog", rows: [{ address: "w:1", title: "old" }], count: 1, needs: 0, manager: null }];
+  const groups = [{ repository: "Backlog", rows: [{ address: "w:1", title: "old" }], needs: 0, manager: null }];
   const start = { transcriptId: ID, folder: "D:/Repos/Brain", name: "fix it" };
   const { groups: shown, selected } = withStarts(groups, [start], { repoOf: () => "Brain", terminalOf: () => null, pick: ID });
   assert.deepEqual(shown.map((g) => g.repository), ["Backlog", "Brain"]);
   assert.deepEqual(shown[1].starting, [{ key: ID, title: "fix it", selected: true }]);
-  assert.equal(shown[1].count, 1);
   assert.equal(selected, null, "no listed row is selected");
   const unnamed = withStarts(groups, [{ ...start, name: null }], { repoOf: () => "Backlog", terminalOf: () => null, pick: null });
   assert.deepEqual(unnamed.groups[0].starting, [{ key: ID, title: "New session", selected: false }]);
-  assert.equal(unnamed.groups[0].count, 2);
+  assert.equal(unnamed.groups[0].starting.length, 1);
 });
 
 test("a start whose terminal already lists is that row: no Starting row, and the row is selected for the pick", () => {
-  const groups = [{ repository: "Backlog", rows: [{ address: "w:1" }, { address: "w:9" }], count: 2, needs: 0, manager: null }];
+  const groups = [{ repository: "Backlog", rows: [{ address: "w:1" }, { address: "w:9" }], needs: 0, manager: null }];
   const start = { transcriptId: ID, folder: "D:/Repos/Backlog", name: "fix it" };
   const found = withStarts(groups, [start], { repoOf: () => "Backlog", terminalOf: () => ({ address: "w:9" }), pick: ID });
   assert.equal(found.groups[0].starting, undefined);
   assert.equal(found.selected, "w:9");
   assert.equal(withStarts(groups, [start], { repoOf: () => "Backlog", terminalOf: () => ({ address: "w:9" }), pick: null }).selected, null);
-  const plan = [{ repository: "Backlog", rows: [{ address: "w:1", plan: { sessions: [{ address: "w:9" }] } }], count: 2, needs: 0, manager: null }];
+  const plan = [{ repository: "Backlog", rows: [{ address: "w:1", plan: { sessions: [{ address: "w:9" }] } }], needs: 0, manager: null }];
   assert.equal(withStarts(plan, [start], { repoOf: () => "Backlog", terminalOf: () => ({ address: "w:9" }), pick: ID }).selected, "w:9");
 });
 
@@ -470,6 +468,16 @@ test("the project manager's row: play and stop icon buttons shipped beside the m
   assert.match(main, /managerStopCommand\(group\.manager\)/);
   assert.doesNotMatch(main, /child\("PM"\)/);
   assert.doesNotMatch(main, /\.child\(starting \? "Starting" : "Start"\)/);
+});
+
+test("a group's header carries a + that opens New session on its clone, and no session count", () => {
+  assert.ok(fs.existsSync(path.join(HERE, "new.svg")));
+  const main = fs.readFileSync(path.join(HERE, "main.js"), "utf8");
+  assert.match(main, /svg\("mods\/backlog-projects\/new\.svg"\)/);
+  assert.match(main, /cx\.stop_propagation\(\); this\.newSession\(group\)/, "a press on + does not fold the group");
+  assert.doesNotMatch(main, /group\.count/);
+  assert.equal(NEW_SESSION_FOLDER, TAKEN_FOLDER, "backlog-sessions reads the name this mod writes");
+  assert.equal(OPEN_NEW_SESSION, `backlog-area.${NEW_SESSION_COMMAND}`);
 });
 
 // Delivery state: what each row's dot says, from herdr's turn, Backlog's questions and the

@@ -2271,7 +2271,7 @@ Agents, and a group with only a project manager still shows.
 
 | Row | Is | Shows |
 | --- | --- | --- |
-| Repository | every session whose folder is in a clone or one of its worktrees, named by the clone's folder (two clones with one folder name share a group) | its name and how many live sessions; folded, a needs-you badge |
+| Repository | every session whose folder is in a clone or one of its worktrees, named by the clone's folder (two clones with one folder name share a group) | its name; folded, a needs-you badge; a **+** that opens [New session](#new-session) on its clone |
 | Session | a live terminal that reports an agent status or carries `claude.session`, not a long-running agent: one labelled `backlog.agent`, or whose launch argv runs `/loop` of an Agents skill (a label cleared or not yet written), and not a [review session](#the-review-session) (`backlog.review`) | its delivery state's dot, the reason as its tooltip, its tab's name, the provider, the needs-you badge |
 | Plan | the terminal execute-plan starts its entry sessions under (their `parent`, labelled `backlog.entry`), or one whose tab execute-plan titled `<tag>:execute-plan` or whose launch argv runs `execute-plan +<tag>` | its plan state's dot, `done / total`, and a bar marked as the plan-based task list marks it: done green, in a session yellow, ready teal |
 | Sub-session | one of the plan's entry sessions, live or finished | its delivery state's dot, its entry's status read from [the plan file](#the-plan-file) by its `backlog.entry` label; a finished one dimmed |
@@ -2324,7 +2324,9 @@ New session is a view of the Session area, Claude Desktop's New session screen, 
 `views` stack's third child, `new`, drawn by `backlog-sessions` (`props.view: "new"`). The Menu
 header's **+** expands the Session area and selects it (`layout.select { stack: "views", child:
 "new" }`). The palette's **New session** (group Backlog) does the same through `backlog-area`'s own
-command, `backlog-area.new-session`, which the first header or rail shown runs. While it shows,
+command, `backlog-area.new-session`, which the first header or rail shown runs. The **+** on a
+project's header in Projects runs that command too, with the project's clone folder chosen
+(`backlog.newSessionFolder`, cleared once taken); with no clone known, the choice stays as it was. While it shows,
 the Session header reads *New session* and draws no third tab beside Chat and Terminal; Esc, Chat or
 Terminal in that header, or picking a session in Shaping, Agents or Projects leaves it for the chat.
 It asks git about new folders only while it shows. It starts a person's own Claude session, outside Backlog's

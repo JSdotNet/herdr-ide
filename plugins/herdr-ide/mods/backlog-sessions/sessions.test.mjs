@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_PERMISSION_MODE, DEFAULT_ROOT, PENDING_STARTS, PERMISSION_MODES, RECENT_LIMIT, SHAPING_PREFIXES, UNREAD, addPendingStart,
+  DEFAULT_PERMISSION_MODE, DEFAULT_ROOT, PENDING_STARTS, PERMISSION_MODES, RECENT_LIMIT, SHAPING_PREFIXES, UNREAD, addPendingStart, askedFolder,
   DEFAULT, attachmentFolders, branchFrom, launchChoiceFrom, launchChoiceText, branchProblem, defaultFolder, effortLabel, folderChoices, modeDescription, modeLabel, projectChoices, usableRepositories, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
   shapingName, slugOf, spaceAfter, startArguments, unreadList, withUnread, worktreePlan, worktreeRoot,
 } from "./sessions.js";
@@ -392,4 +392,9 @@ test("the launch choice written is read back as itself", () => {
 test("start: Default picked while accounts exist passes the launcher's --default-account before the mode", () => {
   assert.deepEqual(startArguments({ ...BASE, configDir: null, defaultAccount: true }).argv, [...LAUNCH, "--default-account", "--permission-mode", "auto"]);
   assert.deepEqual(startArguments({ ...BASE, configDir: "D:/claude-work", defaultAccount: true }).argv, [...LAUNCH, "--config-dir", "D:/claude-work", "--permission-mode", "auto"]);
+});
+
+test("the folder a project's + asks for: slashed as the choices are, null when the ask names none", () => {
+  assert.equal(askedFolder({ folder: "D:\\Repos\\Backlog\\" }), "D:/Repos/Backlog");
+  for (const none of [null, undefined, {}, { folder: "" }, { folder: 3 }]) assert.equal(askedFolder(none), null);
 });

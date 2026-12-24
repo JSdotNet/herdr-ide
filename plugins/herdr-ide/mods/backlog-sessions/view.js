@@ -1,5 +1,6 @@
 // The New session view: the Session area's third view (layouts/backlog.json, the `views` stack's
-// `new` child), shown by the Menu header's + and the palette's "New session" (both backlog-area's).
+// `new` child), shown by the Menu header's + and the palette's "New session" (both backlog-area's),
+// and by the + on a project's header (backlog-projects), which also chooses that project's clone.
 // Picking a session in the menu while it shows turns the area to the chat (Shaping, Agents, Projects).
 // Claude Desktop's New session screen. No dialog: the area itself becomes it.
 //
@@ -70,7 +71,7 @@ import { REPOSITORIES_CHANGED, REPOSITORIES_TAB, SETTINGS_ASK, readList } from "
 import { discoverSkills } from "./skills.js";
 import { VOICE_TOOLTIP, voiceNote, voiceScript } from "./voice.js";
 import {
-  AGENT_LABEL, attachmentFolders, DEFAULT, EFFORTS, MODELS, PENDING_STARTS, PERMISSION_MODES, SESSION_LABEL,
+  AGENT_LABEL, askedFolder, attachmentFolders, DEFAULT, EFFORTS, MODELS, NEW_SESSION_FOLDER, PENDING_STARTS, PERMISSION_MODES, SESSION_LABEL,
   addPendingStart, branchFrom, cloneFolderOf, launchChoiceFrom, launchChoiceText, defaultFolder, effortLabel, folderChoices, modeDescription, modeLabel, modelLabel, newTranscriptId,
   projectChoices, rememberFolder, repositoryOf, sessionNameFrom, slashed, spaceAfter, startArguments, usableRepositories, worktreePlan, worktreeRoot,
 } from "./sessions.js";
@@ -93,6 +94,8 @@ const RESOLVE_MS = 5_000;
 // The repository list and the accounts are read again this often while the view shows, the list also
 // once it changed.
 const REPOSITORIES_MS = 60_000;
+// A folder a project's + asks for is chosen within this long.
+const ASKED_MS = 100;
 const LEAVE = "backlog_sessions_leave";
 // The folders of closed tabs' pasted images are looked for this often.
 const SWEEP_MS = 60_000;
@@ -255,6 +258,7 @@ export default class NewSessionView {
     cx.timer.every(SWEEP_MS, (cx) => cx.spawn(async () => { await this.sweepAttachments().catch(() => {}); }));
     // A viewer's save is taken within half a second; nothing is read while none is open.
     cx.timer.every(500, (cx) => this.takeAnnotated(cx));
+    cx.timer.every(ASKED_MS, (cx) => this.takeAsked(cx));
   }
 
   // The accounts the Agents tab keeps, for the account chip; unreadable is none.
@@ -356,6 +360,18 @@ export default class NewSessionView {
     this.resolve(this.folder, cx);
     this.discover(this.folder, cx);
     this.task.focus();
+  }
+
+  // Chooses the folder a project's + asked for, listed as a browsed one when no choice holds it. It
+  // waits while a start runs, which still reads the folder it started from.
+  takeAsked(cx) {
+    if (this.starting) return;
+    const folder = askedFolder(shared(NEW_SESSION_FOLDER));
+    if (!folder) return;
+    setShared(NEW_SESSION_FOLDER, null);
+    if (!this.choices().some((c) => keyOf(c.folder) === keyOf(folder))) this.picked = [folder, ...this.picked];
+    this.choose(folder, cx);
+    cx.notify();
   }
 
   // The skills Claude Code would offer in folder, read from disk off the UI thread, once per folder
@@ -687,7 +703,8 @@ export default class NewSessionView {
         this.slash = null;
         this.addDirs = [];
         this.spareBranch = branchFrom("");
-        run("layout.select", { stack: STACK, child: CHAT });
+        // A project's + pressed meanwhile keeps this view: it asked for the next session.
+        if (!askedFolder(shared(NEW_SESSION_FOLDER))) run("layout.select", { stack: STACK, child: CHAT });
       } catch (e) {
         this.error = String(e?.message ?? e);
       }
