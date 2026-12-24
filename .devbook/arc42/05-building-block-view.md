@@ -1,0 +1,46 @@
+# 05. Building Block View
+
+```meta
+c4: [system]
+related: [.devbook/arc42/03-context-and-scope.md, .devbook/arc42/adr/0001-repository.md]
+```
+
+![Containers](c4:containers)
+
+The repository ships one plugin, `herdr-ide`. The sample app `herdr-board` is no part of the IDE: it
+is a small, real application for [rehearsing plan runs](../domain/herdr-board/context.md).
+
+## The herdr IDE
+
+```meta
+c4: [system.ide]
+```
+
+![Components of the herdr IDE](c4:components)
+
+Two things hold for these components that the picture cannot show:
+
+- **A shared module is copied, never imported.** herdr lets a mod import only from its own folder. What
+  several mods need, the theme included, is copied into each, and a test keeps the copies equal.
+- **The launcher marks review sessions and unattended sessions.** The hooks read that mark. A review
+  session stays read-only, and a session not marked as unattended asks the person before it opens a
+  pull request.
+
+The table says where each component lives in `plugins/herdr-ide`. Every `backlog-` name is a folder
+in `mods/`.
+
+| Component | Mods and files |
+| --- | --- |
+| Top Bar | `backlog-topbar` |
+| Needs You | `backlog-notify` |
+| Menu | `backlog-shaping`, `backlog-agents`, `backlog-projects` |
+| Session Views | `backlog-chat`, `backlog-session`, `backlog-sessions` |
+| Tool Panes | `backlog-changes`, `backlog-devbook`, `backlog-artifacts`, `backlog-delivery`, `backlog-evidence` |
+| Queue | `backlog-queue` |
+| Agent Usage | `backlog-usage` |
+| Reviews | `backlog-reviews` |
+| Layout and Settings | `backlog-area`, `layouts/`, `mods.lock.json`, `scripts/install-mods.mjs` |
+| Theme | `theme/` |
+| Claude Launcher | `scripts/start-claude.ps1` |
+| Session Hooks | `hooks/` |
+| Review Skills | `skills/pr-walkthrough`, `skills/pr-review` |
