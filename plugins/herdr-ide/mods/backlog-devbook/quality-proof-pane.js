@@ -10,7 +10,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { colors, fontWeight, state as ink } from "./backlog-theme.js";
 import {
   ARCHITECTURE, DEFAULT_REF, NO_TEST, configuredTestingLevel, flagLabel, flagsShown, headlineOf, ladderOf, parseTrace,
-  pickRunFolder, pickTrace, proofMarkOf, proofReadingOf, ruleDocumentsOf, runFoldersOf, shapeOf, traceFilesOf,
+  pickRunFolder, pickTrace, proofMarkOf, proofReadingInSlices, ruleDocumentsOf, runFoldersOf, shapeOf, traceFilesOf,
 } from "./quality-proof.js";
 
 // The refs tried, in order: the remote's evidence branch, then a local one.
@@ -27,7 +27,7 @@ const ok = (out) => out?.code === 0 ? String(out.stdout ?? "") : null;
 // readTextFile) it also reads the rule documents — the domain requirements and invariants files
 // and arc42's quality chapter — as `chapters` [{ path, markdown }], so claims carry their headings
 // and still list without a trace, and `.devbook/config.json`'s testing level for when no trace
-// names one. Hand the answer, with the tab's contexts, to proofReadingOf.
+// names one. Hand the answer to proofReading.
 export async function readProof(root, exec, { readText = null } = {}) {
   if (!root) return { trace: null, ref: null, reason: "No git checkout to read evidence from.", chapters: [], testingLevel: 1 };
   const [found, chapters, testingLevel] = await Promise.all([readTrace(root, exec), readChapters(root, exec, readText), readLevel(root, readText)]);
@@ -249,5 +249,6 @@ function proofMark(t, reading, claim, key) {
   return box;
 }
 
-// For main.js: the reading of what readProof answered, for the tab's bounded contexts.
-export const proofReading = (answer, contexts) => proofReadingOf({ trace: answer?.trace ?? null, chapters: answer?.chapters ?? [], contexts, testingLevel: answer?.testingLevel ?? 1 });
+// For main.js: the reading of what readProof answered, a document at a time through its
+// `inSlices(items, work)`; withContexts lists the tab's bounded contexts in it.
+export const proofReading = (answer, inSlices) => proofReadingInSlices({ trace: answer?.trace ?? null, chapters: answer?.chapters ?? [], testingLevel: answer?.testingLevel ?? 1 }, inSlices);

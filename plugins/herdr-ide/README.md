@@ -621,9 +621,10 @@ terminal's), and draws it as soon as it opens. Its tab is drawn while a chapter 
 relates to the session for any reason — Referenced, Changed or Noted, or, for a project manager, read by it
 (`session-list.js` `hasContent`) — and, for a question,
 when its evidence names the devbook. With no folder known it says so rather than waiting. It calls
-the Backlog app for nothing; where the app is installed, its links open it. Parsing the chapters and their delivery states runs
-in slices of 10 ms: herdr stops a script turn that runs too long, and a whole devbook in one turn
-is more than that; a read still busy after two minutes was stopped, and the next tick starts again.
+the Backlog app for nothing; where the app is installed, its links open it. Parsing the chapters, their delivery states
+and Quality's claims runs in slices of 10 ms: herdr stops a script turn that runs too long, and a
+whole devbook in one turn is more than that; a read still busy after two minutes was stopped, and
+the next tick starts again.
 
 For a plan session, "This session" lists the `.devbook` files `origin/plan/<slug>` changed since its
 merge base with the default branch, and those each entry branch on `origin` (`<slug>/<id>`) changed
