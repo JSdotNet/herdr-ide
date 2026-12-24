@@ -1,4 +1,4 @@
-// The Devbook tab's Quality view drawn for one boundary (design artboard Quality, the desktop app's
+// The Devbook tab's Quality area drawn for one boundary (design artboard Quality, the desktop app's
 // DevbookQualityBoundaryPage.razor), laid out for a pane about 560 px wide: the source line, the
 // headline, the testing-level ladder, a bar per kind of claim by highest linked level with its
 // legend, the shape, then the claims grouped under the first flag that blocks each, one two-line
@@ -21,7 +21,7 @@ const runTexts = new Map(); // root|sha|file → a run.json's text
 const git = (exec, root, args) => exec("git", ["-C", root, ...args], { timeout: 30_000 }).catch(() => null);
 const ok = (out) => out?.code === 0 ? String(out.stdout ?? "") : null;
 
-// What the Quality view reads of a git checkout: { trace, ref, reason, chapters, testingLevel }.
+// What the Quality area reads of a git checkout: { trace, ref, reason, chapters, testingLevel }.
 // `trace` is the default branch's latest trace.json on evidence/main (origin's, else the local
 // branch), or null with `reason` saying why. `exec` is herdr's. With `readText` (herdr's
 // readTextFile) it also reads the rule documents — the domain requirements and invariants files

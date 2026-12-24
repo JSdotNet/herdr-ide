@@ -1,4 +1,4 @@
-// The Quality view's reading, held to the desktop app's own tests: DevbookQualityBoundaryTests,
+// The Quality area's reading, held to the desktop app's own tests: DevbookQualityBoundaryTests,
 // DevbookQualityKindLevelsTests, DevbookQualityLadderTests, DevbookQualityLevelsTests,
 // DevbookQualityShapeTests and the reading half of DevbookQualityViewTests, case for case, then
 // one pass over the trace evidence/main publishes.
