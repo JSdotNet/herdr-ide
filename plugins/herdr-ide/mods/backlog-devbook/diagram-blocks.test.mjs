@@ -43,7 +43,7 @@ test("kindOf reads a block's first statement", () => {
   assert.deepEqual(kindOf("classDiagram"), { kind: "class", tag: "CLASS" });
   assert.deepEqual(kindOf("flowchart LR"), { kind: "flow", tag: "FLOW" });
   assert.deepEqual(kindOf("pie"), { kind: "other", tag: "MMD" });
-  assert.ok(DRAWN.has("sequence") && DRAWN.has("state") && DRAWN.has("class") && !DRAWN.has("flow"));
+  assert.ok(DRAWN.has("sequence") && DRAWN.has("state") && DRAWN.has("class") && DRAWN.has("flow") && !DRAWN.has("er"));
   // A class diagram draws anywhere but in a model chapter, whose Model artboard draws it.
   assert.ok(drawsBlock("class") && !drawsBlock("class", { model: true }) && drawsBlock("state", { model: true }));
 });
@@ -112,7 +112,8 @@ test("hasOwnView and hasDrawnBlock: records and the quality chapter keep their s
   assert.ok(hasDrawnBlock(chapter([SEQ])));
   assert.ok(hasDrawnBlock("# A\n\n```mermaid\nclassDiagram\n```\n"));
   assert.ok(!hasDrawnBlock("# A\n\n```mermaid\nclassDiagram\n```\n", { model: true }));
-  assert.ok(!hasDrawnBlock("# A\n\n```mermaid\nflowchart LR\n```\n"));
+  assert.ok(hasDrawnBlock("# A\n\n```mermaid\nflowchart LR\n```\n"));
+  assert.ok(!hasDrawnBlock("# A\n\n```mermaid\ngantt\n```\n"));
   const list = contextDiagrams([{ path: ".devbook/arc42/adr/0038-x.md", markdown: chapter([STATE]) }], ".devbook/arc42/06-runtime-view.md");
   assert.deepEqual(list.map((d) => [d.tag, d.drawn]), [["STATE", false]]);
 });
@@ -227,7 +228,7 @@ test("contextDiagrams lists every block of the context's chapters with kind, nam
     ["CLASS", "B", "05 building block view", true],
     // A model chapter's class diagram is its Model artboard's: the row opens the chapter.
     ["CLASS", "M", "08 model", false],
-    ["FLOW", "M", "08 model", false],
+    ["FLOW", "M", "08 model", true],
   ]);
 });
 

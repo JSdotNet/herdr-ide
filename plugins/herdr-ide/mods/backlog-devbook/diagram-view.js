@@ -31,6 +31,8 @@ const WHEEL = 0.0008;
 const FOOT = 34;
 // How many diagrams keep their connector paths: the ones on screen and a few just left.
 const PATH_DIAGRAMS = 8;
+// A dashed connector's dash and gap, px.
+const DASH = [4, 3];
 
 // Sizes and positions come in the window's pixels; the layout is drawn at herdr's zoom.
 const appZoom = () => Number(settings()?.zoom) || 1;
@@ -55,7 +57,7 @@ export class DiagramSurface {
     // diagram → diagramKey(diagram), worked out once per object: every view hands the surface a
     // memoised diagram, so the key is stringified once per new diagram, not once per frame.
     this.keys = new WeakMap();
-    this.paths = new Map(); // diagramKey → Map(zoom → { lines, heads }), the latest PATH_DIAGRAMS kept
+    this.paths = new Map(); // diagramKey → Map(zoom → { lines, dashes, heads }), the latest PATH_DIAGRAMS kept
   }
 
   // The view the surface shows now, worked out against its size (or a guess before it has one).
@@ -89,7 +91,8 @@ export class DiagramSurface {
     cx?.notify();
   }
 
-  // The connectors' lines in one stroked path and their heads in one filled path, at a zoom.
+  // The connectors' solid lines in one stroked path, the dashed in another and their heads in one
+  // filled path, at a zoom; null for a path nothing is in.
   shapes(diagram, s) {
     let id = this.keys.get(diagram);
     if (id === undefined) this.keys.set(diagram, (id = diagramKey(diagram)));
@@ -101,24 +104,26 @@ export class DiagramSurface {
     const key = s.zoom.toFixed(4);
     if (!byZoom.has(key)) {
       if (byZoom.size > 8) byZoom.clear();
-      let lines = null;
-      let heads = null;
-      if (s.connectors.some((c) => c.route.length > 1)) {
+      const stroke = (dashed) => {
+        const drawn = s.connectors.filter((c) => c.route.length > 1 && Boolean(c.connector.dashed) === dashed);
+        if (!drawn.length) return null;
         const b = PathBuilder.stroke(1);
-        for (const c of s.connectors) {
-          if (c.route.length < 2) continue;
+        if (dashed) b.dash_array(DASH);
+        for (const c of drawn) {
           // Half a pixel in, so a 1 px line falls on one row of pixels rather than two.
           b.move_to(c.route[0].x + 0.5, c.route[0].y + 0.5);
           for (const p of c.route.slice(1)) b.line_to(p.x + 0.5, p.y + 0.5);
         }
-        lines = b.build();
-      }
-      if (s.connectors.some((c) => c.head)) {
+        return b.build();
+      };
+      let heads = null;
+      const tips = s.connectors.flatMap((c) => [c.head, c.tail]).filter(Boolean);
+      if (tips.length) {
         const b = PathBuilder.fill();
-        for (const c of s.connectors) if (c.head) b.add_polygon(c.head.map((p) => [p.x + 0.5, p.y + 0.5]), true);
+        for (const tip of tips) b.add_polygon(tip.map((p) => [p.x + 0.5, p.y + 0.5]), true);
         heads = b.build();
       }
-      byZoom.set(key, { lines, heads });
+      byZoom.set(key, { lines: stroke(false), dashes: stroke(true), heads });
     }
     return byZoom.get(key);
   }
@@ -200,13 +205,14 @@ export class DiagramSurface {
     const view = this.current(diagram);
     const s = scene(diagram, view.zoom);
     const z = s.zoom;
-    const { lines, heads } = this.shapes(diagram, s);
+    const { lines, dashes, heads } = this.shapes(diagram, s);
     // The layer reaches the diagram's far corner, so no path is cut at its edge.
     const bounds = boundsOf(diagram);
     const layer = div().absolute().left(view.x).top(view.y)
       .w(Math.max(1, ((bounds?.x ?? 0) + (bounds?.w ?? 0)) * z + 2))
       .h(Math.max(1, ((bounds?.y ?? 0) + (bounds?.h ?? 0)) * z + 2));
     if (lines) layer.child(window.paint_path(lines, SURFACE.line).absolute().top(0).left(0).size_full());
+    if (dashes) layer.child(window.paint_path(dashes, SURFACE.line).absolute().top(0).left(0).size_full());
     if (heads) layer.child(window.paint_path(heads, SURFACE.line).absolute().top(0).left(0).size_full());
     for (const c of s.connectors) if (c.label) layer.child(this.label(c, z));
     for (const tg of s.tags) layer.child(this.tag(tg, z));
