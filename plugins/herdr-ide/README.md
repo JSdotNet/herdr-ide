@@ -2425,17 +2425,19 @@ It asks git about new folders only while it shows. It starts a person's own Clau
 queue, never a review session: those start from a pull request's page and are held read-only
 ([the review session](#the-review-session)).
 
-In the middle, a little above it, the project select lists the repositories shown in [the IDE's
+Under the box and its chips, the project select lists the repositories shown in [the IDE's
 list](#repositories) (by short name with owner/name beside, those with no clone folder left out), then the
 recent folders that are not a repository's clone, then **Browse…** (herdr's `pickFolder`); the chosen
 one is checked, and the last folder used is chosen while it is offered, else the first repository.
 When the list is missing, cannot be read or offers no repository with a clone, the clone of every repository a
 live session works in (git's common dir), the live sessions' folders and the recent starts stand in, under a
 **Choose the repositories listed here…** row that opens the Repositories tab (*Set a clone folder…*
-when the list holds only repositories without one). At the bottom, where the chat's composer sits,
-one box — *Describe a task or ask a question*, one line high until the text needs more, Enter starts,
-Shift+Enter a new line, **+** at its left end and the chat's talk button at its right — and under it
-the chips, each with a small dropdown of its own:
+when the list holds only repositories without one). In the middle, under a greeting that follows the
+hour, sits one box, at most 720 px wide with the list — *Describe a task or ask a question*, two
+lines high until the text needs more, Enter starts, Shift+Enter a new line, **+** at its bottom left
+and the chat's talk button at its bottom right. It stays in the middle while the / menu, which takes
+the greeting's place, attachments or notes show over it. Once the session starts, the chat takes
+over with its composer at the bottom. Under the box are the chips, each with a small dropdown of its own:
 
 | Chip | Offers | Becomes |
 | --- | --- | --- |
@@ -2484,7 +2486,7 @@ found on disk:
 A skill whose frontmatter says `user-invocable: false` is left out; its description is the
 frontmatter's. Claude's built-in and claude.ai skills are on no disk, so they are not offered.
 The folder is read off the UI thread, again when the folder changes or **+** opens, and never
-while `herdr-app check` loads the mod. The menu ranks and scrolls as the chat's does, but Enter
+while `herdr-app check` loads the mod. The menu ranks and scrolls as the chat's does, with fewer rows in a short pane, but Enter
 always fills the name in, since nothing runs until the session starts; Esc closes it, and a second
 Esc leaves the view.
 

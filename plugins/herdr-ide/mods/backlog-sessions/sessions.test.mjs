@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_PERMISSION_MODE, DEFAULT_ROOT, PENDING_STARTS, PERMISSION_MODES, RECENT_LIMIT, SHAPING_PREFIXES, UNREAD, addPendingStart, askedFolder,
-  DEFAULT, attachmentFolders, branchFrom, launchChoiceFrom, launchChoiceText, branchProblem, defaultFolder, effortLabel, folderChoices, modeDescription, modeLabel, projectChoices, usableRepositories, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
+  DEFAULT, attachmentFolders, branchFrom, launchChoiceFrom, launchChoiceText, branchProblem, defaultFolder, effortLabel, folderChoices, greeting, modeDescription, modeLabel, projectChoices, usableRepositories, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
   shapingName, slugOf, spaceAfter, startArguments, unreadList, withUnread, worktreePlan, worktreeRoot,
 } from "./sessions.js";
 import { attachmentsFrom, composeMessage } from "./attachments.js";
@@ -397,4 +397,9 @@ test("start: Default picked while accounts exist passes the launcher's --default
 test("the folder a project's + asks for: slashed as the choices are, null when the ask names none", () => {
   assert.equal(askedFolder({ folder: "D:\\Repos\\Backlog\\" }), "D:/Repos/Backlog");
   for (const none of [null, undefined, {}, { folder: "" }, { folder: 3 }]) assert.equal(askedFolder(none), null);
+});
+
+test("the greeting over the New session box follows the hour", () => {
+  const at = { 0: "Working late?", 4: "Working late?", 5: "Good morning", 11: "Good morning", 12: "Good afternoon", 17: "Good afternoon", 18: "Good evening", 21: "Good evening", 22: "Working late?" };
+  for (const [hour, line] of Object.entries(at)) assert.equal(greeting(Number(hour)), line, hour);
 });

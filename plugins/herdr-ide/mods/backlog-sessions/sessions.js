@@ -375,6 +375,13 @@ const BRANCH_MAX = 40;
 const firstLine = (message) => String(message ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
 const words = (text, n) => text.split(/\s+/).filter(Boolean).slice(0, n).join(" ");
 
+// The line over the New session box, for an hour of the day (0-23).
+export function greeting(hour) {
+  if (hour < 5 || hour >= 22) return "Working late?";
+  if (hour < 12) return "Good morning";
+  return hour < 18 ? "Good afternoon" : "Good evening";
+}
+
 // The tab name a first message gives: its first words; a Shaping prefix it starts with is kept
 // as `<PREFIX>: …`, so the session lists in Shaping. Null for an empty message.
 export function sessionNameFrom(message) {
