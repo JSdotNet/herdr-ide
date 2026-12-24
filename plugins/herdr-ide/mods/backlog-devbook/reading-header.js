@@ -79,7 +79,7 @@ const numberOf = (path) => /^(\d{3,})-/.exec(String(path).split("/").at(-1) ?? "
 // org one under adr/guidelines/ (both folders number from 0001), else its kind tag and name, and
 // the section it points into.
 export function chapterLabel(path, anchor = "") {
-  if (areaOf(path) === "adr" && numberOf(path)) {
+  if (kindTagOf(path) === "ADR" && numberOf(path)) {
     return /\/adr\/guidelines\//i.test(String(path).replace(/\\/g, "/")) ? `Guideline ${numberOf(path)}` : `ADR ${numberOf(path)}`;
   }
   const tag = kindTagOf(path);
@@ -122,7 +122,7 @@ export function linksOf(model, { models = [], entries = [] } = {}) {
   };
 
   const documenting = (element) => {
-    const rank = (m) => (areaOf(m.path) === "c4" ? 0 : areaOf(m.path) === "arc42" ? 1 : 2);
+    const rank = (m) => (kindTagOf(m.path) === "C4" ? 0 : areaOf(m.path) === "arc42" && kindTagOf(m.path) !== "ADR" ? 1 : 2);
     return models
       .filter((m) => canonicalPath(m.path).toLowerCase() !== self && listOf(m.meta?.c4).includes(element))
       .sort((a, b) => rank(a) - rank(b) || a.path.localeCompare(b.path))[0]?.path ?? null;
@@ -142,7 +142,7 @@ export function linksOf(model, { models = [], entries = [] } = {}) {
   const ownFiles = new Set(own.map((c) => (c.path ?? "").toLowerCase()).filter(Boolean));
 
   for (const m of models) {
-    if (areaOf(m.path) !== "adr" || canonicalPath(m.path).toLowerCase() === self) continue;
+    if (kindTagOf(m.path) !== "ADR" || canonicalPath(m.path).toLowerCase() === self) continue;
     if (!listOf(m.meta?.related).some((r) => canonicalPath(r).toLowerCase() === self)) continue;
     if (ownFiles.has(m.path.toLowerCase())) continue;
     push({ key: `ch:${m.path.toLowerCase()}#`, kind: "adr", label: chapterLabel(m.path), tooltip: m.title ? `${m.path} — ${m.title}` : m.path, path: m.path });

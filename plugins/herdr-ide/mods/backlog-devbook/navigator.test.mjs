@@ -1,8 +1,8 @@
-// node --test navigator.test.mjs — the area chips, the state toggles and the tree rows.
+// node --test navigator.test.mjs — the areas, the state toggles and the tree rows.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { AREAS, AREA_GLYPHS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, domainPartOf, isViewArea, kindTagOf, navigatorOf, relatedIn, shownOf, unitsOf } from "./navigator.js";
+import { AREAS, AREA_GLYPHS, DEFAULT_AREA, GLYPH_SIZE, VIEWS, areaCounts, areaFor, areaGlyphOf, areaOf, domainPartOf, kindTagOf, navigatorOf, placeLabel, relatedIn, shownOf, unitsOf } from "./navigator.js";
 import { devbookOf, statusOf } from "./devbook-source.js";
 import { chip, colors, delivery as tones, state, statusTones } from "./backlog-theme.js";
 import { STATES } from "./delivery-state.js";
@@ -41,12 +41,13 @@ const DELIVERY = new Map([
 ]);
 const rowOf = (nav, label) => nav.rows.find((r) => r.label === label);
 
-test("there is no area of everything: each chapter is in one list area, and C4 and Quality are views", () => {
-  assert.deepEqual(AREAS.map((a) => a.label), ["Domain", "arc42", "ADR", "C4", "Quality", "Tech", "Design", "AI"]);
-  assert.deepEqual(AREAS.filter((a) => isViewArea(a.key)).map((a) => a.key), ["c4", "quality"]);
+test("there is no area of everything: each chapter is in its folder's area, and C4 and Quality are Architecture's views", () => {
+  assert.deepEqual(AREAS.map((a) => a.label), ["Domain", "Architecture", "Tech", "Design", "AI"]);
+  assert.deepEqual(VIEWS.map((v) => [v.key, v.area]), [["c4", "arc42"], ["quality", "arc42"]]);
+  assert.deepEqual([placeLabel("arc42"), placeLabel("arc42", "c4"), placeLabel("tech")], ["Architecture", "C4", "Tech"]);
   assert.equal(DEFAULT_AREA, "domain");
   assert.equal(areaOf(".devbook/domain/work/context.md"), "domain");
-  assert.equal(areaOf(".devbook/arc42/adr/0001-local-first.md"), "adr");
+  assert.equal(areaOf(".devbook/arc42/adr/0001-local-first.md"), "arc42");
   assert.equal(areaOf(".devbook/arc42/c4/containers.md"), "arc42");
   assert.equal(areaOf(".devbook/arc42/10-quality-requirements.md"), "arc42");
   assert.equal(areaOf(".devbook/arc42/tdr/0001-debt.md"), "arc42");
@@ -67,16 +68,16 @@ test("kind tags: CTX, DOM, MOD, INV, FEAT, REQ in the domain; ADR, ARC, C4, QS i
   assert.deepEqual(domainPartOf(".devbook/domain/work/domain.task.invariants.md"), { part: "invariants", aggregate: "task" });
 });
 
-test("the area menu counts the chapters per list area, a view none; one is selected", () => {
+test("the area menu counts the chapters per area; one is selected", () => {
   const nav = navigatorOf(tree, { delivery: DELIVERY, area: "domain" });
   assert.deepEqual(nav.areas.map((a) => [a.label, a.count]), [
-    ["Domain", 10], ["arc42", 4], ["ADR", 2], ["C4", null], ["Quality", null], ["Tech", 1], ["Design", 1], ["AI", 1],
+    ["Domain", 10], ["Architecture", 6], ["Tech", 1], ["Design", 1], ["AI", 1],
   ]);
   assert.deepEqual(nav.areas.filter((a) => a.selected).map((a) => a.key), ["domain"]);
-  assert.equal(navigatorOf(tree, { query: "sqlite" }).areas.find((a) => a.key === "adr").count, 1);
+  assert.equal(navigatorOf(tree, { query: "sqlite" }).areas.find((a) => a.key === "arc42").count, 1);
   // A worktree's tree holds the picked area alone: the counts come from every path instead.
   const counted = areaCounts(PATHS);
-  assert.deepEqual(counted, { domain: 10, arc42: 4, adr: 2, tech: 1, design: 1, ai: 1 });
+  assert.deepEqual(counted, { domain: 10, arc42: 6, tech: 1, design: 1, ai: 1 });
   const arc42Only = devbookOf(PATHS.filter((p) => areaOf(p) === "arc42").map((p) => chapter(p)));
   assert.equal(navigatorOf(arc42Only, { area: "arc42", counts: counted }).areas.find((a) => a.key === "domain").count, 10);
   // A search counts only the tree: the picked area, the others unknown.
@@ -85,12 +86,11 @@ test("the area menu counts the chapters per list area, a view none; one is selec
   assert.equal(searched.find((a) => a.key === "arc42").count, 1);
 });
 
-test("a session opens on the area of its first related chapter in a list, else Domain", () => {
+test("a session opens on the area of its first related chapter, else Domain", () => {
   assert.equal(areaFor([".devbook/arc42/01-introduction-and-goals.md", ".devbook/domain/work/context.md"]), "arc42");
-  assert.equal(areaFor(["README.md", ".devbook/arc42/adr/0002-sqlite.md"]), "adr");
+  assert.equal(areaFor(["README.md", ".devbook/arc42/adr/0002-sqlite.md"]), "arc42");
   assert.equal(areaFor([]), "domain");
   assert.equal(areaFor(null), "domain");
-  assert.deepEqual(navigatorOf(tree, { area: "c4" }).rows, [], "a view area lists nothing");
 });
 
 test("the domain groups by context, then by aggregate: Domain, Model, Invariants, Features, Requirements", () => {
@@ -129,7 +129,7 @@ test("the toggles count each requirement and invariant, and a chapter without an
   assert.deepEqual(nav.states.map((s) => [s.label, s.count, s.on]), [
     ["Built", 64, true], ["Building", 2, true], ["Planned", 27, true], ["Drift", 1, true],
   ]);
-  assert.deepEqual(navigatorOf(tree, { delivery: DELIVERY, area: "adr" }).states.map((s) => s.count), [0, 1, 0, 0]);
+  assert.deepEqual(navigatorOf(tree, { delivery: DELIVERY, area: "arc42" }).states.map((s) => s.count), [0, 1, 0, 0]);
   assert.equal(unitsOf(undefined), null);
   assert.deepEqual(unitsOf({ state: "drift", counts: counts(0, 0, 0, 0) }), counts(0, 0, 0, 1));
   // A verdict on the file itself drifts the chapter while every rule in it is built.
@@ -165,11 +165,22 @@ test("a closed group sums the notes and the bars under it; a search opens every 
   assert.ok(navigatorOf(tree, { area: "domain", collapsed, query: "model" }).rows.some((r) => r.path?.endsWith("model.task.md")));
 });
 
-test("an area lists its own chapters at the top; ADR, a subfolder, lists that subfolder's", () => {
-  const arc42 = navigatorOf(tree, { area: "arc42" });
-  assert.deepEqual(arc42.rows.filter((r) => !r.group).map((r) => r.tag).sort(), ["ARC", "ARC", "C4", "QS"]);
-  const adr = navigatorOf(tree, { area: "adr" });
-  assert.deepEqual(adr.rows.map((r) => [r.depth, r.tag]), [[0, "ADR"], [0, "ADR"]]);
+test("Architecture lists its views, its own chapters, then a group per subfolder, the decision records among them", () => {
+  const rows = navigatorOf(tree, { area: "arc42" }).rows;
+  assert.deepEqual(rows.map((r) => [r.depth, r.view ?? r.tag ?? r.label]), [
+    [0, "c4"], [0, "quality"], [0, "ARC"], [0, "QS"],
+    [0, "ADR"], [1, "ADR"], [1, "ADR"], [0, "C4 chapters"], [1, "C4"], [0, "TDR"], [1, "ARC"],
+  ]);
+  assert.equal(rows.find((r) => r.group && r.label === "ADR").key, ".devbook/arc42/adr");
+});
+
+test("a view row stays under the state toggles, follows the search, and leaves with Only these", () => {
+  const viewsOf = (options) => navigatorOf(tree, { delivery: DELIVERY, area: "arc42", ...options }).rows.filter((r) => r.view).map((r) => r.view);
+  assert.deepEqual(viewsOf({ off: new Set(["built", "building", "planned", "drift"]) }), ["c4", "quality"]);
+  assert.deepEqual(viewsOf({ query: "qual" }), ["quality"]);
+  assert.deepEqual(viewsOf({ query: "sqlite" }), []);
+  assert.deepEqual(viewsOf({ related: new Set(), only: true }), []);
+  assert.deepEqual(viewsOf({ area: "domain" }), []);
 });
 
 test("every colour the tab draws comes from the theme: the delivery scale, the chips and the status pills", () => {
@@ -196,7 +207,7 @@ test("a chapter related to the session, and each group holding one, carries the 
 test("a legacy root-level .arc42/ chapter is in its area", () => {
   assert.equal(areaOf(".arc42/10-quality-requirements.md"), "arc42");
   assert.equal(kindTagOf(".arc42/10-quality-requirements.md"), "QS");
-  assert.equal(areaOf(".arc42/adr/0001-local-first.md"), "adr");
+  assert.equal(areaOf(".arc42/adr/0001-local-first.md"), "arc42");
   assert.equal(areaOf(".arc42/05-building-block-view.md"), "arc42");
   assert.equal(kindTagOf(".domain/work/model.task.md"), "MOD");
   assert.equal(areaOf("README.md"), null);
@@ -207,10 +218,9 @@ test("a chapter at the top of the domain folder is labelled with its name, not i
   assert.ok(navigatorOf(top).rows.filter((r) => !r.group).every((r) => typeof r.label === "string" && r.label));
 });
 
-test("the five folder areas wear the desktop's glyphs in the area menu; no tree row does", async () => {
+test("the five areas wear the desktop's glyphs in the area menu; no tree row does", async () => {
   const nav = navigatorOf(tree);
   assert.deepEqual(nav.areas.filter((a) => a.glyph).map((a) => a.key), ["domain", "arc42", "tech", "design", "ai"]);
-  assert.equal(nav.areas.find((a) => a.key === "adr").glyph, null);
   assert.equal(areaGlyphOf("domain"), "mods/backlog-devbook/area-domain.svg");
   assert.equal(areaGlyphOf("toString"), null);
   assert.ok(nav.rows.every((r) => !r.glyph), "an area's own tops are its subfolders");
@@ -231,13 +241,8 @@ test("This session lists the related chapters of the picked area alone", () => {
     { path: ".devbook/arc42/adr/0002-sqlite.md" },
     { path: ".devbook/tech/shared.md" },
   ];
-  assert.deepEqual(relatedIn(rows, "tech"), { rows: [rows[3]], elsewhere: [{ label: "arc42", count: 2 }, { label: "ADR", count: 1 }] });
-  assert.deepEqual(relatedIn(rows, "arc42").rows, [rows[0], rows[1]], "a decision record is ADR's, not arc42's");
-  assert.deepEqual(relatedIn(rows.slice(0, 2), "tech"), { rows: [], elsewhere: [{ label: "arc42", count: 2 }] });
-});
-
-test("a view area holds no related chapter of its own", () => {
-  const rows = [{ path: ".devbook/arc42/10-quality-requirements.md" }];
-  for (const view of ["c4", "quality"]) assert.deepEqual(relatedIn(rows, view), { rows: [], elsewhere: [{ label: "arc42", count: 1 }] });
+  assert.deepEqual(relatedIn(rows, "tech"), { rows: [rows[3]], elsewhere: [{ label: "Architecture", count: 3 }] });
+  assert.deepEqual(relatedIn(rows, "arc42").rows, rows.slice(0, 3), "a decision record is Architecture's");
+  assert.deepEqual(relatedIn(rows.slice(0, 2), "tech"), { rows: [], elsewhere: [{ label: "Architecture", count: 2 }] });
   assert.deepEqual(relatedIn(null, "tech"), { rows: [], elsewhere: [] }, "not read yet");
 });

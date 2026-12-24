@@ -133,7 +133,7 @@ function targetOf(model, request, held) {
 
 // Opens the view for a request — { view }, { element } or { area } — reading the workspace again.
 // `otherwise(cx)` runs when a view's key opens no level here, or the workspace cannot be read.
-// The level and focus last shown are kept for the area chip, even after a chapter closed the view.
+// The level and focus last shown are kept for the C4 row, even after a chapter closed the view.
 export function openC4(tab, request, cx, otherwise = null) {
   const root = tab.root ?? null;
   const worktree = tab.source === "worktree";

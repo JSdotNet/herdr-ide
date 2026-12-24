@@ -632,13 +632,13 @@ lists arc42 chapters 1, 2 and 10, the ones it reads. Either way it draws those o
 
 | Part | Shows | Through |
 | --- | --- | --- |
-| Bar | one 40 px row, the design's Compact artboard: the area menu's button (the picked area's glyph, name and count), the search, and the delivery-state filter's button, badged with how many states are off; the filter is not drawn for a view area | — |
-| Area menu | Domain, arc42, ADR, C4, Quality, Tech, Design, AI, each with its chapter count — C4 and Quality marked as views. One area is always picked, and there is none of everything: the tab opens on the area of the session's first related chapter, else Domain, until the reader picks one. Only the picked area's chapters are read; the others are counted from the file list, and while a search is typed only the picked area is counted. Domain, arc42, Tech, Design and AI lead with the desktop's `DevbookAreaIcon` glyph — Lucide's boxes, landmark, cpu, palette and sparkles — drawn at 14 px as a stroke SVG | `area-<key>.svg` beside the mod |
+| Bar | one 40 px row, the design's Compact artboard: the area menu's button (the picked area's glyph, name and count), the search, and the delivery-state filter's button, badged with how many states are off; the filter is not drawn while a view is open | — |
+| Area menu | Domain, Architecture (the `arc42/` folder), Tech, Design, AI, each with its chapter count. One area is always picked, and there is none of everything: the tab opens on the area of the session's first related chapter, else Domain, until the reader picks one. Only the picked area's chapters are read; the others are counted from the file list, and while a search is typed only the picked area is counted. Each leads with the desktop's `DevbookAreaIcon` glyph — Lucide's boxes, landmark, cpu, palette and sparkles — drawn at 14 px as a stroke SVG | `area-<key>.svg` beside the mod |
 | Search | filters the picked area's list to the chapters whose name or path holds every word | — |
 | States | the filter's popover: Built, Building, Planned and Drift toggles with their counts; a state toggled off is struck through and its chapters, requirements and invariants leave the list | the delivery states below |
-| This session | a 30 px strip under the bar: a teal dot, "This session", the session's name and its entry's title and how many of its related chapters are in the picked area (`1 of 3 chapters`, or `3 chapters` when all are), and an "Only these" toggle that narrows the list to them. Pressed, it unfolds into each related chapter of the picked area — with none there it names the areas that hold them, as it does for a view area — with an 8 px dot in its sync verdict's ink — the header badge's verdict, none when it has none — and a chip per reason | see below |
-| Body | one region under the strip, its scrollbar always drawn: the picked area's list; an open chapter, under a back bar that returns to the area; the C4 view; or Quality's proof per boundary | — |
-| List | the picked area's subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); arc42 holds its C4 chapters and its quality chapter, ADR its decision records; each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), the picked area's chapters read with `readTextFile`; read again every 30 seconds and when another area is picked |
+| This session | a 30 px strip under the bar: a teal dot, "This session", the session's name and its entry's title and how many of its related chapters are in the picked area (`1 of 3 chapters`, or `3 chapters` when all are), and an "Only these" toggle that narrows the list to them. Pressed, it unfolds into each related chapter of the picked area — with none there it names the areas that hold them — with an 8 px dot in its sync verdict's ink — the header badge's verdict, none when it has none — and a chip per reason | see below |
+| Body | one region under the strip, its scrollbar always drawn: the picked area's list; an open chapter, under a back bar that returns to the list or view it was opened from; or the C4 view or Quality's proof per boundary, under a back bar that returns to the Architecture list, or to the chapter a C4 view was opened from | — |
+| List | the picked area's subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); Architecture opens with a row each for the C4 and Quality views — kept by the state toggles, dropped by "Only these" and by a search they do not match — then the arc42 chapters and a group per subfolder, ADR, ADR guidelines, C4 chapters and TDR among them; each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), the picked area's chapters read with `readTextFile`; read again every 30 seconds and when another area is picked |
 | Quality | the desktop's Quality tab: a boundary picker — Architecture, then each bounded context, each with how many of its claims block the next testing level — over the boundary's proof: the trace's commit, run and testing level, the blocking count, the testing-level ladder, a bar per kind of claim by highest linked level, its shape, then its claims grouped by the first flag that blocks them, each row with its level chips, proof mark and level-tagged flags. A claim opens its chapter's Requirement view at that rule, its card shown | the latest `trace.json` on `origin/evidence/main` (else `evidence/main`), `git show` from the session's checkout; the domain requirements and invariants files and arc42 10 with `readTextFile`; `mods/backlog-devbook/quality-proof.js` ports `Backlog.Modules.Devbook/Quality`, held by `quality-proof.test.mjs`; an untraced claim carries no `no run` or `stale run` flag, since herdr has no scenario catalog to check runs against |
 | Notes | each chapter's open notes, left from any worktree of the repository; in the reading pane, each section's too — see [Chapter notes](#chapter-notes) | `<herdr app home>/backlog/change-notes.json`, read every 2 seconds and at once after a note is saved or sent |
 | Chapter header | the chapter's path in mono 11 px, its kind tag and title, then a chip row: its status, its sync verdict, the session's reasons and its open notes — see below | the chapter's own `meta`, the verdicts, "This session" and the note counts |
@@ -650,7 +650,7 @@ lists arc42 chapters 1, 2 and 10, the ones it reads. Either way it draws those o
 
 What reaches across areas — a decision record's touches, the quality chapter's journeys, the C4
 view's DOCUMENTED BY and the LINKS row's reverse scan — reads every chapter of the worktree on its
-first need (opening a record or the quality chapter, picking C4) and holds them five minutes; until
+first need (opening a record or the quality chapter, or the C4 view) and holds them five minutes; until
 then the LINKS row scans the picked area alone.
 
 A project manager, and a worktree with no chapter under `.devbook/`, read the default branch with
@@ -796,7 +796,6 @@ again. A selection takes a note in either, left on the section it starts in:
 
 | Part | Shows |
 | --- | --- |
-| Strip | above the header, twelve 28 px cells 01–12: the open chapter filled in the accent, one in "This session" outlined teal (`#7FD1C1`), one the devbook lacks dimmed; a cell opens its chapter |
 | Breadcrumb | the chapter as `05 Building Block View`, then `›` and the picked section; the chapter's name shows the whole chapter again |
 | In this chapter | each `##` and `###` (indented), `C4` beside one whose own lines hold a C4 image; a row shows only that section, its subsections included, and picked again the whole chapter |
 | Body | the chapter's Markdown, split at each `![title](c4:<view>)` line outside a fence, which becomes a dashed card — C4, the title, "· embedded view" and Open view → |
@@ -806,7 +805,7 @@ Open view opens the C4 view below at the view's level and scope. A dynamic or de
 a key the workspace does not define, or a session with no worktree still reads as Markdown: the
 chapter under `arc42/c4/` named for the view, or whose `c4` lists it, else this chapter switched
 to its Markdown.
-`mods/backlog-devbook/arc42-view.js` reads the strip, sections, breadcrumb, blocks and modules as
+`mods/backlog-devbook/arc42-view.js` reads the sections, breadcrumb, blocks and modules as
 pure functions, held by `arc42-view.test.mjs`;
 `arc42-pane.js` draws them.
 
@@ -884,9 +883,8 @@ repository, each read off its transcript at most every five minutes, no new one 
 entry in progress that no session open in herdr works on marks nothing.
 
 `mods/backlog-devbook/navigator.js` turns the tree, the delivery and the reader's choices into the
-area menu, the toggles and the rows, held by `navigator.test.mjs`. An area is a chapter's folder,
-with arc42 split into `adr/` (ADR) and the rest; C4 and Quality are views and hold no chapter. A
-toggle counts
+area menu, the toggles and the rows, held by `navigator.test.mjs`. An area is a chapter's
+folder; C4 and Quality are views of Architecture and hold no chapter. A toggle counts
 each requirement and invariant, and a chapter as one in its own state when it has none or when no
 rule of it carries that state (a verdict on the file). The kind tags are
 CTX (`context.md`, `dependencies.md`), DOM, MOD, INV, FEAT and REQ in the domain, and ADR, C4, QS
@@ -951,7 +949,7 @@ finds and parses the blocks, lays a sequence out and finds the changed steps as 
 held by `diagram-blocks.test.mjs`; `diagram-block-view.js` draws them.
 
 The C4 view, the design's C4 artboard, takes the reading pane in place of a chapter; opening a
-chapter closes it, and that chapter's back bar opens it again. The C4 area opens it where it was last left, at Context the first time; a
+chapter closes it, and that chapter's back bar opens it again. The C4 row of the Architecture list opens it where it was last left, at Context the first time; a
 C4 card's Open view at its view; a C4 link chip at its element — a component at Components, a
 container at Containers, anything else at Context. Top to bottom:
 

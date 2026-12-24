@@ -1,4 +1,4 @@
-// The Devbook tab's Quality area, read the way the desktop app's Quality tab reads it
+// The Devbook tab's Quality view, read the way the desktop app's Quality tab reads it
 // (Backlog.Modules.Devbook/Quality, DevbookQualityReading.cs, DevbookTraceTable.cs): per boundary —
 // Architecture first, then each bounded context — the claims that block the repository's next
 // testing level, a stacked bar per kind by highest linked level, the shape the levels make, the
