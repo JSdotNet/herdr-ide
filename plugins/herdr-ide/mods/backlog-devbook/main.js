@@ -59,6 +59,7 @@ import { canonicalPath, chapterDelivery, deliveryContext, verdictsOf } from "./d
 import { AREAS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, behaviourFilesOf, isViewArea, navigatorOf, placeLabel, relatedIn } from "./navigator.js";
 import { rowsOf } from "./behaviour.js";
 import { LINES, behaviourPane, readBehaviour } from "./behaviour-pane.js";
+import { beginProofRead, proofReadDue, withContexts } from "./quality-proof.js";
 import { proofPane, proofReading, readProof } from "./quality-proof-pane.js";
 import { backlogLinkOf, bodyStart, chapterVerdict, headerOf, linksOf } from "./reading-header.js";
 import { metaRunsOf, sectionMetaOf } from "./section-meta.js";
@@ -172,7 +173,7 @@ export default class DevbookTab extends View {
     this.menuOpen = false; // the area menu
     this.filterOpen = false; // the delivery-state popover
     this.sessionOpen = false; // "This session" unfolded under its strip
-    this.proof = null; // the Quality area: { root, answer, reading, selected, reason, pickOpen }
+    this.proof = null; // the Quality area: { root, reading, selected, reason, pickOpen, loadingSince }
     this.behaviour = null; // the Behaviour view held: { context, label, root, unfolded, rung, from, graph, problem }
     this.behaviourSeq = 0;
     this.behaviourScroll = ScrollHandle.new();
@@ -318,9 +319,10 @@ export default class DevbookTab extends View {
       Object.assign(this, { root, repository, c4: null, proof: null, behaviour: null, source: null, listing: null, chapters: null, local: null, paths: null, counts: null, everything: null, areaRead: null, related: null, delivery: new Map(), verdicts: null, treeAt: 0, open: null, selection: null, said: null, problem: null, modelState: null });
       if (!root && !repository) return true;
     }
-    // The Quality view of a session just switched to reads its own checkout's proof.
-    const proofDue = this.area === "quality" && root && this.proof?.root !== root;
-    if (proofDue) await this.loadQuality();
+    // The Quality area of a session just switched to reads its own checkout's proof, and a read
+    // that was stopped mid-way starts again.
+    const proofDue = this.area === "quality" && root && proofReadDue(this.proof, root, Date.now(), STUCK_MS);
+    if (proofDue) await this.loadQuality(cx);
     if ((!root && !repository) || Date.now() - this.treeAt < TREE_MS) return proofDue;
     await this.readTree(cx);
     if (this.behaviour) await this.loadBehaviour(cx);
@@ -537,8 +539,8 @@ export default class DevbookTab extends View {
     // A chapter open from another area keeps its delivery states.
     const open = this.open;
     if (open?.markdown && !delivery.has(open.path)) delivery.set(open.path, chapterDelivery(open.path, open.markdown, context));
-    // Quality read before the paths named every context: read its boundaries again with them.
-    if (pathsArrived && this.proof?.root === root && this.proof.answer) this.proof = { ...this.proof, reading: proofReading(this.proof.answer, this.contextsOf()) };
+    // Quality read before the paths named every context: its boundaries are listed again with them.
+    if (pathsArrived && this.proof?.root === root && this.proof.reading) this.proof = { ...this.proof, reading: withContexts(this.proof.reading, this.contextsOf()) };
     this.local = files.map((f) => f.chapter);
     this.chapters = devbookOf(this.local, this.noteCountOf());
     this.delivery = delivery;
@@ -705,8 +707,7 @@ export default class DevbookTab extends View {
   // read from the session's checkout, held per commit by readProof.
   openQuality(cx) {
     cx.spawn(async (cx) => {
-      await this.loadQuality();
-      cx.notify();
+      await this.loadQuality(cx);
     });
   }
 
@@ -715,21 +716,26 @@ export default class DevbookTab extends View {
     return [...new Set(this.allPaths().map((p) => /^\.devbook\/domain\/([^/]+)\//.exec(p)?.[1]).filter(Boolean))];
   }
 
-  // Reads the proof for this.root once per root; readProof holds the trace per evidence commit.
-  async loadQuality() {
+  // Reads the proof for this.root; readProof holds the trace per evidence commit. A read under way
+  // is not begun twice, and only the latest one begun writes its answer.
+  async loadQuality(cx) {
     const root = this.root;
-    const held = this.proof?.root === root ? this.proof : null;
-    if (held?.loading) return;
-    this.proof = { root, answer: held?.answer ?? null, reading: held?.reading ?? null, selected: held?.selected ?? null, reason: null, pickOpen: false, loading: true };
+    const begun = beginProofRead(this.proof, root, Date.now(), STUCK_MS);
+    if (!begun) return;
+    this.proof = begun;
+    cx.notify();
+    const latest = () => this.root === root && this.proof?.root === root && this.proof.loadingSince === begun.loadingSince;
     try {
       if (!root) throw new Error("This session has no git checkout to read the evidence branch from.");
       const answer = await readProof(root, exec, { readText: readTextFile });
-      if (this.root !== root) return;
-      const reading = proofReading(answer, this.contextsOf());
-      this.proof = { ...this.proof, answer, reading, reason: answer?.trace ? null : answer?.reason ?? "No trace on the evidence branch.", loading: false };
+      if (!latest()) return;
+      const reading = await proofReading(answer, (items, work) => inSlices(items, work, cx));
+      if (!latest()) return;
+      this.proof = { ...this.proof, reading: withContexts(reading, this.contextsOf()), reason: answer?.trace ? null : answer?.reason ?? "No trace on the evidence branch.", loadingSince: null };
     } catch (e) {
-      if (this.root === root) this.proof = { ...this.proof, reason: failure(e), loading: false };
+      if (latest()) this.proof = { ...this.proof, reason: failure(e), loadingSince: null };
     }
+    cx.notify();
   }
 
   // The open chapter read again, with its "changed here" marks.
