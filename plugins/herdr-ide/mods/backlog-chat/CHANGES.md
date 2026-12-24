@@ -54,6 +54,7 @@ passed `herdr-app check` and opened on Windows (`../../docs/rehearsal.md`).
 | `image-viewer.js` | The image viewer's header ends in a × that closes it, while viewing and drawing alike; strokes not saved are dropped, as with Esc. Off while a save runs. |
 | `main.js`, `markdown.js`, `markdown.test.mjs` | "Recommendation" and "Recommendations", capitalised, are highlighted in the accent colour in Claude's text, but not in code, an HTML block or a link's address (`recommendationRanges`, which shares the code scan of `hardBreaks`), nor in a message while it shows search hits (`node --test markdown.test.mjs`). |
 | `main.js` | The fork button of a message and the copy button of a code block show only while the pointer rests on their message or block; a copy's tick stays until it is over ([Buttons on hover](../../README.md#buttons-on-hover)). |
+| `main.js` | The right-click menu is drawn with `Popup`, so the messages it covers take no hover or press |
 
 The shared keys the original writes (`chat.look`, `chat.views`, `chat.flipped`, …) keep their
 names, so a person moving from `claude-chat` keeps their chat settings. Run one of the two, not
