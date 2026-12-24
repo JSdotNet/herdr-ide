@@ -181,6 +181,12 @@ for (const mod of ["backlog-projects", "backlog-notify"]) {
   });
 }
 
+// The Delivery tab and the Devbook open a backlog:// link the same way.
+test("mods/backlog-devbook/open-link.js is mods/backlog-delivery/open-link.js, unchanged", () => {
+  const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "open-link.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("backlog-devbook"), read("backlog-delivery"), "edit mods/backlog-delivery/open-link.js and copy it to mods/backlog-devbook/open-link.js");
+});
+
 // A plan's file is read by one reader: backlog-delivery's plan-file.js, copied into the Projects menu.
 test("mods/backlog-projects/plan-file.js is mods/backlog-delivery/plan-file.js, unchanged", () => {
   const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "plan-file.js"), "utf8").replace(/\r\n/g, "\n");

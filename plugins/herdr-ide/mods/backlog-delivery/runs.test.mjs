@@ -225,3 +225,19 @@ test("node failing to name the moved folder is asked again later", async () => {
   now += 5 * 60_000;
   assert.equal(await reader.movedTo(), "/home/state");
 });
+
+test("a run carries the question Backlog has open at its gate, and the project manager's hold before it", () => {
+  const read = (validationQuestion) => runFrom(JSON.stringify({ id: "r", status: "in_progress", validationQuestion }), { surface: "backlog" }).validation;
+  assert.deepEqual(read({ notificationId: "q1", answered: false, closed: false, armed: false }), { question: "q1", dismissed: false, heldUntil: null });
+  assert.deepEqual(read({ armed: true, heldAt: "2026-12-24T01:39:59.909Z", heldUntil: "2026-12-24T02:09:16.930Z" }), { question: null, dismissed: false, heldUntil: "2026-12-24T02:09:16.930Z" });
+  assert.deepEqual(read({ notificationId: "q1", dismissed: true }), { question: null, dismissed: true, heldUntil: null });
+  for (const settled of ["answered", "closed"]) assert.equal(read({ notificationId: "q1", [settled]: true }), null, settled);
+  assert.equal(read(undefined), null);
+  assert.equal(read({ armed: true }), null);
+  const times = { skillId: "flow-code", startedAt: "2026-12-24T01:08:14Z", sessionIds: [S1], status: "in_progress" };
+  const [both] = mergeRuns([
+    runFrom(JSON.stringify({ id: "b", ...times, validationQuestion: { notificationId: "q1" } }), { surface: "backlog", key: "k" }),
+    runFrom(JSON.stringify({ id: "d", ...times }), { surface: "delivery-surface-dashboard", key: "k" }),
+  ]);
+  assert.equal(both.validation.question, "q1", "the dashboard's record keeps what only Backlog's file has");
+});

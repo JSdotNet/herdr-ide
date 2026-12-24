@@ -331,3 +331,34 @@ export function chip(el, { selected = false } = {}) {
     .text_color(selected ? colors.textInverse : colors.textSecondary)
     .text_size(12);
 }
+
+// The item the pointer is on after it enters or leaves `key`. Leaving clears only the item left:
+// the next one's entry can arrive first.
+export function nextHovered(hovered, key, over) {
+  if (over) return key;
+  return hovered === key ? null : hovered;
+}
+
+// Buttons that show on hover (README, "Buttons on hover"): `el`, an item with an id, sets
+// `view.hovered` to `key` while the pointer is on it. `restMs` waits until the pointer has stayed
+// that long, for a view that is costly to redraw and scrolls under the pointer.
+export function hoverItem(el, view, key, { restMs = 0 } = {}) {
+  return el.on_hover((over, cx) => {
+    const next = nextHovered(view.pointedAt ?? null, key, over);
+    if (next === (view.pointedAt ?? null)) return;
+    view.pointedAt = next;
+    const show = (cx) => {
+      if (view.pointedAt !== next || (view.hovered ?? null) === next) return;
+      view.hovered = next;
+      cx.notify();
+    };
+    if (restMs > 0) cx.timer.after(restMs, show);
+    else show(cx);
+  });
+}
+
+// A button of such an item. Not `shown`, it is only transparent: the item keeps its layout and a
+// screen reader still finds the button.
+export function hoverButton(el, shown) {
+  return el.opacity(shown ? 1 : 0);
+}

@@ -559,11 +559,11 @@ the button and both.
 | Section | Shows | From |
 | --- | --- | --- |
 | Backlog entry | the entry's title and type (the metadata line's first token: `prompt`, `task`, …), and under them its status with the time the session last read it, "In progress · as of 20 Dec 14:32" | the transcript alone, never Backlog: see below |
-| Environment | the worktree the session started in and its branch, each with a copy button | herdr's pane, else the transcript's `gitBranch` and first `cwd` |
+| Environment | the worktree the session started in and its branch, each with a copy button that [shows on hover](#buttons-on-hover) | herdr's pane, else the transcript's `gitBranch` and first `cwd` |
 | Tasks | the task list, done, now and to do | the transcript's `update_plan` (the Code tab's plan), `TodoWrite` and `TaskCreate`/`TaskUpdate` calls |
 | Context | as Claude Desktop's Context view: "N% used", used / window and the auto-compact point, a stacked bar, a row per category — System tools, MCP tools, Messages, Memory files, System prompt, Skills, MCP server instructions, Custom agents — then the autocompact buffer and free space; MCP tools, Memory files, Skills and Custom agents open in place to their names; the deferred tools' counts on a "Not in context" line; the compactions so far. Clicking the heading folds the section to it, "N% used" kept; it opens expanded | see below |
 | Outputs | the artifacts the session published, each a link | the transcript's `Artifact` publishes and the url each answered |
-| Changes | as Claude Desktop's Changes section, folded by its heading: a row per pull request the session named, the last first — an icon in its state's colour (open green, draft gray, merged purple, closed red), its title and `#N`, a click on which opens its page, the lines added and removed, a dot for its checks (green passed, amber running, red failed) and a `⋯` menu (Open on GitHub, Open checks, Copy link); a merged or closed one shows `#N` alone. Above them, work the branch has no open pull request for: its lines and **Create PR**, whose chevron offers a draft; a click on the lines opens the Changes tab. A pull request that appears while the pane watches sits on a tinted row for ten minutes. The orchestrator and a project manager change no repository, so they have no Changes section | the pull requests every `link_change` or `gh pr create` named, in the main thread or a sub-agent's, the one GitHub has for the branch unless it merged or closed before the session started, and with neither the first one the entry's text links; titles, states, lines and checks from GitHub. The branch's own lines are `git diff --shortstat` from the merge base with `origin/<base of the branch's pull request>`, else `origin/HEAD` — after a merge, from where the merged pull request ended — uncommitted edits and files git does not track yet included, every 10 s, nothing fetched. Create PR types a request into the session through `hc send`, so the repository's rules and the [pull request policy](#pull-requests) still hold |
+| Changes | as Claude Desktop's Changes section, folded by its heading: a row per pull request the session named, the last first — an icon in its state's colour (open green, draft gray, merged purple, closed red), its title and `#N`, a click on which opens its page, the lines added and removed, a dot for its checks (green passed, amber running, red failed) and a `⋯` menu that [shows on hover](#buttons-on-hover) (Open on GitHub, Open checks, Copy link); a merged or closed one shows `#N` alone. Above them, work the branch has no open pull request for: its lines and **Create PR**, whose chevron offers a draft; a click on the lines opens the Changes tab. A pull request that appears while the pane watches sits on a tinted row for ten minutes. The orchestrator and a project manager change no repository, so they have no Changes section | the pull requests every `link_change` or `gh pr create` named, in the main thread or a sub-agent's, the one GitHub has for the branch unless it merged or closed before the session started, and with neither the first one the entry's text links; titles, states, lines and checks from GitHub. The branch's own lines are `git diff --shortstat` from the merge base with `origin/<base of the branch's pull request>`, else `origin/HEAD` — after a merge, from where the merged pull request ended — uncommitted edits and files git does not track yet included, every 10 s, nothing fetched. Create PR types a request into the session through `hc send`, so the repository's rules and the [pull request policy](#pull-requests) still hold |
 
 The session is the terminal's `claude.session` label, else the Claude found in its process tree
 (`~/.claude/sessions/<pid>.json`), looked up again each minute so a `/clear` moves it to the new
@@ -777,8 +777,8 @@ A chip whose target the tree does not hold is drawn faded and opens nothing. An 
 and Open in Backlog is drawn, only where the Backlog app is set up — its `settings.json` carries
 the Herdr mods grant, read from disk without a call. A chip opens a
 chapter in the tab; an entry and Open in Backlog go to the app through its `backlog://window/…`
-link (local ADR 0098 §10), handed to the system with `open_url`, since the Herdr mods grant may not
-call `open_window`. A selection in the body still posts its note to the section it starts in: its
+link (local ADR 0098 §10), handed to the system's own opener (`open-link.js`; herdr's `open_url`
+takes only web links), since the Herdr mods grant may not call `open_window`. A selection in the body still posts its note to the section it starts in: its
 range is the body's, and the title and `meta` block it starts after are added back.
 `mods/backlog-devbook/reading-header.js` holds the header, the body's start and the links as pure
 functions, held by `reading-header.test.mjs`; the verdict tones are `verdictTones` of
@@ -1123,10 +1123,10 @@ dot while that run is in progress.
 
 | Shows | From |
 | --- | --- |
-| A header: the run's title, flow · kind · branch → base, time elapsed and a status chip (Running, Needs you, Landing — Personal Validation parked on a draft into a `plan/` branch, which execute-plan merges itself —, Blocked, Parked, Done) | the run files of the terminal's worktree (`git rev-parse --show-toplevel` of its folder): the newest open run naming the terminal's `claude.session`, else the newest naming it, never another session's; the kind from the run context, else the change kind; the branch from `git branch --show-current` and its base from the branch's pull request (`gh pr list --head`), every minute |
+| A header: the run's title, flow · kind · branch → base, time elapsed and a status chip (Running, Needs you, Landing — Personal Validation parked on a draft into a `plan/` branch, which execute-plan merges itself —, With project manager — such a gate while Backlog holds it for the project manager —, Blocked, Parked, Done) | the run files of the terminal's worktree (`git rev-parse --show-toplevel` of its folder): the newest open run naming the terminal's `claude.session`, else the newest naming it, never another session's; the kind from the run context, else the change kind; the branch from `git branch --show-current` and its base from the branch's pull request (`gh pr list --head`), every minute |
 | A phase stepper in the run's engine order — Update Base, Scope, Plan, Implement ⇄ Review (Implement and Review folded into one loop step with its slice and round), Build & Test, Verify, Spec Check, Ready, Personal Validation (a dashed gate in the needs-you colour), Create Pull Request, Report Back, Summary — each done, skipped, under way or to do, with the time a finished step took | the shown run's files, read again every 3 seconds while the window shows, so a stage that moves redraws the tab; the worktree's runs are listed again every 15 seconds |
-| The detail of the step the run stands at: who ran it, model, effort, round and mode as chips; the slices its executions name; the run's latest moves; and **Open in Backlog** (`backlog://window/sessions`), only where the Backlog app is set up: its `settings.json` holds the Herdr mods grant | each stage's recorded `execution` (`agent` or `skill`, `model`, `effort`, `round`, `mode`, `slice`, `runs`); nothing the run did not record is drawn |
-| A callout while Personal Validation waits on the person; its **Approve** types `Approved: open the pull request.` into the session's chat (`hc send`) while the session is idle with no question box open, else says why in the callout, and its **Open session** selects the session in the menu (`backlog.selectedSession`) and focuses its terminal | its stage under way or blocked, or a pending decision recorded, with no approval or rejection yet and the run not done or cancelled |
+| The detail of the step the run stands at: who ran it, model, effort, round and mode as chips; the slices its executions name; the run's latest moves; and **Open in Backlog** (`backlog://window/sessions`, through `open-link.js`), only where the Backlog app is set up: its `settings.json` holds the Herdr mods grant | each stage's recorded `execution` (`agent` or `skill`, `model`, `effort`, `round`, `mode`, `slice`, `runs`); nothing the run did not record is drawn |
+| A callout while Personal Validation waits on the person, or while Backlog holds it for the project manager first, which the person may overtake; its **Approve** answers Backlog's question (`answer_question`) for a session at work, which waits on that answer, and otherwise types the approval into the session's chat (`hc send`): at its prompt while it is idle, or mid-turn, naming the run, while the gate is held or its question was dismissed. The run's files are read again at the press, and a gate decided since is left alone. With a question box open, or a session at work on anything else, it says why in the callout; and its **Open session** selects the session in the menu (`backlog.selectedSession`) and focuses its terminal | its stage under way or blocked, or a pending decision recorded, with no approval or rejection yet and the run not done or cancelled; the open question and the hold from the run file's `validationQuestion` |
 
 Below 560 px the stepper stacks above the detail, so the tab reads at the tool column's 280 px
 minimum. A plan session runs no flow itself, so this tab has no content for it — its entries are
@@ -1169,7 +1169,7 @@ entry sessions hang under it). Its title carries done/total, e.g. *4/9*.
 | --- | --- |
 | A header: the plan's name, its `plan/` branch → base when the entries' pull requests target one, when its file was written (*Plan file written 5 min ago*), the current wave of all, and a status chip (Running, Needs you, Waiting, Done) | the plan file of the plan's `+tag`, every 15 seconds; the base from the plan checkout's `origin/HEAD` |
 | A segmented progress bar and its counts — done or merged, working, needs you, waiting — in the state colours | each entry's status in the plan file, its run ([the run files](#the-run-files) of its session's worktree) and its pull request |
-| A callout per entry whose Personal Validation waits on the person, naming its draft pull request; **Approve**, for an entry that is a herdr session, answers the gate the same way, and **Open session** selects that entry's session in the menu (`backlog.selectedSession`) and focuses it. A run parked on an open draft into a `plan/` branch is no such wait unless its session is blocked on the person: branch landing marks it ready and merges it itself once its checks pass, so the entry counts as working and the closing pull request stays the person's gate | the entry's run and its pull request (`run-state.js` `landsOnPlanBranch`); blocked when herdr reports the session blocked or `backlog.needsYou` lists it |
+| A callout per entry whose Personal Validation waits on the person, naming its draft pull request; **Approve**, for an entry that is a herdr session, answers the gate the same way, and **Open session** selects that entry's session in the menu (`backlog.selectedSession`) and focuses it. A run parked on an open draft into a `plan/` branch is no such wait unless its session is blocked on the person or Backlog asks the person at its gate: branch landing marks it ready and merges it itself once its checks pass, so the entry counts as working — while Backlog holds its gate for the project manager too, which only that entry's Delivery tab offers to approve — and the closing pull request stays the person's gate | the entry's run and its pull request (`run-state.js` `landsItself`); blocked when herdr reports the session blocked or `backlog.needsYou` lists it |
 | The entries in waves — an entry waits for the latest wave it depends on, plus one — each with its state dot, title, flow · stage (with slice and round) · what it needs, points while nothing runs it, and its pull request (`draft #n`, `#n open`, `#n merged`) or *queued* | `after` resolved against the plan's own entries by id (an edge outside the plan does not count); the session from the herdr terminal whose `backlog.entry` label is the entry's id, else the plan transcript's sub-agent named `<n> - <Title>` for it — an exact title first, a name cut to 60 characters only as a prefix, each session given to one entry — and a session that matches no entry listed under *Other sessions*, counted in no total; the pull request from `gh pr list --head <branch>` in that worktree, every minute until merged |
 
 A plan's sessions are the plan transcript's sub-agents that worked in a worktree
@@ -1666,8 +1666,9 @@ rules, held by `tests/install-mods.test.mjs`, which also runs the script end to 
 `theme/backlog-theme.js` is the one module every Backlog mod imports for its look: the plugin's own
 dark design tokens in `theme/tokens.json` — the colours, the Inter, Poppins and Fira Code families,
 type sizes, weights, spacing, radii and border widths, in px — the state colours the design draws for working, needs
-you, done and idle, herdr's theme colour names, `palette` (below), and five helpers that style an
-element a mod built and return it: `row`, `badge`, `sectionHeader`, `button` and `message`.
+you, done and idle, herdr's theme colour names, `palette` (below), and helpers that style an
+element a mod built and return it: `row`, `badge`, `sectionHeader`, `button`, `message`, `chip`,
+`hoverItem` and `hoverButton`.
 
 `message` is every inline error, warning or info line a mod shows: a bordered strip on the tone's
 surface, led by a round marker whose glyph says the tone (✕ error, ! warning, i info), so the tone
@@ -1717,6 +1718,30 @@ layout's `colors`.
 
 [`docs/backlog-layout.png`](docs/backlog-layout.png) is a `herdr-app shot` of the whole layout,
 taken on herdr-app 0.1.20 from a sandbox home with no Backlog app running.
+
+### Buttons on hover
+
+An item's secondary button shows only while the pointer is on the item, as in Claude Desktop. This
+holds for every mod, and for a new button too.
+
+| A button | Shows |
+| --- | --- |
+| An icon that acts on the one row, message, code block or section header it sits on | while the pointer is on that item |
+| The same, while it has something to say: a tick after a copy, a spinner, its own open menu | until that is over |
+| One that answers something waiting on the person: Approve, Resume, Send to session, Try again | always |
+| A `×` that takes off what the person just added, or closes or dismisses | always |
+| A labelled button, a tab, a filter, a fold chevron, and an area's, a card's or the top bar's own buttons, such as the usage card's Refresh | always |
+
+At rest the button is transparent and keeps its place, tooltip and accessibility label: nothing moves
+when it shows. State never hides: a dot, a badge, a count or a time shows at rest.
+
+Today these are Start, Stop, **+** and the gear in [Agents](#agents) and [Projects](#projects), the
+copy buttons and a pull request's `⋯` in [the Activity pane](#the-activity-pane), and in
+[the chat](#the-chat) the fork button of a message and the copy button of a code block.
+
+A mod wraps the item in `hoverItem(el, view, key)`, which keeps `view.hovered`, and the button in
+`hoverButton(el, view.hovered === key)`. The chat passes `restMs`, so a button shows once the pointer
+rests, and scrolling quickly past redraws nothing.
 
 ## The top bar
 
@@ -2230,7 +2255,8 @@ keeps its row, so its Stop stays.
 Each row carries its agent's own glyph (`icon` in `agents.js`, an SVG beside the mod) after the dot,
 coloured as its title: muted while the row offers Start. Start and Stop are square icon buttons — a
 play and a stop glyph (`play.svg`, `stop.svg` beside the mod) — whose label, such as `Start
-tend-brain` or `Stop tend-brain: closes its tab`, is their tooltip and accessibility label.
+tend-brain` or `Stop tend-brain: closes its tab`, is their tooltip and accessibility label. They and the
+header's gear [show on hover](#buttons-on-hover).
 
 A row reads herdr's live data, never Backlog itself: its dot is the agent's herdr state, a
 needs-you badge shows while it is `blocked` on the person or `backlog.needsYou` lists its session
@@ -2287,7 +2313,8 @@ spinner. A running project manager's row offers **Stop**: it drops a Start still
 closes the manager's tab (`tab.close`, which herdr confirms while the agent works; `terminal.kill`
 when the tab is not known), so the row offers Start again. Start and Stop are the Agents rows' play
 and stop icon buttons (`play.svg`, `stop.svg` beside the mod), their label the tooltip and
-accessibility label; the row carries no `PM` tag. A project manager is not listed in
+accessibility label. They and a repository row's **+**
+[show on hover](#buttons-on-hover); the starting spinner always shows. The row carries no `PM` tag. A project manager is not listed in
 Agents, and a group with only a project manager still shows.
 
 | Row | Is | Shows |
@@ -2302,7 +2329,7 @@ A row's state, first match wins (`projects.js` `deliveryStateOf`; the reason is 
 | State | Dot | When | Reason |
 | --- | --- | --- | --- |
 | Ended | dim | the terminal finished | — |
-| Needs you | orange, with the ringed badge | herdr reports it blocked, `backlog.needsYou` lists its session, its run waits at Personal Validation (not when parked on an open draft into a `plan/` branch, which branch landing merges itself — `run-state.js` `landsOnPlanBranch`; that row reads Parked), or its run is blocked or an open run has a blocked stage | the gate's stage name, *Question waiting* or *Blocked* |
+| Needs you | orange, with the ringed badge | herdr reports it blocked, `backlog.needsYou` lists its session, its run waits at Personal Validation (not when parked on an open draft into a `plan/` branch, which branch landing merges itself, unless Backlog asks the person at its gate — `run-state.js` `landsItself`; that row reads Parked), or its run is blocked or an open run has a blocked stage | the gate's stage name, *Question waiting* or *Blocked* |
 | Running | the working colour | its turn is under way | — |
 | Landed | green | its turn ended, and its entry is Done, its pull request merged, or its run is done with no pull request still open | *PR #n merged*, *Entry done* or *Run done* |
 | Parked | yellow (the brand colour) | its turn ended on an open or draft pull request (a finished run's too), an entry in progress, or a run still open or parked | *PR #n draft*, *PR #n open*, the run's current stage or *Entry in progress* |

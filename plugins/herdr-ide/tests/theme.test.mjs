@@ -205,3 +205,56 @@ test("every local mod draws from the theme module, not herdr's theme alone", () 
     }
   }
 });
+
+// An item and its handler, driven as herdr drives on_hover, with a timer that runs on demand.
+function hovering(options) {
+  const view = {};
+  const timers = [];
+  const cx = { redraws: 0, notify() { this.redraws++; }, timer: { after: (ms, fn) => timers.push(fn) } };
+  const item = (key) => {
+    let handler;
+    theme.hoverItem({ on_hover(fn) { handler = fn; return this; } }, view, key, options);
+    return (over) => handler(over, cx);
+  };
+  return { view, cx, item, rest: () => timers.splice(0).forEach((fn) => fn(cx)) };
+}
+
+test("hoverItem: the item under the pointer is the hovered one, whichever of leave and enter comes first", () => {
+  const { view, cx, item } = hovering();
+  const [a, b] = [item("a"), item("b")];
+  a(true);
+  assert.equal(view.hovered, "a");
+  b(true);
+  a(false);
+  assert.equal(view.hovered, "b");
+  assert.equal(cx.redraws, 2);
+  b(false);
+  assert.equal(view.hovered, null);
+});
+
+test("hoverItem: with restMs, items passing under the pointer redraw nothing until it rests", () => {
+  const { view, cx, item, rest } = hovering({ restMs: 80 });
+  const [a, b] = [item("a"), item("b")];
+  a(true);
+  a(false);
+  b(true);
+  assert.equal(cx.redraws, 0);
+  rest();
+  assert.equal(view.hovered, "b");
+  assert.equal(cx.redraws, 1);
+});
+
+test("hoverButton: transparent at rest, so it keeps its place", () => {
+  const el = { opacity(v) { this.value = v; return this; } };
+  assert.equal(theme.hoverButton(el, false).value, 0);
+  assert.equal(theme.hoverButton(el, true).value, 1);
+});
+
+test("the Activity pane and the chat show an item's button on hover, a tick and an open menu keeping theirs", () => {
+  const session = fs.readFileSync(path.join(ROOT, "mods/backlog-session/main.js"), "utf8");
+  assert.match(session, /hoverButton\(div\(\)\.id\(id\), done \|\| this\.hovered === item\)/);
+  assert.match(session, /hoverButton\(div\(\)\.id\(`\$\{id\}-more`\), this\.hovered === id \|\| this\.menu === `\$\{id\}-menu`\)/);
+  const chat = fs.readFileSync(path.join(ROOT, "mods/backlog-chat/main.js"), "utf8");
+  assert.match(chat, /hoverButton\(div\(\)\.id\(`fork-\$\{i\}`\), this\.hovered === `mine-\$\{i\}`\)/);
+  assert.match(chat, /hoverButton\(div\(\)\.id\(id\), done \|\| this\.hovered === id\)/);
+});
