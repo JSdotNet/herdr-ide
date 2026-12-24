@@ -374,7 +374,7 @@ another tab, then the focused tab's Claude, as the original does.
 | Part | Shows | From |
 | --- | --- | --- |
 | Header | the session's title with its prefix (`RESEARCH`, `PLAN`, `+PLAN`, …) in the accent colour, then `Claude Code · <repository> · <state>` | for a session the orchestrator or execute-plan started (labelled `backlog.request` or `backlog.entry`), herdr's tab name, else its terminal's or pane's name; for any other, Backlog's `list_sessions` title, else herdr's title; the repository is `list_sessions`' resolved, else recorded, else herdr's space name; herdr's terminal state, `needs you` while a question waits |
-| First / Last | the session's first prompt and its latest, a line each, pinned while the messages scroll; a click opens the whole text, one at a time. Last shows only when it says something else than First. A plan entry's line is its title. Settings commands (`/model`, `/clear`), `!` shell lines and messages of attachments alone do not count; an opened sub-agent hides both | the session's transcript, so `/clear` starts over and a resumed or compacted session keeps its first |
+| First / Last | the session's first prompt and its latest, in a card pinned under the header while the messages scroll; a click opens the whole text, one at a time. *One line* puts both side by side on a single line and *Two lines* gives each its own again, for every chat and across restarts (`chat.look`'s `pins`). Last shows only when it says something else than First. A plan entry's line is its title. Settings commands (`/model`, `/clear`), `!` shell lines and messages of attachments alone do not count; an opened sub-agent hides both | the session's transcript, so `/clear` starts over and a resumed or compacted session keeps its first |
 | Chat / Terminal | the switch between the chat and the tab's terminals | the layout's `views` stack, unchanged |
 | Question for you | the first open question Backlog holds for the session, with its choices and, when it takes them, words | `list_needs_you`, subject `sessions/session/<transcript id>` |
 
@@ -516,7 +516,7 @@ Consecutive collapsed calls fold into one row, `▸ 7 steps · 3 commands · 4 r
 click opens in place, in the last turn, each earlier turn's reply, an earlier turn once opened, and
 a sub-agent's conversation. A search hit inside one opens it, and a folded one says how many hits
 it holds. The Reset at the dropdown's foot, there while a group differs from its default, takes the
-defaults for the groups alone; the ⚙ Reset leaves them. A look saved with the old Tool calls: Hide
+defaults for the groups alone; the ⚙ Reset leaves them, and the pinned prompts' lines, alone. A look saved with the old Tool calls: Hide
 collapses every group. `filter.js` holds the groups, the dropdown's words, and the runs,
 held by `filter.test.mjs`.
 

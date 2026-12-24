@@ -308,3 +308,8 @@ test("the filter button's tooltip names the groups that show", () => {
   assert.equal(filterTip(lookGroups({ tools: "hide" })), "Filter tool calls (shown: none)");
   assert.equal(filterTip(Object.fromEntries(GROUPS.map((g) => [g.id, "show"]))), "Filter tool calls (shown: all)");
 });
+
+test("Reset keeps the pinned prompts' layout, which the settings do not show", () => {
+  assert.equal(lookReset({ size: 20, pins: "one" }).pins, "one");
+  assert.equal("size" in lookReset({ size: 20, pins: "one" }), false);
+});

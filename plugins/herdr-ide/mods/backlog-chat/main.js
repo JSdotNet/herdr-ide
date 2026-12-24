@@ -63,8 +63,9 @@ const LOOK = "chat.look";
 // The Chat / Terminal stack, for the tab bar and the agents list to flip ahead of a tab switch.
 const VIEWS = "chat.views";
 const FLIPPED = "chat.flipped";
-// history: earlier turns "fold" (one row each) or "show".
-const LOOK_DEFAULT = { size: 13, font: "ui", width: "full", history: "fold", accent: "theme", mine: "box", bg: "theme", fg: "theme", space: "normal" };
+// history: earlier turns "fold" (one row each) or "show"; pins: the first and last prompt under the
+// header on "two" lines or side by side on "one".
+const LOOK_DEFAULT = { size: 13, font: "ui", width: "full", history: "fold", accent: "theme", mine: "box", bg: "theme", fg: "theme", space: "normal", pins: "two" };
 const HEX = /^#[0-9a-f]{6}$/i;
 // Ready-made picks beside the hex boxes: dark and light backgrounds, and text for either.
 // Four each, so a row stays one line: the dial (the last swatch) does any other color.
@@ -132,7 +133,7 @@ const setLook = (change) => {
   setShared(LOOK, change ? { ...chatLook(), ...change } : null);
   if (!change || GLOBAL.some((key) => key in change)) syncColors();
 };
-// The ⚙ Reset: every choice back to its default but the tool groups (./filter.js lookReset).
+// The ⚙ Reset: every choice back to its default but the tool groups and the pins (./filter.js lookReset).
 const resetLook = () => {
   setShared(LOOK, lookReset(shared(LOOK)));
   syncColors();
@@ -2906,29 +2907,39 @@ export default class ClaudeChat extends View {
     return this.foldRow(t, run, run.run, runSummary(run.run), found, this.runsOpen, run.run.map((e) => runKey(this.address, e)));
   }
 
-  // The session's first and latest prompt, kept under the header while the messages scroll
-  // (./session.js pinnedPrompts): a line each, one of them open at a time for its whole text.
-  // `pinOpen` names the session too, so a line opened in one is closed in the next.
+  // The session's first and latest prompt (./session.js pinnedPrompts), in a card of their own under
+  // the header while the messages scroll: a line each, or side by side on one line (the look's
+  // `pins`, for every chat). A click opens one's whole text under them, one at a time. `pinOpen`
+  // names the session too, so a prompt opened in one is closed in the next.
   pins(t) {
     const { first, last } = pinnedPrompts(this.items);
     if (!first) { this.pinsH = 0; return null; }
-    const line = (label, item) => {
-      const key = `${this.address}:${this.sessionId()}:${label}`;
-      const open = this.pinOpen === key;
-      return v_flex().w_full()
-        .child(h_flex().id(`pin-${label}`).h(26).px(HEADER.padX).gap(8).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
-          .tooltip(open ? "Show one line" : "Show the whole prompt")
-          .on_click((_e, cx) => { this.pinOpen = open ? null : key; cx.notify(); })
-          .child(div().w(28).flex_none().text_color(t.dim).child(label))
-          .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(promptLine(item.text)))
-          .child(div().flex_none().text_color(t.dim).child(open ? "▴" : "▾")))
-        .when(open, (el) => el.child(div().id(`pin-text-${key}`).max_h(Math.min(PIN_MAX, Math.round((this.rootH ?? 600) * PIN_SHARE))).overflow_y_scrollbar()
-          .px(HEADER.padX).pb(8).text_color(t.muted).child(item.text)));
+    const keyOf = (label) => `${this.address}:${this.sessionId()}:${label}`;
+    const head = (label, item) => {
+      const key = keyOf(label), open = this.pinOpen === key;
+      return h_flex().id(`pin-${label}`).flex_1().min_w(0).h(28).px(10).gap(8).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
+        .tooltip(open ? "Close the prompt" : "Show the whole prompt")
+        .on_click((_e, cx) => { this.pinOpen = open ? null : key; cx.notify(); })
+        .child(div().w(8).flex_none().text_color(t.dim).child(open ? "▾" : "▸"))
+        .child(div().flex_none().text_color(t.dim).child(label))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(promptLine(item.text)));
     };
-    return v_flex().id("pins").flex_none().w_full().text_size(12).border_b(1).border_color(t.border).bg(t.surface)
+    const text = (label, item) => (this.pinOpen !== keyOf(label) ? null
+      : div().id(`pin-text-${keyOf(label)}`).w_full().max_h(Math.min(PIN_MAX, Math.round((this.rootH ?? 600) * PIN_SHARE))).overflow_y_scrollbar()
+        .px(10).pb(8).text_color(t.muted).child(item.text));
+    const shown = [["First", first], ...(last ? [["Last", last]] : [])];
+    const one = Boolean(last) && chatLook().pins === "one";
+    const rows = one ? [h_flex().w_full().children(shown.map(([label, item]) => head(label, item))), ...shown.map(([label, item]) => text(label, item))]
+      : shown.flatMap(([label, item]) => [h_flex().w_full().child(head(label, item)), text(label, item)]);
+    return v_flex().id("pins").flex_none().w_full().px(HEADER.padX).py(10).text_size(12)
       .on_size_change((s, cx) => { if (s.height !== this.pinsH) { this.pinsH = s.height; cx.notify(); } })
-      .child(line("First", first))
-      .when(Boolean(last), (el) => el.child(line("Last", last)));
+      .child(h_flex().w_full().items_start().rounded(8).border(1).border_color(t.border).bg(t.surface).overflow_hidden()
+        .child(v_flex().flex_1().min_w(0).children(rows.filter(Boolean)))
+        .when(Boolean(last), (el) => el.child(h_flex().id("pins-lines").flex_none().h(28).px(10).items_center().cursor_pointer()
+          .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .tooltip(one ? "Give each prompt its own line" : "Put both prompts on one line")
+          .on_click((_e, cx) => { this.pinOpen = null; setLook({ pins: one ? "two" : "one" }); cx.notify(); })
+          .child(one ? "Two lines" : "One line"))));
   }
 
   // The bar over an opened sub-agent's conversation: back to the chat (or the sub-agent that started it).

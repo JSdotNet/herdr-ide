@@ -191,6 +191,8 @@ test("a message of attachments alone is not a prompt, one with words is", () => 
   assert.deepEqual(pinned("[Image: C:\\shots\\a.png]", "[Image #1]", "[Image: a[1].png]\n[File: b.pdf]"), [null, null]);
   assert.deepEqual(pinned("[Image #1] why is this red", "look\n[File: b.pdf]"), ["[Image #1] why is this red", "look\n[File: b.pdf]"]);
   assert.deepEqual(pinned("[Image: a.png] and this"), ["[Image: a.png] and this", null]);
+  assert.deepEqual(pinned("[Image: a.png] why does it log rows[0]"), ["[Image: a.png] why does it log rows[0]", null]);
+  assert.deepEqual(pinned("[Image #1] [Image #2]"), [null, null]);
 });
 
 test("every built-in command either gives Claude work or is a settings command", () => {

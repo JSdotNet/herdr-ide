@@ -133,9 +133,12 @@ export const SETTINGS = new Set([
   "skill-doctor", "skills", "status", "statusline", "stickers", "tasks", "teleport", "terminal-setup",
   "theme", "tui", "upgrade", "usage", "usage-credits", "vim", "voice", "workflows"]);
 // A message of attachments alone: the chat's own lines (./attachments.js) and Claude's pasted images.
-const ATTACHMENTS = /^(?:\s*(?:🖼 image|\[(?:Image|File): [^\n]+\]|\[Image #\d+\]))+\s*$/u;
+// Read a line at a time, as the chat writes them; words after a marker make the line a prompt's.
+const MARKER_LINE = /^(?:🖼 image|\[(?:Image|File): .+\]|(?:\[Image #\d+\]\s*)+)$/u;
+const onlyAttachments = (text) => text.split("\n").map((line) => line.trim())
+  .every((line) => !line || (MARKER_LINE.test(line) && !/\]\s+[^\s[]/.test(line)));
 const isPrompt = (item) => {
-  if (item.kind !== "user" || !item.text || ATTACHMENTS.test(item.text) || item.text.startsWith("! ")) return false;
+  if (item.kind !== "user" || !item.text || onlyAttachments(item.text) || item.text.startsWith("! ")) return false;
   const command = /^\/(\S+)/.exec(item.text);
   return !command || !SETTINGS.has(command[1]);
 };
