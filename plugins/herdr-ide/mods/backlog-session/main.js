@@ -16,21 +16,21 @@
 // window also reads the Claude Code settings files —
 // the settings.json of the Claude folder the session runs under (~/.claude, or its account's) and
 // the session folder's .claude/settings.json and settings.local.json —
-// once a minute. The pull request is also read off the session's sub-agent
-// transcripts (<session>/subagents/*.jsonl, for that alone), and its state comes from GitHub: `gh pr
-// view` for the one the transcripts name, else `gh pr list --head <branch>` in the session's
-// checkout, else `gh pr view` for the one the entry's text links — at most once a minute per
-// checkout and branch, at once after a push or gh pr create,
-// and quietly nothing when gh is missing or fails. The Changes section at the bottom counts the
-// checkout's lines added and removed against the pull request's base (else origin's default
-// branch) with `git diff --shortstat` from the merge base, every 10 s, falling back to the pull
-// request's own counts once the checkout matches its base. A click on the counts opens the Changes
-// tab, one on the pull request its page. The orchestrator and a project manager change no
-// repository, so they have no Changes section. props: { contextWindow? } — the window to
+// once a minute. The pull requests it names are also read off the session's sub-agent
+// transcripts (<session>/subagents/*.jsonl, for them alone). GitHub says the rest through gh: `gh pr
+// list --head <branch>` in the session's checkout for the branch's own, at most once a minute per
+// checkout and branch, at once after a push or gh pr create, and quietly nothing when gh is missing
+// or fails; the ones the transcripts name, else the one the entry's text links, are
+// asked by url as often, until they are merged or closed. The Changes section at the bottom has a
+// row per pull request, and one for work none of them carries: the checkout's lines added and
+// removed against the branch's pull request's base (else origin's default branch) with
+// `git diff --shortstat` from the merge base, every 10 s, with Create PR, which asks the session
+// for the pull request through `hc send`. A click on those lines opens the Changes tab. The
+// orchestrator and a project manager change no repository, so they have no Changes section. props: { contextWindow? } — the window to
 // measure the context against, over anything the settings or the transcript say.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, Popover } from "gpui-base";
 import { readFile, readdir, exists } from "fs/promises";
 import os from "os";
 import { agents, appHome, checking, exec, focused, hc, home, layout, panes, props, readTextFile, run, shared, terminals, theme, window as app } from "herdr";
@@ -39,8 +39,8 @@ import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import { design, fonts, message, palette } from "./backlog-theme.js";
 import {
   SELECTED, branchPullRequest, changesNothing, contextBreakdown, emptyFacts, followedSessionFrom, foldSubagentText, foldText, formatShare, formatTokens,
-  COUNT_CHANGES_MS, changesFromShortstat, diffBase, ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow,
-  sessionEntry, shouldAskGitHub, shownChanges, shownPullRequest, taskLook, windowLabel, worktreeText,
+  ASK_GITHUB_MS, COUNT_CHANGES_MS, changesFromShortstat, checksLook, createPrState, createPrText, diffBase, formatCount, ghArguments, githubTarget, labelledSession, linesFromGrep, looseChanges,
+  prLook, prOpened, pullRequestFromGh, resolveWindow, samePullRequest, sessionEntry, shouldAskGitHub, shownPullRequests, taskLook, windowLabel, worktreeText,
 } from "./session.js";
 import { tabCommands } from "./tab-commands.js";
 
@@ -61,6 +61,10 @@ const CHUNK = 4 * 1024 * 1024;
 const SUBAGENTS_MS = 10_000;
 // How long a pull request that appeared while the pane watched stays marked as just opened.
 const OPENED_MS = 10 * 60_000;
+// How long a Create PR that could not be sent says so.
+const ERROR_MS = 60_000;
+// At most this many files git does not track yet have their lines counted.
+const MAX_NEW_FILES = 200;
 // How long a copy button shows its tick.
 const COPIED_MS = 1_500;
 
@@ -101,7 +105,7 @@ async function sessionUnder(address) {
 }
 
 // A shown session's state that is read from its files and from GitHub, before any is read.
-const unread = () => ({ entry: null, side: new Map(), sideAt: 0, nudgesSeen: 0, github: null, prNumber: null, primed: false, opened: null, changes: null, changesSeen: 0 });
+const unread = () => ({ entry: null, side: new Map(), sideAt: 0, nudgesSeen: 0, github: null, prUrls: [], primed: false, opened: null, changes: null, changesSeen: 0 });
 
 // A session's transcript, under whichever Claude folder it ran in.
 async function transcriptOf(sessionId, cwd) {
@@ -131,6 +135,9 @@ async function settingsFor(cwd, claude = CLAUDE) {
   return (await Promise.all(files.map(settingsAt))).filter(Boolean);
 }
 
+// The merged purple GitHub and Claude Desktop use: the tokens hold no such hue.
+const MERGED = "#A78BFA";
+
 const failure = (e) => String(e?.message ?? e);
 
 // Each Context category's colour in the bar and before its row, from the palette's names — none
@@ -158,12 +165,19 @@ export default class SessionSidebar extends View {
     this.open = new Set();
     // The Context section folded to its heading; it opens expanded.
     this.contextCollapsed = false;
-    // What GitHub last said, per checkout and branch ("<root>\0<branch>"): { at, pr }.
+    // What GitHub last said: { at, pr }, per pull request's url in lower case, and per checkout and
+    // branch ("<root>\0<branch>") with `answered`, whether it ever did.
     this.github = new Map();
     // A session folder's git top level, once asked: folder → root or null.
     this.roots = new Map();
     // What the checkout last counted against its base, per checkout and base: { at, changes }.
     this.changes = new Map();
+    // The Changes section folded to its heading, and the id of its menu that is open.
+    this.changesCollapsed = false;
+    this.menu = null;
+    // The last Create PR per terminal: { at }, null while it is being sent; and what went wrong.
+    this.asked = new Map();
+    this.askErrors = new Map();
     // The copy button that just copied: { id }, until its tick times out.
     this.copied = null;
     if (checking()) return;
@@ -238,7 +252,7 @@ export default class SessionSidebar extends View {
     if (s.pos > 0 && agent?.status !== "working" && stamp === s.stamp && Date.now() - s.readAt < IDLE_MS) return (await this.settle(s, address, false)) || changed;
     s.stamp = stamp;
     s.readAt = Date.now();
-    const shownFacts = (f) => JSON.stringify([f.tasks, f.context, f.artifacts, f.entryId, f.pullRequest, f.cwd, f.branch, f.contextRevision]);
+    const shownFacts = (f) => JSON.stringify([f.tasks, f.context, f.artifacts, f.entryId, f.pullRequests, f.cwd, f.branch, f.contextRevision]);
     const before = shownFacts(s.facts);
     let got = await claudeFs.readAfter(s.file, s.pos, CHUNK);
     if (got?.text === null) {
@@ -249,9 +263,8 @@ export default class SessionSidebar extends View {
     const grew = got.end > s.pos || got.more;
     if (got.text) foldText(s.facts, got.text);
     s.pos = got.end;
-    // Once the transcripts name the pull request, its sub-agents have nothing more to say: GitHub
-    // keeps its state current.
-    if (!s.facts.pullRequest && (grew || Date.now() - s.sideAt > SUBAGENTS_MS)) await this.readSubagents(s);
+    // Once a pull request is named the sub-agents are read at leisure: another may still open one.
+    if ((grew && !s.facts.pullRequest) || Date.now() - s.sideAt > SUBAGENTS_MS) await this.readSubagents(s);
     this.problem = null;
     changed = changed || before !== shownFacts(s.facts);
     return (await this.settle(s, address, !got.more)) || changed;
@@ -268,13 +281,15 @@ export default class SessionSidebar extends View {
     const cleared = idle && (s.github !== null || s.changes !== null);
     if (cleared) Object.assign(s, { github: null, changes: null });
     const github = !idle && await this.readGitHub(s, address);
-    const pr = idle ? null : this.pullRequest(s.facts);
-    const counted = !idle && await this.readChanges(s, address, pr);
-    const number = pr?.number ?? null;
+    const counted = !idle && await this.readChanges(s, address);
     let changed = entry || cleared || github || counted;
-    if (number !== s.prNumber) {
-      if (prOpened({ primed: s.primed, before: s.prNumber, after: number, linked: s.linkedOnly })) s.opened = { number, at: Date.now() };
-      s.prNumber = number;
+    const prs = idle ? [] : this.pullRequests(s);
+    const urls = prs.map((pr) => pr.url);
+    if (JSON.stringify(urls) !== JSON.stringify(s.prUrls)) {
+      const linked = !s.facts.pullRequests.length && !branchPullRequest(s.github?.pr, s.facts.startedAt);
+      const url = prOpened({ primed: s.primed, before: s.prUrls, after: prs, linked });
+      if (url) s.opened = { url, at: Date.now() };
+      s.prUrls = urls;
       changed = true;
     }
     if (caughtUp) s.primed = true;
@@ -302,46 +317,41 @@ export default class SessionSidebar extends View {
     return changesNothing(terminals().find((t) => t.address === this.shown?.address));
   }
 
-  pullRequest(facts) {
-    return shownPullRequest({ named: facts.pullRequest, entry: this.shown?.entry?.pr, asked: this.shown?.github?.pr });
+  // The rows' pull requests, with what GitHub said of each.
+  pullRequests(s) {
+    return shownPullRequests({ named: s.facts.pullRequests, branchPr: branchPullRequest(s.github?.pr, s.facts.startedAt), entry: s.entry?.pr, askedOf: (url) => this.github.get(url.toLowerCase())?.pr });
   }
 
-  // Asks GitHub about the session's pull request through gh, in its checkout: at most once a minute
-  // per checkout and branch, at once after a push or gh pr create, or when the transcripts name
-  // another one. With none named and none for the branch, it is asked about the one the entry's text
-  // links, as often. A missing gh, a failure or no answer changes nothing shown. Answers whether what
-  // is shown changed.
+  // Asks GitHub through gh: for the branch's own pull request, in its checkout, at most once a minute
+  // and at once after a push or gh pr create, then about the others shown, by url, as often — and no
+  // more once one is merged or closed. A missing gh, a failure or no answer changes nothing shown.
+  // Answers whether what is shown changed.
   async readGitHub(s, address) {
+    const was = JSON.stringify([s.github, this.pullRequests(s)]);
     const { folder, branch } = githubTarget(s.facts, panes().find((p) => p.terminal === address));
-    if (!folder || !branch) return false;
-    const root = await this.rootOf(folder);
+    const root = folder ? await this.rootOf(folder) : null;
     const key = `${root}\0${branch}`;
-    const held = this.github.get(key) ?? null;
-    const named = s.facts.pullRequest;
-    const nudged = s.facts.nudges !== s.nudgesSeen || (named !== null && held?.pr?.number !== named.number && held?.askedFor !== named.number);
+    const nudged = s.facts.nudges !== s.nudgesSeen;
     s.nudgesSeen = s.facts.nudges;
-    const was = JSON.stringify(s.github?.pr ?? null);
+    const held = this.github.get(key);
     if (shouldAskGitHub({ now: Date.now(), last: held?.at ?? null, root, branch, nudged })) {
-      const args = ghArguments({ pullRequest: named, branch });
-      const answer = args ? await exec("gh", args, { cwd: root, timeout: 15_000 }).catch(() => null) : null;
-      const pr = answer?.code === 0 ? pullRequestFromGh(answer.stdout) : null;
-      this.github.set(key, { at: Date.now(), askedFor: named?.number ?? null, pr: pr ?? (answer?.code === 0 ? null : held?.pr ?? null) });
+      const answer = await exec("gh", ghArguments({ branch }), { cwd: root, timeout: 15_000 }).catch(() => null);
+      const answered = answer?.code === 0;
+      const pr = answered ? pullRequestFromGh(answer.stdout) : held?.pr ?? null;
+      this.github.set(key, { at: Date.now(), answered: answered || held?.answered === true, pr });
+      if (answered && pr) this.github.set(pr.url.toLowerCase(), { at: Date.now(), pr });
     }
-    const answered = this.github.get(key) ?? null;
-    s.github = answered && !named ? { ...answered, pr: branchPullRequest(answered.pr, s.facts.startedAt) } : answered;
-    const linked = named || s.github?.pr ? null : s.entry?.pr;
-    s.linkedOnly = Boolean(linked);
-    if (linked) {
-      const own = `${root}\0${linked.url}`;
-      if (shouldAskGitHub({ now: Date.now(), last: this.github.get(own)?.at ?? null, root, branch })) {
-        const answer = await exec("gh", ghArguments({ pullRequest: linked, byUrl: true }), { cwd: root, timeout: 15_000 }).catch(() => null);
-        // gh may answer a pull request the url redirects to, or none.
-        const pr = answer?.code === 0 ? pullRequestFromGh(answer.stdout) : null;
-        this.github.set(own, { at: Date.now(), pr: pr?.url.toLowerCase() === linked.url.toLowerCase() ? pr : this.github.get(own)?.pr ?? null });
-      }
-      s.github = this.github.get(own);
-    }
-    return was !== JSON.stringify(s.github?.pr ?? null);
+    s.github = this.github.get(key) ?? null;
+    await Promise.all(this.pullRequests(s).map(async ({ url }) => {
+      if (samePullRequest({ url }, s.github?.pr)) return;
+      const own = url.toLowerCase();
+      const known = this.github.get(own);
+      if (known?.pr?.state === "merged" || known?.pr?.state === "closed") return;
+      if (known && !nudged && Date.now() - known.at < ASK_GITHUB_MS) return;
+      const answer = await exec("gh", ghArguments({ url }), { timeout: 15_000 }).catch(() => null);
+      this.github.set(own, { at: Date.now(), pr: (answer?.code === 0 ? pullRequestFromGh(answer.stdout) : null) ?? known?.pr ?? null });
+    }));
+    return was !== JSON.stringify([s.github, this.pullRequests(s)]);
   }
 
   // A folder's git top level, asked once: null outside a repository.
@@ -354,10 +364,12 @@ export default class SessionSidebar extends View {
   }
 
   // Counts what the session's checkout changed against its base — `git diff --shortstat` from the
-  // merge base, so uncommitted edits count and what landed on the base since does not: at most
+  // merge base, and the files git does not track yet, so uncommitted edits count and what landed on the base since does not. Once the
+  // branch's pull request merged, from where that one ended (landedAt): a squash merge leaves its
+  // commits out of the base, and they are not new work. At most
   // every COUNT_CHANGES_MS per checkout and base, at once after a push or gh pr create. Nothing is
   // fetched. A failure keeps what was counted. Answers whether what is shown changed.
-  async readChanges(s, address, pr) {
+  async readChanges(s, address) {
     const { folder } = githubTarget(s.facts, panes().find((p) => p.terminal === address));
     const root = folder ? await this.rootOf(folder) : null;
     if (!root) {
@@ -365,21 +377,53 @@ export default class SessionSidebar extends View {
       s.changes = null;
       return had;
     }
+    const pr = s.github?.pr ?? null;
     const base = diffBase(pr);
-    const key = `${root}\0${base}`;
+    const landed = pr?.state === "merged" ? pr : null;
+    const key = `${root}\0${base}\0${landed?.headOid ?? ""}`;
     const held = this.changes.get(key) ?? null;
     const nudged = s.facts.nudges !== s.changesSeen;
     s.changesSeen = s.facts.nudges;
     const was = JSON.stringify(s.changes ?? null);
     if (nudged || !held || Date.now() - held.at >= COUNT_CHANGES_MS) {
       const git = (args) => exec("git", ["-C", root, ...args], { timeout: 10_000 }).catch(() => null);
-      const fork = await git(["merge-base", "HEAD", base]);
-      const stat = fork?.code === 0 ? await git(["diff", "--shortstat", fork.stdout.trim()]) : null;
-      const changes = stat?.code === 0 ? changesFromShortstat(stat.stdout) : null;
-      this.changes.set(key, { at: Date.now(), base, changes: changes ?? held?.changes ?? null, failed: changes === null });
+      const forkOf = async (ref) => {
+        const met = await git(["merge-base", "HEAD", ref]);
+        return met?.code === 0 ? { ref, at: met.stdout.trim() } : null;
+      };
+      // The pull request's base may be a branch this clone never fetched.
+      const fork = (await forkOf(base)) ?? (base === diffBase(null) ? null : await forkOf(diffBase(null)));
+      const from = fork && ((landed && (await this.landedAt(git, landed, fork.at))) || fork.at);
+      const stat = from ? await git(["diff", "--shortstat", from]) : null;
+      const tracked = stat?.code === 0 ? changesFromShortstat(stat.stdout) : null;
+      const changes = tracked && (await this.withNewFiles(git, tracked));
+      this.changes.set(key, { at: Date.now(), base: fork?.ref ?? base, changes: changes ?? held?.changes ?? null, failed: changes === null });
     }
     s.changes = this.changes.get(key) ?? null;
     return was !== JSON.stringify(s.changes);
+  }
+
+  // The counts with the files git does not track yet, ignored ones left out.
+  async withNewFiles(git, changes) {
+    const listed = await git(["ls-files", "--others", "--exclude-standard", "-z"]);
+    const files = listed?.code === 0 ? listed.stdout.split("\0").filter(Boolean) : [];
+    if (!files.length) return changes;
+    const lines = await git(["--literal-pathspecs", "grep", "--untracked", "-I", "-c", "-z", "", "--", ...files.slice(0, MAX_NEW_FILES)]);
+    return { ...changes, files: changes.files + files.length, additions: changes.additions + (lines?.code === 0 ? linesFromGrep(lines.stdout) : 0) };
+  }
+
+  // The commit up to which HEAD's work is in the merged pull request `landed`, or null when the
+  // branch has moved past it onto a newer base. The pull request's head may never have been fetched
+  // (GitHub updated the branch itself): then the branch as last pushed stands in for it, and without
+  // that HEAD, so merged work is never offered again.
+  async landedAt(git, landed, fork) {
+    for (const head of [landed.headOid, `origin/${landed.head}`].filter(Boolean)) {
+      const met = await git(["merge-base", "HEAD", head]);
+      if (met?.code !== 0) continue;
+      const at = met.stdout.trim();
+      return (await git(["merge-base", "--is-ancestor", fork, at]))?.code === 0 ? at : null;
+    }
+    return "HEAD";
   }
 
   // The settings files for the session's folder and Claude folder, read again when either changes
@@ -485,61 +529,174 @@ export default class SessionSidebar extends View {
         folder && branch ? "Worktree" : null));
   }
 
-  // What the session changed and where it goes: the lines added and removed against the base, and
-  // the pull request, as the Code tab's Changes section.
-  changesSection(t, facts) {
-    const pr = this.pullRequest(facts);
-    const counted = this.shown?.changes ?? null;
-    const shown = shownChanges(counted?.changes ?? null, pr);
-    const base = counted?.base?.replace(/^origin\//, "") ?? null;
-    let diff;
-    if (!shown) diff = this.line(t, "session-changes", "diff", div().truncate().text_color(t.muted).child(!counted ? "No checkout to count" : counted.failed ? `Can't count: no ${counted.base} here` : "Not counted yet"));
-    else if (shown.additions + shown.deletions === 0) diff = this.line(t, "session-changes", "diff", div().truncate().text_color(t.muted).child(base && base !== "HEAD" ? `No changes against ${base}` : "No changes"));
-    else {
-      const tip = shown.from === "pull-request" ? `As pull request #${pr.number} counts them` : `Against ${base && base !== "HEAD" ? base : "the default branch"}, uncommitted edits included`;
-      diff = this.line(t, "session-changes", "diff",
-        h_flex().id("session-changes-count").gap(6).items_center().font_family(fonts.mono).text_size(12).tooltip(tip)
-          .child(div().text_color(t.successText).child(`+${shown.additions}`))
-          .child(div().text_color(t.errorText).child(`\u2212${shown.deletions}`)),
-        shown.files === null ? null : `${shown.files} file${shown.files === 1 ? "" : "s"}`);
-      diff = this.openChanges(diff, shown, pr);
-    }
-    return v_flex()
-      .child(this.heading(t, "Changes"))
-      .child(diff)
-      .child(pr
-        ? this.prLine(t, pr)
-        : this.line(t, "session-pr", "pull-request", div().truncate().text_color(t.muted).child("No pull request yet")));
+  // What the session changed and where it goes, as Claude Desktop's Changes section: a row for work no
+  // pull request carries yet, then a row per pull request. Clicking the heading folds it.
+  changesSection(t) {
+    const title = h_flex().gap(6).items_center().child("Changes")
+      .child(div().text_size(10).text_color(t.muted).child(this.changesCollapsed ? "▸" : "▾"));
+    const section = v_flex().child(this.heading(t, title).id("changes-heading").rounded(design.rowRadius).cursor_pointer()
+      .hover((s) => s.bg(t.raised))
+      .on_click((_e, cx) => {
+        this.changesCollapsed = !this.changesCollapsed;
+        cx.notify();
+      }));
+    if (this.changesCollapsed) return section;
+    const s = this.shown;
+    const prs = this.pullRequests(s);
+    const counted = s.changes;
+    const loose = looseChanges(counted?.changes ?? null, s.github?.pr);
+    const base = counted?.base?.replace(/^origin\//, "");
+    const against = base && base !== "HEAD" ? base : "the default branch";
+    const error = loose ? this.askErrors.get(s.address) ?? null : null;
+    return section
+      .when(loose !== null, (el) => el.child(this.looseRow(t, loose, against)))
+      .when(error !== null, (el) => el.child(this.said(error, "error")))
+      .children(prs.map((pr) => this.prRow(t, pr)))
+      .when(loose === null && prs.length === 0, (el) => el.child(this.muted(t,
+        !counted ? "No checkout to count." : counted.failed ? `Can't count: no ${counted.base} here.` : `No changes against ${against}.`)));
   }
 
-  // The counts' row, clickable: the Changes tab, or the pull request's files on GitHub when the
-  // counts are the pull request's, as the checkout then has no changes for the tab to show. Left as
-  // it is when the tab cannot be shown (./tab-commands.js).
-  openChanges(row, shown, pr) {
-    if (shown.from === "pull-request") return row.cursor_pointer().on_click((_e, cx) => cx.open_url(`${pr.url}/files`));
+  counts(t, { additions, deletions }) {
+    return h_flex().gap(6).items_center()
+      .child(div().text_color(t.successText).child(`+${formatCount(additions)}`))
+      .child(div().text_color(t.errorText).child(`\u2212${formatCount(deletions)}`));
+  }
+
+  // The lines' block, clickable to the Changes tab; left as it is when the tab cannot be shown
+  // (./tab-commands.js).
+  openChanges(block) {
     const commands = () => tabCommands(layout(), "changes", { full: Boolean(shared("backlog.full")) });
-    if (commands() === null) return row;
-    return row.cursor_pointer().on_click(() => {
+    if (commands() === null) return block;
+    return block.cursor_pointer().on_click(() => {
       for (const c of commands() ?? []) run(c.command, c.args);
     });
   }
 
-  // The pull request: its number and its state chip once GitHub said it, the whole row a link to its
-  // page; a pull request that appeared while the pane watched reads "opened" on a tinted row for a
-  // while. The repository is in the tooltip: a narrow pane has no room for it beside the number.
-  prLine(t, pr) {
-    const opened = this.shown?.opened;
-    const fresh = opened?.number === pr.number && Date.now() - opened.at < OPENED_MS;
+  // Work no pull request carries: its lines, and Create PR once GitHub said the branch has none open.
+  looseRow(t, changes, against) {
+    const files = `${changes.files} file${changes.files === 1 ? "" : "s"}`;
+    return h_flex().id("session-changes").h(36).px(8).gap(8).items_center().rounded(design.rowRadius)
+      .hover((s) => s.bg(t.raised))
+      .child(this.icon(t, "diff"))
+      .child(this.openChanges(this.counts(t, changes).id("session-changes-count").flex_1().min_w(0).overflow_hidden().text_size(12)
+        .tooltip(`${files} against ${against}, uncommitted edits included`)))
+      .when(this.shown.github?.answered === true, (el) => el.child(this.createPr(t)));
+  }
+
+  // Create PR and, behind its chevron, the draft: both ask the session, which knows its repository's
+  // rules, and read "Asked" while it is on it.
+  createPr(t) {
+    const address = this.shown.address;
+    const status = agents().find((a) => a.address === address)?.status;
+    const state = createPrState(this.asked.get(address), status, Date.now());
+    const ready = state === "ready";
+    const part = (id) => div().id(id).h(24).flex().items_center().text_size(12)
+      .text_color(ready ? t.foreground : t.muted)
+      .when(ready, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected)));
+    const main = part("create-pr").px(8).tooltip(ready ? "Ask the session to commit, push and open the pull request" : "The session was asked")
+      .when(ready, (el) => el.on_click((_e, cx) => this.askForPr(false, cx)))
+      .child(state === "sending" ? "Asking…" : ready ? "Create PR" : "Asked");
+    const frame = h_flex().flex_none().rounded(design.rowRadius).border(1).border_color(t.border).overflow_hidden().child(main);
+    if (!ready) return frame;
+    return frame.child(div().w(1).h(24).bg(t.border))
+      .child(this.menuOf(t, "create-pr-menu", part("create-pr-more").px(6).text_size(10).child("▾"), [
+        ["Create pull request", (cx) => this.askForPr(false, cx)],
+        ["Create draft pull request", (cx) => this.askForPr(true, cx)],
+      ]));
+  }
+
+  // Types the request into the session shown, through `hc send`, which waits for a person's
+  // unfinished draft and refuses a session blocked on a question.
+  askForPr(draft, cx) {
+    const address = this.shown?.address;
+    if (!address || this.asked.get(address)?.at === null) return;
+    const asked = { at: null };
+    this.asked.set(address, asked);
+    this.askErrors.delete(address);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const r = await hc(["send", address, createPrText(draft)]);
+        if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n", 1)[0] || "the session could not be reached");
+        asked.at = Date.now();
+        // Nothing the ticks read may change when the turn ends, so the button is drawn again after it.
+        this.watchAsked(cx, address, asked);
+      } catch (e) {
+        const text = `Not asked: ${failure(e)}`;
+        this.asked.delete(address);
+        this.askErrors.set(address, text);
+        cx.timer.after(ERROR_MS, (cx) => {
+          if (this.askErrors.get(address) === text) this.askErrors.delete(address);
+          cx.notify();
+        });
+      }
+      cx.notify();
+    });
+  }
+
+  // Draws again until the asked turn is over.
+  watchAsked(cx, address, asked) {
+    cx.timer.after(TICK_MS, (cx) => {
+      if (this.asked.get(address) !== asked) return;
+      const status = agents().find((a) => a.address === address)?.status;
+      if (createPrState(asked, status, Date.now()) === "ready") this.asked.delete(address);
+      else this.watchAsked(cx, address, asked);
+      cx.notify();
+    });
+  }
+
+  // A small menu under its trigger: rows of [label, (cx) => …].
+  menuOf(t, id, trigger, items) {
+    return Popover.new(id).anchor("top_right")
+      .open(this.menu === id)
+      .on_open_change((open, cx) => {
+        this.menu = open ? id : null;
+        cx.notify();
+      })
+      .trigger(trigger)
+      .content(v_flex().w(190).p(4).gap(1).mt(4).rounded(8).bg(t.popover).border(1).border_color(t.border)
+        .children(items.map(([label, act], i) => h_flex().id(`${id}-${i}`).h(26).px(8).items_center().rounded(5)
+          .text_size(12.5).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.border))
+          .on_click((_e, cx) => {
+            this.menu = null;
+            act(cx);
+            cx.notify();
+          })
+          .child(label))));
+  }
+
+  // A pull request: its icon in its state's colour, its title and, under it, its number, its
+  // lines and its checks — a merged or closed one its number alone. A click on the text opens its page. One that appeared while the
+  // pane watched sits on a tinted row for a while.
+  prRow(t, pr) {
+    const opened = this.shown.opened;
+    const fresh = opened?.url === pr.url && Date.now() - opened.at < OPENED_MS;
     const look = prLook(pr);
-    const body = h_flex().gap(6).items_center().overflow_hidden()
-      .child(div().flex_none().text_color(t.accent).child(fresh ? `PR #${pr.number} opened` : `PR #${pr.number}`))
-      .when(look !== null, (el) => el.child(div().id("session-pr-state").flex_none().px(6).rounded(4).text_size(11)
-        .border(1).border_color(t[look.tone] ?? t.muted).text_color(t[look.tone] ?? t.muted)
-        .tooltip(pr.base ? `${look.text} · into ${pr.base}` : look.text).child(look.text)));
-    const row = this.line(t, "session-pr", "pull-request", body).cursor_pointer()
-      .tooltip(`Open ${pr.repository}#${pr.number} in the browser${fresh ? " · opened while this pane was watching" : ""}`)
-      .on_click((_e, cx) => cx.open_url(pr.url));
-    return fresh ? row.bg(t.selected) : row;
+    const tone = look?.tone === "merged" ? MERGED : t[look?.tone] ?? t.muted;
+    const checks = checksLook(pr);
+    const live = pr.state === "open" && Number.isInteger(pr.additions) && Number.isInteger(pr.deletions);
+    const id = `pr-${pr.url}`;
+    const title = pr.title ?? `Pull request #${pr.number}`;
+    const where = [pr.repository, look?.text, pr.base && `into ${pr.base}`, fresh && "opened just now"].filter(Boolean).join(" · ");
+    const more = div().id(`${id}-more`).w(22).h(18).flex().items_center().justify_center().rounded(4).cursor_pointer()
+      .text_color(t.muted).hover((s) => s.bg(t.selected).text_color(t.foreground)).child("⋯");
+    return h_flex().id(id).px(8).py(5).gap(10).items_start().rounded(design.rowRadius)
+      .when(fresh, (el) => el.bg(t.selected)).hover((s) => s.bg(t.raised))
+      .child(div().id(`${id}-state`).w(16).pt(2).flex_none().text_color(tone).tooltip(look?.text ?? "GitHub has not said its state yet")
+        .child(svg(`mods/backlog-session/${pr.state === "merged" ? "merged" : "pull-request"}.svg`).size(15)))
+      .child(v_flex().id(`${id}-text`).flex_1().min_w(0).gap(2).cursor_pointer().hover((s) => s.text_color(t.accent))
+        .tooltip(`${title}\n${where}`).on_click((_e, cx) => cx.open_url(pr.url))
+        .child(div().truncate().child(title))
+        .child(h_flex().gap(6).items_center().text_size(12)
+          .child(div().text_color(t.muted).child(`#${pr.number}`))
+          .when(live, (el) => el.child(this.counts(t, pr)))))
+      .child(v_flex().w(22).flex_none().gap(5).items_center()
+        .child(this.menuOf(t, `${id}-menu`, more, [
+          ["Open on GitHub", (cx) => cx.open_url(pr.url)],
+          ...(checks ? [["Open checks", (cx) => cx.open_url(`${pr.url}/checks`)]] : []),
+          ["Copy link", (cx) => cx.write_to_clipboard(pr.url)],
+        ]))
+        .when(checks !== null, (el) => el.child(div().id(`${id}-checks`).w(8).h(8).rounded(4).bg(t[checks.tone]).tooltip(checks.text))));
   }
 
   // Context, as Claude Desktop's Context view: how full against the auto-compact window, a stacked
@@ -669,7 +826,7 @@ export default class SessionSidebar extends View {
       .child(this.tasks(t, facts))
       .child(this.rule(t))
       .child(this.outputs(t, facts))
-      .when(!this.changesNothing(), (el) => el.child(this.rule(t)).child(this.changesSection(t, facts)))
+      .when(!this.changesNothing(), (el) => el.child(this.rule(t)).child(this.changesSection(t)))
       .when(Boolean(this.problem), (el) => el.child(this.said(this.problem, this.problemTone))));
   }
 }

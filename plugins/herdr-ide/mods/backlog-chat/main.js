@@ -35,7 +35,7 @@ import { ANNOTATED, annotatedFor, attachmentsFrom, clipboardResult, clipboardScr
 import ImageViewer from "./image-viewer.js";
 import { hostPath, imagePathsIn, imagePathsOfTool } from "./image-view.js";
 import { AGENT_TOOLS, GROUPS, GROUP_DEFAULTS, collapseRuns, filterTip, forgetRuns, groupTip, groupsChanged, lookGroups, lookReset, runKey, runSummary, seekRows } from "./filter.js";
-import { closesFence, fenceOpener, hardBreaks } from "./markdown.js";
+import { closesFence, fenceOpener, hardBreaks, recommendationRanges } from "./markdown.js";
 
 // Backlog's open questions are read at most this often while the chat shows; after a failure (the
 // app closed, the grant revoked) it backs off. Titles change rarely.
@@ -2739,16 +2739,23 @@ export default class ClaudeChat extends View {
       // single newline in markdown joins the lines, so a report's lines ran together. Unmarked,
       // the result is kept on the text's holder (`o`: the item, or a piece of it).
       const shown = (o, md) => this.markIn(i) ? hardBreaks(markMarkdown(md, this.marks.re, this.markIn(i))) : (o.broken ??= hardBreaks(md));
+      // "Recommendation" stands out in the accent, except while the message shows search hits:
+      // their marks are HTML in the source, and only the hits should stand out then.
+      const claudeView = (id, o, md) => {
+        const src = shown(o, md);
+        const ranges = this.markIn(i) ? [] : (o.recommended ??= recommendationRanges(src));
+        return ranges.reduce((view, r) => view.highlight_range(r.start, r.end, fade(t.accent, "59")), this.selView(id, src));
+      };
       const parts = codeParts(item);
       return h_flex().w_full().gap(8).items_start()
         .on_mouse_down("right", (e) => this.ctxHit(e, item))
         .child(div().mt(4).size(8).flex_none().rounded(4).bg(t.accent))
         .when(!parts, (el) => el.child(div().flex_1().min_w(0).text_color(t.foreground)
-          .child(this.selView(`md-${i}`, shown(item, item.text)))))
+          .child(claudeView(`md-${i}`, item, item.text))))
         // With code blocks: a TextView per piece, each block with its copy button on top.
         .when(Boolean(parts), (el) => el.child(v_flex().flex_1().min_w(0).gap(8).text_color(t.foreground)
           .children(parts.map((p, k) => {
-            const view = this.selView(`md-${i}-${k}`, p.code === undefined ? shown(p, p.md) : p.md);
+            const view = p.code === undefined ? claudeView(`md-${i}-${k}`, p, p.md) : this.selView(`md-${i}-${k}`, p.md);
             if (p.code === undefined) return div().w_full().child(view);
             const id = `copy-${i}-${k}`, done = this.copied === id;
             return div().relative().w_full().child(view)

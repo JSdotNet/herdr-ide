@@ -1,7 +1,7 @@
 // node --test plugins/herdr-ide/mods/backlog-chat/markdown.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { closesFence, fenceOpener, hardBreaks } from "./markdown.js";
+import { closesFence, fenceOpener, hardBreaks, recommendationRanges } from "./markdown.js";
 
 test("the orchestrator's end-of-tick report keeps a line each", () => {
   const report = [
@@ -163,4 +163,51 @@ test("an HTML block is left as written to its end", () => {
   // A tag alone on its line after a blank line starts one too; a search mark is no block.
   assert.equal(hardBreaks("<custom-el>\na\nb"), "<custom-el>\na\nb");
   assert.equal(hardBreaks('<mark style="x">hit</mark> one\ntwo'), '<mark style="x">hit</mark> one\\\ntwo');
+});
+
+const recommended = (md) => recommendationRanges(md).map(({ start, end }) => md.slice(start, end));
+
+test("each Recommendation in Claude's prose is found at its place in the source", () => {
+  const md = "Done.\n\n**Recommendation:** drop it.\n\n- Recommendations below";
+  assert.deepEqual(recommendationRanges(md), [{ start: 9, end: 23 }, { start: 39, end: 54 }]);
+  assert.deepEqual(recommended("## Recommendation\n\n| Recommendation | Why |\n| --- | --- |"), ["Recommendation", "Recommendation"]);
+});
+
+test("the word in lower case or inside another word is no Recommendation", () => {
+  assert.deepEqual(recommended("my recommendation, RecommendationCard, PreRecommendation, my_Recommendation_x"), []);
+  assert.deepEqual(recommended(""), []);
+});
+
+test("a Recommendation in code or in a link's address is left alone", () => {
+  assert.deepEqual(recommended("```\nRecommendation\n```\nRecommendation"), ["Recommendation"]);
+  assert.deepEqual(recommendationRanges("```\nRecommendation\n```\nRecommendation"), [{ start: 23, end: 37 }]);
+  assert.deepEqual(recommended("a `Recommendation` and ``x ` Recommendation``"), []);
+  assert.deepEqual(recommended("[Recommendation](docs/Recommendation.md)"), ["Recommendation"]);
+  // A backtick nothing closes in its paragraph opens no code span.
+  assert.deepEqual(recommended("it`s\n\nRecommendation: `x`"), ["Recommendation"]);
+});
+
+test("a backtick that opens no code span hides no Recommendation after it", () => {
+  for (const md of ["Use \\` here. Recommendation: run `x`", "- it`s odd\n- Recommendation: use `x`",
+    "## a ` b\nRecommendation: use `x`", "| it`s | x |\n| --- | --- |\n| Recommendation | `x` |",
+    "it`s | x\n--- | ---\nRecommendation | `x`"]) {
+    assert.deepEqual(recommended(md), ["Recommendation"], md);
+  }
+});
+
+test("a Recommendation in an indented block or a bare URL is left alone", () => {
+  assert.deepEqual(recommended("text\n\n    Recommendation"), []);
+  assert.deepEqual(recommended("see https://a.example/Recommendation now"), []);
+});
+
+test("a Recommendation in emphasis, stars or underscores, is found", () => {
+  for (const md of ["**Recommendation:** x", "__Recommendation:__ x", "_Recommendation_ x"]) {
+    assert.deepEqual(recommended(md), ["Recommendation"], md);
+  }
+});
+
+test("a Recommendation in a table's code cell is left alone", () => {
+  assert.deepEqual(recommended("a | b\n--- | ---\n`Recommendation` | x"), []);
+  // A bracketed label is prose.
+  assert.deepEqual(recommended("**[High]: Recommendation** drop it\n\n[High]: Recommendation drop it"), ["Recommendation", "Recommendation"]);
 });

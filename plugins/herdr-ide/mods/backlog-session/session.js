@@ -26,7 +26,9 @@ export function emptyFacts() {
     artifacts: [], // { url, title, kind }
     entryId: null,
     entries: new Map(), // entry id → what the transcript says of it (see holdEntry)
-    pullRequest: null, // { repository, number, url }
+    pullRequest: null, // { repository, number, url }, the last one named
+    pullRequests: [], // every one named, each with `at`, the time of the line that named it last; the newest last
+    lineAt: "", // the time of the line being read, "" for one without
     // Bumped by each `git push` or `gh pr create` either thread runs: GitHub is asked again at once.
     nudges: 0,
     // A sub-agent's tool_use id → { name, input }, kept apart from the main thread's.
@@ -103,12 +105,28 @@ function onUse(facts, name, input) {
   else onPullRequestUse(facts, tool, input);
 }
 
+// Keeps a pull request a transcript names, in the order of the lines that name them: a sub-agent's
+// transcript is read after the session's own, so what is read last is not always what was said last.
+const MAX_PULL_REQUESTS = 10;
+function namePullRequest(facts, pr) {
+  const list = facts.pullRequests.slice();
+  const held = list.findIndex((p) => samePullRequest(p, pr));
+  if (held >= 0 && list[held].at > facts.lineAt) return;
+  if (held >= 0) list.splice(held, 1);
+  const later = facts.lineAt ? list.findIndex((p) => p.at > facts.lineAt) : -1;
+  list.splice(later < 0 ? list.length : later, 0, { ...pr, at: facts.lineAt });
+  facts.pullRequests = list.slice(-MAX_PULL_REQUESTS);
+  const { at: _at, ...last } = facts.pullRequests.at(-1);
+  facts.pullRequest = last;
+}
+export const samePullRequest = (a, b) => Boolean(a && b) && String(a.url).toLowerCase() === String(b.url).toLowerCase();
+
 // What a tool call says of the pull request, in either thread: link_change names it, and a push or
 // gh pr create is a nudge to ask GitHub.
 function onPullRequestUse(facts, tool, input) {
   if (tool === "link_change" && input?.externalId && input?.repository) {
     const number = Number(input.externalId);
-    if (Number.isInteger(number)) facts.pullRequest = { repository: input.repository, number, url: `https://github.com/${input.repository}/pull/${number}` };
+    if (Number.isInteger(number)) namePullRequest(facts, { repository: input.repository, number, url: `https://github.com/${input.repository}/pull/${number}` });
   } else if (tool === "Bash" || tool === "PowerShell") {
     const command = String(input?.command ?? "");
     if (PR_CREATE.test(command) || GIT_PUSH.test(command)) facts.nudges++;
@@ -122,7 +140,7 @@ function onPullRequestResult(facts, use, text, result) {
   if (!PR_CREATE.test(String(use.input?.command ?? ""))) return;
   const recorded = result?.gitOperation?.pr;
   const m = PR_URL.exec(typeof recorded?.url === "string" ? recorded.url : text);
-  if (m) facts.pullRequest = { repository: m[1], number: Number(m[2]), url: m[0] };
+  if (m) namePullRequest(facts, { repository: m[1], number: Number(m[2]), url: m[0] });
 }
 
 function resultText(content) {
@@ -304,7 +322,7 @@ function pastedEntry(after) {
 // carry nothing the pane shows, change nothing.
 export function fold(facts, line) {
   if (!line || typeof line !== "object") return facts;
-  if (facts.startedAt === null && typeof line.timestamp === "string" && line.timestamp) facts.startedAt = line.timestamp;
+  facts.lineAt = typeof line.timestamp === "string" ? line.timestamp : "";
   // The folder the session started in: a later line's cwd follows the shell's cd.
   if (facts.cwd === null && typeof line.cwd === "string" && line.cwd) facts.cwd = line.cwd;
   // Where the main thread works now, and on which branch: a sub-agent's own folder says neither.
@@ -367,6 +385,7 @@ export function fold(facts, line) {
 // context, folder and entry are its own, never the session's.
 export function foldSubagent(facts, line) {
   if (!line || typeof line !== "object" || (line.type !== "assistant" && line.type !== "user")) return facts;
+  facts.lineAt = typeof line.timestamp === "string" ? line.timestamp : "";
   const content = line.message?.content;
   if (!Array.isArray(content)) return facts;
   for (const block of content) {
@@ -400,20 +419,19 @@ export const foldText = (facts, text) => foldLines(facts, text, fold);
 // Folds a chunk of whole sub-agent transcript lines.
 export const foldSubagentText = (facts, text) => foldLines(facts, text, foldSubagent);
 
-// What gh is asked, in the session's checkout: the pull request the transcripts named, by number,
-// else the newest one whose head is the branch. Null with neither. `byUrl` asks by the pull
-// request's url, for one that may be in another repository than the checkout's.
-const GH_FIELDS = "number,url,state,isDraft,baseRefName,additions,deletions,closedAt";
-export function ghArguments({ pullRequest, branch, byUrl = false }) {
-  if (byUrl && pullRequest?.url) return ["pr", "view", String(pullRequest.url), "--json", GH_FIELDS];
-  if (Number.isInteger(pullRequest?.number)) return ["pr", "view", String(pullRequest.number), "--json", GH_FIELDS];
+// What gh is asked: about one pull request by its url, since its number alone names another one in the
+// checkout's own repository; else, in the checkout, for the newest whose head is the branch. Null
+// with neither.
+const GH_FIELDS = "number,url,title,state,isDraft,baseRefName,headRefName,headRefOid,additions,deletions,closedAt,statusCheckRollup";
+export function ghArguments({ url = null, branch = null }) {
+  if (url) return ["pr", "view", String(url), "--json", GH_FIELDS];
   if (!branch) return null;
   return ["pr", "list", "--head", String(branch), "--state", "all", "--json", GH_FIELDS, "--limit", "1"];
 }
 
 // gh pr list's or gh pr view's JSON answer as the pull request: { repository, number, url, state
-// (open, merged or closed), draft, base, additions, deletions, closedAt } — the line counts null when
-// unsaid, closedAt when it merged or closed. Null for anything else, an empty list included.
+// (open, merged or closed), title, draft, base, head, headOid, additions, deletions, closedAt,
+// checks } — each null when unsaid, closedAt when it merged or closed. Null for anything else, an empty list included.
 export function pullRequestFromGh(stdout) {
   let parsed;
   try { parsed = JSON.parse(String(stdout ?? "")); } catch { return null; }
@@ -421,16 +439,21 @@ export function pullRequestFromGh(stdout) {
   if (!pr || typeof pr !== "object" || !Number.isInteger(pr.number)) return null;
   const m = PR_URL.exec(String(pr.url ?? ""));
   if (!m) return null;
+  const said = (text) => (typeof text === "string" && text ? text : null);
   return {
     repository: m[1],
     number: pr.number,
     url: m[0],
+    title: oneLine(pr.title) || null,
     state: String(pr.state ?? "").toLowerCase() || null,
     draft: pr.isDraft === true,
-    base: typeof pr.baseRefName === "string" && pr.baseRefName ? pr.baseRefName : null,
+    base: said(pr.baseRefName),
+    head: said(pr.headRefName),
+    headOid: said(pr.headRefOid),
     additions: Number.isInteger(pr.additions) ? pr.additions : null,
     deletions: Number.isInteger(pr.deletions) ? pr.deletions : null,
-    closedAt: typeof pr.closedAt === "string" && pr.closedAt ? pr.closedAt : null,
+    closedAt: said(pr.closedAt),
+    checks: Array.isArray(pr.statusCheckRollup) ? checksOf(pr.statusCheckRollup) : null,
   };
 }
 
@@ -448,6 +471,39 @@ const DISPATCHER_LOOP = /\/loop\s+(?:\d+[smhd]\s+)?\/backlog-herdr:(?:orchestrat
 export function changesNothing(terminal) {
   const label = terminal?.labels?.["backlog.agent"];
   return label ? DISPATCHERS.has(label) : DISPATCHER_LOOP.test([terminal?.argv ?? []].flat().join(" "));
+}
+
+// The head commit's checks as { total, failing, pending }. A check that ran again counts by its
+// newest run alone: GitHub keeps the ones it superseded, often cancelled, in the list.
+const FAILED_RUNS = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
+export function checksOf(rollup) {
+  const latest = new Map();
+  for (const c of rollup) {
+    if (!c || typeof c !== "object") continue;
+    const key = c.__typename === "StatusContext" ? `status\0${c.context}` : `run\0${c.workflowName}\0${c.name}`;
+    const held = latest.get(key);
+    if (!held || String(c.startedAt ?? "") >= String(held.startedAt ?? "")) latest.set(key, c);
+  }
+  const checks = { total: latest.size, failing: 0, pending: 0 };
+  for (const c of latest.values()) {
+    if (c.__typename === "StatusContext") {
+      if (c.state === "PENDING" || c.state === "EXPECTED") checks.pending++;
+      else if (c.state === "FAILURE" || c.state === "ERROR") checks.failing++;
+    } else if (c.status !== "COMPLETED") checks.pending++;
+    else if (FAILED_RUNS.has(c.conclusion)) checks.failing++;
+  }
+  return checks;
+}
+
+// The checks dot of a pull request's row: its palette tone and its words. None once the pull
+// request is no longer open, and none without checks.
+export function checksLook(pr) {
+  const checks = pr?.state === "open" ? pr.checks : null;
+  if (!checks?.total) return null;
+  const of = (n) => `${n} of ${checks.total} check${checks.total === 1 ? "" : "s"}`;
+  if (checks.failing) return { tone: "errorText", text: `${of(checks.failing)} failed` };
+  if (checks.pending) return { tone: "blocked", text: `${of(checks.pending)} still running` };
+  return { tone: "successText", text: checks.total === 1 ? "The check passed" : `All ${checks.total} checks passed` };
 }
 
 // The ref the session's changes are counted against: the pull request's base on origin once GitHub
@@ -470,16 +526,35 @@ export function changesFromShortstat(stdout) {
   return { files: Number(files[1]), additions: count(/(\d+) insertions?\(\+\)/), deletions: count(/(\d+) deletions?\(-\)/) };
 }
 
-// What the Changes section counts: the checkout's own diff against its base while it holds one,
-// else — a merged branch's checkout matches its base — the pull request's counts once GitHub said
-// them. `from` says which; null when neither is known.
-export function shownChanges(local, pr) {
-  if (local && local.files > 0) return { ...local, from: "checkout" };
-  if (Number.isInteger(pr?.additions) && Number.isInteger(pr?.deletions) && pr.additions + pr.deletions > 0) {
-    return { files: null, additions: pr.additions, deletions: pr.deletions, from: "pull-request" };
-  }
-  return local ? { ...local, from: "checkout" } : null;
+// The lines `git grep -c -z` counts in the files git does not track yet, "<path>\0<count>" a line:
+// `git diff` leaves those files out.
+export function linesFromGrep(stdout) {
+  return String(stdout ?? "").split("\n").reduce((n, line) => n + (Number(line.split("\0")[1]) || 0), 0);
 }
+
+// The row of work no pull request carries yet: what the checkout holds against its base (or past the
+// merged pull request it was, see main.js readChanges), null when that is nothing or the branch's
+// own pull request is open and carries it.
+export function looseChanges(local, branchPr) {
+  return !local || local.files === 0 || branchPr?.state === "open" ? null : local;
+}
+
+// What Create PR asks the session for. The repository's own rules decide how, so none is named here.
+export function createPrText(draft = false) {
+  return `Open a ${draft ? "draft " : ""}pull request for this branch's changes: commit what is not committed yet, push the branch and create the pull request, following this repository's own rules for commits, checks and pull requests.`;
+}
+
+// The Create PR button: "ready", "sending", or "asked" while the turn it was asked in runs. The
+// agent takes a moment to report that turn, so an ask counts for ASKED_MS whatever it reports.
+export const ASKED_MS = 15_000;
+export function createPrState(asked, status, now) {
+  if (!asked) return "ready";
+  if (asked.at === null) return "sending";
+  return now - asked.at < ASKED_MS || status === "working" || status === "blocked" ? "asked" : "ready";
+}
+
+// A line count as GitHub writes it: 2,535.
+export const formatCount = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
 
 // Where GitHub is asked from: the checkout and branch the transcript's main thread works in now —
 // a session that moved into a flow's worktree is on that worktree's branch — else the pane's, which
@@ -499,20 +574,22 @@ export function shouldAskGitHub({ now, last, root, branch, nudged = false }) {
   return now - last >= ASK_GITHUB_MS;
 }
 
-// The pull request's state chip: its words and the palette tone it is drawn in. None until GitHub
-// has said its state.
-const PR_LOOKS = { draft: { text: "Draft", tone: "muted" }, open: { text: "Open", tone: "successText" }, merged: { text: "Merged", tone: "accent" }, closed: { text: "Closed", tone: "errorText" } };
+// The pull request's state: its words and the tone its icon is drawn in — a palette name, or
+// "merged" (main.js MERGED). None until GitHub has said its state.
+const PR_LOOKS = { draft: { text: "Draft", tone: "muted" }, open: { text: "Open", tone: "successText" }, merged: { text: "Merged", tone: "merged" }, closed: { text: "Closed", tone: "errorText" } };
 export function prLook(pr) {
   if (!pr?.state) return null;
   if (pr.state === "open" && pr.draft) return PR_LOOKS.draft;
   return PR_LOOKS[pr.state] ?? null;
 }
 
-// Whether a pull request just appeared: the pane had caught up with the session (`primed`) and
-// knew none before. One already there when the pane opened is not news, and neither is one only
-// the entry's text links (`linked`): the session may have read an entry linking an old one.
+// The url of a pull request that just appeared among the rows, or null: the pane had caught up with
+// the session (`primed`) and did not show it before (`before`, the urls it showed). One already there
+// when the pane opened is not news, and neither is one only the entry's text links (`linked`): the
+// session may have read an entry linking an old one. Nor is one merged or closed by then.
 export function prOpened({ primed, before, after, linked = false }) {
-  return Boolean(primed && !before && after && !linked);
+  if (!primed || linked) return null;
+  return after.find((pr) => !before.includes(pr.url) && (!pr.state || pr.state === "open"))?.url ?? null;
 }
 
 // The window a session's context is measured against: Claude Code's auto-compact window, as
@@ -700,13 +777,14 @@ export function entryTime(iso) {
   return `${at.getDate()} ${MONTHS[at.getMonth()]} ${two(at.getHours())}:${two(at.getMinutes())}`;
 }
 
-// The pull request shown: the one the transcripts name, else the one GitHub has for the branch,
-// else the one the entry's text links — with GitHub's state when GitHub answered about that one.
-export function shownPullRequest({ named, entry, asked }) {
-  const known = named ?? (asked ? null : entry) ?? null;
-  if (!known) return asked ?? null;
-  if (asked?.number !== known.number) return known;
-  return { ...known, state: asked.state, draft: asked.draft, base: asked.base, additions: asked.additions, deletions: asked.deletions };
+// The pull requests shown: the one GitHub has for the branch when no transcript names it, then the
+// ones the transcripts name, the last named first; with none of those the one the entry's text links.
+// Each with what GitHub said of it, `askedOf(url)`.
+export function shownPullRequests({ named, branchPr = null, entry = null, askedOf }) {
+  const list = [...named].reverse();
+  if (branchPr && !list.some((pr) => samePullRequest(pr, branchPr))) list.unshift(branchPr);
+  if (!list.length && entry) list.push(entry);
+  return list.map((pr) => ({ ...askedOf(pr.url), ...pr }));
 }
 
 // A worktree path as the artboard shows it: the folder, shortened from the left to `max` characters.

@@ -25,7 +25,7 @@
 // plan session finished (`gh pr view`, at most every PR_MS). Without a plan file a plan's bar counts its sub-sessions. Nothing here asks the
 // Backlog app.
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exists, mkdir, readdir, readFile } from "fs/promises";
 import { agents, appHome, checking, exec, hc, home, layout, openOverlay, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile, window as app } from "herdr";
@@ -35,7 +35,7 @@ import { MergedEntries, freshnessOf, readPlan } from "./plan-file.js";
 import { RunFiles } from "./runs.js";
 import { badge, button, colors, fonts, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
 import { labelledSession, worktreeKey } from "./run-state.js";
-import { AGENT_LABEL, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, UNREAD, cloneFolderOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, markedRead, newTranscriptId, ownerNameOf, progressOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
+import { AGENT_LABEL, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, UNREAD, cloneFolderOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, markedRead, newTranscriptId, ownerNameOf, progressOf, providerIconOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -601,6 +601,13 @@ export default class Projects extends View {
       .when(Boolean(row.reason), (el) => el.tooltip(row.reason));
   }
 
+  // A row's provider: its icon in full color, its name the tooltip, else its name as text.
+  provider(t, row) {
+    const icon = providerIconOf(row.provider);
+    if (!icon) return div().flex_none().text_size(10).text_color(t.muted).child(row.provider);
+    return div().id(`provider-${row.address}`).flex_none().tooltip(row.provider).accessibility_label(row.provider).child(image(icon).w(14).h(14).flex_none());
+  }
+
   // The design's needs-you dot: the state colour ringed in its own tint.
   badge(t) {
     return div().w(14).h(14).rounded(7).flex_none().bg(t.blocked).border(3).border_color(t.warning);
@@ -630,7 +637,7 @@ export default class Projects extends View {
       .child(this.dot(t, row))
       .child(div().flex_1().truncate().text_color(row.state === "ended" ? t.muted : t.foreground).child(row.title))
       .when(this.unread.has(row.address), (el) => el.child(this.unreadDot(t, row)))
-      .when(Boolean(row.provider), (el) => el.child(div().flex_none().text_size(10).text_color(t.muted).child(row.provider)))
+      .when(Boolean(row.provider), (el) => el.child(this.provider(t, row)))
       .when(row.needs, (el) => el.child(this.badge(t)));
   }
 
