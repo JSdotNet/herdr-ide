@@ -637,8 +637,8 @@ lists arc42 chapters 1, 2 and 10, the ones it reads. Either way it draws those o
 | Search | filters the picked area's list to the chapters whose name or path holds every word | — |
 | States | the filter's popover: Built, Building, Planned and Drift toggles with their counts; a state toggled off is struck through and its chapters, requirements and invariants leave the list | the delivery states below |
 | This session | a 30 px strip under the bar: a teal dot, "This session", the session's name and its entry's title and how many of its related chapters are in the picked area (`1 of 3 chapters`, or `3 chapters` when all are), and an "Only these" toggle that narrows the list to them. Pressed, it unfolds into each related chapter of the picked area — with none there it names the areas that hold them, as it does for a view area — with an 8 px dot in its sync verdict's ink — the header badge's verdict, none when it has none — and a chip per reason | see below |
-| Body | one region under the strip, its scrollbar always drawn: the picked area's list; an open chapter, under a back bar that returns to the area; the C4 view; or Quality's proof per boundary | — |
-| List | the picked area's subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants, Features, Requirements); arc42 holds its C4 chapters and its quality chapter, ADR its decision records; each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a requirement or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), the picked area's chapters read with `readTextFile`; read again every 30 seconds and when another area is picked |
+| Body | one region under the strip, its scrollbar always drawn: the picked area's list; an open chapter, under a back bar that returns to the area, or to the Behaviour view it was opened from; the C4 view; a context's Behaviour view, below; or Quality's proof per boundary | — |
+| List | the picked area's subfolders and chapters, the domain by context, then by aggregate (Task: Domain, Model, Invariants), with one Behaviour row per context in place of its features, requirements and scenarios files; arc42 holds its C4 chapters and its quality chapter, ADR its decision records; each row with its kind tag, its status in the desktop's word and tone, a 64 px built/building bar with `built/total` on a Behaviour or invariant row and on a closed group, its open notes, and a 7 px teal dot on a chapter related to the session and on each group holding one | `git -C <worktree> ls-files .devbook` (tracked and untracked, ignored files left out), the picked area's chapters read with `readTextFile`; read again every 30 seconds and when another area is picked |
 | Quality | the desktop's Quality tab: a boundary picker — Architecture, then each bounded context, each with how many of its claims block the next testing level — over the boundary's proof: the trace's commit, run and testing level, the blocking count, the testing-level ladder, a bar per kind of claim by highest linked level, its shape, then its claims grouped by the first flag that blocks them, each row with its level chips, proof mark and level-tagged flags. A claim opens its chapter's Requirement view at that rule, its card shown | the latest `trace.json` on `origin/evidence/main` (else `evidence/main`), `git show` from the session's checkout; the domain requirements and invariants files and arc42 10 with `readTextFile`; `mods/backlog-devbook/quality-proof.js` ports `Backlog.Modules.Devbook/Quality`, held by `quality-proof.test.mjs`; an untraced claim carries no `no run` or `stale run` flag, since herdr has no scenario catalog to check runs against |
 | Notes | each chapter's open notes, left from any worktree of the repository; in the reading pane, each section's too — see [Chapter notes](#chapter-notes) | `<herdr app home>/backlog/change-notes.json`, read every 2 seconds and at once after a note is saved or sent |
 | Chapter header | the chapter's path in mono 11 px, its kind tag and title, then a chip row: its status, its sync verdict, the session's reasons and its open notes — see below | the chapter's own `meta`, the verdicts, "This session" and the note counts |
@@ -789,6 +789,31 @@ entry in Backlog's Tasks and the feature chip its chapter in the tab.
 `requirement-view.test.mjs`;
 `requirement-pane.js` draws it.
 
+A context's Behaviour row opens the Behaviour view, the desktop's Behaviour page: every
+`features*.md`, `requirements*.md` and `scenarios*.md` straight under `domain/<context>/` as one
+graph. A features, requirements or scenarios file in a deeper folder keeps a row of its own.
+
+| Part | Shows |
+| --- | --- |
+| Files | a chip per file the graph is read from, with its open notes and the teal dot when related to the session; pressed, it opens the chapter |
+| Roots | Features, Requirements and Journeys, each with its count; Unfold one level and Fold all |
+| Source | where the proof came from: the trace's commit, run and testing level, the run committed beside the scenarios file, or no evidence yet |
+| Features | each with its first sentence, sub-feature count and the weakest mark of its requirements; unfolded, its text, its requirements and the journeys that walk it |
+| Requirements | each SHALL sentence under its feature, or *No feature*, with its highest linked level and how far its proof reached: no test, failed, unit only, linked, passed or proven; a chip per mark narrows the list. Unfolded, its flags, its cases and a link to its chapter; a case shows its steps, or the journey part that proves it |
+| Journeys | each with its last run: never run, stale, failed or passed; unfolded, its numbered parts with their steps, screenshot captions and the cases they prove. A stale one names the signature its page has now and the one its run proved |
+
+A requirement belongs to the first feature whose `related` names it or a heading over it, or that
+its own or such a heading's `related` names. The marks are the row of the trace the Quality area
+reads; a journey's run is the `run.json` published with that trace, or without a readable trace with the newest
+run there, else the one beside the scenarios file. A run holds only while its signature is the page's, worked out as devbook's
+`signature.mjs` does and held to `.devbook/_tools/scenarios/scenario-page.vector.json`; a journey
+that imports `data` sets reads stale, since the tab does not read those files. A `Proved by:` line naming another
+context's journey is not followed. Screenshots and a
+feature's diagram are not drawn here: the desktop draws them. The list draws 120 lines at a time,
+since herdr stops a render that runs too long.
+`mods/backlog-devbook/behaviour.js` reads and joins as pure functions, held by `behaviour.test.mjs`;
+`behaviour-pane.js` reads the files and draws.
+
 A numbered arc42 chapter, `.devbook/arc42/NN-*.md` with NN from 01 to 12 — the quality chapter
 only when it does not open as the Quality artboard below — opens as the arc42 view,
 the design's Arc42 artboard; an arc42 / Markdown switch under the header reads it as Markdown
@@ -889,7 +914,8 @@ with arc42 split into `adr/` (ADR) and the rest; C4 and Quality are views and ho
 toggle counts
 each requirement and invariant, and a chapter as one in its own state when it has none or when no
 rule of it carries that state (a verdict on the file). The kind tags are
-CTX (`context.md`, `dependencies.md`), DOM, MOD, INV, FEAT and REQ in the domain, and ADR, C4, QS
+CTX (`context.md`, `dependencies.md`), DOM, MOD, INV, BEH, and on a chapter opened from it FEAT, REQ
+and SCN, in the domain, and ADR, C4, QS
 and ARC in arc42. Every colour is a token of `backlog-theme.js`: `delivery` for the scale, the
 track and a hidden state's dot, and `statusTones` for the pills.
 

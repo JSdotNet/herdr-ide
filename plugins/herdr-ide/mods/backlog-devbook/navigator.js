@@ -86,7 +86,11 @@ export function relatedIn(related, area) {
 
 // A domain file's part: the first dotted word of its name (domain.task.invariants → Invariants).
 const PARTS = { context: "Context", domain: "Domain", model: "Model", invariants: "Invariants", features: "Features", requirements: "Requirements", scenarios: "Scenarios", dependencies: "Dependencies" };
-const TAGS = { context: "CTX", dependencies: "CTX", domain: "DOM", model: "MOD", invariants: "INV", features: "FEAT", requirements: "REQ" };
+const TAGS = { context: "CTX", dependencies: "CTX", domain: "DOM", model: "MOD", invariants: "INV", features: "FEAT", requirements: "REQ", scenarios: "SCN" };
+// The parts of a context the Behaviour view reads as one graph (./behaviour.js), so one row stands
+// for their files. The row's own tag.
+export const BEHAVIOUR_PARTS = Object.freeze(["features", "requirements", "scenarios"]);
+const BEHAVIOUR_TAG = "BEH";
 // The order a context, and each aggregate in it, lists its parts; aggregates come before
 // Dependencies.
 const PART_ORDER = ["context", "domain", "model", "invariants", "features", "requirements", "scenarios"];
@@ -158,9 +162,22 @@ const sum = (list) => list.reduce((n, x) => n + x, 0);
 const addUnits = (a, b) => (b ? Object.fromEntries(Object.keys(a).map((k) => [k, a[k] + (b[k] ?? 0)])) : a);
 const zero = () => ({ built: 0, building: 0, planned: 0, drift: 0, total: 0 });
 
+// Whether a chapter is one the Behaviour row of its context stands for: a features, requirements or
+// scenarios file straight under domain/<context>/.
+export function isBehaviourFile(path) {
+  const parts = rest(path);
+  return parts[0] === "domain" && parts.length === 3 && BEHAVIOUR_PARTS.includes(domainPartOf(path).part);
+}
+
+// A context's behaviour chapters among `paths`: its features files, then its requirements, then its
+// scenarios, each kind by path.
+export const behaviourFilesOf = (paths, context) => BEHAVIOUR_PARTS.flatMap((part) => paths
+  .filter((p) => isBehaviourFile(p) && rest(p)[1] === context && domainPartOf(p).part === part).sort());
+
 // The domain folder's chapters as nodes: one per context, then per aggregate, each listing its
-// parts in PART_ORDER. An aggregate spelt in the plural (features.goals) joins the singular one
-// a domain.<name> file names (domain.goal).
+// parts in PART_ORDER; a context's behaviour files, split ones too, are its one Behaviour node. An
+// aggregate spelt in the plural (model.goals) joins the singular one a domain.<name> file names
+// (domain.goal).
 function domainNodes(chapters, contextPath) {
   const contexts = new Map();
   for (const c of chapters) {
@@ -171,11 +188,13 @@ function domainNodes(chapters, contextPath) {
     contexts.get(context).push({ ...c, deeper: deeper.join("/"), place: domainPartOf(c.path) });
   }
   const nodes = [];
-  for (const [context, list] of contexts) {
+  for (const [context, all] of contexts) {
     if (!context) {
-      nodes.push(...list.map((c) => leaf(c)));
+      nodes.push(...all.map((c) => leaf(c)));
       continue;
     }
+    const behaviour = all.filter((c) => isBehaviourFile(c.path));
+    const list = all.filter((c) => !behaviour.includes(c));
     const named = new Set(list.map((c) => c.place).filter((p) => p.part === "domain" && p.aggregate).map((p) => p.aggregate));
     const aggregateOf = (c) => {
       if (c.deeper) return null;
@@ -208,6 +227,7 @@ function domainNodes(chapters, contextPath) {
       label: titled(context),
       children: [
         ...own.map((c) => leaf(c, PARTS[c.place.part])),
+        ...(behaviour.length ? [{ key: `${key}#behaviour`, label: "Behaviour", behaviour: context, context: titled(context), files: behaviour.map((c) => leaf(c)) }] : []),
         ...[...aggregates].sort(([a], [b]) => a.localeCompare(b)).map(([a, parts]) => ({
           key: `${key}#${a}`,
           label: titled(a),
@@ -249,7 +269,8 @@ function folderNodes(chapters, contextPath) {
 // - rows: the tree flattened, [{ key, depth, label, group, glyph, open, path, tag, status, notes, bar,
 //   mine }], `bar` { built, building, total } on a requirement or invariant row, and on a closed
 //   group that holds any; `notes` on a closed group is the sum under it; `mine` on a chapter
-//   related to the session and on each group holding one.
+//   related to the session and on each group holding one; a context's Behaviour row has no `path`
+//   but `behaviour`, the context's folder, and `context`, its name; it sums its files' bar, notes and `mine`.
 // `tree` is devbookOf-shaped; `delivery` a Map path → chapterDelivery; `area` an
 // AREAS key; `off` the states toggled off; `collapsed` the group keys the reader closed;
 // `related` a Set of the session's related chapter paths, and `only` keeps those alone, every group
@@ -258,7 +279,9 @@ export function navigatorOf(tree, { delivery = new Map(), query = "", area = DEF
   const words = searchWords(query);
   const mine = (path) => Boolean(related?.has(path));
   const narrowed = only && related !== null;
-  const matches = (c) => chapterMatches(c, words) && (!narrowed || mine(c.path));
+  // A behaviour file is found by its row's name too.
+  const named = (c) => (isBehaviourFile(c.path) ? { ...c, name: `${c.name} behaviour` } : c);
+  const matches = (c) => chapterMatches(named(c), words) && (!narrowed || mine(c.path));
   const folders = (tree?.contexts ?? []).map((f) => ({
     context: f.context ?? {},
     chapters: (f.chapters ?? []).map((c) => ({ path: c.path, name: chapterName(c.path), notes: c.openNotes ?? 0, status: c.status ?? null })).filter(matches),
@@ -294,9 +317,11 @@ export function navigatorOf(tree, { delivery = new Map(), query = "", area = DEF
   }
 
   const rows = [];
-  const unitsUnder = (n) => (n.children ? n.children.reduce((u, c) => addUnits(u, unitsUnder(c)), zero()) : ruled(n) ? rulesShown(delivery.get(n.path), off) ?? zero() : zero());
-  const notesUnder = (n) => (n.children ? sum(n.children.map(notesUnder)) : n.notes ?? 0);
-  const mineUnder = (n) => (n.children ? n.children.some(mineUnder) : mine(n.path));
+  // What a node stands for: a group's nodes, the Behaviour row's files.
+  const under = (n) => n.children ?? n.files;
+  const unitsUnder = (n) => (under(n) ? under(n).reduce((u, c) => addUnits(u, unitsUnder(c)), zero()) : ruled(n) ? rulesShown(delivery.get(n.path), off) ?? zero() : zero());
+  const notesUnder = (n) => (under(n) ? sum(under(n).map(notesUnder)) : n.notes ?? 0);
+  const mineUnder = (n) => (under(n) ? under(n).some(mineUnder) : mine(n.path));
   const ruled = (n) => ["REQ", "INV"].includes(kindTagOf(n.path));
   const barOf = (u) => (u && u.total > 0 ? { built: u.built, building: u.building, total: u.total } : null);
   const walk = (n, depth) => {
@@ -304,6 +329,10 @@ export function navigatorOf(tree, { delivery = new Map(), query = "", area = DEF
       const open = words.length > 0 || narrowed || !collapsed.has(n.key);
       rows.push({ key: n.key, depth, label: n.label, group: true, glyph: null, open, message: n.message ?? null, notes: open ? 0 : notesUnder(n), bar: open ? null : barOf(unitsUnder(n)), mine: mineUnder(n) });
       if (open) for (const c of n.children) walk(c, depth + 1);
+      return;
+    }
+    if (n.files) {
+      rows.push({ key: n.key, depth, label: n.label, group: false, behaviour: n.behaviour, context: n.context, path: null, tag: BEHAVIOUR_TAG, status: null, notes: notesUnder(n), bar: barOf(unitsUnder(n)), mine: mineUnder(n) });
       return;
     }
     rows.push({

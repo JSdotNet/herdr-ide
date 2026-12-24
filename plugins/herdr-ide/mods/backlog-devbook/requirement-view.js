@@ -53,7 +53,7 @@ export function plainText(markdown) {
 
 // The lines a heading owns: from under it to the next heading of any level, its meta block and
 // any fenced block left out.
-function ownLines(lines, headings, index) {
+export function ownLines(lines, headings, index) {
   const h = headings[index];
   const end = index + 1 < headings.length ? headings[index + 1].line - 1 : lines.length;
   const out = [];
@@ -76,7 +76,7 @@ function ownLines(lines, headings, index) {
 
 // The paragraphs of some lines, a blockquote and an `Enforced at:` line left out, each joined
 // into one line of plain words.
-function paragraphsOf(lines) {
+export function paragraphsOf(lines) {
   const paragraphs = [];
   let current = [];
   const flush = () => {
@@ -96,7 +96,7 @@ function paragraphsOf(lines) {
 
 // A scenario's steps: [{ keyword, text }], keyword the Given / When / Then / And / But a step
 // opens with — as written, capitalised — or null for a line that opens with none.
-function stepsOf(lines) {
+export function stepsOf(lines) {
   const steps = [];
   for (const line of lines) {
     if (!line.trim()) continue;
@@ -181,6 +181,21 @@ function testsChip(tests) {
   };
 }
 
+const rulesRead = new WeakMap(); // a chapter's model → readyRules' answer
+
+// What a rule chapter's text alone decides: { markdown, lines, headings, derived }, kept per model.
+// main.js asks for it on a turn of its own when the chapter is read, since herdr stops a render that
+// parses a large chapter; the view then only joins it with what changes around it.
+export function readyRules(model, markdown) {
+  const held = rulesRead.get(model);
+  if (held?.markdown === markdown) return held;
+  const text = String(markdown ?? "");
+  const headings = model.headings ?? headingsOf(text);
+  const read = { markdown, lines: text.split(/\r?\n/), headings, derived: chapterDelivery(model.path, text, undefined, headings) };
+  rulesRead.set(model, read);
+  return read;
+}
+
 // One chapter as the Requirement view reads it, or null when it is not a requirements or
 // invariants chapter:
 // { kind, total, counts, meanings, sections: [{ anchor, name, line, mine, counts, rules }] }
@@ -197,10 +212,7 @@ export function ruleViewOf(model, markdown, { delivery = null, entries = [], ses
   const kind = ruleKindOf(model);
   if (!kind || !model?.path) return null;
   const path = model.path;
-  const text = String(markdown ?? "");
-  const lines = text.split(/\r?\n/);
-  const headings = headingsOf(text);
-  const derived = chapterDelivery(path, text);
+  const { lines, headings, derived } = readyRules(model, markdown);
   const known = new Map((delivery?.rules ?? []).map((r) => [r.anchor, r.state]));
   const resolve = resolver(paths);
   const self = canonicalPath(path).toLowerCase();
@@ -211,15 +223,18 @@ export function ruleViewOf(model, markdown, { delivery = null, entries = [], ses
     .map((k) => k.anchor));
   const changed = new Set(session.changed ?? []);
 
+  const indexAt = new Map(headings.map((h, i) => [h.line, i]));
   const rules = derived.rules.filter((r) => r.kind === kind).map((r) => {
-    const index = headings.findIndex((h) => h.line === r.line);
+    const index = indexAt.get(r.line);
     const h = headings[index];
-    const own = ownLines(lines, headings, index);
-    const scenarios = [];
-    for (let j = index + 1; j < headings.length && headings[j].level > h.level; j++) {
-      if (!SCENARIO.test(headings[j].text)) continue;
-      scenarios.push({ title: headings[j].text.replace(SCENARIO, "").trim(), steps: stepsOf(ownLines(lines, headings, j)) });
-    }
+    const scenariosOf = () => {
+      const scenarios = [];
+      for (let j = index + 1; j < headings.length && headings[j].level > h.level; j++) {
+        if (!SCENARIO.test(headings[j].text)) continue;
+        scenarios.push({ title: headings[j].text.replace(SCENARIO, "").trim(), steps: stepsOf(ownLines(lines, headings, j)) });
+      }
+      return scenarios;
+    };
     const chain = [h];
     for (let j = index - 1, level = h.level; j >= 0 && level > 1; j--) {
       if (headings[j].level < level) {
@@ -234,10 +249,16 @@ export function ruleViewOf(model, markdown, { delivery = null, entries = [], ses
       testsChip(r.tests),
       featureChip(chain, resolve),
     ].filter(Boolean);
+    // Only the picked rule's card shows its text: read then, since a large chapter's whole text is
+    // more than one script turn works out.
+    let statement = null;
+    let scenarios = null;
     return {
       anchor: r.anchor, title: r.title, kind, line: r.line, state,
       stateLabel: STATES[state]?.label ?? state, colour: STATES[state]?.colour ?? STATES.planned.colour,
-      statement: paragraphsOf(own).join(" "), scenarios, enforcedAt: r.enforcedAt ? plainText(r.enforcedAt) : null,
+      get statement() { return (statement ??= paragraphsOf(ownLines(lines, headings, index)).join(" ")); },
+      get scenarios() { return (scenarios ??= scenariosOf()); },
+      enforcedAt: r.enforcedAt ? plainText(r.enforcedAt) : null,
       tests: r.tests, chips, anchors,
     };
   });
