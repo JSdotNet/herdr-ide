@@ -2207,7 +2207,9 @@ keeps its row, so its Stop stays.
 Each row carries its agent's own glyph (`icon` in `agents.js`, an SVG beside the mod) after the dot,
 coloured as its title: muted while the row offers Start. Start and Stop are square icon buttons — a
 play and a stop glyph (`play.svg`, `stop.svg` beside the mod) — whose label, such as `Start
-tend-brain` or `Stop tend-brain: closes its tab`, is their tooltip and accessibility label.
+tend-brain` or `Stop tend-brain: closes its tab`, is their tooltip and accessibility label. A row's
+button shows while the pointer is on the row, and the header's gear while it is on the header; at
+rest they are transparent and keep their place, so nothing moves when they show.
 
 A row reads herdr's live data, never Backlog itself: its dot is the agent's herdr state, a
 needs-you badge shows while it is `blocked` on the person or `backlog.needsYou` lists its session
@@ -2264,7 +2266,8 @@ spinner. A running project manager's row offers **Stop**: it drops a Start still
 closes the manager's tab (`tab.close`, which herdr confirms while the agent works; `terminal.kill`
 when the tab is not known), so the row offers Start again. Start and Stop are the Agents rows' play
 and stop icon buttons (`play.svg`, `stop.svg` beside the mod), their label the tooltip and
-accessibility label; the row carries no `PM` tag. A project manager is not listed in
+accessibility label. As in Agents, they and a repository row's **+** show while the pointer is on
+their row; the starting spinner always shows. The row carries no `PM` tag. A project manager is not listed in
 Agents, and a group with only a project manager still shows.
 
 | Row | Is | Shows |

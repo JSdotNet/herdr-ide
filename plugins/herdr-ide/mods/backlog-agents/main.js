@@ -104,6 +104,9 @@ function showPicked() {
   if (LEFT_ON_PICK.includes(find(layout())?.active)) run("layout.select", { stack: "views", child: "chat" });
 }
 
+// The section header's place in `hovered`, beside the agents' keys.
+const HEADER = "#header";
+
 export default class Agents extends View {
   init(_props, cx) {
     this.ticks = readTicks();
@@ -113,6 +116,8 @@ export default class Agents extends View {
     this.pending = new Map();
     this.claiming = false;
     this.error = null;
+    // The hovered row: an agent's key, or HEADER. Its icon buttons show.
+    this.hovered = null;
     this.now = Date.now();
     // key → whether the plugin the agent `requires` is installed where it starts; absent until read.
     this.installed = new Map();
@@ -378,7 +383,8 @@ export default class Agents extends View {
     // opens it, as a running agent's row does; its Start button still starts.
     const opens = !offer || (state === "stopped" && Boolean(row.terminal));
     const ink = offer ? t.muted : t.foreground;
-    const el = rowStyle(h_flex().id(`agent-${agent.key}`), { selected, hover: opens })
+    const shown = this.hovered === agent.key;
+    const el = this.revealing(rowStyle(h_flex().id(`agent-${agent.key}`), { selected, hover: opens }), agent.key)
       .child(div().w(8).h(8).rounded(4).flex_none().bg(offer ? t.dim : t[DOT[state]] ?? t.unknown))
       .child(div().w(14).flex_none().text_color(ink).child(svg(`mods/backlog-agents/${agent.icon}.svg`).size(14)))
       .child(div().flex_1().truncate().text_color(ink).child(agent.title))
@@ -387,24 +393,36 @@ export default class Agents extends View {
       return el
         .when(opens, (el) => el.on_click(() => this.open(row)))
         .when(state === "stopped", (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("stopped")))
-        .child(this.iconButton(`start-${agent.key}`, "play", `Start ${agent.title}`)
+        .child(this.iconButton(`start-${agent.key}`, "play", `Start ${agent.title}`, shown)
           .on_click((_e, cx) => { cx.stop_propagation(); this.start(row, cx); }));
     }
     return el
       .on_click(() => row.terminal && this.open(row))
       .child(div().flex_none().text_size(11).text_color(t.muted).child(tickText({ state, lastTick: row.lastTick, pace: agent.pace, now: this.now })))
-      .child(this.iconButton(`stop-${agent.key}`, "stop", `Stop ${agent.title}: closes its tab`)
+      .child(this.iconButton(`stop-${agent.key}`, "stop", `Stop ${agent.title}: closes its tab`, shown)
         .on_click((_e, cx) => { cx.stop_propagation(); this.stop(row); cx.notify(); }));
   }
 
+  // Notes the row the pointer is on, so its icon buttons show. Leaving a row clears only that row:
+  // the next one's entry can arrive first.
+  revealing(el, key) {
+    return el.on_hover((over, cx) => {
+      if (!over && this.hovered !== key) return;
+      this.hovered = over ? key : null;
+      cx.notify();
+    });
+  }
+
   // A square Start or Stop button holding its glyph (play.svg, stop.svg beside the mod); its label
-  // is the tooltip and what a screen reader says.
-  iconButton(id, glyph, label) {
+  // is the tooltip and what a screen reader says. Not `shown`, it is only transparent: the row keeps
+  // its layout and a screen reader still finds it.
+  iconButton(id, glyph, label, shown) {
     return button(div().id(id))
       .h(22)
       .w(22)
       .px(0)
       .flex_none()
+      .opacity(shown ? 1 : 0)
       .tooltip(label)
       .accessibility_label(label)
       .child(svg(`mods/backlog-agents/${glyph}.svg`).size(12));
@@ -425,10 +443,11 @@ export default class Agents extends View {
       .font_family(fonts.base)
       .text_size(13)
       .text_color(t.foreground)
-      .child(sectionHeader(h_flex())
+      .child(this.revealing(sectionHeader(h_flex().id("agents-header")), HEADER)
         .child(div().flex_1().child("2 · AGENTS"))
         .when(needs > 0, (el) => el.child(badge(div()).child(String(needs))))
         .child(div().id("agents-settings").flex_none().p(2).rounded(5).text_color(t.dim).cursor_pointer()
+          .opacity(this.hovered === HEADER ? 1 : 0)
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .tooltip("Backlog agents settings")
           .on_click((_e, cx) => {

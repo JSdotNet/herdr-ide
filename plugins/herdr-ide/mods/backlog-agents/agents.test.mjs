@@ -27,10 +27,19 @@ test("Start and Stop are play and stop icon buttons, shipped beside the mod, the
   for (const glyph of ["play", "stop"]) assert.ok(fs.existsSync(path.join(here, `${glyph}.svg`)), `${glyph}.svg`);
   const main = fs.readFileSync(path.join(here, "main.js"), "utf8");
   assert.match(main, /svg\(`mods\/backlog-agents\/\$\{glyph\}\.svg`\)/);
-  assert.match(main, /this\.iconButton\(`start-\$\{agent\.key\}`, "play", `Start \$\{agent\.title\}`\)/);
-  assert.match(main, /this\.iconButton\(`stop-\$\{agent\.key\}`, "stop", `Stop \$\{agent\.title\}: closes its tab`\)/);
+  assert.match(main, /this\.iconButton\(`start-\$\{agent\.key\}`, "play", `Start \$\{agent\.title\}`, shown\)/);
+  assert.match(main, /this\.iconButton\(`stop-\$\{agent\.key\}`, "stop", `Stop \$\{agent\.title\}: closes its tab`, shown\)/);
   assert.match(main, /\.tooltip\(label\)\s*\.accessibility_label\(label\)/);
   assert.doesNotMatch(main, /\.child\("(Start|Stop)"\)/);
+});
+
+test("a row's button and the header's gear show on hover only, and only turn transparent at rest", () => {
+  const main = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "main.js"), "utf8");
+  assert.match(main, /this\.revealing\(rowStyle\(h_flex\(\)\.id\(`agent-\$\{agent\.key\}`\)/);
+  assert.match(main, /const shown = this\.hovered === agent\.key;/);
+  assert.match(main, /\.opacity\(shown \? 1 : 0\)\s*\.tooltip\(label\)/);
+  assert.match(main, /this\.revealing\(sectionHeader\(h_flex\(\)\.id\("agents-header"\)\), HEADER\)/);
+  assert.match(main, /id\("agents-settings"\)[^;]*?\.opacity\(this\.hovered === HEADER \? 1 : 0\)/);
 });
 
 test("layout overrides set a folder, a pace and a skill; nonsense is ignored", () => {
