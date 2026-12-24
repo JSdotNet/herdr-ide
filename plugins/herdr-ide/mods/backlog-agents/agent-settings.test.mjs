@@ -394,7 +394,7 @@ test("an account folder outside the home folder is a Claude folder too: claude-f
 });
 
 test("an account's folder is warned about when it has no login or no herdr-ide plugin", () => {
-  const installed = JSON.stringify({ version: 2, plugins: { "herdr-ide@jsdotnet-backlog": [{ scope: "user" }] } });
+  const installed = JSON.stringify({ version: 2, plugins: { "herdr-ide@jsdotnet-herdr": [{ scope: "user" }] } });
   assert.deepEqual(accountWarnings({ credentials: true, installedText: installed }), []);
   assert.deepEqual(accountWarnings({ credentials: false, installedText: installed }), ["no login (.credentials.json)"]);
   assert.deepEqual(accountWarnings({ credentials: true, installedText: null }), ["no herdr-ide plugin installed"]);
@@ -402,7 +402,7 @@ test("an account's folder is warned about when it has no login or no herdr-ide p
 });
 
 test("a folder is logged in when its .claude.json names an oauthAccount, whatever holds the credentials", () => {
-  const installed = JSON.stringify({ plugins: { "herdr-ide@jsdotnet-backlog": [] } });
+  const installed = JSON.stringify({ plugins: { "herdr-ide@jsdotnet-herdr": [] } });
   const claudeJson = JSON.stringify({ oauthAccount: { emailAddress: "you@example.com" } });
   assert.deepEqual(accountWarnings({ credentials: false, claudeJson, installedText: installed }), []);
   assert.deepEqual(accountWarnings({ credentials: false, claudeJson: "{not json", installedText: installed }), ["no login (.credentials.json)"]);
@@ -410,7 +410,7 @@ test("a folder is logged in when its .claude.json names an oauthAccount, whateve
 });
 
 test("on macOS a folder with neither signal is not called logged out: the keychain is not checked", () => {
-  const installed = JSON.stringify({ plugins: { "herdr-ide@jsdotnet-backlog": [] } });
+  const installed = JSON.stringify({ plugins: { "herdr-ide@jsdotnet-herdr": [] } });
   assert.deepEqual(accountWarnings({ credentials: false, claudeJson: null, installedText: installed, platform: "darwin" }), ["login not checked (macOS keeps it in the keychain)"]);
   assert.deepEqual(accountWarnings({ credentials: false, claudeJson: JSON.stringify({ oauthAccount: {} }), installedText: installed, platform: "darwin" }), []);
 });

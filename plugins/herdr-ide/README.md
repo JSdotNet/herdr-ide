@@ -3,12 +3,13 @@
 The herdr IDE: the Backlog layout and mods for the herdr desktop app, the `start-claude.ps1`
 launcher, the [pull-request hook](#pull-requests) and two skills,
 [`pr-walkthrough`](#pr-walkthrough) and [`pr-review`](#pr-review). Install it under herdr only. It
-needs no other plugin.
+needs no other plugin. The two that add to it live in
+[JSdotNet/Backlog](https://github.com/JSdotNet/Backlog):
 
 | Beside it | Adds to the IDE |
 | --- | --- |
-| [`backlog-herdr`](../backlog-herdr/README.md) | the Orchestrator row of [Agents](#agents) and each repository's project manager in [Projects](#projects) |
-| [`backlog-tools`](../backlog-tools/README.md) | the tend-brain and Goal tracker rows of [Agents](#agents) |
+| [`backlog-herdr`](https://github.com/JSdotNet/Backlog/blob/main/plugins/backlog-herdr/README.md) | the Orchestrator row of [Agents](#agents) and each repository's project manager in [Projects](#projects) |
+| [`backlog-tools`](https://github.com/JSdotNet/Backlog/blob/main/plugins/backlog-tools/README.md) | the tend-brain and Goal tracker rows of [Agents](#agents) |
 
 A row shows only while the plugin holding its skill is installed in the Claude folder it would start
 under. The two review skills shape their reply per this plugin's own `resources/review-reply.md`. A
@@ -16,7 +17,8 @@ mod still reads a repository's `.devbook/backlog-tools.json`, a file and not the
 
 `docs/rehearsal.md` records how herdr behaves on Windows when it drives a Claude Code session,
 and `docs/herdr-reference/` the command list and API schema of the herdr versions it was
-measured against.
+measured against. A "local ADR" cited here is one of Backlog's, in
+[its `.devbook/arc42/adr/`](https://github.com/JSdotNet/Backlog/tree/main/.devbook/arc42/adr).
 
 The plugin ships both manifests: `.claude-plugin/plugin.json` for Claude Code and
 `.github/plugin/plugin.json` for GitHub Copilot, which lists the skills only — the hook is Claude
@@ -59,12 +61,19 @@ reads no arc42 chapter until the app updates. The Devbook tab calls Backlog for 
 Every other tool, every route but `/mcp` and `/change-notes`, and `request_access` answer 403.
 `/change-notes` admits `herdr:mods` alone.
 
-This list is one of the two things the plugin still holds to Backlog's source, both in
-`tests/backlog-contract.test.mjs`: every tool a mod calls must be on the grant's list in
-`src/App/Backlog.Channel.Mcp/McpModAccess.cs`, and the `run-stages` fence language and its
-no-evidence words in `mods/backlog-notify/stages.js` must be the ones `RunStagesFence.cs` and
-`ValidationQuestions.cs` write. Both can break a mod when Backlog changes. The test reads Backlog
-from `BACKLOG_SOURCE`, else from the checkout the plugin sits in, and skips with neither.
+This list is one of the four things `tests/backlog-contract.test.mjs` holds against Backlog's source:
+
+- every tool a mod calls is on the grant's list in `src/App/Backlog.Channel.Mcp/McpModAccess.cs`;
+- the `run-stages` fence language and its no-evidence words in `mods/backlog-notify/stages.js` are
+  the ones `RunStagesFence.cs` and `ValidationQuestions.cs` write;
+- what `backlog-herdr`'s `write-plan-file.mjs` writes is what [the plan file](#the-plan-file)'s
+  reader reads;
+- Backlog's copies of files whose original is here, the two `agent-settings.mjs` of `backlog-herdr`,
+  are not behind.
+
+The test reads Backlog from `BACKLOG_SOURCE`, a Backlog checkout, and skips with it unset; with it
+set, a Backlog file that is gone fails. `.github/workflows/backlog-contract.yml` runs it against
+Backlog's `main` every Monday and by hand, never on a pull request.
 Everything else the plugin once copied from Backlog — its theme, its texts, the always-protected
 paths, its devbook test corpus — it owns and follows no Backlog file.
 
@@ -179,36 +188,64 @@ and its head commit, an empty one too, and `read` answers `reviewed`: `none`, `c
 
 ## Install
 
-Under herdr, inside a session started at the repository root:
+Under herdr, inside a Claude Code session:
 
 ```
-/plugin marketplace add .
-/plugin install herdr-ide@jsdotnet-backlog
+/plugin marketplace add JSdotNet/herdr-ide
+/plugin install herdr-ide@jsdotnet-herdr
 ```
 
 Not in Claude Desktop: there, install `backlog-desktop`. Where Claude Desktop and herdr share
 `~/.claude/settings.json`, leave `herdr-ide` and `backlog-herdr` off at user scope — enable only
 `backlog-tools` and `backlog-desktop` there. Every herdr start goes through `start-claude.ps1`
 ([Claude after a reboot](#claude-after-a-reboot)), which hands Claude a `--settings` overlay whose
-`enabledPlugins` turns `herdr-ide@jsdotnet-backlog` on, `backlog-desktop@jsdotnet-backlog` off, and
+`enabledPlugins` turns `herdr-ide@jsdotnet-herdr` on, `backlog-desktop@jsdotnet-backlog` and
+`herdr-ide@jsdotnet-backlog`, the id this plugin had before, off, and
 `backlog-herdr@jsdotnet-backlog` on where the Claude folder it starts under has it installed, so each
-host loads only its own plugins. A `claude` started in a herdr tab without the launcher loads what
+host loads only its own plugins and an old copy never loads beside the new one. A `claude` started in a herdr tab without the launcher loads what
 the user scope enables.
 
-**From `backlog-herdr` 0.60.1 or older.** In each Claude folder herdr starts sessions under:
+**From `herdr-ide@jsdotnet-backlog`.** Up to 0.76.0 the plugin installed from Backlog's marketplace. In
+each Claude folder herdr starts sessions under:
 
-1. `claude plugin marketplace update jsdotnet-backlog`.
-2. `claude plugin update backlog-herdr@jsdotnet-backlog`. It installs `herdr-ide` and
-   `backlog-tools` with it, its dependencies (seen on Claude Code 2.1.352). To keep the IDE alone,
-   install `herdr-ide` instead and uninstall `backlog-herdr`.
-3. Once, from the installed `herdr-ide` folder: `node scripts/install-mods.mjs`. The old mods look for
-   a newer `backlog-herdr`, so their Mods tab cannot make this step; the new ones offer the next
-   update themselves.
-4. Restart the Claude sessions started before step 3.
+1. `claude plugin marketplace add JSdotNet/herdr-ide`.
+2. Where `backlog-herdr` is installed, update it first, to a version that depends on
+   `herdr-ide@jsdotnet-herdr`: `claude plugin marketplace update jsdotnet-backlog`, then
+   `claude plugin update backlog-herdr@jsdotnet-backlog`. The versions out on 24 December 2026, 0.66.3
+   and older, depend on the old id and stop loading without it: while no newer one is out, stop here.
+3. `claude plugin install herdr-ide@jsdotnet-herdr`.
+4. `claude plugin uninstall herdr-ide@jsdotnet-backlog`.
+5. Once, from the installed `herdr-ide` folder: `node scripts/install-mods.mjs`.
+6. Restart the Claude sessions started before step 5.
 
-Until step 3 the mods and launcher already in herdr's app home keep working, but that launcher turns
-on `backlog-herdr` alone: with `herdr-ide` off at user scope, a session it starts has no pull-request
-hook, and the Reviews mod starts no review.
+Finish step 2 in every folder before step 3 in any, and step 4 in every folder before step 5: the launcher step 5 copies turns the old id off
+in all of them, so a folder without the new one starts sessions with no pull-request hook, and with
+`backlog-herdr` 0.66.3 not loading. The Agents tab does not warn of it: its missing-plugin warning
+takes either id.
+
+Until step 5 the launcher already in herdr's app home turns on the old id alone: with the new one off
+at user scope, a session it starts after step 4 has no pull-request hook, and the Reviews mod starts
+no review. The plugin's name, commands, mods, labels and files under herdr's app home are the same
+under both ids, so settings and running sessions carry over.
+
+**From `backlog-herdr` 0.60.1 or older**, which held the IDE itself, the steps are the same without
+step 4. To keep the IDE alone, uninstall `backlog-herdr` in place of updating it. The old mods look
+for a newer `backlog-herdr`, so their Mods tab cannot make step 5; the new ones offer the next update
+themselves.
+
+## What backlog-herdr counts on
+
+`backlog-herdr` lives in JSdotNet/Backlog and starts its sessions through this plugin. A change to one
+of these needs a change there too:
+
+| It counts on | For |
+| --- | --- |
+| The launcher at `<herdr app home>/bin/start-claude.ps1`, with its `# accepts:` lines | every session it starts; the lines say which of the launcher's own options the installed one takes ([Claude after a reboot](#claude-after-a-reboot)) |
+| `<herdr app home>/backlog/agent-settings.json` | the folder, permission mode and account of a start, read by a copy of `mods/backlog-agents/agent-settings.js` ([Launch settings](#launch-settings)) |
+| `<herdr app home>/backlog/quotas.json` | the limits its orchestrator and project managers keep to ([Pickup quotas](#pickup-quotas)) |
+| `<herdr app home>/backlog/plans/<tag>.json` | the plan its `execute-plan` writes for the IDE ([The plan file](#the-plan-file)) |
+| The line `mods/backlog-changes/change-notes.js` types into a session, which opens *A review note waits on* | its project manager answers the note by it ([Chapter notes](#chapter-notes)) |
+| The terminal labels `backlog.agent`, `backlog.entry`, `backlog.repository`, `backlog.request` and `claude.session` | both sides set and read them, to find a session and what it works on |
 
 ## Pinned mods and layouts
 
@@ -856,7 +893,7 @@ A requirement belongs to the first feature whose `related` names it or a heading
 its own or such a heading's `related` names. The marks are the row of the trace the Quality area
 reads; a journey's run is the `run.json` published with that trace, or without a readable trace with the newest
 run there, else the one beside the scenarios file. A run holds only while its signature is the page's, worked out as devbook's
-`signature.mjs` does and held to `.devbook/_tools/scenarios/scenario-page.vector.json`; a journey
+`signature.mjs` does and held to its shared vector, frozen in `tests/fixtures/frozen-devbook`; a journey
 that imports `data` sets reads stale, since the tab does not read those files. A `Proved by:` line naming another
 context's journey is not followed. Screenshots and a
 feature's diagram are not drawn here: the desktop draws them. The list draws 120 lines at a time,
@@ -1231,7 +1268,7 @@ Projects read it through `mods/backlog-delivery/plan-file.js`, the second throug
 
 The file has no blocked state. A draft into the `plan/` branch that `execute-plan` gave up on therefore
 reads as working while its session asks nothing.
-`plan-file.test.mjs` holds the reader, against the writer too while both are in one repository.
+`plan-file.test.mjs` holds the reader, and `tests/backlog-contract.test.mjs` holds it against the writer.
 
 ## The Evidence tab
 
@@ -1331,10 +1368,10 @@ hc run --keep --bg pwsh -NoProfile -ExecutionPolicy Bypass -File $HOME\.config\h
 | Refuses, with exit code 2, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, a `--permission-mode` of `bypassPermissions` (either spelling, any case), and a `--settings` value, inline JSON or a file, whose `permissions.defaultMode` is `bypassPermissions` once parsed as JSON (a `\u`-escaped spelling included); a `--settings` value it cannot check (unreadable, not JSON, or a `--settings=<path>` PowerShell splits at the drive colon) is refused too. A prompt or any other argument may name `bypassPermissions` | no launch it is handed asks Claude Code for `bypassPermissions`; settings Claude Code loads from elsewhere (the person's own settings files) are outside what it checks |
 | Keeps `--permission-mode`, `--settings` and `--add-dir` with their values in the resume command | a restored session runs under the profile it was started with |
 | Takes its own `--config-dir <folder>` out of Claude's arguments, sets `CLAUDE_CONFIG_DIR` to it for Claude, and puts it first in the resume command; refuses, with exit code 2, a folder that does not exist or the option without one. Its own `--default-account` (Default chosen on purpose while accounts exist) is taken out the same way, removes an inherited `CLAUDE_CONFIG_DIR`, and is kept in the resume command | herdr passes a tab no environment, so the account travels as an argument, and a restored terminal comes back under the same account, never silently under `~/.claude`. That folder's own `settings.json` is outside what the launcher checks for `bypassPermissions` |
-| Takes its own `--backlog-worktree <folder>` out of Claude's arguments, sets `BACKLOG_WORKTREE` to it in Claude's environment and keeps it in the resume command; without it clears `BACKLOG_WORKTREE`; refuses the option without a folder with exit code 2 | the orchestrator's sessions label their Docker resources with their worktree, so their project manager's [Release](../backlog-herdr/README.md#release) removes only those, after a restore too |
+| Takes its own `--backlog-worktree <folder>` out of Claude's arguments, sets `BACKLOG_WORKTREE` to it in Claude's environment and keeps it in the resume command; without it clears `BACKLOG_WORKTREE`; refuses the option without a folder with exit code 2 | the orchestrator's sessions label their Docker resources with their worktree, so their project manager's [Release](https://github.com/JSdotNet/Backlog/blob/main/plugins/backlog-herdr/README.md#release) removes only those, after a restore too |
 | Takes its own `--backlog-unattended <plan\|orchestrator>` out of Claude's arguments, sets `BACKLOG_UNATTENDED` to it in Claude's environment and keeps it in the resume command; without it clears `BACKLOG_UNATTENDED`; refuses any other value, or none, with exit code 2 | a session execute-plan or the orchestrator started, and only such a session, opens its pull request unattended ([Pull requests](#pull-requests)), after a restore too |
 | Takes its own `--backlog-review` out of Claude's arguments, sets `BACKLOG_REVIEW` to `1` in Claude's environment and keeps it in the resume command; without it clears `BACKLOG_REVIEW` | a pull request's review session, and only such a session, is [held read-only](#held-read-only), after a restore too |
-| Hands Claude one `--settings` whose `enabledPlugins` sets `herdr-ide@jsdotnet-backlog` `true`, `backlog-desktop@jsdotnet-backlog` `false`, and `backlog-herdr@jsdotnet-backlog` `true` only where the Claude folder it starts under lists it in `plugins/installed_plugins.json` — `false` in a `--backlog-review` session — merged over the `--settings` values the start carries (Claude Code keeps only the last `--settings`) and written to `backlog-herdr-settings/<hash of the content>.json` under the temp folder, again whenever that file is missing or holds anything else; the resume command keeps the arguments as given, so a restore merges again | Claude Desktop and herdr share `~/.claude/settings.json`: herdr loads its own plugin and never `backlog-desktop`, whatever the user scope enables ([Install](#install)) |
+| Hands Claude one `--settings` whose `enabledPlugins` sets `herdr-ide@jsdotnet-herdr` `true`, `herdr-ide@jsdotnet-backlog`, its old id, and `backlog-desktop@jsdotnet-backlog` `false`, and `backlog-herdr@jsdotnet-backlog` `true` only where the Claude folder it starts under lists it in `plugins/installed_plugins.json` — `false` in a `--backlog-review` session — merged over the `--settings` values the start carries (Claude Code keeps only the last `--settings`) and written to `backlog-herdr-settings/<hash of the content>.json` under the temp folder, again whenever that file is missing or holds anything else; the resume command keeps the arguments as given, so a restore merges again | Claude Desktop and herdr share `~/.claude/settings.json`: herdr loads its own plugin and never `backlog-desktop`, whatever the user scope enables ([Install](#install)) |
 | Keeps `-NoExit` in the resume command, before `-File`, when its own PowerShell was started with it there (the orchestrator's starts) | a restored orchestrator tab keeps the launcher's shell, with the marker and the account, once Claude ends, as the first start did |
 
 Telling the prompt from an option's value takes a list of Claude's value-less options: an option
@@ -1420,7 +1457,7 @@ agent can still be moved to the account that has it.
 
 The switch is a settings file rather than `--add-dir`: an added folder the workspace trust does not
 cover raises a trust dialog of its own, and under `acceptEdits` or `auto` it would let edits into the cache.
-Every skill of this repository's plugins reads its own version from `plugin.json` by its absolute
+Every skill of this plugin and of Backlog's reads its own version from `plugin.json` by its absolute
 path with the file-read tool, never a shell command. The cache is outside the working folder, so
 without the switch that read may still ask, once per session; with the switch on it does not.
 
@@ -2169,7 +2206,7 @@ The walkthrough and the review of a pull request run in one Claude session. The 
 its skill cards: **Walkthrough** (`/herdr-ide:pr-walkthrough`) and, only while the installed
 `herdr-ide` has a `skills/pr-review/SKILL.md` (read from the
 `plugins/installed_plugins.json` of the account the session runs under, under the id
-`herdr-ide@jsdotnet-backlog`, as the [hook](#held-read-only) is), **Review** (`/herdr-ide:pr-review`).
+`herdr-ide@jsdotnet-herdr`, as the [hook](#held-read-only) is), **Review** (`/herdr-ide:pr-review`).
 
 | Card | When | Offers |
 | --- | --- | --- |
@@ -2249,7 +2286,7 @@ A start, resume or send is refused, with the reason on the card, where the sessi
 
 | When | The card says |
 | --- | --- |
-| the account the session runs under — the recorded one for a resume — has no `herdr-ide` installed as `herdr-ide@jsdotnet-backlog`, the id the launcher enables, an install of it has no `hooks/review-policy.mjs`, or its `hooks/hooks.json` does not register that hook with `"onFailure": "block"` | *Install or update the backlog-herdr plugin for this session's account first: it is not installed there as backlog-herdr@jsdotnet-backlog, the installed one has no review hook, or it lets a call through when its hook fails, so the session could not be held read-only.* |
+| the account the session runs under — the recorded one for a resume — has no `herdr-ide` installed as `herdr-ide@jsdotnet-herdr`, the id the launcher enables, an install of it has no `hooks/review-policy.mjs`, or its `hooks/hooks.json` does not register that hook with `"onFailure": "block"` | *Install or update the herdr-ide plugin for this session's account first: it is not installed there as herdr-ide@jsdotnet-herdr, the installed one has no review hook, or it lets a call through when its hook fails, so the session could not be held read-only.* |
 | the installed launcher has no `# accepts: --backlog-review` line | *Update the Backlog mods first, from the Mods tab: the installed launcher does not take --backlog-review, so the session could not be held read-only.* |
 
 A terminal started marked is labelled `backlog.review.held=1`. A live review session without the label
@@ -2347,7 +2384,7 @@ interval.
 project-manager row, then the sessions working there, ordered by their delivery state: needs you,
 running, parked, idle, landed, ended.
 
-The head row is the repository's [project manager](../backlog-herdr/README.md#the-project-manager): the live terminal
+The head row is the repository's [project manager](https://github.com/JSdotNet/Backlog/blob/main/plugins/backlog-herdr/README.md#the-project-manager): the live terminal
 labelled `backlog.agent=project-manager`, its group found from its folder. It shows a clipboard
 glyph (`clipboard.svg`), coloured as its title, the agent's herdr state and the needs-you badge,
 and a click opens its tab. With none running — or only one whose agent stopped, a tab left at its shell that reports no status — the row offers

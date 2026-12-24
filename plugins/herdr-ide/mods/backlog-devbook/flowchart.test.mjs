@@ -8,7 +8,8 @@ import { changedSteps, diagramBlocksOf, drawsBlock, hasDrawnBlock, segmentsOf, s
 import { layoutGraph } from "./diagram-layout.js";
 import { layoutOf } from "./diagram.js";
 
-const DEVBOOK = new URL("../../../../.devbook/", import.meta.url);
+// Backlog's own chapters that hold a flowchart, frozen (tests/fixtures/README.md says when).
+const DEVBOOK = new URL("../../tests/fixtures/frozen-devbook/.devbook/", import.meta.url);
 const links = (source) => parseFlowchart(source).links.map((l) => [l.from, l.to, l.label]);
 const labels = (source) => parseFlowchart(source).nodes.map((n) => [n.id, n.label]);
 
@@ -30,7 +31,7 @@ test("the building block view's system-level flow draws, every node, group and l
   assert.equal(laid.connectors.length, drawn);
 });
 
-test("every flowchart in the devbook parses into declared nodes and lays out", () => {
+test("every flowchart in the frozen devbook parses into declared nodes and lays out", () => {
   let count = 0;
   for (const file of readdirSync(DEVBOOK, { recursive: true })) {
     if (!String(file).endsWith(".md")) continue;

@@ -45,7 +45,7 @@ export const RECORD_FILE = "session.json";
 // The id the plugin counts under in an account's installed_plugins.json: the one the launcher's
 // --settings overlay enables for every herdr start (scripts/start-claude.ps1 $hostPlugins). An
 // install under any other marketplace's id is not what a session loads.
-export const PLUGIN_ID = "herdr-ide@jsdotnet-backlog";
+export const PLUGIN_ID = "herdr-ide@jsdotnet-herdr";
 const GH_MS = 30_000;
 const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 

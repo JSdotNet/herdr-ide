@@ -1,0 +1,41 @@
+name: Backlog contract
+
+# Says when this plugin and JSdotNet/Backlog no longer fit. It is no pull request
+# check, so a change in Backlog never blocks work here.
+
+on:
+  schedule:
+    - cron: '0 6 * * 1' # every Monday, 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backlog-contract-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract:
+    name: Check the plugin against Backlog
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Checkout Backlog
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: JSdotNet/Backlog
+          path: backlog
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.x'
+
+      - name: Run the contract test
+        env:
+          BACKLOG_SOURCE: ${{ github.workspace }}/backlog
+        run: node --test plugins/herdr-ide/tests/backlog-contract.test.mjs
