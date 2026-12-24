@@ -12,7 +12,7 @@ import {
   activityButton, activityOnPage, answerPick, answerWrites, notificationsCommands, onNotifications, onPage, opensNotifications, sessionTabs, commandCopy, restorableIds, headerButtons, viewAfterPick,
 } from "../mods/backlog-area/buttons.js";
 import { FULL as DIAGRAM_FULL, TOOLS_FULL } from "../mods/backlog-devbook/diagram.js";
-import { MENU_MODES, MENU_STACK, MENU_STRIP, activeMode, selectMode, startCommand, startReset } from "../mods/backlog-area/menu-modes.js";
+import { MENU_MODES, MENU_STACK, activeMode, selectMode, startCommand, startReset } from "../mods/backlog-area/menu-modes.js";
 import { applyTo } from "../mods/backlog-area/layout-settings.js";
 import { ALL as EVERY_NOTIFICATION, FILTER as NOTIFY_FILTER, PICKED as NOTIFY_PICKED } from "../mods/backlog-notify/needs-you.js";
 
@@ -280,19 +280,19 @@ test("picking a session while New session shows turns the Session area to its ch
   assert.equal(viewAfterPick(null), null);
 });
 
-test("the Menu is its header, the mode switcher, one stack child per mode, and its footer", () => {
+test("the Menu is its header with the mode switcher, one stack child per mode, and its footer", () => {
   const sidebar = find(layout, "sidebar");
-  assert.deepEqual(sidebar.children.map((c) => c.id), ["sidebar-head", MENU_STRIP, MENU_STACK, "sidebar-footer"]);
-  const strip = find(layout, MENU_STRIP);
-  assert.equal(strip.type, "block");
-  assert.equal(typeof strip.size?.px, "number", "the switcher keeps its height");
-  assert.equal(strip.content?.mod, "backlog-area");
-  assert.deepEqual(strip.content.props, { modes: true }, "no area: it runs none of the headers' commands");
+  assert.deepEqual(sidebar.children.map((c) => c.id), ["sidebar-head", MENU_STACK, "sidebar-footer"]);
+  const head = find(layout, "sidebar-head");
+  assert.equal(head.content.props.modes, true, "the header draws the switcher beside its buttons");
+  assert.deepEqual(head.size, find(layout, "tools-head").size, "one row, as high as every other header");
+  assert.ok(sidebar.min >= 240, "both counts and the two buttons fit beside the words at the minimum width");
+  for (const id of ["session-head", "tools-head", "queue-head"]) assert.equal(find(layout, id).content.props.modes, undefined, `${id} has no switcher`);
   const stack = find(layout, MENU_STACK);
   assert.equal(stack.type, "stack");
   assert.deepEqual(stack.children.map((c) => c.id), MENU_MODES.map((m) => m.child), "one child per mode, in the switcher's order");
   assert.equal(stack.active, find(layout, "menu-work").id, "the Menu opens on Work");
-  assert.equal(stack.header, undefined, "the switcher strip draws the modes, not a stack header");
+  assert.equal(stack.header, undefined, "the switcher draws the modes, not a stack header");
   for (const c of stack.children) assert.ok(typeof c.title === "string" && c.title.length > 0, `${c.id} has a title`);
 });
 

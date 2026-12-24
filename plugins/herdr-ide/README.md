@@ -1466,7 +1466,7 @@ tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
 | Area | Node id | Shows | Mod |
 | --- | --- | --- | --- |
 | Top bar | `topbar` | the window's title bar: the Backlog mark, Claude's weekly limit, today's token budget, the notifications bell — the [needs-you](#needs-you) poll — Stop all agents and, on Windows and Linux, the window buttons | `backlog-topbar` |
-| Menu | `sidebar` | the mode switcher under the header, then one mode at a time in the `menu-modes` stack: Work — shaping sessions, the long-running agents, the sessions by repository — or the bell, the open questions; New session and the session menu, over a one-row footer: Add machine with the layout settings and Settings buttons beside it | `backlog-area` (`props.modes`, the switcher), `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-notify` (`props.role: "menu"`), `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
+| Menu | `sidebar` | the mode switcher in the header, then one mode at a time in the `menu-modes` stack: Work — shaping sessions, the long-running agents, the sessions by repository — or the bell, the open questions; New session and the session menu, over a one-row footer: Add machine with the layout settings and Settings buttons beside it | `backlog-area` (`props.modes`, the switcher), `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-notify` (`props.role: "menu"`), `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session, or one of its two pages: the Notifications page or a [pull request's page](#a-pull-requests-page) | `backlog-chat`, the tab, `backlog-sessions` (New session), `backlog-notify` (`props.view: "question"`) and `backlog-reviews` (`props.view: "review"`) in a `views` stack: `chat`, `main`, `new`, `question`, `review` |
 | Activity, inside Session | `activity` | that session's entry, branch, pull request, tasks, context and artifacts, on the right of the `views` stack; shown and hidden by the Session header's Activity button, and hidden on both pages | `backlog-session` |
 | Tool panes | `tools` | a `tool-tabs` stack, a tab each — drawn only while it has content: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Plan, a plan session's entries in waves; Delivery, a task session's delivery run; Evidence, the files its runs left in `.evidence/` | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` (`props.view: "plan"`); `backlog-delivery`; `backlog-evidence` |
@@ -1832,9 +1832,9 @@ them.
 
 ## The menu column
 
-The menu column is a mode switcher over one mode at a time. The switcher is a 42 px strip under the
-Menu header (`sidebar-modes`, `backlog-area` with `props.modes`): **Work**, **Reviews**, then a bell.
-Under it the `menu-modes` stack holds one child per mode — `menu-work`, a column of Shaping, Agents
+The menu column is a mode switcher over one mode at a time. The switcher sits in the
+Menu header (`sidebar-head`, `backlog-area` with `props.modes`), on one row with New session and
+Collapse: **Work**, **Reviews**, then a bell. Under it the `menu-modes` stack holds one child per mode — `menu-work`, a column of Shaping, Agents
 and Projects, `backlog-reviews`, the team members' [pull requests](#reviews), and
 `backlog-notifications`, the [Notifications](#needs-you) list. A click selects that child
 (`layout.select`), as the Session header switches its `views`; it never hides or shows a part, so
@@ -1847,8 +1847,8 @@ draws its word and the count of pull requests waiting on the person that `backlo
 Every count shows in every mode; a tooltip, herdr's accessible name, reads *Notifications, 4
 waiting* or *Reviews, 3 for you*. The top bar's bell, a
 toast's click and the palette's **Answer what Backlog is waiting on** switch the menu to the bell
-mode as they open the page. Each mode is as wide as its word, or its icon and count, with the strip's
-spare width shared out, and none wraps, so at the Menu's 200 px minimum every mode stays readable. Collapsed, the Menu's rail shows Expand, then one
+mode as they open the page. Each mode is as wide as its word, or its icon and count, with the switcher's
+spare width shared out, and none wraps, so at the Menu's 240 px minimum every mode stays readable. Collapsed, the Menu's rail shows Expand, then one
 icon per mode with its count under it; an icon opens the Menu in that mode.
 `mods/backlog-area/menu-modes.js` holds the rules, held by `menu-modes.test.mjs` and, against the
 layout, `tests/layout.test.mjs`.
