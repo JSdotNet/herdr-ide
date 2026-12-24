@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DELIVERY_RUN, deliveryCommands, isDeliveryRun } from "./delivery-card.js";
+import { tabCommands } from "./tab-commands.js";
 
 // The tools column of layouts/backlog.json, cut to what the helper reads.
 const tree = ({ tools = false, rail = true, active = "changes", delivery = false, stack = true } = {}) => ({
@@ -42,6 +43,12 @@ test("only the delivery engine's flow-runner is a delivery run card", () => {
   for (const type of ["flow-runner", "other:flow-runner", "Delivery:Flow-Runner", "general-purpose", "", null, undefined]) {
     assert.equal(isDeliveryRun(type), false, String(type));
   }
+});
+
+test("any tool tab opens by its id", () => {
+  assert.deepEqual(tabCommands(tree(), "changes"), []);
+  assert.deepEqual(tabCommands(tree({ active: "devbook" }), "changes"), [{ command: "layout.select", args: { stack: "tool-tabs", child: "changes" } }]);
+  assert.equal(tabCommands(tree(), "nope"), null);
 });
 
 test("an expanded tools column only selects the Delivery tab", () => {

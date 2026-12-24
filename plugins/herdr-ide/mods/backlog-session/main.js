@@ -24,22 +24,25 @@
 // and quietly nothing when gh is missing or fails. The Changes section at the bottom counts the
 // checkout's lines added and removed against the pull request's base (else origin's default
 // branch) with `git diff --shortstat` from the merge base, every 10 s, falling back to the pull
-// request's own counts once the checkout matches its base. props: { contextWindow? } — the window to
+// request's own counts once the checkout matches its base. A click on the counts opens the Changes
+// tab, one on the pull request its page. The orchestrator and a project manager change no
+// repository, so they have no Changes section. props: { contextWindow? } — the window to
 // measure the context against, over anything the settings or the transcript say.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { readFile, readdir, exists } from "fs/promises";
 import os from "os";
-import { agents, appHome, checking, exec, focused, hc, home, panes, props, readTextFile, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, hc, home, layout, panes, props, readTextFile, run, shared, terminals, theme, window as app } from "herdr";
 import { claudeFoldersReader } from "./agent-settings.js";
 import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import { design, fonts, message, palette } from "./backlog-theme.js";
 import {
-  SELECTED, contextBreakdown, emptyFacts, followedSessionFrom, foldSubagentText, foldText, formatShare, formatTokens,
+  SELECTED, branchPullRequest, changesNothing, contextBreakdown, emptyFacts, followedSessionFrom, foldSubagentText, foldText, formatShare, formatTokens,
   COUNT_CHANGES_MS, changesFromShortstat, diffBase, ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow,
   sessionEntry, shouldAskGitHub, shownChanges, shownPullRequest, taskLook, windowLabel, worktreeText,
 } from "./session.js";
+import { tabCommands } from "./tab-commands.js";
 
 const CLAUDE = `${home()}/.claude`;
 // Every Claude folder a session may run under: ~/.claude, then each account's in the Backlog agent
@@ -261,11 +264,14 @@ export default class SessionSidebar extends View {
     const was = JSON.stringify(s.entry);
     s.entry = sessionEntry(s.facts, terminals().find((t) => t.address === address));
     const entry = was !== JSON.stringify(s.entry);
-    const github = await this.readGitHub(s, address);
-    const pr = this.pullRequest(s.facts);
-    const counted = await this.readChanges(s, address, pr);
+    const idle = this.changesNothing();
+    const cleared = idle && (s.github !== null || s.changes !== null);
+    if (cleared) Object.assign(s, { github: null, changes: null });
+    const github = !idle && await this.readGitHub(s, address);
+    const pr = idle ? null : this.pullRequest(s.facts);
+    const counted = !idle && await this.readChanges(s, address, pr);
     const number = pr?.number ?? null;
-    let changed = entry || github || counted;
+    let changed = entry || cleared || github || counted;
     if (number !== s.prNumber) {
       if (prOpened({ primed: s.primed, before: s.prNumber, after: number, linked: s.linkedOnly })) s.opened = { number, at: Date.now() };
       s.prNumber = number;
@@ -289,6 +295,11 @@ export default class SessionSidebar extends View {
       if (got.text) foldSubagentText(s.facts, got.text);
       s.side.set(file, got.end);
     }
+  }
+
+  // Whether the shown session is an agent that changes no repository.
+  changesNothing() {
+    return changesNothing(terminals().find((t) => t.address === this.shown?.address));
   }
 
   pullRequest(facts) {
@@ -316,7 +327,8 @@ export default class SessionSidebar extends View {
       const pr = answer?.code === 0 ? pullRequestFromGh(answer.stdout) : null;
       this.github.set(key, { at: Date.now(), askedFor: named?.number ?? null, pr: pr ?? (answer?.code === 0 ? null : held?.pr ?? null) });
     }
-    s.github = this.github.get(key) ?? null;
+    const answered = this.github.get(key) ?? null;
+    s.github = answered && !named ? { ...answered, pr: branchPullRequest(answered.pr, s.facts.startedAt) } : answered;
     const linked = named || s.github?.pr ? null : s.entry?.pr;
     s.linkedOnly = Boolean(linked);
     if (linked) {
@@ -490,6 +502,7 @@ export default class SessionSidebar extends View {
           .child(div().text_color(t.successText).child(`+${shown.additions}`))
           .child(div().text_color(t.errorText).child(`\u2212${shown.deletions}`)),
         shown.files === null ? null : `${shown.files} file${shown.files === 1 ? "" : "s"}`);
+      diff = this.openChanges(diff, shown, pr);
     }
     return v_flex()
       .child(this.heading(t, "Changes"))
@@ -499,20 +512,34 @@ export default class SessionSidebar extends View {
         : this.line(t, "session-pr", "pull-request", div().truncate().text_color(t.muted).child("No pull request yet")));
   }
 
-  // The pull request: its number as a link, its state chip once GitHub said it, its repository; a
-  // pull request that appeared while the pane watched reads "opened" on a tinted row for a while.
+  // The counts' row, clickable: the Changes tab, or the pull request's files on GitHub when the
+  // counts are the pull request's, as the checkout then has no changes for the tab to show. Left as
+  // it is when the tab cannot be shown (./tab-commands.js).
+  openChanges(row, shown, pr) {
+    if (shown.from === "pull-request") return row.cursor_pointer().on_click((_e, cx) => cx.open_url(`${pr.url}/files`));
+    const commands = () => tabCommands(layout(), "changes", { full: Boolean(shared("backlog.full")) });
+    if (commands() === null) return row;
+    return row.cursor_pointer().on_click(() => {
+      for (const c of commands() ?? []) run(c.command, c.args);
+    });
+  }
+
+  // The pull request: its number and its state chip once GitHub said it, the whole row a link to its
+  // page; a pull request that appeared while the pane watched reads "opened" on a tinted row for a
+  // while. The repository is in the tooltip: a narrow pane has no room for it beside the number.
   prLine(t, pr) {
     const opened = this.shown?.opened;
     const fresh = opened?.number === pr.number && Date.now() - opened.at < OPENED_MS;
     const look = prLook(pr);
-    // Clipped, so a narrow row shortens the repository rather than drawing the chip over it.
     const body = h_flex().gap(6).items_center().overflow_hidden()
-      .child(this.link(t, "session-pr-link", fresh ? `Pull request #${pr.number} opened` : `Pull request #${pr.number}`, pr.url).min_w(0))
+      .child(div().flex_none().text_color(t.accent).child(fresh ? `PR #${pr.number} opened` : `PR #${pr.number}`))
       .when(look !== null, (el) => el.child(div().id("session-pr-state").flex_none().px(6).rounded(4).text_size(11)
         .border(1).border_color(t[look.tone] ?? t.muted).text_color(t[look.tone] ?? t.muted)
         .tooltip(pr.base ? `${look.text} · into ${pr.base}` : look.text).child(look.text)));
-    const row = this.line(t, "session-pr", "pull-request", body, pr.repository);
-    return fresh ? row.bg(t.selected).tooltip("Opened while this pane was watching") : row;
+    const row = this.line(t, "session-pr", "pull-request", body).cursor_pointer()
+      .tooltip(`Open ${pr.repository}#${pr.number} in the browser${fresh ? " · opened while this pane was watching" : ""}`)
+      .on_click((_e, cx) => cx.open_url(pr.url));
+    return fresh ? row.bg(t.selected) : row;
   }
 
   // Context, as Claude Desktop's Context view: how full against the auto-compact window, a stacked
@@ -642,8 +669,7 @@ export default class SessionSidebar extends View {
       .child(this.tasks(t, facts))
       .child(this.rule(t))
       .child(this.outputs(t, facts))
-      .child(this.rule(t))
-      .child(this.changesSection(t, facts))
+      .when(!this.changesNothing(), (el) => el.child(this.rule(t)).child(this.changesSection(t, facts)))
       .when(Boolean(this.problem), (el) => el.child(this.said(this.problem, this.problemTone))));
   }
 }

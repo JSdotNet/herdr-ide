@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   contextBreakdown, contextPercent, emptyFacts, entryTime, fold, foldSubagentText, foldText, followedSessionAddress, followedSessionFrom, folderName, formatShare, formatTokens,
-  changesFromShortstat, diffBase, shownChanges, ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow, sessionEntry, shouldAskGitHub, shownPullRequest, taskLook, windowLabel, worktreeText,
+  branchPullRequest, changesFromShortstat, changesNothing, diffBase, shownChanges, ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow, sessionEntry, shouldAskGitHub, shownPullRequest, taskLook, windowLabel, worktreeText,
 } from "./session.js";
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -362,6 +362,30 @@ test("the pull request shown: the transcript's, else the branch's, else the one 
   assert.deepEqual(shownPullRequest({ named: null, entry: pr(3), asked: null }), pr(3));
 });
 
+test("the branch's pull request is not the session's when it closed before the session started", () => {
+  const started = fold(fold(emptyFacts(), { type: "mode" }), { type: "user", timestamp: "2026-12-24T23:00:00Z" });
+  fold(started, { type: "user", timestamp: "2026-12-24T23:30:00Z" });
+  assert.equal(started.startedAt, "2026-12-24T23:00:00Z");
+  const merged = (closedAt) => ({ number: 2667, state: "merged", closedAt });
+  assert.equal(branchPullRequest(merged("2026-12-18T15:00:00Z"), started.startedAt), null);
+  assert.equal(branchPullRequest(merged("2026-12-24T23:10:00Z"), started.startedAt).number, 2667);
+  assert.equal(branchPullRequest(merged(null), started.startedAt).number, 2667, "still open");
+  assert.equal(branchPullRequest(merged("2026-12-18T15:00:00Z"), null).number, 2667, "no start known");
+  assert.equal(branchPullRequest(null, started.startedAt), null);
+});
+
+test("the orchestrator and a project manager change nothing; every other session may", () => {
+  const agent = (key) => ({ labels: { "backlog.agent": key } });
+  assert.equal(changesNothing(agent("orchestrator")), true);
+  assert.equal(changesNothing(agent("project-manager")), true);
+  assert.equal(changesNothing(agent("tend-brain")), false);
+  assert.equal(changesNothing({ labels: {} }), false);
+  assert.equal(changesNothing({ argv: ["pwsh", "-File", "start-claude.ps1", "/loop /backlog-herdr:orchestrator"] }), true);
+  assert.equal(changesNothing({ argv: ["claude", "/loop", "30m", "/backlog-herdr:project-manager"] }), true);
+  assert.equal(changesNothing({ argv: ["claude", "fix /backlog-herdr:orchestrator"] }), false);
+  assert.equal(changesNothing(undefined), false);
+});
+
 test("the pull request the entry links is asked by its url; its appearing is no news", () => {
   const linked = { repository: "other/repo", number: 5, url: "https://github.com/other/repo/pull/5" };
   assert.deepEqual(ghArguments({ pullRequest: linked, byUrl: true }).slice(0, 3), ["pr", "view", linked.url]);
@@ -454,16 +478,16 @@ test("a git push or gh pr create in either thread nudges the pane to ask GitHub;
 
 test("gh's answer, a list or one pull request, reads as the pull request and its state", () => {
   const listed = JSON.stringify([{ number: 2411, url: "https://github.com/JSdotNet/Backlog/pull/2411", state: "OPEN", isDraft: true, baseRefName: "main" }]);
-  assert.deepEqual(pullRequestFromGh(listed), { repository: "JSdotNet/Backlog", number: 2411, url: "https://github.com/JSdotNet/Backlog/pull/2411", state: "open", draft: true, base: "main", additions: null, deletions: null });
-  const viewed = JSON.stringify({ number: 7, url: "https://github.com/o/r/pull/7", state: "MERGED", isDraft: false, baseRefName: "plan/x", additions: 589, deletions: 52 });
-  assert.deepEqual(pullRequestFromGh(viewed), { repository: "o/r", number: 7, url: "https://github.com/o/r/pull/7", state: "merged", draft: false, base: "plan/x", additions: 589, deletions: 52 });
+  assert.deepEqual(pullRequestFromGh(listed), { repository: "JSdotNet/Backlog", number: 2411, url: "https://github.com/JSdotNet/Backlog/pull/2411", state: "open", draft: true, base: "main", additions: null, deletions: null, closedAt: null });
+  const viewed = JSON.stringify({ number: 7, url: "https://github.com/o/r/pull/7", state: "MERGED", isDraft: false, baseRefName: "plan/x", additions: 589, deletions: 52, closedAt: "2026-12-18T15:00:00Z" });
+  assert.deepEqual(pullRequestFromGh(viewed), { repository: "o/r", number: 7, url: "https://github.com/o/r/pull/7", state: "merged", draft: false, base: "plan/x", additions: 589, deletions: 52, closedAt: "2026-12-18T15:00:00Z" });
   for (const nothing of ["", "[]", "not json", "null", JSON.stringify([{ number: "x" }]), undefined]) assert.equal(pullRequestFromGh(nothing), null, String(nothing));
 });
 
 test("GitHub is asked about the known pull request by number, else about the branch", () => {
-  assert.deepEqual(ghArguments({ pullRequest: { number: 12 }, branch: "b" }), ["pr", "view", "12", "--json", "number,url,state,isDraft,baseRefName,additions,deletions"]);
+  assert.deepEqual(ghArguments({ pullRequest: { number: 12 }, branch: "b" }), ["pr", "view", "12", "--json", "number,url,state,isDraft,baseRefName,additions,deletions,closedAt"]);
   assert.deepEqual(ghArguments({ pullRequest: null, branch: "claude/demo" }),
-    ["pr", "list", "--head", "claude/demo", "--state", "all", "--json", "number,url,state,isDraft,baseRefName,additions,deletions", "--limit", "1"]);
+    ["pr", "list", "--head", "claude/demo", "--state", "all", "--json", "number,url,state,isDraft,baseRefName,additions,deletions,closedAt", "--limit", "1"]);
   assert.equal(ghArguments({ pullRequest: null, branch: null }), null);
 });
 

@@ -39,6 +39,12 @@ for (const copy of [
   });
 }
 
+// Showing one tab of the tool panes: the chat's delivery card and the Activity pane's change counts.
+test("mods/backlog-session/tab-commands.js is mods/backlog-chat/tab-commands.js, unchanged", () => {
+  const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "tab-commands.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("backlog-session"), read("backlog-chat"), "edit mods/backlog-chat/tab-commands.js and copy it to mods/backlog-session/tab-commands.js");
+});
+
 // The IDE's pickup quotas: backlog-area's quotas.js, which the settings dialog's Agents tab writes,
 // copied into the top bar for its budget meter and Stop all.
 test("mods/backlog-topbar/quotas.js is mods/backlog-area/quotas.js, unchanged", () => {

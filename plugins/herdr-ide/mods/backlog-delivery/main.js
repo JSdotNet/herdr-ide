@@ -36,7 +36,7 @@ import { RunFiles, placesOf } from "./runs.js";
 import { design, fonts, message, palette, state as stateColors } from "./backlog-theme.js";
 import {
   APPROVAL, APPROVAL_SHOWN_MS, SELECTED, agentIdsOf, approveBlocker, claudeFoldersFrom, claudeProjectFolder, currentStepIndex, dueEntries, elapsedOf, entryAgents, entryChildren, executionChips,
-  followedAddress, hasContent, labelledSession, pickRun, planEntries, pullRequestOf, recentMoves, runLine, runMark, sessionCwd, sessionKind, slicesOf,
+  followedAddress, hasContent, labelledSession, ownRun, pickRun, planEntries, pullRequestOf, recentMoves, runLine, runMark, sessionCwd, sessionKind, slicesOf,
   statusChip, stepsOf, worktreeKey,
 } from "./delivery.js";
 import { MergedEntries, entriesNow, freshnessOf, readPlan } from "./plan-file.js";
@@ -273,10 +273,10 @@ export default class DeliveryTab extends View {
       // The run is gone: keep what is shown until the list is read again.
       if (!fresh) s.listedAt = 0;
     }
-    if (!fresh && (!s.run || Date.now() - s.listedAt > LIST_MS)) {
+    if (!fresh && Date.now() - s.listedAt > LIST_MS) {
       s.runs = await runsOf(s.cwd, s.sessionId);
       s.listedAt = Date.now();
-      fresh = pickRun(s.runs, s.sessionId);
+      fresh = ownRun(s.runs, s.sessionId);
       picked = fresh;
     }
     // The pick moved while the files or git answered: that answer belongs to a session no longer shown.
@@ -424,7 +424,8 @@ export default class DeliveryTab extends View {
     if (!r) {
       if (this.problem) return root.child(message(h_flex().mx(16).my(14), { marker: div() })
         .child(div().flex_1().min_w(0).child(this.problem)));
-      return say(this.shown.worktree ? "No delivery run in this session's worktree yet." : "This terminal has no working folder.");
+      if (!this.shown.worktree) return say("This terminal has no working folder.");
+      return say(this.shown.sessionId ? "This session runs no delivery flow." : "This terminal's Claude session is not known, so its delivery run cannot be found.");
     }
     return this.problemStrip(t, this.runView(t, root, r));
   }

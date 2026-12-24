@@ -5,7 +5,7 @@
 
 // How a run is read — which run is a session's, whether its Personal Validation waits — lives in
 // ./run-state.js, which the Projects menu carries a copy of; re-exported here for this mod's view.
-import { awaitsValidation, hasEnded as ended, isValidation, labelledSession, landsOnPlanBranch, namesSession as names, worktreeKey } from "./run-state.js";
+import { awaitsValidation, hasEnded as ended, isValidation, labelledSession, landsOnPlanBranch, namesSession as names, pickRun, worktreeKey } from "./run-state.js";
 
 export { awaitsValidation, labelledSession, pickRun, worktreeKey } from "./run-state.js";
 
@@ -211,6 +211,13 @@ export function claudeFoldersFrom(settingsText, home) {
   const under = (f) => base !== "" && f.toLowerCase().startsWith(`${base.toLowerCase()}/`);
   const all = [`${base}/.claude`, ...accounts.map((a) => (typeof a?.configDir === "string" ? slashedFolder(a.configDir) : "")).filter(under)];
   return all.filter((f, i) => all.findIndex((g) => g.toLowerCase() === f.toLowerCase()) === i);
+}
+
+// The run the Delivery tab shows: the newest open one that names the session, else the newest that
+// does. Null when none does, as another session's run in the same checkout is not this one's.
+export function ownRun(runs, sessionId) {
+  const id = sessionId ? String(sessionId).toLowerCase() : null;
+  return pickRun(id ? (runs ?? []).filter((r) => names(r, id)) : [], id);
 }
 
 // Whether the Delivery tab has content for the followed session: a run of its worktree that names

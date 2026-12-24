@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   agentIdsOf, awaitsValidation, claudeFoldersFrom, claudeProjectFolder, dueEntries, rereads, currentStage, duration, entryAgents, entryChildren, entryRow, followedAddress, hasContent, isManager,
-  labelledSession, pickRun, planEntries, planTagOf, runView, sessionCwd, sessionKind, stageMark, stageNote, worktreeKey,
+  labelledSession, ownRun, pickRun, planEntries, planTagOf, runView, sessionCwd, sessionKind, stageMark, stageNote, worktreeKey,
   currentStepIndex, elapsedOf, executionChips, kindOf, pullRequestOf, pullRequestRef, recentMoves, runLine, runMark, slicesOf, statusChip, stepsOf,
 } from "./delivery.js";
 
@@ -37,6 +37,18 @@ test("picks the session's own run, then an open one, then the newest", () => {
   assert.equal(pickRun([newest], "unknown").id, "newest");
   assert.equal(pickRun([], SESSION), null);
   assert.equal(pickRun(undefined, null), null);
+});
+
+test("the Delivery tab shows only a run that names its session, an open one first", () => {
+  const other = { id: "other", inProgress: true, sessionIds: ["x"] };
+  const unnamed = { id: "unnamed", inProgress: true, sessionIds: [] };
+  const done = { id: "done", inProgress: false, sessionIds: [SESSION] };
+  const open = { id: "open", inProgress: true, sessionIds: [SESSION] };
+  assert.equal(ownRun([other, unnamed], SESSION), null);
+  assert.equal(ownRun([other, done, open], SESSION.toUpperCase()).id, "open");
+  assert.equal(ownRun([other, done], SESSION).id, "done");
+  assert.equal(ownRun([other], null), null);
+  assert.equal(ownRun(undefined, SESSION), null);
 });
 
 test("marks done and skipped as done, under way and blocked as waiting, the rest to do", () => {

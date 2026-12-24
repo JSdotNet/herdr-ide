@@ -34,6 +34,7 @@ export function emptyFacts() {
     cwd: null,
     latestCwd: null, // the last main-thread cwd: where the session works now
     branch: null,
+    startedAt: null, // the first timestamp in the transcript
     // tool_use id → { name, input }, until its result line arrives.
     pending: {},
     // What the context holds, counted in characters, never kept as text (see contextBreakdown).
@@ -303,6 +304,7 @@ function pastedEntry(after) {
 // carry nothing the pane shows, change nothing.
 export function fold(facts, line) {
   if (!line || typeof line !== "object") return facts;
+  if (facts.startedAt === null && typeof line.timestamp === "string" && line.timestamp) facts.startedAt = line.timestamp;
   // The folder the session started in: a later line's cwd follows the shell's cd.
   if (facts.cwd === null && typeof line.cwd === "string" && line.cwd) facts.cwd = line.cwd;
   // Where the main thread works now, and on which branch: a sub-agent's own folder says neither.
@@ -401,7 +403,7 @@ export const foldSubagentText = (facts, text) => foldLines(facts, text, foldSuba
 // What gh is asked, in the session's checkout: the pull request the transcripts named, by number,
 // else the newest one whose head is the branch. Null with neither. `byUrl` asks by the pull
 // request's url, for one that may be in another repository than the checkout's.
-const GH_FIELDS = "number,url,state,isDraft,baseRefName,additions,deletions";
+const GH_FIELDS = "number,url,state,isDraft,baseRefName,additions,deletions,closedAt";
 export function ghArguments({ pullRequest, branch, byUrl = false }) {
   if (byUrl && pullRequest?.url) return ["pr", "view", String(pullRequest.url), "--json", GH_FIELDS];
   if (Number.isInteger(pullRequest?.number)) return ["pr", "view", String(pullRequest.number), "--json", GH_FIELDS];
@@ -410,7 +412,8 @@ export function ghArguments({ pullRequest, branch, byUrl = false }) {
 }
 
 // gh pr list's or gh pr view's JSON answer as the pull request: { repository, number, url, state
-// (open, merged or closed), draft, base, additions, deletions } — the line counts null when unsaid. Null for anything else, an empty list included.
+// (open, merged or closed), draft, base, additions, deletions, closedAt } — the line counts null when
+// unsaid, closedAt when it merged or closed. Null for anything else, an empty list included.
 export function pullRequestFromGh(stdout) {
   let parsed;
   try { parsed = JSON.parse(String(stdout ?? "")); } catch { return null; }
@@ -427,7 +430,24 @@ export function pullRequestFromGh(stdout) {
     base: typeof pr.baseRefName === "string" && pr.baseRefName ? pr.baseRefName : null,
     additions: Number.isInteger(pr.additions) ? pr.additions : null,
     deletions: Number.isInteger(pr.deletions) ? pr.deletions : null,
+    closedAt: typeof pr.closedAt === "string" && pr.closedAt ? pr.closedAt : null,
   };
+}
+
+// The pull request GitHub has for the branch, when it can be the session's: one merged or closed
+// before the session started is what an earlier session left in the checkout.
+export function branchPullRequest(pr, startedAt) {
+  return pr && Date.parse(pr.closedAt ?? "") < Date.parse(startedAt ?? "") ? null : pr ?? null;
+}
+
+// Whether a terminal runs an agent that changes no repository, the orchestrator or a project
+// manager: its `backlog.agent` label says so or, with none written, the `/loop` it was launched with.
+// What its checkout holds is never its own work.
+const DISPATCHERS = new Set(["orchestrator", "project-manager"]);
+const DISPATCHER_LOOP = /\/loop\s+(?:\d+[smhd]\s+)?\/backlog-herdr:(?:orchestrator|project-manager)(?![\w-])/;
+export function changesNothing(terminal) {
+  const label = terminal?.labels?.["backlog.agent"];
+  return label ? DISPATCHERS.has(label) : DISPATCHER_LOOP.test([terminal?.argv ?? []].flat().join(" "));
 }
 
 // The ref the session's changes are counted against: the pull request's base on origin once GitHub
