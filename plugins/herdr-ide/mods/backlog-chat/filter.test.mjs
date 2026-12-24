@@ -2,14 +2,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GROUPS, GROUP_DEFAULTS, AGENT_TOOLS, groupOf, lookGroups, lookReset, collapseRuns, runKey, forgetRuns, seekRows, runSummary,
-  chipTip, groupsChanged, CHIP, chipsWidth, chipsFit, chipsRoom, HEADER, BUTTON, TERMINAL, buttonWidth, headerReserved,
-  SUBTITLE_MIN, SUBTITLE_GAP } from "./filter.js";
+  groupTip, filterTip, groupsChanged } from "./filter.js";
 
 const tool = (name, more = {}) => ({ kind: "tool", name, input: {}, ...more });
 const keyOf = ([, id]) => `run:t1:${id}`;
 const entries = (...items) => items.map((item, i) => [item, i]);
 
-test("the groups are listed in the header chips' order with their short labels", () => {
+test("the groups are listed in the filter dropdown's order with their short labels", () => {
   assert.deepEqual(GROUPS.map((g) => g.id), ["failed", "changes", "agents", "commands", "mcp", "reading", "other"]);
   assert.deepEqual(GROUPS.map((g) => g.label), ["Failed", "Changes", "Agents", "Commands", "MCP", "Reading", "Other"]);
 });
@@ -169,7 +168,7 @@ test("collapsing leaves the list it was given unchanged", () => {
   assert.deepEqual(list, copy);
 });
 
-test("a run's summary counts its steps, then each group in the chips' order", () => {
+test("a run's summary counts its steps, then each group in the dropdown's order", () => {
   const run = entries(tool("Read"), tool("Bash"), tool("Grep"), tool("Bash"), tool("Read"), tool("Bash"), tool("Glob"));
   assert.equal(runSummary(run), "7 steps · 3 commands · 4 reading");
 });
@@ -185,7 +184,7 @@ test("the summary's words are singular for one", () => {
   assert.equal(runSummary(entries(tool("Bash", { error: true }))), "1 step · 1 failed");
 });
 
-test("the summary follows the chips' order whatever order the calls came in", () => {
+test("the summary follows the dropdown's order whatever order the calls came in", () => {
   const run = entries(tool("Skill"), tool("Read"), tool("mcp__a__b"), tool("Bash"), tool("Agent"), tool("Edit"), tool("Bash", { error: true }));
   assert.equal(runSummary(run), "7 steps · 1 failed · 1 change · 1 agent · 1 command · 1 call · 1 reading · 1 other");
 });
@@ -277,21 +276,21 @@ test("seeking a row already shown, or one not there, opens nothing", () => {
   assert.deepEqual(c.opens, []);
 });
 
-// The header chips: one per group, lit for Show, dim for Collapse.
-test("a chip's tooltip names its group, its tools and its state, and what a click does", () => {
-  assert.equal(chipTip("commands", "collapse"), "Commands: Bash, PowerShell, BashOutput, KillShell — collapsed; click to show");
-  assert.equal(chipTip("changes", "show"), "Changes: Edit, Write, MultiEdit, NotebookEdit — shown; click to collapse");
-  assert.equal(chipTip("agents", "show"), "Agents: Agent, Task — shown; click to collapse");
-  assert.match(chipTip("reading", "collapse"), /^Reading: Read, Grep, Glob, WebFetch, WebSearch, .* — collapsed; click to show$/);
-  assert.match(chipTip("failed", "show"), /^Failed: any call whose result is an error — shown; click to collapse$/);
-  assert.match(chipTip("mcp", "collapse"), /^MCP: .*mcp__.* — collapsed; click to show$/);
-  assert.match(chipTip("other", "collapse"), /^Other: .*Skill.* — collapsed; click to show$/);
+// The filter dropdown: a row per group, ticked for Show.
+test("a filter row's tooltip names its group, its tools and its state, and what a click does", () => {
+  assert.equal(groupTip("commands", "collapse"), "Commands: Bash, PowerShell, BashOutput, KillShell — collapsed; click to show");
+  assert.equal(groupTip("changes", "show"), "Changes: Edit, Write, MultiEdit, NotebookEdit — shown; click to collapse");
+  assert.equal(groupTip("agents", "show"), "Agents: Agent, Task — shown; click to collapse");
+  assert.match(groupTip("reading", "collapse"), /^Reading: Read, Grep, Glob, WebFetch, WebSearch, .* — collapsed; click to show$/);
+  assert.match(groupTip("failed", "show"), /^Failed: any call whose result is an error — shown; click to collapse$/);
+  assert.match(groupTip("mcp", "collapse"), /^MCP: .*mcp__.* — collapsed; click to show$/);
+  assert.match(groupTip("other", "collapse"), /^Other: .*Skill.* — collapsed; click to show$/);
 });
 
 test("every group's tooltip lists the tools it holds", () => {
   for (const name of ["Edit", "Bash", "Read", "Grep", "Agent"]) {
     const group = groupOf(tool(name));
-    assert.ok(chipTip(group, "show").includes(name), `${group} names ${name}`);
+    assert.ok(groupTip(group, "show").includes(name), `${group} names ${name}`);
   }
 });
 
@@ -303,64 +302,9 @@ test("the groups differ from the defaults once any one of them does", () => {
   assert.equal(groupsChanged(lookGroups({ tools: "hide" })), true);
 });
 
-test("the chips' row is as wide as its labels and the Reset, so it never moves when Reset shows", () => {
-  const w = chipsWidth();
-  // Seven chips and the Reset: each its label's characters plus padding and border, with a gap between.
-  const labels = [...GROUPS.map((g) => g.label), "Reset"];
-  const chars = labels.join("").length;
-  assert.equal(w, chars * CHIP.char * CHIP.text + labels.length * 2 * (CHIP.padX + CHIP.border) + (labels.length - 1) * CHIP.gap);
-  assert.ok(w > 300 && w < 520, `chips row ${w} px`);
-  assert.ok(chipsWidth({ char: 7 }) > w);
-});
-
-test("a button is as wide as its label and its padding", () => {
-  assert.equal(buttonWidth("Terminal"), 8 * CHIP.char * BUTTON.text + 2 * BUTTON.padX);
-  assert.equal(buttonWidth(""), 2 * BUTTON.padX);
-});
-
-test("the header's other parts are measured from the header's own measures, the Terminal button only when it shows", () => {
-  const icon = HEADER.icon + 2 * HEADER.iconPad;
-  // Padding both sides, the state dot and its gap, then a gap and each icon (search, ⚙).
-  const base = 2 * HEADER.padX + HEADER.dot + HEADER.gap + HEADER.icons * (HEADER.gap + icon);
-  assert.equal(headerReserved(), base);
-  assert.equal(headerReserved({ terminal: null }), base);
-  assert.equal(headerReserved({ terminal: TERMINAL }), base + HEADER.gap + buttonWidth(TERMINAL));
-  // Today's header: 12 px padding, an 8 px dot, 8 px gaps and two 14 px icons padded 4 px = 100 px.
-  assert.equal(base, 100);
-});
-
-test("the chips sit on the subtitle line while the pane leaves the subtitle its room, else on their own line", () => {
-  const stacked = headerReserved();
-  const beside = headerReserved({ terminal: TERMINAL });
-  // The person's ~720 px stacked pane: on the subtitle line; beside a Terminal button it needs more.
-  assert.equal(chipsFit(720, stacked), true);
-  assert.equal(chipsFit(720, beside), false);
-  // Narrower than chips, the reserved parts and the subtitle's minimum: their own line.
-  assert.equal(chipsFit(480, stacked), false);
-  // The edge: exactly the room needed fits; a pixel less does not.
-  for (const reserved of [stacked, beside]) {
-    const need = reserved + chipsWidth() + SUBTITLE_GAP + SUBTITLE_MIN;
-    assert.equal(chipsFit(need, reserved), true);
-    assert.equal(chipsFit(need - 1, reserved), false);
-  }
-  // About 695 px stacked, about 781 px with the Terminal button.
-  assert.ok(Math.abs(stacked + chipsWidth() + SUBTITLE_GAP + SUBTITLE_MIN - 695.2) < 0.01);
-  assert.ok(Math.abs(beside + chipsWidth() + SUBTITLE_GAP + SUBTITLE_MIN - 780.8) < 0.01);
-  // Not measured yet: the subtitle line.
-  assert.equal(chipsFit(undefined, stacked), true);
-});
-
-test("on the subtitle line the chips keep their room, so a fork note gives way instead of moving them", () => {
-  // chipsFit takes no note: a note that comes and goes never moves the chips between lines.
-  assert.equal(chipsFit.length, 2);
-  // The title column keeps the chips and their gap; the subtitle and then the note give way.
-  assert.equal(chipsRoom(), chipsWidth() + SUBTITLE_GAP);
-  // Wherever the chips fit inline, the title column can hold them with the subtitle's minimum to spare
-  // (the most a note takes there), at the edge exactly.
-  for (const reserved of [headerReserved(), headerReserved({ terminal: TERMINAL })]) {
-    for (const width of [300, 600, 695.2, 700, 781, 1200]) {
-      if (!chipsFit(width, reserved)) continue;
-      assert.ok(width - reserved - chipsRoom() >= SUBTITLE_MIN, `${width} px`);
-    }
-  }
+test("the filter button's tooltip names the groups that show", () => {
+  assert.equal(filterTip({ ...GROUP_DEFAULTS }), "Filter tool calls (shown: Failed, Changes, Agents)");
+  assert.equal(filterTip({ ...GROUP_DEFAULTS, failed: "collapse", mcp: "show" }), "Filter tool calls (shown: Changes, Agents, MCP)");
+  assert.equal(filterTip(lookGroups({ tools: "hide" })), "Filter tool calls (shown: none)");
+  assert.equal(filterTip(Object.fromEntries(GROUPS.map((g) => [g.id, "show"]))), "Filter tool calls (shown: all)");
 });
