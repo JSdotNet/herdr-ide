@@ -1,9 +1,7 @@
 // The Devbook tab's arc42 view (design artboard Arc42): a numbered arc42 chapter,
-// `.devbook/arc42/NN-*.md`, read with its place among the twelve and its sections. Pure functions,
+// `.devbook/arc42/NN-*.md`, read with its sections. Pure functions,
 // no herdr import, so node --test reads them; arc42-pane.js draws what they answer.
 //
-// - the strip: twelve cells 01–12, the open chapter's filled in the accent, one the session
-//   relates to outlined teal, each opening its chapter;
 // - the breadcrumb and the "In this chapter" list: the `##` and `###` sections, those holding a
 //   C4 view marked;
 // - the body in blocks: Markdown, a card for each `![…](c4:<view>)` image line, and the module
@@ -13,7 +11,7 @@
 import { canonicalPath } from "./delivery-state.js";
 import { headingsOf, unfenced } from "./devbook-source.js";
 
-// arc42's twelve chapters, in their template's words, for a cell whose chapter is missing.
+// arc42's twelve chapters, in their template's words, for a breadcrumb whose chapter has no title.
 export const ARC42_TITLES = Object.freeze([
   "Introduction and goals", "Constraints", "Context and scope", "Solution strategy",
   "Building block view", "Runtime view", "Deployment view", "Crosscutting concepts",
@@ -42,30 +40,6 @@ export function arc42NumberOf(path) {
   if (!m) return null;
   const n = Number(m[1]);
   return n >= 1 && n <= 12 ? n : null;
-}
-
-// The twelve cells: { n: "05", number, title, path, open, mine }. `path` the tree's chapter for that
-// number, null when the devbook has none; `mine` when a chapter of "This session" is it.
-export function stripOf(path, { paths = [], related = [] } = {}) {
-  const open = arc42NumberOf(path);
-  const byNumber = new Map();
-  for (const p of [...paths].sort()) {
-    const n = arc42NumberOf(p);
-    if (n && !byNumber.has(n)) byNumber.set(n, p);
-  }
-  const mine = new Set(related.map((r) => canonicalPath(r).toLowerCase()));
-  return ARC42_TITLES.map((title, i) => {
-    const number = i + 1;
-    const at = byNumber.get(number) ?? null;
-    return {
-      n: String(number).padStart(2, "0"),
-      number,
-      title,
-      path: at,
-      open: number === open,
-      mine: Boolean(at) && mine.has(canonicalPath(at).toLowerCase()),
-    };
-  });
 }
 
 // The line index each line of `text` starts at, and the lines themselves.
@@ -112,7 +86,7 @@ export function sectionsOf(markdown) {
 }
 
 // The breadcrumb: the chapter as "05 Building Block View", then the picked section when there is
-// one. The title's own leading number ("05. ") gives way to the strip's.
+// one. The title's own leading number ("05. ") gives way to the file's.
 export function breadcrumbOf(path, title, section = null) {
   const number = arc42NumberOf(path);
   const n = number ? String(number).padStart(2, "0") : "";

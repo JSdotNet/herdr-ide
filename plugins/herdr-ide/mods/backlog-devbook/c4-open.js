@@ -1,9 +1,9 @@
 // The ways into the C4 reading view (./c4-artboard.js): "Open view" on an arc42 chapter's C4 card
-// with the view's key, a C4 link chip with an element, and the C4 area chip. A structural view
-// opens at its level and scope; a dynamic or deployment view, or a key the workspace does not
-// define, still reads as Markdown — the chapter under arc42/c4/ that documents it when the devbook
-// has one, else the chapter showing the card, switched to its Markdown, where the image line names
-// the view.
+// with the view's key, a C4 link chip with an element, and the C4 row of the Architecture list. A
+// structural view opens at its level and scope; a dynamic or deployment view, or a key the
+// workspace does not define, still reads as Markdown — the chapter under arc42/c4/ that documents
+// it when the devbook has one, else the chapter showing the card, switched to its Markdown, where
+// the image line names the view.
 
 import { c4ChapterOf } from "./arc42-view.js";
 import { openC4 } from "./c4-artboard.js";
