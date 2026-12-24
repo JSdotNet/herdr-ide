@@ -5,7 +5,7 @@
 
 // How a run is read — which run is a session's, whether its Personal Validation waits — lives in
 // ./run-state.js, which the Projects menu carries a copy of; re-exported here for this mod's view.
-import { awaitsValidation, hasEnded as ended, isValidation, labelledSession, landsOnPlanBranch, namesSession as names, pickRun, worktreeKey } from "./run-state.js";
+import { awaitsValidation, gateDismissed, gateHeldUntil, gateQuestion, hasEnded as ended, isValidation, labelledSession, landsItself, namesSession as names, pickRun, worktreeKey } from "./run-state.js";
 
 export { awaitsValidation, labelledSession, pickRun, worktreeKey } from "./run-state.js";
 
@@ -264,10 +264,10 @@ function stepMark(statuses, { waits = false, gate = false, over = false } = {}) 
 // gate. Each step: { name, mark, gate, meta, stages: [the run's stages it stands for] }. `meta` is
 // the right-hand note: the time a finished step took, the slice and round of the loop under way,
 // "skipped", or "gate" for Personal Validation still to come. A gate parked on a draft the run lands
-// itself (`pr`, run-state.js landsOnPlanBranch) is under way, not waiting on the person.
+// itself (`pr`, run-state.js landsItself) is under way, not waiting on the person.
 export function stepsOf(run, pr = null) {
   const list = Array.isArray(run?.stages) ? run.stages : [];
-  const waits = awaitsValidation(run) && !landsOnPlanBranch(pr);
+  const waits = awaitsValidation(run) && !landsItself(run, pr);
   const folds = list.some(isImplement) && list.some(isReview);
   const steps = [];
   for (const stage of list) {
@@ -363,10 +363,14 @@ export function elapsedOf(run, now = Date.now()) {
 }
 
 // The run's status chip: { label, tone } — tone a state colour name (working, needsYou, done, idle).
-// Personal Validation parked on a draft the run lands itself (`pr`) reads Landing, not Needs you.
+// Personal Validation parked on a draft the run lands itself (`pr`) reads Landing, not Needs you; one
+// Backlog holds for the project manager first reads so.
 export function statusChip(run, pr = null) {
   if (!run) return null;
-  if (awaitsValidation(run)) return landsOnPlanBranch(pr) ? { label: "Landing", tone: "working" } : { label: "Needs you", tone: "needsYou" };
+  if (awaitsValidation(run)) {
+    if (!landsItself(run, pr)) return { label: "Needs you", tone: "needsYou" };
+    return { label: gateHeldUntil(run) ? "With project manager" : "Landing", tone: "working" };
+  }
   const status = String(run.status ?? "").toLowerCase();
   if (status === "blocked") return { label: "Blocked", tone: "needsYou" };
   if (status === "done") return { label: "Done", tone: "done" };
@@ -409,9 +413,37 @@ export function pullRequestRef(pr) {
 // The Delivery tab's title mark: a live dot while the run is under way.
 export const runMark = (run) => (run && run.inProgress === true && !ended(run) ? { live: true } : null);
 
+// The callout under a gate the person may approve, or null when there is nothing to approve: it waits
+// on them, or Backlog holds it for the project manager and they may go first.
+export function gateCallout(run, pr = null, now = Date.now(), clock = (iso) => new Date(iso).toTimeString().slice(0, 5)) {
+  if (!awaitsValidation(run)) return null;
+  if (!landsItself(run, pr)) return "Personal Validation waits on you: the draft pull request is ready to check.";
+  const until = gateHeldUntil(run);
+  if (until && Date.parse(until) <= now) return "The project manager did not decide Personal Validation in time. You can approve it now.";
+  return until ? `Backlog holds Personal Validation for the project manager until ${clock(until)}, then asks you. You can approve it now.` : null;
+}
+
 // Approve on a Personal Validation callout: the gate is inline, decided in the session's own chat,
 // so the button types this reply there (`hc send`), as the person would.
 export const APPROVAL = "Approved: open the pull request.";
+
+// The reply typed into a session that waits on Backlog for its gate: that session records it there.
+// It names the run, so that it is read as no other gate's.
+export const heldApproval = (run) => `I approve Personal Validation of delivery run ${(run.runIds ?? [run.id]).join(" / ")}. Record my approval on its gate and carry on.`;
+
+// How Approve reaches a run's gate. A session at work waits in Backlog's wait_gate: with a question
+// open its answer goes to Backlog, { via: "backlog", args } for answer_question; while the gate is
+// held for the project manager, or the person dismissed the question, none is open, so the reply is typed mid-turn, which Claude
+// reads between two waits. Any other session is typed the reply at its prompt, as an answer in
+// Backlog would not start an idle session's next turn.
+export function approvalRoute(status, run) {
+  if (status === "working") {
+    const question = gateQuestion(run);
+    if (question) return { via: "backlog", args: { notificationId: question, choiceIds: ["approve"] } };
+    if (gateHeldUntil(run) || gateDismissed(run)) return { via: "chat", text: heldApproval(run), midTurn: true };
+  }
+  return { via: "chat", text: APPROVAL, midTurn: false };
+}
 
 // Claude's own boxes (a question, a menu) end on one of these footers; typed text would land in the
 // box, not the prompt. A copy of backlog-chat's boxUp (main.js): change both together.
@@ -419,11 +451,12 @@ const BOX_FOOTER = /\b(Esc to (cancel|exit|close|go back)|Enter to (continue|con
 
 // Whether Approve may type into the session now: null when it may, else { why, box } — box when
 // Claude asks in one of its boxes (the gate asked with a question box), which the person answers in
-// the session. status: the herdr agent's status; screen: `hc read` of its terminal, null unread.
-export function approveBlocker(status, screen) {
+// the session. status: the herdr agent's status; screen: `hc read` of its terminal, null unread;
+// midTurn: whether the session may be typed into while it works (approvalRoute).
+export function approveBlocker(status, screen, midTurn = false) {
   if (status === undefined || status === null) return { why: "the session is not running in herdr", box: false };
   // Blocked is mid-turn too (a permission prompt), as every other mod reads it.
-  if (status === "working" || status === "blocked") return { why: "the session is still working", box: false };
+  if ((status === "working" && !midTurn) || status === "blocked") return { why: "the session is still working", box: false };
   if (screen === null || screen === undefined) return { why: "the session's terminal could not be read", box: false };
   const tail = String(screen).replace(/\r/g, "").trim().split("\n").slice(-4).join("\n");
   if (BOX_FOOTER.test(tail)) return { why: "the session asks in a question box: answer it there", box: true };

@@ -87,6 +87,19 @@ function approvalOf(root) {
   return { decision, note, decidedAt: moment(held, "decidedAt"), choice };
 }
 
+// What Backlog's file keeps about asking the person at Personal Validation: the question it has open
+// (`question`, a notification id; null for none asked, or one answered, closed or dismissed), whether
+// the person dismissed it, which decides nothing (`dismissed`), and until when it holds the gate for
+// the project manager first (`heldUntil`, null once asked). Null for none of these.
+function validationOf(root) {
+  const v = object(root, "validationQuestion");
+  const settled = v?.answered === true || v?.closed === true;
+  const dismissed = !settled && v?.dismissed === true;
+  const question = settled || dismissed ? null : text(v, "notificationId");
+  const heldUntil = v?.armed === true ? moment(v, "heldUntil") : null;
+  return question || dismissed || heldUntil ? { question, dismissed, heldUntil } : null;
+}
+
 // One run file's text as a run, or null when it is not one: not JSON, or without an id.
 export function runFrom(json, { surface, key = null, file = null } = {}) {
   let root;
@@ -110,6 +123,7 @@ export function runFrom(json, { surface, key = null, file = null } = {}) {
     repo: text(root, "repo"),
     runContext: object(root, "runContext"),
     approval: approvalOf(root),
+    validation: validationOf(root),
     runIds: [id],
     files: file ? [{ surface, key, file }] : [],
   };
@@ -145,6 +159,7 @@ function folded(record, other) {
     schedule: record.schedule ?? other.schedule,
     repo: record.repo ?? other.repo,
     approval: later ? other.approval : record.approval,
+    validation: record.validation ?? other.validation,
     runIds: [...record.runIds, ...other.runIds],
     files: [...record.files, ...other.files],
   };

@@ -12,7 +12,7 @@ import { randomUUID } from "crypto";
 import { accountFor, profileArguments } from "./agent-settings.js";
 import { pluginListed } from "./installed-plugins.js";
 import { entriesNow } from "./plan-file.js";
-import { awaitsValidation, hasEnded, isOpen, isValidation, labelledSession, landsOnPlanBranch, namesSession } from "./run-state.js";
+import { awaitsValidation, hasEnded, isOpen, isValidation, labelledSession, landsItself, namesSession } from "./run-state.js";
 
 // The label the Agents mod gives a long-running agent's terminal: those rows are part 2's.
 export const AGENT_LABEL = "backlog.agent";
@@ -201,7 +201,7 @@ const prOpen = (pr) => lower(pr?.state) === "open";
 const prMerged = (pr) => lower(pr?.state) === "merged";
 // A session's delivery state for its row, once its worktree's runs are read (`known`):
 // a finished terminal ended; herdr blocked, a question Backlog holds for it, its run's Personal
-// Validation (unless parked on a draft the run lands: run-state.js landsOnPlanBranch) or a blocked
+// Validation (unless parked on a draft the run lands: run-state.js landsItself) or a blocked
 // run → needs; a turn under way → running; a turn ended on a Done entry, a
 // merged pull request, or a finished run with no pull request still open → landed; on an open pull
 // request (a finished run's too), an entry in progress or a run still open or parked → parked; else
@@ -209,7 +209,7 @@ const prMerged = (pr) => lower(pr?.state) === "merged";
 export function deliveryStateOf(terminal, { waiting = null, run = null, entry = null, pr = null, known = false } = {}) {
   if (known !== true) return stateOf(terminal, waiting);
   if (terminal?.state && terminal.state !== "live") return "ended";
-  if (terminal?.status === "blocked" || asked(terminal, waiting) || (awaitsValidation(run) && !landsOnPlanBranch(pr)) || runBlocked(run)) return "needs";
+  if (terminal?.status === "blocked" || asked(terminal, waiting) || (awaitsValidation(run) && !landsItself(run, pr)) || runBlocked(run)) return "needs";
   if (!turnEnded(terminal)) return "running";
   if (entry?.status === "done" || prMerged(pr) || (statusOf(run) === "done" && !prOpen(pr))) return "landed";
   if (prOpen(pr) || entry?.status === "in-progress" || runOpen(run) || statusOf(run) === "parked") return "parked";
@@ -229,7 +229,7 @@ function stageOf(run) {
 // it; null for running, idle and ended.
 export function reasonOf(state, terminal, { waiting = null, run = null, entry = null, pr = null } = {}) {
   if (state === "needs") {
-    if (awaitsValidation(run) && !landsOnPlanBranch(pr)) return String((run.stages ?? []).find(isValidation)?.name || "Personal Validation");
+    if (awaitsValidation(run) && !landsItself(run, pr)) return String((run.stages ?? []).find(isValidation)?.name || "Personal Validation");
     if (asked(terminal, waiting)) return "Question waiting";
     return "Blocked";
   }
