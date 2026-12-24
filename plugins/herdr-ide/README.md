@@ -1199,29 +1199,57 @@ reads as working while its session asks nothing.
 
 `backlog-evidence` is the tool panes' Evidence tab: the files the followed session's runs left under
 its worktree's `.evidence/`, the layout the repository's evidence procedures write
-(`.agents/skills/test-evidence.md`, `publish-evidence.md`), with a preview of the one picked. It
+(`.agents/skills/test-evidence.md`, `publish-evidence.md`), listed by what they say rather than where
+they are, with a preview of the one picked. It
 follows the session picked in the menu (`backlog.selectedSession`), else the focused tab's agent,
 in the checkout that session works in now, found as [the Changes tab](#the-changes-tab) finds it:
 the transcript's latest main-thread cwd, then its `sessions/<pid>.json` cwd, then the pane's, then
 `git rev-parse --show-toplevel`. Its tab is drawn while it lists a file, or while the session
 branch's evidence branch is on origin and not fetched yet (`evidence.js` `hasContent`).
 
-| Group, in this order | Holds | Preview |
-| --- | --- | --- |
-| `verify` | QA's stills, logs and TRX files | an image drawn at the pane's width; a TRX file's outcome, counts and failed tests; text, logs and JSON up to 256 KiB as text; Markdown rendered |
-| `red` | a new test's failing run, per area | the same |
-| `tests` | the suites' TRX files | the same, a TRX file up to 64 MiB, digested beside the file |
-| `publish/<sha>`, newest run first | a publish run's `manifest.json` and its copies | the manifest's branch, commit, time and depth, with each item's outcome and claim; every file of the run shows the claims its manifest makes for it |
-| any other folder, then the files at the top | — | the same by kind |
+Its first line says how much needs a look — *2 things to check*, or *Nothing failed.* once every
+result is read. Under it each file is one row, in plain words with its result (*Test run: 32,386
+passed, 38 skipped*) over its path. The first row of the first section opens by itself.
+
+| Section, in this order | Holds |
+| --- | --- |
+| Check these | a test run or build that failed, a command that exited badly, a check not met, a trace with a changed rule not shown to work, a published run with a failed claim, a result that could not be read or was cut off |
+| Screenshots and recordings | pictures only a person can judge |
+| Failed on purpose, before the fix | a failed run under a `red/` folder, or named `red.*`, `red-run*` or `*-red.*` |
+| Passed | the results with nothing wrong |
+| Other files | notes, logs and data that hold no result |
+| Earlier runs and published copies | every publish run but the newest, and a published copy of a file listed above it |
+
+A section of more than six rows starts folded, except the first; the last always does. A click on a
+heading folds and unfolds it.
+
+A result is read from a TRX file, a TAP run, a `dotnet` test or build log, a log's last `EXIT=<n>`,
+a run's `trace.json` or `manifest.json`, and a JSON file with a `failures` list. A log's runs and builds
+are added up, so one failure in it counts. A trace counts only
+the rules its change touched, and only when it was compared with a base.
+
+| File | Preview |
+| --- | --- |
+| Image | drawn at the pane's width |
+| A result | what failed, by name, then the file's text; a TRX file shows the names alone |
+| `trace.json` | each rule the change touched, with what is missing: no test linked, its test not run, skipped or failed, or its proof |
+| A run's `manifest.json` | its branch, commit, time and depth, with each item's outcome and claim; every file of the run shows the claims its manifest makes for it |
+| Markdown | rendered |
+| Any other text: `.txt`, `.log`, `.json`, `.jsonl`, `.tap`, `.xml`, `.patch`, `.diff`, `.yml`, `.yaml`, `.csv` | as text |
+
+Text over 256 KiB shows 64 KiB of it — a log's end, any other file's beginning — under a line saying
+so. A result file over 64 MiB reads as *Result could not be read*.
 
 Every file offers **Open**, with the desktop's own opener (`cmd /c start`, or Explorer for a path of
 anything but plain characters, on Windows; `open` on a Mac; `xdg-open` elsewhere), since herdr's
 `open_url` takes only web links, and **Copy path**. Open hands only evidence kinds to the desktop —
-images, video, `.trx`, `.xml`, `.json`, `.txt`, `.md`, `.log`, `.html`, `.zip` — and refuses a
+images, video, `.trx`, `.tap`, `.xml`, `.json`, `.txt`, `.md`, `.log`, `.patch`, `.diff`, `.html`,
+`.zip` — and refuses a
 script, an executable, a shortcut or any other kind with a toast, as the desktop would run it rather
 than show it; Copy path stays. Dot-files and the dot-folders a tool leaves are not listed, but a
 dot-folder inside a run, where a journey's files mirror the repository's paths, is. The listing
-stops at 2,000 files, six folders deep.
+stops at 2,000 files, six folders deep; the tab says when that left files out, and then never that
+nothing failed.
 
 With no `.evidence/` files the tab falls back to `evidence/<branch-slug>` on origin, the branch
 publish-evidence pushes when `policy["evidence.featureBranch"]` is on — never `evidence/main`, the
@@ -1239,7 +1267,9 @@ the session works and every 15 when idle, never while the window is hidden, and 
 when the folders moved or every 30 seconds. An image, and an evidence branch's file opened, is
 copied into a folder of its own under the app's `data/backlog-evidence/` until the tab leaves the
 session, its checkout or its source; the next start removes any an earlier run left.
-`mods/backlog-evidence/evidence.js` groups, sizes and summarises, held by `evidence.test.mjs`.
+Results are read by the same helper, a batch at a time, again only for a file that changed.
+`mods/backlog-evidence/evidence.js` finds and groups the files and `findings.js` says what they hold,
+held by `evidence.test.mjs` and `findings.test.mjs`.
 
 ## Claude after a reboot
 

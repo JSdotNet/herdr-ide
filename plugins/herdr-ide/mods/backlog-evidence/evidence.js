@@ -1,7 +1,8 @@
 // What the Evidence tab shows, without herdr: the files a session's run left under its worktree's
 // `.evidence/` (or on its `evidence/<branch-slug>` branch), grouped, and what each file previews as
-// — an image, a TRX file's results, a publish run's manifest, text — plus which session the tab
-// follows and where its worktree is. main.js reads and draws; evidence.test.mjs holds this.
+// — an image, a result, a publish run's manifest, text — plus which session the tab follows and where
+// its worktree is. findings.js says what the files hold and what needs a look. main.js reads and
+// draws; evidence.test.mjs holds this.
 //
 // The layout is the repository's evidence procedures' (.agents/skills/test-evidence.md,
 // publish-evidence.md): `verify/` from QA, `red/` a new test's failing run, `tests/` the suites'
@@ -14,15 +15,10 @@ export const SELECTED = "backlog.selectedSession";
 export const MANAGER_NOTE = "A project manager keeps no evidence itself; pick one of its sessions in the menu to see theirs.";
 export const NO_SESSION = "Pick a session in the menu, or focus a Claude tab.";
 
-// The most bytes a file is read for its preview; a bigger one is offered to open only. herdr's exec
-// output stops at 8 MiB: a manifest crosses it whole (a full run's lists thousands of items), a TRX
-// file only as its digest (trxDigest), read beside the file.
-export const TEXT_CAP = 256 * 1024;
+// The most bytes a manifest or an image is read for its preview; a bigger one is offered to open
+// only. herdr's exec output stops at 8 MiB, which a manifest crosses whole.
 export const MANIFEST_CAP = 4 * 1024 * 1024;
-export const TRX_CAP = 64 * 1024 * 1024;
 export const IMAGE_CAP = 32 * 1024 * 1024;
-// The failed test names a TRX summary lists before it counts the rest.
-export const FAILED_CAP = 10;
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 // A run's manifest: publish/<sha>/manifest.json in the worktree, <sha>/manifest.json at an evidence
@@ -33,7 +29,7 @@ const MANIFEST = /^publish\/[^/]+\/manifest\.json$|^[0-9a-f]{7,40}\/manifest\.js
 const ORDER = ["verify", "red", "tests"];
 
 // A path relative to .evidence/ or a run folder: forward slashes, no leading `/` or `./`.
-const slashed = (path) => String(path ?? "").replace(/\\/g, "/").replace(/^(?:\.?\/)+/, "");
+export const slashed = (path) => String(path ?? "").replace(/\\/g, "/").replace(/^(?:\.?\/)+/, "");
 // Whether a name under .evidence/ is listed, by its path there and whether it is a folder. A dot-file
 // is never evidence, nor a dot-folder a tool left (verify/.playwright-cli) — except inside a run
 // folder (publish/<sha>/ or <sha>/), where a journey's files mirror the repository's paths
@@ -91,69 +87,17 @@ export function groupsOf(files) {
     || a.key.localeCompare(b.key));
 }
 
-// How a file previews: "image", "trx", "manifest" (a publish run's manifest.json), "markdown",
-// "text", or "open-only" — any other kind, or one past its size cap.
+// How a file previews: "image", "trx" (its results alone), "manifest" (a publish run's
+// manifest.json), "markdown", "text", or "open-only" — any other kind, or an image or a manifest past
+// its cap. A text file of any size previews, a large one in part (findings.js excerptRange).
 export function previewKindOf(path, size) {
   const name = slashed(path);
   const bytes = Number(size) || 0;
-  const within = (cap) => bytes <= cap;
-  if (IMAGE.test(name)) return within(IMAGE_CAP) ? "image" : "open-only";
-  if (/\.trx$/i.test(name)) return within(TRX_CAP) ? "trx" : "open-only";
-  if (MANIFEST.test(name)) return within(MANIFEST_CAP) ? "manifest" : "open-only";
-  if (/\.md$/i.test(name)) return within(TEXT_CAP) ? "markdown" : "open-only";
-  if (/\.(txt|log|json)$/i.test(name)) return within(TEXT_CAP) ? "text" : "open-only";
-  return "open-only";
-}
-
-const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-const unescapeXml = (text) => String(text).replace(/&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi, (m, name) => {
-  if (name[0] !== "#") return ENTITIES[name.toLowerCase()] ?? m;
-  const code = name[1].toLowerCase() === "x" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
-  return Number.isFinite(code) ? String.fromCodePoint(code) : m;
-});
-
-// The value of `name` among a tag's attributes, in any order.
-function attribute(tag, name) {
-  const m = new RegExp(`\\s${name}="([^"]*)"`).exec(tag);
-  return m ? unescapeXml(m[1]) : null;
-}
-
-const count = (tag, name) => {
-  const value = Number(attribute(tag, name));
-  return Number.isFinite(value) ? value : 0;
-};
-
-const NOT_PASSED = new Set(["Failed", "Error", "Timeout"]);
-
-// A TRX file's results: { outcome, total, passed, failed, failedTests, more } — its ResultSummary's
-// outcome, its Counters, and the first `cap` failed, errored or timed-out tests' names with how many
-// more there are. Null for
-// anything that is no TRX file.
-export function trxSummary(xmlText, cap = FAILED_CAP) {
-  const text = String(xmlText ?? "");
-  if (!/<TestRun[\s>]/.test(text)) return null;
-  const summary = /<ResultSummary\b[^>]*>/.exec(text)?.[0] ?? null;
-  const counters = /<Counters\b[^>]*>/.exec(text)?.[0] ?? null;
-  if (!summary && !counters) return null;
-  // A data-driven test's parent and its rows both report Failed: each name counts once. An Error or
-  // a Timeout is counted by Counters too, so it is named, with its outcome.
-  const failedTests = [];
-  for (const m of text.matchAll(/<UnitTestResult\b[^>]*>/g)) {
-    const outcome = attribute(m[0], "outcome");
-    if (!NOT_PASSED.has(outcome)) continue;
-    const name = attribute(m[0], "testName");
-    if (name === null) continue;
-    const label = outcome === "Failed" ? name : `${name} (${outcome})`;
-    if (!failedTests.includes(label)) failedTests.push(label);
-  }
-  return {
-    outcome: summary ? attribute(summary, "outcome") : null,
-    total: counters ? count(counters, "total") : 0,
-    passed: counters ? count(counters, "passed") : 0,
-    failed: counters ? count(counters, "failed") : 0,
-    failedTests: failedTests.slice(0, cap),
-    more: Math.max(0, failedTests.length - cap),
-  };
+  if (IMAGE.test(name)) return bytes <= IMAGE_CAP ? "image" : "open-only";
+  if (/\.trx$/i.test(name)) return "trx";
+  if (MANIFEST.test(name)) return bytes <= MANIFEST_CAP ? "manifest" : "open-only";
+  if (/\.md$/i.test(name)) return "markdown";
+  return /\.(txt|log|json|jsonl|tap|xml|patch|diff|ya?ml|csv)$/i.test(name) ? "text" : "open-only";
 }
 
 const shortSha = (sha) => (sha ? String(sha).slice(0, 9) : null);
@@ -282,7 +226,7 @@ export function lsTreeFiles(stdout, at = 0) {
 // The kinds of file Open hands to the desktop's default app: what a run leaves as evidence. Any other
 // kind — an executable, a script, a shortcut (.bat .cmd .exe .ps1 .js .vbs .hta .lnk .url …), or one
 // not named here — would be run rather than shown, so it is refused and Copy path offered instead.
-const OPENABLE = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "webm", "mp4", "trx", "xml", "json", "txt", "md", "log", "html", "zip"]);
+const OPENABLE = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "webm", "mp4", "trx", "tap", "xml", "json", "txt", "md", "log", "patch", "diff", "html", "zip"]);
 
 // Whether Open may hand a file to the desktop: its name's last extension is an evidence kind. A name
 // ending in a dot or a space (which Windows drops, leaving the kind before it) or holding a `:` (an
@@ -417,19 +361,4 @@ export function sessionCwd(files, sessionId) {
   if (!sessionId) return null;
   const file = (files ?? []).find((f) => f?.sessionId === sessionId && typeof f.cwd === "string");
   return file?.cwd ?? null;
-}
-
-
-// A TRX file cut to what trxSummary reads: its TestRun, each result that did not pass, its
-// ResultSummary and Counters — a few kilobytes of a file that may run to megabytes. Null for anything
-// that is no TRX file. Self-contained: the mod's node helper runs its source beside the file, so a
-// large file never crosses exec's output whole.
-export function trxDigest(xml) {
-  const text = String(xml ?? "");
-  if (!/<TestRun[\s>]/.test(text)) return null;
-  const kept = [];
-  for (const m of text.matchAll(/<UnitTestResult\b[^>]*>/g)) if (!/\soutcome="(Passed|NotExecuted)"/.test(m[0])) kept.push(m[0]);
-  const summary = /<ResultSummary\b[^>]*>/.exec(text)?.[0] ?? "";
-  const counters = /<Counters\b[^>]*>/.exec(text)?.[0] ?? "";
-  return `<TestRun>${kept.join("\n")}${summary}${counters}</TestRun>`;
 }
