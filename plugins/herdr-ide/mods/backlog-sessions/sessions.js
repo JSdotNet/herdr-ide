@@ -247,6 +247,20 @@ function addedFolder(p) {
   return at;
 }
 
+// The file holding a Claude account's login: `.claude.json` inside its config folder; for Default,
+// which has none, beside ~/.claude rather than in it.
+export const loginFile = (account, home) => `${slashed(account?.configDir ?? home)}/.claude.json`;
+
+// The email a `.claude.json` text says is logged in; null when it names none or cannot be read.
+export function loginEmail(text) {
+  try {
+    const email = JSON.parse(text ?? "null")?.oauthAccount?.emailAddress;
+    return (typeof email === "string" && email.trim()) || null;
+  } catch {
+    return null;
+  }
+}
+
 // The tab.new arguments a New session runs: a tab in the folder, focused, running Claude through
 // the start-claude.ps1 launcher on a conversation named up front, so a reboot resumes it, with the
 // picked account's `--config-dir` (`--default-account` for Default picked while accounts exist),
