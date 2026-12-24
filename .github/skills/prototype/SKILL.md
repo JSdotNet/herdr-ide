@@ -1,0 +1,9 @@
+---
+name: prototype
+description: "Settle one design question that talk will not settle with a throwaway, clickable, standalone HTML prototype, and return a one-line answer beside it — a state model someone can drive through its edge cases, or structurally different screen variants on this repository's demo template and in its design system — or revise an existing demo with its screen ids kept. Use when: 'prototype this', 'mock it up', 'show me what it could look like', 'does this state model hold', 'change this demo', a lifecycle with edge cases nobody can hold in their head, or a screen someone needs to see more than one way. DO NOT USE FOR: finding why existing code misbehaves (diagnose), or building a design already settled (flow-code)."
+---
+
+**Goal, fixed by devbook:** Start only from a design question stated in one sentence, write that sentence into the file's demo-meta as its question, and end with a one-line answer for whoever asked, never recorded in the file — which carries no stage, status, verdict, or page. Deliver one standalone HTML file, every style, script, and image inline and nothing fetched. A logic question gets a model anyone can drive: a state panel labelled in the ubiquitous language, free play, and walkthroughs. A UI question gets two or more structurally different variants on the repository's demo template, its managed region kept byte for byte and no script outside it but demo-model and demo-meta, in its design system, naming the guideline, token, or story each convention came from. Given an existing demo, keep every screen id and anchor that still exists and list the ones removed or renamed. The prototype is never merged: write into no .devbook/ folder and change no source file.
+
+Read `.agents/skills/prototype.md` and follow it. It is this repository's own procedure; where it
+and the goal above disagree, the procedure is what needs fixing.
