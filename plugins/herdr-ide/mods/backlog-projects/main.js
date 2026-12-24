@@ -33,7 +33,7 @@ import { launchProfile, settingsFrom, settingsPath } from "./agent-settings.js";
 import { claudeFiles } from "./claude-files.js";
 import { MergedEntries, freshnessOf, readPlan } from "./plan-file.js";
 import { RunFiles } from "./runs.js";
-import { badge, button, colors, fonts, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
+import { badge, button, colors, fonts, hoverButton, hoverItem, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
 import { labelledSession, worktreeKey } from "./run-state.js";
 import { AGENT_LABEL, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, UNREAD, cloneFolderOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, markedRead, newTranscriptId, ownerNameOf, progressOf, providerIconOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
 
@@ -136,6 +136,8 @@ export default class Projects extends View {
     // The New session starts being labelled, by transcript id.
     this.labelling = new Set();
     this.error = null;
+    // The id of the hovered repository or project manager row, whose icon buttons show.
+    this.hovered = null;
     // plan tag → { file, busy }, `file` as readPlan answers it; a tag being read keeps its last one.
     this.plans = new Map();
     this.merged = new MergedEntries();
@@ -524,8 +526,9 @@ export default class Projects extends View {
   manager(t, group, selected) {
     if (!managerRowOf(group, this.origins.get(group.repository), this.managerInstalled(group.repository))) return null;
     const m = group.manager;
-    const head = h_flex()
-      .id(`manager-${group.repository}`)
+    const id = `manager-${group.repository}`;
+    const shown = this.hovered === id;
+    const head = hoverItem(h_flex().id(id), this, id)
       .h(30)
       .pl(28)
       .pr(8)
@@ -541,7 +544,7 @@ export default class Projects extends View {
         .child(this.managerIcon(t.foreground))
         .child(div().flex_1().truncate().font_semibold().child("Project manager"))
         .when(m.needs, (el) => el.child(this.badge(t)))
-        .child(this.iconButton(`stop-manager-${group.repository}`, svg("mods/backlog-projects/stop.svg").size(12), "Stop the project manager: closes its tab")
+        .child(this.iconButton(`stop-manager-${group.repository}`, svg("mods/backlog-projects/stop.svg").size(12), "Stop the project manager: closes its tab", shown)
           .on_click((_e, cx) => { cx.stop_propagation(); this.stopManager(group); cx.notify(); }));
     }
     const starting = this.pending.has(group.repository);
@@ -550,8 +553,8 @@ export default class Projects extends View {
       .child(this.managerIcon(t.muted))
       .child(div().flex_1().truncate().text_color(t.muted).child(m && !starting ? "Project manager stopped" : "Project manager"))
       .child(starting
-        ? this.iconButton(`start-manager-${group.repository}`, svg("mods/workspace-chrome/spinner.svg").size(12).spin(900), "Starting the project manager")
-        : this.iconButton(`start-manager-${group.repository}`, svg("mods/backlog-projects/play.svg").size(12), "Start the project manager")
+        ? this.iconButton(`start-manager-${group.repository}`, svg("mods/workspace-chrome/spinner.svg").size(12).spin(900), "Starting the project manager", true)
+        : this.iconButton(`start-manager-${group.repository}`, svg("mods/backlog-projects/play.svg").size(12), "Start the project manager", shown)
           .on_click((_e, cx) => { cx.stop_propagation(); this.startManager(group, cx); cx.notify(); }));
   }
 
@@ -563,9 +566,9 @@ export default class Projects extends View {
   }
 
   // A square icon button holding its glyph; its label is the tooltip and what a screen
-  // reader says.
-  iconButton(id, glyph, label) {
-    return button(div().id(id))
+  // reader says. It shows while `shown`.
+  iconButton(id, glyph, label, shown) {
+    return hoverButton(button(div().id(id)), shown)
       .h(22)
       .w(22)
       .px(0)
@@ -678,8 +681,8 @@ export default class Projects extends View {
   group(t, group, selected) {
     const key = `repo:${group.repository}`;
     const open = !this.folded.has(key);
-    const head = h_flex()
-      .id(`repo-${group.repository}`)
+    const id = `repo-${group.repository}`;
+    const head = hoverItem(h_flex().id(id), this, id)
       .h(30)
       .px(8)
       .gap(8)
@@ -690,7 +693,7 @@ export default class Projects extends View {
       .child(this.chevron(t, open))
       .child(div().flex_1().truncate().font_semibold().child(group.repository))
       .when(!open && group.needs > 0, (el) => el.child(this.badge(t)))
-      .child(this.iconButton(`new-session-${group.repository}`, svg("mods/backlog-projects/new.svg").size(12), this.clones.has(group.repository) ? `New session in ${group.repository}` : "New session")
+      .child(this.iconButton(`new-session-${group.repository}`, svg("mods/backlog-projects/new.svg").size(12), this.clones.has(group.repository) ? `New session in ${group.repository}` : "New session", this.hovered === id)
         .on_click((_e, cx) => { cx.stop_propagation(); this.newSession(group); cx.notify(); }));
     if (!open) return [head];
     const manager = this.manager(t, group, selected);

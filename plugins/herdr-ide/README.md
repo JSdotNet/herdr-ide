@@ -559,11 +559,11 @@ the button and both.
 | Section | Shows | From |
 | --- | --- | --- |
 | Backlog entry | the entry's title and type (the metadata line's first token: `prompt`, `task`, …), and under them its status with the time the session last read it, "In progress · as of 20 Dec 14:32" | the transcript alone, never Backlog: see below |
-| Environment | the worktree the session started in and its branch, each with a copy button | herdr's pane, else the transcript's `gitBranch` and first `cwd` |
+| Environment | the worktree the session started in and its branch, each with a copy button that [shows on hover](#buttons-on-hover) | herdr's pane, else the transcript's `gitBranch` and first `cwd` |
 | Tasks | the task list, done, now and to do | the transcript's `update_plan` (the Code tab's plan), `TodoWrite` and `TaskCreate`/`TaskUpdate` calls |
 | Context | as Claude Desktop's Context view: "N% used", used / window and the auto-compact point, a stacked bar, a row per category — System tools, MCP tools, Messages, Memory files, System prompt, Skills, MCP server instructions, Custom agents — then the autocompact buffer and free space; MCP tools, Memory files, Skills and Custom agents open in place to their names; the deferred tools' counts on a "Not in context" line; the compactions so far. Clicking the heading folds the section to it, "N% used" kept; it opens expanded | see below |
 | Outputs | the artifacts the session published, each a link | the transcript's `Artifact` publishes and the url each answered |
-| Changes | as Claude Desktop's Changes section, folded by its heading: a row per pull request the session named, the last first — an icon in its state's colour (open green, draft gray, merged purple, closed red), its title and `#N`, a click on which opens its page, the lines added and removed, a dot for its checks (green passed, amber running, red failed) and a `⋯` menu (Open on GitHub, Open checks, Copy link); a merged or closed one shows `#N` alone. Above them, work the branch has no open pull request for: its lines and **Create PR**, whose chevron offers a draft; a click on the lines opens the Changes tab. A pull request that appears while the pane watches sits on a tinted row for ten minutes. The orchestrator and a project manager change no repository, so they have no Changes section | the pull requests every `link_change` or `gh pr create` named, in the main thread or a sub-agent's, the one GitHub has for the branch unless it merged or closed before the session started, and with neither the first one the entry's text links; titles, states, lines and checks from GitHub. The branch's own lines are `git diff --shortstat` from the merge base with `origin/<base of the branch's pull request>`, else `origin/HEAD` — after a merge, from where the merged pull request ended — uncommitted edits and files git does not track yet included, every 10 s, nothing fetched. Create PR types a request into the session through `hc send`, so the repository's rules and the [pull request policy](#pull-requests) still hold |
+| Changes | as Claude Desktop's Changes section, folded by its heading: a row per pull request the session named, the last first — an icon in its state's colour (open green, draft gray, merged purple, closed red), its title and `#N`, a click on which opens its page, the lines added and removed, a dot for its checks (green passed, amber running, red failed) and a `⋯` menu that [shows on hover](#buttons-on-hover) (Open on GitHub, Open checks, Copy link); a merged or closed one shows `#N` alone. Above them, work the branch has no open pull request for: its lines and **Create PR**, whose chevron offers a draft; a click on the lines opens the Changes tab. A pull request that appears while the pane watches sits on a tinted row for ten minutes. The orchestrator and a project manager change no repository, so they have no Changes section | the pull requests every `link_change` or `gh pr create` named, in the main thread or a sub-agent's, the one GitHub has for the branch unless it merged or closed before the session started, and with neither the first one the entry's text links; titles, states, lines and checks from GitHub. The branch's own lines are `git diff --shortstat` from the merge base with `origin/<base of the branch's pull request>`, else `origin/HEAD` — after a merge, from where the merged pull request ended — uncommitted edits and files git does not track yet included, every 10 s, nothing fetched. Create PR types a request into the session through `hc send`, so the repository's rules and the [pull request policy](#pull-requests) still hold |
 
 The session is the terminal's `claude.session` label, else the Claude found in its process tree
 (`~/.claude/sessions/<pid>.json`), looked up again each minute so a `/clear` moves it to the new
@@ -1647,8 +1647,9 @@ rules, held by `tests/install-mods.test.mjs`, which also runs the script end to 
 `theme/backlog-theme.js` is the one module every Backlog mod imports for its look: the plugin's own
 dark design tokens in `theme/tokens.json` — the colours, the Inter, Poppins and Fira Code families,
 type sizes, weights, spacing, radii and border widths, in px — the state colours the design draws for working, needs
-you, done and idle, herdr's theme colour names, `palette` (below), and five helpers that style an
-element a mod built and return it: `row`, `badge`, `sectionHeader`, `button` and `message`.
+you, done and idle, herdr's theme colour names, `palette` (below), and helpers that style an
+element a mod built and return it: `row`, `badge`, `sectionHeader`, `button`, `message`, `chip`,
+`hoverItem` and `hoverButton`.
 
 `message` is every inline error, warning or info line a mod shows: a bordered strip on the tone's
 surface, led by a round marker whose glyph says the tone (✕ error, ! warning, i info), so the tone
@@ -1698,6 +1699,30 @@ layout's `colors`.
 
 [`docs/backlog-layout.png`](docs/backlog-layout.png) is a `herdr-app shot` of the whole layout,
 taken on herdr-app 0.1.20 from a sandbox home with no Backlog app running.
+
+### Buttons on hover
+
+An item's secondary button shows only while the pointer is on the item, as in Claude Desktop. This
+holds for every mod, and for a new button too.
+
+| A button | Shows |
+| --- | --- |
+| An icon that acts on the one row, message, code block or section header it sits on | while the pointer is on that item |
+| The same, while it has something to say: a tick after a copy, a spinner, its own open menu | until that is over |
+| One that answers something waiting on the person: Approve, Resume, Send to session, Try again | always |
+| A `×` that takes off what the person just added, or closes or dismisses | always |
+| A labelled button, a tab, a filter, a fold chevron, and an area's, a card's or the top bar's own buttons, such as the usage card's Refresh | always |
+
+At rest the button is transparent and keeps its place, tooltip and accessibility label: nothing moves
+when it shows. State never hides: a dot, a badge, a count or a time shows at rest.
+
+Today these are Start, Stop, **+** and the gear in [Agents](#agents) and [Projects](#projects), the
+copy buttons and a pull request's `⋯` in [the Activity pane](#the-activity-pane), and in
+[the chat](#the-chat) the fork button of a message and the copy button of a code block.
+
+A mod wraps the item in `hoverItem(el, view, key)`, which keeps `view.hovered`, and the button in
+`hoverButton(el, view.hovered === key)`. The chat passes `restMs`, so a button shows once the pointer
+rests, and scrolling quickly past redraws nothing.
 
 ## The top bar
 
@@ -2211,7 +2236,8 @@ keeps its row, so its Stop stays.
 Each row carries its agent's own glyph (`icon` in `agents.js`, an SVG beside the mod) after the dot,
 coloured as its title: muted while the row offers Start. Start and Stop are square icon buttons — a
 play and a stop glyph (`play.svg`, `stop.svg` beside the mod) — whose label, such as `Start
-tend-brain` or `Stop tend-brain: closes its tab`, is their tooltip and accessibility label.
+tend-brain` or `Stop tend-brain: closes its tab`, is their tooltip and accessibility label. They and the
+header's gear [show on hover](#buttons-on-hover).
 
 A row reads herdr's live data, never Backlog itself: its dot is the agent's herdr state, a
 needs-you badge shows while it is `blocked` on the person or `backlog.needsYou` lists its session
@@ -2268,7 +2294,8 @@ spinner. A running project manager's row offers **Stop**: it drops a Start still
 closes the manager's tab (`tab.close`, which herdr confirms while the agent works; `terminal.kill`
 when the tab is not known), so the row offers Start again. Start and Stop are the Agents rows' play
 and stop icon buttons (`play.svg`, `stop.svg` beside the mod), their label the tooltip and
-accessibility label; the row carries no `PM` tag. A project manager is not listed in
+accessibility label. They and a repository row's **+**
+[show on hover](#buttons-on-hover); the starting spinner always shows. The row carries no `PM` tag. A project manager is not listed in
 Agents, and a group with only a project manager still shows.
 
 | Row | Is | Shows |
