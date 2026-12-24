@@ -12,9 +12,6 @@ task-scoped context, never baseline context: load the chapters a task names, wal
 | --- | --- | --- |
 | `.devbook/arc42/` | Structure, decisions, and technical debt | `devbook-arc42.md` |
 | `.devbook/domain/` | Bounded contexts and the ubiquitous language | `devbook-domain.md` |
-| `.devbook/tech/` | The technology graph and its ratings | `devbook-tech.md` |
-| `.devbook/design/` | Design principles, tokens, and component guidelines | `devbook-design.md` |
-| `.devbook/ai/` | How the team works with AI, stage by stage; it records a way of working and never instructs one | `devbook-ai.md` |
 
 Every chapter carries a fenced `meta` block; write it in the same change as the content,
 per `devbook-chapter-metadata.md`.
@@ -34,3 +31,25 @@ in either place holds instructions for your machine only: read it when it exists
 treat it as this file's last word. What else lives there, each plugin says for itself.
 Put no secret in it — your home directory is not private.
 <!-- devbook:end -->
+
+## What the repository holds
+
+`plugins/herdr-ide` is the herdr IDE: the layout, the mods, the theme, the launcher, the
+pull-request hook, and the skills `pr-walkthrough` and `pr-review`. Its README has the detail.
+The devbook is under `.devbook/`.
+
+## The gate
+
+Every change goes through `delivery:flow-code` before the first edit, whatever its size. A change
+to a chapter under `.devbook/` goes through `delivery:flow-spec` instead.
+
+## Testing
+
+Run `node --test '**/*.test.mjs'` from the repository root. There are no packages to install and
+there is no build.
+
+## Local ADRs
+
+A "local ADR" that the plugin cites is one of Backlog's
+(https://github.com/JSdotNet/Backlog/tree/main/.devbook/arc42/adr), unless it is in this
+repository's `.devbook/arc42/adr/`.

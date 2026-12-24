@@ -6,9 +6,7 @@ goal: "Return a story-point estimate off the 1/2/3/5/8/13/21 scale for each unit
 
 # Estimate Work
 
-Size each unit against finished work, never on its own. **Edit this file** — the reference
-table below is an example to replace with this repository's own landed work; the scale and
-what comes back are fixed by the wrapper's goal.
+Size each unit against finished work, never on its own.
 
 Points size work — the amount, the uncertainty, the number of places touched — never time. A
 caller divides them by a pace it measures, which only works while a 3 means the same thing in
@@ -16,18 +14,18 @@ every plan.
 
 ## Reference
 
-<!-- One finished unit per value. Replace every example row with a merged pull request or a
-     finished backlog item from this repository, linked, and one line on why it is that size. -->
+Until this repository has landed work of its own, the rows are merged JSdotNet/Backlog pull
+requests that changed only the herdr plugins.
 
 | Points | Reference | Why it is this size |
 | --- | --- | --- |
-| 1 | Example: a typo or a copy change in one file | One place, no decision, nothing to test beyond a glance |
-| 2 | Example: a new field passed through one layer, with its test | One path, known pattern |
-| 3 | Example: a validation rule added to an existing form and its endpoint | Two layers, one decision |
-| 5 | Example: a new endpoint with its handler, persistence, and tests | Several layers, a new pattern instance |
-| 8 | Example: a feature spanning UI, API, and storage, following an existing one | Many places, some unknowns |
-| 13 | Example: a new integration with an external service | New dependency, real unknowns |
-| 21 | Example: a new module with its own model and wiring | The largest unit this repository finishes in one piece |
+| 1 | [#2698](https://github.com/JSdotNet/Backlog/pull/2698) Only the picked plan card looks selected | One rule in one mod file, no test changed |
+| 2 | [#2411](https://github.com/JSdotNet/Backlog/pull/2411) Label New session terminals that herdr wraps in pwsh | One module and its test, one known fix |
+| 3 | [#2645](https://github.com/JSdotNet/Backlog/pull/2645) Collapse an empty Shaping section to its header | One behaviour across a mod, its test, the layout and the README |
+| 5 | [#2428](https://github.com/JSdotNet/Backlog/pull/2428) Show and switch the permission mode in the chat bar | A new control that both reads the terminal screen and drives it |
+| 8 | [#2256](https://github.com/JSdotNet/Backlog/pull/2256) Add the Projects menu mod | A new mod with its manifest, layout entry, lock entry and tests |
+| 13 | [#2496](https://github.com/JSdotNet/Backlog/pull/2496) Draw the C4 views in the Devbook tab | A new model reader and drawing surface at three levels |
+| 21 | [#2255](https://github.com/JSdotNet/Backlog/pull/2255) Add Backlog's header and question card to the chat mod | A whole third-party mod taken in and extended, about 3,800 lines |
 
 ## Compare
 

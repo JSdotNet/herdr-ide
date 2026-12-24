@@ -16,9 +16,6 @@ on:
     paths:
       - '.devbook/arc42/**'
       - '.devbook/domain/**'
-      - '.devbook/tech/**'
-      - '.devbook/design/**'
-      - '.devbook/ai/**'
       - '.devbook/_tools/devbook-meta/**'
       - '.github/workflows/devbook-meta.yml'
   pull_request:
@@ -27,9 +24,6 @@ on:
     paths:
       - '.devbook/arc42/**'
       - '.devbook/domain/**'
-      - '.devbook/tech/**'
-      - '.devbook/design/**'
-      - '.devbook/ai/**'
       - '.devbook/_tools/devbook-meta/**'
       - '.github/workflows/devbook-meta.yml'
   workflow_dispatch:
