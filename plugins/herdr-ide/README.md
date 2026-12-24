@@ -406,12 +406,12 @@ dialog of `backlog-chat`) on it, fitted to the dialog and never past 100 %, read
 strokes in red, yellow, green or blue, with **Undo** and **Clear**. **Save** burns the strokes into a
 new `%TEMP%\backlog-herdr\<folder>\<name>-annotated[-n].png` at the image's own pixel size, which takes
 the chip's place; a saved paste it replaces is deleted, a file of the person's own is never written.
-**Cancel** or Esc changes nothing. Every image path the conversation names — the `[Image: …]` lines
-of your messages, and an image a tool call read, wrote or printed — shows as a link under its row
-that opens the same viewer, view-only; its **Annotate** draws on a copy that Save attaches to the
-next message. A path that is gone shows a message in the viewer. Drawing needs Windows (the save is
-System.Drawing through PowerShell); viewing works everywhere. `image-view.js` holds the path
-finding, the fit and the strokes (`image-view.test.mjs`).
+**Cancel**, the header's **×** or Esc changes nothing. Every image path the conversation names — the
+`[Image: …]` lines of your messages, and an image a tool call read, wrote or printed — shows as a
+link under its row that opens the same viewer, view-only; its **Annotate** draws on a copy that Save
+attaches to the next message. A path that is gone shows a message in the viewer. Drawing needs
+Windows (the save is System.Drawing through PowerShell); viewing works everywhere. `image-view.js`
+holds the path finding, the fit and the strokes (`image-view.test.mjs`).
 
 A `/` at the start of the box or after a space opens the / menu: Claude's commands, then every
 skill the transcript's skill listing names, a plugin's as `plugin:skill` (`backlog-tools:catch-up`)
