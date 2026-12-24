@@ -8,7 +8,7 @@ import { AGENTS } from "../backlog-agents/agents.js";
 import { NEW_SESSION_COMMAND } from "../backlog-area/buttons.js";
 import { NEW_SESSION_FOLDER as TAKEN_FOLDER } from "../backlog-sessions/sessions.js";
 import { settingsFrom } from "./agent-settings.js";
-import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, RANK, REPOSITORY_LABEL, UNREAD, deliveryStateOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, reasonOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, sessionIdOf, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, ownerNameOf, planTagOf, progressOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, RANK, REPOSITORY_LABEL, UNREAD, deliveryStateOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, reasonOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, sessionIdOf, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, ownerNameOf, planTagOf, progressOf, providerIconOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -45,6 +45,14 @@ test("providers read as people say them", () => {
   assert.equal(providerOf("codex"), "Codex");
   assert.equal(providerOf("aider"), "aider");
   assert.equal(providerOf(null), "");
+});
+
+test("Claude shows as its icon, any other provider as its name", () => {
+  assert.equal(providerIconOf(providerOf("claude-code")), "icons/claude.svg");
+  assert.equal(providerIconOf(providerOf("claude")), "icons/claude.svg");
+  assert.equal(providerIconOf(providerOf("codex")), null);
+  assert.equal(providerIconOf(providerOf("aider")), null);
+  assert.equal(providerIconOf(providerOf(null)), null);
 });
 
 const T = (address, over = {}) => ({ address, state: "live", status: "idle", cwd: "D:/Repos/Backlog", labels: {}, ...over });

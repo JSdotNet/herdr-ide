@@ -309,6 +309,11 @@ export function isSession(terminal, reporting = new Set()) {
 const PROVIDER = { "claude-code": "Claude", claude: "Claude", codex: "Codex", copilot: "Copilot", pi: "Pi" };
 export const providerOf = (app) => (app ? PROVIDER[app] ?? app : "");
 
+// The icon a row shows for its provider, from the icons herdr ships in its app home; null for one
+// the row names in text.
+const PROVIDER_ICON = { Claude: "icons/claude.svg" };
+export const providerIconOf = (provider) => PROVIDER_ICON[provider] ?? null;
+
 const byState = (a, b) => (RANK[a.state] ?? 9) - (RANK[b.state] ?? 9) || String(a.title).localeCompare(String(b.title));
 
 // A plan's entry an entry session works on (its backlog.entry label), of the plan's entries.
