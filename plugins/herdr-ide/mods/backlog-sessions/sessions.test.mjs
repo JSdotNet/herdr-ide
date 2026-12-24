@@ -3,9 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_PERMISSION_MODE, DEFAULT_ROOT, PENDING_STARTS, PERMISSION_MODES, RECENT_LIMIT, SHAPING_PREFIXES, UNREAD, addPendingStart, askedFolder,
-  DEFAULT, attachmentFolders, branchFrom, launchChoiceFrom, launchChoiceText, branchProblem, defaultFolder, effortLabel, folderChoices, greeting, modeDescription, modeLabel, projectChoices, usableRepositories, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
+  DEFAULT, MODELS, attachmentFolders, branchFrom, launchChoiceFrom, launchChoiceText, branchProblem, defaultFolder, effortLabel, folderChoices, greeting, modeDescription, modeLabel, projectChoices, usableRepositories, modelLabel, sessionNameFrom, menuFor, newTranscriptId, rememberFolder, repositoryOf,
   shapingName, slugOf, spaceAfter, startArguments, unreadList, withUnread, worktreePlan, worktreeRoot,
 } from "./sessions.js";
+import { MODELS as MODEL_NAMES, modelName } from "./models.js";
 import { attachmentsFrom, composeMessage } from "./attachments.js";
 import { insertAt } from "./composer.js";
 
@@ -260,9 +261,10 @@ test("a worktree's branch comes from the first message, else a short generated n
 
 test("the chips name their setting as a person reads it", () => {
   assert.equal(modelLabel("default", "default"), "Default model");
-  assert.equal(modelLabel("opus", "medium"), "Opus · Medium");
+  assert.equal(modelLabel("opus", "medium"), "Opus 5.6 · Medium");
   assert.equal(modelLabel("default", "high"), "Default model · High");
-  assert.equal(modelLabel("sonnet", "default"), "Sonnet");
+  assert.equal(modelLabel("sonnet", "default"), "Sonnet 5.6");
+  assert.equal(modelLabel("opus", "medium", ["Opus 6"]), "Opus 6 · Medium");
   assert.equal(effortLabel("xhigh"), "Extra high");
   assert.equal(modeLabel("acceptEdits"), "Accept edits");
   assert.equal(modeLabel("dontAsk"), "Don't ask");
@@ -381,6 +383,16 @@ test("the launch choice read back: each of model, effort and mode kept only when
   assert.equal(launchChoiceFrom('{"mode":"yolo"}').mode, "auto");
   assert.equal(launchChoiceFrom('{"mode":"acceptEdits"}').mode, "acceptEdits");
   for (const text of [null, undefined, "", "not json", "[]", "null", "7"]) assert.deepEqual(launchChoiceFrom(text), fallback, String(text));
+});
+
+test("a model's version: Claude's own list when it names a newer one, else the built-in name", () => {
+  for (const [alias] of MODEL_NAMES) assert.match(modelName(alias), /^[A-Z][a-z]+ \d+(\.\d+)*$/);
+  assert.deepEqual(MODEL_NAMES.map(([alias]) => alias), MODELS);
+  assert.equal(modelName("opus", ["Opus 5.10", "Sonnet 9"]), "Opus 5.10");
+  assert.equal(modelName("opus", ["Opus 6 (1M context)"]), "Opus 6");
+  assert.equal(modelName("opus", ["Opus 4.7", "Opus 5"]), "Opus 5.6", "an older one in the list");
+  for (const names of [undefined, null, [], "Opus 9", [null, 7, "Opus", "Opus next"]]) assert.equal(modelName("opus", names), "Opus 5.6");
+  assert.equal(modelName("other"), "other");
 });
 
 test("the launch choice written is read back as itself", () => {

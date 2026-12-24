@@ -37,6 +37,7 @@ import { hostPath, imagePathsIn, imagePathsOfTool } from "./image-view.js";
 import { linkTarget } from "./link-target.js";
 import { openCommand } from "./open-file.js";
 import { AGENT_TOOLS, GROUPS, GROUP_DEFAULTS, collapseRuns, filterTip, forgetRuns, groupTip, groupsChanged, lookGroups, lookReset, runKey, runSummary, seekRows } from "./filter.js";
+import { MODELS, MODEL_LIST, modelName } from "./models.js";
 import { closesFence, fenceOpener, hardBreaks, linkCodePaths, recommendationRanges } from "./markdown.js";
 
 // Backlog's open questions are read at most this often while the chat shows; after a failure (the
@@ -340,16 +341,12 @@ const DISK = {
 // A folder's skills found on disk are read again after this long (the "+" menu reads them on open).
 const DISK_MS = 60_000;
 
-// The header's model / effort bar (see pick), as Claude's /model list names them; the alias is
-// how settings.json's "model" names the default. Read off Claude 2.1.318, 2026-11-05. The
-// version numbers go stale (the list still said "Fable 5.1" on 2.1.322, which runs Fable 5.2),
-// so only the family counts: the dropdown shows the running model's own name for its family,
-// and a pick takes the family's row in Claude's list, whatever version it says.
-const MODELS = [["opus", "Opus 5.5"], ["fable", "Fable 5.2"], ["sonnet", "Sonnet 5.5"], ["haiku", "Haiku 5.5"]];
+// The header's model / effort bar (see pick) names the models as ./models.js does. Its version
+// numbers go stale, so only the family counts: the dropdown shows the running model's own name
+// for its family, and a pick takes the family's row in Claude's list, whatever version it says.
 const family = (label) => String(label ?? "").split(" ")[0];
 // Claude's real list, read off its /model picker (2026-11-17: the older ones, Fable 5.1 among
-// them, are behind its "More models" row): shared { "<container id | local>": { main, more, at } }.
-const MODEL_LIST = "chat.models";
+// them, are behind its "More models" row), is shared as MODEL_LIST.
 const MORE = "More models";
 // The /model picker on a screen: its rows in order ("N.  Opus 5.5 ✔   For…"; `at` = presses of
 // Down from the top row, `cursor` = the ❯ is on it, `older` = under "More models") and that
@@ -1136,7 +1133,8 @@ export default class ClaudeChat extends View {
   modelNow() {
     if (this.model) return this.model;
     const m = this.settingsNow()?.model;
-    return MODELS.find(([alias]) => alias === m)?.[1] ?? (/^claude-/.test(m ?? "") ? modelLabel(m) : null);
+    if (MODELS.some(([alias]) => alias === m)) return modelName(m, shared(MODEL_LIST)?.[this.modelsKey()]?.main);
+    return /^claude-/.test(m ?? "") ? modelLabel(m) : null;
   }
 
   // A pick from the model / effort bar, made in Claude's own /model or /effort picker with its

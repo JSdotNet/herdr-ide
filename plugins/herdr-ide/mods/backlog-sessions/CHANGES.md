@@ -13,6 +13,7 @@ carries them.
 | `commands.js` | `claude-chat/commands.js` | The original, copied byte for byte from `../backlog-chat/commands.js` (`tests/shared-copies.test.mjs` holds the copy). |
 | `composer.js` | `claude-chat/main.js` (`slashAt`, `sameSlash`) | Copied byte for byte from `../backlog-chat/composer.js`, which moved those two out of the original `main.js` unchanged; the rest of the file is Backlog's (`tests/shared-copies.test.mjs` holds the copy). |
 | `view.js` | `claude-chat/main.js` (`caretAfter`, and the / menu's completion and keys) | The New session box's / menu: `caretAfter` is the original function; `complete` and `menuKey` follow `backlog-chat/main.js`'s, which follow the original's. |
+| `models.js` | `claude-chat/main.js` (`MODELS`, `MODEL_LIST`) | Copied byte for byte from `../backlog-chat/models.js`, which moved those two out of its `main.js`; `modelName` is Backlog's (`tests/shared-copies.test.mjs` holds the copy). |
 
 `skills.js` is copied byte for byte from `../backlog-chat/skills.js` too, but is Backlog's own
 code, not Herdr Zoo's.
