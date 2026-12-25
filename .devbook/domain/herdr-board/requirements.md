@@ -43,3 +43,17 @@ The board SHALL be served on port 4317, or on `PORT` when set.
 - **Given** `PORT` is not set
 - **When** the board's server starts
 - **Then** the board is served on port 4317
+
+### Requirement: Card count
+
+```meta
+type: requirement
+```
+
+The board SHALL show how many cards it holds.
+
+#### Scenario: A person sees the card count
+
+- **Given** `cards.json` holds five cards
+- **When** a person opens the board
+- **Then** `5 cards` shows under the heading
