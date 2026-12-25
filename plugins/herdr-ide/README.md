@@ -640,7 +640,9 @@ rail or card of its own: its sections lie flat on the session's canvas, and that
 edge and its drag handle. It shows the session the Session header names: the session picked in the
 menu (`backlog.selectedSession`) while focus stays on its tab, else the focused tab's agent
 (`mods/backlog-session/session.js` `followedSessionAddress`, the rule of
-`mods/backlog-area/scope.js`). The Session area's pages, the Notifications page and a pull
+`mods/backlog-area/scope.js`). On a switch the last session's facts go at once and the pane stays
+empty until the new session's transcript is read to its end (`paneShows`); its Changes section follows
+once GitHub and the checkout have answered. The Session area's pages, the Notifications page and a pull
 request's, are about a question or a pull request, not a session, so the pane is hidden there: the
 Session header hides it as a page opens and shows it again once the pages are left, only when a
 page hid it (`backlog.activityHeld`, `PAGES` and `activityOnPage` in
