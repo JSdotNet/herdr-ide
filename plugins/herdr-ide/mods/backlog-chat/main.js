@@ -43,6 +43,7 @@ import { hostPath, imagePathsIn, imagePathsOfTool } from "./image-view.js";
 import { linkTarget } from "./link-target.js";
 import { openCommand } from "./open-file.js";
 import { AGENT_TOOLS, GROUPS, GROUP_DEFAULTS, collapseRuns, filterTip, forgetRuns, groupTip, groupsChanged, lookGroups, lookReset, runKey, runSummary, seekRows } from "./filter.js";
+import { GOTO, GOTO_EXACT_MS, GOTO_MS, deliveries, findSend, senderBadge } from "./sender.js";
 import { MODELS, MODEL_LIST, modelName } from "./models.js";
 import { closesFence, fenceOpener, hardBreaks, linkCodePaths, linkPullRequests, recommendationRanges } from "./markdown.js";
 
@@ -1005,7 +1006,7 @@ export default class ClaudeChat extends View {
     this.over = null;
     // The shown session's background tasks' titles (./status-line.js).
     this.background = [];
-    this.rowH = new Map(); this.seek = null;
+    this.rowH = new Map(); this.seek = null; this.arrived = null;
   }
 
   // The other Claude agents' sessions, found ahead of time (one process walk for all), so
@@ -2210,7 +2211,9 @@ export default class ClaudeChat extends View {
       if (d.type === "attachment" && d.attachment?.type === "queued_command" && typeof d.attachment.prompt === "string"
         && (d.attachment.origin?.kind ?? "human") === "human") {
         const text = d.attachment.prompt.trim();
-        if (text && !into.items.slice(-6).some((x) => x.mid && x.text === text)) into.items.push({ kind: "user", text, mid: true });
+        for (const one of deliveries(text) ?? [{ text }]) {
+          if (one.text && !into.items.slice(-6).some((x) => x.mid && x.text === one.text)) into.items.push({ kind: "user", ...one, mid: true, at: Date.parse(d.timestamp) });
+        }
         continue;
       }
       if (d.isMeta || d.isCompactSummary) continue;
@@ -2220,7 +2223,7 @@ export default class ClaudeChat extends View {
         if (into === this && typeof d.permissionMode === "string") this.modeSaid = modeName(d.permissionMode) ?? this.modeSaid;
         // The reply before this message: a fork "before this message" resumes up to it.
         const before = into === this && this.lastReply?.session === d.sessionId ? this.lastReply.uuid : undefined;
-        if (typeof content === "string") this.said(content, into, before);
+        if (typeof content === "string") this.said(content, into, before, Date.parse(d.timestamp));
         else for (const b of content ?? []) {
           if (b.type === "tool_result") {
             const tool = into.tools.get(b.tool_use_id);
@@ -2234,7 +2237,7 @@ export default class ClaudeChat extends View {
                 tool.patch = keepPatch(done.structuredPatch); tool.diff = undefined;
               }
             }
-          } else if (b.type === "text") this.said(b.text, into, before);
+          } else if (b.type === "text") this.said(b.text, into, before, Date.parse(d.timestamp));
           else if (b.type === "image") into.items.push({ kind: "user", text: "🖼 image" });
         }
       } else if (d.type === "assistant") {
@@ -2249,7 +2252,7 @@ export default class ClaudeChat extends View {
         for (const b of content ?? []) {
           if (b.type === "text" && b.text.trim()) into.items.push({ kind: "claude", text: b.text.trim(), cwd: d.cwd });
           else if (b.type === "tool_use") {
-            const tool = { kind: "tool", id: b.id, name: b.name, input: b.input };
+            const tool = { kind: "tool", id: b.id, name: b.name, input: b.input, at: Date.parse(d.timestamp) };
             into.tools.set(b.id, tool);
             into.items.push(tool);
           }
@@ -2259,10 +2262,13 @@ export default class ClaudeChat extends View {
   }
 
   // What the person typed, or what Claude Code put in their turn (slash commands, ! commands).
-  said(raw, into = this, before = undefined) {
+  said(raw, into = this, before = undefined, at = undefined) {
     // A message sent during a turn reaches Claude inside a reminder, at its next step.
     const mid = /<system-reminder>\s*The user sent a new message while you were working:\n([\s\S]*?)\n\nThis is how Claude Code surfaces/.exec(raw);
-    if (mid) return into.items.push({ kind: "user", text: mid[1].trim(), mid: true, before });
+    if (mid) {
+      for (const one of deliveries(mid[1]) ?? [{ text: mid[1].trim() }]) into.items.push({ kind: "user", ...one, mid: true, before, at });
+      return;
+    }
     const text = raw.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").trim();
     if (!text || text.startsWith("<local-command-caveat>")) return;
     const command = tag(text, "command-name");
@@ -2278,8 +2284,14 @@ export default class ClaudeChat extends View {
     }
     if (out !== undefined) return out && into.items.push({ kind: "note", text: plain(out), mono: true });
     if (text.startsWith("[Request interrupted")) return into.items.push({ kind: "note", text: "Interrupted" });
+    // Another session's message (./sender.js); herdr's own notices are left out, as Claude Code's are.
+    const sent = deliveries(text);
+    if (sent) {
+      for (const one of sent) if (one.from && one.text) into.items.push({ kind: "user", ...one, before, at });
+      return;
+    }
     if (/^<[\w-]+>/.test(text)) return;
-    into.items.push({ kind: "user", text, before });
+    into.items.push({ kind: "user", text, before, at });
   }
 
   // The session's skills, for the / menu: its skill_listing's "- name: what it does" lines and
@@ -2890,6 +2902,53 @@ export default class ClaudeChat extends View {
 
   // ---- drawing
 
+  // Who sent a message another session sent, as a pill (./sender.js senderBadge), or null for the
+  // person's own. A click opens the sender's session at the call that sent it. `badges` holds a
+  // sender's for one render: terminals() and agents() are host calls.
+  senderPill(t, id, item) {
+    if (item.from === undefined) return null;
+    const pill = (el) => el.flex().flex_none().h(design.badgeSize).px(7).rounded(design.badgeSize / 2).items_center()
+      .text_size(px(design.labelSize)).whitespace_nowrap();
+    if (item.from === null) return pill(div().id(id)).bg(t.raised).text_color(t.dim).tooltip("A notice from herdr").child("herdr");
+    const { address } = item.from;
+    if (!this.badges.has(address)) this.badges.set(address, senderBadge(item.from, terminals(), agents()));
+    const sender = this.badges.get(address);
+    return pill(div().id(id)).bg(fade(t.accent, "26")).text_color(t.accent)
+      .tooltip(sender.address ? `From ${sender.about}. Click to see it there` : `From ${sender.about}, which is not open here`)
+      .when(Boolean(sender.address), (el) => el.cursor_pointer().hover((s) => s.bg(fade(t.accent, "40")))
+        .accessibility_label(`Open the sender, ${sender.label}`)
+        .on_click((_e, cx) => { cx.stop_propagation(); this.openSender(sender.address, item); }))
+      .child(sender.label);
+  }
+
+  // Opens the session that sent `item`, as a pick in the menu does, and asks its chat for the send.
+  openSender(address, item) {
+    setShared(GOTO, { terminal: address, to: this.address, text: item.text, sent: item.at ?? null, at: Date.now() });
+    setShared("backlog.selectedSession", { terminal: address, tab: agents().find((a) => a.address === address)?.tab ?? null, from: "chat" });
+    run("agent.focus", { terminal: address });
+  }
+
+  // Seeks the send a badge clicked in another chat asked for, once this chat has read it: its row is
+  // opened, put in the middle and outlined for a few seconds. Not found in time, the chat stays
+  // at its newest message.
+  arrive(agent, cx) {
+    const goal = shared(GOTO);
+    if (!goal || goal.terminal !== agent.address || goal.at === this.arrivedAt) return;
+    const age = Date.now() - goal.at;
+    if (age > GOTO_MS) { this.arrivedAt = goal.at; return; }
+    const i = findSend(this.items, goal, { loose: age > GOTO_EXACT_MS });
+    if (i < 0) {
+      if (!this.arriving) { this.arriving = true; cx.timer.after(500, (cx) => { this.arriving = false; cx.notify(); }); }
+      return;
+    }
+    this.arrivedAt = goal.at;
+    this.trail = [];
+    this.open.add(this.items[i].id);
+    this.seek = i; this.seekTries = 0; this.seekShown = false;
+    this.arrived = i;
+    cx.timer.after(5000, (cx) => { if (this.arrived === i) { this.arrived = null; cx.notify(); } });
+  }
+
   bubble(t, item, i) {
     if (item.kind === "user") {
       // Full width on the left: a box like the VS Code extension's, tinted with the accent, or a bar.
@@ -2900,6 +2959,7 @@ export default class ClaudeChat extends View {
         .when(mine === "box", (el) => el.rounded(8).bg(t.surface).border(1).border_color(t.border))
         .when(mine === "tint", (el) => el.rounded(8).bg(fade(t.accent, "1f")).border(1).border_color(fade(t.accent, "59")))
         .when(mine === "bar", (el) => el.border_l(3).border_color(t.accent))
+        .when(item.from !== undefined, (el) => el.child(h_flex().w_full().mb(4).child(this.senderPill(t, `from-${i}`, item))))
         // A TextView so it can be selected like Claude's text; escaped so it shows as typed.
         .child(h_flex().w_full().gap(8).items_center()
           .child(div().flex_1().min_w(0).child(this.selView(`me-${i}`,
@@ -3100,6 +3160,7 @@ export default class ClaudeChat extends View {
         .on_click((_e, cx) => { this.pinOpen = open ? null : key; cx.notify(); })
         .child(div().w(8).flex_none().text_color(t.dim).child(open ? "▾" : "▸"))
         .child(div().flex_none().text_color(t.dim).child(label))
+        .when(item.from !== undefined, (el) => el.child(this.senderPill(t, `pin-from-${label}`, item)))
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(promptLine(item.text)));
     };
     const text = (label, item) => (this.pinOpen !== keyOf(label) ? null
@@ -3337,9 +3398,12 @@ export default class ClaudeChat extends View {
   }
 
   queuedRow(t, q, k, agent) {
+    const sent = deliveries(q.text) ?? [{ text: q.text }];
     return div().id(`queued-${k}`).w_full().px(12).py(8).rounded(8).border(1).border_color(fade(t.accent, "40"))
       .bg(fade(t.accent, "0d")).text_color(t.muted)
-      .child(div().child(this.selView(`queued-text-${k}`, plainMarkdown(q.text))))
+      .children(sent.map((one, n) => v_flex().w_full().gap(4)
+        .when(one.from !== undefined, (el) => el.child(h_flex().child(this.senderPill(t, `queued-from-${k}-${n}`, one))))
+        .child(this.selView(`queued-text-${k}-${n}`, plainMarkdown(one.text)))))
       .child(h_flex().mt(6).gap(10).items_center().text_size(px(11.5)).text_color(t.dim)
         .child(div().flex_1().min_w(0).truncate().child(q.acting ? "…" : "Queued · Claude reads it at its next step, or when this turn ends"))
         .when(!q.acting, (el) => el
@@ -3962,6 +4026,8 @@ export default class ClaudeChat extends View {
       return root.items_center().justify_center().gap(10).text_color(t.dim).child(text)
         .when(Boolean(props()?.stack), (el) => el.child(this.button(t, "show-terminal", "Show terminal", () => this.toTerminal())));
     }
+    this.badges = new Map();
+    this.arrive(agent, cx);
     // An opened sub-agent shows its conversation instead (gone after /clear: back to the chat).
     const sub = this.subs.get(this.trail[this.trail.length - 1]) ?? null;
     if (!sub) this.trail = [];
@@ -4005,6 +4071,8 @@ export default class ClaudeChat extends View {
         // them doesn't shift the rows).
         .when(hit, (el) => el.p(3).rounded(8).border(1).bg(fade(t.accent, id === current ? "1f" : "0d"))
           .border_color(id === current ? t.accent : fade(t.accent, "33")))
+        // The send a sender badge led to.
+        .when(!hit && !sub && Array.isArray(x) && id === this.arrived, (el) => el.p(3).rounded(8).border(1).bg(fade(t.accent, "1f")).border_color(t.accent))
         .child(Array.isArray(x) ? this.bubble(t, x[0], x[1]) : x.work ? this.turnRow(t, x, found) : this.runRow(t, x, found));
     });
     if (this.seek !== null) this.resolveSeek(cx);
