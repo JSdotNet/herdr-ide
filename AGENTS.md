@@ -37,8 +37,8 @@ Put no secret in it — your home directory is not private.
 `plugins/herdr-ide` is the herdr IDE: the layout, the mods, the theme, the launcher, the
 pull-request hook, and the skills `pr-walkthrough` and `pr-review`. Its README has the detail.
 `.claude-plugin/marketplace.json` is the marketplace `jsdotnet-herdr`, which it installs from.
-`samples/herdr-board` is a small web app to rehearse plan runs on. The devbook is under
-`.devbook/`.
+`samples/herdr-board` is a small web app to rehearse plan runs on. `tools/check-names` is a check
+that only CI needs. The devbook is under `.devbook/`.
 
 ## Making a change
 
@@ -52,7 +52,10 @@ records in `.devbook/arc42/adr/`.
 ## Testing
 
 Run `node --test '**/*.test.mjs'` from the repository root. There are no packages to install and
-there is no build.
+there is no build. CI also fails on a name or an import that nothing defines; to run that check here:
+
+    npm ci --ignore-scripts --prefix tools/check-names
+    node tools/check-names/check-names.mjs
 
 ## Local ADRs
 

@@ -44,6 +44,15 @@ jobs:
           done < <(find . -type f \( -name '*.js' -o -name '*.mjs' \) -print0)
           exit "$status"
 
+      # The one package this repository installs, and only here (ADR 0004). A name that
+      # nothing defines parses, and no test runs a mod's main.js.
+      - name: Install the name check
+        run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: tools/check-names
+
+      - name: Check that every name and import is defined
+        run: node ../../tools/check-names/check-names.mjs && node --test ../../tools/check-names/check-names.test.mjs
+
       # The next step runs these two again; named on their own, a lock mismatch
       # reads as one in the checks list.
       - name: Check mods.lock.json against the mods
