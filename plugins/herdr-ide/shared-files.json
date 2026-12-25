@@ -245,5 +245,26 @@
       "mods/backlog-reviews/remarks-store.mjs"
     ],
     "why": "The one module that changes a pull request's remarks.json, so no writer loses another's change. The Changes mod keeps its line notes through it too."
+  },
+  {
+    "original": "mods/backlog-topbar/unexpected.js",
+    "copies": [
+      "mods/backlog-agents/unexpected.js",
+      "mods/backlog-area/unexpected.js",
+      "mods/backlog-artifacts/unexpected.js",
+      "mods/backlog-changes/unexpected.js",
+      "mods/backlog-chat/unexpected.js",
+      "mods/backlog-delivery/unexpected.js",
+      "mods/backlog-devbook/unexpected.js",
+      "mods/backlog-evidence/unexpected.js",
+      "mods/backlog-notify/unexpected.js",
+      "mods/backlog-projects/unexpected.js",
+      "mods/backlog-queue/unexpected.js",
+      "mods/backlog-reviews/unexpected.js",
+      "mods/backlog-session/unexpected.js",
+      "mods/backlog-sessions/unexpected.js",
+      "mods/backlog-usage/unexpected.js"
+    ],
+    "why": "Each mod but Shaping and Factory reports its own bugs, under its own name."
   }
 ]

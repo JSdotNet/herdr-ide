@@ -14,10 +14,14 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, props, shared, setShared, checking, window as app } from "herdr";
+import { theme, props, shared, setShared, checking, window as app, appHome, exec, readTextFile } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { colors, design, fonts, fontWeight, message, palette, state } from "./backlog-theme.js";
 import { progressOf, segmentsOf } from "./progress.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-queue", { appHome, checking, exec, readTextFile });
 
 const POLL_MS = 5_000;
 // After a failure (the app closed, no grant) it backs off to this.
@@ -99,6 +103,7 @@ export default class Queue extends View {
           killSwitch: Boolean(queue?.killSwitch), pausedRepositories: queue?.pausedRepositories ?? [], error: null,
         });
       } catch (e) {
+        unexpected("read queue", e);
         this.client.forget();
         this.nextAt = Date.now() + RETRY_MS;
         this.apply(cx, {
@@ -119,7 +124,8 @@ export default class Queue extends View {
       try {
         const item = await this.client.call("read_item", { id });
         this.titles.set(id, item?.title ?? id);
-      } catch {
+      } catch (e) {
+        unexpected("read entry titles", e);
         // Not kept: the next read tries again.
       }
     }));
@@ -133,7 +139,8 @@ export default class Queue extends View {
       try {
         const answer = await this.client.call("get_plan_items", { planId: tag });
         this.plans.set(tag, answer?.entries ?? []);
-      } catch {
+      } catch (e) {
+        unexpected("read plans", e);
         // Kept as last read: the next read tries again.
       }
     }));
@@ -152,7 +159,8 @@ export default class Queue extends View {
     try {
       const listed = await this.client.call("list_sessions");
       for (const s of listed?.sessions ?? []) if (s.title) this.sessions.set(s.id, s.title);
-    } catch {
+    } catch (e) {
+      unexpected("read sessions", e);
       // Not kept: the next read tries again.
       return;
     }
@@ -192,6 +200,7 @@ export default class Queue extends View {
         this.paused = Boolean(answered?.paused);
         this.switchError = null;
       } catch (e) {
+        unexpected("switch dispatching", e);
         this.switchError = `Could not ${paused ? "pause" : "resume"} dispatching: ${e?.message ?? e}`;
       } finally {
         this.generation++;
@@ -216,6 +225,7 @@ export default class Queue extends View {
         this.pausedRepositories = answered?.pausedRepositories ?? [];
         this.switchError = null;
       } catch (e) {
+        unexpected("resume repository", e);
         this.switchError = `Could not resume ${repository}: ${e?.message ?? e}`;
       } finally {
         this.generation++;

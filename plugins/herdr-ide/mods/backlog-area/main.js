@@ -65,6 +65,10 @@ import {
   TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS,
   REVIEW_COMMAND, REVIEW_VIEW, ACTIVITY_HELD, activityButton, activityOnPage, onPage, sessionTabs, commandCopy, headerButtons, restorableIds, settingsTabFrom,
 } from "./buttons.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-area", { appHome, checking, exec, readTextFile });
 
 export const AREAS = ["sidebar", "session", "tools", "queue"];
 // The area shown full screen: { area, shown: [ids hidden on the way in], zoomed: pane | null }.
@@ -330,7 +334,7 @@ const pluginCacheFile = (account = null) => ensurePluginCacheFile({
 // installedAnywhere over the Agents tab's agents and every Claude folder an agent may start under
 // (~/.claude and the accounts'): an agent's rows show while some account has its plugin, so it can be
 // moved there. A failure reads as nothing installed, so those rows stay away.
-const installedOf = (settings) => installedAnywhere(AGENT_FOLDERS, claudeFolders(settings, home()), { readText: claudeFs.readText }).catch(() => new Map());
+const installedOf = (settings) => installedAnywhere(AGENT_FOLDERS, claudeFolders(settings, home()), { readText: claudeFs.readText }).catch((e) => (unexpected("read installed plugins", e), new Map()));
 
 async function accountWarningsOf(settings) {
   const out = {};
@@ -365,6 +369,7 @@ async function loadRepositories() {
     const text = await readTextFile(repositoriesPath(appHome()));
     return { text, ...listFrom(text) };
   } catch (e) {
+    unexpected("read repositories", e);
     return { text: null, state: "broken", repositories: [], problem: message(e) };
   }
 }
@@ -475,7 +480,7 @@ export default class Area extends View {
       cx.spawn(async () => {
         try {
           applyLayout((await loadLayoutSettings()).settings);
-        } catch {}
+        } catch (e) { unexpected("apply layout", e); }
       });
     }
     cx.spawn(async (cx) => {
@@ -597,7 +602,7 @@ export default class Area extends View {
       Object.assign(this.agentSettings, await loadAgentSettings(), { loaded: true });
       this.syncAccountNames({ reset: true });
       this.agentSettings.installed = await installedOf(this.agentSettings.settings);
-      this.agentSettings.warnings = await accountWarningsOf(this.agentSettings.settings).catch(() => ({}));
+      this.agentSettings.warnings = await accountWarningsOf(this.agentSettings.settings).catch((e) => (unexpected("check accounts", e), {}));
       cx.notify();
     });
     this.newListed.on("submit", (_e, cx) => { if (cx) this.addListed(cx); });
@@ -624,6 +629,7 @@ export default class Area extends View {
       try {
         Object.assign(this.mods, await loadModsUpdate());
       } catch (e) {
+        unexpected("read mods version", e);
         this.mods.error = `Could not read the mods' version: ${message(e)}`;
       }
       this.mods.loaded = true;
@@ -654,11 +660,12 @@ export default class Area extends View {
         if (r.code === 0 && summary?.stamped) m.info = `Updated to ${summary.version}: ${summary.copied.length} copied and checked.`;
         else m.error = `Not updated: ${updateFailure(summary, String(r.stderr || r.stdout || `exit ${r.code}`).trim())}`;
       } catch (e) {
+        unexpected("update mods", e);
         m.error = `Not updated: ${message(e)}`;
       }
       try {
         Object.assign(m, await loadModsUpdate());
-      } catch {}
+      } catch (e) { unexpected("read mods version", e); }
       m.busy = false;
       cx.notify();
     });
@@ -695,6 +702,7 @@ export default class Area extends View {
     try {
       next = withPart(d.settings, id, on);
     } catch (e) {
+      unexpected("change layout", e);
       d.error = message(e);
       cx.notify();
       return;
@@ -709,6 +717,7 @@ export default class Area extends View {
         kept = true;
         applyLayout(next, id, outOfFull());
       } catch (e) {
+        unexpected("keep layout", e);
         if (kept) d.error = `Kept, but not applied: ${message(e)}. It applies on the next start.`;
         else {
           Object.assign(d, await loadLayoutSettings());
@@ -757,6 +766,7 @@ export default class Area extends View {
     try {
       next = apply(d.settings);
     } catch (e) {
+      unexpected("change agents", e);
       d.error = message(e);
       cx.notify();
       return false;
@@ -777,9 +787,10 @@ export default class Area extends View {
             if (!(await pluginCacheFile(account))) d.error = "A plugin-cache settings file could not be written.";
           }
         }
-        if (JSON.stringify(next.accounts) !== accountsBefore) d.warnings = await accountWarningsOf(next).catch(() => ({}));
+        if (JSON.stringify(next.accounts) !== accountsBefore) d.warnings = await accountWarningsOf(next).catch((e) => (unexpected("check accounts", e), {}));
         d.installed = await installedOf(next);
       } catch (e) {
+        unexpected("keep agents", e);
         Object.assign(d, await loadAgentSettings());
         this.syncAccountNames({ reset: true });
         d.installed = await installedOf(d.settings);
@@ -940,11 +951,13 @@ export default class Area extends View {
     try {
       Object.assign(g, await loadGithubChoices());
     } catch (e) {
+      unexpected("read github choices", e);
       problems.push(`the stored choices could not be read: ${message(e)}`);
     }
     try {
       g.accounts = await loadGithubAccounts();
     } catch (e) {
+      unexpected("read github accounts", e);
       g.accounts = null;
       problems.push(`gh's accounts could not be read (${message(e)}); check that gh is installed and on PATH`);
     }
@@ -963,6 +976,7 @@ export default class Area extends View {
     try {
       next = withChoice(g.choices, repository, login);
     } catch (e) {
+      unexpected("choose github account", e);
       g.error = message(e);
       cx.notify();
       return;
@@ -974,6 +988,7 @@ export default class Area extends View {
         g.text = await saveGithubChoices(g.text, next);
         g.choices = next;
       } catch (e) {
+        unexpected("keep github choice", e);
         try {
           Object.assign(g, await loadGithubChoices());
         } catch {}
@@ -1122,6 +1137,7 @@ export default class Area extends View {
       if (q.read.newer) throw new Error(`quotas.json is a newer herdr IDE's (${q.read.problems.join("; ")}); this one does not change it.`);
       next = withQuota(q.read.quotas, field, value);
     } catch (e) {
+      unexpected("change quota", e);
       q.error = message(e);
       this.syncQuotaBoxes();
       cx.notify();
@@ -1134,6 +1150,7 @@ export default class Area extends View {
         q.text = await saveQuotas(q.text, next);
         q.read = quotasFrom(q.text);
       } catch (e) {
+        unexpected("keep quota", e);
         Object.assign(q, await loadQuotas());
         q.error = `Not kept: ${message(e)}. The quotas were read again; try once more.`;
       }
@@ -1149,6 +1166,7 @@ export default class Area extends View {
     try {
       value = parseQuota(field, this.quotaBoxes.get(field).value());
     } catch (e) {
+      unexpected("read quota box", e);
       this.quotas.error = message(e);
       cx.notify();
       return;
@@ -1185,7 +1203,7 @@ export default class Area extends View {
 
   // What to offer for an empty list, each ticked.
   async findOffer() {
-    return (await findRepositories([]).catch(() => [])).map((r) => ({ ...r, on: true }));
+    return (await findRepositories([]).catch((e) => (unexpected("find repositories", e), []))).map((r) => ({ ...r, on: true }));
   }
 
   // Applies one change to the repository list and keeps it, as changeAgents does: a change refused
@@ -1199,6 +1217,7 @@ export default class Area extends View {
       if (d.problem !== null) throw new Error("The list is not changed while part of it cannot be read: replace it first.");
       next = apply(d.repositories);
     } catch (e) {
+      unexpected("change repositories", e);
       d.error = message(e);
       cx.notify();
       return;
@@ -1218,6 +1237,7 @@ export default class Area extends View {
         this.syncAliases();
         onKept?.();
       } catch (e) {
+        unexpected("keep repositories", e);
         Object.assign(d, await loadRepositories());
         this.syncAliases({ reset: true });
         d.error = `Not kept: ${message(e)}. The list was read again; try once more.`;
@@ -1245,6 +1265,7 @@ export default class Area extends View {
         Object.assign(d, { state: "ok", problem: null, note: "The old file is kept beside it as repositories.json.bak." });
         if (found) d.offer = found;
       } catch (e) {
+        unexpected("replace repositories", e);
         Object.assign(d, await loadRepositories());
         this.syncAliases({ reset: true });
         d.error = `Not replaced: ${message(e)}.`;

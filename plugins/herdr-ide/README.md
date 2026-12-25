@@ -1497,6 +1497,13 @@ It is off until the person makes `<herdr app home>/herdr-ide/error-reporting.jso
 | herdr's error list (`herdr-app status`) | A mod of `mods.lock.json` or the `backlog` layout that fails | Every other mod, layout and settings file |
 | `scripts/install-mods.mjs` | A copy or a mod check that failed | An `ExpectedFailure`: no connection, and no `git` or `herdr-app` to run or none that ends within 60 seconds |
 | `scripts/start-claude.ps1` | An error that ends the start | A refused option, no `claude` on `PATH`, and how `claude` itself ended |
+| The mods, but Shaping and Factory | A bug in a mod's own code that one of its main catch blocks holds: a `TypeError`, `ReferenceError`, `RangeError` or `InternalError` with a line of a mod in its stack | A refusal, a program or a file that fails, Backlog being away, JSON that does not parse, and a folder or address herdr does not grant |
+
+Each mod reports through its `unexpected.js`, a copy of the top bar's
+(`tests/shared-copies.test.mjs`), which hands the error to `report-errors.mjs --entry` and says the same
+one at most every five minutes, and at most ten in that time. What the pane shows stays as it was. An
+error no catch block holds is herdr's to show, and is read from its error list when it stands there; the few
+that Projects and Reviews report and then pass on to herdr can give two drafts.
 
 `scripts/report-errors.mjs` does the work. The lock file installs it in `<herdr app home>/bin/` with its
 two modules and a copy of itself, which says which mods are the IDE's. The top bar runs it every ten minutes, and the launcher at each session start. It keeps
@@ -2552,6 +2559,11 @@ Agents, and a group with only a project manager still shows.
 | Plan | the terminal execute-plan starts its entry sessions under (their `parent`, labelled `backlog.entry`), or one whose tab execute-plan titled `<tag>:execute-plan` or whose launch argv runs `execute-plan +<tag>` | its plan state's dot, `done / total`, and a bar marked as the plan-based task list marks it: done green, in a session yellow, ready teal |
 | Sub-session | one of the plan's entry sessions, live or finished | its delivery state's dot, its entry's status read from [the plan file](#the-plan-file) by its `backlog.entry` label; a finished one dimmed |
 
+A session, plan or sub-session row whose branch has a pull request shows its icon, the number and state its
+tooltip: open green, a draft grey, merged purple with the merge glyph, closed red (`projects.js` `pullRequestLook`).
+The project manager, sessions and plans start level with their repository's name row, so more of a name fits;
+only a plan's sub-sessions are indented.
+
 A row's state, first match wins (`projects.js` `deliveryStateOf`; the reason is the dot's tooltip):
 
 | State | Dot | When | Reason |
@@ -2582,7 +2594,7 @@ written, or that there is none. A row's delivery facts are one batched
 poll a tick (every 5 seconds while the window is visible): [the run files](#the-run-files) of at
 most four of the listed rows' worktrees (`git rev-parse --show-toplevel`), the longest unread first,
 each again after 30 seconds; and `gh pr view --json
-number,state,isDraft` in the worktree of a row whose turn ended, or of a plan's finished session until its
+number,state,isDraft,baseRefName` in the worktree of a live row, or of a plan's finished session until its
 pull request merged, at most every two minutes per worktree — `gh` missing or failing means no pull request known. Nothing here asks the Backlog app. Until
 a worktree's runs are first read, a row reads as herdr says alone: blocked or asked needs you, working, idle, a turn ended unseen green
 (done), a finished terminal ended; a plan row takes its most urgent session's state. A click opens

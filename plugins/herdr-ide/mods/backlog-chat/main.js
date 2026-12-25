@@ -45,6 +45,10 @@ import { openCommand } from "./open-file.js";
 import { AGENT_TOOLS, GROUPS, GROUP_DEFAULTS, collapseRuns, filterTip, forgetRuns, groupTip, groupsChanged, lookGroups, lookReset, runKey, runSummary, seekRows } from "./filter.js";
 import { MODELS, MODEL_LIST, modelName } from "./models.js";
 import { closesFence, fenceOpener, hardBreaks, linkCodePaths, linkPullRequests, recommendationRanges } from "./markdown.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-chat", { appHome, checking, exec, readTextFile });
 
 // Backlog's open questions are read at most this often while the chat shows; after a failure (the
 // app closed, the grant revoked) it backs off. Titles change rarely.
@@ -244,7 +248,7 @@ async function syncColors() {
     return;
   }
 }
-syncColors().catch(() => {});
+syncColors().catch((e) => unexpected("sync colors", e));
 // "Claude (dev container)" in the + menu (`my-new-menu`), switched in the ⚙ popup: on = this
 // computer's programs.json has the entry, so that file is the setting. On by default (the user's
 // choice 2026-11-02; the space's folder must hold the .devcontainer, the standard VS Code layout): the first run
@@ -282,9 +286,9 @@ async function setDevContainer(on) {
 const DEV_CHOICE = "chat.devContainer";
 if (shared(DEV_CHOICE) == null && /^win/.test(os.platform())) {
   setShared(DEV_CHOICE, true);
-  setDevContainer(true).catch(() => {});
+  setDevContainer(true).catch((e) => unexpected("set dev container", e));
 } else if (shared(DEV_CHOICE) === true) {
-  setDevContainer(true).catch(() => {}); // moves an OLD_RUN entry to the new one
+  setDevContainer(true).catch((e) => unexpected("set dev container", e)); // moves an OLD_RUN entry to the new one
 }
 const GAPS = { tight: 6, normal: 10, roomy: 16 };
 // The theme with the chat's accent and background swapped in.
@@ -852,7 +856,7 @@ export default class ClaudeChat extends View {
       // null while programs.json is read; "error" if it isn't valid JSON (left alone then).
       this.dev = null;
       cx.spawn(async (cx) => {
-        try { this.dev = await devContainerOn(); } catch { this.dev = "error"; }
+        try { this.dev = await devContainerOn(); } catch (e) { unexpected("read dev container", e); this.dev = "error"; }
         cx.notify();
       });
       return;
@@ -1018,7 +1022,7 @@ export default class ClaudeChat extends View {
     if (!todo.length) return;
     const tree = await children();
     for (const { address } of todo) {
-      const where = await locate(address, tree).catch(() => null);
+      const where = await locate(address, tree).catch((e) => (unexpected("find claude", e), null));
       if (address !== this.address) this.cache.set(address, { ...this.cache.get(address), where, looked: Date.now() });
     }
   }
@@ -1045,13 +1049,13 @@ export default class ClaudeChat extends View {
     for (const { address } of agents().filter((a) => a.app === "claude-code" && a.address !== this.address)) {
       const kept = this.cache.get(address);
       if (!kept?.where) continue;
-      const session = await sessionOf(kept.where, () => this.takenBy(address)).catch(() => null);
+      const session = await sessionOf(kept.where, () => this.takenBy(address)).catch((e) => (unexpected("read session", e), null));
       if (!session || address === this.address || this.cache.get(address) !== kept) continue;
       if (session.sessionId !== kept.session?.sessionId || !kept.file) {
         const file = await fileOf(kept.where, session);
         Object.assign(kept, { session, file, pos: 0, items: [], tools: new Map(), skills: new Map(), subs: new Map() });
       }
-      if (kept.file) await this.readSubs(kept.where, kept.subs, kept.file.replace(/\.jsonl$/, "/subagents"), true).catch(() => {});
+      if (kept.file) await this.readSubs(kept.where, kept.subs, kept.file.replace(/\.jsonl$/, "/subagents"), true).catch((e) => unexpected("read sub-agents", e));
     }
   }
 
@@ -1171,7 +1175,7 @@ export default class ClaudeChat extends View {
       if (await this.turnBegan(address, kind, value)) return cx.notify();
       // Text left in the prompt (a stopped turn's queue) would take the command: into the box first.
       if (promptText(await screen())) {
-        const taken = await this.reclaimPrompt(address, cx).catch(() => null);
+        const taken = await this.reclaimPrompt(address, cx).catch((e) => (unexpected("reclaim prompt", e), null));
         if (taken === null) { this.pending = null; this.pickNote = "Claude's prompt holds text: send or clear it in the Terminal first"; return cx.notify(); }
       }
       // Types the command, waits for its picker (`ready` tests the screen), then `keys`.
@@ -1210,6 +1214,7 @@ export default class ClaudeChat extends View {
           if (/^\s*❯\s*1\.\s+Yes, switch/m.test(await screen())) { await hc(["keys", address, "enter"]); break; }
         }
       } catch (e) {
+        unexpected("pick setting", e);
         this.pending = null;
         this.pickNote = String(e?.message ?? e);
       }
@@ -1292,6 +1297,7 @@ export default class ClaudeChat extends View {
         if (!walk) this.pickNote = "Claude's model picker didn't open";
         else if (!walk.whole) this.pickNote = "Couldn't read Claude's model list";
       } catch (e) {
+        unexpected("list models", e);
         this.pickNote = String(e?.message ?? e);
       }
       this.listing = false;
@@ -1345,6 +1351,7 @@ export default class ClaudeChat extends View {
           seen.push(now);
         }
       } catch (e) {
+        unexpected("switch mode", e);
         this.pickNote = String(e?.message ?? e);
       }
       if (this.pending?.address === address && this.pending.kind === "mode") this.pending = null;
@@ -1625,7 +1632,8 @@ export default class ClaudeChat extends View {
           const listed = await this.backlog.call("list_sessions");
           const titles = (listed?.sessions ?? []).map((s) => ({ id: s.id, title: s.title, state: s.state, repository: s.repository, resolvedRepository: s.resolvedRepository }));
           if (JSON.stringify(titles) !== JSON.stringify(this.titles)) { this.titles = titles; cx.notify(); }
-        } catch {
+        } catch (e) {
+          unexpected("read titles", e);
           // The header keeps herdr's title; the question read below says what went wrong.
         }
       });
@@ -1651,6 +1659,7 @@ export default class ClaudeChat extends View {
         const listed = await this.backlog.call("list_needs_you");
         if (current()) this.showQuestions(cx, questionsFor(listed?.questions, id), null);
       } catch (e) {
+        unexpected("read questions", e);
         this.backlog.forget();
         this.bqNext = Date.now() + BACKLOG_RETRY_MS;
         if (current()) this.showQuestions(cx, this.bq, String(e?.message ?? e));
@@ -1706,6 +1715,7 @@ export default class ClaudeChat extends View {
         this.showQuestions(cx, this.bq.filter((o) => o.id !== q.id), null);
         this.bqAt = 0;
       } catch (e) {
+        unexpected("answer question", e);
         // Answered elsewhere already, or the choices no longer fit: say so and keep the card.
         this.bqProblem = String(e?.message ?? e);
         this.bqAt = 0;
@@ -1766,7 +1776,8 @@ export default class ClaudeChat extends View {
     cx.spawn(async (cx) => {
       try {
         await this.readGate(g);
-      } catch {
+      } catch (e) {
+        unexpected("read gate", e);
         // Tried again on a later tick; what was read last still shows.
       } finally {
         if (this.gateBusy === g) this.gateBusy = null;
@@ -1844,6 +1855,7 @@ export default class ClaudeChat extends View {
           send: async (text) => { const r = await hc(["send", address, text]); if (r?.code) throw new Error((r.stderr || "hc send failed").trim()); },
         });
       } catch (e) {
+        unexpected("approve gate", e);
         this.approved.delete(address);
         const note = { address, text: String(e?.message ?? e) };
         this.gateNote = note;
@@ -2015,6 +2027,7 @@ export default class ClaudeChat extends View {
           this.screen = screen; this.screenAt = { address, at: tickAt };
         }
       } catch (e) {
+        unexpected("refresh", e);
         this.problem = String(e?.message ?? e);
       } finally {
         if (this.busy === address) this.busy = null;
@@ -2078,7 +2091,7 @@ export default class ClaudeChat extends View {
           if (changed.some((p) => p.includes("/subagents/"))) await this.loadSubs();
           if (this.drawn() !== before) cx.notify();
         }
-      } catch { this.watched = null; }
+      } catch (e) { unexpected("follow transcript", e); this.watched = null; }
     });
   }
 
@@ -2301,7 +2314,7 @@ export default class ClaudeChat extends View {
     this.disk.set(key, { ...(kept ?? { plugins: [], skills: [] }), at: Date.now(), busy: true });
     cx.spawn(async (cx) => {
       let found = null;
-      try { found = await discoverSkills({ home: home(), folder, fs: DISK, claude }); } catch {}
+      try { found = await discoverSkills({ home: home(), folder, fs: DISK, claude }); } catch (e) { unexpected("find skills", e); }
       const now = this.disk.get(key);
       this.disk.set(key, { ...(found ?? { plugins: now?.plugins ?? [], skills: now?.skills ?? [] }), at: Date.now(), busy: false });
       cx.notify();
@@ -2745,7 +2758,7 @@ export default class ClaudeChat extends View {
         const r = await exec(opener.command, opener.args, { timeout: 15_000 });
         // Explorer answers 1 whether or not it opened the file.
         if (r.code !== 0 && opener.command !== "explorer.exe") throw new Error(String(r.stderr || `exit ${r.code}`).trim().slice(0, 200));
-      } catch (e) { refused(`${target.path}: ${e?.message ?? e}`); }
+      } catch (e) { unexpected("open file", e); refused(`${target.path}: ${e?.message ?? e}`); }
     });
   }
 
@@ -2846,6 +2859,7 @@ export default class ClaudeChat extends View {
       }
       note(null);
     } catch (e) {
+      unexpected("fork session", e);
       note(`Fork failed: ${e?.message ?? e}`);
     } finally {
       if (this.forkNote) cx.timer.after(6000, (cx) => { this.forkNote = null; cx.notify(); });
@@ -3314,7 +3328,7 @@ export default class ClaudeChat extends View {
     const list = this.queueFor(agent.address);
     for (const x of list) x.acting ??= Date.now();
     cx.spawn(async (cx) => {
-      const why = await work(list, cx).catch((e) => String(e?.message ?? e));
+      const why = await work(list, cx).catch((e) => { unexpected("change queued messages", e); return String(e?.message ?? e); });
       if (!why) return;
       for (const x of this.queueFor(agent.address)) delete x.acting;
       this.note(why, cx);
@@ -3517,7 +3531,7 @@ export default class ClaudeChat extends View {
         await cx.sleep(400);
         if (agents().find((a) => a.address === address)?.status !== "working") break;
       }
-      await this.reclaimPrompt(address, cx).catch(() => {});
+      await this.reclaimPrompt(address, cx).catch((e) => unexpected("reclaim prompt", e));
     });
     cx.timer.after(3000, (cx) => {
       const still = agents().find((a) => a.address === address)?.status === "working";
@@ -3679,7 +3693,7 @@ export default class ClaudeChat extends View {
             this.dev = on;
             setShared(DEV_CHOICE, on);
             cx.spawn(async (cx) => {
-              try { await setDevContainer(on); } catch { this.dev = "error"; }
+              try { await setDevContainer(on); } catch (e) { unexpected("set dev container", e); this.dev = "error"; }
               cx.notify();
             });
           })

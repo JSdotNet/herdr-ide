@@ -48,7 +48,8 @@ time may still arrive, so its error tells the person to look in Backlog first.
 
 **The code that fails says whether it was expected.** The installer throws an `ExpectedFailure` for a
 missing program or connection. The launcher refuses with an exit code of its own. Neither is recorded.
-Mods do not record errors themselves yet, so they do not need the difference.
+A mod records only the engine's own errors, such as a `TypeError`. A plain `Error` counts as expected there,
+and so does a time-out.
 
 ## History
 

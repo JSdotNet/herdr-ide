@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ANSWER_MS, NoAnswer, inTime } from "./answer-in-time.js";
+import { isBug } from "./unexpected.js";
 
 const MODS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const never = new Promise(() => {});
@@ -32,6 +33,12 @@ test("a listener that never answers ends the call after the limit", async () => 
 test("a call that changes something says it may have arrived, a read does not", () => {
   for (const name of ["answer_question", "set_dispatch_paused", "resume_repository"]) assert.match(new NoAnswer(name, ANSWER_MS).message, /may have arrived/, name);
   for (const name of ["list_deliveries", "get_plan_items", "read_item"]) assert.doesNotMatch(new NoAnswer(name, ANSWER_MS).message, /may have arrived/, name);
+});
+
+test("a time-out is no bug of the mod, so it is not recorded", () => {
+  const stack = "    at refresh (C:\\herdr-app\\mods\\backlog-queue\\main.js:100:7)\n";
+  assert.equal(isBug(Object.assign(new TypeError("x"), { stack })), true);
+  assert.equal(isBug(Object.assign(new NoAnswer("list_needs_you", ANSWER_MS), { stack })), false);
 });
 
 test("every mod that calls Backlog gives its client the view's sleep", () => {

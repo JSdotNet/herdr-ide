@@ -23,7 +23,7 @@ import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { readFile, readdir, exists, mkdir, unlink, rmdir } from "fs/promises";
 import os from "os";
-import { agents, appHome, checking, exec, focused, home, notify, panes, setShared, settings, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, home, notify, panes, setShared, settings, shared, terminals, theme, window as app, readTextFile } from "herdr";
 import {
   SELECTED, MANAGER_NOTE, NO_SESSION, MANIFEST_CAP, branchSlug, evidenceRunFolder, fetchArgs, followedSession,
   fromHex, hasContent, imageSize, latestCwd, listedName, lsRemoteArgs, lsTreeFiles, manifestView, previewKindOf,
@@ -36,6 +36,10 @@ import {
 } from "./findings.js";
 import { CONTENT, reported } from "./tool-tabs.js";
 import { button as buttonStyle, design, fonts, message, palette } from "./backlog-theme.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-evidence", { appHome, checking, exec, readTextFile });
 
 const CLAUDE = () => `${home()}/.claude`;
 // How often the followed session's evidence is looked at; an idle session's every IDLE_MS. The
@@ -189,6 +193,7 @@ export default class Evidence extends View {
       try {
         if (await this.refresh()) cx.notify();
       } catch (e) {
+        unexpected("refresh", e);
         this.problem = failure(e);
         cx.notify();
       } finally {
@@ -528,6 +533,7 @@ export default class Evidence extends View {
           }
         }
       } catch (e) {
+        unexpected("read file", e);
         entry.error = failure(e);
       } finally {
         entry.busy = false;
@@ -559,6 +565,7 @@ export default class Evidence extends View {
         // Explorer answers 1 whether or not it opened the file: only cmd and the others are believed.
         if (r.code !== 0 && command !== "explorer.exe") throw new Error(String(r.stderr || `exit ${r.code}`).trim().slice(0, 200));
       } catch (e) {
+        unexpected("open file", e);
         notify({ title: "The file could not be opened", body: `${failure(e)} · Use Copy path instead.`, level: "warning" });
       }
     });
