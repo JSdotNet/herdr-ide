@@ -65,7 +65,7 @@ export function cleanMessage(message) {
     .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
     .split(/\r?\n/).map((l) => l.replace(/[\x00-\x1f\x7f]/g, " ").trim()).filter(Boolean)
     .slice(0, LINES_MAX).map(cleanLine);
-  return lines.find((l) => /[A-Za-z]/.test(l.replace(/<\w+>/g, ""))) ?? lines[0] ?? "";
+  return lines.find((l) => l.split(/<\w+>/).some((said) => /[A-Za-z]/.test(said))) ?? lines[0] ?? "";
 }
 
 // Where a file of the plugin sits, whether it runs from the plugin folder or herdr's app home.
