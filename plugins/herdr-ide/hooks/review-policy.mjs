@@ -258,6 +258,8 @@ async function main() {
     // error here costs the session nothing; marked, exit code 2 blocks the call with the reason.
     if (marked(process.env)) process.stderr.write(`${REASON} (${String(e?.message ?? e)})\n`);
     process.exitCode = marked(process.env) ? 2 : 0;
+    // Loaded only here, so a recorder that is missing or broken changes nothing.
+    await import("./own-failure.mjs").then((own) => own.recordFailure("review-policy.mjs", e)).catch(() => {});
   }
 }
 

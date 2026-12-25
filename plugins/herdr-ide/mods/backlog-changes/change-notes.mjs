@@ -64,7 +64,9 @@ if (isMain()) {
   try {
     process.stdout.write(`${JSON.stringify(run(process.argv.slice(2)), null, 2)}\n`);
   } catch (e) {
-    process.stderr.write(`${e?.message ?? e}\n`);
+    // For a session a bug shows its stack, which the plugin's tool-failure hook looks for; a pane shows the message.
+    const bug = process.env.CLAUDECODE && ["TypeError", "ReferenceError", "RangeError"].includes(e?.name);
+    process.stderr.write(`${bug ? e.stack : e?.message ?? e}\n`);
     process.exitCode = 1;
   }
 }

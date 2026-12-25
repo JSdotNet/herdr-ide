@@ -1524,6 +1524,8 @@ It is off until the person makes `<herdr app home>/herdr-ide/error-reporting.jso
 | herdr's error list (`herdr-app status`) | A mod of `mods.lock.json` or the `backlog` layout that fails | Every other mod, layout and settings file |
 | `scripts/install-mods.mjs` | A copy or a mod check that failed | An `ExpectedFailure`: no connection, and no `git` or `herdr-app` to run or none that ends within 60 seconds |
 | `scripts/start-claude.ps1` | An error that ends the start | A refused option, no `claude` on `PATH`, and how `claude` itself ended |
+| The hooks (`hooks/`) | A bug in a hook's own code; its answer stays what it was | A hook that cannot start or runs out of time, which only Claude Code sees |
+| A session's failed `node` call | A bug in a script of the installed `pr-walkthrough` skill or of an installed mod of `mods.lock.json`, or a file of it that does not load | Every other failed call, a script that refuses, a person's own mod, and a checkout of this repository |
 | The mods, but Shaping and Factory | A bug in a mod's own code that one of its main catch blocks holds: a `TypeError`, `ReferenceError`, `RangeError` or `InternalError` with a line of a mod in its stack | A refusal, a program or a file that fails, Backlog being away, JSON that does not parse, and a folder or address herdr does not grant |
 
 Each mod reports through its `unexpected.js`, a copy of the top bar's
@@ -1531,6 +1533,10 @@ Each mod reports through its `unexpected.js`, a copy of the top bar's
 one at most every five minutes, and at most ten in that time. What the pane shows stays as it was. An
 error no catch block holds is herdr's to show, and is read from its error list when it stands there; the few
 that Projects and Reviews report and then pass on to herdr can give two drafts.
+
+`hooks/tool-failure.mjs` reads a session's failed calls, a `PostToolUseFailure` hook on `node` commands. It runs
+in the background, says nothing to the session, and keeps only the error's name, message and stack: not the command, nor
+the rest of the output. It works in every session that loads the plugin, in a herdr terminal or not.
 
 `scripts/report-errors.mjs` does the work. The lock file installs it in `<herdr app home>/bin/` with its
 two modules and a copy of itself, which says which mods are the IDE's. The top bar runs it every ten minutes, and the launcher at each session start. It keeps

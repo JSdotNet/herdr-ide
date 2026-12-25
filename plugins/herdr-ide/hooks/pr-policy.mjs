@@ -88,8 +88,10 @@ async function main() {
     for await (const chunk of process.stdin) raw += chunk;
     const out = hookAnswer(raw, process.env);
     if (out) process.stdout.write(out);
-  } catch {
-    // Nothing: the normal permission flow decides.
+  } catch (e) {
+    // No answer: the normal permission flow decides.
+    // Loaded only here, so a recorder that is missing or broken changes nothing.
+    await import("./own-failure.mjs").then((own) => own.recordFailure("pr-policy.mjs", e)).catch(() => {});
   }
   process.exitCode = 0;
 }
