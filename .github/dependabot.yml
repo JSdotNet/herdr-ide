@@ -1,4 +1,5 @@
-# The workflows' actions are the only dependencies here. The package.json under
+# The workflows' actions, and the TypeScript that CI's name check runs, are the only
+# dependencies here. The package.json under
 # .devbook/_tools is written by devbook:init and moves with that plugin.
 version: 2
 updates:
@@ -14,3 +15,14 @@ updates:
         update-types:
           - minor
           - patch
+  # A new major version may report other names, so a person moves to it.
+  - package-ecosystem: npm
+    directory: /tools/check-names
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: typescript
+        update-types:
+          - version-update:semver-major

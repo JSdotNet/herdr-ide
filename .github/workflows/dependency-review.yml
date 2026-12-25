@@ -1,7 +1,8 @@
 name: Dependency review
 
 # Fails a pull request that adds a dependency with a known vulnerability. The
-# only dependencies here are the actions the workflows use.
+# only dependencies here are the actions the workflows use and the TypeScript of
+# tools/check-names.
 
 on:
   pull_request:

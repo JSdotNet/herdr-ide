@@ -29,6 +29,8 @@ hold logic run on Node. PowerShell 7 is for scripts that mainly start other prog
 - **TypeScript as the source language.** It needs a build.
 - **npm packages.** They bring a lock file, updates and supply-chain risk to a plugin that works without
   them.
+- **A full type check in CI.** On 25 December 2026 it gave 187 reports on the modules that hold logic. None
+  was a bug: most came from code without type notes.
 - **PowerShell for all scripts.** Its logic would need a second test runner, and mods could not share it.
 
 ## Consequences
@@ -36,8 +38,9 @@ hold logic run on Node. PowerShell 7 is for scripts that mainly start other prog
 ```meta
 ```
 
-**No compiler checks the types.** CI only checks that every module parses. Checking the JavaScript with
-TypeScript, in CI only, stays open: it would need one installed package.
+**CI checks names, not types.** TypeScript reads the JavaScript as it is, and CI fails on a name or an import
+that nothing defines. A wrong property or argument still passes. TypeScript is the one installed package.
+It is pinned under `tools/check-names/` and never part of the plugin.
 
 **The launcher runs in PowerShell 7 only.** Its `#Requires` line makes Windows PowerShell 5.1 refuse it.
 
@@ -48,4 +51,5 @@ TypeScript, in CI only, stays open: it would need one installed package.
 
 | Date | Change | Why |
 | --- | --- | --- |
+| 2026-12-25 | CI checks names with TypeScript, its only installed package. | No test runs a `main.js`. The check found four of four planted mistakes, the tests one. |
 | 2026-12-25 | Plain JavaScript on Node, with PowerShell 7 for starting programs. | The constraint was known, but not the reasons or the split between the two. |
