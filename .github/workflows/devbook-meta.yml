@@ -4,28 +4,16 @@ name: Devbook metadata
 # resolve and every `meta` block must match the schema. Installed by the
 # `devbook:init` skill. It writes nothing, and no _meta/ index is committed.
 #
-# The two path filters below are rendered, not copied: delete the rows for
-# folders this repository has not adopted. Every devbook folder lives under
-# .devbook/ but the change folder, openspec/changes/, so there is one
-# spelling each and nothing else to substitute.
+# It runs on every pull request, without the path filters devbook:init renders:
+# the ruleset on main requires this check, and a required check a path filter
+# skips stays pending and blocks the merge. A code change can also break a
+# devbook link in a comment, which the check reads too.
 
 on:
   push:
     branches:
       - main
-    paths:
-      - '.devbook/arc42/**'
-      - '.devbook/domain/**'
-      - '.devbook/_tools/devbook-meta/**'
-      - '.github/workflows/devbook-meta.yml'
   pull_request:
-    branches:
-      - main
-    paths:
-      - '.devbook/arc42/**'
-      - '.devbook/domain/**'
-      - '.devbook/_tools/devbook-meta/**'
-      - '.github/workflows/devbook-meta.yml'
   workflow_dispatch:
 
 permissions:
@@ -39,6 +27,7 @@ jobs:
   check:
     name: Validate metadata
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
