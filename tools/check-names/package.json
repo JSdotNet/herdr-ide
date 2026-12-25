@@ -1,0 +1,8 @@
+{
+  "name": "check-names",
+  "private": true,
+  "description": "The compiler that check-names.mjs runs, in CI only. The plugin itself installs nothing.",
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

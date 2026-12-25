@@ -16,7 +16,7 @@ These limits are given. A change to the IDE works within them.
 | herdr-app hosts the IDE | The window, its areas and its mods can do only what herdr-app offers |
 | `hc` runs the terminals | Sessions are read, messaged and ended through this herdr-core command line |
 | Mods are plain ES modules | There is no build step and no `package.json`, so a mod runs as it is written |
-| Node 24 | The scripts, hooks and tests run on it, without installed packages |
+| Node 24 | The scripts, hooks and tests run on it, without installed packages; only [CI's name check](adr/0004-runtime.md) installs one |
 | Windows first | A mod must work on Windows; one from elsewhere that fails there is copied here and fixed |
 
 ## Backlog is reached through its listener
