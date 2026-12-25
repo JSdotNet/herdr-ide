@@ -1462,7 +1462,8 @@ holds the hook, `tests/start-claude.test.mjs` the launcher, `backlog-herdr`'s
 
 `hooks/hooks.json` holds a second `PreToolUse` entry beside this one: `hooks/review-policy.mjs`, on
 every tool, which holds a pull request's [review session](#the-review-session) read-only and answers
-nothing in any other session.
+nothing in any other session. It blocks a call it fails on, so it has 60 seconds to start and answer,
+where the pull-request hook, which lets the call through, has 5.
 
 ## Launch settings
 
@@ -2270,7 +2271,7 @@ A review session changes no file of the clone and posts nothing to GitHub. Four 
 | --- | --- |
 | The flags | `--disallowedTools Edit,NotebookEdit,mcp__*` starts the session without those tools |
 | The marker | `start-claude.ps1 --backlog-review` sets `BACKLOG_REVIEW=1` on the `claude` process and keeps the option in the resume command; without the option it clears the variable |
-| The hook | `hooks/review-policy.mjs`, a `PreToolUse` hook on every tool (`hooks/hooks.json`), in sub-agents too. In a marked session it allows by name and denies the rest, and never asks; unmarked it answers nothing. Its handler carries `"onFailure": "block"`: a hook that cannot start, runs past its 5-second timeout, exits with a code other than 0 or 2 or writes output Claude Code cannot read blocks the call |
+| The hook | `hooks/review-policy.mjs`, a `PreToolUse` hook on every tool (`hooks/hooks.json`), in sub-agents too. In a marked session it allows by name and denies the rest, and never asks; unmarked it answers nothing. Its handler carries `"onFailure": "block"`: a hook that cannot start, runs past its 60-second timeout, exits with a code other than 0 or 2 or writes output Claude Code cannot read blocks the call |
 | The poster | `post-review.mjs` exits 2, with nothing read or sent, where `BACKLOG_REVIEW` is 1 or `CLAUDECODE` is set: no Claude session's shell posts a review through it. It reads the environment it is handed, so a session that clears the variables, imports its `post` itself or calls `gh api` is not stopped by it |
 
 What the hook lets a marked session do; `hooks/review-policy.mjs` holds the exact lists:
@@ -2302,12 +2303,14 @@ The limits:
 
 - The session still reads GitHub as the account chosen for the repository.
 - The hook guards tool calls, not what a person types in the tab's shell.
-- A hook that cannot start, or runs past its 5-second timeout, blocks the call (`"onFailure":
+- A hook that cannot start, or runs past its 60-second timeout, blocks the call (`"onFailure":
   "block"` in `hooks/hooks.json`), in every session that loads the plugin, a marked one or not, on
-  Claude Code 2.1.295 or later; an older Claude Code lets the call through. A plugin whose
-  installed `hooks/hooks.json` registers the hook without `"onFailure": "block"` starts no session
-  (`blocksOnFailure` in `review-session.mjs`), so the fail-open case left is a Claude Code older
-  than 2.1.295, which nothing checks.
+  Claude Code 2.1.295 or later; an older Claude Code lets the call through. A hook entry has no
+  condition on the environment, so the hook starts in every session; the 60 seconds are there for a
+  busy PC, where node can take more than 5 to start and an ordinary session's calls were blocked.
+  A plugin whose installed `hooks/hooks.json` registers the hook without `"onFailure": "block"`
+  starts no session (`blocksOnFailure` in `review-session.mjs`), so the fail-open case left is a
+  Claude Code older than 2.1.295, which nothing checks.
 
 A start, resume or send is refused, with the reason on the card, where the session could not be held:
 
