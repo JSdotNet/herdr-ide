@@ -1417,6 +1417,7 @@ hc run --keep --bg pwsh -NoProfile -ExecutionPolicy Bypass -File $HOME\.config\h
 | Takes its own `--backlog-unattended <plan\|orchestrator>` out of Claude's arguments, sets `BACKLOG_UNATTENDED` to it in Claude's environment and keeps it in the resume command; without it clears `BACKLOG_UNATTENDED`; refuses any other value, or none, with exit code 2 | a session execute-plan or the orchestrator started, and only such a session, opens its pull request unattended ([Pull requests](#pull-requests)), after a restore too |
 | Takes its own `--backlog-review` out of Claude's arguments, sets `BACKLOG_REVIEW` to `1` in Claude's environment and keeps it in the resume command; without it clears `BACKLOG_REVIEW` | a pull request's review session, and only such a session, is [held read-only](#held-read-only), after a restore too |
 | Hands Claude one `--settings` whose `enabledPlugins` sets `herdr-ide@jsdotnet-herdr` `true`, `herdr-ide@jsdotnet-backlog`, its old id, and `backlog-desktop@jsdotnet-backlog` `false`, and `backlog-herdr@jsdotnet-backlog` `true` only where the Claude folder it starts under lists it in `plugins/installed_plugins.json` — `false` in a `--backlog-review` session — merged over the `--settings` values the start carries (Claude Code keeps only the last `--settings`) and written to `backlog-herdr-settings/<hash of the content>.json` under the temp folder, again whenever that file is missing or holds anything else; the resume command keeps the arguments as given, so a restore merges again | Claude Desktop and herdr share `~/.claude/settings.json`: herdr loads its own plugin and never `backlog-desktop`, whatever the user scope enables ([Install](#install)) |
+| Records an error that ends the start, and starts the [error reporter](#error-reports) in the background before Claude, both only once error reporting is switched on | the IDE's own failures are kept instead of closing with the terminal |
 | Keeps `-NoExit` in the resume command, before `-File`, when its own PowerShell was started with it there (the orchestrator's starts) | a restored orchestrator tab keeps the launcher's shell, with the marker and the account, once Claude ends, as the first start did |
 
 Telling the prompt from an option's value takes a list of Claude's value-less options: an option
@@ -1431,6 +1432,54 @@ The launcher answers no dialog Claude Code shows and records no workspace trust 
 `tests/start-claude.test.mjs` runs it in PowerShell 7 to hold the refusal, the resume
 command's flags and the host-plugin overlay. Its three `--backlog-review` tests run wherever
 PowerShell 7 is, off Windows too, against a shell-script stand-in for `claude`.
+
+## Error reports
+
+The IDE can keep its own errors and turn each distinct one into an issue draft for this repository.
+[Decision record 0002](../../.devbook/arc42/adr/0002-error-reporting.md) says why, and what may be
+published. **This version contacts nobody**: it writes drafts on this machine only.
+
+It is off until the person makes `<herdr app home>/herdr-ide/error-reporting.json`:
+
+```json
+{ "mode": "dry-run" }
+```
+
+| `mode` | What happens |
+| --- | --- |
+| `off`, any other value, or no file | Nothing is recorded |
+| `dry-run` | Errors are recorded and drafts written |
+| `auto` | The same as `dry-run`: this version cannot file an issue |
+
+| Source | Recorded | Left out |
+| --- | --- | --- |
+| herdr's error list (`herdr-app status`) | A mod of `mods.lock.json` or the `backlog` layout that fails | Every other mod, layout and settings file |
+| `scripts/install-mods.mjs` | A copy or a mod check that failed | No connection, and no `git` or `herdr-app` to run |
+| `scripts/start-claude.ps1` | An error that ends the start | A refused option, no `claude` on `PATH`, and how `claude` itself ended |
+
+`scripts/report-errors.mjs` does the work. The lock file installs it in `<herdr app home>/bin/` with its
+two modules and a copy of itself, which says which mods are the IDE's. The top bar runs it every ten minutes, and the launcher at each session start. It keeps
+all it knows in `<herdr app home>/herdr-ide/errors/`:
+
+| Path | Holds |
+| --- | --- |
+| `inbox/` | The errors recorded since the last run, whole and unredacted |
+| `index.json` | Each distinct error with its count, dates and last five full records; an error not seen for 30 days is dropped |
+| `drafts/<fingerprint>.md` | An issue as it would be filed |
+| `held/<fingerprint>.md` | An issue that would not be filed, with the reason on its first line |
+
+- **When a draft is written.** A failed load, install or session start gets its draft at once. Any other error
+  waits for a second occurrence at least ten minutes after the first. At most five new drafts are
+  written a day (UTC); the rest wait. A repeat rewrites the draft it has.
+- **What a draft holds.** The component, operation, kind, versions, count and dates, the plugin's own stack
+  frames, and the first line of the message that says something. Paths, URLs, hosts, addresses, tokens, ids, repositories,
+  file names and quoted text in it are replaced, by patterns: text no pattern knows can stay, which is why drafts are read first.
+- **When it is held.** Its text still holds the machine name, a part of the user name, a repository, alias or GitHub login from the
+  [settings dialog](#layout-settings), or a Claude account's name. `JSdotNet`, `herdr-ide`, `herdr` and `Backlog` never hold a draft.
+- **Trials record nothing**: `HC_SESSION` is set, or `HERDR_APP_HOME` names another folder than
+  `~/.config/herdr-app`.
+
+`tests/report-errors.test.mjs` runs all of it in a temporary home.
 
 ## Pull requests
 
@@ -1927,6 +1976,9 @@ Notifications page in the Session area on the oldest open question.
 The bar also runs the [Reviews](#reviews) poll every 2 minutes while the window is visible, from its
 copy of `backlog-reviews`' `reviews-poll.js`, and publishes `backlog.reviews`. After a herdr start
 it publishes the list kept in `backlog/reviews.json` until the first read answers.
+
+Every ten minutes, hidden or not, the bar starts the [error reporter](#error-reports), which ends at
+once while reporting is off.
 
 ## Needs you
 

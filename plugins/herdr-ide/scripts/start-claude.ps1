@@ -103,6 +103,32 @@
 # No param block: every argument belongs to claude, its options included.
 $ErrorActionPreference = 'Stop'
 
+# The error reporter, only in the copy herdr runs (<herdr app home>/bin) and only once the person has
+# switched reporting on: then it takes this launcher's own failures, and runs at each session start.
+$reporter = $null
+try {
+  if ((Split-Path -Leaf $PSScriptRoot) -eq 'bin' -and
+    (Test-Path -LiteralPath (Join-Path $PSScriptRoot '../herdr-ide/error-reporting.json') -PathType Leaf)) {
+    $node = Get-Command -Name 'node' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $script = Join-Path $PSScriptRoot 'report-errors.mjs'
+    if ($node -and (Test-Path -LiteralPath $script -PathType Leaf)) { $reporter = @{ Node = $node.Source; Script = $script } }
+  }
+} catch { $reporter = $null }
+
+# An error nothing below catches ends the start. It is recorded and then ends it as it would have.
+trap {
+  if ($reporter) {
+    try {
+      $entry = @{
+        component = 'scripts/start-claude.ps1'; operation = 'start'; urgent = $true
+        kind = $_.Exception.GetType().Name; message = $_.Exception.Message; stack = $_.ScriptStackTrace
+      }
+      $entry | ConvertTo-Json -Compress | & $reporter.Node $reporter.Script --record 2>&1 | Out-Null
+    } catch { $null = $_ }
+  }
+  break
+}
+
 $escape = [char]27
 $bell = [char]7
 
@@ -459,6 +485,13 @@ else { Remove-Item -Path Env:BACKLOG_WORKTREE -ErrorAction SilentlyContinue }
 # The review marker, likewise only from here.
 if ($review) { $env:BACKLOG_REVIEW = '1' }
 else { Remove-Item -Path Env:BACKLOG_REVIEW -ErrorAction SilentlyContinue }
+
+if ($reporter) {
+  try {
+    $hidden = if ($IsWindows) { @{ WindowStyle = 'Hidden' } } else { @{ RedirectStandardOutput = '/dev/null' } }
+    Start-Process -FilePath $reporter.Node -ArgumentList "`"$($reporter.Script)`"" @hidden
+  } catch { $null = $_ }
+}
 
 & $claude.Source @claudeArguments
 $code = $LASTEXITCODE

@@ -1,0 +1,103 @@
+// The herdr IDE's local error records: where they are kept, the person's switch, and the one
+// function a script calls to record an error. Nothing here contacts anyone; report-errors.mjs, beside
+// this file in the plugin and in herdr's app home, reads what is recorded. See ADR 0002.
+//
+// <herdr app home>/herdr-ide/
+//   error-reporting.json   { "mode": "off" | "dry-run" | "auto" }; no file, or any other text: off
+//   errors/inbox/          one JSON file per recorded error, whole and unredacted
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createHash } from "node:crypto";
+
+export const MODES = Object.freeze(["off", "dry-run", "auto"]);
+const VERSION = /^\d+\.\d+\.\d+$/;
+
+export const defaultHome = (homeDir = os.homedir()) => path.join(homeDir, ".config", "herdr-app");
+export const appHomeOf = (env = process.env) => path.resolve(env.HERDR_APP_HOME || defaultHome());
+export const pathsOf = (home) => {
+  const root = path.join(home, "herdr-ide");
+  const errors = path.join(root, "errors");
+  return {
+    root,
+    switch: path.join(root, "error-reporting.json"),
+    errors,
+    inbox: path.join(errors, "inbox"),
+    index: path.join(errors, "index.json"),
+    drafts: path.join(errors, "drafts"),
+    held: path.join(errors, "held"),
+    lock: path.join(errors, "lock"),
+  };
+};
+
+const samePath = (a, b) => {
+  const plain = (p) => (process.platform === "win32" ? path.resolve(p).toLowerCase() : path.resolve(p));
+  return plain(a) === plain(b);
+};
+
+// A trial window breaks things on purpose: another app home than the default, or a core of its own.
+export const isTrial = (home, env = process.env) => !samePath(home, defaultHome()) || Boolean(env.HC_SESSION);
+
+export function readMode(home) {
+  try {
+    const { mode } = JSON.parse(fs.readFileSync(pathsOf(home).switch, "utf8"));
+    return MODES.includes(mode) ? mode : "off";
+  } catch {
+    return "off";
+  }
+}
+
+// The version herdr's copies were installed from, or null when the stamp is absent or broken.
+export function installedVersion(home) {
+  try {
+    const { version } = JSON.parse(fs.readFileSync(path.join(home, "backlog", "mods-version.json"), "utf8"));
+    return VERSION.test(version) ? version : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeWhole(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const own = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(own, text);
+    fs.renameSync(own, file);
+  } catch (e) {
+    fs.rmSync(own, { force: true });
+    throw e;
+  }
+}
+
+const text = (value, max) => String(value ?? "").slice(0, max);
+
+// Records one error for report-errors.mjs. `entry`: component (`mods/<name>` or `scripts/<file>`),
+// operation, kind, message, stack, urgent (a load failure or crash, reported on its first
+// occurrence), pluginVersion. Answers the file written, or null when reporting is off, this is a
+// trial, or the same error was already recorded this minute. It never throws: a failure to record
+// must not become a failure of what was recorded.
+export function recordError(entry, { home = appHomeOf(), env = process.env, now = new Date() } = {}) {
+  try {
+    if (readMode(home) === "off" || isTrial(home, env)) return null;
+    const record = {
+      at: now.toISOString(),
+      component: text(entry.component, 200),
+      operation: text(entry.operation, 200),
+      kind: text(entry.kind || "Error", 200),
+      message: text(entry.message, 20_000),
+      stack: text(entry.stack, 20_000),
+      urgent: entry.urgent === true,
+      pluginVersion: entry.pluginVersion ?? installedVersion(home),
+    };
+    const same = createHash("sha256")
+      .update(JSON.stringify([record.component, record.operation, record.kind, record.message]))
+      .digest("hex").slice(0, 16);
+    const file = path.join(pathsOf(home).inbox, `${now.toISOString().slice(0, 16).replace(/[-:]/g, "")}-${same}.json`);
+    if (fs.existsSync(file)) return null;
+    writeWhole(file, `${JSON.stringify(record, null, 2)}\n`);
+    return file;
+  } catch {
+    return null;
+  }
+}
