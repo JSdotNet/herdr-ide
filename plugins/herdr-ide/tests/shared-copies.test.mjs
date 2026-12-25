@@ -168,7 +168,7 @@ for (const mod of localMods) {
 // The Tool panes header decides which tabs show (tool-tabs.js, held by its own tests); each pane
 // reports its content, and the Notifications page offers its review buttons, by the same rules from
 // its own copy.
-for (const mod of ["backlog-notify", "backlog-changes", "backlog-delivery", "backlog-artifacts", "backlog-devbook", "backlog-evidence"]) {
+for (const mod of ["backlog-notify", "backlog-changes", "backlog-delivery", "backlog-artifacts", "backlog-devbook", "backlog-evidence", "backlog-factory"]) {
   test(`mods/${mod}/tool-tabs.js is mods/backlog-area/tool-tabs.js, unchanged`, () => {
     const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "tool-tabs.js"), "utf8").replace(/\r\n/g, "\n");
     assert.equal(read(mod), read("backlog-area"), `edit mods/backlog-area/tool-tabs.js and copy it to mods/${mod}/tool-tabs.js`);
