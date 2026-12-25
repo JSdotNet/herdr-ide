@@ -24,12 +24,14 @@ const data = grammar(HASH, "true false null yes no");
 const json = grammar(SLASH, "true false null");
 const markup = grammar(MARKUP, "");
 const sql = grammar(String.raw`--.*|\/\*.*?(?:\*\/|$)`, "alter and as by create delete distinct drop exists from group insert into join limit not null on order select table union update values where");
+// Markdown: a heading, a list's marker and inline code, its groups' tones in that order.
+const markdown = { pattern: /(^#{1,6}\s.*|^\s*(?:[-*+]|\d+\.)(?=\s))|(`[^`]+`)/g, tones: ["keyword", "string"] };
 
 const suffixes = new Map();
 for (const [kind, endings] of [
   [slash, "js jsx ts tsx mjs cjs mts cts java kt cs go rs c cc cpp h hpp swift dart vue svelte"],
   [php, "php phtml"], [hash, "py rb sh bash zsh fish pl"], [css, "css scss less"],
-  [data, "yml yaml toml ini"], [json, "json jsonc"], [markup, "html htm xml svg"], [sql, "sql"],
+  [data, "yml yaml toml ini"], [json, "json jsonc"], [markup, "html htm xml svg"], [sql, "sql"], [markdown, "md mdx markdown"],
 ]) {
   for (const ending of endings.split(" ")) suffixes.set(ending, kind);
 }
@@ -41,7 +43,7 @@ export function language(path) {
 export function spans(text, kind) {
   const result = [];
   for (const match of text.matchAll(kind.pattern)) {
-    const tone = match[1] ? "comment" : match[2] ? "string" : match[3] ? "number"
+    const tone = kind.tones ? kind.tones[match[1] ? 0 : 1] : match[1] ? "comment" : match[2] ? "string" : match[3] ? "number"
       : kind.words.has(match[0]) || (kind === sql && kind.words.has(match[0].toLowerCase())) ? "keyword" : null;
     if (tone) result.push({ start: match.index, end: match.index + match[0].length, tone });
   }

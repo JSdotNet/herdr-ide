@@ -43,8 +43,8 @@ import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import { design, fonts, hoverButton, hoverItem, message, palette } from "./backlog-theme.js";
 import {
   CATEGORY_COLOR, SELECTED, branchPullRequest, changesNothing, contextBreakdown, followedSessionFrom, foldSubagentText, formatShare, formatTokens,
-  ASK_GITHUB_MS, COUNT_CHANGES_MS, changesFromShortstat, checksLook, createPrState, createPrText, diffBase, formatCount, ghArguments, githubTarget, labelledSession, linesFromGrep, looseChanges, paneShows, readToEnd, unread, unreadSession,
-  prLook, prOpened, pullRequestFromGh, resolveWindow, samePullRequest, sessionEntry, shouldAskGitHub, shownPullRequests, taskLook, windowLabel, worktreeText,
+  ASK_GITHUB_MS, COUNT_CHANGES_MS, changesFromShortstat, checksLook, createPrState, createPrText, diffBase, formatCount, ghArguments, githubTarget, labelledSession, looseChanges, paneShows, planBaseFinder, readToEnd, unread, unreadSession,
+  prLook, prOpened, pullRequestFromGh, resolveWindow, samePullRequest, sessionEntry, shouldAskGitHub, shownPullRequests, taskLook, windowLabel, withNewFiles, worktreeText,
 } from "./session.js";
 import {
   OPTIONS, archiveCommand, autoMergeArguments, fixText, hasBusyChild, mergeMethodArguments, mergeWhenReady, optionsFor, toldOf, watchStep, watchedPullRequests, withOptions,
@@ -54,6 +54,7 @@ import { unexpectedOf } from "./unexpected.js";
 
 // Reports a bug of this mod that one of its catch blocks holds.
 const unexpected = unexpectedOf("backlog-session", { appHome, checking, exec, readTextFile });
+const planBase = planBaseFinder(exec, (file) => readFile(file, "utf8"));
 
 const CLAUDE = `${home()}/.claude`;
 // Every Claude folder a session may run under: ~/.claude, then each account's in the Backlog agent
@@ -77,8 +78,6 @@ const OPENED_MS = 10 * 60_000;
 const WATCH_MS = 15_000;
 // How long a Create PR, an Auto-fix or a Merge when ready that failed says so.
 const ERROR_MS = 60_000;
-// At most this many files git does not track yet have their lines counted.
-const MAX_NEW_FILES = 200;
 // How long a copy button shows its tick.
 const COPIED_MS = 1_500;
 
@@ -500,7 +499,7 @@ export default class SessionSidebar extends View {
       return had;
     }
     const pr = s.github?.pr ?? null;
-    const base = diffBase(pr);
+    const base = diffBase(pr, pr?.base ? null : await planBase(root));
     const landed = pr?.state === "merged" ? pr : null;
     const key = `${root}\0${base}\0${landed?.headOid ?? ""}`;
     const held = this.changes.get(key) ?? null;
@@ -518,20 +517,11 @@ export default class SessionSidebar extends View {
       const from = fork && ((landed && (await this.landedAt(git, landed, fork.at))) || fork.at);
       const stat = from ? await git(["diff", "--shortstat", from]) : null;
       const tracked = stat?.code === 0 ? changesFromShortstat(stat.stdout) : null;
-      const changes = tracked && (await this.withNewFiles(git, tracked));
+      const changes = tracked && (await withNewFiles(git, tracked));
       this.changes.set(key, { at: Date.now(), base: fork?.ref ?? base, changes: changes ?? held?.changes ?? null, failed: changes === null });
     }
     s.changes = this.changes.get(key) ?? null;
     return was !== JSON.stringify(s.changes);
-  }
-
-  // The counts with the files git does not track yet, ignored ones left out.
-  async withNewFiles(git, changes) {
-    const listed = await git(["ls-files", "--others", "--exclude-standard", "-z"]);
-    const files = listed?.code === 0 ? listed.stdout.split("\0").filter(Boolean) : [];
-    if (!files.length) return changes;
-    const lines = await git(["--literal-pathspecs", "grep", "--untracked", "-I", "-c", "-z", "", "--", ...files.slice(0, MAX_NEW_FILES)]);
-    return { ...changes, files: changes.files + files.length, additions: changes.additions + (lines?.code === 0 ? linesFromGrep(lines.stdout) : 0) };
   }
 
   // The commit up to which HEAD's work is in the merged pull request `landed`, or null when the

@@ -46,7 +46,7 @@ const LIMITS = {
   "backlog-agents": 456,
   "backlog-area": 1673,
   "backlog-artifacts": 485,
-  "backlog-changes": 1403,
+  "backlog-changes": 1382,
   "backlog-chat": 4115,
   "backlog-delivery": 645,
   "backlog-devbook": 1790,
@@ -55,7 +55,7 @@ const LIMITS = {
   "backlog-projects": 762,
   "backlog-queue": 413,
   "backlog-reviews": 1115,
-  "backlog-session": 1008,
+  "backlog-session": 998,
   "backlog-topbar": 510,
   "backlog-usage": 1955,
 };

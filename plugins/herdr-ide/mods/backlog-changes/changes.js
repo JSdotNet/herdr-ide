@@ -2,6 +2,8 @@
 // which repository it is and what a click on a line can note; change-notes.js has the notes
 // themselves. main.js draws it; changes.test.mjs holds it.
 
+import { planBranchName } from "./plan-base.js";
+
 // The menu's selected session (plugins/herdr-ide/README.md, "The menu column"):
 // { terminal, tab, from }, written by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -9,9 +11,6 @@ const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
 
 // What the pane says instead of a diff for a project manager, which only reads and dispatches.
 export const MANAGER_NOTE = "A project manager changes no files";
-// The integration branch a plan lands on when `.devbook/backlog-tools.json` names no other
-// (plugins/backlog-tools/resources/repository-conventions.md, integrationBranch).
-export const PLAN_BRANCH = "plan/{slug}";
 
 // The plan tag a plan session runs, with its `+`: execute-plan titles its tab `<tag>:execute-plan`;
 // a session the orchestrator started carries `execute-plan +<tag>` in its launch argv, for
@@ -143,10 +142,11 @@ export function sessionCwd(files, sessionId) {
   return file?.cwd ?? null;
 }
 
-// The ref the branch is compared with: the pull request's base on origin, else origin's HEAD,
-// else origin/main — the first that `exists` (it resolves to a commit). Null when none does.
-export function baseRefOf({ prBase = null, originHead = null, fallback = "refs/remotes/origin/main", exists = () => true } = {}) {
-  const candidates = [prBase ? `refs/remotes/origin/${prBase}` : null, originHead, fallback].filter(Boolean);
+// The ref the branch is compared with: the pull request's base on origin, else the plan branch it was
+// started from (`planBase`, ./plan-base.js), else origin's HEAD, else origin/main — the first that
+// `exists` (it resolves to a commit). Null when none does.
+export function baseRefOf({ prBase = null, planBase = null, originHead = null, fallback = "refs/remotes/origin/main", exists = () => true } = {}) {
+  const candidates = [prBase ? `refs/remotes/origin/${prBase}` : null, planBase, originHead, fallback].filter(Boolean);
   return candidates.find((ref) => exists(ref)) ?? null;
 }
 
@@ -154,20 +154,14 @@ export function baseRefOf({ prBase = null, originHead = null, fallback = "refs/r
 // base, from their merge base. None on a detached HEAD, on the base branch itself, or with no base.
 export function branchSource({ head, base }) {
   if (!head || !base) return null;
-  if (base.replace(/^refs\/remotes\/[^/]+\//, "") === head) return null;
+  if (base.replace(/^refs\/(?:heads|remotes\/[^/]+)\//, "") === head) return null;
   return { kind: "branch", branch: `refs/heads/${head}`, base };
 }
 
-// The plan's integration branch on origin: the repository's `integrationBranch` pattern from
-// `.devbook/backlog-tools.json` (`config`, parsed), else PLAN_BRANCH, with its slug in. Null with no
-// slug, or a pattern the pane cannot fill — one without {slug}, or with a {ticket} it cannot know.
+// The plan's integration branch on origin (./plan-base.js planBranchName), or null.
 export function planBranchOf(slug, config = null) {
-  if (!slug) return null;
-  const set = config?.integrationBranch;
-  const pattern = typeof set === "string" && set.trim() ? set.trim() : PLAN_BRANCH;
-  if (!pattern.includes("{slug}")) return null;
-  const name = pattern.split("{slug}").join(slug);
-  return /[{}]/.test(name) ? null : `refs/remotes/origin/${name}`;
+  const name = planBranchName(slug, config);
+  return name && `refs/remotes/origin/${name}`;
 }
 
 // The ref a plan's branch is compared with: origin's HEAD, else origin/main — the first that
@@ -202,11 +196,11 @@ export function countStatus(stdout) {
 // session's plan branch (`plan` null: not a plan, or its branch not on origin yet). The
 // uncommitted part shows first unless it is empty; then the plan's, else the branch's.
 export function partsOf({ work, branch, base, plan = null }) {
-  const parts = [{ kind: "work", count: work, label: `Uncommitted · ${work}` }];
+  const parts = [{ kind: "work", count: work, label: `Uncommitted · ${work}`, tip: "What this session has not committed" }];
   if (branch !== null && branch !== undefined && base) {
-    parts.push({ kind: "branch", count: branch, label: `Branch vs ${base.replace(/^refs\/remotes\//, "")} · ${branch}` });
+    parts.push({ kind: "branch", count: branch, label: `Branch · ${branch}`, tip: `What this branch committed since it left ${base.replace(/^refs\/(?:heads|remotes)\//, "")}` });
   }
-  if (plan !== null && plan !== undefined) parts.push({ kind: "plan", count: plan, label: `Plan · ${plan}` });
+  if (plan !== null && plan !== undefined) parts.push({ kind: "plan", count: plan, label: `Plan · ${plan}`, tip: "What the plan's branch holds that the default branch does not" });
   const preferred = work !== 0 || parts.length === 1 ? "work" : parts.some((p) => p.kind === "plan") ? "plan" : "branch";
   return { parts, preferred };
 }
