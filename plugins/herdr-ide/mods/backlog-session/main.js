@@ -21,11 +21,13 @@
 // list --head <branch>` in the session's checkout for the branch's own, at most once a minute per
 // checkout and branch, at once after a push or gh pr create, and quietly nothing when gh is missing
 // or fails; the ones the transcripts name, else the one the entry's text links, are
-// asked by url as often, until they are merged or closed. The Changes section at the bottom has a
+// asked by url as often, until they are merged. The Changes section at the bottom has a
 // row per pull request, and one for work none of them carries: the checkout's lines added and
 // removed against the branch's pull request's base (else origin's default branch) with
 // `git diff --shortstat` from the merge base, every 10 s, with Create PR, which asks the session
-// for the pull request through `hc send`. A click on those lines opens the Changes tab. The
+// for the pull request through `hc send`. A click on those lines, or on a pull request's number and
+// lines, opens the Changes tab. A pull request's Auto-fix and Auto-archive (./pull-request-options.js)
+// are watched for every session, shown or not, while the window is hidden too. The
 // orchestrator and a project manager change no repository, so they have no Changes section. props: { contextWindow? } — the window to
 // measure the context against, over anything the settings or the transcript say.
 
@@ -33,7 +35,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
 import { readFile, readdir, exists } from "fs/promises";
 import os from "os";
-import { agents, appHome, checking, exec, focused, hc, home, layout, panes, props, readTextFile, run, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, hc, home, layout, panes, props, readTextFile, run, setShared, shared, terminals, theme, window as app } from "herdr";
 import { claudeFoldersReader } from "./agent-settings.js";
 import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import { design, fonts, hoverButton, hoverItem, message, palette } from "./backlog-theme.js";
@@ -42,6 +44,9 @@ import {
   ASK_GITHUB_MS, COUNT_CHANGES_MS, changesFromShortstat, checksLook, createPrState, createPrText, diffBase, formatCount, ghArguments, githubTarget, labelledSession, linesFromGrep, looseChanges,
   prLook, prOpened, pullRequestFromGh, resolveWindow, samePullRequest, sessionEntry, shouldAskGitHub, shownPullRequests, taskLook, windowLabel, worktreeText,
 } from "./session.js";
+import {
+  OPTIONS, archiveCommand, autoMergeArguments, fixText, hasBusyChild, mergeMethodArguments, mergeWhenReady, optionsFor, toldOf, watchStep, watchedPullRequests, withOptions,
+} from "./pull-request-options.js";
 import { tabCommands } from "./tab-commands.js";
 
 const CLAUDE = `${home()}/.claude`;
@@ -61,7 +66,10 @@ const CHUNK = 4 * 1024 * 1024;
 const SUBAGENTS_MS = 10_000;
 // How long a pull request that appeared while the pane watched stays marked as just opened.
 const OPENED_MS = 10 * 60_000;
-// How long a Create PR that could not be sent says so.
+// How often the pull requests with Auto-fix or Auto-archive on are looked at; GitHub is still asked
+// about each at most every ASK_GITHUB_MS.
+const WATCH_MS = 15_000;
+// How long a Create PR, an Auto-fix or a Merge when ready that failed says so.
 const ERROR_MS = 60_000;
 // At most this many files git does not track yet have their lines counted.
 const MAX_NEW_FILES = 200;
@@ -139,6 +147,8 @@ async function settingsFor(cwd, claude = CLAUDE) {
 const MERGED = "#A78BFA";
 
 const failure = (e) => String(e?.message ?? e);
+// The first line a failed command wrote.
+const firstLine = (r) => String(r.stderr || r.stdout || "").trim().split("\n", 1)[0];
 
 // Each Context category's colour in the bar and before its row, from the palette's names — none
 // of the needs-you or error colours, so the bar never reads as a warning.
@@ -178,6 +188,12 @@ export default class SessionSidebar extends View {
     // The last Create PR per terminal: { at }, null while it is being sent; and what went wrong.
     this.asked = new Map();
     this.askErrors = new Map();
+    // The same per pull request, by url in lower case; and those whose Merge when ready is being set.
+    this.prErrors = new Map();
+    this.merging = new Set();
+    this.watching = false;
+    // When Auto-fix or Auto-archive was last tried, per session and pull request.
+    this.tried = new Map();
     // The copy button that just copied: { id }, until its tick times out.
     this.copied = null;
     // The id of the hovered fact or pull request row, whose button shows (./backlog-theme.js hoverItem).
@@ -185,6 +201,7 @@ export default class SessionSidebar extends View {
     if (checking()) return;
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     cx.timer.after(50, (cx) => this.tick(cx));
+    cx.timer.every(WATCH_MS, (cx) => this.watch(cx));
   }
 
   address() {
@@ -326,7 +343,7 @@ export default class SessionSidebar extends View {
 
   // Asks GitHub through gh: for the branch's own pull request, in its checkout, at most once a minute
   // and at once after a push or gh pr create, then about the others shown, by url, as often — and no
-  // more once one is merged or closed. A missing gh, a failure or no answer changes nothing shown.
+  // more once one is merged. A missing gh, a failure or no answer changes nothing shown.
   // Answers whether what is shown changed.
   async readGitHub(s, address) {
     const was = JSON.stringify([s.github, this.pullRequests(s)]);
@@ -346,14 +363,118 @@ export default class SessionSidebar extends View {
     s.github = this.github.get(key) ?? null;
     await Promise.all(this.pullRequests(s).map(async ({ url }) => {
       if (samePullRequest({ url }, s.github?.pr)) return;
-      const own = url.toLowerCase();
-      const known = this.github.get(own);
-      if (known?.pr?.state === "merged" || known?.pr?.state === "closed") return;
-      if (known && !nudged && Date.now() - known.at < ASK_GITHUB_MS) return;
-      const answer = await exec("gh", ghArguments({ url }), { timeout: 15_000 }).catch(() => null);
-      this.github.set(own, { at: Date.now(), pr: (answer?.code === 0 ? pullRequestFromGh(answer.stdout) : null) ?? known?.pr ?? null });
+      await this.askAbout(url, nudged);
     }));
     return was !== JSON.stringify([s.github, this.pullRequests(s)]);
+  }
+
+  // Asks GitHub about one pull request by url, at most every ASK_GITHUB_MS unless `now`, and no more
+  // once it is merged; a closed one may be reopened. Answers what is known of it, null when nothing is.
+  async askAbout(url, now = false) {
+    const own = url.toLowerCase();
+    const known = this.github.get(own);
+    if (known?.pr?.state === "merged") return known.pr;
+    if (known && !now && Date.now() - known.at < ASK_GITHUB_MS) return known.pr;
+    const answer = await exec("gh", ghArguments({ url }), { timeout: 15_000 }).catch(() => null);
+    const said = answer?.code === 0 ? pullRequestFromGh(answer.stdout) : null;
+    const pr = said ?? known?.pr ?? null;
+    this.github.set(own, { at: Date.now(), pr, stale: said === null });
+    return pr;
+  }
+
+  // Does what Auto-fix and Auto-archive ask for, in every session that still runs.
+  watch(cx) {
+    if (this.watching) return;
+    const watched = watchedPullRequests(shared(OPTIONS));
+    if (!watched.length) return;
+    this.watching = true;
+    cx.spawn(async (cx) => {
+      try {
+        for (const option of watched) await this.watchOne(option, cx).catch((e) => this.sayPr(option.url, failure(e), cx));
+      } finally {
+        this.watching = false;
+      }
+    });
+  }
+
+  async watchOne(option, cx) {
+    const { sessionId, url } = option;
+    const labelled = terminals().find((x) => labelledSession(x) === sessionId);
+    const terminal = labelled ?? terminals().find((x) => x.address === option.address && labelledSession(x) === null);
+    if (!terminal || !agents().some((a) => a.address === terminal.address)) return;
+    let pr = await this.askAbout(url);
+    const due = (held) => watchStep(held, pr, agents().find((a) => a.address === terminal.address)?.status, hasBusyChild(terminal.address, terminals()));
+    const first = due(option);
+    if (!first) return;
+    const key = `${sessionId}\0${url}`;
+    if (Date.now() - (this.tried.get(key) ?? 0) < ASK_GITHUB_MS) return;
+    this.tried.set(key, Date.now());
+    // An unlabelled terminal may run another conversation by now.
+    if (!labelled && (await sessionUnder(terminal.address).catch(() => null)) !== sessionId) return;
+    // A closed pull request may have been reopened since GitHub was last asked.
+    if (first.act === "archive") {
+      pr = await this.askAbout(url, true);
+      if (pr?.state !== "merged" && this.github.get(url.toLowerCase())?.stale) return;
+    }
+    // The person may have switched the option off, or the session gone to work, while GitHub answered.
+    const step = due(optionsFor(shared(OPTIONS), sessionId, url));
+    if (!step) return;
+    const keep = (change) => this.setOptions({ sessionId, url, address: terminal.address }, change);
+    if (step.act === "archive") {
+      keep({ archive: false, fix: false });
+      const { command, args } = archiveCommand(terminal.address, panes());
+      run(command, args);
+      return;
+    }
+    // Marked before it is sent, so the next look does not send it again; `hc send` waits for a draft.
+    const before = optionsFor(shared(OPTIONS), sessionId, url).fixed ?? null;
+    const told = toldOf(before, step.problem);
+    keep({ fixed: told });
+    cx.spawn(async (cx) => {
+      const r = await hc(["send", terminal.address, fixText(url, step.problem)]).catch((e) => ({ code: 1, stderr: failure(e) }));
+      if (r.code === 0) return;
+      if (optionsFor(shared(OPTIONS), sessionId, url).fixed?.join() === told.join()) keep({ fixed: before });
+      this.sayPr(url, `Auto-fix not sent: ${firstLine(r) || "the session could not be reached"}`, cx);
+    });
+  }
+
+  setOptions({ sessionId, url, address }, change) {
+    setShared(OPTIONS, withOptions(shared(OPTIONS), { sessionId, url, address, now: Date.now() }, change));
+  }
+
+  // Says what went wrong under a pull request's row for a while.
+  sayPr(url, text, cx) {
+    const key = url.toLowerCase();
+    this.prErrors.set(key, text);
+    cx.timer.after(ERROR_MS, (cx) => {
+      if (this.prErrors.get(key) === text) this.prErrors.delete(key);
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  // Turns GitHub's auto-merge of a pull request on or off, by the repository's default merge method.
+  setAutoMerge(pr, on, cx) {
+    const key = pr.url.toLowerCase();
+    if (this.merging.has(key)) return;
+    this.merging.add(key);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const gh = async (args) => {
+        const r = await exec("gh", args, { timeout: 15_000 });
+        if (r.code !== 0) throw new Error(firstLine(r) || "gh gave no reason");
+        return r.stdout.trim();
+      };
+      try {
+        await gh(autoMergeArguments(pr.id, on, on ? await gh(mergeMethodArguments(pr.id)) : undefined));
+        for (const held of this.github.values()) if (samePullRequest(held.pr, pr)) held.pr = { ...held.pr, autoMerge: on };
+      } catch (e) {
+        this.sayPr(pr.url, `Merge when ready not ${on ? "set" : "cleared"}: ${failure(e)}`, cx);
+      } finally {
+        this.merging.delete(key);
+        cx.notify();
+      }
+    });
   }
 
   // A folder's git top level, asked once: null outside a repository.
@@ -546,7 +667,9 @@ export default class SessionSidebar extends View {
       }));
     if (this.changesCollapsed) return section;
     const s = this.shown;
-    const prs = this.pullRequests(s);
+    const all = this.pullRequests(s);
+    const prs = all.filter((pr) => !optionsFor(shared(OPTIONS), s.sessionId, pr.url).dismissed);
+    const dismissed = all.filter((pr) => !prs.includes(pr));
     const counted = s.changes;
     const loose = looseChanges(counted?.changes ?? null, s.github?.pr);
     const base = counted?.base?.replace(/^origin\//, "");
@@ -555,8 +678,16 @@ export default class SessionSidebar extends View {
     return section
       .when(loose !== null, (el) => el.child(this.looseRow(t, loose, against)))
       .when(error !== null, (el) => el.child(this.said(error, "error")))
-      .children(prs.map((pr) => this.prRow(t, pr)))
-      .when(loose === null && prs.length === 0, (el) => el.child(this.muted(t,
+      .children(prs.map((pr) => {
+        const wrong = this.prErrors.get(pr.url.toLowerCase());
+        return v_flex().child(this.prRow(t, pr)).when(Boolean(wrong), (el) => el.child(this.said(wrong, "error")));
+      }))
+      .when(dismissed.length > 0, (el) => el.child(this.muted(t, `${dismissed.length} dismissed · Show`).id("dismissed-prs").cursor_pointer()
+        .hover((x) => x.text_color(t.foreground)).on_click((_e, cx) => {
+          for (const pr of dismissed) this.setOptions({ sessionId: s.sessionId, url: pr.url, address: s.address }, { dismissed: false });
+          cx.notify();
+        })))
+      .when(loose === null && all.length === 0, (el) => el.child(this.muted(t,
         !counted ? "No checkout to count." : counted.failed ? `Can't count: no ${counted.base} here.` : `No changes against ${against}.`)));
   }
 
@@ -569,11 +700,16 @@ export default class SessionSidebar extends View {
   // The lines' block, clickable to the Changes tab; left as it is when the tab cannot be shown
   // (./tab-commands.js).
   openChanges(block) {
-    const commands = () => tabCommands(layout(), "changes", { full: Boolean(shared("backlog.full")) });
-    if (commands() === null) return block;
-    return block.cursor_pointer().on_click(() => {
-      for (const c of commands() ?? []) run(c.command, c.args);
-    });
+    if (this.changesCommands() === null) return block;
+    return block.cursor_pointer().on_click(() => this.showChanges());
+  }
+
+  changesCommands() {
+    return tabCommands(layout(), "changes", { full: Boolean(shared("backlog.full")) });
+  }
+
+  showChanges() {
+    for (const c of this.changesCommands() ?? []) run(c.command, c.args);
   }
 
   // Work no pull request carries: its lines, and Create PR once GitHub said the branch has none open.
@@ -621,7 +757,7 @@ export default class SessionSidebar extends View {
     cx.spawn(async (cx) => {
       try {
         const r = await hc(["send", address, createPrText(draft)]);
-        if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n", 1)[0] || "the session could not be reached");
+        if (r.code !== 0) throw new Error(firstLine(r) || "the session could not be reached");
         asked.at = Date.now();
         // Nothing the ticks read may change when the turn ends, so the button is drawn again after it.
         this.watchAsked(cx, address, asked);
@@ -649,8 +785,9 @@ export default class SessionSidebar extends View {
     });
   }
 
-  // A small menu under its trigger: rows of [label, (cx) => …].
-  menuOf(t, id, trigger, items) {
+  // A small menu under its trigger: rows of [label, (cx) => …, { checked, disabled, tip }], null a line
+  // between two groups. `checked`, true or false, draws a box before the label.
+  menuOf(t, id, trigger, items, width = 190) {
     return Popover.new(id).anchor("top_right")
       .open(this.menu === id)
       .on_open_change((open, cx) => {
@@ -658,19 +795,28 @@ export default class SessionSidebar extends View {
         cx.notify();
       })
       .trigger(trigger)
-      .content(v_flex().w(190).p(4).gap(1).mt(4).rounded(8).bg(t.popover).border(1).border_color(t.border)
-        .children(items.map(([label, act], i) => h_flex().id(`${id}-${i}`).h(26).px(8).items_center().rounded(5)
-          .text_size(12.5).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.border))
-          .on_click((_e, cx) => {
-            this.menu = null;
-            act(cx);
-            cx.notify();
-          })
-          .child(label))));
+      .content(v_flex().w(width).p(4).gap(1).mt(4).rounded(8).bg(t.popover).border(1).border_color(t.border)
+        .children(items.map((item, i) => {
+          if (item === null) return div().h(1).mx(4).my(3).bg(t.border);
+          const [label, act, { checked = null, disabled = false, tip = null } = {}] = item;
+          return h_flex().id(`${id}-${i}`).h(26).px(8).gap(8).items_center().rounded(5)
+            .text_size(12.5).text_color(disabled ? t.dim : t.foreground)
+            .when(tip !== null, (el) => el.tooltip(tip))
+            .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.border)).on_click((_e, cx) => {
+              this.menu = null;
+              act(cx);
+              cx.notify();
+            }))
+            .when(checked !== null, (el) => el.child(div().w(14).h(14).flex_none().flex().items_center().justify_center().rounded(3)
+              .border(1).border_color(disabled ? t.dim : checked ? t.accent : t.muted)
+              .when(checked, (box) => box.bg(t.accent).text_color(t.accent_foreground).child(svg("mods/backlog-session/check.svg").size(10)))))
+            .child(label);
+        })));
   }
 
   // A pull request: its icon in its state's colour, its title and, under it, its number, its
-  // lines and its checks — a merged or closed one its number alone. A click on the text opens its page. One that appeared while the
+  // lines and its checks — a merged or closed one its number alone. A click on the title opens its page, one on
+  // the line under it the Changes tab. One that appeared while the
   // pane watched sits on a tinted row for a while.
   prRow(t, pr) {
     const opened = this.shown.opened;
@@ -689,19 +835,38 @@ export default class SessionSidebar extends View {
       .when(fresh, (el) => el.bg(t.selected)).hover((s) => s.bg(t.raised))
       .child(div().id(`${id}-state`).w(16).pt(2).flex_none().text_color(tone).tooltip(look?.text ?? "GitHub has not said its state yet")
         .child(svg(`mods/backlog-session/${pr.state === "merged" ? "merged" : "pull-request"}.svg`).size(15)))
-      .child(v_flex().id(`${id}-text`).flex_1().min_w(0).gap(2).cursor_pointer().hover((s) => s.text_color(t.accent))
-        .tooltip(`${title}\n${where}`).on_click((_e, cx) => cx.open_url(pr.url))
-        .child(div().truncate().child(title))
-        .child(h_flex().gap(6).items_center().text_size(12)
-          .child(div().text_color(t.muted).child(`#${pr.number}`))
-          .when(live, (el) => el.child(this.counts(t, pr)))))
+      .child(v_flex().id(`${id}-text`).flex_1().min_w(0).gap(2)
+        .child(div().id(`${id}-title`).truncate().cursor_pointer().hover((s) => s.text_color(t.accent))
+          .tooltip(`${title}\n${where}`).on_click((_e, cx) => cx.open_url(pr.url)).child(title))
+        .child(this.openChanges(h_flex().id(`${id}-changes`).gap(6).items_center().text_size(12).text_color(t.muted)
+          .when(this.changesCommands() !== null, (el) => el.hover((s) => s.text_color(t.accent)).tooltip("View changes"))
+          .child(div().child(`#${pr.number}`))
+          .when(live, (el) => el.child(this.counts(t, pr))))))
       .child(v_flex().w(22).flex_none().gap(5).items_center()
-        .child(this.menuOf(t, `${id}-menu`, more, [
-          ["Open on GitHub", (cx) => cx.open_url(pr.url)],
-          ...(checks ? [["Open checks", (cx) => cx.open_url(`${pr.url}/checks`)]] : []),
-          ["Copy link", (cx) => cx.write_to_clipboard(pr.url)],
-        ]))
+        .child(this.menuOf(t, `${id}-menu`, more, this.prMenu(pr, checks), 232))
         .when(checks !== null, (el) => el.child(div().id(`${id}-checks`).w(8).h(8).rounded(4).bg(t[checks.tone]).tooltip(checks.text))));
+  }
+
+  prMenu(pr, checks) {
+    const { sessionId, address } = this.shown;
+    const options = optionsFor(shared(OPTIONS), sessionId, pr.url);
+    const set = (change) => () => this.setOptions({ sessionId, url: pr.url, address }, change);
+    const ended = pr.state === "merged" || pr.state === "closed";
+    const merge = mergeWhenReady(pr);
+    const merging = this.merging.has(pr.url.toLowerCase());
+    return [
+      ["Open on GitHub", (cx) => cx.open_url(pr.url)],
+      ...(checks ? [["Open checks", (cx) => cx.open_url(`${pr.url}/checks`)]] : []),
+      ["Copy link", (cx) => cx.write_to_clipboard(pr.url)],
+      null,
+      ["View changes", () => this.showChanges(), { disabled: this.changesCommands() === null }],
+      null,
+      ["Auto-fix", set({ fix: !options.fix, fixed: null }), { checked: Boolean(options.fix), disabled: ended, tip: "Ask this session to fix failed checks and conflicts, once per push, when it is idle" }],
+      ["Merge when ready", (cx) => this.setAutoMerge(pr, !merge.on, cx), { checked: merge.on, disabled: merge.disabled || merging, tip: merging ? "Asking GitHub…" : merge.tip }],
+      ["Auto-archive on merge or close", set({ archive: !options.archive }), { checked: Boolean(options.archive), disabled: ended, tip: "Close this session's tab once the pull request is merged or closed and the session is idle" }],
+      null,
+      ["Dismiss", set({ dismissed: true, fix: false, archive: false }), { tip: "Hide it here and switch off its Auto-fix and Auto-archive" }],
+    ];
   }
 
   // Context, as Claude Desktop's Context view: how full against the auto-compact window, a stacked

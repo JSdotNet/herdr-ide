@@ -422,7 +422,7 @@ export const foldSubagentText = (facts, text) => foldLines(facts, text, foldSuba
 // What gh is asked: about one pull request by its url, since its number alone names another one in the
 // checkout's own repository; else, in the checkout, for the newest whose head is the branch. Null
 // with neither.
-const GH_FIELDS = "number,url,title,state,isDraft,baseRefName,headRefName,headRefOid,additions,deletions,closedAt,statusCheckRollup";
+const GH_FIELDS = "number,url,title,state,isDraft,baseRefName,headRefName,headRefOid,additions,deletions,closedAt,statusCheckRollup,id,autoMergeRequest,mergeable,mergeStateStatus";
 export function ghArguments({ url = null, branch = null }) {
   if (url) return ["pr", "view", String(url), "--json", GH_FIELDS];
   if (!branch) return null;
@@ -431,7 +431,8 @@ export function ghArguments({ url = null, branch = null }) {
 
 // gh pr list's or gh pr view's JSON answer as the pull request: { repository, number, url, state
 // (open, merged or closed), title, draft, base, head, headOid, additions, deletions, closedAt,
-// checks } — each null when unsaid, closedAt when it merged or closed. Null for anything else, an empty list included.
+// checks, id (GitHub's node id), autoMerge, mergeState (GitHub's mergeStateStatus, lower case), conflicts } — each
+// null when unsaid, autoMerge and conflicts false, closedAt when it merged or closed. Null for anything else, an empty list included.
 export function pullRequestFromGh(stdout) {
   let parsed;
   try { parsed = JSON.parse(String(stdout ?? "")); } catch { return null; }
@@ -454,6 +455,10 @@ export function pullRequestFromGh(stdout) {
     deletions: Number.isInteger(pr.deletions) ? pr.deletions : null,
     closedAt: said(pr.closedAt),
     checks: Array.isArray(pr.statusCheckRollup) ? checksOf(pr.statusCheckRollup) : null,
+    id: said(pr.id),
+    autoMerge: Boolean(pr.autoMergeRequest),
+    mergeState: said(pr.mergeStateStatus)?.toLowerCase() ?? null,
+    conflicts: pr.mergeable === "CONFLICTING",
   };
 }
 

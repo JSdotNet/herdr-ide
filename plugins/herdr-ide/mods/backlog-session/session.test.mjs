@@ -459,16 +459,16 @@ test("a git push or gh pr create in either thread nudges the pane to ask GitHub;
 
 test("gh's answer, a list or one pull request, reads as the pull request and its state", () => {
   const listed = JSON.stringify([{ number: 2411, url: "https://github.com/JSdotNet/Backlog/pull/2411", title: "Parse\ndates", state: "OPEN", isDraft: true, baseRefName: "main" }]);
-  assert.deepEqual(pullRequestFromGh(listed), { repository: "JSdotNet/Backlog", number: 2411, url: "https://github.com/JSdotNet/Backlog/pull/2411", title: "Parse dates", state: "open", draft: true, base: "main", head: null, headOid: null, additions: null, deletions: null, closedAt: null, checks: null });
-  const viewed = JSON.stringify({ number: 7, url: "https://github.com/o/r/pull/7", state: "MERGED", isDraft: false, baseRefName: "plan/x", headRefName: "b", headRefOid: "c1", additions: 589, deletions: 52, closedAt: "2026-12-18T15:00:00Z", statusCheckRollup: [] });
-  assert.deepEqual(pullRequestFromGh(viewed), { repository: "o/r", number: 7, url: "https://github.com/o/r/pull/7", title: null, state: "merged", draft: false, base: "plan/x", head: "b", headOid: "c1", additions: 589, deletions: 52, closedAt: "2026-12-18T15:00:00Z", checks: { total: 0, failing: 0, pending: 0 } });
+  assert.deepEqual(pullRequestFromGh(listed), { repository: "JSdotNet/Backlog", number: 2411, url: "https://github.com/JSdotNet/Backlog/pull/2411", title: "Parse dates", state: "open", draft: true, base: "main", head: null, headOid: null, additions: null, deletions: null, closedAt: null, checks: null, id: null, autoMerge: false, mergeState: null, conflicts: false });
+  const viewed = JSON.stringify({ number: 7, url: "https://github.com/o/r/pull/7", state: "MERGED", isDraft: false, baseRefName: "plan/x", headRefName: "b", headRefOid: "c1", additions: 589, deletions: 52, closedAt: "2026-12-18T15:00:00Z", statusCheckRollup: [], id: "PR_7", autoMergeRequest: { mergeMethod: "MERGE" }, mergeable: "CONFLICTING", mergeStateStatus: "DIRTY" });
+  assert.deepEqual(pullRequestFromGh(viewed), { repository: "o/r", number: 7, url: "https://github.com/o/r/pull/7", title: null, state: "merged", draft: false, base: "plan/x", head: "b", headOid: "c1", additions: 589, deletions: 52, closedAt: "2026-12-18T15:00:00Z", checks: { total: 0, failing: 0, pending: 0 }, id: "PR_7", autoMerge: true, mergeState: "dirty", conflicts: true });
   for (const nothing of ["", "[]", "not json", "null", JSON.stringify([{ number: "x" }]), undefined]) assert.equal(pullRequestFromGh(nothing), null, String(nothing));
 });
 
 test("GitHub is asked about a pull request by its url, else about the branch", () => {
-  assert.deepEqual(ghArguments({ url: "https://github.com/o/r/pull/12", branch: "b" }), ["pr", "view", "https://github.com/o/r/pull/12", "--json", "number,url,title,state,isDraft,baseRefName,headRefName,headRefOid,additions,deletions,closedAt,statusCheckRollup"]);
+  assert.deepEqual(ghArguments({ url: "https://github.com/o/r/pull/12", branch: "b" }), ["pr", "view", "https://github.com/o/r/pull/12", "--json", "number,url,title,state,isDraft,baseRefName,headRefName,headRefOid,additions,deletions,closedAt,statusCheckRollup,id,autoMergeRequest,mergeable,mergeStateStatus"]);
   assert.deepEqual(ghArguments({ branch: "claude/demo" }),
-    ["pr", "list", "--head", "claude/demo", "--state", "all", "--json", "number,url,title,state,isDraft,baseRefName,headRefName,headRefOid,additions,deletions,closedAt,statusCheckRollup", "--limit", "1"]);
+    ["pr", "list", "--head", "claude/demo", "--state", "all", "--json", "number,url,title,state,isDraft,baseRefName,headRefName,headRefOid,additions,deletions,closedAt,statusCheckRollup,id,autoMergeRequest,mergeable,mergeStateStatus", "--limit", "1"]);
   assert.equal(ghArguments({ branch: null }), null);
 });
 
