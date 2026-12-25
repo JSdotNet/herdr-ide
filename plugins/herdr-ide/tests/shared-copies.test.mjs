@@ -51,6 +51,12 @@ test("mods/backlog-session/tab-commands.js is mods/backlog-chat/tab-commands.js,
   assert.equal(read("backlog-session"), read("backlog-chat"), "edit mods/backlog-chat/tab-commands.js and copy it to mods/backlog-session/tab-commands.js");
 });
 
+// Which plan a branch was started from: the Changes tab's base and the Activity pane's counts.
+test("mods/backlog-session/plan-base.js is mods/backlog-changes/plan-base.js, unchanged", () => {
+  const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "plan-base.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("backlog-session"), read("backlog-changes"), "edit mods/backlog-changes/plan-base.js and copy it to mods/backlog-session/plan-base.js");
+});
+
 // The IDE's pickup quotas: backlog-area's quotas.js, which the settings dialog's Agents tab writes,
 // copied into the top bar for its budget meter and Stop all.
 test("mods/backlog-topbar/quotas.js is mods/backlog-area/quotas.js, unchanged", () => {

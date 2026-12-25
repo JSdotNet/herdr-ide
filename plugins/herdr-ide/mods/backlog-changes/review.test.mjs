@@ -140,5 +140,5 @@ test("syntax colors and word marks overlap without dropping text", () => {
   assert.equal(pieces.map((p) => p.text).join(""), line);
   assert.equal(pieces.find((p) => p.marked).tone, "string");
   assert.equal(pieces.at(-1).tone, "comment");
-  assert.equal(language("README.md"), null);
+  assert.equal(language("LICENSE"), null);
 });

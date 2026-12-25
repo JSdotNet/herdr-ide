@@ -48,6 +48,7 @@ import {
   OPTIONS, archiveCommand, autoMergeArguments, fixText, hasBusyChild, mergeMethodArguments, mergeWhenReady, optionsFor, toldOf, watchStep, watchedPullRequests, withOptions,
 } from "./pull-request-options.js";
 import { tabCommands } from "./tab-commands.js";
+import { planBaseOfHead } from "./plan-base.js";
 
 const CLAUDE = `${home()}/.claude`;
 // Every Claude folder a session may run under: ~/.claude, then each account's in the Backlog agent
@@ -182,6 +183,7 @@ export default class SessionSidebar extends View {
     this.roots = new Map();
     // What the checkout last counted against its base, per checkout and base: { at, changes }.
     this.changes = new Map();
+    this.planBases = new Map();
     // The Changes section folded to its heading, and the id of its menu that is open.
     this.changesCollapsed = false;
     this.menu = null;
@@ -501,7 +503,8 @@ export default class SessionSidebar extends View {
       return had;
     }
     const pr = s.github?.pr ?? null;
-    const base = diffBase(pr);
+    const planBase = pr?.base ? null : await this.planBase(root);
+    const base = diffBase(pr, planBase);
     const landed = pr?.state === "merged" ? pr : null;
     const key = `${root}\0${base}\0${landed?.headOid ?? ""}`;
     const held = this.changes.get(key) ?? null;
@@ -524,6 +527,20 @@ export default class SessionSidebar extends View {
     }
     s.changes = this.changes.get(key) ?? null;
     return was !== JSON.stringify(s.changes);
+  }
+
+  // The plan branch the checkout's branch was started from, or null; looked for at most every
+  // COUNT_CHANGES_MS.
+  async planBase(root) {
+    const held = this.planBases.get(root) ?? { at: 0, ref: null, memo: new Map() };
+    if (Date.now() - held.at < COUNT_CHANGES_MS) return held.ref;
+    this.planBases.set(root, held);
+    held.at = Date.now();
+    let config = null;
+    try { config = JSON.parse(await readFile(`${root}/.devbook/backlog-tools.json`, "utf8")); } catch { config = null; }
+    const git = (args) => exec("git", ["-C", root, ...args], { timeout: 10_000 }).catch(() => null);
+    held.ref = await planBaseOfHead(git, { base: "refs/remotes/origin/HEAD", config, memo: held.memo });
+    return held.ref;
   }
 
   // The counts with the files git does not track yet, ignored ones left out.

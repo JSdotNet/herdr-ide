@@ -512,9 +512,10 @@ export function checksLook(pr) {
 }
 
 // The ref the session's changes are counted against: the pull request's base on origin once GitHub
-// said it, else origin's default branch.
-export function diffBase(pr) {
-  return pr?.base ? `origin/${pr.base}` : "origin/HEAD";
+// said it, else the plan branch it was started from (`planBase`, ./plan-base.js), else origin's
+// default branch.
+export function diffBase(pr, planBase = null) {
+  return pr?.base ? `origin/${pr.base}` : planBase ?? "origin/HEAD";
 }
 
 // How often the checkout's changes are counted again, unless a push or gh pr create nudged.

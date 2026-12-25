@@ -526,6 +526,8 @@ test("gh pr new, the alias, names the pull request as gh pr create does", () => 
 test("the Changes section counts against the pull request's base, else origin's default branch", () => {
   assert.equal(diffBase({ base: "plan/x" }), "origin/plan/x");
   assert.equal(diffBase(null), "origin/HEAD");
+  assert.equal(diffBase(null, "refs/remotes/origin/plan/x"), "refs/remotes/origin/plan/x", "a plan item before its pull request");
+  assert.equal(diffBase({ base: "main" }, "refs/remotes/origin/plan/x"), "origin/main", "the pull request's own base wins");
   assert.equal(diffBase({ base: null }), "origin/HEAD");
 });
 
