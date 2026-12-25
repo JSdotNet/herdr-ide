@@ -24,6 +24,7 @@ original.
 | `changes.js`, `main.js`, `tool-tabs.js` | On a pull request's page (`backlog.selectedSession` `from: "review"`) the pane follows no session: it shows `refs/backlog/reviews/<n>` against `refs/backlog/review-bases/<n>` in the clone `backlog-reviews` fetched them into (`backlog.reviewChanges`, `reviewOf`, `reviewShown`), as upstream's `branch` source titled `#<n>`, else says it is fetching, that the repository has to be cloned, or why the fetch failed; it reports content under the page's key `r:<owner/name>#<n>`. |
 | `main.js`, `stack.js`, `stack.test.mjs`, `pull-request.svg` | The look of Claude Desktop's Changes view, in place of upstream's one file at a time: every file's diff in one list under a bar that names the file at its top, folded or not, with *N unmodified lines* for upstream's `@@` rows; the files as a tree and the branch's commits at the right; upstream's review bar and the rarer buttons behind **⋯**; no *Auto* layout. `stack.js`, new, holds what is decided about it. Code is 12 px in the first installed monospaced face, not at the terminals' size. |
 | `plan-base.js`, `plan-base.test.mjs` | New: the plan's integration branch a branch was started from, from git alone. `backlog-session` carries a copy (`tests/shared-copies.test.mjs`). |
+| `checkout.js`, `checkout.test.mjs`, `code.js` | Moved out of `main.js`, which may only shrink (ADR 0003): a checkout read with git, gh and Claude's files, and how a row of a diff is drawn. |
 | `syntax.js` | Markdown's headings, list markers and inline code are coloured. |
 
 ## Not changed

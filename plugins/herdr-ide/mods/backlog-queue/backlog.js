@@ -4,6 +4,7 @@
 // kept in this object only, never written anywhere.
 
 import { exec, home, readTextFile } from "herdr";
+import { inTime } from "./answer-in-time.js";
 
 // The helper's token lives 15 minutes; a new one is fetched before that.
 const TOKEN_MS = 12 * 60_000;
@@ -25,7 +26,10 @@ const HOMES = () => [
 ];
 
 export class BacklogClient {
-  constructor(build) {
+  // `sleep` is the view's own, (ms) => cx.sleep(ms) with init's cx: a mod has no setTimeout.
+  constructor(build, sleep) {
+    if (typeof sleep !== "function") throw new TypeError("BacklogClient needs a sleep, or a call could wait for ever.");
+    this.sleep = sleep;
     // "release", "debug", or null to take the first build whose settings carry the grant.
     this.build = build ?? null;
     this.app = null;
@@ -74,24 +78,30 @@ export class BacklogClient {
   // One tools/call; answers the tool's structured result.
   async call(name, args = {}, retried = false) {
     if (!this.headers || Date.now() - this.tokenAt > TOKEN_MS) await this.token();
-    const reply = await fetch(`http://127.0.0.1:${this.app.port}/mcp`, {
-      method: "POST",
-      headers: { ...this.headers, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: ++this.seq, method: "tools/call", params: { name, arguments: args } }),
-    });
+    const reply = await inTime(name, this.post(name, args), this.sleep);
     if (reply.status === 401 && !retried) {
       this.headers = null;
       return this.call(name, args, true);
     }
     if (reply.status === 403) throw new Error(`The Herdr mods grant may not call ${name}.`);
     if (!reply.ok) throw new Error(`Backlog answered ${reply.status} to ${name}.`);
-    const message = parseReply(await reply.text());
+    const message = parseReply(reply.body);
     if (message.error) throw new Error(message.error.message ?? `${name} failed.`);
     const result = message.result ?? {};
     const text = (result.content ?? []).find((c) => c.type === "text")?.text;
     if (result.isError) throw new Error(text ?? `${name} failed.`);
     if (result.structuredContent) return result.structuredContent;
     return text ? JSON.parse(text) : null;
+  }
+
+  // One request and its whole answer: { status, ok, body }.
+  async post(name, args) {
+    const reply = await fetch(`http://127.0.0.1:${this.app.port}/mcp`, {
+      method: "POST",
+      headers: { ...this.headers, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: ++this.seq, method: "tools/call", params: { name, arguments: args } }),
+    });
+    return { status: reply.status, ok: reply.ok, body: await reply.text() };
   }
 
   // The listener moved (the app restarted): read settings again on the next call.

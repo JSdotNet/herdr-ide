@@ -5,6 +5,8 @@
 // (<session>/subagents/*.jsonl), and what GitHub says of it. main.js reads the files, asks gh and
 // draws; session.test.mjs holds this.
 
+import { planBaseOfHead } from "./plan-base.js";
+
 // The session selected in the menu, shared by Shaping, Agents and Projects:
 // { terminal, tab, from }.
 export const SELECTED = "backlog.selectedSession";
@@ -520,6 +522,35 @@ export function diffBase(pr, planBase = null) {
 
 // How often the checkout's changes are counted again, unless a push or gh pr create nudged.
 export const COUNT_CHANGES_MS = 10_000;
+
+// Answers a function of a checkout's folder: the plan branch its branch was started from
+// (./plan-base.js), or null, looked for at most every COUNT_CHANGES_MS. `read` gives a file's text.
+export function planBaseFinder(exec, read) {
+  const found = new Map();
+  return async (root) => {
+    const held = found.get(root) ?? { at: 0, ref: null, memo: new Map() };
+    if (Date.now() - held.at < COUNT_CHANGES_MS) return held.ref;
+    found.set(root, held);
+    held.at = Date.now();
+    let config = null;
+    try { config = JSON.parse(await read(`${root}/.devbook/backlog-tools.json`)); } catch { config = null; }
+    const git = (args) => exec("git", ["-C", root, ...args], { timeout: 10_000 }).catch(() => null);
+    held.ref = await planBaseOfHead(git, { base: "refs/remotes/origin/HEAD", config, memo: held.memo });
+    return held.ref;
+  };
+}
+
+// The files git does not track yet whose lines are counted, at most.
+const MAX_NEW_FILES = 200;
+
+// The counts with the files git does not track yet, ignored ones left out.
+export async function withNewFiles(git, changes) {
+  const listed = await git(["ls-files", "--others", "--exclude-standard", "-z"]);
+  const files = listed?.code === 0 ? listed.stdout.split("\0").filter(Boolean) : [];
+  if (!files.length) return changes;
+  const lines = await git(["--literal-pathspecs", "grep", "--untracked", "-I", "-c", "-z", "", "--", ...files.slice(0, MAX_NEW_FILES)]);
+  return { ...changes, files: changes.files + files.length, additions: changes.additions + (lines?.code === 0 ? linesFromGrep(lines.stdout) : 0) };
+}
 
 // `git diff --shortstat`'s line as { files, additions, deletions }; all zero for an empty answer
 // (nothing changed), null for anything that is not a shortstat line.

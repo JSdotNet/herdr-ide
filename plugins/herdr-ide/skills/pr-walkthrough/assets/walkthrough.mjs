@@ -201,7 +201,7 @@ function writeJson(file, value) {
 function originRepository() {
   let url = "";
   try {
-    url = execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    url = execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8", timeout: 10_000, stdio: ["ignore", "pipe", "pipe"] });
   } catch {}
   const repository = repositoryOfRemote(url);
   if (!repository) throw new Error("this folder's origin is no github.com repository: name the pull request as owner/name#number");

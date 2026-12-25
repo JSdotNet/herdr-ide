@@ -17,7 +17,7 @@
 //
 //   take()      a request: reads the lists of files (lists(), read()), then their diffs (readDocs())
 //   put()       keeps one file's diff and makes its rows (diff.js)
-//   planNow()   lays every file's rows out as one list (stack.js), and table() draws it
+//   planNow()   lays every file's rows out as one list (stack.js), and table() draws it (code.js)
 //   mark()      a file as viewed, which folds it; a mark goes when the file changes again
 //
 // Only the explicit hunk actions in a working-tree diff change the Git index.
@@ -34,12 +34,12 @@ import { spaces, panes, terminals, focused, agents, appHome, exec, hc, home, rea
 import * as diff from "./diff.js";
 import * as review from "./review.js";
 import * as syntax from "./syntax.js";
-import * as wrap from "./wrap.js";
 import {
-  GAP, HEAD, LOG, ROW, ago, fileAt, fileId, fileItems, fileStart, inGitOrder, inTreeOrder, keepPlace, monoFace, parseLog,
+  HEAD, LOG, ROW, ago, fileAt, fileId, fileItems, fileStart, inGitOrder, inTreeOrder, keepPlace, parseLog,
   sections, stack, startFolded, treeRows, withoutHeaders,
 } from "./stack.js";
-import { planBaseOfHead } from "./plan-base.js";
+import { Checkouts, DIFF, READ } from "./checkout.js";
+import { AFTER, SIZE, STAGE, STRIPE, codeRow, face, isSplit, lineKey, measure, metrics } from "./code.js";
 import { guard } from "./git-guard.js";
 import FilePicker, { FILE_PICK } from "./file-picker.js";
 import ReviewNotes from "./notes.js";
@@ -48,8 +48,7 @@ import OwnRemark from "./own-remark.js";
 import { fonts, message, palette } from "./backlog-theme.js";
 import {
   SELECTED, repositoryOf, choicesOf,
-  followedSession, worktreeOf, latestCwd, sessionCwd, baseRefOf, branchSource, countStatus, partsOf,
-  MANAGER_NOTE, planBranchOf, planBaseOf, planSource, hasContent, REVIEW_CHANGES, reviewOf, reviewShown,
+  followedSession, worktreeOf, MANAGER_NOTE, hasContent, REVIEW_CHANGES, reviewOf, reviewShown,
   REVIEW_JUMP, rowMarked, withRemark,
 } from "./changes.js";
 import { NOTES_CHANGED, countText, deliveryText, notesFile, notesFor, scriptOf } from "./change-notes.js";
@@ -66,10 +65,6 @@ const OPEN = `${MOD}.open`;
 const EDITOR = "file-editor";
 const ICON = (name) => `mods/${MOD}/${name}.svg`;
 const CHROME = (name) => `mods/workspace-chrome/${name}.svg`;
-// A read writes nothing under .git: the pane watches that folder. And a path is that file and
-// no other: without `--literal-pathspecs` git reads `*`, `[` and a first `:` as a pattern.
-const READ = ["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
-const DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames"];
 const PATCH = [...DIFF, "--full-index", "--src-prefix=a/", "--dst-prefix=b/", "--line-prefix=", "--submodule=short"];
 const patchArgs = (range, context, path) => [...PATCH, `-U${context}`, ...range, "--", path];
 // These scripts take data as arguments on the checkout's machine.
@@ -79,18 +74,6 @@ const INDEX_CHANGED = "git-panel.index-changed";
 const staging = new Set();
 // A request older than this was left by a window that closed before taking it.
 const FRESH = 10000;
-// The code's size, a character's width at that size, and the room left of it: the edge's stripe and
-// two line numbers of NUMBER px. The width is the installed face's; planNow() sets NUMBER.
-const SIZE = 12, STRIPE = 3, AFTER = 14;
-// The room of a hunk's Stage button.
-const STAGE = 92;
-let CHAR = 7.2, MONO = null, NUMBER = 36;
-function face() {
-  if (MONO) return MONO;
-  const found = monoFace(installedFonts(), fonts.mono);
-  CHAR = SIZE * found.advance;
-  return MONO = found.face;
-}
 // The files beside the diff: their width, the most drawn, and the pane's width under which they show
 // in the diff's place instead, when asked for.
 const LIST = 280, FILES = 500, NARROW = 700;
@@ -109,29 +92,12 @@ const COLOR_CHARS = 18000;
 // timer on another machine, whose folder can't be watched.
 const TICK = 2000, THERE_EVERY = 8000;
 const VIEWED_MOST = 800;
-// The followed session's checkout and its parts' counts are looked at again this often; the pull
-// request's base, through gh, at most this often per checkout and branch.
-const LOCATE = 15000, PR_BASE_EVERY = 300000;
-// How much of a transcript's end is read for its latest cwd.
-const TAIL = 256 * 1024;
-const CLAUDE = () => `${home()}/.claude`;
-
-// UTF-8 bytes as a string (this runtime's Buffer can't decode, and there's no TextDecoder).
-function utf8(bytes) {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  try { return decodeURIComponent(escape(bin)); } catch { return ""; }
-}
+// The followed session's checkout and its parts' counts are looked at again this often.
+const LOCATE = 15000;
 
 const base = (path) => path.slice(path.lastIndexOf("/") + 1);
 const parent = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 const markColor = (t, mark) => (mark === "A" || mark === "U" ? t.successText : mark === "D" || mark === "!" ? t.errorText : t.blocked);
-const toneColor = { keyword: "ansi5", string: "ansi2", number: "ansi6", comment: "muted" };
-// A row of code of a file drawn side by side, whatever the pane's own layout.
-const isSplit = (row) => row?.left !== undefined || row?.right !== undefined;
-const lineKey = (line) => line.pair == null ? line.text : `${line.text}\0${line.pair}`;
-// A space the text element can't drop at the start or the end of a piece of a line.
-const hard = (text) => text.replace(/ /g, " ");
 const sourceKey = (s) => (s.kind === "work" ? "work" : s.sha);
 
 export default class GitDiff extends View {
@@ -161,7 +127,7 @@ export default class GitDiff extends View {
     this.pending = {};
     this.handle = cx.focus_handle();
     this.scroll = VirtualListScrollHandle.new();
-    this.seen = 0; this.req = null; this.commits = []; this.branchSrc = null; this.closedDirs = new Set(); this.planBases = new Map();
+    this.seen = 0; this.req = null; this.commits = []; this.branchSrc = null; this.closedDirs = new Set(); this.checkouts = new Checkouts({ exec, claude: `${home()}/.claude`, readFile, readdir, exists });
     this.clear();
     this.mode = localStorage.getItem("mode") === "split" ? "split" : "unified";
     this.beside = localStorage.getItem("files") !== "false";
@@ -292,7 +258,7 @@ export default class GitDiff extends View {
   // repository, and its parts; the part shown follows the person's pick, else the parts' own.
   async locate(session, key, cx) {
     const id = session.claudeSession;
-    const folder = worktreeOf({ transcriptCwd: await this.transcriptCwd(id), sessionCwd: await this.sessionFileCwd(id), paneCwd: session.cwd });
+    const folder = worktreeOf({ transcriptCwd: await this.checkouts.transcriptCwd(id), sessionCwd: await this.checkouts.sessionFileCwd(id), paneCwd: session.cwd });
     if (!folder) throw new Error("This session's folder is not known yet");
     const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder });
     if (top.code !== 0) throw new Error("This session's folder is not a git checkout");
@@ -303,7 +269,7 @@ export default class GitDiff extends View {
       const remote = await exec("git", ["remote", "get-url", "origin"], { cwd: root });
       repository = remote.code === 0 ? repositoryOf(remote.stdout) : null;
     }
-    const parts = await this.partsFor(root, session.plan);
+    const parts = await this.checkouts.partsFor(root, session.plan);
     if (this.followed !== key) return;
     this.session = { ...session, root, repository };
     this.sessionError = null;
@@ -334,112 +300,6 @@ export default class GitDiff extends View {
   pickPart(kind, cx) {
     this.part = kind;
     this.showPart(kind, false, cx);
-  }
-
-  // The parts of a checkout: its uncommitted files, counted, and its branch against its base from
-  // their merge base, counted, unless it is on the base or detached. For a plan session (`plan`,
-  // its slug) also the plan's integration branch on origin against origin's HEAD, else origin/main,
-  // from their merge base, counted, once that branch exists.
-  async partsFor(root, plan = null) {
-    const git = (args) => exec("git", [...READ, ...args], { cwd: root });
-    const [status, head, originHead] = await Promise.all([
-      git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]),
-      git(["symbolic-ref", "-q", "--short", "HEAD"]),
-      git(["symbolic-ref", "-q", "refs/remotes/origin/HEAD"]),
-    ]);
-    const work = status.code === 0 ? countStatus(status.stdout) : 0;
-    const branchName = head.code === 0 ? head.stdout.trim() || null : null;
-    const pr = branchName ? await this.pullRequest(root, branchName) : null, prBase = pr?.base ?? null;
-    const origin = originHead.code === 0 ? originHead.stdout.trim() || null : null;
-    const candidates = [prBase ? `refs/remotes/origin/${prBase}` : null, origin, "refs/remotes/origin/main"].filter(Boolean);
-    const resolved = await Promise.all(candidates.map((ref) => git(["rev-parse", "-q", "--verify", "--end-of-options", `${ref}^{commit}`])));
-    const ok = new Set(candidates.filter((_ref, i) => resolved[i].code === 0));
-    const trunk = baseRefOf({ originHead: origin, exists: (ref) => ok.has(ref) });
-    let config = null;
-    try { config = JSON.parse(await readFile(`${root}/.devbook/backlog-tools.json`, "utf8")); } catch { config = null; }
-    if (!this.planBases.has(root)) this.planBases.set(root, new Map());
-    const planBase = branchName && !(prBase && ok.has(candidates[0]))
-      ? await planBaseOfHead(git, { base: trunk, config, memo: this.planBases.get(root) }) : null;
-    if (planBase) ok.add(planBase);
-    const base = baseRefOf({ prBase, planBase, originHead: origin, exists: (ref) => ok.has(ref) });
-    const source = branchSource({ head: branchName, base });
-    let branch = null;
-    if (source) {
-      const fork = await git(["merge-base", base, "HEAD"]);
-      const names = fork.code === 0 ? await git([...DIFF, "--name-only", "-z", fork.stdout.trim(), "HEAD", "--"]) : null;
-      if (names?.code === 0) branch = names.stdout.split("\0").filter(Boolean).length;
-    }
-    const planned = plan ? await this.planPart(git, config, plan, planBaseOf({ originHead: origin, exists: (ref) => ok.has(ref) })) : null;
-    // Which commits each branch part is between, so one that moved is read again.
-    const tipsOf = async (of) => (of ? (await git(["rev-parse", of.branch, of.base])).stdout : null);
-    return {
-      tips: { branch: await tipsOf(source), plan: await tipsOf(planned?.source) },
-      pr,
-      ...partsOf({ work, branch, base: branch === null ? null : base, plan: planned?.count ?? null }),
-      source: branch === null ? null : source,
-      planSource: planned?.source ?? null,
-    };
-  }
-
-  // A plan's part: its integration branch — named by the checkout's .devbook/backlog-tools.json
-  // when that overrides plan/{slug} — against `base`, counted; null until the branch is on origin.
-  async planPart(git, config, slug, base) {
-    const source = planSource({ branch: planBranchOf(slug, config), base });
-    if (!source) return null;
-    const tip = await git(["rev-parse", "-q", "--verify", "--end-of-options", `${source.branch}^{commit}`]);
-    if (tip.code !== 0) return null;
-    const fork = await git(["merge-base", base, source.branch]);
-    const names = fork.code === 0 ? await git([...DIFF, "--name-only", "-z", fork.stdout.trim(), source.branch, "--"]) : null;
-    return names?.code === 0 ? { source, count: names.stdout.split("\0").filter(Boolean).length } : null;
-  }
-
-  // The pull request whose head is `branch`, as { base, number, state, url }, through gh in the
-  // checkout, asked at most every PR_BASE_EVERY; null with no pull request, no gh, or a failure.
-  async pullRequest(root, branch) {
-    if (!this.prs) this.prs = new Map();
-    const key = `${root}\0${branch}`, held = this.prs.get(key);
-    if (held && Date.now() - held.at < PR_BASE_EVERY) return held.pr;
-    const answer = await exec("gh", ["pr", "view", branch, "--json", "baseRefName,number,state,url"], { cwd: root, timeout: 15000 }).catch(() => null);
-    let pr = null;
-    try {
-      const said = answer?.code === 0 ? JSON.parse(answer.stdout) : null;
-      if (said) pr = { base: said.baseRefName || null, number: said.number, state: said.state, url: said.url };
-    } catch { pr = null; }
-    this.prs.set(key, { at: Date.now(), pr });
-    return pr;
-  }
-
-  // The latest main-thread cwd of the session's transcript (~/.claude/projects/*/<id>.jsonl), read
-  // from its last TAIL bytes; null without one.
-  async transcriptCwd(id) {
-    if (!id) return null;
-    if (!this.transcripts) this.transcripts = new Map();
-    let file = this.transcripts.get(id);
-    if (!file) {
-      for (const dir of await readdir(`${CLAUDE()}/projects`).catch(() => [])) {
-        const guess = `${CLAUDE()}/projects/${dir}/${id}.jsonl`;
-        if (await exists(guess)) { file = guess; break; }
-      }
-      if (!file) return null;
-      this.transcripts.set(id, file);
-    }
-    const bytes = await readFile(file).catch(() => null);
-    if (!bytes) return null;
-    const from = Math.max(0, bytes.length - TAIL);
-    // Whole lines only: from the first line that starts inside the tail.
-    const start = from === 0 ? 0 : bytes.indexOf(10, from) + 1;
-    return start > 0 || from === 0 ? latestCwd(utf8(bytes.subarray(start))) : null;
-  }
-
-  // The cwd Claude Code records for the session in ~/.claude/sessions/<pid>.json; null without one.
-  async sessionFileCwd(id) {
-    if (!id) return null;
-    const folder = `${CLAUDE()}/sessions`;
-    const names = (await readdir(folder).catch(() => [])).filter((f) => f.endsWith(".json"));
-    const files = await Promise.all(names.map(async (name) => {
-      try { return JSON.parse(await readFile(`${folder}/${name}`, "utf8")); } catch { return null; }
-    }));
-    return sessionCwd(files, id);
   }
 
   // A click on a line of the selected session's diff: the editor for a note on it.
@@ -1313,54 +1173,11 @@ export default class GitDiff extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); this.mark(f, cx); cx.notify(); }));
   }
 
-  // The text of one line: in pieces where words changed, so those are colored stronger.
-  text(doc, line, t, part, ends) {
-    if (part > 0 && (!ends || part >= ends.length)) return div();
-    const strong = line.kind === "+" ? t.successText + "50" : t.errorText + "50";
-    let pieces = doc.styles.get(lineKey(line));
-    const start = ends?.[part - 1] ?? 0, end = ends?.[part] ?? line.text.length;
-    if (!pieces) return div().flex_none().whitespace_nowrap().child(hard(line.text.slice(start, end)) || " ");
-    if (ends) pieces = wrap.clipPieces(pieces, start, end);
-    return h_flex().flex_none().children(pieces.map((p) => div().flex_none().whitespace_nowrap()
-      .when(Boolean(p.tone), (e) => e.text_color(t[toneColor[p.tone]]))
-      .when(p.marked, (e) => e.bg(strong).rounded(2)).child(hard(p.text))));
-  }
-
-  // The unchanged lines between two hunks, a click on which shows them, and the hunk's Stage or
-  // Unstage at the right (press()).
-  gap(doc, row, t) {
-    const hide = row.action === "hide", staging = this.hunkBusy?.doc === doc && this.hunkBusy.index === row.stage;
-    const reading = !hide && this.gapBusy?.doc === doc && this.gapBusy.hunk === row.hunk;
-    const count = hide ? row.showing : row.count - row.showing;
-    const words = row.kind === "hunk" ? "" : reading ? "Reading…" : `${hide ? "Hide " : ""}${count} unmodified line${count === 1 ? "" : "s"}`;
-    return h_flex().w_full().h(GAP).flex_none().px(10).gap(8).items_center().font_family(fonts.base).text_size(12).text_color(t.muted)
-      .when(row.stage !== undefined || Boolean(doc.oldBlob), (e) => e.cursor_pointer())
-      .child(div().flex_1().min_w(0).truncate().child(words))
-      .when(row.stage !== undefined, (e) => e.child(div().flex_none().w(STAGE).h(20).flex().items_center().justify_center().rounded(5).bg(t.raised).text_size(11)
-        .text_color(staging ? t.muted : t.foreground).child(staging ? "Updating…" : doc.stage?.staged ? "Unstage hunk" : "Stage hunk")));
-  }
-
-  // An added or removed line's background and the ink of its edge.
-  tint(kind, t) { return kind === "+" ? `${t.successText}26` : kind === "-" ? `${t.errorText}26` : null; }
-  edge(kind, t) { return kind === "+" ? t.successText : kind === "-" ? t.errorText : null; }
-
-  // A walkthrough step's lines (REVIEW_JUMP): the accent, faint, over whatever the line was.
-  lit(t) { return `${t.accent}38`; }
-
-  // A picked remark's rows under its line: the head (kind, line, decision), then its words.
-  remarkRow(row, t) {
-    const ink = row.decision === "approved" ? t.successText : row.decision === "rejected" ? t.muted : t.blocked;
-    return h_flex().w_full().h(ROW).flex_none().items_center().bg(t.raised).border_l(3).border_color(t.accent)
-      .pl(NUMBER).pr(10).font_family(fonts.base).text_size(11.5)
-      .child(div().min_w(0).truncate().text_color(row.head ? ink : t.foreground).when(row.head, (e) => e.font_semibold())
-        .when(!row.head && row.decision === "rejected", (e) => e.line_through()).child(hard(row.words)));
-  }
-
   // A file's rows: a picked remark's put under its line, kept while the same rows and mark show.
   shownRows(doc, side) {
     const rows = side ? doc.split : doc.unified;
     if (!this.marks(doc) || !this.mark.remark) return rows;
-    const columns = Math.max(40, Math.floor((this.room() - NUMBER - 20) / CHAR));
+    const columns = Math.max(40, Math.floor((this.room() - metrics.number - 20) / metrics.char));
     const c = this.remarkRows;
     if (c?.rows === rows && c.mark === this.mark && c.columns === columns) return c.out;
     const out = withRemark(rows, this.mark, side, columns);
@@ -1368,31 +1185,10 @@ export default class GitDiff extends View {
     return out;
   }
 
-  number(n, t, kind) {
-    return div().w(NUMBER).flex_none().pr(6).text_right().text_size(11).text_color(this.edge(kind, t) ?? t.dim).child(n === undefined || n === null ? "" : String(n));
-  }
-
-  // One line of code, or half of a row side by side: its edge, its numbers, its text.
-  line(el, doc, line, t, part, ends, lit, numbers) {
-    const bg = lit ? this.lit(t) : this.tint(line.kind, t), edge = this.edge(line.kind, t);
-    return el.items_center().when(Boolean(bg), (e) => e.bg(bg))
-      .child(div().w(STRIPE).h_full().flex_none().when(Boolean(edge), (e) => e.bg(edge)))
-      .children(numbers.map((n) => this.number(part ? null : n, t, line.kind)))
-      .child(div().w(AFTER).flex_none()).child(this.text(doc, line, t, part, ends));
-  }
-
-  codeRow(doc, { row, part, ends }, t) {
-    if (row.kind === "remark") return this.remarkRow(row, t);
-    if (row.kind === "gap" || row.kind === "hunk") return this.gap(doc, row, t);
-    const marks = this.marks(doc);
-    if (!isSplit(row)) return this.line(h_flex().w_full().h(ROW).flex_none(), doc, row, t, part, ends?.[0], marks && rowMarked(row, this.mark, false), [row.old, row.next]);
-    // A jump's lines are on one side: the left half for removed code, the right one else.
-    const half = (side, cuts, old) => {
-      const el = h_flex().flex_1().flex_basis(0).min_w(0).h_full().overflow_hidden();
-      if (!side) return el.bg(t.raised + "50");
-      return this.line(el, doc, side, t, part, cuts, marks && (this.mark.side === "old") === old && rowMarked(row, this.mark, true), [side.n]);
-    };
-    return h_flex().w_full().h(ROW).flex_none().child(half(row.left, ends?.[0], true)).child(div().w(1).h_full().flex_none().bg(t.border)).child(half(row.right, ends?.[1], false));
+  // A row of code with the picked lines it is one of, and what its file's hunks are busy with.
+  row(doc, item, t) {
+    const of = (busy) => (busy?.doc === doc ? busy : null);
+    return codeRow(doc, item, t, { mark: this.marks(doc) ? this.mark : null, staging: of(this.hunkBusy)?.index, reading: of(this.gapBusy)?.hunk });
   }
 
   // The width the diff has.
@@ -1411,8 +1207,8 @@ export default class GitDiff extends View {
       else if (!rows.length) say = f.mark === "D" ? "The file was deleted, and it was empty" : "No lines changed (only the file's mode, or it is empty)";
       else if (doc.cut) say = `Only the first ${diff.MOST} lines are shown`;
       if (this.wrap) {
-        const code = side ? (this.room() - 1) / 2 - NUMBER : this.room() - NUMBER * 2;
-        columns = Math.max(10, Math.floor((code - STRIPE - AFTER - 10) / CHAR));
+        const code = side ? (this.room() - 1) / 2 - metrics.number : this.room() - metrics.number * 2;
+        columns = Math.max(10, Math.floor((code - STRIPE - AFTER - 10) / metrics.char));
       }
     }
     const held = this.segments.get(id);
@@ -1427,7 +1223,7 @@ export default class GitDiff extends View {
   planNow() {
     const files = this.all();
     const digits = [...this.docs.values()].reduce((n, doc) => Math.max(n, String(doc.last).length), 3);
-    NUMBER = Math.ceil(digits * CHAR) + 10;
+    measure(digits);
     const made = files.map((f) => this.segment(f)), was = this.plan;
     const same = was && was.made.length === made.length && was.made.every((s, i) => s === made[i]);
     const plan = this.plan = same ? was : { ...stack(made), made, docs: new Map(made.map((m) => [m.id, m.doc])) };
@@ -1505,15 +1301,15 @@ export default class GitDiff extends View {
         out.push(item.kind === "head" ? this.header(t, f)
           : item.kind === "space" ? div().w_full().h(item.height)
           : item.kind === "say" ? div().w_full().h(item.height).px(14).pt(9).font_family(fonts.base).text_size(12).text_color(t.dim).child(item.words)
-          : this.codeRow(plan.docs.get(plan.ids[i]), item, t));
+          : this.row(plan.docs.get(plan.ids[i]), item, t));
       }
       return out;
     }).track_scroll(this.scroll).size_full().on_item_click((key, cx) => this.press(plan, Number(key), cx));
     const widest = this.wrap ? 0 : Math.max(0, ...[...this.docs.values()].filter((d) => this.mode !== "split" || d.oneSided).map((d) => d.widest));
-    const width = widest ? NUMBER * 2 + STRIPE + AFTER + (widest + 2) * CHAR : 0;
+    const width = widest ? metrics.number * 2 + STRIPE + AFTER + (widest + 2) * metrics.char : 0;
     return v_flex().size_full().min_h(0)
       .child(this.header(t, top, true))
-      .child(div().id("gd-lines").flex_1().min_h(0).relative().font_family(MONO).text_size(SIZE)
+      .child(div().id("gd-lines").flex_1().min_h(0).relative().font_family(metrics.face).text_size(SIZE)
         .on_mouse_down("left", (e) => { this.fromRight = e.bounds ? (e.bounds.x + e.bounds.width - e.position.x) / (Number(settings()?.zoom) || 1) : Infinity; })
         .on_mouse_up("left", (_e, cx) => this.scrolled(cx))
         .on_scroll_wheel((_e, cx) => this.scrolled(cx))
@@ -1544,7 +1340,7 @@ export default class GitDiff extends View {
     if (this.note) return this.note.render(cx);
     if (this.own) return this.own.render(cx);
     this.reviewState = this.reviewKey ? shared(this.reviewKey) : null;
-    face();
+    face(installedFonts());
     this.title(cx);
     for (const [name, value] of Object.entries(this.pending)) localStorage.setItem(name, value);
     this.pending = {};
