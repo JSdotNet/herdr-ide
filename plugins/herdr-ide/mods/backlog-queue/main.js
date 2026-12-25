@@ -22,7 +22,6 @@ import { progressOf, segmentsOf } from "./progress.js";
 const POLL_MS = 5_000;
 // After a failure (the app closed, no grant) it backs off to this.
 const RETRY_MS = 30_000;
-const STUCK_MS = 60_000;
 // Read by backlog-area's rail for its count.
 export const SHARED = "backlog.queue";
 // The header's Dispatch switch click: { paused, at }. Taken once, and only while fresh.
@@ -44,7 +43,7 @@ const KIND_GLYPHS = {
 
 export default class Queue extends View {
   init(_props, cx) {
-    this.client = new BacklogClient(props()?.build);
+    this.client = new BacklogClient(props()?.build, (ms) => cx.sleep(ms));
     this.requests = [];
     this.deliveries = [];
     this.paused = false;
@@ -80,9 +79,7 @@ export default class Queue extends View {
   }
 
   refresh(cx) {
-    // A read the listener never answers (fetch has no timeout) is given up after STUCK_MS, so one
-    // hung request cannot stop the polling for good.
-    if (this.busy && Date.now() - this.busy < STUCK_MS) return;
+    if (this.busy) return;
     const run = (this.busy = Date.now());
     const generation = this.generation;
     cx.spawn(async (cx) => {
@@ -116,15 +113,16 @@ export default class Queue extends View {
 
   // An entry request's title, read once per entry; a plan request is named by its tag.
   async resolveTitles(requests) {
-    for (const r of requests) {
-      if (r.kind !== "entry" || !r.entryId || this.titles.has(r.entryId)) continue;
+    const unnamed = new Set(requests.filter((r) => r.kind === "entry" && r.entryId && !this.titles.has(r.entryId)).map((r) => r.entryId));
+    // Together, so a listener that stops answering costs one time limit, not one per entry.
+    await Promise.all([...unnamed].map(async (id) => {
       try {
-        const item = await this.client.call("read_item", { id: r.entryId });
-        this.titles.set(r.entryId, item?.title ?? r.entryId);
+        const item = await this.client.call("read_item", { id });
+        this.titles.set(id, item?.title ?? id);
       } catch {
         // Not kept: the next read tries again.
       }
-    }
+    }));
   }
 
   // Each plan request's entries, read again on every poll so its bar moves as entries finish.

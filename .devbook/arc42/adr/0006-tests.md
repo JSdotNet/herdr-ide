@@ -47,8 +47,8 @@ Three rules hold a session back, and each needs a test that fails when the rule 
 **CI runs on Linux only.** Tests that need Windows are skipped there, so they run only on a developer's
 machine.
 
-**The proof is still to be done.** All three rules have tests, but nobody has recorded switching each rule
-off to see them fail.
+**The proof runs with the tests.** `safety-rules.test.mjs` switches each rule off in a copy of the plugin
+and expects the tests that guard it to fail. It adds about 20 seconds.
 
 ## History
 

@@ -138,7 +138,7 @@ export default class DeliveryTab extends View {
   init(_props, cx) {
     this.view = (props() ?? {}).view === "plan" ? "plan" : "run";
     this.tab = this.view === "plan" ? "plan" : "delivery";
-    this.backlog = new BacklogClient();
+    this.backlog = new BacklogClient(null, (ms) => cx.sleep(ms));
     // Delivery: { mode: "task", address, cwd, worktree, sessionId, listedAt, run, runs, branch, pr, prAt };
     // Plan: { mode: "plan", address, tag, cwd, sessionId, subagents, metasAt, agentEntries, entries, runs, prs, file, items, fileAt, base, baseAt, key },
     // file as readPlan answers it, null before the first read;

@@ -55,7 +55,6 @@ const SPEND = () => `${appHome()}/mods/backlog-topbar/quota-spend.mjs`;
 const SETTINGS_TAB = "backlog.settingsTab";
 // After a failure (the app closed, no grant) the bell backs off to this.
 const RETRY_MS = 30_000;
-const STUCK_MS = 60_000;
 const TICK_MS = 60_000;
 // The error reporter, which ends at once while the person's switch is off. See ADR 0002.
 const REPORT_MS = 600_000;
@@ -77,7 +76,7 @@ function own(el) {
 
 export default class TopBar extends View {
   init(_props, cx) {
-    this.client = new BacklogClient(props()?.build);
+    this.client = new BacklogClient(props()?.build, (ms) => cx.sleep(ms));
     this.error = null;
     this.signature = null;
     this.busy = 0;
@@ -267,8 +266,7 @@ export default class TopBar extends View {
   // --- Needs you -------------------------------------------------------------------------------
 
   refresh(cx) {
-    // A read the listener never answers (fetch has no timeout) is given up after STUCK_MS.
-    if (this.busy && Date.now() - this.busy < STUCK_MS) return;
+    if (this.busy) return;
     const started = (this.busy = Date.now());
     cx.spawn(async (cx) => {
       try {

@@ -112,13 +112,17 @@ const reply = await fetch(`http://127.0.0.1:${port}/mcp`, {
 });
 ```
 
+herdr's `fetch` has no time limit, so the client every mod shares, `backlog.js`, gives each call 30
+seconds (`answer-in-time.js`), counted by the view's `cx.sleep`. A read that runs out is read again at the next poll.
+A call that changes something is never sent again: its error says that it may have arrived.
+
 ## pr-walkthrough
 
 `skills/pr-walkthrough` walks the person through a teammate's pull request before they review it:
 what changed and why, as three to seven ordered steps tied to files and lines, talked through in
 chat one step at a time. It is user-invoked (`/herdr-ide:pr-walkthrough <pull request>`),
 explains and never judges, posts nothing to GitHub, and never checks out, edits or runs the branch,
-so it is no flow and never meets the delivery gate.
+so it changes no repository.
 
 `assets/walkthrough.mjs <command> <pull request>` does every read and write; the skill names only
 its commands, and a bare number means the checkout's `origin`, read with git, not gh:
@@ -305,6 +309,21 @@ Apache-2.0 project) and says in `CHANGES.md` where it came from and what changed
 | `mods/backlog-changes` | Power Tools `git-diff` at `a611f0b` | The selected session's diff, and notes on its lines the session reads with a command ([The Changes tab](#the-changes-tab)) |
 | `mods/backlog-artifacts` | Power Tools `file-editor` at `a611f0b`, its HTML preview alone | The Artifacts tab ([Artifacts](#artifacts)); its `html-preview.py` found no Chrome on Windows, which keeps it off `PATH` |
 | `mods/backlog-sessions`, its `commands.js`, `composer.js` and the / menu in `view.js` alone | Herdr Zoo `claude-chat` at `b5f79d4`, by way of `mods/backlog-chat` | The New session box's / menu ([New session](#new-session)); the rest of the mod is Backlog's own |
+
+## Shared files
+
+herdr lets a mod import only from its own folder, so what several mods, scripts and skills need is
+copied. `shared-files.json` names each file to edit, its copies and why they share it. After an edit, run:
+
+```bash
+node plugins/herdr-ide/scripts/copy-shared-files.mjs
+```
+
+It overwrites every copy that differs; `--check` only names them and exits 1.
+`tests/shared-copies.test.mjs` fails on a stale copy, and on two equal code files that the list does
+not name. `backlog-theme.js` is not in the list: [its generator](#the-backlog-theme) copies it.
+`tests/mod-structure.test.mjs` fails on an import that leaves a mod's folder, and on a `main.js` that
+grew past its line limit.
 
 ## The Changes tab
 
@@ -1429,6 +1448,7 @@ launcher's own pid, the time, the base64 argv and folder, and a SHA-256 over the
 terminal's `OSC7577_TOKEN`. `docs/rehearsal.md` records the run that proved it.
 
 The launcher answers no dialog Claude Code shows and records no workspace trust for it.
+`#Requires` makes Windows PowerShell 5.1 refuse the script.
 `tests/start-claude.test.mjs` runs it in PowerShell 7 to hold the refusal, the resume
 command's flags and the host-plugin overlay. Its three `--backlog-review` tests run wherever
 PowerShell 7 is, off Windows too, against a shell-script stand-in for `claude`.
@@ -1454,7 +1474,7 @@ It is off until the person makes `<herdr app home>/herdr-ide/error-reporting.jso
 | Source | Recorded | Left out |
 | --- | --- | --- |
 | herdr's error list (`herdr-app status`) | A mod of `mods.lock.json` or the `backlog` layout that fails | Every other mod, layout and settings file |
-| `scripts/install-mods.mjs` | A copy or a mod check that failed | No connection, and no `git` or `herdr-app` to run |
+| `scripts/install-mods.mjs` | A copy or a mod check that failed | An `ExpectedFailure`: no connection, and no `git` or `herdr-app` to run or none that ends within 60 seconds |
 | `scripts/start-claude.ps1` | An error that ends the start | A refused option, no `claude` on `PATH`, and how `claude` itself ended |
 
 `scripts/report-errors.mjs` does the work. The lock file installs it in `<herdr app home>/bin/` with its

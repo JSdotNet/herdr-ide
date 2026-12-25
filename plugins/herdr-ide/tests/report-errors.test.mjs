@@ -326,6 +326,21 @@ test("the installer does not record what no change here can mend", (t) => {
   assert.deepEqual(w.list("inbox"), []);
 });
 
+test("the installer keeps an unreachable server apart from a commit that is not there", (t) => {
+  const gallery = { kind: "mod", name: "gal", source: "github:acme/gal", path: "gal", commit: "a".repeat(40) };
+  const from = (base) => {
+    const w = world(t);
+    w.env.BACKLOG_HERDR_GITHUB_BASE = base;
+    const ran = install(w, plugin(w, [gallery]));
+    assert.equal(ran.status, 1, ran.stderr);
+    assert.match(JSON.parse(ran.stdout).errors.join(), /^mod gal: git fetch/, "the person is told either way");
+    return w.list("inbox").length;
+  };
+  // Port 9 of this machine: nothing listens there.
+  assert.equal(from("http://127.0.0.1:9"), 0);
+  assert.equal(from("file:///no-such-folder"), 1);
+});
+
 const PWSH = (() => {
   const r = spawnSync("pwsh", ["-NoLogo", "-NoProfile", "-Command", "(Get-Process -Id $PID).Path"], { encoding: "utf8" });
   return r.status === 0 ? r.stdout.trim() : null;
