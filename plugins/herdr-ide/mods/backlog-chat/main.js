@@ -957,7 +957,7 @@ export default class ClaudeChat extends View {
     // Backlog: the session the menu picked, Backlog's session titles and its open questions for
     // the shown session, with the card's own pick and words.
     this.follow = {};
-    this.backlog = new BacklogClient(props()?.build);
+    this.backlog = new BacklogClient(props()?.build, (ms) => cx.sleep(ms));
     this.titles = []; this.titlesAt = 0;
     this.bq = []; this.bqAt = 0; this.bqNext = 0; this.bqBusy = 0; this.bqError = null;
     this.bqPicked = []; this.bqProblem = null; this.bqSending = false;
@@ -1649,8 +1649,7 @@ export default class ClaudeChat extends View {
     const none = bellSaysNone(shared(NEEDS_YOU), id);
     if (none) return this.showQuestions(cx, [], null);
     if (Date.now() < this.bqNext || Date.now() - this.bqAt < BACKLOG_MS) return;
-    // A read the listener never answers (fetch has no timeout) is given up after a minute.
-    if (this.bqBusy && Date.now() - this.bqBusy < 60_000) return;
+    if (this.bqBusy) return;
     const started = (this.bqBusy = this.bqAt = Date.now());
     // A read started before an answer or a session switch is dropped when it lands.
     const gen = this.bqGen;

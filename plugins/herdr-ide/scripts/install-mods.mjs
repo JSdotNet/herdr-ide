@@ -31,7 +31,7 @@ import {
   stampText,
   targetOf,
 } from "../mods/backlog-area/mods-update.js";
-import { recordError } from "./error-record.mjs";
+import { ExpectedFailure, recordError } from "./error-record.mjs";
 
 function parseArgs(argv) {
   const opts = { plugin: null, home: null, herdrApp: "herdr-app", json: false };
@@ -99,11 +99,19 @@ function copyFile(source, target) {
   fs.copyFileSync(source, target);
 }
 
+const RUN_MS = 60_000;
+
+// A program that is not there, or does not answer in time, is no fault of this plugin.
 function run(command, args, options = {}) {
-  const r = spawnSync(command, args, { encoding: "utf8", windowsHide: true, ...options });
+  const r = spawnSync(command, args, { encoding: "utf8", windowsHide: true, timeout: RUN_MS, ...options });
+  if (r.error?.code === "ENOENT") throw new ExpectedFailure(`${command} is not installed, or not on PATH.`, { cause: r.error });
+  if (r.error?.code === "ETIMEDOUT") throw new ExpectedFailure(`${command} did not end within ${RUN_MS / 1000} seconds.`, { cause: r.error });
   if (r.error) throw r.error;
   return r;
 }
+
+// What git says when it cannot reach the server.
+const NO_CONNECTION = /could not resolve host|unable to access|timed out|connection (?:refused|reset)/i;
 
 // Fetches owner/repo at commit into a fresh temp folder once per run; answers the folder. The
 // checkout keeps the commit's bytes (no autocrlf), so a pinned mod lands as it was pinned.
@@ -117,27 +125,37 @@ function fetcher(tempRoot) {
     const url = `${base}/${entry.owner}/${entry.repo}.git`;
     for (const args of [["init", "-q"], ["fetch", "-q", "--depth", "1", url, entry.commit], ["-c", "advice.detachedHead=false", "-c", "core.autocrlf=false", "checkout", "-q", "FETCH_HEAD"]]) {
       const r = run("git", args, { cwd: dir });
-      if (r.status !== 0) throw new Error(`git ${args[0] === "-c" ? "checkout" : args[0]} ${url} at ${entry.commit} failed: ${(r.stderr || r.stdout).trim()}`);
+      if (r.status === 0) continue;
+      const said = (r.stderr || r.stdout).trim();
+      const Failure = args[0] === "fetch" && NO_CONNECTION.test(said) ? ExpectedFailure : Error;
+      throw new Failure(`git ${args[0] === "-c" ? "checkout" : args[0]} ${url} at ${entry.commit} failed: ${said}`);
     }
     fetched.set(key, dir);
     return dir;
   };
 }
 
+// { ok, output }, and `expected` when the checker itself could not run.
 function check(herdrApp, folder) {
   const [command, args] = herdrApp.endsWith(".mjs")
     ? [process.execPath, [herdrApp, "check", folder]]
     : [herdrApp, ["check", folder]];
   try {
-    const r = run(command, args, { timeout: 60000 });
+    const r = run(command, args);
     return { ok: r.status === 0, output: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
   } catch (e) {
-    return { ok: false, output: String(e?.message ?? e) };
+    return { ok: false, output: String(e?.message ?? e), expected: e instanceof ExpectedFailure };
   }
 }
 
-export function install({ plugin, home, herdrApp = "herdr-app" }) {
+// `onFault` is told each failure that is the plugin's own, as { mod, message }: mod null for the
+// installation itself. An ExpectedFailure is in the summary only.
+export function install({ plugin, home, herdrApp = "herdr-app", onFault = () => {} }) {
   const summary = { version: null, copied: [], removed: [], checks: [], errors: [], stamped: false };
+  const failed = (e, message = e.message) => {
+    summary.errors.push(message);
+    if (!(e instanceof ExpectedFailure)) onFault({ mod: null, message });
+  };
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "backlog-herdr-mods-"));
   try {
     summary.version = JSON.parse(fs.readFileSync(path.join(plugin, ".claude-plugin", "plugin.json"), "utf8")).version ?? null;
@@ -154,12 +172,14 @@ export function install({ plugin, home, herdrApp = "herdr-app" }) {
         } else copyFile(source, target);
         summary.copied.push(`${entry.kind}:${entry.name}`);
       } catch (e) {
-        summary.errors.push(`${entry.kind} ${entry.name}: ${e.message}`);
+        failed(e, `${entry.kind} ${entry.name}: ${e.message}`);
       }
     }
     if (herdrApp !== "none") {
       for (const entry of entries.filter((e) => e.kind === "mod" && summary.copied.includes(`mod:${e.name}`))) {
-        summary.checks.push({ name: entry.name, ...check(herdrApp, targetOf(entry, home)) });
+        const { ok, output, expected } = check(herdrApp, targetOf(entry, home));
+        summary.checks.push({ name: entry.name, ok, output });
+        if (!ok && !expected) onFault({ mod: entry.name, message: output });
       }
     }
     const passed = summary.errors.length === 0 && summary.checks.every((c) => c.ok) && summary.copied.length === entries.length;
@@ -168,27 +188,21 @@ export function install({ plugin, home, herdrApp = "herdr-app" }) {
       fs.mkdirSync(path.dirname(stamp), { recursive: true });
       fs.writeFileSync(stamp, stampText({ version: summary.version, at: new Date().toISOString() }));
       summary.stamped = true;
-    } else if (passed) summary.errors.push("plugin.json names no version, so nothing was stamped.");
+    } else if (passed) failed(new Error("plugin.json names no version, so nothing was stamped."));
   } catch (e) {
-    summary.errors.push(e.message);
+    failed(e);
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
   return summary;
 }
 
-// What a change to this plugin cannot mend: no connection, or no git or herdr-app to run.
-const NOT_OURS = /could not resolve host|unable to access|timed out|ETIMEDOUT|spawnSync \S+ ENOENT/i;
-
-// Records why an update failed, for report-errors.mjs. See ADR 0002.
-function recordFailure(summary, home) {
-  const pluginVersion = summary.version;
-  for (const message of summary.errors.filter((e) => !NOT_OURS.test(e))) {
-    recordError({ component: "scripts/install-mods.mjs", operation: "install", kind: "InstallError", message, urgent: true, pluginVersion }, { home });
-  }
-  for (const { name, output } of summary.checks.filter((c) => !c.ok && !NOT_OURS.test(c.output))) {
-    recordError({ component: `mods/${name}`, operation: "check", kind: "LoadError", message: output, stack: output, urgent: true, pluginVersion }, { home });
-  }
+// Records one of the plugin's own failures, for report-errors.mjs. See ADR 0002.
+function recordFault({ mod, message }, pluginVersion, home) {
+  const what = mod
+    ? { component: `mods/${mod}`, operation: "check", kind: "LoadError", stack: message }
+    : { component: "scripts/install-mods.mjs", operation: "install", kind: "InstallError" };
+  recordError({ ...what, message, urgent: true, pluginVersion }, { home });
 }
 
 function main() {
@@ -201,9 +215,10 @@ function main() {
   }
   const plugin = path.resolve(opts.plugin ?? path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
   const home = path.resolve(opts.home ?? appHomeFrom(process.env, os.homedir()));
-  const summary = install({ plugin, home, herdrApp: opts.herdrApp });
+  const faults = [];
+  const summary = install({ plugin, home, herdrApp: opts.herdrApp, onFault: (fault) => faults.push(fault) });
   const failed = !summary.stamped;
-  if (failed) recordFailure(summary, home);
+  for (const fault of faults) recordFault(fault, summary.version, home);
   if (opts.json) process.stdout.write(`${JSON.stringify(summary)}\n`);
   else {
     process.stdout.write(`Backlog herdr mods ${summary.version ?? "(unknown version)"} into ${home}\n`);

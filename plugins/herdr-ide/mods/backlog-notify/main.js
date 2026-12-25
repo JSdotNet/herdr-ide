@@ -46,7 +46,6 @@ const unexpected = unexpectedOf("backlog-notify", { appHome, checking, exec, rea
 // How often the page reads Backlog while it shows, and how long after a failure.
 const POLL_MS = 5_000;
 const RETRY_MS = 30_000;
-const STUCK_MS = 60_000;
 const TICK_MS = 1_000;
 // How often the menu's bell mode redraws so its rows' ages ("2m", "1h") stay current.
 const AGES_MS = 30_000;
@@ -62,7 +61,7 @@ export default class Notifications extends View {
       cx.timer.every(AGES_MS, (cx) => { if (app()?.visible !== false) cx.notify(); });
     }
     if (this.role !== "page") return;
-    this.client = new BacklogClient(p.build);
+    this.client = new BacklogClient(p.build, (ms) => cx.sleep(ms));
     // Every question list_needs_you answered; `open` is those the filters let through, in the list's order.
     this.all = [];
     this.loaded = false;
@@ -112,8 +111,7 @@ export default class Notifications extends View {
   }
 
   read(cx) {
-    // A read the listener never answers (fetch has no timeout) is given up after STUCK_MS.
-    if (this.busy && Date.now() - this.busy < STUCK_MS) return;
+    if (this.busy) return;
     const started = (this.busy = Date.now());
     // The pick as the read finds it: one made while the read is out is not settled over.
     const pickedAt = shared(PICKED)?.at ?? null;

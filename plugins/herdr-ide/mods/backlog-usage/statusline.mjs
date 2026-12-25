@@ -99,7 +99,7 @@ export function cmdLine(cmd, args) {
 // Runs the next statusline command with the same stdin; its stderr passes through to ours.
 // → { out, code }. On Windows through the shell, so a .cmd runs.
 export function chain(cmd, args, input) {
-  const opts = { input, encoding: 'utf8', windowsHide: true };
+  const opts = { input, encoding: 'utf8', windowsHide: true, timeout: 30_000 };
   const r = process.platform === 'win32'
     ? spawnSync(cmdLine(cmd, args), { ...opts, shell: true, windowsVerbatimArguments: true })
     : spawnSync(cmd, args, opts);
