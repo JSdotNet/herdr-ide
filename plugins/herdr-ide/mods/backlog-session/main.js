@@ -5,7 +5,9 @@
 // what its context holds, and the artifacts it published. It follows the header's rule
 // (./session.js followedSessionAddress): the session picked in the menu (`backlog.selectedSession`)
 // while focus stays on its tab, else the focused tab's agent. backlog-area hides the pane on the
-// Notifications page. It sits flat on the session's canvas;
+// Notifications page. From a switch until the new session's transcript is read the pane is empty
+// (./session.js paneShows), so it never shows one session's facts under another's name.
+// It sits flat on the session's canvas;
 // the layout's divider on its left is its edge and its drag handle.
 //
 // The task list, context, artifacts, branch and worktree come from the session's Claude Code
@@ -41,7 +43,7 @@ import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import { design, fonts, hoverButton, hoverItem, message, palette } from "./backlog-theme.js";
 import {
   SELECTED, branchPullRequest, changesNothing, contextBreakdown, emptyFacts, followedSessionFrom, foldSubagentText, foldText, formatShare, formatTokens,
-  ASK_GITHUB_MS, COUNT_CHANGES_MS, changesFromShortstat, checksLook, createPrState, createPrText, diffBase, formatCount, ghArguments, githubTarget, labelledSession, linesFromGrep, looseChanges,
+  ASK_GITHUB_MS, COUNT_CHANGES_MS, changesFromShortstat, checksLook, createPrState, createPrText, diffBase, formatCount, ghArguments, githubTarget, labelledSession, linesFromGrep, looseChanges, paneShows,
   prLook, prOpened, pullRequestFromGh, resolveWindow, samePullRequest, sessionEntry, shouldAskGitHub, shownPullRequests, taskLook, windowLabel, worktreeText,
 } from "./session.js";
 import {
@@ -60,7 +62,7 @@ const TICK_MS = 2_000;
 const IDLE_MS = 15_000;
 // A terminal's session is looked up again this often: /clear starts a new transcript.
 const LOCATE_MS = 60_000;
-// At most this much of a transcript is decoded per tick; a long one catches up over a few ticks.
+// At most this much of a transcript is decoded per read; a long one takes several reads.
 const CHUNK = 4 * 1024 * 1024;
 // The sub-agent transcripts are looked at again at least this often while the main one is quiet.
 const SUBAGENTS_MS = 10_000;
@@ -113,7 +115,10 @@ async function sessionUnder(address) {
 }
 
 // A shown session's state that is read from its files and from GitHub, before any is read.
-const unread = () => ({ entry: null, side: new Map(), sideAt: 0, nudgesSeen: 0, github: null, prUrls: [], primed: false, opened: null, changes: null, changesSeen: 0 });
+// `read`: its transcript was read to the end once; `primed`: GitHub and the checkout were asked once
+// too. `problem` is what to say instead, its tone "info" for a terminal with no session or transcript
+// yet, "error" for a failure.
+const unread = () => ({ read: false, problem: null, problemTone: "error", entry: null, side: new Map(), sideAt: 0, nudgesSeen: 0, github: null, prUrls: [], primed: false, opened: null, changes: null, changesSeen: 0 });
 
 // A session's transcript, under whichever Claude folder it ran in.
 async function transcriptOf(sessionId, cwd) {
@@ -163,14 +168,12 @@ const ESTIMATE_TIP = "Estimated: counted from characters and scaled to the measu
 
 export default class SessionSidebar extends View {
   init(_props, cx) {
-    // The terminal shown and what is known of it: { address, sessionId, locatedAt, file, pos, facts }.
+    // The terminal shown and what is known of it: { address, sessionId, locatedAt, file, pos, facts,
+    // settings, … } (follow, unread). A read holds on to the one it began with, so a read that ends
+    // after a switch changes nothing of the session shown by then.
     this.shown = null;
-    this.problem = null;
-    // "info" for a terminal with no session or transcript yet, "error" for a failure.
-    this.problemTone = "error";
-    this.busy = false;
-    // The Claude Code settings read for the shown session's folder: { cwd, at, list }.
-    this.settings = { cwd: undefined, at: 0, list: [] };
+    // The `shown` being read, null while none is.
+    this.busy = null;
     // The Context rows opened in place, by key.
     this.open = new Set();
     // The Context section folded to its heading; it opens expanded.
@@ -208,37 +211,43 @@ export default class SessionSidebar extends View {
     return followedSessionFrom(shared(SELECTED), focused(), agents());
   }
 
+  // Drops what was shown for the session at `address`, or for none. Answers whether it was another.
+  follow(address) {
+    if ((this.shown?.address ?? null) === address) return false;
+    // `settings`: the Claude Code settings read for the session's folder.
+    this.shown = address && { address, sessionId: null, locatedAt: 0, file: null, pos: 0, facts: emptyFacts(), settings: { cwd: undefined, at: 0, list: [] }, ...unread() };
+    this.menu = null;
+    return true;
+  }
+
   tick(cx) {
-    if (this.busy || app()?.visible === false) return;
-    this.busy = true;
+    if (app()?.visible === false) return;
+    if (this.follow(this.address())) cx.notify();
+    const s = this.shown;
+    // One read at a time per session; a slow one for the session left behind holds nothing up.
+    if (!s || this.busy === s) return;
+    this.busy = s;
     cx.spawn(async (cx) => {
+      const draw = () => {
+        if (this.shown === s) cx.notify();
+      };
       try {
-        if (await this.refresh()) cx.notify();
+        if (await this.refresh(s, draw)) draw();
       } catch (e) {
-        this.problem = failure(e);
-        this.problemTone = "error";
-        cx.notify();
+        s.problem = failure(e);
+        s.problemTone = "error";
+        draw();
       } finally {
-        this.busy = false;
+        if (this.busy === s) this.busy = null;
       }
     });
   }
 
+  // Reads what is new of the session `s`; `draw` shows it before GitHub is asked, on its first read.
   // Answers whether anything shown changed.
-  async refresh() {
-    const address = this.address();
-    if (!address) {
-      const had = this.shown !== null;
-      this.shown = null;
-      return had;
-    }
+  async refresh(s, draw) {
+    const { address } = s;
     let changed = false;
-    if (this.shown?.address !== address) {
-      this.shown = { address, sessionId: null, locatedAt: 0, file: null, pos: 0, facts: emptyFacts(), ...unread() };
-      this.problem = null;
-      changed = true;
-    }
-    const s = this.shown;
     if (!s.sessionId || Date.now() - s.locatedAt > LOCATE_MS) {
       const terminal = terminals().find((t) => t.address === address);
       const id = labelledSession(terminal) ?? (await sessionUnder(address).catch(() => null));
@@ -248,9 +257,9 @@ export default class SessionSidebar extends View {
         changed = true;
       }
       if (!id) {
-        if (this.problem === null) changed = true;
-        this.problem = "No Claude session runs in this terminal.";
-        this.problemTone = "info";
+        if (s.problem === null) changed = true;
+        s.problem = "No Claude session runs in this terminal.";
+        s.problemTone = "info";
         return changed;
       }
     }
@@ -258,50 +267,62 @@ export default class SessionSidebar extends View {
       const pane = panes().find((p) => p.terminal === address);
       s.file = await transcriptOf(s.sessionId, pane?.cwd ?? null);
       if (!s.file) {
-        this.problem = "No transcript yet: the session has not said anything.";
-        this.problemTone = "info";
+        s.problem = "No transcript yet: the session has not said anything.";
+        s.problemTone = "info";
         return true;
       }
     }
-    if (await this.readSettings(s.facts.cwd || panes().find((p) => p.terminal === address)?.cwd || null, claudeOf(s.file))) changed = true;
+    if (await this.readSettings(s, s.facts.cwd || panes().find((p) => p.terminal === address)?.cwd || null, claudeOf(s.file))) changed = true;
     // A whole transcript is read as bytes to find its new part, so an idle session whose herdr
     // state has not changed is read only every IDLE_MS.
     const agent = agents().find((a) => a.address === address);
     const stamp = `${agent?.status ?? "?"}:${agent?.since ?? ""}`;
-    if (s.pos > 0 && agent?.status !== "working" && stamp === s.stamp && Date.now() - s.readAt < IDLE_MS) return (await this.settle(s, address, false)) || changed;
+    if (s.read && agent?.status !== "working" && stamp === s.stamp && Date.now() - s.readAt < IDLE_MS) return (await this.settle(s, address)) || changed;
     s.stamp = stamp;
     s.readAt = Date.now();
     const shownFacts = (f) => JSON.stringify([f.tasks, f.context, f.artifacts, f.entryId, f.pullRequests, f.cwd, f.branch, f.contextRevision]);
     const before = shownFacts(s.facts);
-    let got = await claudeFs.readAfter(s.file, s.pos, CHUNK);
-    if (got?.text === null) {
-      Object.assign(s, { pos: 0, facts: emptyFacts(), ...unread() });
-      got = await claudeFs.readAfter(s.file, 0, CHUNK);
+    let grew = false;
+    let more = true;
+    while (more) {
+      let got = await claudeFs.readAfter(s.file, s.pos, CHUNK);
+      if (got?.text === null) {
+        Object.assign(s, { pos: 0, facts: emptyFacts(), ...unread() });
+        got = await claudeFs.readAfter(s.file, 0, CHUNK);
+      }
+      // Another session is shown by now: the rest of this one is not needed.
+      if (this.shown !== s) return false;
+      if (!got) throw new Error(`The transcript cannot be read: ${s.file}`);
+      grew ||= got.end > s.pos;
+      if (got.text) foldText(s.facts, got.text);
+      more = got.more && got.end > s.pos;
+      s.pos = got.end;
     }
-    if (!got) throw new Error(`The transcript cannot be read: ${s.file}`);
-    const grew = got.end > s.pos || got.more;
-    if (got.text) foldText(s.facts, got.text);
-    s.pos = got.end;
+    if (s.problem !== null) changed = true;
+    s.problem = null;
+    if (!s.read) {
+      s.entry = sessionEntry(s.facts, terminals().find((t) => t.address === address));
+      s.read = true;
+      draw();
+    }
     // Once a pull request is named the sub-agents are read at leisure: another may still open one.
     if ((grew && !s.facts.pullRequest) || Date.now() - s.sideAt > SUBAGENTS_MS) await this.readSubagents(s);
-    this.problem = null;
     changed = changed || before !== shownFacts(s.facts);
-    return (await this.settle(s, address, !got.more)) || changed;
+    return (await this.settle(s, address)) || changed;
   }
 
   // After the transcripts: the entry they name, what GitHub says of the pull request, and whether
-  // it just appeared. `caughtUp`: the main transcript was read to its end, so the pane is primed once
-  // this ends. Answers whether anything shown changed.
-  async settle(s, address, caughtUp) {
+  // it just appeared. The session is primed once this ends. Answers whether anything shown changed.
+  async settle(s, address) {
     const was = JSON.stringify(s.entry);
     s.entry = sessionEntry(s.facts, terminals().find((t) => t.address === address));
     const entry = was !== JSON.stringify(s.entry);
-    const idle = this.changesNothing();
+    const idle = this.changesNothing(s);
     const cleared = idle && (s.github !== null || s.changes !== null);
     if (cleared) Object.assign(s, { github: null, changes: null });
     const github = !idle && await this.readGitHub(s, address);
     const counted = !idle && await this.readChanges(s, address);
-    let changed = entry || cleared || github || counted;
+    let changed = entry || cleared || github || counted || !s.primed;
     const prs = idle ? [] : this.pullRequests(s);
     const urls = prs.map((pr) => pr.url);
     if (JSON.stringify(urls) !== JSON.stringify(s.prUrls)) {
@@ -311,7 +332,7 @@ export default class SessionSidebar extends View {
       s.prUrls = urls;
       changed = true;
     }
-    if (caughtUp) s.primed = true;
+    s.primed = true;
     return changed;
   }
 
@@ -331,9 +352,9 @@ export default class SessionSidebar extends View {
     }
   }
 
-  // Whether the shown session is an agent that changes no repository.
-  changesNothing() {
-    return changesNothing(terminals().find((t) => t.address === this.shown?.address));
+  // Whether the session `s` is an agent that changes no repository.
+  changesNothing(s) {
+    return changesNothing(terminals().find((t) => t.address === s.address));
   }
 
   // The rows' pull requests, with what GitHub said of each.
@@ -551,11 +572,11 @@ export default class SessionSidebar extends View {
 
   // The settings files for the session's folder and Claude folder, read again when either changes
   // and every LOCATE_MS — not every tick. Answers whether what they say changed.
-  async readSettings(cwd, claude) {
-    if (cwd === this.settings.cwd && claude === this.settings.claude && Date.now() - this.settings.at < LOCATE_MS) return false;
+  async readSettings(s, cwd, claude) {
+    if (cwd === s.settings.cwd && claude === s.settings.claude && Date.now() - s.settings.at < LOCATE_MS) return false;
     const list = await settingsFor(cwd, claude).catch(() => []);
-    const was = JSON.stringify(this.settings.list);
-    this.settings = { cwd, claude, at: Date.now(), list };
+    const was = JSON.stringify(s.settings.list);
+    s.settings = { cwd, claude, at: Date.now(), list };
     return was !== JSON.stringify(list);
   }
 
@@ -876,7 +897,7 @@ export default class SessionSidebar extends View {
   context(t, facts) {
     const resolved = resolveWindow({
       model: facts.model ?? facts.context?.model ?? null,
-      settings: this.settings.list,
+      settings: this.shown.settings.list,
       compactions: facts.compactions,
       tokens: facts.context?.tokens ?? null,
       configured: props()?.contextWindow ?? null,
@@ -976,16 +997,22 @@ export default class SessionSidebar extends View {
         this.line(t, `artifact-${i}`, "output", this.link(t, `artifact-link-${i}`, a.title, a.url), a.kind)));
   }
 
-  render(_cx) {
+  render(cx) {
     const t = palette(theme());
+    // Another session: drop the last one's facts in this very draw, and read the new one's at once,
+    // not on the next tick.
+    const address = this.address();
+    if (this.follow(address)) cx.timer.after(0, (cx) => this.tick(cx));
     // The pane belongs to the session, so it takes the session's canvas, not the chrome gray the
     // layout keeps for what lies outside a session, and draws no card: its sections lie flat.
     const root = v_flex().id("backlog-session").size_full()
       .bg(t.background).font_family(fonts.base).text_size(13).text_color(t.foreground).overflow_y_scrollbar();
     const card = v_flex().w_full().flex_none().py(8).px(4);
-    if (!this.shown) return root.child(card.child(this.muted(t, "Pick a session in the menu, or focus a Claude tab.")));
-    if (this.problem && !this.shown.file) return root.child(card.child(this.said(this.problem, this.problemTone)));
-    const facts = this.shown.facts;
+    const shows = paneShows(this.shown, address);
+    if (shows === "none") return root.child(card.child(this.muted(t, "Pick a session in the menu, or focus a Claude tab.")));
+    if (shows === "empty") return root;
+    const { facts, problem, problemTone } = this.shown;
+    if (shows === "problem") return root.child(card.child(this.said(problem, problemTone)));
     return root.child(card
       .child(this.entrySection(t))
       .child(this.rule(t))
@@ -996,7 +1023,7 @@ export default class SessionSidebar extends View {
       .child(this.tasks(t, facts))
       .child(this.rule(t))
       .child(this.outputs(t, facts))
-      .when(!this.changesNothing(), (el) => el.child(this.rule(t)).child(this.changesSection(t)))
-      .when(Boolean(this.problem), (el) => el.child(this.said(this.problem, this.problemTone))));
+      .when(this.shown.primed && !this.changesNothing(this.shown), (el) => el.child(this.rule(t)).child(this.changesSection(t)))
+      .when(Boolean(problem), (el) => el.child(this.said(problem, problemTone))));
   }
 }

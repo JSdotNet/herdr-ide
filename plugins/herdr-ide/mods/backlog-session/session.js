@@ -827,5 +827,16 @@ export function followedSessionFrom(selected, here, agentList) {
   return followedSessionAddress(selected, here?.agent ?? null, agentList, here?.tab ?? null);
 }
 
+// What the pane shows for the session at `address`, given what it holds (`shown`: { address, file,
+// read, problem }): "none" with no session to follow, "session" for its facts once its transcript was
+// read to the end, "problem" for why there are none, and "empty" until one of those is known, so
+// another session's facts, or half of this one's, never show.
+export function paneShows(shown, address) {
+  if (!address) return "none";
+  if (shown?.address !== address) return "empty";
+  if (shown.problem && !(shown.file && shown.read)) return "problem";
+  return shown.read ? "session" : "empty";
+}
+
 // A Claude projects/ folder name for a working folder, as Claude Code makes it.
 export const folderName = (cwd) => String(cwd ?? "").replace(/[^A-Za-z0-9]/g, "-");
