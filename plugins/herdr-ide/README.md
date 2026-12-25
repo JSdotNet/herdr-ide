@@ -501,6 +501,20 @@ tab cannot be shown, the tools column or the tab turned off in Layout settings o
 screen, it opens the conversation as any other card does; the running sub-agent chips over the box
 always do. `delivery-card.js` decides, held by `delivery-card.test.mjs`.
 
+A line over the box says what the session does, whenever no question or prompt card stands there
+(`status-line.js`, held by `status-line.test.mjs`). The first that applies:
+
+| Claude | The line |
+| --- | --- |
+| works | what Claude reports it is doing |
+| works, reporting only `1 shell still running` | the gate its delivery run waits at, else the background task by name |
+| works, reporting nothing | the tool call under way, else the running sub-agents, else *Thinking…* |
+| stopped, its delivery run at Personal Validation | *Waiting for your approval*, *Waiting for the project manager's approval*, or, for a run that asked nobody, *Waiting at* or, once parked, *Parked at Personal Validation*; each with the run's title |
+| stopped | *Finished 12:43*, or *Stopped 12:43* after an interrupt |
+
+The delivery run comes from [the run files](#the-run-files), every 15 seconds; a dev container's
+session has none. The spinner and **Stop** show only while Claude works.
+
 On Windows the microphone at the box's right end is the talk button: it puts the keyboard in the box
 and presses Win+H, which opens Windows voice typing there, and pressed again stops it. Windows
 listens in the person's input language and types the words at the caret; nothing is sent until Enter.
@@ -1196,8 +1210,8 @@ header and detail, held by `delivery.test.mjs`.
 ### The run files
 
 `mods/backlog-delivery/runs.js` answers a worktree's delivery runs, and one run by id, from the
-files the delivery surfaces write on this computer. The Delivery and Plan tabs, Projects and
-Notifications read through it, the last two through byte for byte copies
+files the delivery surfaces write on this computer. The Delivery and Plan tabs, Projects,
+Notifications and the chat read through it, the last three through byte for byte copies
 (`tests/shared-copies.test.mjs`). It only reads: no file is written, moved or deleted.
 
 | Written by | File |
@@ -1205,7 +1219,9 @@ Notifications read through it, the last two through byte for byte copies
 | The Backlog app | `~/.claude/backlog/<key>/runs/<runId>.json` |
 | The dashboard plugin | `~/.claude/delivery-surface-dashboard/<key>/runs/<runId>.json`, or `runs/<runId>.json` in the folder `DELIVERY_SURFACE_DASHBOARD_STATE_DIR` names |
 
-`<key>` is the worktree's folder name and eight hex digits of its path's SHA-1. The dashboard files a
+`<key>` is the worktree's folder name and eight hex digits of its path's SHA-1. The path is hashed as
+the session spelled it, so a Windows worktree has two keys, `D:\a\b`'s and `D:/a/b`'s, and both
+folders are read. The dashboard files a
 run under the folder it was started in, so the clone's folder is read beside the worktree's: a run
 there counts when it names a session of this worktree. In the clone itself, a run only the dashboard
 wrote counts when it names one of the clone's own sessions, or none. A run both surfaces wrote is

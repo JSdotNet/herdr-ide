@@ -30,6 +30,9 @@ import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows
 import { discoverSkills } from "./skills.js";
 import { VOICE_TOOLTIP, voiceNote, voiceScript } from "./voice.js";
 import { deliveryCommands, isDeliveryRun } from "./delivery-card.js";
+import { backgroundTitles, gateText, onlyBackground, statusLine } from "./status-line.js";
+import { RunFiles, placesOf } from "./runs.js";
+import { pickRun, worktreeKey } from "./run-state.js";
 import { queuePick, cancelPick, queuedFor, statusOf, idleSince, canApply, nextPick, prune, queuedLabel, QUEUED_FOOTER, QUEUED_TOOLTIP } from "./deferred-picks.js";
 import { ANNOTATED, annotatedFor, attachmentsFrom, clipboardResult, clipboardScript, composeMessage, containerTarget, dockerCopyArgs, viewerRequestId, nameOf, withAttachments, withReplacedAttachment, withoutAttachment } from "./attachments.js";
 import ImageViewer from "./image-viewer.js";
@@ -45,6 +48,8 @@ import { closesFence, fenceOpener, hardBreaks, linkCodePaths, linkPullRequests, 
 const BACKLOG_MS = 5_000;
 const BACKLOG_RETRY_MS = 30_000;
 const TITLES_MS = 60_000;
+// How often the shown session's delivery run is read again, for the line over the box.
+const RUN_MS = 15_000;
 
 const CLAUDE = `${home()}/.claude`;
 // The skills cache's key: the Claude folder (null for ~/.claude) and the session folder together.
@@ -54,6 +59,7 @@ const diskKey = (claude, folder) => `${claude ?? CLAUDE}|${folder}`;
 const claudeFoldersNow = claudeFoldersReader({ read: (path) => readTextFile(path), appHome, home: home() });
 // Those folders' files, an account's outside home included (./claude-files.js, backlog-agents' copy).
 const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
+const runFiles = new RunFiles({ files: claudeFs, exec, home: home() });
 // The chat's look, shared by every copy and kept across restarts; the ⚙ popup changes it.
 // size: the message text in px (the rest scales with it); font: "ui", "mono" (the terminals') or a family on this computer;
 // width: "full" or "narrow" (a readable column); groups: each tool group's rows "show" or
@@ -993,6 +999,8 @@ export default class ClaudeChat extends View {
     // Whether the shown agent's screen showed its turn over while herdr called it working
     // ({ address, over }, read each tick; see pickStatus).
     this.over = null;
+    // The shown session's delivery run and its background tasks' titles (./status-line.js).
+    this.deliveryRun = null; this.deliveryRunAt = 0; this.background = [];
     this.rowH = new Map(); this.seek = null;
   }
 
@@ -1808,6 +1816,7 @@ export default class ClaudeChat extends View {
     // The skills on disk for the shown session's folder, for the / and "+" menus.
     this.readDisk(cx);
     this.readOrigin(cx);
+    this.readDeliveryRun(cx);
     // Claude's own settings, for the effort a session starts on (see effortNow), every 30 s, and
     // at once when the shown session runs under another Claude folder (another account).
     const claudeNow = this.where?.claude ?? CLAUDE;
@@ -1873,6 +1882,7 @@ export default class ClaudeChat extends View {
             if (this.address !== address) return;
             this.items = []; this.tools = new Map(); this.skills = new Map(); this.subs = new Map(); this.trail = []; this.pos = 0; this.limit = PAGE;
             this.fill = null; forgetRuns(this.runsOpen, address);
+            this.deliveryRun = null; this.deliveryRunAt = 0; this.background = [];
             this.session = session; this.file = file; this.problem = file ? null : "No transcript yet: say something.";
             if (file) { await this.load(cx); if (!where.container) this.watch(file, cx); }
           } else if (where.container || this.stale || !claudeFs.inHome(this.file)) {
@@ -1891,8 +1901,12 @@ export default class ClaudeChat extends View {
         const over = text !== null && turnOver(text);
         const screen = agent.status === "blocked" ? await this.tail(address)
           : agent.status === "working" ? (over ? await this.boxText(address, text) : null) : await this.boxText(address);
+        // herdr's own list leaves the background tasks' titles out: hc get has them.
+        const background = agent.status === "working" && onlyBackground(this.reportOf(address))
+          ? backgroundTitles((await hc(["get", address]).catch(() => null))?.stdout ?? "") : [];
         if (this.address === address) {
           this.over = { address, over };
+          this.background = background;
           if (screenChanged(this.screen, screen)) this.screenScroll.scroll_to_item(1);
           this.screen = screen; this.screenAt = { address, at: tickAt };
         }
@@ -1913,7 +1927,7 @@ export default class ClaudeChat extends View {
     const queued = agent ? this.queuedNow(agent).map((q) => `${q.at}:${Boolean(q.acting)}`).join(",") : "";
     // A model / effort / mode pick queued, cancelled or taken off the queue to apply.
     const deferred = JSON.stringify(queuedFor(this.deferred, this.address));
-    return `${this.address}|${this.version}|${this.problem}|${this.screen}|${this.pending ? Date.now() > this.pending.until : ""}|${queued}|${this.modeSeen}|${deferred}`;
+    return `${this.address}|${this.version}|${this.problem}|${this.screen}|${this.pending ? Date.now() > this.pending.until : ""}|${queued}|${this.modeSeen}|${deferred}|${this.background.join("\n")}`;
   }
 
   async tail(address) {
@@ -2204,6 +2218,36 @@ export default class ClaudeChat extends View {
       this.origins.set(folder, { at: Date.now(), repository });
       cx.notify();
     });
+  }
+
+  // The shown session's own delivery run, every RUN_MS; none in a dev container, whose files are
+  // not this computer's.
+  readDeliveryRun(cx) {
+    const { cwd, sessionId } = this.session ?? {};
+    if (checking() || this.where?.container || !cwd || !sessionId || Date.now() - this.deliveryRunAt < RUN_MS) return;
+    this.deliveryRunAt = Date.now();
+    cx.spawn(async (cx) => {
+      const places = (this.runPlaces ??= new Map());
+      if (!places.has(cwd)) {
+        const out = await exec("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], { timeout: 10_000 }).catch(() => null);
+        if (out?.code !== 0) return;
+        places.set(cwd, placesOf(out.stdout));
+      }
+      const { worktree, clone } = places.get(cwd);
+      const runs = await runFiles.list(worktreeKey(worktree || cwd), { sessions: [sessionId], clone: clone ? worktreeKey(clone) : null }).catch(() => null);
+      if (!runs || this.session?.sessionId !== sessionId) return;
+      const id = sessionId.toLowerCase();
+      const own = pickRun(runs.filter((r) => r.sessionIds.some((s) => s.toLowerCase() === id)), id);
+      const said = gateText(this.deliveryRun);
+      this.deliveryRun = own;
+      if (gateText(own) !== said) cx.notify();
+    });
+  }
+
+  // What Claude reports it is doing, or null.
+  reportOf(address) {
+    const report = terminals().find((x) => x.address === address)?.report;
+    return typeof report === "object" ? report?.msg ?? null : null;
   }
 
   // The shown session's skills on disk, { plugins, skills }; empty in a dev container.
@@ -3364,13 +3408,19 @@ export default class ClaudeChat extends View {
           .child(div().flex_1())
           .child(this.button(t, "to-terminal", "Open terminal", () => this.toTerminal(agent.address))));
     }
-    if (agent.status !== "working") return null;
-    const report = terminals().find((x) => x.address === agent.address)?.report;
-    const msg = typeof report === "object" ? report?.msg : null;
-    return h_flex().gap(8).items_center().px(4).text_size(px(12)).text_color(t.muted)
-      .child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900))
-      .child(div().flex_1().min_w(0).truncate().child(this.stuck ? "Still working: Esc only stops Claude's own turn, not a background task (like /code-review). Stop that in the terminal." : msg || "Working…"))
-      .when(!this.stuck, (el) => el.child(this.button(t, "stop", "Stop", (_e, cx) => this.stop(cx))));
+    const line = statusLine({
+      status: agent.status, since: agent.since, msg: this.reportOf(agent.address), background: this.background,
+      subs: [...this.subs].filter(([id, s]) => subRunning(s, this.tools.get(id))).map(([, s]) => s.about || s.type || "Agent"),
+      items: this.items, describe: (item) => toolLine(item.name, item.input) || item.name, run: this.deliveryRun,
+    });
+    if (!line) return null;
+    const working = line.state === "working";
+    return h_flex().gap(8).items_center().px(4).text_size(px(12)).text_color(line.state === "waiting" ? t.foreground : t.muted)
+      .child(working
+        ? svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)
+        : div().size(7).flex_none().rounded(4).bg(line.state === "waiting" ? t.blocked : t.dim))
+      .child(div().flex_1().min_w(0).truncate().child(working && this.stuck ? "Still working: Esc only stops Claude's own turn, not a background task (like /code-review). Stop that in the terminal." : line.text))
+      .when(working && !this.stuck, (el) => el.child(this.button(t, "stop", "Stop", (_e, cx) => this.stop(cx))));
   }
 
   // The Stop button, and Esc in the chat while Claude works (bound in init; the find bar and the
