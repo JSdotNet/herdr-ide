@@ -165,8 +165,8 @@ for (const mod of localMods) {
   });
 }
 
-// Each mod that reports its own bugs carries the top bar's unexpected.js, and reports under its own name.
-for (const mod of localMods.filter((m) => !["mods/backlog-topbar", "mods/backlog-shaping"].includes(m))) {
+// Each mod that reports its own bugs (Shaping and Factory do not) carries the top bar's unexpected.js, and reports under its own name.
+for (const mod of localMods.filter((m) => !["mods/backlog-topbar", "mods/backlog-shaping", "mods/backlog-factory"].includes(m))) {
   test(`${mod}/unexpected.js is mods/backlog-topbar/unexpected.js, unchanged`, () => {
     const read = (m) => fs.readFileSync(path.join(ROOT, m, "unexpected.js"), "utf8").replace(/\r\n/g, "\n");
     assert.equal(read(mod), read("mods/backlog-topbar"), `edit mods/backlog-topbar/unexpected.js and copy it to ${mod}/unexpected.js`);
@@ -176,7 +176,7 @@ for (const mod of localMods.filter((m) => !["mods/backlog-topbar", "mods/backlog
 // The Tool panes header decides which tabs show (tool-tabs.js, held by its own tests); each pane
 // reports its content, and the Notifications page offers its review buttons, by the same rules from
 // its own copy.
-for (const mod of ["backlog-notify", "backlog-changes", "backlog-delivery", "backlog-artifacts", "backlog-devbook", "backlog-evidence"]) {
+for (const mod of ["backlog-notify", "backlog-changes", "backlog-delivery", "backlog-artifacts", "backlog-devbook", "backlog-evidence", "backlog-factory"]) {
   test(`mods/${mod}/tool-tabs.js is mods/backlog-area/tool-tabs.js, unchanged`, () => {
     const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "tool-tabs.js"), "utf8").replace(/\r\n/g, "\n");
     assert.equal(read(mod), read("backlog-area"), `edit mods/backlog-area/tool-tabs.js and copy it to mods/${mod}/tool-tabs.js`);

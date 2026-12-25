@@ -16,6 +16,7 @@
   { "kind": "mod", "name": "backlog-artifacts", "source": "local:mods/backlog-artifacts" },
   { "kind": "mod", "name": "backlog-delivery", "source": "local:mods/backlog-delivery" },
   { "kind": "mod", "name": "backlog-evidence", "source": "local:mods/backlog-evidence" },
+  { "kind": "mod", "name": "backlog-factory", "source": "local:mods/backlog-factory" },
   { "kind": "layout", "name": "backlog", "source": "local:layouts/backlog.json" },
   { "kind": "file", "name": "start-claude.ps1", "source": "local:scripts/start-claude.ps1" },
   { "kind": "file", "name": "report-errors.mjs", "source": "local:scripts/report-errors.mjs" },

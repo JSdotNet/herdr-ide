@@ -10,9 +10,10 @@ Go from a symptom to a cause with the evidence attached.
 
 ## Run it
 
-Nothing here starts on its own yet: a sample board and its `run` recipe are still to be added.
-Until then, reproduce a mod's fault with its `node --test` file, or in a running herdr. Reproduce
-it once, the narrowest way that shows it, and note the exact time.
+The sample board starts on its own, with the `run-herdr-board` skill
+(`.claude/skills/run-herdr-board/SKILL.md`); reproduce a fault in it there. The IDE does not:
+reproduce a mod's fault with its `node --test` file, or in a running herdr. Reproduce it
+once, the narrowest way that shows it, and note the exact time.
 
 ## Observe
 
