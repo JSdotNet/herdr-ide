@@ -11,7 +11,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
                 needsYou = component "Needs You" "The open questions, listed per project and answered on their own page." "herdr mod"
                 menu = component "Menu" "The shaping sessions, the long-running agents, and each repository's project manager and sessions." "herdr mods"
                 sessionViews = component "Session Views" "The selected session's chat and activity, and New session." "herdr mods"
-                toolPanes = component "Tool Panes" "The selected session's diff, devbook, artifacts, plan, delivery run and evidence." "herdr mods"
+                toolPanes = component "Tool Panes" "The selected session's diff, devbook, artifacts, plan, delivery run and evidence, and the factory map beside a project manager." "herdr mods"
                 queue = component "Queue" "Backlog's session requests on their way, the answers not yet delivered, and the Dispatch switch." "herdr mod"
                 usage = component "Agent Usage" "Token use, cost and pace against Claude's limits, per project." "herdr mod"
                 layout = component "Layout and Settings" "The window's areas, the settings dialog, and the installer of the pinned mods." "herdr mod, JSON, Node.js"
