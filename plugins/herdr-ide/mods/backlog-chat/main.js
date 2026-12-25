@@ -7,7 +7,8 @@
 // backlog-chat: Herdr Zoo's claude-chat with Backlog's parts (CHANGES.md). It follows the menu's
 // selected session (backlog.selected), names it in the header with its prefix and state, and
 // shows a question Backlog holds for it as a card answered through answer_question, so the same
-// question answered on the phone or in the Backlog app closes the card (./session.js).
+// question answered on the phone or in the Backlog app closes the card (./session.js). Over the box
+// it shows the session's delivery run waiting at Personal Validation, with Approve (./gate-bar.js).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, TextareaState, Textarea, InputState, Input, Popover, Popup, ScrollHandle, Scrollbar,
@@ -24,6 +25,8 @@ import COMMANDS from "./commands.js";
 import * as ask from "./question.js";
 import { BacklogClient } from "./backlog.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
+import { APPROVAL_SHOWN_MS, approveGate, boxUp, branchAndPullRequest, ownRun, placesReader } from "./gate.js";
+import { gateBar, gateKey, ownsGate } from "./gate-bar.js";
 import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE, pinnedPrompts, promptLine } from "./session.js";
 import { cleanScreen, promptGone, pickMono, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel, turnOver, screenHeight, SCREEN_LINE, SCREEN_PAD } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
@@ -31,8 +34,8 @@ import { discoverSkills } from "./skills.js";
 import { VOICE_TOOLTIP, voiceNote, voiceScript } from "./voice.js";
 import { deliveryCommands, isDeliveryRun } from "./delivery-card.js";
 import { backgroundTitles, gateText, onlyBackground, statusLine } from "./status-line.js";
-import { RunFiles, placesOf } from "./runs.js";
-import { pickRun, worktreeKey } from "./run-state.js";
+import { RunFiles } from "./runs.js";
+import { awaitsValidation } from "./run-state.js";
 import { queuePick, cancelPick, queuedFor, statusOf, idleSince, canApply, nextPick, prune, queuedLabel, QUEUED_FOOTER, QUEUED_TOOLTIP } from "./deferred-picks.js";
 import { ANNOTATED, annotatedFor, attachmentsFrom, clipboardResult, clipboardScript, composeMessage, containerTarget, dockerCopyArgs, viewerRequestId, nameOf, withAttachments, withReplacedAttachment, withoutAttachment } from "./attachments.js";
 import ImageViewer from "./image-viewer.js";
@@ -48,8 +51,11 @@ import { closesFence, fenceOpener, hardBreaks, linkCodePaths, linkPullRequests, 
 const BACKLOG_MS = 5_000;
 const BACKLOG_RETRY_MS = 30_000;
 const TITLES_MS = 60_000;
-// How often the shown session's delivery run is read again, for the line over the box.
-const RUN_MS = 15_000;
+// The shown session's delivery run, for the gate bar and the line over the box: its files are read
+// again this often, its worktree's runs listed this often, and its pull request asked for this often, only at the gate.
+const GATE_MS = 3_000;
+const GATE_LIST_MS = 15_000;
+const GATE_PR_MS = 60_000;
 
 const CLAUDE = `${home()}/.claude`;
 // The skills cache's key: the Claude folder (null for ~/.claude) and the session folder together.
@@ -60,6 +66,7 @@ const claudeFoldersNow = claudeFoldersReader({ read: (path) => readTextFile(path
 // Those folders' files, an account's outside home included (./claude-files.js, backlog-agents' copy).
 const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
 const runFiles = new RunFiles({ files: claudeFs, exec, home: home() });
+const placesOfFolder = placesReader(exec);
 // The chat's look, shared by every copy and kept across restarts; the ⚙ popup changes it.
 // size: the message text in px (the rest scales with it); font: "ui", "mono" (the terminals') or a family on this computer;
 // width: "full" or "narrow" (a readable column); groups: each tool group's rows "show" or
@@ -321,12 +328,6 @@ function linksIn(text) {
 }
 // How many messages to draw at first; "Show earlier" adds this many more.
 const PAGE = 120;
-// One of Claude's own boxes is on its screen while Herdr says idle or done (Ctrl+R's history
-// filter, a setup offer like "Teach auto mode about your environment?"): its footer, in the
-// screen's last lines.
-const BOX_FOOTER = /\b(Esc to (cancel|exit|close|go back)|Enter to (continue|confirm|select|submit))\b/i;
-// backlog-delivery/delivery.js keeps a copy for its Approve button (BOX_FOOTER): change both together.
-const boxUp = (screen) => BOX_FOOTER.test(screen.replace(/\r/g, "").trim().split("\n").slice(-4).join("\n"));
 // How much of a local transcript is decoded and read at a time (see readAfter).
 const LOAD_SLICE = 4 * 1024 * 1024;
 const MAX_DETAIL = 4000;
@@ -956,6 +957,9 @@ export default class ClaudeChat extends View {
     this.titles = []; this.titlesAt = 0;
     this.bq = []; this.bqAt = 0; this.bqNext = 0; this.bqBusy = 0; this.bqError = null;
     this.bqPicked = []; this.bqProblem = null; this.bqSending = false;
+    // The gate bar: { address, id, at, listedAt, run, pr, prAt, owns, key } for the shown session;
+    // approved: terminal → when Approve was pressed; gateNote: { address, text }, why it sent nothing.
+    this.gate = null; this.gateBusy = null; this.approved = new Map(); this.gateNote = null;
     this.bqText = InputState.new({ placeholder: "Or answer in your words" });
     this.bqText.on("change", (_e, cx) => { if (this.bqProblem) { this.bqProblem = null; cx.notify(); } });
     this.bqText.on("submit", (_e, cx) => this.answerBacklog(cx));
@@ -999,8 +1003,8 @@ export default class ClaudeChat extends View {
     // Whether the shown agent's screen showed its turn over while herdr called it working
     // ({ address, over }, read each tick; see pickStatus).
     this.over = null;
-    // The shown session's delivery run and its background tasks' titles (./status-line.js).
-    this.deliveryRun = null; this.deliveryRunAt = 0; this.background = [];
+    // The shown session's background tasks' titles (./status-line.js).
+    this.background = [];
     this.rowH = new Map(); this.seek = null;
   }
 
@@ -1749,6 +1753,107 @@ export default class ClaudeChat extends View {
           this.button(t, "bq-send", this.bqSending ? "Sending…" : "Answer", (_e, cx) => this.answerBacklog(cx), true))));
   }
 
+  // From tick: the shown session's delivery run, from the run files, so the bar works while the
+  // Backlog app is closed. The run is the one naming the transcript Claude is on now, so /clear drops
+  // the bar: an approval typed into the new conversation would reach no gate. A dev container's run files are not on this computer.
+  gateTick(cx) {
+    if (checking() || app()?.visible === false || !this.showing()) return;
+    const address = this.address, id = this.sessionId();
+    if (this.gate?.address !== address || this.gate.id !== id) this.gate = { address, id, at: 0, listedAt: 0, run: null, pr: null, prAt: 0, owns: false, key: null };
+    const g = this.gate;
+    if (!address || !id || this.where?.container || this.gateBusy === g || Date.now() - g.at < GATE_MS) return;
+    this.gateBusy = g;
+    g.at = Date.now();
+    cx.spawn(async (cx) => {
+      try {
+        await this.readGate(g);
+      } catch {
+        // Tried again on a later tick; what was read last still shows.
+      } finally {
+        if (this.gateBusy === g) this.gateBusy = null;
+      }
+      const key = `${g.owns}|${gateText(g.run)}|${gateKey(g.run, g.pr)}`;
+      if (key === g.key) return;
+      g.key = key;
+      if (this.gate === g) cx.notify();
+    });
+  }
+
+  async readGate(g) {
+    g.owns = ownsGate(terminals(), g.address, agents().find((a) => a.address === g.address));
+    const cwd = this.session?.cwd;
+    if (!cwd) return;
+    const { worktree, clone } = await placesOfFolder(cwd);
+    let run = null;
+    if (g.run && Date.now() - g.listedAt <= GATE_LIST_MS) run = await runFiles.again(g.run);
+    // None yet, or its files are gone: listed again, at most every GATE_LIST_MS.
+    if (!run) {
+      if (Date.now() - g.listedAt <= GATE_LIST_MS) return;
+      run = ownRun(await runFiles.list(worktree, { sessions: [g.id], clone }), g.id);
+      g.listedAt = Date.now();
+    }
+    if (awaitsValidation(run) && Date.now() - g.prAt > GATE_PR_MS) {
+      g.pr = (await branchAndPullRequest(exec, worktree)).pr;
+      g.prAt = Date.now();
+    }
+    g.run = run;
+  }
+
+  // The shown session's delivery run, or null before it is read.
+  deliveryRun(address) {
+    const g = this.gate;
+    return g && g.address === address && g.id === this.sessionId() ? g.run : null;
+  }
+
+  // The bar over the box while the session's run waits at Personal Validation, as the Delivery tab's
+  // callout says it. The box stays the way to ask for changes.
+  gateCard(t, agent) {
+    const shown = this.deliveryRun(agent.address);
+    if (!shown || !this.gate.owns) return null;
+    const bar = gateBar({ run: shown, pr: this.gate.pr, status: agent.status });
+    if (!bar) return null;
+    const sent = Date.now() - (this.approved.get(agent.address) ?? -Infinity) < APPROVAL_SHOWN_MS;
+    const note = this.gateNote?.address === agent.address ? `Not approved: ${this.gateNote.text}` : null;
+    // Empty when the Delivery tab already shows, null when it cannot be shown.
+    const show = this.deliveryCommands() ?? [];
+    return h_flex().id("gate-bar").gap(10).p(10).items_center().rounded(8).border(1).border_color(t.blocked).bg(t.warning)
+      .child(div().size(8).flex_none().rounded(4).bg(t.blocked))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(div().text_color(t.foreground).child(bar.text))
+        .child(div().text_size(px(12)).text_color(t.muted).child(note ?? bar.hint)))
+      .when(show.length > 0, (el) => el.child(this.button(t, "gate-show", "Show run", () => { for (const c of show) run(c.command, c.args); })))
+      .when(sent, (el) => el.child(div().flex_none().text_size(px(12)).text_color(t.muted).child("Approval sent")))
+      .when(!sent && bar.approve, (el) => el.child(this.button(t, "gate-approve", "Approve", (_e, cx) => this.approve(agent.address, cx), true)
+        .tooltip("Approve this run's Personal Validation")));
+  }
+
+  approve(address, cx) {
+    if (Date.now() - (this.approved.get(address) ?? -Infinity) < APPROVAL_SHOWN_MS) return;
+    this.approved.set(address, Date.now());
+    this.gateNote = null;
+    const shown = this.gate?.address === address ? this.gate.run : null;
+    cx.notify();
+    cx.timer.after(APPROVAL_SHOWN_MS, (cx) => cx.notify());
+    cx.spawn(async (cx) => {
+      try {
+        await approveGate({
+          shown,
+          status: () => agents().find((a) => a.address === address)?.status,
+          again: (r) => runFiles.again(r),
+          answer: (args) => this.backlog.call("answer_question", args).catch((e) => { this.backlog.forget(); throw e; }),
+          read: async () => { const r = await hc(["read", address]).catch(() => null); return r && !r.code ? r.stdout ?? "" : null; },
+          send: async (text) => { const r = await hc(["send", address, text]); if (r?.code) throw new Error((r.stderr || "hc send failed").trim()); },
+        });
+      } catch (e) {
+        this.approved.delete(address);
+        const note = { address, text: String(e?.message ?? e) };
+        this.gateNote = note;
+        cx.timer.after(8000, (cx) => { if (this.gateNote === note) { this.gateNote = null; cx.notify(); } });
+      }
+      cx.notify();
+    });
+  }
+
   // The header's title line: the tab name a dispatcher gave its session, else Backlog's title for
   // it (`sessionTitle`), its prefix coloured as the design's Chat artboard draws it — a plan's bare
   // `+tag` is the prefix alone, truncated in the rest's place; then the session's repository as
@@ -1816,7 +1921,6 @@ export default class ClaudeChat extends View {
     // The skills on disk for the shown session's folder, for the / and "+" menus.
     this.readDisk(cx);
     this.readOrigin(cx);
-    this.readDeliveryRun(cx);
     // Claude's own settings, for the effort a session starts on (see effortNow), every 30 s, and
     // at once when the shown session runs under another Claude folder (another account).
     const claudeNow = this.where?.claude ?? CLAUDE;
@@ -1852,6 +1956,7 @@ export default class ClaudeChat extends View {
     if ((agent?.address ?? null) !== this.address) { this.reset(agent?.address ?? null); cx.notify(); }
     this.autoView(agent);
     this.backlogTick(cx);
+    this.gateTick(cx);
     const tickAt = Date.now();
     this.applyQueued(agent, tickAt, cx);
     // One tick at a time per agent; a slow one for the agent left behind doesn't hold this one up.
@@ -1882,7 +1987,7 @@ export default class ClaudeChat extends View {
             if (this.address !== address) return;
             this.items = []; this.tools = new Map(); this.skills = new Map(); this.subs = new Map(); this.trail = []; this.pos = 0; this.limit = PAGE;
             this.fill = null; forgetRuns(this.runsOpen, address);
-            this.deliveryRun = null; this.deliveryRunAt = 0; this.background = [];
+            this.background = [];
             this.session = session; this.file = file; this.problem = file ? null : "No transcript yet: say something.";
             if (file) { await this.load(cx); if (!where.container) this.watch(file, cx); }
           } else if (where.container || this.stale || !claudeFs.inHome(this.file)) {
@@ -2217,30 +2322,6 @@ export default class ClaudeChat extends View {
       if (!repository) return;
       this.origins.set(folder, { at: Date.now(), repository });
       cx.notify();
-    });
-  }
-
-  // The shown session's own delivery run, every RUN_MS; none in a dev container, whose files are
-  // not this computer's.
-  readDeliveryRun(cx) {
-    const { cwd, sessionId } = this.session ?? {};
-    if (checking() || this.where?.container || !cwd || !sessionId || Date.now() - this.deliveryRunAt < RUN_MS) return;
-    this.deliveryRunAt = Date.now();
-    cx.spawn(async (cx) => {
-      const places = (this.runPlaces ??= new Map());
-      if (!places.has(cwd)) {
-        const out = await exec("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], { timeout: 10_000 }).catch(() => null);
-        if (out?.code !== 0) return;
-        places.set(cwd, placesOf(out.stdout));
-      }
-      const { worktree, clone } = places.get(cwd);
-      const runs = await runFiles.list(worktreeKey(worktree || cwd), { sessions: [sessionId], clone: clone ? worktreeKey(clone) : null }).catch(() => null);
-      if (!runs || this.session?.sessionId !== sessionId) return;
-      const id = sessionId.toLowerCase();
-      const own = pickRun(runs.filter((r) => r.sessionIds.some((s) => s.toLowerCase() === id)), id);
-      const said = gateText(this.deliveryRun);
-      this.deliveryRun = own;
-      if (gateText(own) !== said) cx.notify();
     });
   }
 
@@ -3345,10 +3426,10 @@ export default class ClaudeChat extends View {
   }
 
   // How tall the middle of a card over the box (a question's options, a prompt's screen) may be
-  // before it scrolls: the chat's height less its header, the pinned prompts, the box and the card's own head and
+  // before it scrolls: the chat's height less its header, the pinned prompts, the gate bar, the box and the card's own head and
   // buttons. Without it a long question pushed the card's top off the window (the user's report
   // 2026-11-18).
-  cardMax() { return Math.max(120, (this.rootH ?? 600) - 380 - (this.pinsH ?? 0)); }
+  cardMax() { return Math.max(120, (this.rootH ?? 600) - 380 - (this.pinsH ?? 0) - (this.gateShown ? 80 : 0)); }
 
   status(t, agent) {
     // A box of Claude's own while Herdr says idle or done (boxText): shown like a blocked prompt.
@@ -3411,7 +3492,9 @@ export default class ClaudeChat extends View {
     const line = statusLine({
       status: agent.status, since: agent.since, msg: this.reportOf(agent.address), background: this.background,
       subs: [...this.subs].filter(([id, s]) => subRunning(s, this.tools.get(id))).map(([, s]) => s.about || s.type || "Agent"),
-      items: this.items, describe: (item) => toolLine(item.name, item.input) || item.name, run: this.deliveryRun,
+      items: this.items, describe: (item) => toolLine(item.name, item.input) || item.name,
+      // The gate bar says it already.
+      run: this.gateShown ? null : this.deliveryRun(agent.address),
     });
     if (!line) return null;
     const working = line.state === "working";
@@ -3935,6 +4018,9 @@ export default class ClaudeChat extends View {
     const pins = sub ? null : this.pins(t);
     if (sub) this.pinsH = 0;
     const chips = this.subChips(t);
+    // Before the status card, whose height allows for it (cardMax).
+    const gate = sub ? null : this.gateCard(t, agent);
+    this.gateShown = Boolean(gate);
     // Backlog's question for this session first: its relay holds Claude's own question until
     // Backlog answers it, so the card that answers through Backlog is the one to show.
     const status = this.backlogCard(t) ?? this.status(t, agent);
@@ -3983,6 +4069,7 @@ export default class ClaudeChat extends View {
       .child(font(v_flex()).flex_none().p(10).gap(8).border_t(1).border_color(t.border).bg(t.chrome)
         .when(Boolean(chips), (el) => el.child(chips))
         .when(Boolean(status), (el) => el.child(status))
+        .when(Boolean(gate), (el) => el.child(gate))
         .when(Boolean(this.pasteNote), (el) => el.child(div().px(4).text_size(px(12)).text_color(t.muted).child(this.pasteNote)))
         .when(Boolean(this.pickNote), (el) => el.child(div().px(4).text_size(px(12)).text_color(t.accent).child(this.pickNote)))
         .when(images > 0 || attached.length > 0, (el) => el.child(h_flex().flex_wrap().gap(8).items_center().px(4).text_size(px(12)).text_color(t.muted)

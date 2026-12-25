@@ -34,12 +34,12 @@ import { agents, appHome, checking, exec, focused, hc, home, panes, props, readT
 import { BacklogClient } from "./backlog.js";
 import { claudeFiles } from "./claude-files.js";
 import { openBacklogLink } from "./open-link.js";
-import { RunFiles, placesOf } from "./runs.js";
+import { RunFiles } from "./runs.js";
 import { design, fonts, message, palette, state as stateColors } from "./backlog-theme.js";
 import {
-  APPROVAL_SHOWN_MS, SELECTED, agentIdsOf, approvalRoute, approveBlocker, awaitsValidation, claudeFoldersFrom, claudeProjectFolder, currentStepIndex, dueEntries, elapsedOf, entryAgents, entryChildren, executionChips,
-  followedAddress, gateCallout, hasContent, labelledSession, ownRun, pickRun, planEntries, pullRequestOf, recentMoves, runLine, runMark, sessionCwd, sessionKind, slicesOf,
-  statusChip, stepsOf, worktreeKey,
+  APPROVAL_SHOWN_MS, SELECTED, agentIdsOf, approveGate, branchAndPullRequest, claudeFoldersFrom, claudeProjectFolder, currentStepIndex, dueEntries, elapsedOf, entryAgents, entryChildren, executionChips,
+  followedAddress, gateCallout, hasContent, labelledSession, ownRun, pickRun, placesReader, planEntries, recentMoves, runLine, runMark, sessionCwd, sessionKind, slicesOf,
+  statusChip, stepsOf,
 } from "./delivery.js";
 import { MergedEntries, entriesNow, freshnessOf, readPlan } from "./plan-file.js";
 import { STATE_WORDS, asksPerson, assignSessions, planItemsOf, planMark, planModel, planName, planSegments, stateTone } from "./plan.js";
@@ -68,36 +68,12 @@ const slash = (path) => String(path).replace(/\\/g, "/");
 const files = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
 const runFiles = new RunFiles({ files, exec, home: home() });
 
-// The worktree a folder sits in — a session may have moved into a subfolder — and the clone it
-// belongs to: { worktree, clone }, clone null outside git. Held per folder: neither moves.
-const placesHeld = new Map();
-function placesOfFolder(cwd) {
-  if (!placesHeld.has(cwd)) {
-    placesHeld.set(cwd, exec("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], { timeout: 10_000 })
-      .catch(() => null)
-      .then((r) => {
-        const got = r?.code === 0 ? placesOf(r.stdout) : { worktree: null, clone: null };
-        if (r?.code !== 0) placesHeld.delete(cwd);
-        return { worktree: worktreeKey(got.worktree || cwd), clone: got.clone ? worktreeKey(got.clone) : null };
-      }));
-  }
-  return placesHeld.get(cwd);
-}
+const placesOfFolder = placesReader(exec);
 
 // A session's runs in a worktree, the last updated first.
 async function runsOf(cwd, sessionId) {
   const { worktree, clone } = await placesOfFolder(cwd);
   return runFiles.list(worktree, { sessions: sessionId ? [sessionId] : [], clone });
-}
-
-// A worktree's branch and its pull request: { branch, pr } — pr null when gh finds none or fails.
-async function branchAndPullRequest(worktree) {
-  const b = await exec("git", ["-C", worktree, "branch", "--show-current"], { timeout: 10_000 }).catch(() => null);
-  const branch = b?.code === 0 ? b.stdout.trim() || null : null;
-  if (!branch) return { branch: null, pr: null };
-  const out = await exec("gh", ["pr", "list", "--head", branch, "--state", "all", "--limit", "5", "--json", "number,state,isDraft,baseRefName"],
-    { cwd: worktree, timeout: 15_000 }).catch(() => null);
-  return { branch, pr: out?.code === 0 ? pullRequestOf(out.stdout) : null };
 }
 
 // The base branch a checkout's origin points HEAD at, without origin/: the plan's base.
@@ -286,7 +262,7 @@ export default class DeliveryTab extends View {
     if (fresh || !picked) s.run = fresh;
     if (Date.now() - s.prAt > PR_MS) {
       s.prAt = Date.now();
-      const got = await branchAndPullRequest(s.worktree);
+      const got = await branchAndPullRequest(exec, s.worktree);
       if (stale()) return false;
       s.branch = got.branch;
       s.pr = got.pr;
@@ -343,7 +319,7 @@ export default class DeliveryTab extends View {
       .filter((e) => { const p = s.prs.get(e.key); return !(p?.pr?.state === "MERGED") && Date.now() - (p?.at ?? 0) > PR_MS; })
       .slice(0, ENTRY_LISTS);
     for (const e of duePrs) {
-      const got = await branchAndPullRequest(e.worktree);
+      const got = await branchAndPullRequest(exec, e.worktree);
       if (stale()) return false;
       s.prs.set(e.key, { at: Date.now(), pr: got.pr });
     }
@@ -561,7 +537,7 @@ export default class DeliveryTab extends View {
     return entry ? s.runs.get(entry.key)?.run ?? null : null;
   }
 
-  // Approves the gate the way ./delivery.js approvalRoute says: answers the question Backlog asks, or
+  // Approves the gate the way ./gate.js approvalRoute says: answers the question Backlog asks, or
   // types the approval into the session's prompt, the way the Chat tab sends a message — only with no
   // box of Claude's open and, but for a gate held in Backlog, only while the session is idle; else it
   // says why and types nothing; a question box
@@ -574,25 +550,19 @@ export default class DeliveryTab extends View {
     cx.timer.after(APPROVAL_SHOWN_MS, (cx) => cx.notify());
     cx.spawn(async (cx) => {
       try {
-        // The run as its files hold it now: the one shown may be seconds old and its gate decided since.
-        const current = shownRun ? await runFiles.again(shownRun) : null;
-        if (!awaitsValidation(current)) throw new Error("the run no longer waits at Personal Validation");
-        const status = agents().find((a) => a.address === address)?.status;
-        const route = approvalRoute(status, current);
-        if (route.via === "backlog") {
+        await approveGate({
+          shown: shownRun,
+          status: () => agents().find((a) => a.address === address)?.status,
+          again: (r) => runFiles.again(r),
           // A listener that moved is looked for again on the next press.
-          await this.backlog.call("answer_question", route.args).catch((e) => { this.backlog.forget(); throw e; });
-          return;
-        }
-        const read = await hc(["read", address]).catch(() => null);
-        const blocker = approveBlocker(status, read && !read.code ? read.stdout ?? "" : null, route.midTurn);
-        // A question box is answered in the session: take the person there.
-        if (blocker?.box) this.openSession(address);
-        if (blocker) throw new Error(blocker.why);
-        const r = await hc(["send", address, route.text]);
-        if (r?.code) throw new Error((r.stderr || "hc send failed").trim());
+          answer: (args) => this.backlog.call("answer_question", args).catch((e) => { this.backlog.forget(); throw e; }),
+          read: async () => { const r = await hc(["read", address]).catch(() => null); return r && !r.code ? r.stdout ?? "" : null; },
+          send: async (text) => { const r = await hc(["send", address, text]); if (r?.code) throw new Error((r.stderr || "hc send failed").trim()); },
+        });
       } catch (e) {
         this.approved.delete(address);
+        // A question box is answered in the session: take the person there.
+        if (e?.box) this.openSession(address);
         const note = { address, text: failure(e) };
         this.approveNote = note;
         cx.timer.after(8000, (cx) => { if (this.approveNote === note) { this.approveNote = null; cx.notify(); } });
