@@ -1,0 +1,72 @@
+name: Auto-merge
+
+# Turns on GitHub auto-merge for every pull request into main that is not a
+# draft, so it merges once the checks the ruleset on main requires have passed.
+# GitHub does the waiting: this job finishes in seconds.
+#
+# Only required checks gate the merge. A check that should block one belongs in
+# the ruleset, not here. A pull request into another branch is left alone: no
+# ruleset covers that branch, so it would merge before its checks finish.
+#
+# Marking a draft ready for review, or moving a pull request to main, turns
+# auto-merge on. Converting it back to a draft, or moving it off main, turns it
+# off.
+#
+# Dependabot's grouped minor and patch updates merge the same way. A major
+# update of an action waits for a person.
+#
+# A merge made with the default GITHUB_TOKEN starts no push workflow on main and
+# does not delete the head branch. With an AUTO_MERGE_TOKEN secret (a
+# fine-grained token with Contents, Pull requests and Workflows read/write) it
+# does both. A Dependabot pull request reads it from the Dependabot secrets
+# instead.
+
+on:
+  pull_request:
+    # No `branches` filter: it would hide a pull request moved off main.
+    # `edited` counts below only when the base branch changed.
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, edited]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  merge:
+    name: Enable auto-merge
+    if: >-
+      ${{ !github.event.pull_request.draft
+      && github.event.pull_request.base.ref == 'main'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && (github.event.action != 'edited' || github.event.changes.base)
+      && (github.event.pull_request.user.login != 'dependabot[bot]' || contains(github.head_ref, '/minor-and-patch-')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Enable auto-merge
+        env:
+          GH_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN || github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        # --match-head-commit refuses a commit that is no longer the head; the
+        # run for the newer commit turns auto-merge on for that one instead.
+        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --auto --merge --match-head-commit "$SHA"
+
+  turn-off:
+    name: Turn off auto-merge
+    if: >-
+      ${{ github.event.pull_request.head.repo.full_name == github.repository
+      && (github.event.action == 'converted_to_draft'
+      || (github.event.action == 'edited' && github.event.changes.base && github.event.pull_request.base.ref != 'main')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Disable auto-merge
+        env:
+          GH_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN || github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto || true

@@ -1,0 +1,44 @@
+name: Main failure issue
+
+# Opens one issue when a workflow fails on main. The title is the same every
+# time, so a workflow that keeps failing keeps one open issue. Pull request runs
+# report through their own checks.
+
+on:
+  workflow_run:
+    workflows: [CI, Devbook metadata, CodeQL, Backlog contract]
+    types: [completed]
+    branches:
+      - main
+
+permissions:
+  issues: write
+
+jobs:
+  report:
+    name: Open an issue for the failure
+    # A fork's pull request can come from a branch called main as well.
+    if: ${{ github.event.workflow_run.event != 'pull_request' && contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion) }}
+    # On the job, so a run that has nothing to report never displaces one that has.
+    concurrency:
+      group: main-failure-issue-${{ github.event.workflow_run.name }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Open the issue unless one is open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "Workflow failing on main: ${{ github.event.workflow_run.name }}"
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          open=$(gh issue list --state open --limit 1000 --json title \
+            --jq 'map(select(.title == env.TITLE)) | length')
+          if [ "$open" -gt 0 ]; then
+            echo "An issue with this title is already open."
+            exit 0
+          fi
+          gh issue create --title "$TITLE" --label bug \
+            --body "The run at $RUN_URL failed on commit $SHA. Close this issue once the workflow passes on main again."
