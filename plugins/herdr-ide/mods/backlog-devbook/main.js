@@ -90,6 +90,10 @@ import {
   relatedChapters, rowVerdict, sessionLine, contentReport,
 } from "./session-list.js";
 import { CONTENT, reported } from "./tool-tabs.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-devbook", { appHome, checking, exec, readTextFile });
 
 // How often the followed session is looked at, and the tree read again for new note counts.
 const TICK_MS = 2_000;
@@ -285,6 +289,7 @@ export default class DevbookTab extends View {
       try {
         if (await this.refresh(cx)) cx.notify();
       } catch (e) {
+        unexpected("refresh", e);
         this.problem = failure(e);
         cx.notify();
       }
@@ -294,6 +299,7 @@ export default class DevbookTab extends View {
         if (await this.relate()) cx.notify();
         this.report(startedOn);
       } catch (e) {
+        unexpected("read related chapters", e);
         this.related = { ...(this.related ?? { rows: [], paths: new Set(), changed: new Set(), renamed: new Map() }), problem: failure(e) };
         cx.notify();
       }
@@ -301,7 +307,8 @@ export default class DevbookTab extends View {
       try {
         // Found or gone entries change the Building marks: the tree is read again for them.
         if (await this.readOpenEntries(cx)) this.treeAt = 0;
-      } catch {
+      } catch (e) {
+        unexpected("read open entries", e);
         // Marks only: the next tick asks again.
       } finally {
         this.busy = false;
@@ -388,7 +395,7 @@ export default class DevbookTab extends View {
     // One read at a time: a second need waits on the first.
     if (this.everythingRead?.key === key) return this.everythingRead.promise;
     const promise = (async () => {
-      const files = await this.readChapters({ paths, read: this.reader(source, root, listing) }, cx ?? (this.sleep ? { sleep: this.sleep } : null), null).catch(() => null);
+      const files = await this.readChapters({ paths, read: this.reader(source, root, listing) }, cx ?? (this.sleep ? { sleep: this.sleep } : null), null).catch((e) => (unexpected("read chapters", e), null));
       if (root !== this.root || source !== this.source) return this.local ?? [];
       this.everything = files?.map((f) => f.chapter) ?? null;
       this.everythingAt = { key, at: Date.now() };
@@ -479,6 +486,7 @@ export default class DevbookTab extends View {
       if (!Array.isArray(list)) throw new Error("it holds no list");
       Object.assign(this, { notes: list, notesText: text, notesError: null });
     } catch (e) {
+      unexpected("read notes", e);
       const error = `The notes could not be read: ${failure(e)}`;
       const changed = error !== this.notesError;
       this.notesError = error;
@@ -655,6 +663,7 @@ export default class DevbookTab extends View {
       this.behaviour = { ...this.behaviour, graph, problem: null };
       this.behaviourRows();
     } catch (e) {
+      unexpected("read behaviour", e);
       if (current()) this.behaviour = { ...this.behaviour, problem: failure(e) };
     }
   }
@@ -739,6 +748,7 @@ export default class DevbookTab extends View {
       if (!latest()) return;
       this.proof = { ...this.proof, reading: withContexts(reading, this.contextsOf()), reason: answer?.trace ? null : answer?.reason ?? "No trace on the evidence branch.", loadingSince: null };
     } catch (e) {
+      unexpected("read proof", e);
       if (latest()) this.proof = { ...this.proof, reason: failure(e), loadingSince: null };
     }
     cx.notify();
@@ -787,7 +797,7 @@ export default class DevbookTab extends View {
       : isModelChapter(chapterOf(path, markdown))
         ? readModelFacts({ read: this.reader(), path, markdown })
         : this.allModels(null).then((models) => readQualityFacts({ root: worktree, models, path, markdown }));
-    return facts.catch(() => null);
+    return facts.catch((e) => (unexpected("read record facts", e), null));
   }
 
   // The diagram blocks of the open chapter's context, for DIAGRAMS IN THIS CONTEXT; null for a
@@ -796,7 +806,7 @@ export default class DevbookTab extends View {
     if (hasOwnView(path) || !hasDrawnBlock(markdown, { model: isModelChapter(chapterOf(path, markdown)) })) return Promise.resolve(null);
     const root = this.source === "worktree" ? this.root : null;
     const slices = (items, work) => inSlices(items, work, this.sleep ? { sleep: this.sleep } : null);
-    return readDiagramFacts({ root, paths: this.allPaths(), path, markdown, inSlices: slices }).catch(() => null);
+    return readDiagramFacts({ root, paths: this.allPaths(), path, markdown, inSlices: slices }).catch((e) => (unexpected("read diagram facts", e), null));
   }
 
   // The session's Claude id and what its transcript says, read a new part at a time; null when its
@@ -925,6 +935,7 @@ export default class DevbookTab extends View {
         const lines = await this.readLines(text, base);
         if (current()) this.open = { path, markdown: text, changedHere, base, record, diagrams, model, meta, ...lines };
       } catch (e) {
+        unexpected("open chapter", e);
         if (current()) this.open = { path, markdown: null, error: failure(e) };
       }
       cx.notify();
@@ -1000,6 +1011,7 @@ export default class DevbookTab extends View {
         this.said = { ok: true, text: "Note saved: Send to session, in the notes bar, tells the session." };
         setShared(NOTES_CHANGED, Date.now());
       } catch (e) {
+        unexpected("save note", e);
         this.said = { ok: false, text: `Not saved: ${failure(e)}` };
       } finally {
         this.posting = false;
@@ -1025,6 +1037,7 @@ export default class DevbookTab extends View {
         if (kept.code !== 0) this.sendError = `Sent, but not marked as sent: ${kept.stderr.trim()}`;
         setShared(NOTES_CHANGED, Date.now());
       } catch (e) {
+        unexpected("send note", e);
         this.sendError = `Not sent: ${failure(e)}`;
       } finally {
         this.sending = null;
@@ -1733,6 +1746,7 @@ export default class DevbookTab extends View {
       try {
         await openBacklogLink({ exec, platform: os.platform() }, link);
       } catch (e) {
+        unexpected("open in backlog", e);
         this.said = { ok: false, text: `Not opened in Backlog: ${failure(e)}` };
         cx.notify();
       }

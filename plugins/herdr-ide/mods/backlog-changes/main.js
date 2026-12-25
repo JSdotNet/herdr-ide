@@ -54,6 +54,10 @@ import {
 } from "./changes.js";
 import { NOTES_CHANGED, countText, deliveryText, notesFile, notesFor, scriptOf } from "./change-notes.js";
 import { CONTENT, reported } from "./tool-tabs.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-changes", { appHome, checking, exec, readTextFile });
 
 const MOD = "backlog-changes";
 // The pane's name: a mod pane's own title is its folder's name.
@@ -168,7 +172,7 @@ export default class GitDiff extends View {
     try {
       const last = JSON.parse(localStorage.getItem("last") ?? "null");
       if (last?.root && last?.source) this.take(last, cx);
-    } catch { /* nothing to restore */ }
+    } catch (e) { unexpected("restore view", e); /* nothing to restore */ }
     cx.timer.every(TICK, (cx) => this.tick(cx));
     cx.spawn(async (cx) => {
       for (;;) {
@@ -240,7 +244,7 @@ export default class GitDiff extends View {
     cx.spawn(async (cx) => {
       await null;
       try { await this.locate(session, key, cx); }
-      catch (e) { if (this.followed === key) { this.session = { ...this.session, ...session }; this.sessionError = String(e?.message ?? e); } }
+      catch (e) { unexpected("find session folder", e); if (this.followed === key) { this.session = { ...this.session, ...session }; this.sessionError = String(e?.message ?? e); } }
       this.locating = false;
       this.report();
       cx.notify();
@@ -464,7 +468,7 @@ export default class GitDiff extends View {
         if (!Array.isArray(list)) throw new Error("it holds no list");
         this.changeNotes = list; this.notesText = text; fresh = true;
       }
-    } catch (e) { error = "The notes could not be read: " + String(e?.message ?? e); }
+    } catch (e) { unexpected("read notes", e); error = "The notes could not be read: " + String(e?.message ?? e); }
     this.readingNotes = false;
     if (fresh || error !== (this.notesError ?? null)) { this.notesError = error; cx.notify(); }
     if (this.rereadNotes) { this.rereadNotes = false; await this.readNotes(cx); }
@@ -484,6 +488,7 @@ export default class GitDiff extends View {
         if (kept.code !== 0) this.actionError = "Sent, but not marked as sent: " + kept.stderr.trim();
         setShared(NOTES_CHANGED, Date.now());
       } catch (e) {
+        unexpected("send note", e);
         this.actionError = "Not sent: " + String(e?.message ?? e);
       }
       this.sending = null;
@@ -581,7 +586,7 @@ export default class GitDiff extends View {
     this.listing = true; this.listedAt = Date.now();
     cx.spawn(async (cx) => {
       try { await this.read(cx, req, s); }
-      catch (e) { if (this.req === req) this.error = String(e?.message ?? e); }
+      catch (e) { unexpected("read changes", e); if (this.req === req) this.error = String(e?.message ?? e); }
       this.cost = Date.now() - this.listedAt;
       // Whatever happened above, the next one can start: a request for another commit ends
       // this one early, and must not leave the pane waiting for ever.
@@ -728,6 +733,7 @@ export default class GitDiff extends View {
         if (r.code !== 0) throw new Error(r.stderr.trim() || "git diff failed");
         return { raw: r.stdout };
       } catch (e) {
+        unexpected("show diff", e);
         return { note: `This diff can't be shown: ${String(e?.message ?? e)}` };
       }
     };
@@ -853,6 +859,7 @@ export default class GitDiff extends View {
         doc.expanded.set(row.hunk, [...lines.map((line) => diff.showLine(line.replace(/\r$/, ""))), ...visible]);
         rebuild();
       } catch (e) {
+        unexpected("expand lines", e);
         if (this.docs.get(doc.id) === doc && this.req === req) this.actionError = String(e?.message ?? e);
       } finally {
         this.gapBusy = null;
@@ -882,6 +889,7 @@ export default class GitDiff extends View {
         if (result.code !== 0) throw new Error(result.stderr.trim() || "Git could not apply the hunk to the index.");
         setShared(INDEX_CHANGED, { root: req.root, on: req.on, at: Date.now() });
       } catch (e) {
+        unexpected("stage hunk", e);
         if (this.req === req) this.actionError = String(e?.message ?? e);
       } finally {
         this.hunkBusy = null;

@@ -5,9 +5,13 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
-import { appHome, closeOverlay, exec, setShared, theme } from "herdr";
+import { appHome, checking, closeOverlay, exec, readTextFile, setShared, theme } from "herdr";
 import { palette } from "./backlog-theme.js";
 import { REMARKS_CHANGED, REMARK_KINDS, ownRemarkArgs } from "./changes.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-changes", { appHome, checking, exec, readTextFile });
 
 const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 const button = (id, label, t, action, enabled = true, on = false) => div().id(id).flex_none().px(9).py(5).rounded(6).text_size(12)
@@ -35,6 +39,7 @@ export default class OwnRemark {
     try {
       args = ownRemarkArgs({ review: i.review, path: i.path, choice: this.choice, kind: this.kind, text: this.input.value(), head: i.head ?? null });
     } catch (e) {
+      unexpected("save remark", e);
       this.error = String(e?.message ?? e);
       cx.notify();
       return;

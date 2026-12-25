@@ -6,7 +6,7 @@ import { appendRow, logicalRow } from "./wrap.js";
 // The faces code is drawn in, best first, each with a character's width as a share of the text size.
 // A face that is not installed makes gpui fall back to a proportional one: columns no longer line up
 // and the wrap's estimate is wrong.
-const FACES = [["Fira Code", 0.6], ["Cascadia Mono", 0.586], ["Consolas", 0.55], ["Courier New", 0.6]];
+const FACES = [["Fira Code", 0.6], ["Consolas", 0.55], ["Cascadia Mono", 0.586], ["Courier New", 0.6]];
 
 // The first of FACES among the installed families, else the fallback: { face, advance }.
 export function monoFace(installed, fallback) {

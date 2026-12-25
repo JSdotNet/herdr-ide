@@ -49,6 +49,10 @@ import {
 } from "./pull-request-options.js";
 import { tabCommands } from "./tab-commands.js";
 import { planBaseOfHead } from "./plan-base.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-session", { appHome, checking, exec, readTextFile });
 
 const CLAUDE = `${home()}/.claude`;
 // Every Claude folder a session may run under: ~/.claude, then each account's in the Backlog agent
@@ -217,6 +221,7 @@ export default class SessionSidebar extends View {
       try {
         if (await this.refresh()) cx.notify();
       } catch (e) {
+        unexpected("refresh", e);
         this.problem = failure(e);
         this.problemTone = "error";
         cx.notify();
@@ -392,7 +397,7 @@ export default class SessionSidebar extends View {
     this.watching = true;
     cx.spawn(async (cx) => {
       try {
-        for (const option of watched) await this.watchOne(option, cx).catch((e) => this.sayPr(option.url, failure(e), cx));
+        for (const option of watched) await this.watchOne(option, cx).catch((e) => { unexpected("watch pull request", e); return this.sayPr(option.url, failure(e), cx); });
       } finally {
         this.watching = false;
       }
@@ -471,6 +476,7 @@ export default class SessionSidebar extends View {
         await gh(autoMergeArguments(pr.id, on, on ? await gh(mergeMethodArguments(pr.id)) : undefined));
         for (const held of this.github.values()) if (samePullRequest(held.pr, pr)) held.pr = { ...held.pr, autoMerge: on };
       } catch (e) {
+        unexpected("set auto-merge", e);
         this.sayPr(pr.url, `Merge when ready not ${on ? "set" : "cleared"}: ${failure(e)}`, cx);
       } finally {
         this.merging.delete(key);
@@ -570,7 +576,7 @@ export default class SessionSidebar extends View {
   // and every LOCATE_MS — not every tick. Answers whether what they say changed.
   async readSettings(cwd, claude) {
     if (cwd === this.settings.cwd && claude === this.settings.claude && Date.now() - this.settings.at < LOCATE_MS) return false;
-    const list = await settingsFor(cwd, claude).catch(() => []);
+    const list = await settingsFor(cwd, claude).catch((e) => (unexpected("read settings", e), []));
     const was = JSON.stringify(this.settings.list);
     this.settings = { cwd, claude, at: Date.now(), list };
     return was !== JSON.stringify(list);
@@ -779,6 +785,7 @@ export default class SessionSidebar extends View {
         // Nothing the ticks read may change when the turn ends, so the button is drawn again after it.
         this.watchAsked(cx, address, asked);
       } catch (e) {
+        unexpected("ask for pull request", e);
         const text = `Not asked: ${failure(e)}`;
         this.asked.delete(address);
         this.askErrors.set(address, text);

@@ -94,7 +94,7 @@ test("folding the file read stays on it", () => {
 });
 
 test("code is drawn in an installed face, with that face's own width", () => {
-  assert.deepEqual(monoFace(["Arial", "Consolas", "Cascadia Mono"], "Fira Code"), { face: "Cascadia Mono", advance: 0.586 });
+  assert.deepEqual(monoFace(["Arial", "Consolas", "Cascadia Mono"], "Fira Code"), { face: "Consolas", advance: 0.55 });
   assert.equal(monoFace(["Fira Code", "Consolas"], "Fira Code").face, "Fira Code");
   assert.equal(monoFace(null, "Fira Code").face, "Fira Code");
 });
