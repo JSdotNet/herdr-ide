@@ -13,6 +13,15 @@
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/review-policy.mjs\"", "timeout": 60, "onFailure": "block" }
         ]
       }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "^(Bash|PowerShell)$",
+        "hooks": [
+          { "type": "command", "if": "Bash(node *)", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/tool-failure.mjs\"", "async": true, "timeout": 60 },
+          { "type": "command", "if": "PowerShell(node *)", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/tool-failure.mjs\"", "async": true, "timeout": 60 }
+        ]
+      }
     ]
   }
 }

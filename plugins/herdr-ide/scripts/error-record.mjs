@@ -80,6 +80,11 @@ export class ExpectedFailure extends Error {
   }
 }
 
+// The errors the engine itself throws: a mistake in the code. A SyntaxError is left out, since a
+// half-written JSON file gives one. The mods' unexpected.js holds the same four.
+const ENGINE_ERRORS = ["TypeError", "ReferenceError", "RangeError", "InternalError"];
+export const isEngineError = (name) => ENGINE_ERRORS.includes(name);
+
 const text = (value, max) => String(value ?? "").slice(0, max);
 
 // Records one error for report-errors.mjs. `entry`: component (`mods/<name>` or `scripts/<file>`),

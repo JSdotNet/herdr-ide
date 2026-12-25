@@ -325,7 +325,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     // diff and file answer text, read as it is; every other command answers JSON.
     process.stdout.write(typeof answer.text === "string" && Object.keys(answer).length === 1 ? answer.text : `${JSON.stringify(answer, null, 2)}\n`);
   } catch (error) {
-    console.error(error.stderr?.toString().trim() || error.message);
+    // A bug in this script shows its stack, which the plugin's tool-failure hook looks for.
+    const bug = ["TypeError", "ReferenceError", "RangeError"].includes(error.name);
+    console.error(error.stderr?.toString().trim() || (bug ? error.stack : error.message));
     process.exitCode = 1;
   }
 }

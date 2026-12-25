@@ -99,7 +99,10 @@ export function pluginFrames(stack, mods) {
 
 const plain = (value, pattern, other) => (pattern.test(String(value ?? "")) ? String(value) : other);
 
-const OTHER_COMPONENTS = ["layouts/backlog", "scripts/install-mods.mjs", "scripts/start-claude.ps1"];
+export const OTHER_COMPONENTS = Object.freeze([
+  "layouts/backlog", "scripts/install-mods.mjs", "scripts/start-claude.ps1",
+  "hooks/pr-policy.mjs", "hooks/review-policy.mjs", "hooks/tool-failure.mjs", "skills/pr-walkthrough",
+]);
 
 // The publishable fields of one record, or null when it is not about a part of this plugin. A field
 // that does not have the shape the IDE gives it is replaced, since anything can write into the inbox.
