@@ -57,6 +57,10 @@ const SETTINGS_TAB = "backlog.settingsTab";
 const RETRY_MS = 30_000;
 const STUCK_MS = 60_000;
 const TICK_MS = 60_000;
+// The error reporter, which ends at once while the person's switch is off. See ADR 0002.
+const REPORT_MS = 600_000;
+const REPORT_TIMEOUT = 60_000;
+const REPORT = () => `${appHome()}/bin/report-errors.mjs`;
 // The limits step waits for the usage state folder's lock while a collection holds it (up to 15 s).
 const LIMITS_TIMEOUT = 20_000;
 const COLLECT = () => `${appHome()}/mods/${USAGE_MOD}/collect.mjs`;
@@ -120,6 +124,10 @@ export default class TopBar extends View {
     cx.timer.every(TICK_MS, (cx) => {
       if (app()?.visible === false) return;
       this.readWeek(cx);
+    });
+    // Also while the window is hidden: an error recorded then is no less one.
+    cx.timer.every(REPORT_MS, () => {
+      exec("node", [REPORT()], { timeout: REPORT_TIMEOUT }).catch(() => {});
     });
     // A toast's click (notification-<id>) opens the page on its question.
     cx.spawn(async (cx) => {
