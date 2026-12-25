@@ -165,6 +165,14 @@ for (const mod of localMods) {
   });
 }
 
+// Each mod that reports its own bugs (Shaping and Factory do not) carries the top bar's unexpected.js, and reports under its own name.
+for (const mod of localMods.filter((m) => !["mods/backlog-topbar", "mods/backlog-shaping", "mods/backlog-factory"].includes(m))) {
+  test(`${mod}/unexpected.js is mods/backlog-topbar/unexpected.js, unchanged`, () => {
+    const read = (m) => fs.readFileSync(path.join(ROOT, m, "unexpected.js"), "utf8").replace(/\r\n/g, "\n");
+    assert.equal(read(mod), read("mods/backlog-topbar"), `edit mods/backlog-topbar/unexpected.js and copy it to ${mod}/unexpected.js`);
+  });
+}
+
 // The Tool panes header decides which tabs show (tool-tabs.js, held by its own tests); each pane
 // reports its content, and the Notifications page offers its review buttons, by the same rules from
 // its own copy.

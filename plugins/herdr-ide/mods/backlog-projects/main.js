@@ -37,6 +37,10 @@ import { RunFiles } from "./runs.js";
 import { badge, button, colors, fonts, hoverButton, hoverItem, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
 import { labelledSession, worktreeKey } from "./run-state.js";
 import { AGENT_LABEL, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, UNREAD, cloneFolderOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, markedRead, newTranscriptId, ownerNameOf, progressOf, providerIconOf, pullRequestLook, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-projects", { appHome, checking, exec, readTextFile });
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -204,6 +208,9 @@ export default class Projects extends View {
           const runs = await this.runFiles.list(worktree, { sessions, clone: this.cloneOfWorktree.get(worktree) ?? null });
           this.runs.set(worktree, { listedAt: Date.now(), runs });
         }
+      } catch (e) {
+        unexpected("read delivery runs", e);
+        throw e;
       } finally {
         this.listing = false;
       }
@@ -290,6 +297,9 @@ export default class Projects extends View {
         const changed = next.size !== this.managers.size || [...next].some(([key, on]) => this.managers.get(key) !== on);
         this.managers = next;
         if (changed) cx.notify();
+      } catch (e) {
+        unexpected("read project managers", e);
+        throw e;
       } finally {
         this.readingManagers = false;
       }
@@ -340,7 +350,7 @@ export default class Projects extends View {
       if (known && (known.busy || !again)) continue;
       this.plans.set(tag, { file: known?.file ?? null, busy: true });
       cx.spawn(async (cx) => {
-        const file = await readPlan(claudeFs, appHome(), tag).catch(() => this.plans.get(tag)?.file ?? null);
+        const file = await readPlan(claudeFs, appHome(), tag).catch((e) => (unexpected("read plan", e), this.plans.get(tag)?.file ?? null));
         this.plans.set(tag, { file, busy: false });
         cx.notify();
       });
