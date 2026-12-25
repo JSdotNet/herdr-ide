@@ -65,7 +65,7 @@ export const launchChoiceText = ({ model, effort, mode }) => JSON.stringify({ mo
 
 // The prefixes Move to Shaping offers; backlog-shaping lists a session whose name starts with one.
 export const SHAPING_PREFIXES = ["PLAN", "ARTIFACT", "DESIGN", "RESEARCH"];
-// Every prefix backlog-shaping reads, `+PLAN` before PLAN so it wins, CHECK its final-check runs.
+// Every prefix backlog-shaping reads, `+PLAN` before PLAN so it wins, CHECK its plan-check runs.
 const SHAPING_READS = ["+PLAN", "PLAN", "ARTIFACT", "DESIGN", "RESEARCH", "CHECK"];
 const PREFIX = new RegExp(`^(${SHAPING_READS.map((p) => p.replace("+", "\\+")).join("|")})(?=$|[\\s:\\-–—])[\\s:\\-–—]*`);
 

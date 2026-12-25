@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { COLLAPSED_PX, OPEN_WEIGHT, UNREAD, clean, elsewhere, markedRead, parse, resizeFor, rowsFrom, runsFinalCheck, stateOf, unreadOf } from "./shaping.js";
+import { COLLAPSED_PX, OPEN_WEIGHT, UNREAD, checkSkillOf, clean, elsewhere, markedRead, parse, resizeFor, rowsFrom, stateOf, unreadOf } from "./shaping.js";
 
 test("a shaping name is a prefix, a separator, then its title", () => {
   assert.deepEqual(parse("PLAN: Agent factory, revised"), { prefix: "PLAN", title: "Agent factory, revised" });
@@ -10,6 +10,7 @@ test("a shaping name is a prefix, a separator, then its title", () => {
   assert.deepEqual(parse("RESEARCH - herdr as a Backlog IDE"), { prefix: "RESEARCH", title: "herdr as a Backlog IDE" });
   assert.deepEqual(parse("ARTIFACT"), { prefix: "ARTIFACT", title: "ARTIFACT" });
   assert.deepEqual(parse("DESIGN: Backlog mod for herdr").prefix, "DESIGN");
+  assert.deepEqual(parse("plan-check: devbook sync"), { prefix: "CHECK", title: "plan-check: devbook sync" });
   assert.deepEqual(parse("final-check: devbook sync"), { prefix: "CHECK", title: "final-check: devbook sync" });
 });
 
@@ -21,13 +22,15 @@ test("Claude's spinner is not part of the name; other names are not shaping", ()
   assert.equal(parse("plan: lower case"), null);
   assert.equal(parse("HOLD: parked"), null);
   assert.equal(parse("herdr-ide:12 - Build the Shaping menu mod"), null);
+  assert.equal(parse("herdr-ide:9 - Recognise plan-check runs"), null, "a title that only mentions the skill");
   assert.equal(parse(null), null);
 });
 
-test("a final-check run is known by its argv", () => {
-  assert.equal(runsFinalCheck({ argv: ["pwsh", "-File", "start-claude.ps1", "/backlog-tools:final-check"] }), true);
-  assert.equal(runsFinalCheck({ argv: ["claude"] }), false);
-  assert.equal(runsFinalCheck(null), false);
+test("a check run is known by its argv, under the skill's name today and before it moved", () => {
+  assert.equal(checkSkillOf({ argv: ["pwsh", "-File", "start-claude.ps1", "/devbook:plan-check"] }), "plan-check");
+  assert.equal(checkSkillOf({ argv: ["pwsh", "-File", "start-claude.ps1", "/backlog-tools:final-check"] }), "final-check");
+  assert.equal(checkSkillOf({ argv: ["claude"] }), null);
+  assert.equal(checkSkillOf(null), null);
 });
 
 test("agents and plan children belong to other parts of the menu", () => {
@@ -59,14 +62,16 @@ test("rows: shaping sessions only, ordered needs you, working, idle, done, then 
     { address: "t7", tab: "g", title: "PLAN: child", status: "working", seq: 7 },
     { address: "t8", tab: "h", title: "Orchestrator", pane_name: "PLAN: named pane", status: "blocked", seq: 8 },
     { address: "t9", tab: "i", title: "Claude Code", status: "idle", seq: 9 },
+    { address: "t10", tab: "j", title: "✳", status: "idle", seq: 10 },
   ];
   const terminals = [
     { address: "t1", labels: { "claude.session": "s1" } },
     { address: "t7", parent: "t4" },
     { address: "t8", labels: { "backlog.agent": "orchestrator" } },
     { address: "t9", argv: ["claude", "/backlog-tools:final-check"] },
+    { address: "t10", argv: ["claude", "/devbook:plan-check"] },
   ];
-  const tabs = new Map([["a", { changed_at: 10 }], ["c", { changed_at: 30 }], ["d", { changed_at: 20 }], ["i", { changed_at: 5 }]]);
+  const tabs = new Map([["a", { changed_at: 10 }], ["c", { changed_at: 30 }], ["d", { changed_at: 20 }], ["i", { changed_at: 5 }], ["j", { changed_at: 4 }]]);
   const rows = rowsFrom({ agents, terminals, tabs, waiting: { sessions: ["s1"] } });
   assert.deepEqual(rows.map((r) => [r.prefix, r.title, r.state]), [
     ["PLAN", "Agent factory", "needs"],
@@ -74,6 +79,7 @@ test("rows: shaping sessions only, ordered needs you, working, idle, done, then 
     ["ARTIFACT", "Runners", "idle"],
     ["+PLAN", "Orca runner", "idle"],
     ["CHECK", "Claude Code", "idle"],
+    ["CHECK", "plan-check", "idle"],
     ["DESIGN", "mod", "done"],
   ]);
   assert.deepEqual(rowsFrom({}), []);

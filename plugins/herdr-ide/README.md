@@ -2491,9 +2491,10 @@ is stopped on the next card click and its conversation resumed marked. `tests/re
 
 `backlog-shaping` is part 1, at the top of Work: one row per session a person marked as shaping work by
 starting its name with `ARTIFACT`, `DESIGN`, `RESEARCH`, `PLAN` or `+PLAN` (a colon, dash or space
-after it), and one per final-check run, which reads `CHECK`. The name is the first of the pane's
-name, the tab's name and the terminal's title that carries a prefix, Claude's spinner left off; a
-final-check run is also known by its argv naming the skill.
+after it), and one per run of devbook's `plan-check` skill, which reads `CHECK`. The name is the first
+of the pane's name, the tab's name and the terminal's title that carries a prefix, Claude's spinner
+left off; a check run is known by a name that starts with the skill's, or by its argv naming the
+skill. `final-check`, the skill's name before it moved from backlog-tools, is read the same way.
 
 | Row | From |
 | --- | --- |
