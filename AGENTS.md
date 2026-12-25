@@ -36,7 +36,9 @@ Put no secret in it — your home directory is not private.
 
 `plugins/herdr-ide` is the herdr IDE: the layout, the mods, the theme, the launcher, the
 pull-request hook, and the skills `pr-walkthrough` and `pr-review`. Its README has the detail.
-The devbook is under `.devbook/`.
+`.claude-plugin/marketplace.json` is the marketplace `jsdotnet-herdr`, which it installs from.
+`samples/herdr-board` is a small web app to rehearse plan runs on. The devbook is under
+`.devbook/`.
 
 ## Making a change
 
