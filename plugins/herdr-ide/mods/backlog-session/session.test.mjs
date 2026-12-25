@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   contextBreakdown, contextPercent, emptyFacts, entryTime, fold, foldSubagentText, foldText, followedSessionAddress, followedSessionFrom, folderName, formatShare, formatTokens,
-  branchPullRequest, changesFromShortstat, changesNothing, checksLook, checksOf, createPrState, createPrText, diffBase, formatCount, looseChanges, linesFromGrep, shownPullRequests, ghArguments, githubTarget, labelledSession, paneShows, prLook, readToEnd, unreadSession, prOpened, pullRequestFromGh, resolveWindow, sessionEntry, shouldAskGitHub, taskLook, windowLabel, worktreeText,
+  branchPullRequest, changesFromShortstat, changesNothing, checksLook, checksOf, createPrState, createPrText, diffBase, formatCount, looseChanges, linesFromGrep, shownPullRequests, ghArguments, githubTarget, labelledSession, paneShows, planBaseFinder, prLook, readToEnd, unreadSession, prOpened, pullRequestFromGh, resolveWindow, sessionEntry, shouldAskGitHub, taskLook, windowLabel, worktreeText,
 } from "./session.js";
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -564,6 +564,8 @@ test("gh pr new, the alias, names the pull request as gh pr create does", () => 
 test("the Changes section counts against the pull request's base, else origin's default branch", () => {
   assert.equal(diffBase({ base: "plan/x" }), "origin/plan/x");
   assert.equal(diffBase(null), "origin/HEAD");
+  assert.equal(diffBase(null, "refs/remotes/origin/plan/x"), "refs/remotes/origin/plan/x", "a plan item before its pull request");
+  assert.equal(diffBase({ base: "main" }, "refs/remotes/origin/plan/x"), "origin/main", "the pull request's own base wins");
   assert.equal(diffBase({ base: null }), "origin/HEAD");
 });
 
@@ -647,4 +649,20 @@ test("Activity still follows focus for any other pick without a terminal", () =>
   assert.equal(followedSessionAddress({ terminal: null, from: "agents" }, "t9", list, "tab9"), "t9");
   assert.equal(followedSessionAddress(null, "t9", list, "tab9"), "t9");
   assert.equal(followedSessionFrom({ terminal: "t1", from: "notifications", question: "q7" }, { tab: "tab1", agent: null }, list), "t1", "a linked question follows its terminal");
+});
+
+test("a checkout's plan branch is looked for once in a while, and by the repository's own pattern", async () => {
+  const asked = [];
+  const exec = async (_program, args) => {
+    asked.push(args[2]);
+    if (args[2] === "for-each-ref") return { code: 0, stdout: args.includes("refs/remotes/origin/epic/*") ? "a refs/remotes/origin/epic/x\n" : "" };
+    if (args[2] === "symbolic-ref") return { code: 0, stdout: "claude/item\n" };
+    if (args[2] === "rev-list") return { code: 0, stdout: args.includes("refs/remotes/origin/epic/x") ? "1" : "3" };
+    return { code: 0, stdout: "abc\n" };
+  };
+  const planBase = planBaseFinder(exec, async () => '{"integrationBranch":"epic/{slug}"}');
+  assert.equal(await planBase("/repo"), "refs/remotes/origin/epic/x");
+  const before = asked.length;
+  assert.equal(await planBase("/repo"), "refs/remotes/origin/epic/x");
+  assert.equal(asked.length, before);
 });

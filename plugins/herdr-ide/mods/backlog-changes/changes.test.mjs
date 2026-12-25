@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   baseRefOf, branchSource, choicesOf, countStatus, followedAddress, followedSession, latestCwd, normalisePath,
   partsOf, repositoryOf, sessionCwd, sessionOf, worktreeOf,
-  MANAGER_NOTE, PLAN_BRANCH, isManager, planBaseOf, planBranchOf, planSlugOf, planSource, planTagOf, roleOf, hasContent,
+  MANAGER_NOTE, isManager, planBaseOf, planBranchOf, planSlugOf, planSource, planTagOf, roleOf, hasContent,
 } from "./changes.js";
 
 const terminals = [
@@ -105,9 +105,11 @@ test("the sessions file that names the transcript gives its cwd", () => {
   assert.equal(sessionCwd(files, null), null);
 });
 
-test("the base: the pull request's base on origin, else origin's HEAD, else origin/main; a ref that does not resolve is passed over", () => {
+test("the base: the pull request's base on origin, else the plan it was started from, else origin's HEAD, else origin/main; a ref that does not resolve is passed over", () => {
   assert.equal(baseRefOf({ prBase: "plan/x", originHead: "refs/remotes/origin/main" }), "refs/remotes/origin/plan/x");
   assert.equal(baseRefOf({ prBase: null, originHead: "refs/remotes/origin/develop" }), "refs/remotes/origin/develop");
+  assert.equal(baseRefOf({ planBase: "refs/remotes/origin/plan/x", originHead: "refs/remotes/origin/main" }), "refs/remotes/origin/plan/x");
+  assert.equal(baseRefOf({ prBase: "main", planBase: "refs/remotes/origin/plan/x" }), "refs/remotes/origin/main", "the pull request says where it lands");
   assert.equal(baseRefOf({}), "refs/remotes/origin/main");
   const exists = (ref) => ref !== "refs/remotes/origin/gone";
   assert.equal(baseRefOf({ prBase: "gone", originHead: "refs/remotes/origin/main", exists }), "refs/remotes/origin/main");
@@ -117,6 +119,7 @@ test("the base: the pull request's base on origin, else origin's HEAD, else orig
 test("the branch part compares the branch with its base, but not on the base itself or on a detached HEAD", () => {
   assert.deepEqual(branchSource({ head: "claude/x", base: "refs/remotes/origin/main" }), { kind: "branch", branch: "refs/heads/claude/x", base: "refs/remotes/origin/main" });
   assert.equal(branchSource({ head: "main", base: "refs/remotes/origin/main" }), null, "on the base branch");
+  assert.equal(branchSource({ head: "plan/x", base: "refs/heads/plan/x" }), null, "on a plan branch only this checkout has");
   assert.equal(branchSource({ head: null, base: "refs/remotes/origin/main" }), null, "detached");
   assert.equal(branchSource({ head: "claude/x", base: null }), null, "no base");
 });
@@ -129,12 +132,13 @@ test("git status -z counts each changed or new file once, a rename's old name no
 
 test("the parts: uncommitted and the branch against its base, each counted; the uncommitted ones first unless there are none", () => {
   const base = "refs/remotes/origin/main";
-  assert.deepEqual(partsOf({ work: 2, branch: 5, base }), {
-    parts: [{ kind: "work", count: 2, label: "Uncommitted · 2" }, { kind: "branch", count: 5, label: "Branch vs origin/main · 5" }],
-    preferred: "work",
-  });
+  const { parts, preferred } = partsOf({ work: 2, branch: 5, base });
+  assert.deepEqual(parts.map((p) => [p.kind, p.count, p.label]), [["work", 2, "Uncommitted · 2"], ["branch", 5, "Branch · 5"]]);
+  assert.equal(preferred, "work");
+  assert.match(parts[1].tip, /since it left origin\/main$/);
   assert.equal(partsOf({ work: 0, branch: 5, base }).preferred, "branch", "all committed: the committed diff");
-  assert.deepEqual(partsOf({ work: 0, branch: null, base: null }), { parts: [{ kind: "work", count: 0, label: "Uncommitted · 0" }], preferred: "work" }, "on the base: uncommitted only");
+  const alone = partsOf({ work: 0, branch: null, base: null });
+  assert.deepEqual([alone.parts.map((p) => p.label), alone.preferred], [["Uncommitted · 0"], "work"], "on the base: uncommitted only");
 });
 
 test("a plan session's tag: its tab titled <tag>:execute-plan, or execute-plan +<tag> in its launch argv", () => {
@@ -174,7 +178,6 @@ test("the session says which it is: a plan's slug from its tab title or argv, a 
 });
 
 test("the plan's branch: plan/{slug} on origin, or the repository's integrationBranch pattern", () => {
-  assert.equal(PLAN_BRANCH, "plan/{slug}");
   assert.equal(planBranchOf("fix-x"), "refs/remotes/origin/plan/fix-x");
   assert.equal(planBranchOf("fix-x", { integrationBranch: "integration/{slug}-work" }), "refs/remotes/origin/integration/fix-x-work");
   assert.equal(planBranchOf("fix-x", { integrationBranch: "" }), "refs/remotes/origin/plan/fix-x", "an empty key is the default");
@@ -202,10 +205,7 @@ test("the plan part's source compares the plan branch with its base, the branch 
 test("a plan session's parts: Plan beside the others, shown first when nothing is uncommitted", () => {
   const base = "refs/remotes/origin/main";
   const parts = partsOf({ work: 0, branch: null, base: null, plan: 4 });
-  assert.deepEqual(parts, {
-    parts: [{ kind: "work", count: 0, label: "Uncommitted · 0" }, { kind: "plan", count: 4, label: "Plan · 4" }],
-    preferred: "plan",
-  });
+  assert.deepEqual([parts.parts.map((p) => p.label), parts.preferred], [["Uncommitted · 0", "Plan · 4"], "plan"]);
   assert.equal(partsOf({ work: 0, branch: 3, base, plan: 4 }).preferred, "plan", "the plan over the checkout's own branch");
   assert.deepEqual(partsOf({ work: 0, branch: 3, base, plan: 4 }).parts.map((p) => p.kind), ["work", "branch", "plan"]);
   assert.equal(partsOf({ work: 2, branch: null, base: null, plan: 4 }).preferred, "work", "uncommitted files still first");

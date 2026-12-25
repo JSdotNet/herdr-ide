@@ -266,5 +266,12 @@
       "mods/backlog-usage/unexpected.js"
     ],
     "why": "Each mod but Shaping and Factory reports its own bugs, under its own name."
+  },
+  {
+    "original": "mods/backlog-changes/plan-base.js",
+    "copies": [
+      "mods/backlog-session/plan-base.js"
+    ],
+    "why": "Which plan a branch was started from: the Changes tab's base and the Activity pane's counts."
   }
 ]
