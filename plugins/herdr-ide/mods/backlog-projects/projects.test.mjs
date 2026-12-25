@@ -8,7 +8,7 @@ import { AGENTS } from "../backlog-agents/agents.js";
 import { NEW_SESSION_COMMAND } from "../backlog-area/buttons.js";
 import { NEW_SESSION_FOLDER as TAKEN_FOLDER } from "../backlog-sessions/sessions.js";
 import { settingsFrom } from "./agent-settings.js";
-import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, RANK, REPOSITORY_LABEL, UNREAD, deliveryStateOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, reasonOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, sessionIdOf, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, ownerNameOf, planTagOf, progressOf, providerIconOf, providerOf, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, RANK, REPOSITORY_LABEL, UNREAD, deliveryStateOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, reasonOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, sessionIdOf, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, ownerNameOf, planTagOf, progressOf, providerIconOf, providerOf, pullRequestLook, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -659,12 +659,12 @@ test("the worktrees to list this tick: the longest unlisted first, at most max, 
   assert.deepEqual(dueWorktrees(null, null, 1000, 30, 4), { due: [], gone: [] });
 });
 
-test("a plan's finished session is asked for its pull request until that merged, and the merge is kept", () => {
+test("a live session is asked for its pull request, working or not; a plan's finished session is asked for its pull request until that merged, and the merge is kept", () => {
   const at = (cwd, over) => ({ cwd, state: "live", status: "idle", ...over });
   const exited = { state: "finished", status: null };
   const list = [at("idle"), at("busy", { status: "working" }), at("open", exited), at("merged", exited), at("again")];
   const held = new Map([["open", { listedAt: 1, pr: { state: "OPEN" } }], ["merged", { listedAt: 1, pr: { state: "MERGED" } }], ["again", { listedAt: 2, pr: { state: "MERGED" } }], ["left", { listedAt: 1, pr: { state: "MERGED" } }]]);
-  assert.deepEqual(duePullRequests(list, (t) => t.cwd, held, 1000, 30, 9), { due: ["idle", "open", "again"], gone: ["left"] });
+  assert.deepEqual(duePullRequests(list, (t) => t.cwd, held, 1000, 30, 9), { due: ["idle", "busy", "open", "again"], gone: ["left"] });
 });
 
 test("a pull request from gh pr view: its number, state and draft flag, else none", () => {
@@ -673,6 +673,19 @@ test("a pull request from gh pr view: its number, state and draft flag, else non
   assert.equal(pullRequestOf("no pull requests found"), null);
   assert.equal(pullRequestOf('{"state":"OPEN"}'), null);
   assert.equal(pullRequestOf(""), null);
+});
+
+test("a row carries its pull request, drawn by its state", () => {
+  const pr = { number: 7, state: "OPEN", isDraft: false };
+  const row = (facts) => groupsOf([live("working")], { facts: () => facts })[0].rows[0];
+  assert.deepEqual(row({ known: true, pr }).pr, pr, "a running session's too");
+  assert.equal(row({ known: true }).pr, null);
+  assert.deepEqual(pullRequestLook(pr), { icon: "pull-request", tone: "successText", text: "PR #7 open" });
+  assert.deepEqual(pullRequestLook({ ...pr, isDraft: true }), { icon: "pull-request", tone: "muted", text: "PR #7 draft" });
+  assert.deepEqual(pullRequestLook({ ...pr, state: "MERGED" }), { icon: "merged", tone: "merged", text: "PR #7 merged" });
+  assert.deepEqual(pullRequestLook({ ...pr, state: "CLOSED", isDraft: true }), { icon: "pull-request", tone: "errorText", text: "PR #7 closed" });
+  assert.equal(pullRequestLook(null), null);
+  for (const icon of ["pull-request", "merged"]) assert.ok(fs.existsSync(path.join(HERE, `${icon}.svg`)));
 });
 
 test("the view draws each delivery state's dot, the parked one in the brand yellow, with the reason as its tooltip", () => {

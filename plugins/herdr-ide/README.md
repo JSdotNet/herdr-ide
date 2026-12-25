@@ -2532,6 +2532,11 @@ Agents, and a group with only a project manager still shows.
 | Plan | the terminal execute-plan starts its entry sessions under (their `parent`, labelled `backlog.entry`), or one whose tab execute-plan titled `<tag>:execute-plan` or whose launch argv runs `execute-plan +<tag>` | its plan state's dot, `done / total`, and a bar marked as the plan-based task list marks it: done green, in a session yellow, ready teal |
 | Sub-session | one of the plan's entry sessions, live or finished | its delivery state's dot, its entry's status read from [the plan file](#the-plan-file) by its `backlog.entry` label; a finished one dimmed |
 
+A session, plan or sub-session row whose branch has a pull request shows its icon, the number and state its
+tooltip: open green, a draft grey, merged purple with the merge glyph, closed red (`projects.js` `pullRequestLook`).
+The project manager, sessions and plans start level with their repository's name row, so more of a name fits;
+only a plan's sub-sessions are indented.
+
 A row's state, first match wins (`projects.js` `deliveryStateOf`; the reason is the dot's tooltip):
 
 | State | Dot | When | Reason |
@@ -2562,7 +2567,7 @@ written, or that there is none. A row's delivery facts are one batched
 poll a tick (every 5 seconds while the window is visible): [the run files](#the-run-files) of at
 most four of the listed rows' worktrees (`git rev-parse --show-toplevel`), the longest unread first,
 each again after 30 seconds; and `gh pr view --json
-number,state,isDraft` in the worktree of a row whose turn ended, or of a plan's finished session until its
+number,state,isDraft,baseRefName` in the worktree of a live row, or of a plan's finished session until its
 pull request merged, at most every two minutes per worktree — `gh` missing or failing means no pull request known. Nothing here asks the Backlog app. Until
 a worktree's runs are first read, a row reads as herdr says alone: blocked or asked needs you, working, idle, a turn ended unseen green
 (done), a finished terminal ended; a plan row takes its most urgent session's state. A click opens

@@ -276,11 +276,11 @@ export function dueWorktrees(worktrees, held, now, listMs, max) {
   return { due, gone: [...map.keys()].filter((w) => !kept.has(w)) };
 }
 
-// The worktrees to ask gh for this tick, as dueWorktrees answers them: those of the terminals whose
-// turn ended, and of a plan's finished sessions until their pull request has merged — a merge its
+// The worktrees to ask gh for this tick, as dueWorktrees answers them: those of the live
+// terminals, and of a plan's finished sessions until their pull request has merged — a merge its
 // session did not live to see still counts, and once merged it is kept for as long as the row shows.
 export function duePullRequests(terminals, worktreeOf, held, now, listMs, max) {
-  const asks = (t) => (t.state === "live" ? turnEnded(t) : !prMerged(held.get(worktreeOf(t))?.pr));
+  const asks = (t) => t.state === "live" || !prMerged(held.get(worktreeOf(t))?.pr);
   const { gone } = dueWorktrees(terminals.map(worktreeOf), held, now, listMs, 0);
   return { due: dueWorktrees(terminals.filter(asks).map(worktreeOf), held, now, listMs, max).due, gone };
 }
@@ -295,6 +295,15 @@ export function pullRequestOf(stdout) {
   } catch {
     return null;
   }
+}
+
+// How a row draws its pull request (pullRequestOf's answer): the icon's file name, its tone — a
+// palette name, or "merged", which main.js colours — and its words. Null without one.
+export function pullRequestLook(pr) {
+  if (!pr) return null;
+  const state = prOpen(pr) && pr.isDraft ? "draft" : lower(pr.state);
+  const tone = { draft: "muted", open: "successText", merged: "merged", closed: "errorText" }[state] ?? "muted";
+  return { icon: state === "merged" ? "merged" : "pull-request", tone, text: `PR #${pr.number} ${state}` };
 }
 
 // Whether a terminal is a session the menu lists: a Claude (or other agent) terminal — one that
@@ -375,6 +384,7 @@ export function groupsOf(terminals, { reporting = new Set(), waiting = null, rep
       entry,
       state,
       reason: herdrOnly ? null : reasonOf(state, t, delivery),
+      pr: delivery.pr ?? null,
       merged: prMerged(delivery.pr),
       runOpen: runOpen(delivery.run),
     };
