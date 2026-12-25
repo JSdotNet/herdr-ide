@@ -89,7 +89,8 @@
       "mods/backlog-delivery/tool-tabs.js",
       "mods/backlog-devbook/tool-tabs.js",
       "mods/backlog-evidence/tool-tabs.js",
-      "mods/backlog-notify/tool-tabs.js"
+      "mods/backlog-notify/tool-tabs.js",
+      "mods/backlog-factory/tool-tabs.js"
     ],
     "why": "The Tool panes header decides which tabs show; each pane reports its content, and Notifications offers its review buttons, by the same rules."
   },
