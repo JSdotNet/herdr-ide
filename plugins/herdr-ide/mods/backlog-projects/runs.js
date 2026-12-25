@@ -12,7 +12,7 @@
 // A run has the shape Backlog's list_runs answered, which ./run-state.js and the mods read, plus:
 // runIds, every id it is filed under, and files, where it was read from.
 //
-// The canonical copy lives in backlog-delivery; backlog-projects and backlog-notify hold byte for
+// The canonical copy lives in backlog-delivery; backlog-projects, backlog-notify and backlog-chat hold byte for
 // byte copies, held by tests/shared-copies.test.mjs. Free of herdr: the file reads (./claude-files.js)
 // and exec are passed in. runs.test.mjs holds this.
 

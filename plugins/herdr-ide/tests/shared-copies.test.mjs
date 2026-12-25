@@ -106,11 +106,19 @@ test("mods/backlog-queue/progress.js is mods/backlog-projects/progress.js, uncha
   assert.equal(read("backlog-queue"), read("backlog-projects"), "edit mods/backlog-projects/progress.js and copy it to mods/backlog-queue/progress.js");
 });
 
-// The Projects menu reads a session's delivery run as the Delivery tab does: which run is the
-// session's, and whether its Personal Validation waits on the person.
-test("mods/backlog-projects/run-state.js is mods/backlog-delivery/run-state.js, unchanged", () => {
-  const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "run-state.js"), "utf8").replace(/\r\n/g, "\n");
-  assert.equal(read("backlog-projects"), read("backlog-delivery"), "edit mods/backlog-delivery/run-state.js and copy it to mods/backlog-projects/run-state.js");
+// The Projects menu and the chat read a session's delivery run as the Delivery tab does: which run is
+// the session's, and whether its Personal Validation waits on the person.
+for (const mod of ["backlog-projects", "backlog-chat"]) {
+  test(`mods/${mod}/run-state.js is mods/backlog-delivery/run-state.js, unchanged`, () => {
+    const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "run-state.js"), "utf8").replace(/\r\n/g, "\n");
+    assert.equal(read(mod), read("backlog-delivery"), `edit mods/backlog-delivery/run-state.js and copy it to mods/${mod}/run-state.js`);
+  });
+}
+
+// The chat's gate bar offers and answers Personal Validation by the Delivery tab's rules.
+test("mods/backlog-chat/gate.js is mods/backlog-delivery/gate.js, unchanged", () => {
+  const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "gate.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("backlog-chat"), read("backlog-delivery"), "edit mods/backlog-delivery/gate.js and copy it to mods/backlog-chat/gate.js");
 });
 
 // The chat's question card answers as the Notifications page does, and the top bar runs the bell's
@@ -179,8 +187,8 @@ for (const mod of ["backlog-reviews", "backlog-changes"]) {
 }
 
 // The delivery run files are read by one reader: backlog-delivery's runs.js, copied into the
-// Projects menu and Notifications.
-for (const mod of ["backlog-projects", "backlog-notify"]) {
+// Projects menu, Notifications and the chat.
+for (const mod of ["backlog-projects", "backlog-notify", "backlog-chat"]) {
   test(`mods/${mod}/runs.js is mods/backlog-delivery/runs.js, unchanged`, () => {
     const read = (m) => fs.readFileSync(path.join(ROOT, "mods", m, "runs.js"), "utf8").replace(/\r\n/g, "\n");
     assert.equal(read(mod), read("backlog-delivery"), `edit mods/backlog-delivery/runs.js and copy it to mods/${mod}/runs.js`);

@@ -1,8 +1,8 @@
 // A delivery run as ./runs.js reads it from the run files, read the same way wherever a mod reads one:
 // which run belongs to a session, and whether its Personal Validation waits on the person. The
-// Delivery tab (./delivery.js) and the Projects menu (backlog-projects) each carry this file — a
+// Delivery tab (./delivery.js), the Projects menu (backlog-projects) and the chat (backlog-chat) each carry this file — a
 // mod imports only from its own folder — held equal by tests/shared-copies.test.mjs; edit it here
-// and copy it to mods/backlog-projects/run-state.js.
+// and copy it to mods/backlog-projects/run-state.js and mods/backlog-chat/run-state.js.
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

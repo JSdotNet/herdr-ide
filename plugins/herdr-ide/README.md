@@ -414,11 +414,21 @@ another tab, then the focused tab's Claude, as the original does.
 | First / Last | the session's first prompt and its latest, in a card pinned under the header while the messages scroll; a click opens the whole text, one at a time. *One line* puts both side by side on a single line and *Two lines* gives each its own again, for every chat and across restarts (`chat.look`'s `pins`). Last shows only when it says something else than First. A plan entry's line is its title. Settings commands (`/model`, `/clear`), `!` shell lines and messages of attachments alone do not count; an opened sub-agent hides both | the session's transcript, so `/clear` starts over and a resumed or compacted session keeps its first |
 | Chat / Terminal | the switch between the chat and the tab's terminals | the layout's `views` stack, unchanged |
 | Question for you | the first open question Backlog holds for the session, with its choices and, when it takes them, words | `list_needs_you`, subject `sessions/session/<transcript id>` |
+| Gate bar | over the message box, while the session's delivery run waits at Personal Validation: what waits, **Approve**, and **Show run**, which opens the Delivery tab unless it already shows. A sub-agent's conversation, a plan session, a project manager and a dev container's session have none | the session's run files, by the rules of the [Delivery tab](#the-delivery-tab)'s callout |
 
 The card answers through `answer_question`, as the Notifications page does, so Backlog delivers the answer
 to the session (local ADR 0094 §9) and a question answered on the phone or in the
 Backlog app drops off the card on the next read. The chat reads Backlog about every 5 seconds while it
 shows, and not at all while the bell's `backlog.needsYou` lists nothing for the session.
+
+The gate bar's **Approve** answers the gate as the Delivery tab's does, and says why when it cannot.
+To ask for changes, write them in the message box: the bar stays until the run records a decision
+or moves back to an earlier stage. While Claude works on them, Approve is off, unless the session
+waits on Backlog for its gate. The bar follows the conversation Claude is on now, where the Delivery
+tab follows the one its terminal was started with: after `/clear` it is gone, and a Claude started
+by hand has one too. The bar is `gate-bar.js`, held by `gate-bar.test.mjs`; the gate's rules are
+`gate.js`, `run-state.js` and `runs.js`, byte copies of
+`backlog-delivery`'s (`tests/shared-copies.test.mjs`).
 
 Files go with a message as attachments, shown as chips over the box, each with its **×**, and a
 **Remove** that drops them all:
@@ -1190,14 +1200,15 @@ minimum. A plan session runs no flow itself, so this tab has no content for it �
 no folder is read at its terminal's. Token counts and a pull request's checks are not drawn.
 
 A delivery run's sub-agent card in the chat opens this tab ([The chat](#the-chat)).
-`mods/backlog-delivery/delivery.js` picks the run, folds its stages into the stepper and reads the
-header and detail, held by `delivery.test.mjs`.
+`mods/backlog-delivery/gate.js` picks the run and holds the gate's rules and its Approve, and
+`delivery.js` folds the stages into the stepper and reads the header and detail, both held by
+`delivery.test.mjs`.
 
 ### The run files
 
 `mods/backlog-delivery/runs.js` answers a worktree's delivery runs, and one run by id, from the
-files the delivery surfaces write on this computer. The Delivery and Plan tabs, Projects and
-Notifications read through it, the last two through byte for byte copies
+files the delivery surfaces write on this computer. The Delivery and Plan tabs, Projects,
+Notifications and the chat read through it, the last three through byte for byte copies
 (`tests/shared-copies.test.mjs`). It only reads: no file is written, moved or deleted.
 
 | Written by | File |

@@ -5,9 +5,11 @@
 
 // How a run is read — which run is a session's, whether its Personal Validation waits — lives in
 // ./run-state.js, which the Projects menu carries a copy of; re-exported here for this mod's view.
-import { awaitsValidation, gateDismissed, gateHeldUntil, gateQuestion, hasEnded as ended, isValidation, labelledSession, landsItself, namesSession as names, pickRun, worktreeKey } from "./run-state.js";
+import { awaitsValidation, gateHeldUntil, hasEnded as ended, isValidation, labelledSession, landsItself, namesSession as names, worktreeKey } from "./run-state.js";
 
 export { awaitsValidation, labelledSession, pickRun, worktreeKey } from "./run-state.js";
+// The gate and how it is approved, which the chat carries a copy of.
+export * from "./gate.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects:
 // { terminal, tab, from }.
@@ -67,31 +69,7 @@ export function runView(run) {
   return { ...view, key: JSON.stringify(view) };
 }
 
-// The plan tag a plan session runs, with its `+`: execute-plan titles its tab `<tag>:execute-plan`;
-// a session the orchestrator or the app started carries `execute-plan +<tag>` in its launch argv.
-// A copy of backlog-projects/projects.js planTagOf: a mod imports only its own folder.
-export function planTagOf(terminal, title = null) {
-  const named = /^\+?([A-Za-z0-9][\w.-]*):execute-plan(?![\w-])/.exec(String(title ?? terminal?.name ?? "").trim());
-  if (named) return `+${named[1]}`;
-  const argv = Array.isArray(terminal?.argv) ? terminal.argv.join(" ") : "";
-  const m = /execute-plan\s+(\+[A-Za-z0-9][\w.-]*)/.exec(argv);
-  return m ? m[1] : null;
-}
-
 const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
-
-// Whether a terminal is a repository's project manager. A copy of backlog-projects/projects.js
-// isManager.
-export const isManager = (t) => labelsOf(t)["backlog.agent"] === "project-manager";
-
-// What the followed session is: { kind: "manager" }, { kind: "plan", tag } — its title or argv
-// names a plan, or herdr entry sessions hang under it — or { kind: "task" }.
-export function sessionKind(terminal, title, entryCount) {
-  if (isManager(terminal)) return { kind: "manager" };
-  const tag = terminal ? planTagOf(terminal, title) : null;
-  if (tag || entryCount > 0) return { kind: "plan", tag };
-  return { kind: "task" };
-}
 
 // The folder a session works in: its pane's, else its terminal's while no pane shows it.
 export function sessionCwd(paneCwd, terminal) {
@@ -211,13 +189,6 @@ export function claudeFoldersFrom(settingsText, home) {
   const under = (f) => base !== "" && f.toLowerCase().startsWith(`${base.toLowerCase()}/`);
   const all = [`${base}/.claude`, ...accounts.map((a) => (typeof a?.configDir === "string" ? slashedFolder(a.configDir) : "")).filter(under)];
   return all.filter((f, i) => all.findIndex((g) => g.toLowerCase() === f.toLowerCase()) === i);
-}
-
-// The run the Delivery tab shows: the newest open one that names the session, else the newest that
-// does. Null when none does, as another session's run in the same checkout is not this one's.
-export function ownRun(runs, sessionId) {
-  const id = sessionId ? String(sessionId).toLowerCase() : null;
-  return pickRun(id ? (runs ?? []).filter((r) => names(r, id)) : [], id);
 }
 
 // Whether the Delivery tab has content for the followed session: a run of its worktree that names
@@ -390,17 +361,6 @@ export function runLine(run, branch = null, base = null) {
   return [run?.skillId, kindOf(run), where].filter(Boolean).join(" · ");
 }
 
-// The pull request a `gh pr list --head <branch> --state all --json number,state,isDraft,baseRefName`
-// answer names: the open one first, else the newest. Null for none or an unreadable answer.
-export function pullRequestOf(stdout) {
-  let list;
-  try { list = JSON.parse(String(stdout ?? "").trim() || "[]"); } catch { return null; }
-  if (!Array.isArray(list) || list.length === 0) return null;
-  const pick = list.find((p) => String(p?.state).toUpperCase() === "OPEN") ?? list[0];
-  if (!Number.isFinite(Number(pick?.number))) return null;
-  return { number: Number(pick.number), state: String(pick.state ?? "").toUpperCase(), draft: pick.isDraft === true, base: pick.baseRefName ? String(pick.baseRefName) : null };
-}
-
 // A pull request as a row names it: "#12 merged", "draft #12", "#12 open", "#12 closed"; its tone.
 export function pullRequestRef(pr) {
   if (!pr) return null;
@@ -412,56 +372,3 @@ export function pullRequestRef(pr) {
 
 // The Delivery tab's title mark: a live dot while the run is under way.
 export const runMark = (run) => (run && run.inProgress === true && !ended(run) ? { live: true } : null);
-
-// The callout under a gate the person may approve, or null when there is nothing to approve: it waits
-// on them, or Backlog holds it for the project manager and they may go first.
-export function gateCallout(run, pr = null, now = Date.now(), clock = (iso) => new Date(iso).toTimeString().slice(0, 5)) {
-  if (!awaitsValidation(run)) return null;
-  if (!landsItself(run, pr)) return "Personal Validation waits on you: the draft pull request is ready to check.";
-  const until = gateHeldUntil(run);
-  if (until && Date.parse(until) <= now) return "The project manager did not decide Personal Validation in time. You can approve it now.";
-  return until ? `Backlog holds Personal Validation for the project manager until ${clock(until)}, then asks you. You can approve it now.` : null;
-}
-
-// Approve on a Personal Validation callout: the gate is inline, decided in the session's own chat,
-// so the button types this reply there (`hc send`), as the person would.
-export const APPROVAL = "Approved: open the pull request.";
-
-// The reply typed into a session that waits on Backlog for its gate: that session records it there.
-// It names the run, so that it is read as no other gate's.
-export const heldApproval = (run) => `I approve Personal Validation of delivery run ${(run.runIds ?? [run.id]).join(" / ")}. Record my approval on its gate and carry on.`;
-
-// How Approve reaches a run's gate. A session at work waits in Backlog's wait_gate: with a question
-// open its answer goes to Backlog, { via: "backlog", args } for answer_question; while the gate is
-// held for the project manager, or the person dismissed the question, none is open, so the reply is typed mid-turn, which Claude
-// reads between two waits. Any other session is typed the reply at its prompt, as an answer in
-// Backlog would not start an idle session's next turn.
-export function approvalRoute(status, run) {
-  if (status === "working") {
-    const question = gateQuestion(run);
-    if (question) return { via: "backlog", args: { notificationId: question, choiceIds: ["approve"] } };
-    if (gateHeldUntil(run) || gateDismissed(run)) return { via: "chat", text: heldApproval(run), midTurn: true };
-  }
-  return { via: "chat", text: APPROVAL, midTurn: false };
-}
-
-// Claude's own boxes (a question, a menu) end on one of these footers; typed text would land in the
-// box, not the prompt. A copy of backlog-chat's boxUp (main.js): change both together.
-const BOX_FOOTER = /\b(Esc to (cancel|exit|close|go back)|Enter to (continue|confirm|select|submit))\b/i;
-
-// Whether Approve may type into the session now: null when it may, else { why, box } — box when
-// Claude asks in one of its boxes (the gate asked with a question box), which the person answers in
-// the session. status: the herdr agent's status; screen: `hc read` of its terminal, null unread;
-// midTurn: whether the session may be typed into while it works (approvalRoute).
-export function approveBlocker(status, screen, midTurn = false) {
-  if (status === undefined || status === null) return { why: "the session is not running in herdr", box: false };
-  // Blocked is mid-turn too (a permission prompt), as every other mod reads it.
-  if ((status === "working" && !midTurn) || status === "blocked") return { why: "the session is still working", box: false };
-  if (screen === null || screen === undefined) return { why: "the session's terminal could not be read", box: false };
-  const tail = String(screen).replace(/\r/g, "").trim().split("\n").slice(-4).join("\n");
-  if (BOX_FOOTER.test(tail)) return { why: "the session asks in a question box: answer it there", box: true };
-  return null;
-}
-
-// How long a callout reads "Approval sent" before Approve can be pressed again.
-export const APPROVAL_SHOWN_MS = 30_000;
