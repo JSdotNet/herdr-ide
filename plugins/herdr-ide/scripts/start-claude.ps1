@@ -100,6 +100,8 @@
   hc run --keep --bg pwsh -NoProfile -ExecutionPolicy Bypass -File $HOME\.config\herdr-app\bin\start-claude.ps1 --permission-mode acceptEdits "the task"
 #>
 
+#Requires -Version 7
+
 # No param block: every argument belongs to claude, its options included.
 $ErrorActionPreference = 'Stop'
 

@@ -28,7 +28,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popover, TextView, Toggle } from "gpui-base";
 import { exists, readdir, readFile } from "fs/promises";
-import { theme, props, shared, setShared, checking, exec, home, layout, panes, readTextFile, run, terminals, agents, focused, window as app } from "herdr";
+import { theme, props, shared, setShared, checking, exec, home, layout, panes, readTextFile, run, terminals, agents, focused, window as app, appHome } from "herdr";
 import { SELECTED, candidates, findNode, reviewSteps, runOf, selection, terminalOf } from "./review.js";
 import { CONTENT, shownTabs, toolKey } from "./tool-tabs.js";
 import { BacklogClient } from "./backlog.js";
@@ -38,11 +38,14 @@ import { chip, design, fonts, message, palette, state } from "./backlog-theme.js
 import { SHARED, MOD, PICKED, OPEN_PAGE, FILTER, ALL, LABELS, without, answerArgs, kindOf, metaOf, projectOf, sourceOf, CLAUDE_CODE, MAX_DOTS } from "./needs-you.js";
 import { ANSWER_PLACEHOLDER, FROM, NO_PROJECT, answerField, currentOf, evidenceOf, reviewTabs, leftPick, linkTarget, listOf, moved, nextAfterAnswer, pageEmpty, pageOrder, pageShown, refiltered, sectionsOf, settledPick } from "./notifications.js";
 import { openAtFirst, splitBody, toggled } from "./stages.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-notify", { appHome, checking, exec, readTextFile });
 
 // How often the page reads Backlog while it shows, and how long after a failure.
 const POLL_MS = 5_000;
 const RETRY_MS = 30_000;
-const STUCK_MS = 60_000;
 const TICK_MS = 1_000;
 // How often the menu's bell mode redraws so its rows' ages ("2m", "1h") stay current.
 const AGES_MS = 30_000;
@@ -58,7 +61,7 @@ export default class Notifications extends View {
       cx.timer.every(AGES_MS, (cx) => { if (app()?.visible !== false) cx.notify(); });
     }
     if (this.role !== "page") return;
-    this.client = new BacklogClient(p.build);
+    this.client = new BacklogClient(p.build, (ms) => cx.sleep(ms));
     // Every question list_needs_you answered; `open` is those the filters let through, in the list's order.
     this.all = [];
     this.loaded = false;
@@ -108,8 +111,7 @@ export default class Notifications extends View {
   }
 
   read(cx) {
-    // A read the listener never answers (fetch has no timeout) is given up after STUCK_MS.
-    if (this.busy && Date.now() - this.busy < STUCK_MS) return;
+    if (this.busy) return;
     const started = (this.busy = Date.now());
     // The pick as the read finds it: one made while the read is out is not settled over.
     const pickedAt = shared(PICKED)?.at ?? null;
@@ -123,6 +125,7 @@ export default class Notifications extends View {
         const settled = settledPick(this.open, shared(PICKED), Date.now(), pickedAt);
         if (settled) setShared(PICKED, settled);
       } catch (e) {
+        unexpected("read questions", e);
         this.client.forget();
         this.nextAt = Date.now() + RETRY_MS;
         this.problem = String(e?.message ?? e);
@@ -158,7 +161,7 @@ export default class Notifications extends View {
     };
     if (!target?.run) return select(target?.terminal ?? null);
     cx.spawn(async (cx) => {
-      select(await this.runTerminal(target.run).catch(() => null));
+      select(await this.runTerminal(target.run).catch((e) => (unexpected("find session", e), null)));
       cx.notify();
     });
   }
@@ -174,7 +177,7 @@ export default class Notifications extends View {
       const out = await exec("git", ["-C", group.worktree, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], { timeout: 10_000 }).catch(() => null);
       const places = out?.code === 0 ? placesOf(out.stdout) : { worktree: null, clone: null };
       const sessions = group.terminals.map((t) => t.session).filter(Boolean);
-      const fetched = await this.runFiles.find(places.worktree ?? group.worktree, runId, { sessions, clone: places.clone }).catch(() => null);
+      const fetched = await this.runFiles.find(places.worktree ?? group.worktree, runId, { sessions, clone: places.clone }).catch((e) => (unexpected("find delivery run", e), null));
       found = terminalOf(fetched, group.terminals);
       if (found) break;
     }
@@ -198,7 +201,7 @@ export default class Notifications extends View {
     if (!runId || this.sending) return;
     this.problem = null;
     cx.spawn(async (cx) => {
-      const terminal = await this.runTerminal(runId).catch(() => null);
+      const terminal = await this.runTerminal(runId).catch((e) => (unexpected("find session", e), null));
       if (!terminal) {
         this.problem = "No live session in herdr runs this delivery run: open its session first.";
         cx.notify();
@@ -242,6 +245,7 @@ export default class Notifications extends View {
         if (published) setShared(SHARED, without(published, q.id));
         setShared(PICKED, { id: nextAfterAnswer(ids, q.id, index), at: Date.now() });
       } catch (e) {
+        unexpected("answer question", e);
         // Answered elsewhere already, or the choices no longer fit: say so and keep the question.
         this.problem = String(e?.message ?? e);
       } finally {

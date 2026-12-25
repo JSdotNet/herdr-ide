@@ -5,9 +5,13 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
-import { appHome, closeOverlay, exec, setShared, theme } from "herdr";
+import { appHome, checking, closeOverlay, exec, readTextFile, setShared, theme } from "herdr";
 import { palette } from "./backlog-theme.js";
 import { NOTES_CHANGED, addArgs, scriptOf } from "./change-notes.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-changes", { appHome, checking, exec, readTextFile });
 
 const button = (id, label, t, action, enabled = true) => div().id(id).flex_none().px(9).py(5).rounded(6).text_size(12)
   .text_color(enabled ? t.foreground : t.dim).when(enabled, (e) => e.bg(t.raised).cursor_pointer().hover((s) => s.bg(t.hover)).on_click(action)).child(label);
@@ -39,6 +43,7 @@ export default class ChangeNote {
         closeOverlay(this.id);
         return;
       } catch (e) {
+        unexpected("save line note", e);
         this.error = String(e?.message ?? e);
         this.saving = false;
       }

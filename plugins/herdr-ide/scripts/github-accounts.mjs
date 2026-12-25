@@ -152,10 +152,17 @@ async function nodeReadText(path) {
   return readFile(path, "utf8").catch(() => null);
 }
 
+// The most one gh or git call may take.
+const RUN_MS = 60_000;
+
 async function nodeRun(command, args, { env } = {}) {
   const { execFile } = await import("node:child_process");
   return new Promise((resolve) => {
-    execFile(command, args, { env, windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(command, args, { env, windowsHide: true, timeout: RUN_MS, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (error?.killed && error.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+        resolve({ code: null, stdout: "", stderr: `${command} did not end within ${RUN_MS / 1000} seconds.` });
+        return;
+      }
       const code = error ? (typeof error.code === "number" ? error.code : null) : 0;
       resolve({ code, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") || (code === null ? String(error?.message ?? "") : "") });
     });

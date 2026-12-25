@@ -21,13 +21,17 @@
 import { div, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { mkdir, readdir, rmdir, unlink, writeFile } from "fs/promises";
-import { appHome, checking, closeOverlay, exec, setShared, settings, theme } from "herdr";
+import { appHome, checking, closeOverlay, exec, setShared, settings, theme, readTextFile } from "herdr";
 import { palette } from "./backlog-theme.js";
 import { ANNOTATED, annotateScript, clipboardResult, nameOf } from "./attachments.js";
 import {
   PENS, PEN_WIDTH, beginStroke, clearStrokes, copyFolderName, endStroke, extendStroke, fitSize, fromHex, imageSize, noStrokes,
   shownStrokes, staleCopies, toImage, undoStroke,
 } from "./image-view.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-chat", { appHome, checking, exec, readTextFile });
 
 const COPIES = "data/backlog-chat";
 // The first bytes read back for the image's size; an image larger than MAX_BYTES is not copied.
@@ -122,6 +126,7 @@ export default class ImageViewer {
       if (this.closed) throw new Error("closed");
       this.image = { dir, file, asset: `${COPIES}/${folder}/${nameOf(file)}`, ...size };
     } catch (e) {
+      unexpected("load image", e);
       await dropCopy(dir);
       this.error = String(e?.message ?? e);
     }
@@ -183,6 +188,7 @@ export default class ImageViewer {
         this.saving = false;
         closeOverlay(this.id);
       } catch (e) {
+        unexpected("save image", e);
         this.problem = String(e?.message ?? e);
         this.saving = false;
       }

@@ -827,6 +827,44 @@ export function followedSessionFrom(selected, here, agentList) {
   return followedSessionAddress(selected, here?.agent ?? null, agentList, here?.tab ?? null);
 }
 
+// Each Context category's colour in the bar and before its row, from the palette's names — none
+// of the needs-you or error colours, so the bar never reads as a warning.
+export const CATEGORY_COLOR = {
+  systemTools: "idle", mcpTools: "working", messages: "accent", memory: "done", systemPrompt: "unknown",
+  skills: "muted", mcpInstructions: "strong", agents: "light", buffer: "dim",
+};
+
+// A shown session's state that is read from its files and from GitHub, before any is read.
+// `read`: its transcript was read to the end once; `primed`: GitHub and the checkout were asked once
+// too. `problem` is what to say instead, its tone "info" for a terminal with no session or transcript
+// yet, "error" for a failure.
+export const unread = () => ({ pos: 0, facts: emptyFacts(), read: false, problem: null, problemTone: "error", entry: null, side: new Map(), sideAt: 0, nudgesSeen: 0, github: null, prUrls: [], primed: false, opened: null, changes: null, changesSeen: 0 });
+
+// What is held of the session at `address` before anything is read. `settings`: the Claude Code
+// settings read for its folder.
+export const unreadSession = (address) => ({ address, sessionId: null, locatedAt: 0, file: null, settings: { cwd: undefined, at: 0, list: [] }, ...unread() });
+
+// Folds the rest of the transcript of `s` into its facts, one part per `readAfter(pos)`
+// (./claude-files.js), from the start again when the file shrank. Answers whether it grew, or null
+// once `wanted()` says another session is shown: then the rest is left unread.
+export async function readToEnd(s, readAfter, wanted) {
+  let grew = false;
+  for (let more = true; more;) {
+    let got = await readAfter(s.pos);
+    if (got?.text === null) {
+      Object.assign(s, unread());
+      got = await readAfter(0);
+    }
+    if (!wanted()) return null;
+    if (!got) throw new Error(`The transcript cannot be read: ${s.file}`);
+    if (got.text) foldText(s.facts, got.text);
+    more = got.more && got.end > s.pos;
+    grew ||= got.end > s.pos;
+    s.pos = got.end;
+  }
+  return grew;
+}
+
 // What the pane shows for the session at `address`, given what it holds (`shown`: { address, file,
 // read, problem }): "none" with no session to follow, "session" for its facts once its transcript was
 // read to the end, "problem" for why there are none, and "empty" until one of those is known, so

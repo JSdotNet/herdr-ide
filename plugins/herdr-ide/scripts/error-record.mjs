@@ -70,6 +70,16 @@ export function writeWhole(file, text) {
   }
 }
 
+// A failure no change to this plugin can mend, or one it causes on purpose: no connection, a program
+// that is not installed, a refused option. Whoever throws it knows that, so nobody downstream has to
+// read it off the message. It is shown to the person like any other failure and never recorded.
+export class ExpectedFailure extends Error {
+  constructor(message, options) {
+    super(message, options);
+    this.name = "ExpectedFailure";
+  }
+}
+
 const text = (value, max) => String(value ?? "").slice(0, max);
 
 // Records one error for report-errors.mjs. `entry`: component (`mods/<name>` or `scripts/<file>`),

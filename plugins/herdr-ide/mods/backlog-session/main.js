@@ -42,14 +42,18 @@ import { claudeFoldersReader } from "./agent-settings.js";
 import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import { design, fonts, hoverButton, hoverItem, message, palette } from "./backlog-theme.js";
 import {
-  SELECTED, branchPullRequest, changesNothing, contextBreakdown, emptyFacts, followedSessionFrom, foldSubagentText, foldText, formatShare, formatTokens,
-  ASK_GITHUB_MS, COUNT_CHANGES_MS, changesFromShortstat, checksLook, createPrState, createPrText, diffBase, formatCount, ghArguments, githubTarget, labelledSession, linesFromGrep, looseChanges, paneShows,
+  CATEGORY_COLOR, SELECTED, branchPullRequest, changesNothing, contextBreakdown, followedSessionFrom, foldSubagentText, formatShare, formatTokens,
+  ASK_GITHUB_MS, COUNT_CHANGES_MS, changesFromShortstat, checksLook, createPrState, createPrText, diffBase, formatCount, ghArguments, githubTarget, labelledSession, linesFromGrep, looseChanges, paneShows, readToEnd, unread, unreadSession,
   prLook, prOpened, pullRequestFromGh, resolveWindow, samePullRequest, sessionEntry, shouldAskGitHub, shownPullRequests, taskLook, windowLabel, worktreeText,
 } from "./session.js";
 import {
   OPTIONS, archiveCommand, autoMergeArguments, fixText, hasBusyChild, mergeMethodArguments, mergeWhenReady, optionsFor, toldOf, watchStep, watchedPullRequests, withOptions,
 } from "./pull-request-options.js";
 import { tabCommands } from "./tab-commands.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-session", { appHome, checking, exec, readTextFile });
 
 const CLAUDE = `${home()}/.claude`;
 // Every Claude folder a session may run under: ~/.claude, then each account's in the Backlog agent
@@ -114,12 +118,6 @@ async function sessionUnder(address) {
   return null;
 }
 
-// A shown session's state that is read from its files and from GitHub, before any is read.
-// `read`: its transcript was read to the end once; `primed`: GitHub and the checkout were asked once
-// too. `problem` is what to say instead, its tone "info" for a terminal with no session or transcript
-// yet, "error" for a failure.
-const unread = () => ({ read: false, problem: null, problemTone: "error", entry: null, side: new Map(), sideAt: 0, nudgesSeen: 0, github: null, prUrls: [], primed: false, opened: null, changes: null, changesSeen: 0 });
-
 // A session's transcript, under whichever Claude folder it ran in.
 async function transcriptOf(sessionId, cwd) {
   return transcriptIn(claudeFs, await claudeFoldersNow(), sessionId, cwd);
@@ -155,12 +153,6 @@ const failure = (e) => String(e?.message ?? e);
 // The first line a failed command wrote.
 const firstLine = (r) => String(r.stderr || r.stdout || "").trim().split("\n", 1)[0];
 
-// Each Context category's colour in the bar and before its row, from the palette's names — none
-// of the needs-you or error colours, so the bar never reads as a warning.
-const CATEGORY_COLOR = {
-  systemTools: "idle", mcpTools: "working", messages: "accent", memory: "done", systemPrompt: "unknown",
-  skills: "muted", mcpInstructions: "strong", agents: "light", buffer: "dim",
-};
 // The rows that open in place to what they count.
 const EXPANDS = new Set(["mcpTools", "memory", "skills", "agents"]);
 const SOURCE_WORDS = { layout: "the layout's contextWindow", settings: "the Claude Code settings", compaction: "where the session last compacted", auto: "Claude Code's auto setting for this model" };
@@ -168,9 +160,8 @@ const ESTIMATE_TIP = "Estimated: counted from characters and scaled to the measu
 
 export default class SessionSidebar extends View {
   init(_props, cx) {
-    // The terminal shown and what is known of it: { address, sessionId, locatedAt, file, pos, facts,
-    // settings, … } (follow, unread). A read holds on to the one it began with, so a read that ends
-    // after a switch changes nothing of the session shown by then.
+    // The terminal shown and what is known of it (./session.js unreadSession). A read holds on to the
+    // one it began with, so one that ends after a switch changes nothing of the session shown by then.
     this.shown = null;
     // The `shown` being read, null while none is.
     this.busy = null;
@@ -214,8 +205,7 @@ export default class SessionSidebar extends View {
   // Drops what was shown for the session at `address`, or for none. Answers whether it was another.
   follow(address) {
     if ((this.shown?.address ?? null) === address) return false;
-    // `settings`: the Claude Code settings read for the session's folder.
-    this.shown = address && { address, sessionId: null, locatedAt: 0, file: null, pos: 0, facts: emptyFacts(), settings: { cwd: undefined, at: 0, list: [] }, ...unread() };
+    this.shown = address && unreadSession(address);
     this.menu = null;
     return true;
   }
@@ -234,6 +224,7 @@ export default class SessionSidebar extends View {
       try {
         if (await this.refresh(s, draw)) draw();
       } catch (e) {
+        unexpected("refresh", e);
         s.problem = failure(e);
         s.problemTone = "error";
         draw();
@@ -253,7 +244,7 @@ export default class SessionSidebar extends View {
       const id = labelledSession(terminal) ?? (await sessionUnder(address).catch(() => null));
       s.locatedAt = Date.now();
       if (id !== s.sessionId) {
-        Object.assign(s, { sessionId: id, file: null, pos: 0, facts: emptyFacts(), ...unread() });
+        Object.assign(s, { sessionId: id, file: null, ...unread() });
         changed = true;
       }
       if (!id) {
@@ -282,22 +273,8 @@ export default class SessionSidebar extends View {
     s.readAt = Date.now();
     const shownFacts = (f) => JSON.stringify([f.tasks, f.context, f.artifacts, f.entryId, f.pullRequests, f.cwd, f.branch, f.contextRevision]);
     const before = shownFacts(s.facts);
-    let grew = false;
-    let more = true;
-    while (more) {
-      let got = await claudeFs.readAfter(s.file, s.pos, CHUNK);
-      if (got?.text === null) {
-        Object.assign(s, { pos: 0, facts: emptyFacts(), ...unread() });
-        got = await claudeFs.readAfter(s.file, 0, CHUNK);
-      }
-      // Another session is shown by now: the rest of this one is not needed.
-      if (this.shown !== s) return false;
-      if (!got) throw new Error(`The transcript cannot be read: ${s.file}`);
-      grew ||= got.end > s.pos;
-      if (got.text) foldText(s.facts, got.text);
-      more = got.more && got.end > s.pos;
-      s.pos = got.end;
-    }
+    const grew = await readToEnd(s, (pos) => claudeFs.readAfter(s.file, pos, CHUNK), () => this.shown === s);
+    if (grew === null) return false;
     if (s.problem !== null) changed = true;
     s.problem = null;
     if (!s.read) {
@@ -411,7 +388,7 @@ export default class SessionSidebar extends View {
     this.watching = true;
     cx.spawn(async (cx) => {
       try {
-        for (const option of watched) await this.watchOne(option, cx).catch((e) => this.sayPr(option.url, failure(e), cx));
+        for (const option of watched) await this.watchOne(option, cx).catch((e) => { unexpected("watch pull request", e); return this.sayPr(option.url, failure(e), cx); });
       } finally {
         this.watching = false;
       }
@@ -490,6 +467,7 @@ export default class SessionSidebar extends View {
         await gh(autoMergeArguments(pr.id, on, on ? await gh(mergeMethodArguments(pr.id)) : undefined));
         for (const held of this.github.values()) if (samePullRequest(held.pr, pr)) held.pr = { ...held.pr, autoMerge: on };
       } catch (e) {
+        unexpected("set auto-merge", e);
         this.sayPr(pr.url, `Merge when ready not ${on ? "set" : "cleared"}: ${failure(e)}`, cx);
       } finally {
         this.merging.delete(key);
@@ -574,7 +552,7 @@ export default class SessionSidebar extends View {
   // and every LOCATE_MS — not every tick. Answers whether what they say changed.
   async readSettings(s, cwd, claude) {
     if (cwd === s.settings.cwd && claude === s.settings.claude && Date.now() - s.settings.at < LOCATE_MS) return false;
-    const list = await settingsFor(cwd, claude).catch(() => []);
+    const list = await settingsFor(cwd, claude).catch((e) => (unexpected("read settings", e), []));
     const was = JSON.stringify(s.settings.list);
     s.settings = { cwd, claude, at: Date.now(), list };
     return was !== JSON.stringify(list);
@@ -783,6 +761,7 @@ export default class SessionSidebar extends View {
         // Nothing the ticks read may change when the turn ends, so the button is drawn again after it.
         this.watchAsked(cx, address, asked);
       } catch (e) {
+        unexpected("ask for pull request", e);
         const text = `Not asked: ${failure(e)}`;
         this.asked.delete(address);
         this.askErrors.set(address, text);

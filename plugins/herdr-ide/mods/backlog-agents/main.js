@@ -30,6 +30,10 @@ import { accountFor, ensurePluginCacheFile, settingsFrom, settingsPath, settings
 import { claudeFiles } from "./claude-files.js";
 import { installedFor, shownAgents } from "./installed-plugins.js";
 import { badge, button, fonts, hoverButton, hoverItem, message as messageStyle, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-agents", { appHome, checking, exec, readTextFile });
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -161,7 +165,8 @@ export default class Agents extends View {
       const changed = next.size !== this.installed.size || [...next].some(([key, on]) => this.installed.get(key) !== on);
       this.installed = next;
       if (changed) cx.notify();
-    } catch {
+    } catch (e) {
+      unexpected("read installed plugins", e);
       // Kept as it was; the next tick reads again.
     } finally {
       this.readingInstalled = false;

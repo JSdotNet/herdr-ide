@@ -44,6 +44,10 @@ import {
 import { MergedEntries, entriesNow, freshnessOf, readPlan } from "./plan-file.js";
 import { STATE_WORDS, asksPerson, assignSessions, planItemsOf, planMark, planModel, planName, planSegments, stateTone } from "./plan.js";
 import { CONTENT, reported } from "./tool-tabs.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-delivery", { appHome, checking, exec, readTextFile });
 
 // How often the shown run is re-read, and a worktree's run list looked at again.
 const TICK_MS = 3_000;
@@ -138,7 +142,7 @@ export default class DeliveryTab extends View {
   init(_props, cx) {
     this.view = (props() ?? {}).view === "plan" ? "plan" : "run";
     this.tab = this.view === "plan" ? "plan" : "delivery";
-    this.backlog = new BacklogClient();
+    this.backlog = new BacklogClient(null, (ms) => cx.sleep(ms));
     // Delivery: { mode: "task", address, cwd, worktree, sessionId, listedAt, run, runs, branch, pr, prAt };
     // Plan: { mode: "plan", address, tag, cwd, sessionId, subagents, metasAt, agentEntries, entries, runs, prs, file, items, fileAt, base, baseAt, key },
     // file as readPlan answers it, null before the first read;
@@ -179,6 +183,7 @@ export default class DeliveryTab extends View {
         this.failedAt = 0;
         this.report();
       } catch (e) {
+        unexpected("refresh", e);
         this.failedAt = Date.now();
         const was = this.problem;
         this.problem = failure(e);
@@ -498,6 +503,7 @@ export default class DeliveryTab extends View {
       try {
         await openBacklogLink({ exec, platform: os.platform() }, SESSIONS_LINK);
       } catch (e) {
+        unexpected("open in backlog", e);
         this.problem = `Not opened in Backlog: ${failure(e)}`;
         cx.notify();
       }
@@ -560,6 +566,7 @@ export default class DeliveryTab extends View {
           send: async (text) => { const r = await hc(["send", address, text]); if (r?.code) throw new Error((r.stderr || "hc send failed").trim()); },
         });
       } catch (e) {
+        unexpected("approve gate", e);
         this.approved.delete(address);
         // A question box is answered in the session: take the person there.
         if (e?.box) this.openSession(address);

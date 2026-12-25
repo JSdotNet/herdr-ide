@@ -25,6 +25,8 @@ const PLAN_WRITER = "plugins/backlog-herdr/skills/execute-plan/assets/write-plan
 const COPIES = {
   "plugins/backlog-herdr/skills/orchestrator/assets/agent-settings.mjs": "mods/backlog-agents/agent-settings.js",
   "plugins/backlog-herdr/skills/execute-plan/assets/agent-settings.mjs": "mods/backlog-agents/agent-settings.js",
+  "plugins/backlog-herdr/tests/fixtures/herdr-ide/start-claude.ps1": "scripts/start-claude.ps1",
+  "plugins/backlog-herdr/tests/fixtures/herdr-ide/change-notes.js": "mods/backlog-changes/change-notes.js",
 };
 
 const backlog = process.env.BACKLOG_SOURCE;

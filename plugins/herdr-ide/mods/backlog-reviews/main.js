@@ -53,6 +53,10 @@ import { FIND_MS, NO_CLONE_CARD, REPORT_MS, keyParts, accountOf, cardsOf, delive
 import { ASK_LABEL, REVIEW_JUMP, askText, jumpOf, openJumpOf, placeOf, restLabel, walkTabOf } from "./walkthrough-tab.js";
 import { ALL_DECIDED, MESSAGE_LABEL, REMARKS_CHANGED, REVIEW_AGAIN, postAnswerOf, postBarOf, remarkJumpOf, remarksOf, remarksTabOf, rowNoteOf, tabNoteOf } from "./remarks-tab.js";
 import { POST_TIMEOUT_MS, afterPost, failureToShow, mayPost, postArgv, pressQueue } from "./remark-actions.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-reviews", { appHome, checking, exec, readTextFile });
 
 // The mod's folder under the app home's mods.
 const CHILD = "backlog-reviews";
@@ -194,6 +198,9 @@ export default class Reviews extends View {
       try {
         const doc = await sessionCommand(["marks", "--keys", keys.join(",")]);
         if (doc?.marks) this.marks = doc.marks;
+      } catch (e) {
+        unexpected("read marks", e);
+        throw e;
       } finally {
         this.marksReading = false;
         cx.notify();
@@ -236,6 +243,9 @@ export default class Reviews extends View {
         for (const key of out?.closed ?? []) this.closed.add(key);
         keepClosed(this.closed);
         this.endClosed();
+      } catch (e) {
+        unexpected("clean up reviews", e);
+        throw e;
       } finally {
         this.cleaning = false;
         cx.notify();
@@ -264,7 +274,8 @@ export default class Reviews extends View {
         const doc = await readReviews({ exec, appHome: appHome(), read: (path) => readTextFile(path), only });
         if (doc) setShared(REVIEWS, doc);
         this.failed = doc === null;
-      } catch {
+      } catch (e) {
+        unexpected("read reviews", e);
         this.failed = true;
       } finally {
         this.reading = null;
@@ -452,6 +463,9 @@ export default class Reviews extends View {
         else if (now?.repository === pick.repository && now?.number === pick.number) {
           this.doc = { v: 1, repository: pick.repository, number: pick.number, error: r && r.code === 0 ? "review.mjs answered something this page cannot read." : "review.mjs gave no answer: is Node on PATH, and the mods up to date?", pr: null, changes: { state: "failed", error: "The pull request could not be fetched." } };
         }
+      } catch (e) {
+        unexpected("open review", e);
+        throw e;
       } finally {
         this.reading = false;
         cx.notify();
@@ -485,6 +499,9 @@ export default class Reviews extends View {
           this.status = { key, doc };
           this.statusAt = Date.now();
         }
+      } catch (e) {
+        unexpected("read review status", e);
+        throw e;
       } finally {
         this.statusReading = false;
         cx.notify();
@@ -638,6 +655,7 @@ export default class Reviews extends View {
         }
         if (ask) this.asked(key, sessionTerminal(terminals(), key) ?? opened);
       } catch (e) {
+        unexpected("start review", e);
         if (fresh) {
           const undo = undoStart({ terminal: opened, tab, created: true });
           for (const step of undo.steps) run(step.command, step.args);
@@ -856,6 +874,9 @@ export default class Reviews extends View {
           setShared(REMARKS_CHANGED, { review: key, at: Date.now() });
           this.remarksSeen = shared(REMARKS_CHANGED)?.at ?? this.remarksSeen;
         }
+      } catch (e) {
+        unexpected("post review", e);
+        throw e;
       } finally {
         this.posting = false;
         cx.notify();

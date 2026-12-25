@@ -14,15 +14,18 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, props, shared, setShared, checking, window as app } from "herdr";
+import { theme, props, shared, setShared, checking, window as app, appHome, exec, readTextFile } from "herdr";
 import { BacklogClient } from "./backlog.js";
 import { colors, design, fonts, fontWeight, message, palette, state } from "./backlog-theme.js";
 import { progressOf, segmentsOf } from "./progress.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-queue", { appHome, checking, exec, readTextFile });
 
 const POLL_MS = 5_000;
 // After a failure (the app closed, no grant) it backs off to this.
 const RETRY_MS = 30_000;
-const STUCK_MS = 60_000;
 // Read by backlog-area's rail for its count.
 export const SHARED = "backlog.queue";
 // The header's Dispatch switch click: { paused, at }. Taken once, and only while fresh.
@@ -44,7 +47,7 @@ const KIND_GLYPHS = {
 
 export default class Queue extends View {
   init(_props, cx) {
-    this.client = new BacklogClient(props()?.build);
+    this.client = new BacklogClient(props()?.build, (ms) => cx.sleep(ms));
     this.requests = [];
     this.deliveries = [];
     this.paused = false;
@@ -80,9 +83,7 @@ export default class Queue extends View {
   }
 
   refresh(cx) {
-    // A read the listener never answers (fetch has no timeout) is given up after STUCK_MS, so one
-    // hung request cannot stop the polling for good.
-    if (this.busy && Date.now() - this.busy < STUCK_MS) return;
+    if (this.busy) return;
     const run = (this.busy = Date.now());
     const generation = this.generation;
     cx.spawn(async (cx) => {
@@ -102,6 +103,7 @@ export default class Queue extends View {
           killSwitch: Boolean(queue?.killSwitch), pausedRepositories: queue?.pausedRepositories ?? [], error: null,
         });
       } catch (e) {
+        unexpected("read queue", e);
         this.client.forget();
         this.nextAt = Date.now() + RETRY_MS;
         this.apply(cx, {
@@ -116,15 +118,17 @@ export default class Queue extends View {
 
   // An entry request's title, read once per entry; a plan request is named by its tag.
   async resolveTitles(requests) {
-    for (const r of requests) {
-      if (r.kind !== "entry" || !r.entryId || this.titles.has(r.entryId)) continue;
+    const unnamed = new Set(requests.filter((r) => r.kind === "entry" && r.entryId && !this.titles.has(r.entryId)).map((r) => r.entryId));
+    // Together, so a listener that stops answering costs one time limit, not one per entry.
+    await Promise.all([...unnamed].map(async (id) => {
       try {
-        const item = await this.client.call("read_item", { id: r.entryId });
-        this.titles.set(r.entryId, item?.title ?? r.entryId);
-      } catch {
+        const item = await this.client.call("read_item", { id });
+        this.titles.set(id, item?.title ?? id);
+      } catch (e) {
+        unexpected("read entry titles", e);
         // Not kept: the next read tries again.
       }
-    }
+    }));
   }
 
   // Each plan request's entries, read again on every poll so its bar moves as entries finish.
@@ -135,7 +139,8 @@ export default class Queue extends View {
       try {
         const answer = await this.client.call("get_plan_items", { planId: tag });
         this.plans.set(tag, answer?.entries ?? []);
-      } catch {
+      } catch (e) {
+        unexpected("read plans", e);
         // Kept as last read: the next read tries again.
       }
     }));
@@ -154,7 +159,8 @@ export default class Queue extends View {
     try {
       const listed = await this.client.call("list_sessions");
       for (const s of listed?.sessions ?? []) if (s.title) this.sessions.set(s.id, s.title);
-    } catch {
+    } catch (e) {
+      unexpected("read sessions", e);
       // Not kept: the next read tries again.
       return;
     }
@@ -194,6 +200,7 @@ export default class Queue extends View {
         this.paused = Boolean(answered?.paused);
         this.switchError = null;
       } catch (e) {
+        unexpected("switch dispatching", e);
         this.switchError = `Could not ${paused ? "pause" : "resume"} dispatching: ${e?.message ?? e}`;
       } finally {
         this.generation++;
@@ -218,6 +225,7 @@ export default class Queue extends View {
         this.pausedRepositories = answered?.pausedRepositories ?? [];
         this.switchError = null;
       } catch (e) {
+        unexpected("resume repository", e);
         this.switchError = `Could not resume ${repository}: ${e?.message ?? e}`;
       } finally {
         this.generation++;
