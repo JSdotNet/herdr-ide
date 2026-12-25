@@ -53,7 +53,7 @@ test('A person opens the board', async (t) => {
   const page = await fetch(`${url}/`);
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-type'), /^text\/html/);
-  assert.match(await page.text(), /<h1>Herd board<\/h1>/);
+  assert.match(await page.text(), /<h1>Herd board · simulation<\/h1>/);
 
   const cards = await (await fetch(`${url}/cards.json`)).json();
   const script = await (await fetch(`${url}/board.js`)).text();
