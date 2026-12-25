@@ -419,7 +419,8 @@ test("a review hook that cannot start or runs past its timeout blocks the call; 
   assert.equal(review.length, 1);
   // https://code.claude.com/docs/en/hooks, "Block the action when a hook fails".
   assert.equal(review[0].onFailure, "block");
-  assert.equal(review[0].timeout, 5);
+  // Long enough for a slow start of node: a timeout blocks an unmarked session's call too (the hook's header).
+  assert.equal(review[0].timeout, 60);
   assert.deepEqual(hooks.PreToolUse.find((h) => h.hooks.some((x) => x.command.includes("pr-policy.mjs"))), {
     matcher: "^(Bash|PowerShell)$",
     hooks: [{ type: "command", command: "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pr-policy.mjs\"", timeout: 5 }],
