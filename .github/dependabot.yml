@@ -1,0 +1,16 @@
+# The workflows' actions are the only dependencies here. The package.json under
+# .devbook/_tools is written by devbook:init and moves with that plugin.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # A bad release is usually found and pulled within days.
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch

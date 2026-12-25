@@ -12,8 +12,8 @@
 // A run has the shape Backlog's list_runs answered, which ./run-state.js and the mods read, plus:
 // runIds, every id it is filed under, and files, where it was read from.
 //
-// The canonical copy lives in backlog-delivery; backlog-projects, backlog-notify and backlog-chat hold byte for
-// byte copies, held by tests/shared-copies.test.mjs. Free of herdr: the file reads (./claude-files.js)
+// The canonical copy lives in backlog-delivery; backlog-projects, backlog-notify and backlog-chat hold
+// byte for byte copies, held by tests/shared-copies.test.mjs. Free of herdr: the file reads (./claude-files.js)
 // and exec are passed in. runs.test.mjs holds this.
 
 import { createHash } from "crypto";
@@ -42,15 +42,20 @@ const at = (time) => Date.parse(time ?? "") || 0;
 // "undefined" is what a JavaScript writer left for a name it did not have.
 const named = (name) => typeof name === "string" && name.trim() !== "" && name !== "undefined";
 
-// The folder name both surfaces file a worktree's runs under: its leaf, then the first eight hex
-// characters of the SHA-1 of its lower-cased path, a Windows path with backslashes. Null for no path.
-export function folderKey(worktree) {
+// The folder names both surfaces may file a worktree's runs under: its leaf, then the first eight hex
+// characters of the SHA-1 of its lower-cased path. A Windows path has two, backslashes first: a surface
+// hashes the path as the session spelled it, and git spells it with slashes. Empty for no path.
+export function folderKeys(worktree) {
   const trimmed = String(worktree ?? "").trim().replace(/[\\/]+$/, "");
-  if (!trimmed) return null;
-  const path = /^[A-Za-z]:[\\/]/.test(trimmed) ? trimmed.replace(/\//g, "\\") : trimmed;
-  const leaf = path.slice(Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/")) + 1).replace(/[^a-zA-Z0-9._-]/g, "-") || "project";
-  return `${leaf}-${createHash("sha1").update(path.toLowerCase()).digest("hex").slice(0, 8)}`;
+  if (!trimmed) return [];
+  const windows = /^[A-Za-z]:[\\/]/.test(trimmed);
+  const paths = windows ? [trimmed.replace(/\//g, "\\"), trimmed.replace(/\\/g, "/")] : [trimmed];
+  const leaf = trimmed.slice(Math.max(trimmed.lastIndexOf("\\"), trimmed.lastIndexOf("/")) + 1).replace(/[^a-zA-Z0-9._-]/g, "-") || "project";
+  return paths.map((path) => `${leaf}-${createHash("sha1").update(path.toLowerCase()).digest("hex").slice(0, 8)}`);
 }
+
+// The one of them a worktree's runs are known by here, whichever folder holds them. Null for no path.
+export const folderKey = (worktree) => folderKeys(worktree)[0] ?? null;
 
 // What `git rev-parse --path-format=absolute --git-common-dir --show-toplevel` answered: the worktree
 // and the clone it belongs to, each null when git named none.
@@ -240,6 +245,13 @@ export class RunFiles {
     return runs.filter(Boolean);
   }
 
+  // A worktree's runs one surface wrote, from every folder it may have filed them under.
+  async filed(surface, worktree) {
+    const runs = [];
+    for (const name of folderKeys(worktree)) runs.push(...await this.folder(surface, folderKey(worktree), `${this.root}/${surface}/${name}/runs`));
+    return runs;
+  }
+
   async sharedFolder(key, folder) {
     const held = this.shared.get(folder);
     if (held && this.now() - held.at < SHARED_MS) return held.runs;
@@ -257,13 +269,15 @@ export class RunFiles {
     if (!key) return [];
     const wanted = new Set(sessions.filter(Boolean).map(lower));
     const moved = await this.movedTo();
-    const own = await this.folder(BACKLOG, key, `${this.root}/${BACKLOG}/${key}/runs`);
+    const own = await this.filed(BACKLOG, worktree);
     const cloneKey = folderKey(clone);
-    let others = [];
-    if (moved) others = await this.sharedFolder(null, `${moved}/runs`);
+    const others = [];
+    if (moved) others.push(...await this.sharedFolder(null, `${moved}/runs`));
     else {
-      own.push(...await this.folder(DASHBOARD, key, `${this.root}/${DASHBOARD}/${key}/runs`));
-      if (cloneKey && lower(cloneKey) !== lower(key)) others = await this.sharedFolder(cloneKey, `${this.root}/${DASHBOARD}/${cloneKey}/runs`);
+      own.push(...await this.filed(DASHBOARD, worktree));
+      if (cloneKey && lower(cloneKey) !== lower(key)) {
+        for (const name of folderKeys(clone)) others.push(...await this.sharedFolder(cloneKey, `${this.root}/${DASHBOARD}/${name}/runs`));
+      }
     }
     const known = new Set([...wanted, ...own.filter((r) => r.surface === BACKLOG).flatMap((r) => r.sessionIds.map(lower))]);
     // The shared folder may be held from SHARED_MS ago: this worktree's runs among it are read anew.

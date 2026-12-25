@@ -27,14 +27,15 @@ import { BacklogClient } from "./backlog.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
 import { APPROVAL_SHOWN_MS, approveGate, boxUp, branchAndPullRequest, ownRun, placesReader } from "./gate.js";
 import { gateBar, gateKey, ownsGate } from "./gate-bar.js";
-import { awaitsValidation } from "./run-state.js";
-import { RunFiles } from "./runs.js";
 import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE, pinnedPrompts, promptLine } from "./session.js";
 import { cleanScreen, promptGone, pickMono, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel, turnOver, screenHeight, SCREEN_LINE, SCREEN_PAD } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
 import { VOICE_TOOLTIP, voiceNote, voiceScript } from "./voice.js";
 import { deliveryCommands, isDeliveryRun } from "./delivery-card.js";
+import { backgroundTitles, gateText, onlyBackground, statusLine } from "./status-line.js";
+import { RunFiles } from "./runs.js";
+import { awaitsValidation } from "./run-state.js";
 import { queuePick, cancelPick, queuedFor, statusOf, idleSince, canApply, nextPick, prune, queuedLabel, QUEUED_FOOTER, QUEUED_TOOLTIP } from "./deferred-picks.js";
 import { ANNOTATED, annotatedFor, attachmentsFrom, clipboardResult, clipboardScript, composeMessage, containerTarget, dockerCopyArgs, viewerRequestId, nameOf, withAttachments, withReplacedAttachment, withoutAttachment } from "./attachments.js";
 import ImageViewer from "./image-viewer.js";
@@ -50,8 +51,8 @@ import { closesFence, fenceOpener, hardBreaks, linkCodePaths, linkPullRequests, 
 const BACKLOG_MS = 5_000;
 const BACKLOG_RETRY_MS = 30_000;
 const TITLES_MS = 60_000;
-// The shown session's delivery run, for the gate bar: its files are read again this often, its
-// worktree's runs listed this often, and its pull request asked for this often, only at the gate.
+// The shown session's delivery run, for the gate bar and the line over the box: its files are read
+// again this often, its worktree's runs listed this often, and its pull request asked for this often, only at the gate.
 const GATE_MS = 3_000;
 const GATE_LIST_MS = 15_000;
 const GATE_PR_MS = 60_000;
@@ -956,7 +957,7 @@ export default class ClaudeChat extends View {
     this.titles = []; this.titlesAt = 0;
     this.bq = []; this.bqAt = 0; this.bqNext = 0; this.bqBusy = 0; this.bqError = null;
     this.bqPicked = []; this.bqProblem = null; this.bqSending = false;
-    // The gate bar: { address, id, at, listedAt, run, pr, prAt, key } for the shown session;
+    // The gate bar: { address, id, at, listedAt, run, pr, prAt, owns, key } for the shown session;
     // approved: terminal → when Approve was pressed; gateNote: { address, text }, why it sent nothing.
     this.gate = null; this.gateBusy = null; this.approved = new Map(); this.gateNote = null;
     this.bqText = InputState.new({ placeholder: "Or answer in your words" });
@@ -1002,6 +1003,8 @@ export default class ClaudeChat extends View {
     // Whether the shown agent's screen showed its turn over while herdr called it working
     // ({ address, over }, read each tick; see pickStatus).
     this.over = null;
+    // The shown session's background tasks' titles (./status-line.js).
+    this.background = [];
     this.rowH = new Map(); this.seek = null;
   }
 
@@ -1756,7 +1759,7 @@ export default class ClaudeChat extends View {
   gateTick(cx) {
     if (checking() || app()?.visible === false || !this.showing()) return;
     const address = this.address, id = this.sessionId();
-    if (this.gate?.address !== address || this.gate.id !== id) this.gate = { address, id, at: 0, listedAt: 0, run: null, pr: null, prAt: 0, key: null };
+    if (this.gate?.address !== address || this.gate.id !== id) this.gate = { address, id, at: 0, listedAt: 0, run: null, pr: null, prAt: 0, owns: false, key: null };
     const g = this.gate;
     if (!address || !id || this.where?.container || this.gateBusy === g || Date.now() - g.at < GATE_MS) return;
     this.gateBusy = g;
@@ -1769,7 +1772,7 @@ export default class ClaudeChat extends View {
       } finally {
         if (this.gateBusy === g) this.gateBusy = null;
       }
-      const key = gateKey(g.run, g.pr);
+      const key = `${g.owns}|${gateText(g.run)}|${gateKey(g.run, g.pr)}`;
       if (key === g.key) return;
       g.key = key;
       if (this.gate === g) cx.notify();
@@ -1777,9 +1780,8 @@ export default class ClaudeChat extends View {
   }
 
   async readGate(g) {
-    const all = terminals();
-    if (!ownsGate(all, g.address, agents().find((a) => a.address === g.address))) { g.run = null; return; }
-    const cwd = panes().find((p) => p.terminal === g.address)?.cwd || all.find((x) => x.address === g.address)?.cwd || this.session?.cwd;
+    g.owns = ownsGate(terminals(), g.address, agents().find((a) => a.address === g.address));
+    const cwd = this.session?.cwd;
     if (!cwd) return;
     const { worktree, clone } = await placesOfFolder(cwd);
     let run = null;
@@ -1797,12 +1799,18 @@ export default class ClaudeChat extends View {
     g.run = run;
   }
 
+  // The shown session's delivery run, or null before it is read.
+  deliveryRun(address) {
+    const g = this.gate;
+    return g && g.address === address && g.id === this.sessionId() ? g.run : null;
+  }
+
   // The bar over the box while the session's run waits at Personal Validation, as the Delivery tab's
   // callout says it. The box stays the way to ask for changes.
   gateCard(t, agent) {
-    const g = this.gate;
-    if (!g || g.address !== agent.address || g.id !== this.sessionId()) return null;
-    const bar = gateBar({ run: g.run, pr: g.pr, status: agent.status });
+    const shown = this.deliveryRun(agent.address);
+    if (!shown || !this.gate.owns) return null;
+    const bar = gateBar({ run: shown, pr: this.gate.pr, status: agent.status });
     if (!bar) return null;
     const sent = Date.now() - (this.approved.get(agent.address) ?? -Infinity) < APPROVAL_SHOWN_MS;
     const note = this.gateNote?.address === agent.address ? `Not approved: ${this.gateNote.text}` : null;
@@ -1979,6 +1987,7 @@ export default class ClaudeChat extends View {
             if (this.address !== address) return;
             this.items = []; this.tools = new Map(); this.skills = new Map(); this.subs = new Map(); this.trail = []; this.pos = 0; this.limit = PAGE;
             this.fill = null; forgetRuns(this.runsOpen, address);
+            this.background = [];
             this.session = session; this.file = file; this.problem = file ? null : "No transcript yet: say something.";
             if (file) { await this.load(cx); if (!where.container) this.watch(file, cx); }
           } else if (where.container || this.stale || !claudeFs.inHome(this.file)) {
@@ -1997,8 +2006,12 @@ export default class ClaudeChat extends View {
         const over = text !== null && turnOver(text);
         const screen = agent.status === "blocked" ? await this.tail(address)
           : agent.status === "working" ? (over ? await this.boxText(address, text) : null) : await this.boxText(address);
+        // herdr's own list leaves the background tasks' titles out: hc get has them.
+        const background = agent.status === "working" && onlyBackground(this.reportOf(address))
+          ? backgroundTitles((await hc(["get", address]).catch(() => null))?.stdout ?? "") : [];
         if (this.address === address) {
           this.over = { address, over };
+          this.background = background;
           if (screenChanged(this.screen, screen)) this.screenScroll.scroll_to_item(1);
           this.screen = screen; this.screenAt = { address, at: tickAt };
         }
@@ -2019,7 +2032,7 @@ export default class ClaudeChat extends View {
     const queued = agent ? this.queuedNow(agent).map((q) => `${q.at}:${Boolean(q.acting)}`).join(",") : "";
     // A model / effort / mode pick queued, cancelled or taken off the queue to apply.
     const deferred = JSON.stringify(queuedFor(this.deferred, this.address));
-    return `${this.address}|${this.version}|${this.problem}|${this.screen}|${this.pending ? Date.now() > this.pending.until : ""}|${queued}|${this.modeSeen}|${deferred}`;
+    return `${this.address}|${this.version}|${this.problem}|${this.screen}|${this.pending ? Date.now() > this.pending.until : ""}|${queued}|${this.modeSeen}|${deferred}|${this.background.join("\n")}`;
   }
 
   async tail(address) {
@@ -2310,6 +2323,12 @@ export default class ClaudeChat extends View {
       this.origins.set(folder, { at: Date.now(), repository });
       cx.notify();
     });
+  }
+
+  // What Claude reports it is doing, or null.
+  reportOf(address) {
+    const report = terminals().find((x) => x.address === address)?.report;
+    return typeof report === "object" ? report?.msg ?? null : null;
   }
 
   // The shown session's skills on disk, { plugins, skills }; empty in a dev container.
@@ -3470,13 +3489,21 @@ export default class ClaudeChat extends View {
           .child(div().flex_1())
           .child(this.button(t, "to-terminal", "Open terminal", () => this.toTerminal(agent.address))));
     }
-    if (agent.status !== "working") return null;
-    const report = terminals().find((x) => x.address === agent.address)?.report;
-    const msg = typeof report === "object" ? report?.msg : null;
-    return h_flex().gap(8).items_center().px(4).text_size(px(12)).text_color(t.muted)
-      .child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900))
-      .child(div().flex_1().min_w(0).truncate().child(this.stuck ? "Still working: Esc only stops Claude's own turn, not a background task (like /code-review). Stop that in the terminal." : msg || "Working…"))
-      .when(!this.stuck, (el) => el.child(this.button(t, "stop", "Stop", (_e, cx) => this.stop(cx))));
+    const line = statusLine({
+      status: agent.status, since: agent.since, msg: this.reportOf(agent.address), background: this.background,
+      subs: [...this.subs].filter(([id, s]) => subRunning(s, this.tools.get(id))).map(([, s]) => s.about || s.type || "Agent"),
+      items: this.items, describe: (item) => toolLine(item.name, item.input) || item.name,
+      // The gate bar says it already.
+      run: this.gateShown ? null : this.deliveryRun(agent.address),
+    });
+    if (!line) return null;
+    const working = line.state === "working";
+    return h_flex().gap(8).items_center().px(4).text_size(px(12)).text_color(line.state === "waiting" ? t.foreground : t.muted)
+      .child(working
+        ? svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)
+        : div().size(7).flex_none().rounded(4).bg(line.state === "waiting" ? t.blocked : t.dim))
+      .child(div().flex_1().min_w(0).truncate().child(working && this.stuck ? "Still working: Esc only stops Claude's own turn, not a background task (like /code-review). Stop that in the terminal." : line.text))
+      .when(working && !this.stuck, (el) => el.child(this.button(t, "stop", "Stop", (_e, cx) => this.stop(cx))));
   }
 
   // The Stop button, and Esc in the chat while Claude works (bound in init; the find bar and the
