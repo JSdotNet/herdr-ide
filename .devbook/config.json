@@ -1,79 +1,9 @@
 {
   "id": "herdr-ide",
-  "bindings": {
-    "delivery.tracker": {
-      "provider": "mcp",
-      "server": "backlog"
-    }
-  },
-  "phases": {
-    "flow-code": {
-      "phase-update-base": {
-        "before": [
-          "devbook:validate"
-        ]
-      },
-      "phase-scope": {
-        "mcp": [
-          "backlog"
-        ]
-      },
-      "phase-plan": {},
-      "phase-implement": {},
-      "phase-review": {},
-      "phase-build-test": {},
-      "phase-verify": {
-        "app": {
-          "provider": "repo:run"
-        }
-      },
-      "phase-spec-check": {
-        "skill": "devbook:verify-change"
-      },
-      "phase-create-pr": {
-        "mcp": [
-          "backlog"
-        ]
-      },
-      "phase-report-back": {},
-      "phase-summary": {
-        "after": [
-          "devbook:init"
-        ]
-      }
-    },
-    "flow-spec": {
-      "phase-update-base": {
-        "before": [
-          "devbook:validate"
-        ]
-      },
-      "phase-scope": {
-        "mcp": [
-          "backlog"
-        ]
-      },
-      "phase-drafting": {},
-      "phase-check-review": {},
-      "phase-create-pr": {
-        "mcp": [
-          "backlog"
-        ]
-      },
-      "phase-report-back": {},
-      "phase-summary": {
-        "after": [
-          "devbook:init"
-        ]
-      }
-    }
-  },
   "policy": {
-    "qa.ceiling": "startup-only",
     "testing.level": 1,
     "prose.level": 1
   },
-  "gates": [],
   "components": {
     "devbook": {
       "pluginVersion": "1.50.0",
@@ -501,9 +431,6 @@
           "applied": "2026-12-24"
         }
       ]
-    },
-    "delivery": {
-      "pluginVersion": "1.50.0"
     },
     "schedule": {
       "enabled": [
