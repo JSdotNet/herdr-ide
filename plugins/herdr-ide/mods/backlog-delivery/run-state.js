@@ -1,8 +1,8 @@
 // A delivery run as ./runs.js reads it from the run files, read the same way wherever a mod reads one:
 // which run belongs to a session, and whether its Personal Validation waits on the person. The
-// Delivery tab (./delivery.js) and the Projects menu (backlog-projects) each carry this file — a
-// mod imports only from its own folder — held equal by tests/shared-copies.test.mjs; edit it here
-// and copy it to mods/backlog-projects/run-state.js.
+// Delivery tab (./delivery.js), the Projects menu (backlog-projects) and the chat (backlog-chat) each
+// carry this file — a mod imports only from its own folder — held equal by
+// tests/shared-copies.test.mjs; edit it here and copy it to both.
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -12,8 +12,8 @@ export function labelledSession(terminal) {
   return typeof id === "string" && GUID.test(id) ? id.toLowerCase() : null;
 }
 
-// A worktree path as the delivery surface files runs under it: a Windows drive path with
-// backslashes (git spells D:\a\b as D:/a/b; the folder key is taken from the backslashed path).
+// A worktree path in the one spelling the mods compare: a Windows drive path with backslashes, where
+// git spells D:\a\b as D:/a/b.
 export function worktreeKey(path) {
   const p = String(path ?? "").trim().replace(/[\\/]+$/, "");
   return /^[A-Za-z]:[\\/]/.test(p) ? p.replace(/\//g, "\\") : p;
