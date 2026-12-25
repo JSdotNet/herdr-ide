@@ -44,4 +44,6 @@ test("a run that checked nothing is an error, not a pass", () => {
     { status: null, stdout: "", stderr: "" },
   ]) assert.throws(() => faultsFrom(ran, "/"), /did not check the files/);
   assert.deepEqual(faultsFrom({ status: 0, stdout: "", stderr: "" }, "/"), []);
+  const stdout = "mods/a (1)/main.js(5,9): error TS2304: Cannot find name 'x'.\nmods/b.js(6,1): error TS2339: Property 'y' does not exist.\n";
+  assert.deepEqual(faultsFrom({ status: 2, stdout, stderr: "" }, "/"), [{ file: "mods/a (1)/main.js", line: 5, message: "Cannot find name 'x'." }]);
 });

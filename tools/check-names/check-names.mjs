@@ -60,14 +60,20 @@ export function faultsIn(folder) {
   }
 }
 
+// One line of tsc's report, `file(line,column): error TScode: message`; null when it names no file.
+function reportOf(line) {
+  const at = /\((\d+),\d+\): error TS(\d+): /.exec(line);
+  return at && { file: line.slice(0, at.index), line: Number(at[1]), code: Number(at[2]), message: line.slice(at.index + at[0].length) };
+}
+
 // tsc's report, narrowed to CODES. A run that did not check the files throws: no report is no pass.
 export function faultsFrom({ status, stdout, stderr, error }, root) {
   if (error) throw error;
   const reports = stdout.split(/\r?\n/).filter((line) => /\berror TS\d+:/.test(line));
-  const parsed = reports.map((line) => /^(.+)\((\d+),\d+\): error TS(\d+): (.*)$/.exec(line));
+  const parsed = reports.map(reportOf);
   if (parsed.includes(null) || (status !== 0 && reports.length === 0)) throw new Error(`TypeScript did not check the files:\n${stdout}${stderr}`);
-  return parsed.filter(([, , , code]) => CODES.has(Number(code))).map(([, file, line, , message]) => ({
-    file: path.relative(root, path.resolve(root, file)).replace(/\\/g, "/"), line: Number(line), message,
+  return parsed.filter(({ code }) => CODES.has(code)).map(({ file, line, message }) => ({
+    file: path.relative(root, path.resolve(root, file)).replace(/\\/g, "/"), line, message,
   }));
 }
 
