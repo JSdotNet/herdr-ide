@@ -45,6 +45,10 @@ import { REPOSITORIES_CHANGED, readList } from "./repositories.js";
 import { REVIEWS, POLL_MS as REVIEWS_POLL_MS, readKept, readReviews } from "./reviews-poll.js";
 import { USAGE_SHARED, USAGE_MOD, accountsLine, claudeWeek, level, weekTip, budgetDay, budgetTip, stopButton, sessionsOf, sessionArgs, windowButtons, brandInset } from "./topbar.js";
 import { quotasFrom, quotasPath, quotasText, withQuota } from "./quotas.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-topbar", { appHome, checking, exec, readTextFile });
 
 const POLL_MS = 5_000;
 // Today's spend changes with every reply: counted every minute.
@@ -182,7 +186,8 @@ export default class TopBar extends View {
         const doc = await readReviews({ exec, appHome: appHome(), read: (path) => readTextFile(path) });
         // No document (no node, the mod not installed): what was published stays.
         if (doc) setShared(REVIEWS, doc);
-      } catch {
+      } catch (e) {
+        unexpected("read reviews", e);
         // As above.
       } finally {
         this.reviewsReading = false;
@@ -205,7 +210,8 @@ export default class TopBar extends View {
           this.quotas = quotasFrom(text);
           cx.notify();
         }
-      } catch {
+      } catch (e) {
+        unexpected("read quotas", e);
         // A read that failed reads as no file: the last reading stands until the next.
       } finally {
         this.quotasBusy = false;
@@ -230,6 +236,7 @@ export default class TopBar extends View {
         this.quotas = quotasFrom(next);
         this.quotasError = null;
       } catch (e) {
+        unexpected("stop all", e);
         this.quotasError = String(e?.message ?? e);
         this.quotasText = await readTextFile(path).catch(() => this.quotasText);
         this.quotas = quotasFrom(this.quotasText);
@@ -251,6 +258,7 @@ export default class TopBar extends View {
         this.spend = JSON.parse(r.stdout);
         this.spendError = null;
       } catch (e) {
+        unexpected("read spend", e);
         this.spendError = String(e?.message ?? e);
       } finally {
         this.spendBusy = false;
@@ -278,6 +286,7 @@ export default class TopBar extends View {
         for (const q of fresh(questions, this.seen)) notify(toast(q));
         this.apply(cx, questions, null);
       } catch (e) {
+        unexpected("read questions", e);
         this.client.forget();
         this.nextAt = Date.now() + RETRY_MS;
         this.apply(cx, null, String(e?.message ?? e));

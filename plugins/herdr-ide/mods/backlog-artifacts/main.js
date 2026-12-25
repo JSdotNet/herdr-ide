@@ -25,6 +25,10 @@ import {
 } from "./artifacts.js";
 import { CONTENT, reported } from "./tool-tabs.js";
 import { button as buttonStyle, design, fonts, message, palette } from "./backlog-theme.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-artifacts", { appHome, checking, exec, readTextFile });
 
 const MOD = "backlog-artifacts";
 const CLAUDE = `${home()}/.claude`;
@@ -162,6 +166,7 @@ export default class Artifacts extends View {
         if (await this.refresh()) cx.notify();
         this.report();
       } catch (e) {
+        unexpected("refresh", e);
         this.problem = failure(e);
         cx.notify();
       } finally {
@@ -299,7 +304,7 @@ export default class Artifacts extends View {
     for (const e of due) {
       e.readAt = now;
       // An entry whose transcript went away is left as last read.
-      changed = (await this.foldNext(e).catch(() => false)) || changed;
+      changed = (await this.foldNext(e).catch((e) => (unexpected("read plan entry", e), false))) || changed;
     }
     return changed;
   }
@@ -372,6 +377,7 @@ export default class Artifacts extends View {
         entry.still = still;
         await dropStill(old);
       } catch (e) {
+        unexpected("take preview", e);
         entry.error = failure(e);
       } finally {
         entry.busy = false;

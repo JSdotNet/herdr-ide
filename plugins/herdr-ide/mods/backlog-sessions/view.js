@@ -78,6 +78,10 @@ import {
   projectChoices, rememberFolder, repositoryOf, sessionNameFrom, slashed, spaceAfter, startArguments, usableRepositories, worktreePlan, worktreeRoot,
 } from "./sessions.js";
 import { DEFAULT_ACCOUNT, accountFor, defaultChosen, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath } from "./agent-settings.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-sessions", { appHome, checking, exec, readTextFile });
 
 // This mod's recent starts.
 const RECENT = "recent";
@@ -261,7 +265,7 @@ export default class NewSessionView {
       // The live folders are listed only while the list's repositories are not.
       if (!projectChoices({ repositories: this.repositories })) for (const f of this.liveFolders()) this.resolve(f, cx);
     });
-    cx.timer.every(SWEEP_MS, (cx) => cx.spawn(async () => { await this.sweepAttachments().catch(() => {}); }));
+    cx.timer.every(SWEEP_MS, (cx) => cx.spawn(async () => { await this.sweepAttachments().catch((e) => unexpected("sweep attachments", e)); }));
     // A viewer's save is taken within half a second; nothing is read while none is open.
     cx.timer.every(500, (cx) => this.takeAnnotated(cx));
     cx.timer.every(ASKED_MS, (cx) => this.takeAsked(cx));
@@ -399,7 +403,8 @@ export default class NewSessionView {
     cx.spawn(async (cx) => {
       try {
         this.found.set(key, await discoverSkills({ home: home(), folder, fs: DISK, claude }));
-      } catch {
+      } catch (e) {
+        unexpected("find skills", e);
         if (!this.found.has(key)) this.found.set(key, { plugins: [], skills: [] });
       } finally {
         this.finding.delete(key);
@@ -721,6 +726,7 @@ export default class NewSessionView {
         // A project's + pressed meanwhile keeps this view: it asked for the next session.
         if (!askedFolder(shared(NEW_SESSION_FOLDER))) run("layout.select", { stack: STACK, child: CHAT });
       } catch (e) {
+        unexpected("start session", e);
         this.error = String(e?.message ?? e);
       }
       this.starting = false;

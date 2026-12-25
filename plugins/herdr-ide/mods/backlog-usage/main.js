@@ -40,6 +40,10 @@ import { toolbarFit, TOOLBAR_GAP } from "./fit.js";
 import Glance, { agentIcon, publishLimits } from "./glance.js";
 import * as alias from "./alias.js";
 import { colors as backlogColors, fonts, message, palette as backlogPalette, state } from "./backlog-theme.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-usage", { appHome, checking, exec, readTextFile });
 
 const HERE = () => `${appHome()}/mods/backlog-usage`;
 const SNAPSHOT = () => `${home()}/.local/state/herdr-usage/view.json`;
@@ -295,7 +299,7 @@ export default class Usage extends View {
       this.snapText = text;
       const s = text ? JSON.parse(text) : null;
       if (s?.v === SNAPSHOT_V && s.weeks && s.ranges) { this.snap = s; this.folds = this.cleanFolds(s.folds); this.version++; this.rising(cx); }
-    } catch { /* none, or unreadable: the first collection writes it */ }
+    } catch (e) { unexpected("read snapshot", e); /* none, or unreadable: the first collection writes it */ }
   }
 
   async save(snap) {
@@ -409,6 +413,7 @@ export default class Usage extends View {
       took.size = JSON.stringify(snap).length;
       await this.save(snap);
     } catch (e) {
+      unexpected("collect usage", e);
       this.failed = String(e?.message ?? e).split("\n")[0];
     } finally {
       this.busy = false;

@@ -1456,6 +1456,13 @@ It is off until the person makes `<herdr app home>/herdr-ide/error-reporting.jso
 | herdr's error list (`herdr-app status`) | A mod of `mods.lock.json` or the `backlog` layout that fails | Every other mod, layout and settings file |
 | `scripts/install-mods.mjs` | A copy or a mod check that failed | No connection, and no `git` or `herdr-app` to run |
 | `scripts/start-claude.ps1` | An error that ends the start | A refused option, no `claude` on `PATH`, and how `claude` itself ended |
+| The mods, but Shaping | A bug in a mod's own code that one of its main catch blocks holds: a `TypeError`, `ReferenceError`, `RangeError` or `InternalError` with a line of a mod in its stack | A refusal, a program or a file that fails, Backlog being away, JSON that does not parse, and a folder or address herdr does not grant |
+
+Each mod reports through its `unexpected.js`, a copy of the top bar's
+(`tests/shared-copies.test.mjs`), which hands the error to `report-errors.mjs --entry` and says the same
+one at most every five minutes, and at most ten in that time. What the pane shows stays as it was. An
+error no catch block holds is herdr's to show, and is read from its error list when it stands there; the few
+that Projects and Reviews report and then pass on to herdr can give two drafts.
 
 `scripts/report-errors.mjs` does the work. The lock file installs it in `<herdr app home>/bin/` with its
 two modules and a copy of itself, which says which mods are the IDE's. The top bar runs it every ten minutes, and the launcher at each session start. It keeps
