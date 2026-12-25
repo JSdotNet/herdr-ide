@@ -38,10 +38,14 @@ Put no secret in it — your home directory is not private.
 pull-request hook, and the skills `pr-walkthrough` and `pr-review`. Its README has the detail.
 The devbook is under `.devbook/`.
 
-## The gate
+## Making a change
 
-Every change goes through `delivery:flow-code` before the first edit, whatever its size. A change
-to a chapter under `.devbook/` goes through `delivery:flow-spec` instead.
+Make a change directly on a branch and open a pull request. The delivery flows (`flow-code`,
+`flow-spec` and their phases) are turned off here, so do not route a change through them. A change to a
+chapter under `.devbook/` follows its folder's rules and passes the devbook check.
+
+Do not consult app-defaults in this repository: it is written for .NET. The rules that apply here are the
+records in `.devbook/arc42/adr/`.
 
 ## Testing
 

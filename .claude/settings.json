@@ -1,0 +1,14 @@
+{
+  "enabledPlugins": {
+    "delivery@jsdotnet-devbook": false,
+    "delivery-schedule@jsdotnet-devbook": false,
+    "delivery-surface-backlog@jsdotnet-devbook": false,
+    "delivery-run-view@jsdotnet-devbook": false,
+    "app-defaults@jsdotnet-app-defaults": false
+  },
+  "permissions": {
+    "deny": [
+      "mcp__jsdotnet-app-defaults"
+    ]
+  }
+}
