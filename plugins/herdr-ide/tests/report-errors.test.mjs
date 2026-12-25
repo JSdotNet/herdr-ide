@@ -21,6 +21,8 @@ const write = (file, text) => {
 
 // A user of their own: the scripts find herdr's app home from the user's home folder.
 function world(t, mode = "dry-run") {
+  // These tests start the script with the real gh on its PATH: tests/error-file.test.mjs has the filing.
+  assert.notEqual(mode, "auto");
   const user = fs.mkdtempSync(path.join(os.tmpdir(), "report-errors-"));
   t.after(() => fs.rmSync(user, { recursive: true, force: true }));
   const home = path.join(user, ".config", "herdr-app");
@@ -350,7 +352,7 @@ const windowsOnly = !PWSH ? "pwsh is not installed" : process.platform !== "win3
 // The launcher as herdr runs it, from the app home's bin, with a stand-in claude.
 function launch(w, args, more = {}) {
   const bin = path.join(w.home, "bin");
-  for (const f of ["start-claude.ps1", "report-errors.mjs", "error-record.mjs", "error-draft.mjs"]) {
+  for (const f of ["start-claude.ps1", "report-errors.mjs", "error-record.mjs", "error-draft.mjs", "error-file.mjs", "github-accounts.mjs"]) {
     fs.mkdirSync(bin, { recursive: true });
     fs.copyFileSync(path.join(SCRIPTS, f), path.join(bin, f));
   }

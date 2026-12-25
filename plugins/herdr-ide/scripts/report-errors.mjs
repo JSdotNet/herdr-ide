@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Turns the herdr IDE's recorded errors into issue drafts for JSdotNet/herdr-ide. The top bar runs it
-// every ten minutes and the launcher at each session start, from <herdr app home>/bin. This version
-// contacts nobody: "auto" writes drafts as "dry-run" does. See ADR 0002.
+// every ten minutes and the launcher at each session start, from <herdr app home>/bin. In mode
+// "dry-run" it contacts nobody; in mode "auto" it files the drafts through error-file.mjs. See ADR 0002.
 //
 //   node report-errors.mjs [--herdr-app <path|none>] [--json]
 //   node report-errors.mjs --record      records the one error given as JSON on stdin, then ends
@@ -9,7 +9,8 @@
 //
 // One run: read what herdr-app reports as errors, group the inbox into errors/index.json by
 // fingerprint, then write errors/drafts/<fingerprint>.md for each error that is due, or
-// errors/held/<fingerprint>.md when its text may name someone. Exits 2 on a wrong argument, 1 when it
+// errors/held/<fingerprint>.md when its text may name someone. In mode "auto" it then files the
+// drafts, held ones never. GitHub being away is told in the output and in index.json, and is no failure. Exits 2 on a wrong argument, 1 when it
 // failed itself, which it never records.
 
 import fs from "node:fs";
@@ -20,13 +21,14 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { appHomeOf, isTrial, pathsOf, readMode, recordError, writeWhole } from "./error-record.mjs";
 import { cleanMessage, doubts, fingerprintOf, issueOf, publicFields } from "./error-draft.mjs";
+import { NEW_PER_DAY, REPOSITORY, fileIssues } from "./error-file.mjs";
+import { runGh } from "./github-accounts.mjs";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const SETTLE_MS = 10 * MINUTE;
 const KEEP_MS = 30 * DAY;
 const KEEP_RECORDS = 5;
-const NEW_PER_DAY = 5;
 const LOCK_STALE_MS = 5 * MINUTE;
 
 const parse = (text) => {
@@ -84,11 +86,12 @@ function ownMods() {
 
 // --- the index ------------------------------------------------------------------------------------
 
-const emptyIndex = () => ({ version: 1, errors: {}, showing: [], opened: { day: "", count: 0 } });
+// `never`: the errors a person rejected, by deleting the draft or the issue.
+const emptyIndex = () => ({ version: 1, errors: {}, never: [], showing: [], opened: { day: "", count: 0 } });
 
 function readIndex(file) {
   const read = readJson(file);
-  return read?.version === 1 && read.errors && Array.isArray(read.showing) && read.opened ? read : emptyIndex();
+  return read?.version === 1 && read.errors && Array.isArray(read.showing) && read.opened ? { ...emptyIndex(), ...read } : emptyIndex();
 }
 
 // Adds one record to the index and answers its fingerprint, or null when it is not this plugin's.
@@ -96,6 +99,7 @@ function addRecord(index, record, versions, mods) {
   const fields = publicFields(record, mods);
   if (!fields) return null;
   const fingerprint = fingerprintOf(fields);
+  if (index.never.includes(fingerprint)) return null;
   const known = index.errors[fingerprint];
   const error = known ?? { ...fields, urgent: false, count: 0, firstSeen: record.at, lastSeen: record.at, state: "waiting", records: [] };
   error.count += 1;
@@ -116,8 +120,18 @@ function addRecord(index, record, versions, mods) {
 
 const isDue = (error) => error.urgent || (error.count >= 2 && Date.parse(error.lastSeen) - Date.parse(error.firstSeen) >= SETTLE_MS);
 
-// Every name on this machine that must not reach an issue.
+// Every name on this machine that must not reach an issue: { names, unread }. `unread`: the settings
+// files that are there but cannot be read, so that a name may be missing.
 function privateNames(home) {
+  const unread = [];
+  const settingsFile = (name, isWhole = () => true) => {
+    const file = path.join(home, "backlog", name);
+    if (!fs.existsSync(file)) return null;
+    const read = readJson(file);
+    if (read && typeof read === "object" && !Array.isArray(read) && isWhole(read)) return read;
+    unread.push(name);
+    return null;
+  };
   const user = [path.basename(os.homedir()), process.env.USERNAME, process.env.USER];
   try {
     user.push(os.userInfo().username);
@@ -128,19 +142,18 @@ function privateNames(home) {
   const repository = (value) => {
     if (typeof value === "string" && value.includes("/")) names.push(value, ...value.split("/"));
   };
-  const listed = readJson(path.join(home, "backlog", "repositories.json"))?.repositories;
-  for (const r of Array.isArray(listed) ? listed : []) {
+  for (const r of settingsFile("repositories.json", (f) => Array.isArray(f.repositories))?.repositories ?? []) {
     repository(r?.repository);
     names.push(r?.alias);
   }
-  for (const [name, login] of Object.entries(readJson(path.join(home, "backlog", "github-accounts.json")) ?? {})) {
+  for (const [name, login] of Object.entries(settingsFile("github-accounts.json") ?? {})) {
     repository(name);
     names.push(login);
   }
-  const settings = readJson(path.join(home, "backlog", "agent-settings.json"));
+  const settings = settingsFile("agent-settings.json");
   for (const account of Array.isArray(settings?.accounts) ? settings.accounts : []) names.push(account?.id, account?.name);
   for (const name of Object.keys(settings?.repositories ?? {})) repository(name);
-  return names.filter((n) => typeof n === "string");
+  return { names: names.filter((n) => typeof n === "string"), unread };
 }
 
 const draftText = (issue, why) => [
@@ -191,7 +204,8 @@ function takeLock(file) {
   return null;
 }
 
-export function run({ home = appHomeOf(), env = process.env, now = new Date(), herdrApp: command = "herdr-app" } = {}) {
+export async function run({ home = appHomeOf(), env = process.env, now = new Date(), herdrApp: command = "herdr-app", gh = (args) => runGh(REPOSITORY, args, { appHome: home, env }) } = {}) {
+  const started = Date.now();
   const mode = readMode(home);
   if (mode === "off") return { ran: false, why: "off" };
   if (isTrial(home, env)) return { ran: false, why: "trial" };
@@ -232,9 +246,19 @@ export function run({ home = appHomeOf(), env = process.env, now = new Date(), h
 
     const today = now.toISOString().slice(0, 10);
     if (index.opened.day !== today) index.opened = { day: today, count: 0 };
-    const names = privateNames(home);
+    const { names, unread } = privateNames(home);
     const summary = { ran: true, mode, read: files.length, drafted: [], held: [], waiting: 0 };
+    const hold = (fingerprint, error, why) => {
+      writeWhole(path.join(at.held, `${fingerprint}.md`), draftText(issueOf(fingerprint, error), why));
+      fs.rmSync(path.join(at.drafts, `${fingerprint}.md`), { force: true });
+      error.state = "held";
+    };
     for (const [fingerprint, error] of Object.entries(index.errors)) {
+      if (error.state === "drafted" && !fs.existsSync(path.join(at.drafts, `${fingerprint}.md`))) {
+        index.never.push(fingerprint);
+        delete index.errors[fingerprint];
+        continue;
+      }
       if (!isDue(error)) {
         summary.waiting += 1;
         continue;
@@ -246,24 +270,41 @@ export function run({ home = appHomeOf(), env = process.env, now = new Date(), h
         summary.waiting += 1;
         continue;
       }
-      if (!why.length && isNew) index.opened.count += 1;
-      const [to, from] = why.length ? [at.held, at.drafts] : [at.drafts, at.held];
-      writeWhole(path.join(to, `${fingerprint}.md`), draftText(issueOf(fingerprint, error), why));
-      fs.rmSync(path.join(from, `${fingerprint}.md`), { force: true });
-      error.state = why.length ? "held" : "drafted";
+      if (why.length) hold(fingerprint, error, why);
+      else {
+        if (isNew) index.opened.count += 1;
+        writeWhole(path.join(at.drafts, `${fingerprint}.md`), draftText(issueOf(fingerprint, error), why));
+        fs.rmSync(path.join(at.held, `${fingerprint}.md`), { force: true });
+        error.state = "drafted";
+      }
       summary[error.state].push(fingerprint);
     }
 
     // The index first: a run that ends in between counts a record twice, and loses none.
-    writeWhole(at.index, `${JSON.stringify(index, null, 2)}\n`);
+    const save = () => writeWhole(at.index, `${JSON.stringify(index, null, 2)}\n`);
+    save();
     for (const name of files) fs.rmSync(path.join(at.inbox, name), { force: true });
+    if (mode === "auto") {
+      if (index.filed?.day !== today) index.filed = { day: today, count: 0 };
+      summary.filing = unread.length
+        ? { opened: [], reopened: [], updated: [], left: 0, doubtful: [], error: `${unread.join(" and ")} cannot be read, so a private name could be missed` }
+        : await fileIssues({ errors: index.errors, never: index.never, filed: index.filed, names, gh, save, now, started });
+      for (const fingerprint of summary.filing.doubtful) hold(fingerprint, index.errors[fingerprint], doubts(index.errors[fingerprint], names));
+      // Kept for the person: the top bar shows nothing of a run.
+      index.filing = { at: now.toISOString(), error: summary.filing.error };
+      save();
+    }
     return summary;
   } finally {
     release();
   }
 }
 
-function main(argv) {
+const told = ({ filing }) => (filing
+  ? `${filing.opened.length} filed, ${filing.reopened.length} reopened, ${filing.updated.length} updated${filing.error ? `; stopped: ${filing.error}` : ""}`
+  : "dry-run; nothing is sent");
+
+async function main(argv) {
   const opts = { herdrApp: "herdr-app", json: false, record: false, entry: null };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--json") opts.json = true;
@@ -281,10 +322,10 @@ function main(argv) {
       if (entry && typeof entry === "object") recordError(entry);
       return 0;
     }
-    const summary = run({ herdrApp: opts.herdrApp });
+    const summary = await run({ herdrApp: opts.herdrApp });
     if (opts.json) process.stdout.write(`${JSON.stringify(summary)}\n`);
     else if (!summary.ran) process.stdout.write(`Nothing done: ${{ off: "error reporting is off", trial: "this is a trial window", locked: "another run is busy" }[summary.why]}.\n`);
-    else process.stdout.write(`${summary.read} read, ${summary.drafted.length} drafted, ${summary.held.length} held, ${summary.waiting} waiting (${summary.mode}; nothing is sent).\n`);
+    else process.stdout.write(`${summary.read} read, ${summary.drafted.length} drafted, ${summary.held.length} held, ${summary.waiting} waiting (${told(summary)}).\n`);
     return 0;
   } catch (e) {
     process.stderr.write(`report-errors: ${e.message}\n`);
@@ -301,4 +342,4 @@ const real = (file) => {
     return null;
   }
 };
-if (process.argv[1] && real(process.argv[1]) !== null && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) process.exitCode = main(process.argv.slice(2));
+if (process.argv[1] && real(process.argv[1]) !== null && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) process.exitCode = await main(process.argv.slice(2));

@@ -1505,7 +1505,8 @@ PowerShell 7 is, off Windows too, against a shell-script stand-in for `claude`.
 
 The IDE can keep its own errors and turn each distinct one into an issue draft for this repository.
 [Decision record 0002](../../.devbook/arc42/adr/0002-error-reporting.md) says why, and what may be
-published. **This version contacts nobody**: it writes drafts on this machine only.
+published. In `dry-run` it writes drafts on this machine only;
+in `auto` it files them as public issues, without asking for each one.
 
 It is off until the person makes `<herdr app home>/herdr-ide/error-reporting.json`:
 
@@ -1517,7 +1518,7 @@ It is off until the person makes `<herdr app home>/herdr-ide/error-reporting.jso
 | --- | --- |
 | `off`, any other value, or no file | Nothing is recorded |
 | `dry-run` | Errors are recorded and drafts written |
-| `auto` | The same as `dry-run`: this version cannot file an issue |
+| `auto` | The same, and the drafts are filed as issues in JSdotNet/herdr-ide |
 
 | Source | Recorded | Left out |
 | --- | --- | --- |
@@ -1539,7 +1540,7 @@ in the background, says nothing to the session, and keeps only the error's name,
 the rest of the output. It works in every session that loads the plugin, in a herdr terminal or not.
 
 `scripts/report-errors.mjs` does the work. The lock file installs it in `<herdr app home>/bin/` with its
-two modules and a copy of itself, which says which mods are the IDE's. The top bar runs it every ten minutes, and the launcher at each session start. It keeps
+modules and a copy of the lock file, which says which mods are the IDE's. The top bar runs it every ten minutes, and the launcher at each session start. It keeps
 all it knows in `<herdr app home>/herdr-ide/errors/`:
 
 | Path | Holds |
@@ -1557,6 +1558,18 @@ all it knows in `<herdr app home>/herdr-ide/errors/`:
   file names and quoted text in it are replaced, by patterns: text no pattern knows can stay, which is why drafts are read first.
 - **When it is held.** Its text still holds the machine name, a part of the user name, a repository, alias or GitHub login from the
   [settings dialog](#layout-settings), or a Claude account's name. `JSdotNet`, `herdr-ide`, `herdr` and `Backlog` never hold a draft.
+- **Rejecting a draft.** Delete its file: that error is then never drafted or filed again. Its fingerprint stands in
+  `never` in `index.json`; take it out to undo this. An edit in a draft is not filed, and the next repeat overwrites it.
+- **What is filed.** In `auto`, `scripts/error-file.mjs` files each draft, never a held one, as the GitHub account the settings
+  dialog names for JSdotNet/herdr-ide, else `gh`'s active one. Each machine opens or reopens at most five issues a day (UTC).
+  Drafts written during a `dry-run` are filed too, so read them before you switch.
+- **One issue per error.** A hidden marker with the fingerprint finds an issue that is already there. A repeat updates its
+  text at most once a day, with the count of the machine that saw it, unless somebody edited it. An issue closed as completed
+  is reopened when the error is seen again in the version that was on `main` when it closed, or a later one. One closed for
+  another reason stays closed, and one that is deleted or moved is never filed again from that machine. Two people whose accounts may not
+  label issues in the repository can each open an issue for the same error.
+- **When nothing can be filed**, the drafts wait and `filing` in `index.json` says why: GitHub is away, `gh` is not signed in,
+  or a settings file with names cannot be read.
 - **Trials record nothing**: `HC_SESSION` is set, or `HERDR_APP_HOME` names another folder than
   `~/.config/herdr-app`.
 

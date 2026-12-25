@@ -19,6 +19,8 @@
   { "kind": "mod", "name": "backlog-factory", "source": "local:mods/backlog-factory" },
   { "kind": "layout", "name": "backlog", "source": "local:layouts/backlog.json" },
   { "kind": "file", "name": "start-claude.ps1", "source": "local:scripts/start-claude.ps1" },
+  { "kind": "file", "name": "error-file.mjs", "source": "local:scripts/error-file.mjs" },
+  { "kind": "file", "name": "github-accounts.mjs", "source": "local:scripts/github-accounts.mjs" },
   { "kind": "file", "name": "report-errors.mjs", "source": "local:scripts/report-errors.mjs" },
   { "kind": "file", "name": "error-record.mjs", "source": "local:scripts/error-record.mjs" },
   { "kind": "file", "name": "error-draft.mjs", "source": "local:scripts/error-draft.mjs" },
