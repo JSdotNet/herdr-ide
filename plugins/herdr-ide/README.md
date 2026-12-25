@@ -618,7 +618,7 @@ the button and both.
 | Tasks | the task list, done, now and to do | the transcript's `update_plan` (the Code tab's plan), `TodoWrite` and `TaskCreate`/`TaskUpdate` calls |
 | Context | as Claude Desktop's Context view: "N% used", used / window and the auto-compact point, a stacked bar, a row per category — System tools, MCP tools, Messages, Memory files, System prompt, Skills, MCP server instructions, Custom agents — then the autocompact buffer and free space; MCP tools, Memory files, Skills and Custom agents open in place to their names; the deferred tools' counts on a "Not in context" line; the compactions so far. Clicking the heading folds the section to it, "N% used" kept; it opens expanded | see below |
 | Outputs | the artifacts the session published, each a link | the transcript's `Artifact` publishes and the url each answered |
-| Changes | as Claude Desktop's Changes section, folded by its heading: a row per pull request the session named, the last first — an icon in its state's colour (open green, draft gray, merged purple, closed red), its title and `#N`, a click on which opens its page, the lines added and removed, a dot for its checks (green passed, amber running, red failed) and a `⋯` menu that [shows on hover](#buttons-on-hover) (Open on GitHub, Open checks, Copy link); a merged or closed one shows `#N` alone. Above them, work the branch has no open pull request for: its lines and **Create PR**, whose chevron offers a draft; a click on the lines opens the Changes tab. A pull request that appears while the pane watches sits on a tinted row for ten minutes. The orchestrator and a project manager change no repository, so they have no Changes section | the pull requests every `link_change` or `gh pr create` named, in the main thread or a sub-agent's, the one GitHub has for the branch unless it merged or closed before the session started, and with neither the first one the entry's text links; titles, states, lines and checks from GitHub. The branch's own lines are `git diff --shortstat` from the merge base with `origin/<base of the branch's pull request>`, else `origin/HEAD` — after a merge, from where the merged pull request ended — uncommitted edits and files git does not track yet included, every 10 s, nothing fetched. Create PR types a request into the session through `hc send`, so the repository's rules and the [pull request policy](#pull-requests) still hold |
+| Changes | as Claude Desktop's Changes section, folded by its heading: a row per pull request the session named, the last first — an icon in its state's colour (open green, draft gray, merged purple, closed red), its title, a click on which opens its page, under it `#N` and the lines added and removed, a click on which opens the Changes tab, a dot for its checks (green passed, amber running, red failed) and a `⋯` menu that [shows on hover](#buttons-on-hover) ([its items](#a-pull-requests-menu)); a merged or closed one shows `#N` alone. Above them, work the branch has no open pull request for: its lines and **Create PR**, whose chevron offers a draft; a click on the lines opens the Changes tab. A pull request that appears while the pane watches sits on a tinted row for ten minutes. The orchestrator and a project manager change no repository, so they have no Changes section | the pull requests every `link_change` or `gh pr create` named, in the main thread or a sub-agent's, the one GitHub has for the branch unless it merged or closed before the session started, and with neither the first one the entry's text links; titles, states, lines and checks from GitHub. The branch's own lines are `git diff --shortstat` from the merge base with `origin/<base of the branch's pull request>`, else `origin/HEAD` — after a merge, from where the merged pull request ended — uncommitted edits and files git does not track yet included, every 10 s, nothing fetched. Create PR types a request into the session through `hc send`, so the repository's rules and the [pull request policy](#pull-requests) still hold |
 
 The session is the terminal's `claude.session` label, else the Claude found in its process tree
 (`~/.claude/sessions/<pid>.json`), looked up again each minute so a `/clear` moves it to the new
@@ -640,9 +640,27 @@ named; their lines count for the pull requests only, never for the entry, Tasks,
 GitHub is asked through `gh`: `gh pr list --head <branch> --state all --limit 1` in the session's
 checkout (`git rev-parse --show-toplevel` of its folder) for the branch's own pull request, at most
 once a minute per checkout and branch, and at once after either thread runs `git push` or `gh pr create`;
-and `gh pr view <url>` for each other one shown, as often, until it is merged or closed. A missing or
+and `gh pr view <url>` for each other one shown, as often, until it is merged. A missing or
 signed-out `gh`, or a failure, leaves the rows as the transcripts have them, and Create PR hidden until
 GitHub has answered about the branch once.
+
+#### A pull request's menu
+
+| Item | Does |
+| --- | --- |
+| Open on GitHub, Open checks, Copy link | its page, its checks page while it has checks, its url on the clipboard |
+| View changes | shows the Changes tab, which holds the session's checkout; greyed out while that tab cannot be shown |
+| Auto-fix | asks the session through `hc send`, once it is idle, to fix failed checks (when none still runs) or a conflict with the base, each once per pushed commit. Review comments are not passed on |
+| Merge when ready | GitHub's own auto-merge, by the repository's default merge method, as gh's active account. GitHub takes it only while something still blocks the merge, so it is greyed out on a draft and on a pull request that can merge now |
+| Auto-archive on merge or close | once the pull request is merged or closed and the session is idle, closes the session's tab without asking (and its space, when that was the last tab), or ends its terminal alone when the tab holds other panes. It waits while a sub-agent the session started is busy. The transcript stays on disk to resume |
+| Dismiss | hides the row and switches off its Auto-fix and Auto-archive; *N dismissed · Show* under the rows brings them back |
+
+Auto-fix, Auto-archive and Dismiss are kept per session and pull request in herdr's shared state
+(`backlog.pullRequestOptions`, `mods/backlog-session/pull-request-options.js`), for 30 days after the
+session's last change to them. The two automatic ones are looked at every 15 seconds for every
+session that runs in herdr, shown or not, and GitHub is asked about each at most once a minute. They
+need herdr to be open, and the Activity pane to have shown once since it started: herdr starts a
+hidden pane's mod only when it first shows.
 
 The Context section reads the main thread only; a sub-agent's request and reply never count.
 
