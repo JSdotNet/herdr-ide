@@ -48,6 +48,7 @@ The board SHALL be served on port 4317, or on `PORT` when set.
 
 ```meta
 type: requirement
+tests: [integration:node:samples/herdr-board/board.test.mjs#A person sees the card count]
 ```
 
 The board SHALL show how many cards it holds.

@@ -10,16 +10,19 @@
 <body>
   <main>
     <h1>Herd board · simulation</h1>
+    <p id="card-count"></p>
     <ul id="cards" role="list"></ul>
     <p id="problem" role="alert"></p>
   </main>
   <script type="module">
-    import { renderCards } from './board.js';
+    import { cardCount, renderCards } from './board.js';
 
     try {
       const response = await fetch('cards.json');
       if (!response.ok) throw new Error(`cards.json answered ${response.status}`);
-      document.querySelector('#cards').innerHTML = renderCards(await response.json());
+      const cards = await response.json();
+      document.querySelector('#cards').innerHTML = renderCards(cards);
+      document.querySelector('#card-count').textContent = cardCount(cards);
     } catch (error) {
       document.querySelector('#problem').textContent = `The cards could not be loaded: ${error.message}`;
     }
