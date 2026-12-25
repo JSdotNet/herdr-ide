@@ -25,11 +25,8 @@ const OWN = new RegExp(`${SKILL}|${MOD}`, "g");
 // An error as node prints it: its name, a code, its message, and its stack.
 const PRINTED = /^([A-Z]\w*Error|Error)(?: \[(\w+)\])?: (.*)\n((?:[ \t]+at .*(?:\n|$))+)/gm;
 
-// Text as compared: no colours, slashes forward, a file URL's %20 as the space it is, and x/../ taken out.
-function plain(text) {
-  const slashed = String(text).replace(/\x1b\[[\d;]*m/g, "").replace(/\r\n/g, "\n").replace(/%20/g, " ").replace(/\\+/g, "/");
-  return slashed.replace(/\/(?!\.\.\/)[^/\s"']+\/\.\.(?=\/)/g, "");
-}
+// Text as compared: no colours, slashes forward, and a file URL's %20 as the space it is.
+const plain = (text) => text.replace(/\x1b\[[\d;]*m/g, "").replace(/\r\n/g, "\n").replace(/%20/g, " ").replace(/\\+/g, "/");
 
 // The record for one failed call, or null when it is not a bug of the IDE's. `mods` names the IDE's mods.
 export function failureOf({ tool_name: tool, tool_input: input, error, is_interrupt: interrupted } = {}, mods = []) {
