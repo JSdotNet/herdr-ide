@@ -596,7 +596,7 @@ test("the Activity header and the panes follow nothing on a pull request's page"
   const list = [{ address: "b", tab: "t2", tab_name: "fix" }];
   assert.equal(followedSessionName({ terminal: null, tab: null, from: "review", review: "acme/webshop#412" }, "b", list, "fix", "t2"), null);
   for (const [mod, file] of [["backlog-artifacts", "artifacts.js"], ["backlog-changes", "changes.js"], ["backlog-delivery", "delivery.js"],
-    ["backlog-devbook", "devbook.js"], ["backlog-evidence", "evidence.js"], ["backlog-session", "session.js"]]) {
+    ["backlog-devbook", "devbook.js"], ["backlog-evidence", "evidence.js"], ["backlog-factory", "factory.js"], ["backlog-session", "session.js"]]) {
     const source = fs.readFileSync(path.join(ROOT, "mods", mod, file), "utf8");
     assert.match(source, /selected\?\.from === "notifications" \|\| selected\?\.from === "review"\) && !selected\.terminal\) return null;/, mod);
   }
