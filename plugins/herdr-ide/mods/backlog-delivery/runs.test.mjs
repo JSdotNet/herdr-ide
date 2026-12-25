@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { RunFiles, folderKey, mergeRuns, placesOf, runFrom } from "./runs.js";
+import { RunFiles, folderKey, folderKeys, mergeRuns, placesOf, runFrom } from "./runs.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES = path.join(HERE, "..", "..", "tests", "fixtures", "runs-home").replace(/\\/g, "/");
@@ -43,6 +43,35 @@ test("a worktree's folder key is Backlog's: the leaf, then the SHA-1 of the lowe
   const sha = createHash("sha1").update("d:\\work\\a b+c").digest("hex").slice(0, 8);
   assert.equal(folderKey("D:\\work\\a b+c"), `a-b-c-${sha}`);
   assert.equal(folderKey("  "), null);
+});
+
+test("a Windows worktree has a folder key per spelling, another path one", () => {
+  const sha = (path) => createHash("sha1").update(path).digest("hex").slice(0, 8);
+  const both = [`shop-${sha("d:\\work\\shop")}`, `shop-${sha("d:/work/shop")}`];
+  assert.deepEqual(folderKeys("D:\\work\\shop"), both);
+  assert.deepEqual(folderKeys("D:/work/shop/"), both, "however it is asked");
+  assert.deepEqual(folderKeys("/home/me/shop"), [`shop-${sha("/home/me/shop")}`]);
+  assert.deepEqual(folderKeys(""), []);
+});
+
+for (const surface of ["backlog", "delivery-surface-dashboard"]) {
+  test(`a run ${surface} filed under the slashed spelling is the worktree's, and is read again`, async () => {
+    const [, slashed] = folderKeys(PRICING);
+    const tree = { [`.claude/${surface}/${slashed}/runs/r1.json`]: runFile({ id: "r1", sessionIds: [S1] }) };
+    const reader = new RunFiles({ files: memoryFiles(tree), exec: noNode, home: "/home" });
+    const [run, ...rest] = await reader.list(PRICING, { sessions: [S1] });
+    assert.equal(run?.id, "r1");
+    assert.equal(rest.length, 0);
+    assert.equal(run.worktree, folderKey(PRICING), "known by the one key");
+    assert.equal((await reader.again(run))?.id, "r1");
+  });
+}
+
+test("a dashboard run under the clone's slashed spelling joins by its session", async () => {
+  const [, slashed] = folderKeys(CLONE);
+  const tree = { [`.claude/delivery-surface-dashboard/${slashed}/runs/r1.json`]: runFile({ id: "r1", sessionIds: [S1] }) };
+  const reader = new RunFiles({ files: memoryFiles(tree), exec: noNode, home: "/home" });
+  assert.deepEqual((await reader.list(PRICING, { sessions: [S1], clone: CLONE })).map((r) => r.id), ["r1"]);
 });
 
 test("git's places answer the worktree and its clone", () => {
