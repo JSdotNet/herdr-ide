@@ -68,8 +68,8 @@ This list is one of the four things `tests/backlog-contract.test.mjs` holds agai
   the ones `RunStagesFence.cs` and `ValidationQuestions.cs` write;
 - what `backlog-herdr`'s `write-plan-file.mjs` writes is what [the plan file](#the-plan-file)'s
   reader reads;
-- Backlog's copies of files whose original is here, the two `agent-settings.mjs` of `backlog-herdr`,
-  are not behind.
+- `backlog-herdr`'s copies of files whose original is here are not behind: its two
+  `agent-settings.mjs`, and the `start-claude.ps1` and `change-notes.js` its tests read.
 
 The test reads Backlog from `BACKLOG_SOURCE`, a Backlog checkout, and skips with it unset; with it
 set, a Backlog file that is gone fails. `.github/workflows/backlog-contract.yml` runs it against
@@ -211,8 +211,8 @@ each Claude folder herdr starts sessions under:
 1. `claude plugin marketplace add JSdotNet/herdr-ide`.
 2. Where `backlog-herdr` is installed, update it first, to a version that depends on
    `herdr-ide@jsdotnet-herdr`: `claude plugin marketplace update jsdotnet-backlog`, then
-   `claude plugin update backlog-herdr@jsdotnet-backlog`. The versions out on 24 December 2026, 0.66.3
-   and older, depend on the old id and stop loading without it: while no newer one is out, stop here.
+   `claude plugin update backlog-herdr@jsdotnet-backlog`. 0.68.0 is the first that does; an older one
+   depends on the old id and stops loading without it, so go on only once 0.68.0 or newer is in.
 3. `claude plugin install herdr-ide@jsdotnet-herdr`.
 4. `claude plugin uninstall herdr-ide@jsdotnet-backlog`.
 5. Once, from the installed `herdr-ide` folder: `node scripts/install-mods.mjs`.
@@ -220,7 +220,7 @@ each Claude folder herdr starts sessions under:
 
 Finish step 2 in every folder before step 3 in any, and step 4 in every folder before step 5: the launcher step 5 copies turns the old id off
 in all of them, so a folder without the new one starts sessions with no pull-request hook, and with
-`backlog-herdr` 0.66.3 not loading. The Agents tab does not warn of it: its missing-plugin warning
+`backlog-herdr` older than 0.68.0 not loading. The Agents tab does not warn of it: its missing-plugin warning
 takes either id.
 
 Until step 5 the launcher already in herdr's app home turns on the old id alone: with the new one off
@@ -290,7 +290,7 @@ The file is a JSON list. Each entry:
 
 A layout's mods are entries of their own. Every `mods/` folder is a `local:mods/<name>` entry with a
 `mod.json` that parses, held by `tests/install-mods.test.mjs`. The `herdr` job of
-`.github/workflows/pull-request.yml` runs it on every pull request touching this plugin, beside a
+`.github/workflows/ci.yml` runs it on every pull request and on every push to `main`, beside a
 module parse of every `.js` and `.mjs` here and every `*.test.mjs`.
 
 A gallery mod that fails on Windows is copied here at its pinned commit under a `backlog-*` name,
