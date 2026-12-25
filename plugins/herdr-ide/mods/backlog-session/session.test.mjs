@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   contextBreakdown, contextPercent, emptyFacts, entryTime, fold, foldSubagentText, foldText, followedSessionAddress, followedSessionFrom, folderName, formatShare, formatTokens,
-  branchPullRequest, changesFromShortstat, changesNothing, checksLook, checksOf, createPrState, createPrText, diffBase, formatCount, looseChanges, linesFromGrep, shownPullRequests, ghArguments, githubTarget, labelledSession, prLook, prOpened, pullRequestFromGh, resolveWindow, sessionEntry, shouldAskGitHub, taskLook, windowLabel, worktreeText,
+  branchPullRequest, changesFromShortstat, changesNothing, checksLook, checksOf, createPrState, createPrText, diffBase, formatCount, looseChanges, linesFromGrep, shownPullRequests, ghArguments, githubTarget, labelledSession, paneShows, prLook, readToEnd, unreadSession, prOpened, pullRequestFromGh, resolveWindow, sessionEntry, shouldAskGitHub, taskLook, windowLabel, worktreeText,
 } from "./session.js";
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -424,6 +424,44 @@ test("the pane reads the header's inputs alone: the focused pane's agent and tab
   assert.equal(followedSessionFrom({ terminal: "a" }, { tab: "t3", agent: null }, list), null, "focus left the pick's tab");
   assert.equal(followedSessionFrom({ terminal: "a" }, null, list), "a", "nothing focused known: the pick holds");
   assert.equal(followedSessionFrom(undefined, undefined, undefined), null);
+});
+
+test("after a switch the pane is empty until the new session's transcript is read, never the last session's", () => {
+  const read = { address: "a", file: "a.jsonl", read: true, problem: null };
+  assert.equal(paneShows(read, "a"), "session");
+  assert.equal(paneShows(read, "b"), "empty", "the last session's facts are held, another is followed");
+  assert.equal(paneShows({ ...read, problem: "gone" }, "b"), "empty", "nor the last session's problem");
+  assert.equal(paneShows({ address: "b", file: null, read: false, problem: null }, "b"), "empty", "its transcript is not found yet");
+  assert.equal(paneShows({ address: "b", file: "b.jsonl", read: false, problem: null }, "b"), "empty", "its transcript is half read");
+  assert.equal(paneShows(null, "b"), "empty");
+});
+
+test("a long transcript is read to its end before anything is said of it, and left once another session is shown", async () => {
+  const part = (cwd) => lines({ type: "user", cwd, message: { content: "Go." } });
+  const parts = { 0: { text: part("D:/a"), end: 5, more: true }, 5: { text: part("D:/b"), end: 9, more: false }, 9: { text: "", end: 9, more: false } };
+  const s = unreadSession("a");
+  assert.equal(await readToEnd(s, async (pos) => parts[pos], () => true), true);
+  assert.deepEqual([s.pos, s.facts.latestCwd], [9, "D:/b"]);
+  assert.equal(await readToEnd(s, async (pos) => parts[pos], () => true), false, "nothing new");
+
+  const left = unreadSession("a");
+  assert.equal(await readToEnd(left, async (pos) => parts[pos], () => false), null);
+  assert.deepEqual([left.pos, left.facts.latestCwd], [0, null]);
+  await assert.rejects(readToEnd(unreadSession("a"), async () => null, () => true), /cannot be read/);
+});
+
+test("a transcript that shrank is read from its start, with the old facts dropped", async () => {
+  const s = Object.assign(unreadSession("a"), { pos: 50, read: true });
+  s.facts.latestCwd = "D:/old";
+  await readToEnd(s, async (pos) => (pos ? { text: null, end: 0, more: false } : { text: "", end: 3, more: false }), () => true);
+  assert.deepEqual([s.pos, s.read, s.facts.latestCwd], [3, false, null]);
+});
+
+test("the pane says why a session has no facts, and keeps the facts it has beside a later problem", () => {
+  assert.equal(paneShows({ address: "a", file: null, read: false, problem: "No transcript yet" }, "a"), "problem");
+  assert.equal(paneShows({ address: "a", file: "a.jsonl", read: false, problem: "cannot be read" }, "a"), "problem");
+  assert.equal(paneShows({ address: "a", file: "a.jsonl", read: true, problem: "cannot be read" }, "a"), "session");
+  assert.equal(paneShows(null, null), "none");
 });
 
 test("a pull request a sub-agent opened with gh pr create is found in its own transcript", () => {
