@@ -31,10 +31,6 @@ permissions:
   contents: write
   pull-requests: write
 
-concurrency:
-  group: auto-merge-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   merge:
     name: Enable auto-merge
@@ -44,6 +40,10 @@ jobs:
       && github.event.pull_request.head.repo.full_name == github.repository
       && (github.event.action != 'edited' || github.event.changes.base)
       && (github.event.pull_request.user.login != 'dependabot[bot]' || contains(github.head_ref, '/minor-and-patch-')) }}
+    # On each job, so a run with nothing to do, such as a title edit, cancels none.
+    concurrency:
+      group: auto-merge-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -62,6 +62,9 @@ jobs:
       ${{ github.event.pull_request.head.repo.full_name == github.repository
       && (github.event.action == 'converted_to_draft'
       || (github.event.action == 'edited' && github.event.changes.base && github.event.pull_request.base.ref != 'main')) }}
+    concurrency:
+      group: auto-merge-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
