@@ -68,8 +68,8 @@ This list is one of the four things `tests/backlog-contract.test.mjs` holds agai
   the ones `RunStagesFence.cs` and `ValidationQuestions.cs` write;
 - what `backlog-herdr`'s `write-plan-file.mjs` writes is what [the plan file](#the-plan-file)'s
   reader reads;
-- Backlog's copies of files whose original is here, the two `agent-settings.mjs` of `backlog-herdr`,
-  are not behind.
+- `backlog-herdr`'s copies of files whose original is here are not behind: its two
+  `agent-settings.mjs`, and the `start-claude.ps1` and `change-notes.js` its tests read.
 
 The test reads Backlog from `BACKLOG_SOURCE`, a Backlog checkout, and skips with it unset; with it
 set, a Backlog file that is gone fails. `.github/workflows/backlog-contract.yml` runs it against
@@ -112,13 +112,17 @@ const reply = await fetch(`http://127.0.0.1:${port}/mcp`, {
 });
 ```
 
+herdr's `fetch` has no time limit, so the client every mod shares, `backlog.js`, gives each call 30
+seconds (`answer-in-time.js`), counted by the view's `cx.sleep`. A read that runs out is read again at the next poll.
+A call that changes something is never sent again: its error says that it may have arrived.
+
 ## pr-walkthrough
 
 `skills/pr-walkthrough` walks the person through a teammate's pull request before they review it:
 what changed and why, as three to seven ordered steps tied to files and lines, talked through in
 chat one step at a time. It is user-invoked (`/herdr-ide:pr-walkthrough <pull request>`),
 explains and never judges, posts nothing to GitHub, and never checks out, edits or runs the branch,
-so it is no flow and never meets the delivery gate.
+so it changes no repository.
 
 `assets/walkthrough.mjs <command> <pull request>` does every read and write; the skill names only
 its commands, and a bare number means the checkout's `origin`, read with git, not gh:
@@ -211,8 +215,8 @@ each Claude folder herdr starts sessions under:
 1. `claude plugin marketplace add JSdotNet/herdr-ide`.
 2. Where `backlog-herdr` is installed, update it first, to a version that depends on
    `herdr-ide@jsdotnet-herdr`: `claude plugin marketplace update jsdotnet-backlog`, then
-   `claude plugin update backlog-herdr@jsdotnet-backlog`. The versions out on 24 December 2026, 0.66.3
-   and older, depend on the old id and stop loading without it: while no newer one is out, stop here.
+   `claude plugin update backlog-herdr@jsdotnet-backlog`. 0.68.0 is the first that does; an older one
+   depends on the old id and stops loading without it, so go on only once 0.68.0 or newer is in.
 3. `claude plugin install herdr-ide@jsdotnet-herdr`.
 4. `claude plugin uninstall herdr-ide@jsdotnet-backlog`.
 5. Once, from the installed `herdr-ide` folder: `node scripts/install-mods.mjs`.
@@ -220,7 +224,7 @@ each Claude folder herdr starts sessions under:
 
 Finish step 2 in every folder before step 3 in any, and step 4 in every folder before step 5: the launcher step 5 copies turns the old id off
 in all of them, so a folder without the new one starts sessions with no pull-request hook, and with
-`backlog-herdr` 0.66.3 not loading. The Agents tab does not warn of it: its missing-plugin warning
+`backlog-herdr` older than 0.68.0 not loading. The Agents tab does not warn of it: its missing-plugin warning
 takes either id.
 
 Until step 5 the launcher already in herdr's app home turns on the old id alone: with the new one off
@@ -290,7 +294,7 @@ The file is a JSON list. Each entry:
 
 A layout's mods are entries of their own. Every `mods/` folder is a `local:mods/<name>` entry with a
 `mod.json` that parses, held by `tests/install-mods.test.mjs`. The `herdr` job of
-`.github/workflows/pull-request.yml` runs it on every pull request touching this plugin, beside a
+`.github/workflows/ci.yml` runs it on every pull request and on every push to `main`, beside a
 module parse of every `.js` and `.mjs` here and every `*.test.mjs`.
 
 A gallery mod that fails on Windows is copied here at its pinned commit under a `backlog-*` name,
@@ -305,6 +309,21 @@ Apache-2.0 project) and says in `CHANGES.md` where it came from and what changed
 | `mods/backlog-changes` | Power Tools `git-diff` at `a611f0b` | The selected session's diff, and notes on its lines the session reads with a command ([The Changes tab](#the-changes-tab)) |
 | `mods/backlog-artifacts` | Power Tools `file-editor` at `a611f0b`, its HTML preview alone | The Artifacts tab ([Artifacts](#artifacts)); its `html-preview.py` found no Chrome on Windows, which keeps it off `PATH` |
 | `mods/backlog-sessions`, its `commands.js`, `composer.js` and the / menu in `view.js` alone | Herdr Zoo `claude-chat` at `b5f79d4`, by way of `mods/backlog-chat` | The New session box's / menu ([New session](#new-session)); the rest of the mod is Backlog's own |
+
+## Shared files
+
+herdr lets a mod import only from its own folder, so what several mods, scripts and skills need is
+copied. `shared-files.json` names each file to edit, its copies and why they share it. After an edit, run:
+
+```bash
+node plugins/herdr-ide/scripts/copy-shared-files.mjs
+```
+
+It overwrites every copy that differs; `--check` only names them and exits 1.
+`tests/shared-copies.test.mjs` fails on a stale copy, and on two equal code files that the list does
+not name. `backlog-theme.js` is not in the list: [its generator](#the-backlog-theme) copies it.
+`tests/mod-structure.test.mjs` fails on an import that leaves a mod's folder, and on a `main.js` that
+grew past its line limit.
 
 ## The Changes tab
 
@@ -1451,6 +1470,7 @@ launcher's own pid, the time, the base64 argv and folder, and a SHA-256 over the
 terminal's `OSC7577_TOKEN`. `docs/rehearsal.md` records the run that proved it.
 
 The launcher answers no dialog Claude Code shows and records no workspace trust for it.
+`#Requires` makes Windows PowerShell 5.1 refuse the script.
 `tests/start-claude.test.mjs` runs it in PowerShell 7 to hold the refusal, the resume
 command's flags and the host-plugin overlay. Its three `--backlog-review` tests run wherever
 PowerShell 7 is, off Windows too, against a shell-script stand-in for `claude`.
@@ -1476,8 +1496,15 @@ It is off until the person makes `<herdr app home>/herdr-ide/error-reporting.jso
 | Source | Recorded | Left out |
 | --- | --- | --- |
 | herdr's error list (`herdr-app status`) | A mod of `mods.lock.json` or the `backlog` layout that fails | Every other mod, layout and settings file |
-| `scripts/install-mods.mjs` | A copy or a mod check that failed | No connection, and no `git` or `herdr-app` to run |
+| `scripts/install-mods.mjs` | A copy or a mod check that failed | An `ExpectedFailure`: no connection, and no `git` or `herdr-app` to run or none that ends within 60 seconds |
 | `scripts/start-claude.ps1` | An error that ends the start | A refused option, no `claude` on `PATH`, and how `claude` itself ended |
+| The mods, but Shaping and Factory | A bug in a mod's own code that one of its main catch blocks holds: a `TypeError`, `ReferenceError`, `RangeError` or `InternalError` with a line of a mod in its stack | A refusal, a program or a file that fails, Backlog being away, JSON that does not parse, and a folder or address herdr does not grant |
+
+Each mod reports through its `unexpected.js`, a copy of the top bar's
+(`tests/shared-copies.test.mjs`), which hands the error to `report-errors.mjs --entry` and says the same
+one at most every five minutes, and at most ten in that time. What the pane shows stays as it was. An
+error no catch block holds is herdr's to show, and is read from its error list when it stands there; the few
+that Projects and Reviews report and then pass on to herdr can give two drafts.
 
 `scripts/report-errors.mjs` does the work. The lock file installs it in `<herdr app home>/bin/` with its
 two modules and a copy of itself, which says which mods are the IDE's. The top bar runs it every ten minutes, and the launcher at each session start. It keeps
@@ -2533,6 +2560,11 @@ Agents, and a group with only a project manager still shows.
 | Plan | the terminal execute-plan starts its entry sessions under (their `parent`, labelled `backlog.entry`), or one whose tab execute-plan titled `<tag>:execute-plan` or whose launch argv runs `execute-plan +<tag>` | its plan state's dot, `done / total`, and a bar marked as the plan-based task list marks it: done green, in a session yellow, ready teal |
 | Sub-session | one of the plan's entry sessions, live or finished | its delivery state's dot, its entry's status read from [the plan file](#the-plan-file) by its `backlog.entry` label; a finished one dimmed |
 
+A session, plan or sub-session row whose branch has a pull request shows its icon, the number and state its
+tooltip: open green, a draft grey, merged purple with the merge glyph, closed red (`projects.js` `pullRequestLook`).
+The project manager, sessions and plans start level with their repository's name row, so more of a name fits;
+only a plan's sub-sessions are indented.
+
 A row's state, first match wins (`projects.js` `deliveryStateOf`; the reason is the dot's tooltip):
 
 | State | Dot | When | Reason |
@@ -2563,7 +2595,7 @@ written, or that there is none. A row's delivery facts are one batched
 poll a tick (every 5 seconds while the window is visible): [the run files](#the-run-files) of at
 most four of the listed rows' worktrees (`git rev-parse --show-toplevel`), the longest unread first,
 each again after 30 seconds; and `gh pr view --json
-number,state,isDraft` in the worktree of a row whose turn ended, or of a plan's finished session until its
+number,state,isDraft,baseRefName` in the worktree of a live row, or of a plan's finished session until its
 pull request merged, at most every two minutes per worktree — `gh` missing or failing means no pull request known. Nothing here asks the Backlog app. Until
 a worktree's runs are first read, a row reads as herdr says alone: blocked or asked needs you, working, idle, a turn ended unseen green
 (done), a finished terminal ended; a plan row takes its most urgent session's state. A click opens

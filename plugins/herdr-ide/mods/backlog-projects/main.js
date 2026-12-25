@@ -13,7 +13,8 @@
 // delivery run waits at Personal Validation or is blocked, and a click opens
 // its tab and selects it in the menu (`backlog.selectedSession`). A right-click on a session, plan
 // or sub-session row opens backlog-sessions' session menu; a row marked unread there carries an
-// accent dot until it is opened (`backlog.unread`). props: { launcher? }.
+// accent dot until it is opened (`backlog.unread`), and one whose branch has a pull request that
+// pull request's icon in its state's colour. props: { launcher? }.
 //
 // Sessions come from herdr's live data (terminals(), agents(), spaces()), which re-renders the mod
 // on a change. What it reads beside them, each cached: the repository and worktree a folder
@@ -21,8 +22,8 @@
 // GitHub owner/name (`git remote get-url origin`, once per repository), a plan's entries from
 // its plan file (./plan-file.js, a copy of backlog-delivery's), once it shows and every POLL_MS after, each listed worktree's delivery runs from the run files on
 // this computer (./runs.js, at most LIST_MAX worktrees a tick, each again after POLL_MS), all while
-// the window is visible, and the pull request of a worktree whose row's turn ended or whose
-// plan session finished (`gh pr view`, at most every PR_MS). Without a plan file a plan's bar counts its sub-sessions. Nothing here asks the
+// the window is visible, and the pull request of each live row's worktree and of a plan's
+// finished session (`gh pr view`, at most every PR_MS). Without a plan file a plan's bar counts its sub-sessions. Nothing here asks the
 // Backlog app.
 
 import { View, div, image, svg } from "gpui-kit";
@@ -35,7 +36,11 @@ import { MergedEntries, freshnessOf, readPlan } from "./plan-file.js";
 import { RunFiles } from "./runs.js";
 import { badge, button, colors, fonts, hoverButton, hoverItem, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
 import { labelledSession, worktreeKey } from "./run-state.js";
-import { AGENT_LABEL, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, UNREAD, cloneFolderOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, markedRead, newTranscriptId, ownerNameOf, progressOf, providerIconOf, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
+import { AGENT_LABEL, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, UNREAD, cloneFolderOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, markedRead, newTranscriptId, ownerNameOf, progressOf, providerIconOf, pullRequestLook, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-projects", { appHome, checking, exec, readTextFile });
 
 // The session selected in the menu, shared by Shaping, Agents and Projects.
 export const SELECTED = "backlog.selectedSession";
@@ -67,6 +72,15 @@ const PIN_MS = 120_000;
 // session" mark (dotColor); herdr's own states stand until a row's runs are read.
 const DOT = { needs: "blocked", running: "working", working: "working", starting: "working", idle: "idle", landed: "done", done: "done", ended: "dim" };
 const dotColor = (t, state) => (state === "parked" ? colors.primary : t[DOT[state]] ?? t.unknown);
+// The merged purple GitHub and Claude Desktop use: the tokens hold no such hue.
+const MERGED = "#A78BFA";
+// The rows' measures. A repository's own rows start level with its header; a plan's sub-sessions
+// are the only indented ones.
+const ROW_H = 26;
+const SUB_H = 24;
+const ROW_GAP = 6;
+const ROW_PL = 8;
+const SUB_PL = 20;
 // The task list's marks: done green, in a session yellow, ready teal.
 const MARK = { done: state.done, inSession: colors.primary, ready: state.working };
 
@@ -194,6 +208,9 @@ export default class Projects extends View {
           const runs = await this.runFiles.list(worktree, { sessions, clone: this.cloneOfWorktree.get(worktree) ?? null });
           this.runs.set(worktree, { listedAt: Date.now(), runs });
         }
+      } catch (e) {
+        unexpected("read delivery runs", e);
+        throw e;
       } finally {
         this.listing = false;
       }
@@ -280,6 +297,9 @@ export default class Projects extends View {
         const changed = next.size !== this.managers.size || [...next].some(([key, on]) => this.managers.get(key) !== on);
         this.managers = next;
         if (changed) cx.notify();
+      } catch (e) {
+        unexpected("read project managers", e);
+        throw e;
       } finally {
         this.readingManagers = false;
       }
@@ -330,7 +350,7 @@ export default class Projects extends View {
       if (known && (known.busy || !again)) continue;
       this.plans.set(tag, { file: known?.file ?? null, busy: true });
       cx.spawn(async (cx) => {
-        const file = await readPlan(claudeFs, appHome(), tag).catch(() => this.plans.get(tag)?.file ?? null);
+        const file = await readPlan(claudeFs, appHome(), tag).catch((e) => (unexpected("read plan", e), this.plans.get(tag)?.file ?? null));
         this.plans.set(tag, { file, busy: false });
         cx.notify();
       });
@@ -529,10 +549,10 @@ export default class Projects extends View {
     const id = `manager-${group.repository}`;
     const shown = this.hovered === id;
     const head = hoverItem(h_flex().id(id), this, id)
-      .h(30)
-      .pl(28)
+      .h(ROW_H)
+      .pl(ROW_PL)
       .pr(8)
-      .gap(8)
+      .gap(ROW_GAP)
       .items_center()
       .rounded(6);
     if (m && !m.stopped) {
@@ -596,6 +616,13 @@ export default class Projects extends View {
     return div().id(`provider-${row.address}`).flex_none().tooltip(row.provider).accessibility_label(row.provider).child(image(icon).w(14).h(14).flex_none());
   }
 
+  // A row's pull request: its icon in its state's colour, its number and state the tooltip.
+  pullRequest(t, row) {
+    const { icon, tone, text } = pullRequestLook(row.pr);
+    return div().id(`pr-${row.address}`).flex_none().text_color(tone === "merged" ? MERGED : t[tone]).tooltip(text).accessibility_label(text)
+      .child(svg(`mods/backlog-projects/${icon}.svg`).size(14));
+  }
+
   // The design's needs-you dot: the state colour ringed in its own tint.
   badge(t) {
     return div().w(14).h(14).rounded(7).flex_none().bg(t.blocked).border(3).border_color(t.warning);
@@ -609,22 +636,25 @@ export default class Projects extends View {
   // the selection while the menu's pick waits on it, so no other row reads as picked meanwhile.
   starting(t, start) {
     return rowStyle(h_flex().id(`starting-${start.key}`), { selected: start.selected, hover: false })
-      .h(30)
-      .pl(28)
+      .h(ROW_H)
+      .pl(ROW_PL)
+      .gap(ROW_GAP)
       .child(div().w(8).h(8).rounded(4).flex_none().bg(t.working))
       .child(div().flex_1().truncate().child(start.title))
       .child(div().flex_none().text_size(11).text_color(t.muted).child("Starting…"));
   }
 
-  session(t, row, indent, selected, height = 30) {
+  session(t, row, indent, selected, height = ROW_H) {
     return rowStyle(h_flex().id(`project-${row.address}`), { selected: row.address === selected })
       .h(height)
       .pl(indent)
+      .gap(ROW_GAP)
       .on_click(() => this.open(row))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu(row); })
       .child(this.dot(t, row))
       .child(div().flex_1().truncate().text_color(row.state === "ended" ? t.muted : t.foreground).child(row.title))
       .when(this.unread.has(row.address), (el) => el.child(this.unreadDot(t, row)))
+      .when(Boolean(row.pr), (el) => el.child(this.pullRequest(t, row)))
       .when(Boolean(row.provider), (el) => el.child(this.provider(t, row)))
       .when(row.needs, (el) => el.child(this.badge(t)));
   }
@@ -653,16 +683,16 @@ export default class Projects extends View {
     const picked = row.address === selected;
     const head = v_flex()
       .id(`plan-${row.address}`)
-      .gap(6)
-      .py(6)
-      .pl(28)
+      .gap(4)
+      .py(4)
+      .pl(ROW_PL)
       .pr(8)
       .rounded(6)
       .border(1)
       .border_color(picked ? colors.primary : t.raised)
       .when(picked, (s) => s.bg(t.raised))
       .when(!picked, (s) => s.hover((h) => h.bg(t.hover)))
-      .child(h_flex().gap(8).items_center()
+      .child(h_flex().gap(ROW_GAP).items_center()
         .child(div().id(`fold-${row.address}`).on_click((_e, cx) => { cx.stop_propagation(); this.fold(key); cx.notify(); }).child(this.chevron(t, open, t.foreground)))
         .child(this.dot(t, row))
         .child(div().flex_1().truncate().font_semibold().child(row.title))
@@ -670,11 +700,12 @@ export default class Projects extends View {
         .child(div().id(`progress-${row.address}`).flex_none().text_size(11).text_color(t.muted)
           .when(Boolean(freshness), (el) => el.tooltip(freshness))
           .child(progress.total ? `${progress.done} / ${progress.total}` : freshness ? "–" : ""))
+        .when(Boolean(row.pr), (el) => el.child(this.pullRequest(t, row)))
         .when(row.needs, (el) => el.child(this.badge(t))))
       .child(this.bar(t, progress))
       .on_click(() => this.open(row))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu(row); });
-    const subs = open ? row.plan.sessions.map((s) => this.session(t, s, 48, selected, 28)) : [];
+    const subs = open ? row.plan.sessions.map((s) => this.session(t, s, SUB_PL, selected, SUB_H)) : [];
     return [head, ...subs];
   }
 
@@ -683,9 +714,9 @@ export default class Projects extends View {
     const open = !this.folded.has(key);
     const id = `repo-${group.repository}`;
     const head = hoverItem(h_flex().id(id), this, id)
-      .h(30)
+      .h(ROW_H)
       .px(8)
-      .gap(8)
+      .gap(ROW_GAP)
       .items_center()
       .rounded(6)
       .hover((s) => s.bg(t.hover))
@@ -698,7 +729,7 @@ export default class Projects extends View {
     if (!open) return [head];
     const manager = this.manager(t, group, selected);
     const starts = (group.starting ?? []).map((s) => this.starting(t, s));
-    return [head, ...(manager ? [manager] : []), ...starts, ...group.rows.flatMap((r) => (r.plan ? this.plan(t, r, selected) : [this.session(t, r, 28, selected)]))];
+    return [head, ...(manager ? [manager] : []), ...starts, ...group.rows.flatMap((r) => (r.plan ? this.plan(t, r, selected) : [this.session(t, r, ROW_PL, selected)]))];
   }
 
   render(_cx) {
@@ -722,7 +753,7 @@ export default class Projects extends View {
       .child(sectionHeader(h_flex())
         .child(div().flex_1().child("3 · PROJECTS"))
         .when(needs > 0, (el) => el.child(badge(div()).child(String(needs)))))
-      .child(v_flex().id("projects-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
+      .child(v_flex().id("projects-rows").flex_1().min_h(0).gap(1).overflow_y_scrollbar()
         .when(groups.length === 0, (el) => el.child(div().px(8).py(4).text_size(12).text_color(t.muted).child("No sessions running")))
         .children(groups.flatMap((g) => this.group(t, g, selected))))
       .when(error !== null, (el) => el.child(message(h_flex().mx(8), { tone: error.tone, marker: div() })

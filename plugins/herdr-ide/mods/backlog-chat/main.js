@@ -27,7 +27,7 @@ import { BacklogClient } from "./backlog.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
 import { APPROVAL_SHOWN_MS, approveGate, boxUp, branchAndPullRequest, ownRun, placesReader } from "./gate.js";
 import { gateBar, gateKey, ownsGate } from "./gate-bar.js";
-import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE, pinnedPrompts, promptLine } from "./session.js";
+import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE, pinnedPrompts } from "./session.js";
 import { cleanScreen, promptGone, pickMono, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel, turnOver, screenHeight, SCREEN_LINE, SCREEN_PAD } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
@@ -43,9 +43,16 @@ import { hostPath, imagePathsIn, imagePathsOfTool } from "./image-view.js";
 import { linkTarget } from "./link-target.js";
 import { openCommand } from "./open-file.js";
 import { AGENT_TOOLS, GROUPS, GROUP_DEFAULTS, collapseRuns, filterTip, forgetRuns, groupTip, groupsChanged, lookGroups, lookReset, runKey, runSummary, seekRows } from "./filter.js";
-import { GOTO, GOTO_EXACT_MS, GOTO_MS, deliveries, findSend, senderBadge } from "./sender.js";
+import { GOTO, arrival, messagesIn, senderBadge } from "./sender.js";
+import { senderPill } from "./sender-pill.js";
+import { pinsCard } from "./pins.js";
+import { ACCENTS, ACCENT_NAMES, BGS, FGS, fade, hexToHsl, hslToHex } from "./color.js";
 import { MODELS, MODEL_LIST, modelName } from "./models.js";
 import { closesFence, fenceOpener, hardBreaks, linkCodePaths, linkPullRequests, recommendationRanges } from "./markdown.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-chat", { appHome, checking, exec, readTextFile });
 
 // Backlog's open questions are read at most this often while the chat shows; after a failure (the
 // app closed, the grant revoked) it backs off. Titles change rarely.
@@ -84,13 +91,6 @@ const FLIPPED = "chat.flipped";
 // header on "two" lines or side by side on "one".
 const LOOK_DEFAULT = { size: 13, font: "ui", width: "full", history: "fold", accent: "theme", mine: "box", bg: "theme", fg: "theme", space: "normal", pins: "two" };
 const HEX = /^#[0-9a-f]{6}$/i;
-// Ready-made picks beside the hex boxes: dark and light backgrounds, and text for either.
-// Four each, so a row stays one line: the dial (the last swatch) does any other color.
-const BGS = { "#0d1117": "Night", "#1e1e1e": "Charcoal", "#22201c": "Coffee", "#f6f1e7": "Paper" };
-const FGS = { "#e6edf3": "Soft white", "#c9d1d9": "Gray", "#f0dfbf": "Cream", "#24292f": "Ink" };
-const ACCENTS = { "#d97757": "Claude", "#4f8cff": "Blue", "#3fb950": "Green", "#a371f7": "Purple" };
-// An accent saved by name (until 2026-11-17 it was one of these keys, never a hex).
-const ACCENT_NAMES = { claude: "#d97757", blue: "#4f8cff", green: "#3fb950", purple: "#a371f7", pink: "#f778ba" };
 // A bg saved as a theme surface ("chrome", "canvas": pills dropped 2026-11-17) reads as the theme's.
 // accent, bg and fg come out as "theme" or a "#rrggbb". groups comes out whole (lookGroups),
 // from a look saved before them (until 2026-12-16: `tools` "show" or "hide") too; `tools` is
@@ -103,25 +103,6 @@ const chatLook = () => {
   for (const key of ["accent", "bg", "fg"]) if (!HEX.test(look[key])) look[key] = "theme";
   return look;
 };
-// The color dial's math: h 0–360, s and l 0–100.
-function hslToHex(h, s, l) {
-  s /= 100; l /= 100;
-  const a = s * Math.min(l, 1 - l);
-  const f = (n) => {
-    const k = (n + h / 30) % 12;
-    return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0");
-  };
-  return `#${f(0)}${f(8)}${f(4)}`;
-}
-function hexToHsl(hex) {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
-  const l = (max + min) / 2;
-  if (!d) return [0, 0, Math.round(l * 100)];
-  const s = d / (1 - Math.abs(2 * l - 1));
-  const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [Math.round(h * 60), Math.round(s * 100), Math.round(l * 100)];
-}
 // The font families on this computer, for the ⚙ popup's list and for a saved pick: one this
 // computer no longer has (shared state outlives an uninstall) reads as Sans. Asked again once
 // for a name not found, since a font can be installed while Herdr runs.
@@ -245,7 +226,7 @@ async function syncColors() {
     return;
   }
 }
-syncColors().catch(() => {});
+syncColors().catch((e) => unexpected("sync colors", e));
 // "Claude (dev container)" in the + menu (`my-new-menu`), switched in the ⚙ popup: on = this
 // computer's programs.json has the entry, so that file is the setting. On by default (the user's
 // choice 2026-11-02; the space's folder must hold the .devcontainer, the standard VS Code layout): the first run
@@ -283,9 +264,9 @@ async function setDevContainer(on) {
 const DEV_CHOICE = "chat.devContainer";
 if (shared(DEV_CHOICE) == null && /^win/.test(os.platform())) {
   setShared(DEV_CHOICE, true);
-  setDevContainer(true).catch(() => {});
+  setDevContainer(true).catch((e) => unexpected("set dev container", e));
 } else if (shared(DEV_CHOICE) === true) {
-  setDevContainer(true).catch(() => {}); // moves an OLD_RUN entry to the new one
+  setDevContainer(true).catch((e) => unexpected("set dev container", e)); // moves an OLD_RUN entry to the new one
 }
 const GAPS = { tight: 6, normal: 10, roomy: 16 };
 // The theme with the chat's accent and background swapped in.
@@ -298,7 +279,6 @@ function chatTheme() {
   return out;
 }
 // A color at some opacity ("26" = 15%), for 6-digit hex colors.
-const fade = (color, alpha) => /^#[0-9a-f]{6}/i.test(color) ? color.slice(0, 7) + alpha : color;
 // A text size from the 13 px design, scaled to the chosen size.
 const px = (n) => Math.round((n * chatLook().size) / 13 * 2) / 2;
 const NARROW = 820;
@@ -393,10 +373,6 @@ function caretAfter(was, now) {
   while (b < was.length - a && b < now.length - a && was[was.length - 1 - b] === now[now.length - 1 - b]) b++;
   return now.length - b;
 }
-
-// How tall an opened pinned prompt may be before it scrolls: px, and a share of the chat's height,
-// so an opened one leaves room for a question's card in a short window (cardMax).
-const PIN_MAX = 180, PIN_SHARE = 0.2;
 
 // The header's measures, in px: its side padding, the gap between its parts, the state dot, and
 // each icon with the padding around it.
@@ -853,7 +829,7 @@ export default class ClaudeChat extends View {
       // null while programs.json is read; "error" if it isn't valid JSON (left alone then).
       this.dev = null;
       cx.spawn(async (cx) => {
-        try { this.dev = await devContainerOn(); } catch { this.dev = "error"; }
+        try { this.dev = await devContainerOn(); } catch (e) { unexpected("read dev container", e); this.dev = "error"; }
         cx.notify();
       });
       return;
@@ -954,7 +930,7 @@ export default class ClaudeChat extends View {
     // Backlog: the session the menu picked, Backlog's session titles and its open questions for
     // the shown session, with the card's own pick and words.
     this.follow = {};
-    this.backlog = new BacklogClient(props()?.build);
+    this.backlog = new BacklogClient(props()?.build, (ms) => cx.sleep(ms));
     this.titles = []; this.titlesAt = 0;
     this.bq = []; this.bqAt = 0; this.bqNext = 0; this.bqBusy = 0; this.bqError = null;
     this.bqPicked = []; this.bqProblem = null; this.bqSending = false;
@@ -1019,7 +995,7 @@ export default class ClaudeChat extends View {
     if (!todo.length) return;
     const tree = await children();
     for (const { address } of todo) {
-      const where = await locate(address, tree).catch(() => null);
+      const where = await locate(address, tree).catch((e) => (unexpected("find claude", e), null));
       if (address !== this.address) this.cache.set(address, { ...this.cache.get(address), where, looked: Date.now() });
     }
   }
@@ -1046,13 +1022,13 @@ export default class ClaudeChat extends View {
     for (const { address } of agents().filter((a) => a.app === "claude-code" && a.address !== this.address)) {
       const kept = this.cache.get(address);
       if (!kept?.where) continue;
-      const session = await sessionOf(kept.where, () => this.takenBy(address)).catch(() => null);
+      const session = await sessionOf(kept.where, () => this.takenBy(address)).catch((e) => (unexpected("read session", e), null));
       if (!session || address === this.address || this.cache.get(address) !== kept) continue;
       if (session.sessionId !== kept.session?.sessionId || !kept.file) {
         const file = await fileOf(kept.where, session);
         Object.assign(kept, { session, file, pos: 0, items: [], tools: new Map(), skills: new Map(), subs: new Map() });
       }
-      if (kept.file) await this.readSubs(kept.where, kept.subs, kept.file.replace(/\.jsonl$/, "/subagents"), true).catch(() => {});
+      if (kept.file) await this.readSubs(kept.where, kept.subs, kept.file.replace(/\.jsonl$/, "/subagents"), true).catch((e) => unexpected("read sub-agents", e));
     }
   }
 
@@ -1172,7 +1148,7 @@ export default class ClaudeChat extends View {
       if (await this.turnBegan(address, kind, value)) return cx.notify();
       // Text left in the prompt (a stopped turn's queue) would take the command: into the box first.
       if (promptText(await screen())) {
-        const taken = await this.reclaimPrompt(address, cx).catch(() => null);
+        const taken = await this.reclaimPrompt(address, cx).catch((e) => (unexpected("reclaim prompt", e), null));
         if (taken === null) { this.pending = null; this.pickNote = "Claude's prompt holds text: send or clear it in the Terminal first"; return cx.notify(); }
       }
       // Types the command, waits for its picker (`ready` tests the screen), then `keys`.
@@ -1211,6 +1187,7 @@ export default class ClaudeChat extends View {
           if (/^\s*❯\s*1\.\s+Yes, switch/m.test(await screen())) { await hc(["keys", address, "enter"]); break; }
         }
       } catch (e) {
+        unexpected("pick setting", e);
         this.pending = null;
         this.pickNote = String(e?.message ?? e);
       }
@@ -1293,6 +1270,7 @@ export default class ClaudeChat extends View {
         if (!walk) this.pickNote = "Claude's model picker didn't open";
         else if (!walk.whole) this.pickNote = "Couldn't read Claude's model list";
       } catch (e) {
+        unexpected("list models", e);
         this.pickNote = String(e?.message ?? e);
       }
       this.listing = false;
@@ -1346,6 +1324,7 @@ export default class ClaudeChat extends View {
           seen.push(now);
         }
       } catch (e) {
+        unexpected("switch mode", e);
         this.pickNote = String(e?.message ?? e);
       }
       if (this.pending?.address === address && this.pending.kind === "mode") this.pending = null;
@@ -1626,7 +1605,8 @@ export default class ClaudeChat extends View {
           const listed = await this.backlog.call("list_sessions");
           const titles = (listed?.sessions ?? []).map((s) => ({ id: s.id, title: s.title, state: s.state, repository: s.repository, resolvedRepository: s.resolvedRepository }));
           if (JSON.stringify(titles) !== JSON.stringify(this.titles)) { this.titles = titles; cx.notify(); }
-        } catch {
+        } catch (e) {
+          unexpected("read titles", e);
           // The header keeps herdr's title; the question read below says what went wrong.
         }
       });
@@ -1642,8 +1622,7 @@ export default class ClaudeChat extends View {
     const none = bellSaysNone(shared(NEEDS_YOU), id);
     if (none) return this.showQuestions(cx, [], null);
     if (Date.now() < this.bqNext || Date.now() - this.bqAt < BACKLOG_MS) return;
-    // A read the listener never answers (fetch has no timeout) is given up after a minute.
-    if (this.bqBusy && Date.now() - this.bqBusy < 60_000) return;
+    if (this.bqBusy) return;
     const started = (this.bqBusy = this.bqAt = Date.now());
     // A read started before an answer or a session switch is dropped when it lands.
     const gen = this.bqGen;
@@ -1653,6 +1632,7 @@ export default class ClaudeChat extends View {
         const listed = await this.backlog.call("list_needs_you");
         if (current()) this.showQuestions(cx, questionsFor(listed?.questions, id), null);
       } catch (e) {
+        unexpected("read questions", e);
         this.backlog.forget();
         this.bqNext = Date.now() + BACKLOG_RETRY_MS;
         if (current()) this.showQuestions(cx, this.bq, String(e?.message ?? e));
@@ -1708,6 +1688,7 @@ export default class ClaudeChat extends View {
         this.showQuestions(cx, this.bq.filter((o) => o.id !== q.id), null);
         this.bqAt = 0;
       } catch (e) {
+        unexpected("answer question", e);
         // Answered elsewhere already, or the choices no longer fit: say so and keep the card.
         this.bqProblem = String(e?.message ?? e);
         this.bqAt = 0;
@@ -1768,7 +1749,8 @@ export default class ClaudeChat extends View {
     cx.spawn(async (cx) => {
       try {
         await this.readGate(g);
-      } catch {
+      } catch (e) {
+        unexpected("read gate", e);
         // Tried again on a later tick; what was read last still shows.
       } finally {
         if (this.gateBusy === g) this.gateBusy = null;
@@ -1846,6 +1828,7 @@ export default class ClaudeChat extends View {
           send: async (text) => { const r = await hc(["send", address, text]); if (r?.code) throw new Error((r.stderr || "hc send failed").trim()); },
         });
       } catch (e) {
+        unexpected("approve gate", e);
         this.approved.delete(address);
         const note = { address, text: String(e?.message ?? e) };
         this.gateNote = note;
@@ -2017,6 +2000,7 @@ export default class ClaudeChat extends View {
           this.screen = screen; this.screenAt = { address, at: tickAt };
         }
       } catch (e) {
+        unexpected("refresh", e);
         this.problem = String(e?.message ?? e);
       } finally {
         if (this.busy === address) this.busy = null;
@@ -2080,7 +2064,7 @@ export default class ClaudeChat extends View {
           if (changed.some((p) => p.includes("/subagents/"))) await this.loadSubs();
           if (this.drawn() !== before) cx.notify();
         }
-      } catch { this.watched = null; }
+      } catch (e) { unexpected("follow transcript", e); this.watched = null; }
     });
   }
 
@@ -2211,7 +2195,7 @@ export default class ClaudeChat extends View {
       if (d.type === "attachment" && d.attachment?.type === "queued_command" && typeof d.attachment.prompt === "string"
         && (d.attachment.origin?.kind ?? "human") === "human") {
         const text = d.attachment.prompt.trim();
-        for (const one of deliveries(text) ?? [{ text }]) {
+        for (const one of messagesIn(text)) {
           if (one.text && !into.items.slice(-6).some((x) => x.mid && x.text === one.text)) into.items.push({ kind: "user", ...one, mid: true, at: Date.parse(d.timestamp) });
         }
         continue;
@@ -2265,10 +2249,7 @@ export default class ClaudeChat extends View {
   said(raw, into = this, before = undefined, at = undefined) {
     // A message sent during a turn reaches Claude inside a reminder, at its next step.
     const mid = /<system-reminder>\s*The user sent a new message while you were working:\n([\s\S]*?)\n\nThis is how Claude Code surfaces/.exec(raw);
-    if (mid) {
-      for (const one of deliveries(mid[1]) ?? [{ text: mid[1].trim() }]) into.items.push({ kind: "user", ...one, mid: true, before, at });
-      return;
-    }
+    if (mid) return into.items.push(...messagesIn(mid[1]).map((one) => ({ kind: "user", ...one, mid: true, before, at })));
     const text = raw.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").trim();
     if (!text || text.startsWith("<local-command-caveat>")) return;
     const command = tag(text, "command-name");
@@ -2285,13 +2266,8 @@ export default class ClaudeChat extends View {
     if (out !== undefined) return out && into.items.push({ kind: "note", text: plain(out), mono: true });
     if (text.startsWith("[Request interrupted")) return into.items.push({ kind: "note", text: "Interrupted" });
     // Another session's message (./sender.js); herdr's own notices are left out, as Claude Code's are.
-    const sent = deliveries(text);
-    if (sent) {
-      for (const one of sent) if (one.from && one.text) into.items.push({ kind: "user", ...one, before, at });
-      return;
-    }
-    if (/^<[\w-]+>/.test(text)) return;
-    into.items.push({ kind: "user", text, before, at });
+    into.items.push(...messagesIn(text).filter((one) => one.text && one.from !== null && !/^<[\w-]+>/.test(one.from ? "" : one.text))
+      .map((one) => ({ kind: "user", ...one, before, at })));
   }
 
   // The session's skills, for the / menu: its skill_listing's "- name: what it does" lines and
@@ -2314,7 +2290,7 @@ export default class ClaudeChat extends View {
     this.disk.set(key, { ...(kept ?? { plugins: [], skills: [] }), at: Date.now(), busy: true });
     cx.spawn(async (cx) => {
       let found = null;
-      try { found = await discoverSkills({ home: home(), folder, fs: DISK, claude }); } catch {}
+      try { found = await discoverSkills({ home: home(), folder, fs: DISK, claude }); } catch (e) { unexpected("find skills", e); }
       const now = this.disk.get(key);
       this.disk.set(key, { ...(found ?? { plugins: now?.plugins ?? [], skills: now?.skills ?? [] }), at: Date.now(), busy: false });
       cx.notify();
@@ -2758,7 +2734,7 @@ export default class ClaudeChat extends View {
         const r = await exec(opener.command, opener.args, { timeout: 15_000 });
         // Explorer answers 1 whether or not it opened the file.
         if (r.code !== 0 && opener.command !== "explorer.exe") throw new Error(String(r.stderr || `exit ${r.code}`).trim().slice(0, 200));
-      } catch (e) { refused(`${target.path}: ${e?.message ?? e}`); }
+      } catch (e) { unexpected("open file", e); refused(`${target.path}: ${e?.message ?? e}`); }
     });
   }
 
@@ -2859,6 +2835,7 @@ export default class ClaudeChat extends View {
       }
       note(null);
     } catch (e) {
+      unexpected("fork session", e);
       note(`Fork failed: ${e?.message ?? e}`);
     } finally {
       if (this.forkNote) cx.timer.after(6000, (cx) => { this.forkNote = null; cx.notify(); });
@@ -2902,23 +2879,13 @@ export default class ClaudeChat extends View {
 
   // ---- drawing
 
-  // Who sent a message another session sent, as a pill (./sender.js senderBadge), or null for the
-  // person's own. A click opens the sender's session at the call that sent it. `badges` holds a
+  // Who sent `item`, as a badge (./sender-pill.js), or null for the person's own. `badges` holds a
   // sender's for one render: terminals() and agents() are host calls.
   senderPill(t, id, item) {
     if (item.from === undefined) return null;
-    const pill = (el) => el.flex().flex_none().h(design.badgeSize).px(7).rounded(design.badgeSize / 2).items_center()
-      .text_size(px(design.labelSize)).whitespace_nowrap();
-    if (item.from === null) return pill(div().id(id)).bg(t.raised).text_color(t.dim).tooltip("A notice from herdr").child("herdr");
-    const { address } = item.from;
-    if (!this.badges.has(address)) this.badges.set(address, senderBadge(item.from, terminals(), agents()));
-    const sender = this.badges.get(address);
-    return pill(div().id(id)).bg(fade(t.accent, "26")).text_color(t.accent)
-      .tooltip(sender.address ? `From ${sender.about}. Click to see it there` : `From ${sender.about}, which is not open here`)
-      .when(Boolean(sender.address), (el) => el.cursor_pointer().hover((s) => s.bg(fade(t.accent, "40")))
-        .accessibility_label(`Open the sender, ${sender.label}`)
-        .on_click((_e, cx) => { cx.stop_propagation(); this.openSender(sender.address, item); }))
-      .child(sender.label);
+    const address = item.from?.address;
+    if (address && !this.badges.has(address)) this.badges.set(address, senderBadge(item.from, terminals(), agents()));
+    return senderPill(t, id, px(design.labelSize), address ? this.badges.get(address) : null, () => this.openSender(address, item));
   }
 
   // Opens the session that sent `item`, as a pick in the menu does, and asks its chat for the send.
@@ -2933,10 +2900,8 @@ export default class ClaudeChat extends View {
   // at its newest message.
   arrive(agent, cx) {
     const goal = shared(GOTO);
-    if (!goal || goal.terminal !== agent.address || goal.at === this.arrivedAt) return;
-    const age = Date.now() - goal.at;
-    if (age > GOTO_MS) { this.arrivedAt = goal.at; return; }
-    const i = findSend(this.items, goal, { loose: age > GOTO_EXACT_MS });
+    const i = goal?.at === this.arrivedAt ? null : arrival(goal, agent.address, this.items);
+    if (i === null) return;
     if (i < 0) {
       if (!this.arriving) { this.arriving = true; cx.timer.after(500, (cx) => { this.arriving = false; cx.notify(); }); }
       return;
@@ -3145,40 +3110,19 @@ export default class ClaudeChat extends View {
     return this.foldRow(t, run, run.run, runSummary(run.run), found, this.runsOpen, run.run.map((e) => runKey(this.address, e)));
   }
 
-  // The session's first and latest prompt (./session.js pinnedPrompts), in a card of their own under
-  // the header while the messages scroll: a line each, or side by side on one line (the look's
-  // `pins`, for every chat). A click opens one's whole text under them, one at a time. `pinOpen`
-  // names the session too, so a prompt opened in one is closed in the next.
+  // The pinned prompts (./pins.js), or null without one. `pinOpen` names the session too, so a
+  // prompt opened in one is closed in the next.
   pins(t) {
-    const { first, last } = pinnedPrompts(this.items);
-    if (!first) { this.pinsH = 0; return null; }
+    const prompts = pinnedPrompts(this.items);
+    if (!prompts.first) { this.pinsH = 0; return null; }
     const keyOf = (label) => `${this.address}:${this.sessionId()}:${label}`;
-    const head = (label, item) => {
-      const key = keyOf(label), open = this.pinOpen === key;
-      return h_flex().id(`pin-${label}`).flex_1().min_w(0).h(28).px(10).gap(8).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
-        .tooltip(open ? "Close the prompt" : "Show the whole prompt")
-        .on_click((_e, cx) => { this.pinOpen = open ? null : key; cx.notify(); })
-        .child(div().w(8).flex_none().text_color(t.dim).child(open ? "▾" : "▸"))
-        .child(div().flex_none().text_color(t.dim).child(label))
-        .when(item.from !== undefined, (el) => el.child(this.senderPill(t, `pin-from-${label}`, item)))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(promptLine(item.text)));
-    };
-    const text = (label, item) => (this.pinOpen !== keyOf(label) ? null
-      : div().id(`pin-text-${keyOf(label)}`).w_full().max_h(Math.min(PIN_MAX, Math.round((this.rootH ?? 600) * PIN_SHARE))).overflow_y_scrollbar()
-        .px(10).pb(8).text_color(t.muted).child(item.text));
-    const shown = [["First", first], ...(last ? [["Last", last]] : [])];
-    const one = Boolean(last) && chatLook().pins === "one";
-    const rows = one ? [h_flex().w_full().children(shown.map(([label, item]) => head(label, item))), ...shown.map(([label, item]) => text(label, item))]
-      : shown.flatMap(([label, item]) => [h_flex().w_full().child(head(label, item)), text(label, item)]);
-    return v_flex().id("pins").flex_none().w_full().px(HEADER.padX).py(10).text_size(12)
-      .on_size_change((s, cx) => { if (s.height !== this.pinsH) { this.pinsH = s.height; cx.notify(); } })
-      .child(h_flex().w_full().items_start().rounded(8).border(1).border_color(t.border).bg(t.surface).overflow_hidden()
-        .child(v_flex().flex_1().min_w(0).children(rows.filter(Boolean)))
-        .when(Boolean(last), (el) => el.child(h_flex().id("pins-lines").flex_none().h(28).px(10).items_center().cursor_pointer()
-          .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .tooltip(one ? "Give each prompt its own line" : "Put both prompts on one line")
-          .on_click((_e, cx) => { this.pinOpen = null; setLook({ pins: one ? "two" : "one" }); cx.notify(); })
-          .child(one ? "Two lines" : "One line"))));
+    const open = ["First", "Last"].find((label) => this.pinOpen === keyOf(label)) ?? null;
+    const one = Boolean(prompts.last) && chatLook().pins === "one";
+    return pinsCard(t, prompts, { scope: keyOf(""), open, one, height: this.rootH ?? 600, padX: HEADER.padX,
+      pill: (id, item) => this.senderPill(t, id, item),
+      toggle: (label, cx) => { this.pinOpen = open === label ? null : keyOf(label); cx.notify(); },
+      flip: (cx) => { this.pinOpen = null; setLook({ pins: one ? "two" : "one" }); cx.notify(); },
+      sized: (height, cx) => { if (height !== this.pinsH) { this.pinsH = height; cx.notify(); } } });
   }
 
   // The bar over an opened sub-agent's conversation: back to the chat (or the sub-agent that started it).
@@ -3376,7 +3320,7 @@ export default class ClaudeChat extends View {
     const list = this.queueFor(agent.address);
     for (const x of list) x.acting ??= Date.now();
     cx.spawn(async (cx) => {
-      const why = await work(list, cx).catch((e) => String(e?.message ?? e));
+      const why = await work(list, cx).catch((e) => { unexpected("change queued messages", e); return String(e?.message ?? e); });
       if (!why) return;
       for (const x of this.queueFor(agent.address)) delete x.acting;
       this.note(why, cx);
@@ -3398,7 +3342,7 @@ export default class ClaudeChat extends View {
   }
 
   queuedRow(t, q, k, agent) {
-    const sent = deliveries(q.text) ?? [{ text: q.text }];
+    const sent = messagesIn(q.text);
     return div().id(`queued-${k}`).w_full().px(12).py(8).rounded(8).border(1).border_color(fade(t.accent, "40"))
       .bg(fade(t.accent, "0d")).text_color(t.muted)
       .children(sent.map((one, n) => v_flex().w_full().gap(4)
@@ -3582,7 +3526,7 @@ export default class ClaudeChat extends View {
         await cx.sleep(400);
         if (agents().find((a) => a.address === address)?.status !== "working") break;
       }
-      await this.reclaimPrompt(address, cx).catch(() => {});
+      await this.reclaimPrompt(address, cx).catch((e) => unexpected("reclaim prompt", e));
     });
     cx.timer.after(3000, (cx) => {
       const still = agents().find((a) => a.address === address)?.status === "working";
@@ -3744,7 +3688,7 @@ export default class ClaudeChat extends View {
             this.dev = on;
             setShared(DEV_CHOICE, on);
             cx.spawn(async (cx) => {
-              try { await setDevContainer(on); } catch { this.dev = "error"; }
+              try { await setDevContainer(on); } catch (e) { unexpected("set dev container", e); this.dev = "error"; }
               cx.notify();
             });
           })

@@ -7,8 +7,8 @@ import { sessionKind } from "./gate.js";
 export const GOTO = "chat.goto";
 // How long a chat that shows the sender keeps looking for the send, and when it settles for the
 // send nearest in time: the sender's transcript may still be loading before that.
-export const GOTO_MS = 15_000;
-export const GOTO_EXACT_MS = 4_000;
+const GOTO_MS = 15_000;
+const GOTO_EXACT_MS = 4_000;
 
 const ENVELOPE = /<hc(\s[^>]*)?>([\s\S]*?)<\/hc>\s*/y;
 
@@ -26,6 +26,9 @@ export function deliveries(text) {
   }
   return out.length ? out : null;
 }
+
+// The messages in `text`: herdr's deliveries, else the person's own words, which have no `from`.
+export const messagesIn = (text) => deliveries(text) ?? [{ text: String(text ?? "").trim() }];
 
 const words = (key) => { const s = String(key).replace(/[-_]+/g, " ").trim(); return s.charAt(0).toUpperCase() + s.slice(1); };
 
@@ -69,4 +72,12 @@ export function findSend(items, goal, { loose = false } = {}) {
   if (exact || !loose) return exact?.i ?? -1;
   const names = (s) => s.command.split(/[^\w/-]+/).includes(goal.to);
   return nearest(sends.filter((s) => names(s) && away(s) <= NEAR_MS))?.i ?? -1;
+}
+
+// Where the chat showing `address` goes for a clicked badge's `goal` (GOTO): the index in its `items`
+// of the send, -1 to look again as more is read, or null when there is nothing (more) to look for.
+export function arrival(goal, address, items, now = Date.now()) {
+  if (!goal || goal.terminal !== address) return null;
+  const age = now - goal.at;
+  return age > GOTO_MS ? null : findSend(items, goal, { loose: age > GOTO_EXACT_MS });
 }

@@ -5,6 +5,7 @@
 //
 //   node report-errors.mjs [--herdr-app <path|none>] [--json]
 //   node report-errors.mjs --record      records the one error given as JSON on stdin, then ends
+//   node report-errors.mjs --entry <json>   the same for a mod, which has no stdin to give
 //
 // One run: read what herdr-app reports as errors, group the inbox into errors/index.json by
 // fingerprint, then write errors/drafts/<fingerprint>.md for each error that is due, or
@@ -263,10 +264,11 @@ export function run({ home = appHomeOf(), env = process.env, now = new Date(), h
 }
 
 function main(argv) {
-  const opts = { herdrApp: "herdr-app", json: false, record: false };
+  const opts = { herdrApp: "herdr-app", json: false, record: false, entry: null };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--json") opts.json = true;
     else if (argv[i] === "--record") opts.record = true;
+    else if (argv[i] === "--entry" && argv[i + 1] !== undefined) opts.entry = argv[++i];
     else if (argv[i] === "--herdr-app" && argv[i + 1] !== undefined) opts.herdrApp = argv[++i];
     else {
       process.stderr.write(`report-errors: ${argv[i]} is no option, or lacks its value.\n`);
@@ -274,8 +276,8 @@ function main(argv) {
     }
   }
   try {
-    if (opts.record) {
-      const entry = parse(fs.readFileSync(0, "utf8"));
+    if (opts.record || opts.entry !== null) {
+      const entry = parse(opts.entry ?? fs.readFileSync(0, "utf8"));
       if (entry && typeof entry === "object") recordError(entry);
       return 0;
     }

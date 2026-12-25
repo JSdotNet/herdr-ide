@@ -45,6 +45,10 @@ import { REPOSITORIES_CHANGED, readList } from "./repositories.js";
 import { REVIEWS, POLL_MS as REVIEWS_POLL_MS, readKept, readReviews } from "./reviews-poll.js";
 import { USAGE_SHARED, USAGE_MOD, accountsLine, claudeWeek, level, weekTip, budgetDay, budgetTip, stopButton, sessionsOf, sessionArgs, windowButtons, brandInset } from "./topbar.js";
 import { quotasFrom, quotasPath, quotasText, withQuota } from "./quotas.js";
+import { unexpectedOf } from "./unexpected.js";
+
+// Reports a bug of this mod that one of its catch blocks holds.
+const unexpected = unexpectedOf("backlog-topbar", { appHome, checking, exec, readTextFile });
 
 const POLL_MS = 5_000;
 // Today's spend changes with every reply: counted every minute.
@@ -55,7 +59,6 @@ const SPEND = () => `${appHome()}/mods/backlog-topbar/quota-spend.mjs`;
 const SETTINGS_TAB = "backlog.settingsTab";
 // After a failure (the app closed, no grant) the bell backs off to this.
 const RETRY_MS = 30_000;
-const STUCK_MS = 60_000;
 const TICK_MS = 60_000;
 // The error reporter, which ends at once while the person's switch is off. See ADR 0002.
 const REPORT_MS = 600_000;
@@ -77,7 +80,7 @@ function own(el) {
 
 export default class TopBar extends View {
   init(_props, cx) {
-    this.client = new BacklogClient(props()?.build);
+    this.client = new BacklogClient(props()?.build, (ms) => cx.sleep(ms));
     this.error = null;
     this.signature = null;
     this.busy = 0;
@@ -182,7 +185,8 @@ export default class TopBar extends View {
         const doc = await readReviews({ exec, appHome: appHome(), read: (path) => readTextFile(path) });
         // No document (no node, the mod not installed): what was published stays.
         if (doc) setShared(REVIEWS, doc);
-      } catch {
+      } catch (e) {
+        unexpected("read reviews", e);
         // As above.
       } finally {
         this.reviewsReading = false;
@@ -205,7 +209,8 @@ export default class TopBar extends View {
           this.quotas = quotasFrom(text);
           cx.notify();
         }
-      } catch {
+      } catch (e) {
+        unexpected("read quotas", e);
         // A read that failed reads as no file: the last reading stands until the next.
       } finally {
         this.quotasBusy = false;
@@ -230,6 +235,7 @@ export default class TopBar extends View {
         this.quotas = quotasFrom(next);
         this.quotasError = null;
       } catch (e) {
+        unexpected("stop all", e);
         this.quotasError = String(e?.message ?? e);
         this.quotasText = await readTextFile(path).catch(() => this.quotasText);
         this.quotas = quotasFrom(this.quotasText);
@@ -251,6 +257,7 @@ export default class TopBar extends View {
         this.spend = JSON.parse(r.stdout);
         this.spendError = null;
       } catch (e) {
+        unexpected("read spend", e);
         this.spendError = String(e?.message ?? e);
       } finally {
         this.spendBusy = false;
@@ -267,8 +274,7 @@ export default class TopBar extends View {
   // --- Needs you -------------------------------------------------------------------------------
 
   refresh(cx) {
-    // A read the listener never answers (fetch has no timeout) is given up after STUCK_MS.
-    if (this.busy && Date.now() - this.busy < STUCK_MS) return;
+    if (this.busy) return;
     const started = (this.busy = Date.now());
     cx.spawn(async (cx) => {
       try {
@@ -278,6 +284,7 @@ export default class TopBar extends View {
         for (const q of fresh(questions, this.seen)) notify(toast(q));
         this.apply(cx, questions, null);
       } catch (e) {
+        unexpected("read questions", e);
         this.client.forget();
         this.nextAt = Date.now() + RETRY_MS;
         this.apply(cx, null, String(e?.message ?? e));

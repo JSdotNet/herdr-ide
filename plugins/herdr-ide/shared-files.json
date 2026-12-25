@@ -1,0 +1,270 @@
+[
+  {
+    "original": "mods/backlog-queue/backlog.js",
+    "copies": [
+      "mods/backlog-chat/backlog.js",
+      "mods/backlog-delivery/backlog.js",
+      "mods/backlog-notify/backlog.js",
+      "mods/backlog-topbar/backlog.js"
+    ],
+    "why": "Every mod that calls Backlog uses one client; the Delivery tab also finds with it whether the app is set up."
+  },
+  {
+    "original": "mods/backlog-queue/answer-in-time.js",
+    "copies": [
+      "mods/backlog-chat/answer-in-time.js",
+      "mods/backlog-delivery/answer-in-time.js",
+      "mods/backlog-notify/answer-in-time.js",
+      "mods/backlog-topbar/answer-in-time.js"
+    ],
+    "why": "The time limit of backlog.js, which imports it."
+  },
+  {
+    "original": "mods/backlog-agents/agent-settings.js",
+    "copies": [
+      "mods/backlog-area/agent-settings.js",
+      "mods/backlog-artifacts/agent-settings.js",
+      "mods/backlog-chat/agent-settings.js",
+      "mods/backlog-devbook/agent-settings.js",
+      "mods/backlog-projects/agent-settings.js",
+      "mods/backlog-reviews/agent-settings.js",
+      "mods/backlog-session/agent-settings.js",
+      "mods/backlog-sessions/agent-settings.js"
+    ],
+    "why": "Every launch site reads the person's agent settings, and each account's Claude folder, by the same rules. JSdotNet/Backlog carries it too; tests/backlog-contract.test.mjs holds those copies."
+  },
+  {
+    "original": "mods/backlog-agents/claude-files.js",
+    "copies": [
+      "mods/backlog-area/claude-files.js",
+      "mods/backlog-artifacts/claude-files.js",
+      "mods/backlog-chat/claude-files.js",
+      "mods/backlog-delivery/claude-files.js",
+      "mods/backlog-devbook/claude-files.js",
+      "mods/backlog-notify/claude-files.js",
+      "mods/backlog-projects/claude-files.js",
+      "mods/backlog-session/claude-files.js",
+      "mods/backlog-sessions/claude-files.js"
+    ],
+    "why": "Every mod reads a Claude folder through one module, so an account's folder outside home is read and an unreadable one degrades only itself."
+  },
+  {
+    "original": "mods/backlog-agents/installed-plugins.js",
+    "copies": [
+      "mods/backlog-area/installed-plugins.js",
+      "mods/backlog-projects/installed-plugins.js"
+    ],
+    "why": "Which plugins a Claude folder has installed: the settings dialog's Agents tab and a project manager's Start."
+  },
+  {
+    "original": "mods/backlog-area/github-accounts.js",
+    "copies": [
+      "mods/backlog-reviews/github-accounts.mjs",
+      "scripts/github-accounts.mjs",
+      "skills/pr-walkthrough/assets/github-accounts.mjs"
+    ],
+    "why": "Every gh call for a repository runs as the account the settings dialog chose for it. The Node scripts take it as .mjs."
+  },
+  {
+    "original": "mods/backlog-area/quotas.js",
+    "copies": [
+      "mods/backlog-topbar/quotas.js"
+    ],
+    "why": "The pickup quotas the settings dialog writes, for the top bar's budget meter and Stop all."
+  },
+  {
+    "original": "mods/backlog-area/repositories.js",
+    "copies": [
+      "mods/backlog-reviews/repositories.js",
+      "mods/backlog-sessions/repositories.js",
+      "mods/backlog-topbar/repositories.js"
+    ],
+    "why": "The repository list the settings dialog keeps, read by every mod that names a repository."
+  },
+  {
+    "original": "mods/backlog-area/tool-tabs.js",
+    "copies": [
+      "mods/backlog-artifacts/tool-tabs.js",
+      "mods/backlog-changes/tool-tabs.js",
+      "mods/backlog-delivery/tool-tabs.js",
+      "mods/backlog-devbook/tool-tabs.js",
+      "mods/backlog-evidence/tool-tabs.js",
+      "mods/backlog-notify/tool-tabs.js",
+      "mods/backlog-factory/tool-tabs.js"
+    ],
+    "why": "The Tool panes header decides which tabs show; each pane reports its content, and Notifications offers its review buttons, by the same rules."
+  },
+  {
+    "original": "mods/backlog-projects/progress.js",
+    "copies": [
+      "mods/backlog-queue/progress.js"
+    ],
+    "why": "The Queue draws a plan request's progress as the Projects menu draws a plan's."
+  },
+  {
+    "original": "mods/backlog-delivery/run-state.js",
+    "copies": [
+      "mods/backlog-chat/run-state.js",
+      "mods/backlog-projects/run-state.js"
+    ],
+    "why": "Which delivery run is a session's, and whether its Personal Validation waits on the person."
+  },
+  {
+    "original": "mods/backlog-delivery/gate.js",
+    "copies": [
+      "mods/backlog-chat/gate.js"
+    ],
+    "why": "The chat's gate bar offers and answers Personal Validation by the Delivery tab's rules."
+  },
+  {
+    "original": "mods/backlog-delivery/runs.js",
+    "copies": [
+      "mods/backlog-chat/runs.js",
+      "mods/backlog-notify/runs.js",
+      "mods/backlog-projects/runs.js"
+    ],
+    "why": "One reader of the delivery run files."
+  },
+  {
+    "original": "mods/backlog-delivery/plan-file.js",
+    "copies": [
+      "mods/backlog-projects/plan-file.js"
+    ],
+    "why": "One reader of a plan's file."
+  },
+  {
+    "original": "mods/backlog-delivery/open-link.js",
+    "copies": [
+      "mods/backlog-devbook/open-link.js"
+    ],
+    "why": "The Delivery tab and the Devbook open a backlog:// link the same way."
+  },
+  {
+    "original": "mods/backlog-notify/needs-you.js",
+    "copies": [
+      "mods/backlog-chat/needs-you.js",
+      "mods/backlog-topbar/needs-you.js"
+    ],
+    "why": "The chat's question card answers as the Notifications page does, and the top bar runs the bell's poll."
+  },
+  {
+    "original": "mods/backlog-reviews/reviews-poll.js",
+    "copies": [
+      "mods/backlog-topbar/reviews-poll.js"
+    ],
+    "why": "The top bar runs the Reviews poll as the Reviews mode does."
+  },
+  {
+    "original": "mods/backlog-chat/models.js",
+    "copies": [
+      "mods/backlog-sessions/models.js"
+    ],
+    "why": "The models' names with their versions: the chat's dropdown and New session's."
+  },
+  {
+    "original": "mods/backlog-chat/tab-commands.js",
+    "copies": [
+      "mods/backlog-session/tab-commands.js"
+    ],
+    "why": "Showing one tab of the tool panes: the chat's delivery card and the Activity pane's change counts."
+  },
+  {
+    "original": "mods/backlog-chat/composer.js",
+    "copies": [
+      "mods/backlog-sessions/composer.js"
+    ],
+    "why": "New session offers the chat's / and + menus and its talk button."
+  },
+  {
+    "original": "mods/backlog-chat/skills.js",
+    "copies": [
+      "mods/backlog-sessions/skills.js"
+    ],
+    "why": "New session offers the chat's / and + menus and its talk button."
+  },
+  {
+    "original": "mods/backlog-chat/commands.js",
+    "copies": [
+      "mods/backlog-sessions/commands.js"
+    ],
+    "why": "New session offers the chat's / and + menus and its talk button."
+  },
+  {
+    "original": "mods/backlog-chat/voice.js",
+    "copies": [
+      "mods/backlog-sessions/voice.js"
+    ],
+    "why": "New session offers the chat's / and + menus and its talk button."
+  },
+  {
+    "original": "mods/backlog-chat/mic.svg",
+    "copies": [
+      "mods/backlog-sessions/mic.svg"
+    ],
+    "why": "New session offers the chat's / and + menus and its talk button."
+  },
+  {
+    "original": "mods/backlog-chat/LICENSE",
+    "copies": [
+      "mods/backlog-sessions/LICENSE"
+    ],
+    "why": "New session carries Herdr Zoo's licence and notice, because it holds the chat's composer files."
+  },
+  {
+    "original": "mods/backlog-chat/NOTICE",
+    "copies": [
+      "mods/backlog-sessions/NOTICE"
+    ],
+    "why": "New session carries Herdr Zoo's licence and notice, because it holds the chat's composer files."
+  },
+  {
+    "original": "mods/backlog-sessions/attachments.js",
+    "copies": [
+      "mods/backlog-chat/attachments.js"
+    ],
+    "why": "The chat's composer attaches files as New session does."
+  },
+  {
+    "original": "mods/backlog-evidence/open-file.js",
+    "copies": [
+      "mods/backlog-chat/open-file.js"
+    ],
+    "why": "The Evidence tab and the chat hand a file to the desktop by the same rules."
+  },
+  {
+    "original": "mods/backlog-changes/change-notes.js",
+    "copies": [
+      "mods/backlog-devbook/change-notes.js"
+    ],
+    "why": "The Devbook tab keeps its chapter notes in the list the Changes tab keeps its line notes in."
+  },
+  {
+    "original": "skills/pr-walkthrough/assets/remarks-store.mjs",
+    "copies": [
+      "mods/backlog-changes/remarks-store.mjs",
+      "mods/backlog-reviews/remarks-store.mjs"
+    ],
+    "why": "The one module that changes a pull request's remarks.json, so no writer loses another's change. The Changes mod keeps its line notes through it too."
+  },
+  {
+    "original": "mods/backlog-topbar/unexpected.js",
+    "copies": [
+      "mods/backlog-agents/unexpected.js",
+      "mods/backlog-area/unexpected.js",
+      "mods/backlog-artifacts/unexpected.js",
+      "mods/backlog-changes/unexpected.js",
+      "mods/backlog-chat/unexpected.js",
+      "mods/backlog-delivery/unexpected.js",
+      "mods/backlog-devbook/unexpected.js",
+      "mods/backlog-evidence/unexpected.js",
+      "mods/backlog-notify/unexpected.js",
+      "mods/backlog-projects/unexpected.js",
+      "mods/backlog-queue/unexpected.js",
+      "mods/backlog-reviews/unexpected.js",
+      "mods/backlog-session/unexpected.js",
+      "mods/backlog-sessions/unexpected.js",
+      "mods/backlog-usage/unexpected.js"
+    ],
+    "why": "Each mod but Shaping and Factory reports its own bugs, under its own name."
+  }
+]

@@ -1,7 +1,7 @@
 //   node --test plugins/herdr-ide/mods/backlog-chat/sender.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { deliveries, findSend, senderBadge } from "./sender.js";
+import { arrival, deliveries, findSend, messagesIn, senderBadge } from "./sender.js";
 
 test("a delivery is its words and who sent it", () => {
   assert.deepEqual(deliveries('<hc from="t4h">merged</hc>'), [{ text: "merged", from: { address: "t4h", name: null } }]);
@@ -58,4 +58,20 @@ test("a send whose words came from a file is taken only loosely, by receiver and
   assert.equal(findSend(items, goal), -1);
   assert.equal(findSend(items, goal, { loose: true }), 1);
   assert.equal(findSend(items.slice(0, 1), goal, { loose: true }), -1);
+});
+
+test("the person's own message has no sender", () => {
+  assert.deepEqual(messagesIn(" fix it "), [{ text: "fix it" }]);
+  assert.deepEqual(messagesIn('<hc from="t1">a</hc>'), [{ text: "a", from: { address: "t1", name: null } }]);
+});
+
+test("a clicked badge is followed in the sender's chat alone, by words first, and not for ever", () => {
+  const clicked = { ...goal, terminal: "t4h", at: 5_000_000 };
+  const file = [send('hc send t4s "$(cat b.md)"', 999_000)];
+  assert.equal(arrival(null, "t4h", file), null);
+  assert.equal(arrival(clicked, "t4r", file, 5_000_100), null);
+  assert.equal(arrival(clicked, "t4h", [send(`hc send t4s "${goal.text}"`, 1)], 5_000_100), 0);
+  assert.equal(arrival(clicked, "t4h", file, 5_000_100), -1);
+  assert.equal(arrival(clicked, "t4h", file, 5_005_000), 0);
+  assert.equal(arrival(clicked, "t4h", file, 5_016_000), null);
 });

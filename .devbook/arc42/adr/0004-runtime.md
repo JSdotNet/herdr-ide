@@ -39,7 +39,7 @@ hold logic run on Node. PowerShell 7 is for scripts that mainly start other prog
 **No compiler checks the types.** CI only checks that every module parses. Checking the JavaScript with
 TypeScript, in CI only, stays open: it would need one installed package.
 
-**The launcher should state its version.** It does not yet carry `#Requires -Version 7`.
+**The launcher runs in PowerShell 7 only.** Its `#Requires` line makes Windows PowerShell 5.1 refuse it.
 
 ## History
 
