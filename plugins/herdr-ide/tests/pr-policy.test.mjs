@@ -164,4 +164,6 @@ test("hooks.json registers the hook for Bash and PowerShell before the tool runs
   assert.ok(matcher.test("Bash") && matcher.test("PowerShell"));
   assert.ok(!matcher.test("BashOutput") && !matcher.test("Write"));
   assert.match(entry.hooks[0].command, /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/pr-policy\.mjs"$/);
+  // Long enough for a slow start of node: past it the call goes through unasked (the hook's header).
+  assert.equal(entry.hooks[0].timeout, 60);
 });

@@ -1529,8 +1529,9 @@ holds the hook, `tests/start-claude.test.mjs` the launcher, `backlog-herdr`'s
 
 `hooks/hooks.json` holds a second `PreToolUse` entry beside this one: `hooks/review-policy.mjs`, on
 every tool, which holds a pull request's [review session](#the-review-session) read-only and answers
-nothing in any other session. It blocks a call it fails on, so it has 60 seconds to start and answer,
-where the pull-request hook, which lets the call through, has 5.
+nothing in any other session. Both have 60 seconds to start and answer, since node can take more than
+5 to start on a busy PC. Past that the review hook blocks the call, and the pull-request hook lets it
+through without asking.
 
 ## Launch settings
 
