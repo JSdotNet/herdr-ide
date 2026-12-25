@@ -1,5 +1,5 @@
 // The Shaping part of the menu column (layouts/backlog.json, design artboard MenuShaping): one row
-// per session whose title starts ARTIFACT, DESIGN, RESEARCH, PLAN or +PLAN, and per final-check run
+// per session whose title starts ARTIFACT, DESIGN, RESEARCH, PLAN or +PLAN, and per plan-check run
 // (CHECK), with its prefix, title and herdr state, ordered needs you, working, idle, done and
 // within a state by last activity (./shaping.js). The header counts the sessions that need you and
 // such a row carries the badge, from herdr's blocked state and `backlog.needsYou`. A click focuses
