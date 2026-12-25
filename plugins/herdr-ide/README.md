@@ -68,8 +68,8 @@ This list is one of the four things `tests/backlog-contract.test.mjs` holds agai
   the ones `RunStagesFence.cs` and `ValidationQuestions.cs` write;
 - what `backlog-herdr`'s `write-plan-file.mjs` writes is what [the plan file](#the-plan-file)'s
   reader reads;
-- Backlog's copies of files whose original is here, the two `agent-settings.mjs` of `backlog-herdr`,
-  are not behind.
+- `backlog-herdr`'s copies of files whose original is here are not behind: its two
+  `agent-settings.mjs`, and the `start-claude.ps1` and `change-notes.js` its tests read.
 
 The test reads Backlog from `BACKLOG_SOURCE`, a Backlog checkout, and skips with it unset; with it
 set, a Backlog file that is gone fails. `.github/workflows/backlog-contract.yml` runs it against
@@ -211,8 +211,8 @@ each Claude folder herdr starts sessions under:
 1. `claude plugin marketplace add JSdotNet/herdr-ide`.
 2. Where `backlog-herdr` is installed, update it first, to a version that depends on
    `herdr-ide@jsdotnet-herdr`: `claude plugin marketplace update jsdotnet-backlog`, then
-   `claude plugin update backlog-herdr@jsdotnet-backlog`. The versions out on 24 December 2026, 0.66.3
-   and older, depend on the old id and stop loading without it: while no newer one is out, stop here.
+   `claude plugin update backlog-herdr@jsdotnet-backlog`. 0.68.0 is the first that does; an older one
+   depends on the old id and stops loading without it, so go on only once 0.68.0 or newer is in.
 3. `claude plugin install herdr-ide@jsdotnet-herdr`.
 4. `claude plugin uninstall herdr-ide@jsdotnet-backlog`.
 5. Once, from the installed `herdr-ide` folder: `node scripts/install-mods.mjs`.
@@ -220,7 +220,7 @@ each Claude folder herdr starts sessions under:
 
 Finish step 2 in every folder before step 3 in any, and step 4 in every folder before step 5: the launcher step 5 copies turns the old id off
 in all of them, so a folder without the new one starts sessions with no pull-request hook, and with
-`backlog-herdr` 0.66.3 not loading. The Agents tab does not warn of it: its missing-plugin warning
+`backlog-herdr` older than 0.68.0 not loading. The Agents tab does not warn of it: its missing-plugin warning
 takes either id.
 
 Until step 5 the launcher already in herdr's app home turns on the old id alone: with the new one off
@@ -290,7 +290,7 @@ The file is a JSON list. Each entry:
 
 A layout's mods are entries of their own. Every `mods/` folder is a `local:mods/<name>` entry with a
 `mod.json` that parses, held by `tests/install-mods.test.mjs`. The `herdr` job of
-`.github/workflows/pull-request.yml` runs it on every pull request touching this plugin, beside a
+`.github/workflows/ci.yml` runs it on every pull request and on every push to `main`, beside a
 module parse of every `.js` and `.mjs` here and every `*.test.mjs`.
 
 A gallery mod that fails on Windows is copied here at its pinned commit under a `backlog-*` name,
@@ -1391,6 +1391,27 @@ Results are read by the same helper, a batch at a time, again only for a file th
 `mods/backlog-evidence/evidence.js` finds and groups the files and `findings.js` says what they hold,
 held by `evidence.test.mjs` and `findings.test.mjs`.
 
+## The Factory tab
+
+`backlog-factory` is the tool panes' Factory tab: the Backlog app's Factory map of one repository,
+read-only. Its tab is drawn only while the followed session is that repository's project manager
+(`backlog.agent=project-manager`); any other session reports no content.
+
+It reads the `.devbook/factory.json` committed at the HEAD of the project manager's clone, with git
+alone and every 30 seconds, and its header names the commit and branch. An edit not committed yet is
+not drawn. A repository that commits none is drawn with delivery's built-in order
+(`built-in-lanes.js`, a copy of delivery's `resources/factory/lanes.json`), and the header says so. A
+file that is no configuration, or a clone git cannot read, shows that instead of a map.
+
+The map runs top to bottom: the shared start into *Which lane?*, then the lanes, side by side while
+they fit and one a row in a narrow pane. A step's card names the agent or skill that runs it, *default
+agent* when the file names none, the model and effort set, the step its loop goes back to with its
+rounds, and what a gate waits on or applies to. A gate the person answers has a dashed needs-you edge;
+one Backlog answers has a working edge. The file is not checked against delivery's factory contract.
+
+Editing the lanes, the autonomy level, the figures and the Grid stay in the Backlog app.
+`mods/backlog-factory/factory.js` reads the file and the map, held by `factory.test.mjs`.
+
 ## Claude after a reboot
 
 herdr-core brings a kept terminal (`hc run --keep`, `hc keep`; every `tab.new` terminal is kept)
@@ -1529,8 +1550,9 @@ holds the hook, `tests/start-claude.test.mjs` the launcher, `backlog-herdr`'s
 
 `hooks/hooks.json` holds a second `PreToolUse` entry beside this one: `hooks/review-policy.mjs`, on
 every tool, which holds a pull request's [review session](#the-review-session) read-only and answers
-nothing in any other session. It blocks a call it fails on, so it has 60 seconds to start and answer,
-where the pull-request hook, which lets the call through, has 5.
+nothing in any other session. Both have 60 seconds to start and answer, since node can take more than
+5 to start on a busy PC. Past that the review hook blocks the call, and the pull-request hook lets it
+through without asking.
 
 ## Launch settings
 
@@ -1680,7 +1702,7 @@ tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
 | Menu | `sidebar` | the mode switcher in the header, then one mode at a time in the `menu-modes` stack: Work — shaping sessions, the long-running agents, the sessions by repository — or the bell, the open questions; New session and the session menu, over a one-row footer: Add machine with the layout settings and Settings buttons beside it | `backlog-area` (`props.modes`, the switcher), `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-notify` (`props.role: "menu"`), `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session, or one of its two pages: the Notifications page or a [pull request's page](#a-pull-requests-page) | `backlog-chat`, the tab, `backlog-sessions` (New session), `backlog-notify` (`props.view: "question"`) and `backlog-reviews` (`props.view: "review"`) in a `views` stack: `chat`, `main`, `new`, `question`, `review` |
 | Activity, inside Session | `activity` | that session's entry, branch, pull request, tasks, context and artifacts, on the right of the `views` stack; shown and hidden by the Session header's Activity button, and hidden on both pages | `backlog-session` |
-| Tool panes | `tools` | a `tool-tabs` stack, a tab each — drawn only while it has content: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Plan, a plan session's entries in waves; Delivery, a task session's delivery run; Evidence, the files its runs left in `.evidence/` | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` (`props.view: "plan"`); `backlog-delivery`; `backlog-evidence` |
+| Tool panes | `tools` | a `tool-tabs` stack, a tab each — drawn only while it has content: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Plan, a plan session's entries in waves; Delivery, a task session's delivery run; Evidence, the files its runs left in `.evidence/`; Factory, the factory map of a project manager's repository | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` (`props.view: "plan"`); `backlog-delivery`; `backlog-evidence`; `backlog-factory` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
 Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`, pinned at that
@@ -1776,7 +1798,7 @@ resolves it, never the repository. Settings beside it still opens herdr's own se
 | --- | --- |
 | Top bar | `topbar` |
 | Menu, and each of its Work mode's parts: Shaping, Agents, Projects (the bell mode goes with the Menu) | `sidebar`; `backlog-shaping`, `backlog-agents`, `backlog-projects` |
-| Tool panes, and each tab: Changes, Devbook, Artifacts, Plan, Delivery, Evidence | `tools`; `changes`, `devbook`, `artifacts`, `plan`, `delivery`, `evidence` |
+| Tool panes, and each tab: Changes, Devbook, Artifacts, Plan, Delivery, Evidence, Factory | `tools`; `changes`, `devbook`, `artifacts`, `plan`, `delivery`, `evidence`, `factory` |
 | Queue | `queue` |
 
 The Session area is always on, and its Activity pane is no part: the Session header's Activity button shows and hides it. A switch applies at once: off hides the part and its rail

@@ -23,6 +23,9 @@
 //
 // Never "deny, then an override": the model could type the override itself. Every error of the
 // hook's own answers nothing and exits 0, so the hook never costs a session its tool call.
+//
+// The handler carries no "onFailure", so a hook that cannot start or runs past its timeout lets the
+// call through unasked. Its timeout is 60 seconds: on a busy PC node can take more than 5 to start.
 
 import { pathToFileURL } from "node:url";
 

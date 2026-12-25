@@ -423,7 +423,7 @@ test("a review hook that cannot start or runs past its timeout blocks the call; 
   assert.equal(review[0].timeout, 60);
   assert.deepEqual(hooks.PreToolUse.find((h) => h.hooks.some((x) => x.command.includes("pr-policy.mjs"))), {
     matcher: "^(Bash|PowerShell)$",
-    hooks: [{ type: "command", command: "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pr-policy.mjs\"", timeout: 5 }],
+    hooks: [{ type: "command", command: "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pr-policy.mjs\"", timeout: 60 }],
   });
 });
 
