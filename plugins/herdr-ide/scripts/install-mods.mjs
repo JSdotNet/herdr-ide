@@ -31,6 +31,7 @@ import {
   stampText,
   targetOf,
 } from "../mods/backlog-area/mods-update.js";
+import { recordError } from "./error-record.mjs";
 
 function parseArgs(argv) {
   const opts = { plugin: null, home: null, herdrApp: "herdr-app", json: false };
@@ -176,6 +177,20 @@ export function install({ plugin, home, herdrApp = "herdr-app" }) {
   return summary;
 }
 
+// What a change to this plugin cannot mend: no connection, or no git or herdr-app to run.
+const NOT_OURS = /could not resolve host|unable to access|timed out|ETIMEDOUT|spawnSync \S+ ENOENT/i;
+
+// Records why an update failed, for report-errors.mjs. See ADR 0002.
+function recordFailure(summary, home) {
+  const pluginVersion = summary.version;
+  for (const message of summary.errors.filter((e) => !NOT_OURS.test(e))) {
+    recordError({ component: "scripts/install-mods.mjs", operation: "install", kind: "InstallError", message, urgent: true, pluginVersion }, { home });
+  }
+  for (const { name, output } of summary.checks.filter((c) => !c.ok && !NOT_OURS.test(c.output))) {
+    recordError({ component: `mods/${name}`, operation: "check", kind: "LoadError", message: output, stack: output, urgent: true, pluginVersion }, { home });
+  }
+}
+
 function main() {
   let opts;
   try {
@@ -188,6 +203,7 @@ function main() {
   const home = path.resolve(opts.home ?? appHomeFrom(process.env, os.homedir()));
   const summary = install({ plugin, home, herdrApp: opts.herdrApp });
   const failed = !summary.stamped;
+  if (failed) recordFailure(summary, home);
   if (opts.json) process.stdout.write(`${JSON.stringify(summary)}\n`);
   else {
     process.stdout.write(`Backlog herdr mods ${summary.version ?? "(unknown version)"} into ${home}\n`);
