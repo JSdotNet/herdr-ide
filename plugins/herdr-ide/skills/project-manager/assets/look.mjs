@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import { appHomeFrom, claudeFolders, repositoryOfOrigin, settingsFrom, settingsPath } from "./agent-settings.mjs";
-import { inRepository, isSession, mergeOrder, pullRequestRow, sessionRow, stateKey, transcriptIdOf } from "./decide.mjs";
+import { conversationsOf, inRepository, isSession, mergeOrder, pullRequestRow, sessionRow, stateKey } from "./decide.mjs";
 import { isRepository, runGh } from "./github-accounts.mjs";
 import { quotasFrom, quotasPath } from "./quotas.mjs";
 
@@ -28,6 +28,7 @@ function run(command, args, { env } = {}) {
 }
 
 const firstLine = (text) => String(text ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
+// Null for a file that is missing or unreadable: no Stop all, no account beside the default one.
 const readText = (file) => fs.readFile(file, "utf8").catch(() => null);
 const parsed = (text) => {
   try {
@@ -60,15 +61,17 @@ async function folderFacts(cwd) {
   return { cwd, common, origin: common ? repositoryOfOrigin(await git(cwd, "remote", "get-url", "origin")) : null };
 }
 
+// Null for a file that is not there: a session's transcript is in one of the folders asked.
 const writtenAt = (file) => fs.stat(file).then((s) => s.mtimeMs, () => null);
 
 // When a session's transcript was last written, its sub-agents' included: a turn that waits on a
 // sub-agent writes nothing in its own. Null when no Claude folder holds it.
 async function activityOf(folders, id, cwd) {
-  if (!id || !/^[\w-]+$/.test(id)) return null;
+  if (!/^[\w-]+$/.test(id)) return null;
   const projects = String(cwd ?? "").replace(/[^A-Za-z0-9]/g, "-");
   const candidates = folders.map((f) => `${f}/projects/${projects}`);
   for (const folder of folders) {
+    // An account that never ran a session has no projects folder, and a session without sub-agents none for them.
     for (const name of await fs.readdir(`${folder}/projects`).catch(() => [])) candidates.push(`${folder}/projects/${name}`);
   }
   for (const candidate of candidates) {
@@ -79,6 +82,19 @@ async function activityOf(folders, id, cwd) {
     return Math.max(at, ...(await each(names, (n) => writtenAt(`${agents}/${n}`))).map(Number));
   }
   return null;
+}
+
+// The Claudes the account folders list as running, as [{ sessionId, cwd }], from sessions/<pid>.json.
+async function runningIn(folders) {
+  const out = [];
+  for (const folder of folders) {
+    // A folder without a list adds nothing: the terminal's own label is then used.
+    for (const name of await fs.readdir(`${folder}/sessions`).catch(() => [])) {
+      const one = name.endsWith(".json") ? parsed(await readText(`${folder}/sessions/${name}`)) : null;
+      if (one) out.push({ sessionId: one.sessionId, cwd: one.cwd });
+    }
+  }
+  return out;
 }
 
 async function readSessions(repository, { appHome, home, own, now, problems }) {
@@ -100,9 +116,11 @@ async function readSessions(repository, { appHome, home, own, now, problems }) {
     return terminal;
   });
   const claude = claudeFolders(settingsFrom(await readText(settingsPath(appHome)), { home }), home);
+  const running = await runningIn(claude);
   return each(terminals.filter((t) => isSession(t, own)), async (t) => {
-    const working = t.status?.state === "working";
-    return sessionRow(t, working ? await activityOf(claude, transcriptIdOf(t), t.cwd) : null, now);
+    if (t.status?.state !== "working") return sessionRow(t, null, now);
+    const written = (await each(conversationsOf(t, running), (id) => activityOf(claude, id, t.cwd))).filter((at) => at !== null);
+    return sessionRow(t, written.length ? Math.max(...written) : null, now);
   });
 }
 

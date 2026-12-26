@@ -205,7 +205,7 @@ the repository's clone folder; the [Projects](#projects) menu starts Backlog's:
 Without a name it takes the folder's `origin`, and without an interval it looks every 30 minutes. Each
 round reports in at most five lines, and in one when nothing changed:
 
-- the sessions that wait on the person, with what herdr says they wait on;
+- the sessions that wait on the person, stopped on an error included, with what herdr says they wait on;
 - the sessions that may be stuck: their turn is under way, and their transcript, their sub-agents'
   included, was silent for 30 minutes;
 - the open pull requests, with their failing or pending checks and conflicts by name;

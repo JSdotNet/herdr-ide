@@ -10,7 +10,7 @@ import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { AGENT_SKILLS as PROJECTS_AGENT_SKILLS, repositoryOf } from "../mods/backlog-projects/projects.js";
 import {
-  AGENT_SKILLS, checksOf, inRepository, isSession, mergeOrder, pullRequestRow, repositoryNameOf, sessionRow, stateKey, transcriptIdOf,
+  AGENT_SKILLS, checksOf, conversationsOf, inRepository, isSession, mergeOrder, pullRequestRow, repositoryNameOf, sessionRow, stateKey, transcriptIdOf,
 } from "../skills/project-manager/assets/decide.mjs";
 
 const SKILL = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "skills", "project-manager");
@@ -27,8 +27,14 @@ test("a blocked session waits on the person, by its tab's name and with what her
   assert.equal(sessionRow(terminal({ status: { state: "blocked" } }), null, NOW).waitsOn, null);
 });
 
+test("a session stopped on an error waits on the person", () => {
+  const row = sessionRow(terminal({ status: { state: "error", msg: "API Error" } }), null, NOW);
+  assert.deepEqual([row.state, row.waitsOn], ["waiting", "error: API Error"]);
+});
+
 test("a turn under way is stuck after 30 minutes without transcript activity, not before", () => {
-  assert.deepEqual([sessionRow(terminal(), ago(30), NOW)].map((r) => [r.state, r.quietMinutes]), [["stuck", 30]]);
+  const { state, quietMinutes } = sessionRow(terminal(), ago(30), NOW);
+  assert.deepEqual([state, quietMinutes], ["stuck", 30]);
   assert.equal(sessionRow(terminal(), ago(29), NOW).state, "working");
 });
 
@@ -69,6 +75,13 @@ test("a session's transcript is its label's, else its command line's", () => {
   assert.equal(transcriptIdOf(terminal({ labels: {} })), null);
 });
 
+test("after /clear the conversation running in the terminal's folder tells its activity", () => {
+  const at = (sessionId, cwd = "/clones/app/") => ({ sessionId, cwd });
+  assert.deepEqual(conversationsOf(terminal(), []), ["s1"]);
+  assert.deepEqual(conversationsOf(terminal(), [at("s1"), at("s2")]), ["s1"]);
+  assert.deepEqual(conversationsOf(terminal(), [at("s2"), at("s3", "/clones/other")]), ["s2"]);
+});
+
 test("a folder's repository name is the one Projects gives it", () => {
   for (const [cwd, common] of [
     ["D:\\worktrees\\herdr\\app\\one", null], ["/c/app/.claude/worktrees/x", null], ["/clones/app/", null], ["", null],
@@ -95,7 +108,18 @@ test("checks are failing, pending, green or none, and are named", () => {
   assert.equal(checksOf([]).state, "none");
 });
 
-test("a rerun check counts by its latest run", () => {
+const inRun = (id) => ({ detailsUrl: `https://github.com/o/app/actions/runs/${id}/job/1` });
+
+test("two runs of one workflow both count, unless one was cancelled", () => {
+  const push = { ...passed, ...inRun(1), conclusion: "FAILURE" };
+  const later = { ...passed, ...inRun(2), startedAt: "2026-12-26T10:00:02Z" };
+  assert.deepEqual([checksOf([push, later])].map((c) => [c.state, c.failing]), [["failing", ["CI / build"]]]);
+  assert.equal(checksOf([{ ...push, conclusion: "CANCELLED" }, later]).state, "green");
+  assert.equal(checksOf([{ ...push, conclusion: "CANCELLED" }]).state, "failing");
+});
+
+test("a job rerun in one run counts by its latest try, a queued one first", () => {
+  assert.equal(checksOf([passed, { ...passed, status: "QUEUED", conclusion: "", startedAt: "0001-01-01T00:00:00Z" }]).state, "pending");
   const failed = { ...passed, conclusion: "FAILURE", startedAt: "2026-12-26T09:00:00Z" };
   assert.equal(checksOf([passed, failed]).state, "green");
   assert.equal(checksOf([passed, { ...failed, startedAt: "2026-12-26T11:00:00Z" }]).state, "failing");
@@ -127,11 +151,13 @@ test("a pull request with more files than gh names comes last", () => {
 });
 
 test("the state changes with a session or a pull request, not with the minutes", () => {
-  const at = (session, prs = [pr(1)]) => stateKey({ sessions: [session], pullRequests: prs, order: mergeOrder(prs), problems: [] });
+  const at = (session, prs = [pr(1)]) => stateKey({ sessions: session ? [session] : [], pullRequests: prs, order: mergeOrder(prs), problems: [] });
   const stuck = at(sessionRow(terminal(), ago(40), NOW));
   assert.equal(at(sessionRow(terminal(), ago(70), NOW)), stuck);
   assert.notEqual(at(sessionRow(terminal(), ago(1), NOW)), stuck);
   assert.notEqual(at(sessionRow(terminal(), ago(40), NOW), [pr(1, { mergeable: "CONFLICTING" })]), stuck);
+  const other = { files: [{ path: "b.js" }] };
+  assert.notEqual(at(null, [pr(1), pr(2)]), at(null, [pr(1), pr(2, other)]));
 });
 
 // --- the script, run as a session runs it, with stand-ins for hc, git and gh ---------------------

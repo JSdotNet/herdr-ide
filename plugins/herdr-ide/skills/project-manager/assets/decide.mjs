@@ -80,15 +80,24 @@ const short = (text) => {
   return s.length > 200 ? `${s.slice(0, 199)}…` : s;
 };
 
+// The conversations whose transcripts tell a terminal's activity. The label keeps the id the terminal
+// started with, so after /clear it names a silent one: when the Claudes running in its folder
+// (`running`, [{ sessionId, cwd }]) are all others, theirs are read instead.
+export function conversationsOf(terminal, running) {
+  const id = transcriptIdOf(terminal);
+  const here = running.filter((r) => r.sessionId && slashed(r.cwd) && lower(slashed(r.cwd)) === lower(slashed(terminal.cwd))).map((r) => r.sessionId);
+  return here.length === 0 || here.includes(id) ? [id].filter(Boolean) : here;
+}
+
 // One session's row. `activity` is its transcript's last write in ms, null when no transcript was
-// found. state: waiting, stuck, working, unknown (working, but its activity cannot be read), idle, or
+// found. state: waiting (blocked, or stopped on an error), stuck, working, unknown (working, but its activity cannot be read), idle, or
 // starting (its agent has not reported).
 export function sessionRow(terminal, activity, now) {
   const status = terminal.status ?? {};
   const row = { address: terminal.address, tab: tabOf(terminal), state: "idle", waitsOn: null, quietMinutes: null };
-  if (status.state === "blocked") {
+  if (status.state === "blocked" || status.state === "error") {
     row.state = "waiting";
-    row.waitsOn = [status.kind, short(status.msg)].filter(Boolean).join(": ") || null;
+    row.waitsOn = [status.state === "error" ? "error" : status.kind, short(status.msg)].filter(Boolean).join(": ") || null;
   } else if (status.state === "working") {
     if (activity === null) row.state = "unknown";
     else {
@@ -103,23 +112,28 @@ export function sessionRow(terminal, activity, now) {
 
 const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 
-// A pull request's checks from gh's statusCheckRollup, a rerun check counted once, by its latest run:
+// Whether a check has not ended; a commit status has no `status`, only a `state`.
+const waits = (check) => (check.status ? check.status !== "COMPLETED" : ["PENDING", "EXPECTED"].includes(check.state));
+
+// A pull request's checks from gh's statusCheckRollup:
 // { state: "failing" | "pending" | "green" | "none", failing, pending }, the last two by name.
+// A job rerun inside one workflow run counts by its latest try. Two runs of a workflow both count,
+// since a push and a pull request each start their own, but not one cancelled beside another.
 export function checksOf(rollup) {
   const latest = new Map();
   for (const check of Array.isArray(rollup) ? rollup : []) {
     const name = [check.workflowName, check.name ?? check.context].filter(Boolean).join(" / ");
-    const held = latest.get(name);
-    if (!held || String(check.startedAt ?? "") >= String(held.startedAt ?? "")) latest.set(name, check);
+    const run = /\/runs\/(\d+)/.exec(check.detailsUrl ?? "")?.[1] ?? "";
+    const held = latest.get(`${run} ${name}`);
+    const later = !held || waits(check) || (!waits(held.check) && String(check.startedAt ?? "") >= String(held.check.startedAt ?? ""));
+    if (later) latest.set(`${run} ${name}`, { name, check });
   }
-  const failing = [];
-  const pending = [];
-  for (const [name, check] of latest) {
-    const waits = check.status ? check.status !== "COMPLETED" : ["PENDING", "EXPECTED"].includes(check.state);
-    if (waits) pending.push(name);
-    else if (!PASSED.has(check.conclusion || check.state)) failing.push(name);
-  }
-  return { state: failing.length ? "failing" : pending.length ? "pending" : latest.size ? "green" : "none", failing, pending };
+  const all = [...latest.values()];
+  const counted = all.filter(({ name, check }) => check.conclusion !== "CANCELLED" || !all.some((o) => o.name === name && o.check.conclusion !== "CANCELLED"));
+  const names = (some) => [...new Set(some.map(({ name }) => name))];
+  const pending = names(counted.filter(({ check }) => waits(check)));
+  const failing = names(counted.filter(({ check }) => !waits(check) && !PASSED.has(check.conclusion || check.state)));
+  return { state: failing.length ? "failing" : pending.length ? "pending" : counted.length ? "green" : "none", failing, pending };
 }
 
 // One pull request's row from its `gh pr list` row and its `gh pr view` answer (null when that
@@ -159,7 +173,7 @@ export function stateKey({ sessions, pullRequests, order, problems }) {
     sessions: sessions?.filter((s) => s.state !== "idle" && s.state !== "working" && s.state !== "starting")
       .map((s) => [s.address, s.tab, s.state, s.waitsOn]) ?? null,
     pullRequests: pullRequests?.map(({ number, draft, conflict, checks, failing }) => [number, draft, conflict, checks, failing]) ?? null,
-    order: order.map((o) => o.number),
+    order: order.map((o) => [o.number, o.sharesWith]),
     problems,
   };
   return createHash("sha256").update(JSON.stringify(held)).digest("hex").slice(0, 12);
