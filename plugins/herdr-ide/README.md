@@ -11,8 +11,8 @@ launcher, the [pull-request hook](#pull-requests) and three skills,
 | [`backlog-herdr`](https://github.com/JSdotNet/Backlog/blob/main/plugins/backlog-herdr/README.md) | the Orchestrator row of [Agents](#agents) and each repository's project manager in [Projects](#projects) |
 | [`backlog-tools`](https://github.com/JSdotNet/Backlog/blob/main/plugins/backlog-tools/README.md) | the tend-brain and Goal tracker rows of [Agents](#agents) |
 
-A row shows only while the plugin holding its skill is installed in the Claude folder it would start
-under. The two review skills shape their reply per this plugin's own `resources/review-reply.md`. A
+A row shows only while its skill is found in the Claude folder it would start under, and
+[which skill that is](#skills) is a setting. The two review skills shape their reply per this plugin's own `resources/review-reply.md`. A
 mod still reads a repository's `.devbook/backlog-tools.json`, a file and not the plugin.
 
 `docs/rehearsal.md` records how herdr behaves on Windows when it drives a Claude Code session,
@@ -125,7 +125,7 @@ call Backlog carry copies.
 | `sessions` | `list_sessions` |
 
 A kind is `backlog` or `off`. The person's choices are in `<herdr app home>/backlog/sources.json`,
-`{ "sources": { "<kind>": "backlog" | "off" } }`, and always win. A kind the file does not choose is
+`{ "sources": { "<kind>": "backlog" | "off" } }`, beside [the skills](#skills), and always win. A kind the file does not choose is
 on where Backlog is set up and off where it is not; that starting value is never written to the file.
 A call to a tool whose kind is off ends in `SourceOff` before a token is read or anything is sent. The
 file is read, and Backlog looked for, when a mod starts and again when the shared value
@@ -140,7 +140,8 @@ the Plan tab read [the plan file](#the-plan-file), so they lose nothing.
 Backlog is set up when `settings.json` exists in `%LOCALAPPDATA%\Backlog` or
 `%LOCALAPPDATA%\Backlog.Debug`; the app writes it on its first start. Only its existence counts: with
 the app closed, the grant missing or revoked, or the file half written, Backlog is still set up and the
-panes say what is wrong. A check that fails counts as set up too. Open in Backlog in the Delivery tab
+panes say what is wrong. A check that fails counts as set up too (`backlog-set-up.js`, which Agents and
+Projects also carry; they call Backlog for nothing). Open in Backlog in the Delivery tab
 belongs to no kind: it looks for the grant itself.
 
 herdr's `fetch` has no time limit, so `sources.js` gives each call 30
@@ -227,7 +228,8 @@ and its head commit, an empty one too, and `read` answers `reviewed`: `none`, `c
 one repository and reports; it decides nothing. Backlog's
 [project manager](https://github.com/JSdotNet/Backlog/blob/main/plugins/backlog-herdr/README.md#the-project-manager)
 is the larger one, which also answers questions and decides gates. Start it in a Claude Code session in
-the repository's clone folder; the [Projects](#projects) menu starts Backlog's:
+the repository's clone folder, or from the [Projects](#projects) menu, which starts it where Backlog is
+not set up, or once it is chosen in [Sources](#skills):
 
 ```text
 /loop /herdr-ide:project-manager <owner/name>
@@ -258,7 +260,7 @@ resolves it when the repository's files settle it, and leaves it open otherwise.
 
 ### Replacing it
 
-Another skill can take its place. It gets this from herdr, and must do this:
+Another skill can take its place, named in [Sources](#skills). It gets this from herdr, and must do this:
 
 | Part | Contract |
 | --- | --- |
@@ -1991,8 +1993,8 @@ holds the rules, held by `tests/layout-settings.test.mjs` against the layout's o
 #### Sources
 
 The dialog's **Sources** tab sets, per kind of data, whether it comes from Backlog or is off
-([the kinds and their tools](#a-mods-grant-on-backlogs-listener)). Another source than Backlog does
-not exist yet.
+([the kinds and their tools](#a-mods-grant-on-backlogs-listener)), and below that
+[the skill each job starts](#skills). Another source than Backlog does not exist yet.
 
 | Kind | What it feeds | What the window hides while it is off |
 | --- | --- | --- |
@@ -2004,7 +2006,7 @@ not exist yet.
 **The file** is `<herdr app home>/backlog/sources.json`, and it holds only what the person chose:
 
 ```json
-{ "sources": { "queue": "off" } }
+{ "sources": { "queue": "off" }, "skills": { "goals": "off" } }
 ```
 
 A choice applies at once. It is written against the text last read: a file changed elsewhere is read
@@ -2024,7 +2026,51 @@ again once a minute and when the tab opens. Once it is found, every kind never c
 choice stays. The looking then stops, and nothing turns off by itself in a running window.
 
 `mods/backlog-area/source-choices.js` holds these rules, held by `tests/source-choices.test.mjs`. Which
-parts hide is in `layout-settings.js` and `menu-modes.js`.
+parts hide is in `layout-settings.js` and `menu-modes.js`. `sources-tab.js` draws the tab.
+
+##### Skills
+
+Four jobs run a skill, and the tab's **Skills** part names it per job:
+
+| Job | Setting | Starts as, with Backlog set up | Without Backlog |
+| --- | --- | --- | --- |
+| Project manager | `manager` | `backlog-herdr:project-manager` | `herdr-ide:project-manager` |
+| Orchestrator | `orchestrator` | `backlog-herdr:orchestrator` | `off` |
+| Tidy the inbox | `inbox` | `backlog-tools:tend-brain` | `off` |
+| Track goals | `goals` | `backlog-tools:track-goals` | `off` |
+
+A skill is `<plugin>:<skill>` or the bare name of a personal skill, each part letters, digits, `-`, `_`
+or `.`, and no part only dots. It has no leading slash. Enter in a job's box keeps the name, **Off**
+turns the job off, and **Reset** takes the job out of the file, back to its starting value. The tab
+refuses a name of another shape and says why. In the file such a value counts as not chosen, so nothing
+else reaches a command line. A saved name is used with and without Backlog.
+
+A change applies at the next Start. An agent or project manager that runs keeps its row and its Stop
+until it ends.
+
+**Whether a skill can start** is looked up in the Claude folder it starts under
+(`installed-plugins.js`):
+
+- A plugin's skill needs the plugin in `plugins/installed_plugins.json`, not turned off in that folder's
+  `settings.json`, and `skills/<skill>/SKILL.md` in the installed plugin.
+- A bare name needs `skills/<skill>/SKILL.md` in the Claude folder itself.
+- `herdr-ide` and `backlog-herdr` may be turned off there, because
+  [the launcher](#claude-after-a-reboot) turns both on. For the same reason `herdr-ide` counts only
+  from `jsdotnet-herdr`, and `backlog-desktop` never.
+
+A starting skill that is not found offers no Start. A skill the person named that is not found is kept:
+the tab warns and names the accounts that lack it, and the menu shows *skill not found* in place of
+Start. For a skill of `backlog-tools` or `backlog-herdr` the message has the install command.
+
+**What a replacement must do.** herdr cannot check it.
+
+| Job | Contract |
+| --- | --- |
+| Orchestrator, Tidy the inbox, Track goals | It runs as `/loop /<skill>` with no argument, does one round per turn and sets its own pace. It gets no text from herdr. |
+| Orchestrator | It claims Backlog's queue itself; otherwise the queue waits. It holds to [`quotas.json`](#pickup-quotas): herdr only stores the quotas and Stop all, and enforces neither. |
+| Project manager | [Its own contract](#replacing-it). |
+
+`tests/skills-setting.test.mjs` runs the tab, Agents and Projects over these rules.
 
 #### Repositories
 
@@ -2662,15 +2708,23 @@ The model is `shaping.js` (`resizeFor` for the size), held by `shaping.test.mjs`
 
 ### Agents
 
-`backlog-agents` is part 2: one row per long-running agent, each a pinned herdr tab. The
-orchestrator runs a skill of `backlog-herdr`, tend-brain and the Goal tracker of `backlog-tools`: each
-has a row only while that plugin is listed in the `plugins/installed_plugins.json` of the Claude folder it starts under — its account's, `~/.claude`
-for Default — read when the mod starts and then at most once a minute (`installed-plugins.js`). A
-file missing or unreadable before any answer reads as not installed: no row, no error, and its
-palette commands do nothing. A read that fails later keeps the earlier answer, and a running agent
-keeps its row, so its Stop stays.
+`backlog-agents` is part 2: one row per long-running agent, each a pinned herdr tab. The skill of each
+but the assistant is [a setting](#skills): the orchestrator's, tend-brain's (*Tidy the inbox*) and the
+Goal tracker's (*Track goals*). Title, glyph, folder, account and model stay the same for any skill.
 
-| Row | Glyph | Runs | Tick |
+An agent has a row while its skill is found in the Claude folder it starts under: its account's,
+`~/.claude` for Default. The mod looks at its start, within seconds of a change in Sources, at each
+Start, and otherwise once a minute (`job-skills.js`). A look that fails keeps the earlier answer.
+
+| The agent's job | Not running | Running |
+| --- | --- | --- |
+| Its starting skill, not found | no row; its palette commands do nothing | its row, with Stop |
+| A skill the person named, not found | its row, with *skill not found* in place of Start | its row, with Stop |
+| Off | no row; its palette commands open the Sources tab | its row, with Stop |
+
+The Agents tab of the settings has no folder, account or model rows for a job that is off.
+
+| Row | Glyph | Runs, unless changed | Tick |
 | --- | --- | --- | --- |
 | Orchestrator | network | `/loop /backlog-herdr:orchestrator` | 30 min |
 | tend-brain | brain | `/loop /backlog-tools:tend-brain` | 30 min |
@@ -2694,7 +2748,7 @@ fallback pace (the `/loop` interval is not visible to herdr). A click opens the 
 An agent is the live terminal labelled `backlog.agent=<key>`. A row without one offers **Start**:
 `tab.new` named for the agent, focused, in the agent's folder ([Launch settings](#launch-settings)),
 running Claude through `bin/start-claude.ps1` under the long-running agents' profile with
-`/loop <skill>` as its first message,
+`/loop /<skill>` as its first message,
 so a reboot brings it back on the same conversation, which it names up front (`--session-id`). The
 mod then labels that tab's terminal `backlog.agent=<key>` and `claude.session=<id>`, and pins it
 (`terminal.pin`) once its agent reports. The palette's **Open the orchestrator** and its siblings
@@ -2704,7 +2758,7 @@ Start still in progress and closes the agent's tab (`tab.close`, which herdr con
 agent works; `terminal.kill` when the tab is not known), so the row reads missing and offers Start
 again. A **stopped** row — its labelled terminal a shell Claude left — opens that tab on a click, as a
 running row does, and its **Start** resumes the conversation the terminal names (`claude.session`)
-with `--resume <id>` and the same `/loop <skill>` message when its transcript
+with `--resume <id>` and the `/loop /<skill>` message when its transcript
 (`<account folder>/projects/<folder>/<id>.jsonl`, `~/.claude` for Default) is under the account it
 starts under; else it starts a new one. Each agent runs under its account ([Accounts](#accounts)). Either
 way the old tab is closed (`tab.close`, else `terminal.kill`), so no unlabelled agent shell lingers.
@@ -2715,7 +2769,8 @@ open the Agents tab of the [Backlog settings dialog](#layout-settings).
 
 Props: `{ "agents": { "<key>": { "folder", "pace", "skill" } }, "launcher" }` — a `folder` serves only
 while the Agents tab sets none for that agent; `pace` (minutes) matches a `/loop` given an
-interval.
+interval; a `skill`, a name as in Sources with or without a leading slash, serves only while the person
+chose none there, also where the starting value is `off`.
 
 ### Projects
 
@@ -2727,16 +2782,19 @@ The head row is the repository's [project manager](https://github.com/JSdotNet/B
 labelled `backlog.agent=project-manager`, its group found from its folder. It shows a clipboard
 glyph (`clipboard.svg`), coloured as its title, the agent's herdr state and the needs-you badge,
 and a click opens its tab. With none running — or only one whose agent stopped, a tab left at its shell that reports no status — the row offers
-**Start**, while `backlog-herdr` is installed in the Claude folder it would start under (read as
-[Agents](#agents) reads it; without it the stopped one's row goes too): `tab.new` named `PM <name>` in the clone folder (git's common dir), running Claude
+**Start**, while [its skill](#skills) is found in the Claude folder it would start under (looked for as
+[Agents](#agents) does; without it the stopped one's row goes too, or says *skill not found* for a skill
+the person named). With the job off there is no head row, but a running one keeps its row and Stop
+until it ends. Start is `tab.new` named `PM <name>` in the clone folder (git's common dir), running Claude
 through `bin/start-claude.ps1` under the long-running agents' profile ([Launch
 settings](#launch-settings)) and its repository's account ([Accounts](#accounts)) on a conversation named up front, with
-`/loop /backlog-herdr:project-manager <owner/name>` (its `origin`) as its first message; the mod
+`/loop /<skill> <owner/name>` (its `origin`) as its first message; the mod
 labels the terminal `backlog.agent=project-manager`, `backlog.repository=<owner/name>` and
 `claude.session=<id>`, and pins it once its agent reports; while it starts, the button shows a
 spinner. A running project manager's row offers **Stop**: it drops a Start still in progress and
 closes the manager's tab (`tab.close`, which herdr confirms while the agent works; `terminal.kill`
-when the tab is not known), so the row offers Start again. Start and Stop are the Agents rows' play
+when the tab is not known), so the row offers Start again. It is found by its label, so it stays the
+repository's project manager when the skill changes. Start and Stop are the Agents rows' play
 and stop icon buttons (`play.svg`, `stop.svg` beside the mod), their label the tooltip and
 accessibility label. They and a repository row's **+**
 [show on hover](#buttons-on-hover); the starting spinner always shows. The row carries no `PM` tag. A project manager is not listed in
@@ -2745,7 +2803,7 @@ Agents, and a group with only a project manager still shows.
 | Row | Is | Shows |
 | --- | --- | --- |
 | Repository | every session whose folder is in a clone or one of its worktrees, named by the clone's folder (two clones with one folder name share a group) | its name; folded, a needs-you badge; a **+** that opens [New session](#new-session) on its clone |
-| Session | a live terminal that reports an agent status or carries `claude.session`, not a long-running agent: one labelled `backlog.agent`, or whose launch argv runs `/loop` of an Agents skill (a label cleared or not yet written), and not a [review session](#the-review-session) (`backlog.review`) | its delivery state's dot, the reason as its tooltip, its tab's name, the provider (Claude as its icon, the name its tooltip; any other by name), the needs-you badge |
+| Session | a live terminal that reports an agent status or carries `claude.session`, not a long-running agent: one labelled `backlog.agent`, or whose launch argv runs `/loop` of an Agents skill, the starting ones and those [set](#skills) (a label cleared or not yet written), and not a [review session](#the-review-session) (`backlog.review`) | its delivery state's dot, the reason as its tooltip, its tab's name, the provider (Claude as its icon, the name its tooltip; any other by name), the needs-you badge |
 | Plan | the terminal execute-plan starts its entry sessions under (their `parent`, labelled `backlog.entry`), or one whose tab execute-plan titled `<tag>:execute-plan` or whose launch argv runs `execute-plan +<tag>` | its plan state's dot, `done / total`, and a bar marked as the plan-based task list marks it: done green, in a session yellow, ready teal |
 | Sub-session | one of the plan's entry sessions, live or finished | its delivery state's dot, its entry's status read from [the plan file](#the-plan-file) by its `backlog.entry` label; a finished one dimmed |
 

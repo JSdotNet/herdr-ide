@@ -10,7 +10,7 @@
     { "title": "New session", "command": "backlog-area.new-session", "group": "Backlog", "words": "start claude session folder worktree new" },
     { "title": "Backlog layout settings", "command": "mod.open", "args": { "name": "backlog-area" }, "group": "Layout", "words": "show hide parts panes tabs top bar menu queue settings mods update repositories clone folder" },
     { "title": "Backlog agents settings", "command": "backlog-area.agent-settings", "group": "Agents", "words": "folder permission mode plugin settings" },
-    { "title": "Backlog sources", "command": "backlog-area.sources", "group": "Backlog", "words": "settings source questions entries queue sessions off" },
+    { "title": "Backlog sources", "command": "backlog-area.sources", "group": "Backlog", "words": "settings source questions entries queue sessions off skill project manager orchestrator inbox goals" },
     { "title": "Answer what Backlog is waiting on", "command": "backlog-area.answer-notifications", "group": "Backlog", "words": "needs you question answer notification" }
   ]
 }

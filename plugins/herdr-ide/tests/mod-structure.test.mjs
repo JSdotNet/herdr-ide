@@ -43,8 +43,8 @@ for (const mod of mods) {
 // shrinks; never raise one: move the logic into a module beside it. A mod not listed gets NEW_MOD.
 const NEW_MOD = 400;
 const LIMITS = {
-  "backlog-agents": 456,
-  "backlog-area": 1658,
+  "backlog-agents": 447,
+  "backlog-area": 1613,
   "backlog-artifacts": 485,
   "backlog-changes": 1382,
   "backlog-chat": 4115,
@@ -52,7 +52,7 @@ const LIMITS = {
   "backlog-devbook": 1790,
   "backlog-evidence": 835,
   "backlog-notify": 503,
-  "backlog-projects": 762,
+  "backlog-projects": 753,
   "backlog-queue": 342,
   "backlog-reviews": 1115,
   "backlog-session": 998,

@@ -6,42 +6,13 @@
 // It calls no tool of a kind that is off (./sources-settings.js). mods/backlog-area holds the
 // original; every mod that calls Backlog carries a copy.
 
-import { exists } from "fs/promises";
-import { appHome, exec, home, readTextFile, shared } from "herdr";
+import { appHome, exec, readTextFile, shared } from "herdr";
 import { inTime } from "./answer-in-time.js";
+import { backlogHomes, backlogSetUp } from "./backlog-set-up.js";
 import { KINDS, KIND_OF, SOURCES_CHANGED, choicesFrom, choosesAll, sourcesFrom, sourcesPath } from "./sources-settings.js";
 
 // The helper's token lives 15 minutes; a new one is fetched before that.
 const TOKEN_MS = 12 * 60_000;
-
-function localAppData() {
-  try {
-    const value = process?.env?.LOCALAPPDATA;
-    if (value) return value.replace(/\\/g, "/");
-  } catch {
-    // No process environment: fall back to the Windows default below.
-  }
-  return `${home()}/AppData/Local`;
-}
-
-// The app's home folders, the installed build first: { folder, debug }.
-const HOMES = () => [
-  { folder: `${localAppData()}/Backlog`, debug: false },
-  { folder: `${localAppData()}/Backlog.Debug`, debug: true },
-];
-
-// Whether the Backlog app is set up here: either build's settings.json exists, whatever it holds. A
-// check that fails counts as set up, so a read error never hides a person's panes.
-export async function backlogSetUp() {
-  const found = await Promise.all(HOMES().map(async ({ folder }) => {
-    try {
-      return (await exists(`${folder}/settings.json`)) !== false;
-    } catch {
-      return true;
-    }
-  }));
-  return found.includes(true);
-}
 
 // A call to a tool whose kind is off. Nothing was sent.
 export class SourceOff extends Error {
@@ -130,7 +101,7 @@ export class BacklogClient {
 
   // The builds whose settings carry the grant: { folder, debug, grant, port }.
   async locate() {
-    const homes = HOMES().filter((h) => this.build === null || h.debug === (this.build === "debug"));
+    const homes = backlogHomes().filter((h) => this.build === null || h.debug === (this.build === "debug"));
     const found = [];
     for (const h of homes) {
       const text = await readTextFile(`${h.folder}/settings.json`).catch(() => null);

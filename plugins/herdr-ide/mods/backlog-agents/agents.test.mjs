@@ -4,14 +4,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AGENTS, GRACE_MS, LABEL, agentsFrom, folderName, lastTickOf, needsYou, newTranscriptId, resumeIdOf, startArguments, startable, stateOf, stopCommand, terminalOf, tickText, transcriptPath, unlabelledIn } from "./agents.js";
+import { AGENTS, GRACE_MS, LABEL, agentsFrom, folderName, lastTickOf, needsYou, newTranscriptId, resumeIdOf, runs, startArguments, startable, stateOf, stopCommand, terminalOf, tickText, transcriptPath, unlabelledIn } from "./agents.js";
 import { settingsFrom } from "./agent-settings.js";
+import { skillsFrom } from "./sources-settings.js";
 
 const MIN = 60_000;
 
 test("the four long-running agents, in the design's order", () => {
   assert.deepEqual(AGENTS.map((a) => a.title), ["Orchestrator", "tend-brain", "Goal tracker", "Assistant"]);
-  assert.deepEqual(AGENTS.map((a) => a.skill), ["/backlog-herdr:orchestrator", "/backlog-tools:tend-brain", "/backlog-tools:track-goals", null]);
+  assert.deepEqual(agentsFrom().map((a) => a.skill), ["backlog-herdr:orchestrator", "backlog-tools:tend-brain", "backlog-tools:track-goals", null]);
 });
 
 test("each agent has its own glyph, shipped beside the mod and kept through the layout's overrides", () => {
@@ -49,7 +50,7 @@ test("layout overrides set a folder, a pace and a skill; nonsense is ignored", (
   assert.equal(brain.folder, "D:/Brain");
   assert.equal(brain.pace, 15);
   assert.equal(goals.pace, 30);
-  assert.equal(goals.skill, "/backlog-tools:track-goals");
+  assert.equal(goals.skill, "backlog-tools:track-goals");
   assert.equal(agentsFrom(null).length, 4);
 });
 
@@ -231,7 +232,26 @@ test("Start launches an agent on its own model and effort, after its profile, an
   assert.deepEqual(startArguments(brain, { launcher: "l", settings, home: HOME }).argv.slice(-2), ["--permission-mode", "auto"]);
 });
 
-test("the orchestrator needs backlog-herdr, tend-brain and the Goal tracker backlog-tools, the assistant nothing beside this plugin", () => {
-  assert.deepEqual(AGENTS.map((a) => a.requires ?? null), ["backlog-herdr", "backlog-tools", "backlog-tools", null]);
-  assert.deepEqual(agentsFrom({ "tend-brain": { skill: "/x" } }).map((a) => a.requires ?? null), ["backlog-herdr", "backlog-tools", "backlog-tools", null], "kept through the layout's overrides");
+test("each agent but the assistant runs the skill its job is set to; the rest of the row stays", () => {
+  const { orchestrator, "tend-brain": brain } = Object.fromEntries(agentsFrom(null, skillsFrom({ orchestrator: "acme:lead", inbox: "my-round" }, true)).map((a) => [a.key, a]));
+  const settings = settingsFrom({ folders: { orchestrator: "D:/R", "tend-brain": "D:/B" } }, { home: HOME });
+  assert.equal(startArguments(orchestrator, { launcher: "l", settings, home: HOME }).task, "/loop /acme:lead");
+  assert.equal(startArguments(brain, { launcher: "l", settings, home: HOME }).task, "/loop /my-round");
+  assert.deepEqual([orchestrator.title, orchestrator.icon, brain.title, brain.icon], ["Orchestrator", "network", "tend-brain", "brain"]);
+  assert.deepEqual(agentsFrom(null, skillsFrom({}, false)).map((a) => [a.skill, a.off]), [[null, true], [null, true], [null, true], [null, false]], "without Backlog");
+});
+
+test("a layout's skill applies only while the setting is the default, and only as a skill's name", () => {
+  const given = { orchestrator: { skill: "/x" }, "tend-brain": { skill: "/x --more" }, "goal-tracker": { skill: null } };
+  assert.deepEqual(agentsFrom(given).map((a) => a.skill), ["x", "backlog-tools:tend-brain", null, null]);
+  assert.deepEqual(agentsFrom(given, skillsFrom({ orchestrator: "acme:lead", goals: "off" }, true)).map((a) => [a.skill, a.off]).slice(0, 3),
+    [["acme:lead", false], ["backlog-tools:tend-brain", false], [null, true]]);
+});
+
+test("an agent runs while its terminal does, not once Claude left its shell", () => {
+  const terminal = { address: "t", state: "live", created_ms: 0, labels: { [LABEL]: "orchestrator" } };
+  assert.equal(runs("orchestrator", [terminal], [{ address: "t", status: "idle" }], GRACE_MS + 1), true);
+  assert.equal(runs("orchestrator", [terminal], [], 1), true, "starting");
+  assert.equal(runs("orchestrator", [terminal], [], GRACE_MS + 1), false);
+  assert.equal(runs("tend-brain", [terminal], []), false);
 });
