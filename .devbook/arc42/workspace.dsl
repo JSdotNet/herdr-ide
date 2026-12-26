@@ -53,8 +53,11 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         system.ide.topBar -> system.ide.usage "Runs its collector for Claude's weekly limit" "Node.js"
         claude -> system.ide.hooks "Asks before each tool call" "PreToolUse hook"
         claude -> system.ide.reviewSkills "Runs in a review session"
-        claude -> system.ide.projectManagerSkill "Runs in a project manager's session"
-        system.ide.projectManagerSkill -> herdr "Reads the terminals and their labels" "hc"
+        claude -> system.ide.projectManagerSkill "Runs each round of the person's loop"
+        system.ide.projectManagerSkill -> herdr "Reads the repository's sessions" "hc"
+        system.ide.projectManagerSkill -> claude "Reads when a transcript was last written" "file system"
+        system.ide.projectManagerSkill -> system.ide.layout "Reads Stop all and the accounts the person set" "files in herdr's app home"
+        system.ide.projectManagerSkill -> system.ide.toolPanes "Reads and resolves a note left on its session" "Node.js"
         claude -> system.board "Changes the app in a rehearsed plan run"
 
         # --- starting sessions ---------------------------------------------------
@@ -86,7 +89,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         system.ide.menu -> github "Reads the state of each session's pull request" "gh"
         system.ide.sessionViews -> github "Reads the session's pull request" "gh"
         system.ide.reviewSkills -> github "Reads one pull request" "gh"
-        system.ide.projectManagerSkill -> github "Reads the repository's pull requests and their checks" "gh"
+        system.ide.projectManagerSkill -> github "Reads the repository's open pull requests" "gh"
         system.ide.reviewSkills -> system.ide.reviews "Hands over the walkthrough and the drafted remarks" "files in herdr's app home"
         system.ide.reviews -> system.ide.toolPanes "Hands over the fetched pull request for its diff"
 

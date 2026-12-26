@@ -42,7 +42,8 @@
       "mods/backlog-projects/agent-settings.js",
       "mods/backlog-reviews/agent-settings.js",
       "mods/backlog-session/agent-settings.js",
-      "mods/backlog-sessions/agent-settings.js"
+      "mods/backlog-sessions/agent-settings.js",
+      "skills/project-manager/assets/agent-settings.mjs"
     ],
     "why": "Every launch site reads the person's agent settings, and each account's Claude folder, by the same rules. JSdotNet/Backlog carries it too; tests/backlog-contract.test.mjs holds those copies."
   },
@@ -74,16 +75,18 @@
     "copies": [
       "mods/backlog-reviews/github-accounts.mjs",
       "scripts/github-accounts.mjs",
-      "skills/pr-walkthrough/assets/github-accounts.mjs"
+      "skills/pr-walkthrough/assets/github-accounts.mjs",
+      "skills/project-manager/assets/github-accounts.mjs"
     ],
     "why": "Every gh call for a repository runs as the account the settings dialog chose for it. The Node scripts take it as .mjs."
   },
   {
     "original": "mods/backlog-area/quotas.js",
     "copies": [
-      "mods/backlog-topbar/quotas.js"
+      "mods/backlog-topbar/quotas.js",
+      "skills/project-manager/assets/quotas.mjs"
     ],
-    "why": "The pickup quotas the settings dialog writes, for the top bar's budget meter and Stop all."
+    "why": "The pickup quotas the settings dialog writes, for the top bar's budget meter and Stop all, which the project manager obeys."
   },
   {
     "original": "mods/backlog-area/repositories.js",
