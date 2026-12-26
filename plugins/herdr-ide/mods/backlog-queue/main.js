@@ -6,7 +6,7 @@
 // repositories the pause holds back, each with Resume. A repository paused after three failed
 // sessions in a row (local ADR 0094 §19) is listed with its own Resume (resume_repository), and its
 // waiting requests read as held; the kill switch (§20) shows as a banner over the list. Data comes from Backlog's MCP listener under
-// the Herdr mods grant (./backlog.js). props: { build?: "release" | "debug" } (default: the first
+// the Herdr mods grant (./sources.js). props: { build?: "release" | "debug" } (default: the first
 // build whose settings carry the grant).
 //
 // Refresh: Backlog's listener has no change feed a mod may reach, so the queue is read every
@@ -15,7 +15,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, props, shared, setShared, checking, window as app, appHome, exec, readTextFile } from "herdr";
-import { BacklogClient } from "./backlog.js";
+import { BacklogClient } from "./sources.js";
 import { colors, design, fonts, fontWeight, message, palette, state } from "./backlog-theme.js";
 import { progressOf, segmentsOf } from "./progress.js";
 import { unexpectedOf } from "./unexpected.js";

@@ -63,7 +63,8 @@ Every other tool, every route but `/mcp` and `/change-notes`, and `request_acces
 
 This list is one of the four things `tests/backlog-contract.test.mjs` holds against Backlog's source:
 
-- every tool a mod calls is on the grant's list in `src/App/Backlog.Channel.Mcp/McpModAccess.cs`;
+- every tool a mod calls, and every tool `sources-settings.js` gives a kind, is on the grant's list
+  in `src/App/Backlog.Channel.Mcp/McpModAccess.cs`;
 - the `run-stages` fence language and its no-evidence words in `mods/backlog-notify/stages.js` are
   the ones `RunStagesFence.cs` and `ValidationQuestions.cs` write;
 - what `backlog-herdr`'s `write-plan-file.mjs` writes is what [the plan file](#the-plan-file)'s
@@ -112,7 +113,31 @@ const reply = await fetch(`http://127.0.0.1:${port}/mcp`, {
 });
 ```
 
-herdr's `fetch` has no time limit, so the client every mod shares, `backlog.js`, gives each call 30
+Every mod calls through one client, `sources.js`, and each tool it may call belongs to one of four
+kinds of data (`sources-settings.js`). The originals are in `mods/backlog-area`; the five mods that
+call Backlog carry copies.
+
+| Kind | Tools |
+| --- | --- |
+| `questions` | `list_needs_you`, `answer_question` |
+| `entries` | `read_item`, `get_plan_items` |
+| `queue` | `list_session_requests`, `list_deliveries`, `set_dispatch_paused`, `resume_repository` |
+| `sessions` | `list_sessions` |
+
+A kind is `backlog` or `off`. The person's choices are in `<herdr app home>/backlog/sources.json`,
+`{ "sources": { "<kind>": "backlog" | "off" } }`, and always win. A kind the file does not choose is
+on where Backlog is set up and off where it is not; that starting value is never written to the file.
+A call to a tool whose kind is off ends in `SourceOff` before a token is read or anything is sent. The
+file is read, and Backlog looked for, when a mod starts and again when the shared value
+`backlog.sources`, `{ at }`, carries a new stamp.
+
+Backlog is set up when `settings.json` exists in `%LOCALAPPDATA%\Backlog` or
+`%LOCALAPPDATA%\Backlog.Debug`; the app writes it on its first start. Only its existence counts: with
+the app closed, the grant missing or revoked, or the file half written, Backlog is still set up and the
+panes say what is wrong. A check that fails counts as set up too. Open in Backlog in the Delivery tab
+belongs to no kind: it looks for the grant itself.
+
+herdr's `fetch` has no time limit, so `sources.js` gives each call 30
 seconds (`answer-in-time.js`), counted by the view's `cx.sleep`. A read that runs out is read again at the next poll.
 A call that changes something is never sent again: its error says that it may have arrived.
 
@@ -2065,7 +2090,7 @@ kill switch stays the app's and the phone's.
 
 The notifications button is the [needs-you](#needs-you) bell: it polls Backlog, raises the toasts
 and shows the count `backlog.needsYou` holds, from byte copies of `backlog-notify`'s `needs-you.js` and
-`backlog-queue`'s `backlog.js` (`tests/shared-copies.test.mjs` holds them). A click opens the
+`backlog-area`'s `sources.js` (`tests/shared-copies.test.mjs` holds them). A click opens the
 Notifications page in the Session area on the oldest open question.
 
 The bar also runs the [Reviews](#reviews) poll every 2 minutes while the window is visible, from its

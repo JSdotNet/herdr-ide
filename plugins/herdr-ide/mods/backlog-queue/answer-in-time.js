@@ -1,4 +1,4 @@
-// The time limit on one call to Backlog's listener, for backlog.js beside it. herdr's fetch has no
+// The time limit on one call to Backlog's listener, for sources.js beside it. herdr's fetch has no
 // limit of its own and takes no abort signal, so a late answer is dropped, not cancelled.
 
 export const ANSWER_MS = 30_000;

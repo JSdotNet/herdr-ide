@@ -23,7 +23,7 @@ import { claudeFoldersReader, repositoryOfOrigin } from "./agent-settings.js";
 import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import COMMANDS from "./commands.js";
 import * as ask from "./question.js";
-import { BacklogClient } from "./backlog.js";
+import { BacklogClient } from "./sources.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
 import { APPROVAL_SHOWN_MS, approveGate, boxUp, branchAndPullRequest, ownRun, placesReader } from "./gate.js";
 import { gateBar, gateKey, ownsGate } from "./gate-bar.js";
