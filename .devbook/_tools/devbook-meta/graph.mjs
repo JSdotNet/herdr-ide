@@ -49,6 +49,10 @@ import { c4Graph } from "./c4-graph.mjs";
 export const DEVBOOK_FOLDERS = DEVBOOK_FOLDER_NAMES.map((name) => `${DEVBOOK_ROOT}/${name}`);
 
 export { DEVBOOK_FOLDER_NAMES, DEVBOOK_ROOT, CHANGES_ROOT };
+
+// The chapter that lists every debt record, per devbook-arc42.md.
+const DEBT_CHAPTER = `${DEVBOOK_ROOT}/arc42/11-risks-and-technical-debt.md`;
+
 // The repo-visible contract: one number covering the metadata schema a
 // repository authors and the derived artifacts a consumer reads. It moves only
 // when something repo-visible changes shape, which is why a plugin release
@@ -1123,6 +1127,7 @@ export async function buildGraph(repoRoot, folders = null) {
     problems.push(...c4.problems);
 
     problems.push(...(await brokenLinkIssues(repoRoot, links, anchors)));
+    problems.push(...unlistedDebtIssues(docs, links));
     problems.push(...(await demoProblems(repoRoot, scanned, demoHolders)));
 
     // The scenario register rides beside the nodes, like the ledes, so
@@ -1175,15 +1180,7 @@ async function brokenLinkIssues(repoRoot, links, anchors) {
     const issues = [];
     for (const { from, line, target } of links) {
         if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("//")) continue;
-        const hash = target.indexOf("#");
-        const rawPath = hash === -1 ? target : target.slice(0, hash);
-        const anchor = hash === -1 ? null : safeDecode(target.slice(hash + 1));
-        const decoded = safeDecode(rawPath);
-        const resolved = !decoded
-            ? from
-            : decoded.startsWith("/")
-              ? path.posix.normalize(decoded.slice(1))
-              : path.posix.join(path.posix.dirname(from), decoded);
+        const { decoded, resolved, anchor } = resolveLink(from, target);
         const at = `${from}:${line}`;
         if (inChangeFolder(resolved)) {
             issues.push({
@@ -1210,6 +1207,38 @@ async function brokenLinkIssues(repoRoot, links, anchors) {
         });
     }
     return issues;
+}
+
+/**
+ * A debt record chapter 11 does not link. The chapter's list is kept by hand,
+ * and a record missing from it is debt nobody reading the chapter sees.
+ *
+ * Warnings only, so a repository whose list still sits in a `tdr/` index
+ * keeps passing until it moves the list.
+ */
+function unlistedDebtIssues(docs, links) {
+    const listed = new Set(
+        links.filter(({ from }) => from === DEBT_CHAPTER).map(({ from, target }) => resolveLink(from, target).resolved)
+    );
+    return docs
+        .filter(({ relPath, fileMeta }) => recordFolder(relPath, fileMeta) === "tdr" && !listed.has(relPath))
+        .map(({ relPath }) => ({
+            severity: "warning",
+            path: relPath,
+            message: `${relPath} is not listed in ${DEBT_CHAPTER} — add a row there that links the record, with the debt in one line and its severity. See devbook-arc42.md.`,
+        }));
+}
+
+/** A relative or repository-rooted link target as a repository path and an anchor. */
+function resolveLink(from, target) {
+    const hash = target.indexOf("#");
+    const decoded = safeDecode(hash === -1 ? target : target.slice(0, hash));
+    const resolved = !decoded
+        ? from
+        : decoded.startsWith("/")
+          ? path.posix.normalize(decoded.slice(1))
+          : path.posix.join(path.posix.dirname(from), decoded);
+    return { decoded, resolved, anchor: hash === -1 ? null : safeDecode(target.slice(hash + 1)) };
 }
 
 function safeDecode(text) {

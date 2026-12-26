@@ -388,6 +388,7 @@ each expects, without building a command.
 | A `type` value outside its folder's value set | error |
 | A reference pointing outside the devbook folders | warning |
 | A relative Markdown link in chapter prose whose file does not exist, or whose `#anchor` no heading in an indexed file renders — absolute URLs, code spans, fences, and the anchors of a file outside the indexed corpus are not checked | warning |
+| An `arc42/tdr/` debt record that `11-risks-and-technical-debt.md` does not link | warning |
 | A `type` set in a folder that defines no value set | warning |
 | A literal `` `r`n `` / `\r\n` / `\n` escape sequence in body text | warning |
 | `tech/` still using the old `kind` field name | warning |
