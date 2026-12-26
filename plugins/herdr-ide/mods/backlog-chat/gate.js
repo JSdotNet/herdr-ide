@@ -99,13 +99,14 @@ export const heldApproval = (run) => `I approve Personal Validation of delivery 
 // How Approve reaches a run's gate. A session at work waits in Backlog's wait_gate: with a question
 // open its answer goes to Backlog, { via: "backlog", args } for answer_question; while the gate is
 // held for the project manager, or the person dismissed the question, none is open, so the reply is typed mid-turn, which Claude
-// reads between two waits. Any other session is typed the reply at its prompt, as an answer in
+// reads between two waits. So it is too with a question open while questions do not come from Backlog
+// (`asks` false). Any other session is typed the reply at its prompt, as an answer in
 // Backlog would not start an idle session's next turn.
-export function approvalRoute(status, run) {
+export function approvalRoute(status, run, asks = true) {
   if (status === "working") {
     const question = gateQuestion(run);
-    if (question) return { via: "backlog", args: { notificationId: question, choiceIds: ["approve"] } };
-    if (gateHeldUntil(run) || gateDismissed(run)) return { via: "chat", text: heldApproval(run), midTurn: true };
+    if (question && asks) return { via: "backlog", args: { notificationId: question, choiceIds: ["approve"] } };
+    if (question || gateHeldUntil(run) || gateDismissed(run)) return { via: "chat", text: heldApproval(run), midTurn: true };
   }
   return { via: "chat", text: APPROVAL, midTurn: false };
 }
@@ -135,14 +136,17 @@ export const APPROVAL_SHOWN_MS = 30_000;
 
 // Approves the gate of the run shown as `shown`, by approvalRoute: answers Backlog's question, or types the approval. Throws why it sent nothing, with
 // `box` true when the session asks in a question box. status(): the session's herdr status now; again(run): the run as its files hold it now;
-// answer(args): answer_question; read(): the terminal's screen, null when unreadable; send(text):
+// backlog: ./sources.js BacklogClient, for answer_question while questions come from Backlog; read(): the terminal's screen, null when unreadable; send(text):
 // types into the session, throwing when it fails.
-export async function approveGate({ shown, status, again, answer, read, send }) {
+export async function approveGate({ shown, status, again, backlog, read, send }) {
   // The run shown may be seconds old and its gate decided since.
   const current = shown ? await again(shown) : null;
   if (!awaitsValidation(current)) throw new Error("the run no longer waits at Personal Validation");
-  const route = approvalRoute(status(), current);
-  if (route.via === "backlog") return void (await answer(route.args));
+  const route = approvalRoute(status(), current, await backlog.follows("questions"));
+  if (route.via === "backlog") {
+    // A listener that moved is looked for again on the next press.
+    return void (await backlog.call("answer_question", route.args).catch((e) => { backlog.forget(); throw e; }));
+  }
   const screen = await read();
   // Asked again: the session may have started a turn while its screen was read.
   const blocker = approveBlocker(status(), screen, route.midTurn);

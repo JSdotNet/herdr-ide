@@ -58,18 +58,26 @@ export function modeLabel(id, count) {
   return count > 0 && mode.waiting ? `${mode.label}, ${count} ${mode.waiting}` : mode.label;
 }
 
+// The modes the menu offers: the bell only while Backlog's questions are on (./sources-settings.js).
+const offered = (questions) => MENU_MODES.filter((m) => questions || m.id !== "notifications");
+
+// The command that takes the menu to Work when its mode is no longer offered; null while it is.
+export function leftOutCommand(tree, questions) {
+  return offered(questions).some((m) => m.id === activeMode(tree)) ? null : selectMode(START_MODE);
+}
+
 // The switcher's buttons, in order: { id, word (null: icon only), icon, count, on, label }.
-export function switcherButtons(tree, needsYou, reviews = null) {
-  const active = activeMode(tree);
-  return MENU_MODES.map((m) => {
+export function switcherButtons(tree, needsYou, reviews = null, questions = true) {
+  const active = leftOutCommand(tree, questions) ? START_MODE : activeMode(tree);
+  return offered(questions).map((m) => {
     const count = modeCount(m.id, needsYou, reviews);
     return { id: m.id, word: m.word, icon: m.icon, count, on: m.id === active, label: modeLabel(m.id, count) };
   });
 }
 
 // The collapsed rail's icons, one per mode with its count; a click opens the menu in that mode.
-export function railButtons(tree, needsYou, reviews = null) {
-  return switcherButtons(tree, needsYou, reviews).map((b) => ({ ...b, label: `Open ${b.label}` }));
+export function railButtons(tree, needsYou, reviews = null, questions = true) {
+  return switcherButtons(tree, needsYou, reviews, questions).map((b) => ({ ...b, label: `Open ${b.label}` }));
 }
 
 // The command that shows a mode; null for a mode the menu does not have.

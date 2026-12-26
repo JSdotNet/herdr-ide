@@ -20,8 +20,9 @@ related: [.devbook/arc42/05-building-block-view.md]
 | Launcher | Claude Code sessions that return to the same conversation after a reboot |
 | Pull request walkthrough | A teammate's pull request explained in ordered steps, before the review |
 | Pull request review | Drafted remarks on a pull request, which the person approves or rejects |
+| Project manager | A regular report on one repository: sessions that wait, open pull requests and a suggested merge order |
 
-The walkthrough and review skills post nothing. Only the remarks the person approved go to GitHub, as one review.
+None of these skills posts anything. Only the remarks the person approved go to GitHub, as one review.
 
 ## Goal: fast iteration
 

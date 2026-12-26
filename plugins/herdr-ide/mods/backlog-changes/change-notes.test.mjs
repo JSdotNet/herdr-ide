@@ -176,7 +176,7 @@ for (const [shell, flags] of SHELLS) {
 test("no file of the mod calls the Backlog app", () => {
   for (const file of fs.readdirSync(HERE).filter((f) => /\.m?js$/.test(f) && !f.includes(".test."))) {
     const source = fs.readFileSync(path.join(HERE, file), "utf8");
-    assert.doesNotMatch(source, /\bfetch\(|127\.0\.0\.1|localhost|BacklogClient|["']\.\/backlog\.js|list_annotations|resolve_annotation/, file);
+    assert.doesNotMatch(source, /\bfetch\(|127\.0\.0\.1|localhost|BacklogClient|["']\.\/sources\.js|list_annotations|resolve_annotation/, file);
   }
 });
 

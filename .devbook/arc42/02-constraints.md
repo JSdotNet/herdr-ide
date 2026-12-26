@@ -22,10 +22,16 @@ These limits are given. A change to the IDE works within them.
 ## Backlog is reached through its listener
 
 ```meta
+related: [.devbook/arc42/adr/0007-backlog-as-a-setting.md]
 ```
 
 The Backlog desktop app serves an MCP listener on the loopback address only. MCP is the protocol
-through which AI tools call other programs. Backlog decides what a caller may do:
+through which AI tools call other programs.
+
+The IDE needs the app only for the [kinds of Backlog data](adr/0007-backlog-as-a-setting.md) that are on:
+questions, entries, queue and sessions. For a kind that is off, no mod calls Backlog.
+
+Backlog decides what a caller may do:
 
 - The mods call it under one grant, *Herdr mods*. The app makes the grant, and the person can revoke it.
 - A tool outside that grant is refused, so a mod that needs a new one waits for a change in Backlog.
@@ -34,11 +40,14 @@ through which AI tools call other programs. Backlog decides what a caller may do
 ## Optional plugins
 
 ```meta
-related: [.devbook/arc42/adr/0001-repository.md]
+related: [.devbook/arc42/adr/0001-repository.md, .devbook/arc42/adr/0007-backlog-as-a-setting.md]
 ```
 
-Both plugins come from the marketplace `jsdotnet-backlog`. The IDE works without them, and shows a
-row for an agent only while the plugin that holds its skill is installed.
+Both plugins come from the marketplace `jsdotnet-backlog`. The IDE works without them. It needs
+one only for a job that is [set to a skill of that plugin](adr/0007-backlog-as-a-setting.md).
+
+A job's row follows the skill that is set, whichever plugin holds it. The row is hidden while the job is
+`off`, and it offers Start only while that skill is installed.
 
 | Plugin | Adds |
 | --- | --- |

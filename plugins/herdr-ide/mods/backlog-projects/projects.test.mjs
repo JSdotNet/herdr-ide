@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AGENTS } from "../backlog-agents/agents.js";
+import { agentsFrom } from "../backlog-agents/agents.js";
+import { skillsFrom } from "./sources-settings.js";
 import { NEW_SESSION_COMMAND } from "../backlog-area/buttons.js";
 import { NEW_SESSION_FOLDER as TAKEN_FOLDER } from "../backlog-sessions/sessions.js";
 import { settingsFrom } from "./agent-settings.js";
-import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, RANK, REPOSITORY_LABEL, UNREAD, deliveryStateOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, reasonOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, sessionIdOf, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, ownerNameOf, planTagOf, progressOf, providerIconOf, providerOf, pullRequestLook, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, RANK, REPOSITORY_LABEL, UNREAD, agentSkillsOf, deliveryStateOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, reasonOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, sessionIdOf, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersFound, ownerNameOf, planTagOf, progressOf, providerIconOf, providerOf, pullRequestLook, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -121,7 +122,7 @@ test("an agent's terminal: its backlog.agent label, or a /loop of an agent skill
 });
 
 test("the agent skills are the Agents menu's own, the ones a /loop starts", () => {
-  assert.deepEqual([...AGENT_SKILLS].sort(), AGENTS.map((a) => a.skill).filter(Boolean).sort());
+  assert.deepEqual([...AGENT_SKILLS].sort(), agentsFrom().map((a) => a.skill).filter(Boolean).map((skill) => `/${skill}`).sort());
 });
 
 test("an agent is never listed in Projects: not by a cleared label, nor by argv alone; the project manager still heads its group", () => {
@@ -212,7 +213,7 @@ test("a group with no project manager reads null, and a finished one is not its 
 });
 
 test("a project manager starts in its clone, under /loop, labelled for its repository", () => {
-  const args = managerStartArguments({ repository: "JSdotNet/Backlog", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1" });
+  const args = managerStartArguments({ repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1" });
   assert.equal(args.name, "PM Backlog");
   assert.equal(args.folder, "D:/Repos/Backlog");
   assert.equal(args.task, "/loop /backlog-herdr:project-manager JSdotNet/Backlog");
@@ -223,17 +224,17 @@ test("a project manager starts in its clone, under /loop, labelled for its repos
 
 test("a project manager launches with the long-running agents' profile the person set, never bypassPermissions", () => {
   const file = "C:/Users/you/.config/herdr-app/backlog/plugin-cache-read.json";
-  const args = managerStartArguments({ repository: "JSdotNet/Backlog", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "auto", pluginCache: true }, pluginCacheFile: file });
+  const args = managerStartArguments({ repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "auto", pluginCache: true }, pluginCacheFile: file });
   assert.equal(args.folder, "D:/Repos/Backlog");
   assert.deepEqual(args.argv.slice(-6), ["--session-id", "t-1", "--permission-mode", "auto", "--settings", file]);
-  const bypass = managerStartArguments({ repository: "JSdotNet/Backlog", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "bypassPermissions" } });
+  const bypass = managerStartArguments({ repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "bypassPermissions" } });
   assert.deepEqual(bypass.argv.slice(-2), ["--permission-mode", "auto"]);
 });
 
 test("a project manager runs under its account's config folder, given first; none for Default", () => {
-  const args = managerStartArguments({ repository: "JSdotNet/Backlog", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "auto" }, configDir: "D:/claude-work" });
+  const args = managerStartArguments({ repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "auto" }, configDir: "D:/claude-work" });
   assert.deepEqual(args.argv.slice(-6), ["--session-id", "t-1", "--config-dir", "D:/claude-work", "--permission-mode", "auto"]);
-  const none = managerStartArguments({ repository: "JSdotNet/Backlog", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", configDir: null });
+  const none = managerStartArguments({ repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", configDir: null });
   assert.deepEqual(none.argv.slice(-4), ["--session-id", "t-1", "--permission-mode", "auto"]);
 });
 
@@ -247,38 +248,57 @@ test("the clone folder and owner/name come from git's answers", () => {
   assert.equal(ownerNameOf("https://example.com/x/y"), null);
 });
 
-test("a group's head row: its project manager, else Start only for a clone with a GitHub origin where the plugin is installed", () => {
+test("a group's head row: its project manager, else Start only for a clone with a GitHub origin where the skill is found", () => {
   const running = { repository: "Backlog", rows: [], manager: { address: "m1", stopped: false } };
   const stopped = { repository: "Backlog", rows: [], manager: { address: "m1", stopped: true } };
-  const none = { repository: "jobsc", rows: [], manager: null };
-  assert.equal(managerRowOf(running, "JSdotNet/Backlog", true), "manager");
-  assert.equal(managerRowOf(running, null, true), "manager");
-  assert.equal(managerRowOf(stopped, null, true), "manager");
-  assert.equal(managerRowOf(stopped, undefined, true), "manager");
-  assert.equal(managerRowOf({ ...none, repository: "Backlog" }, "JSdotNet/Backlog", true), "start");
-  assert.equal(managerRowOf(none, null, true), null);
-  assert.equal(managerRowOf(none, undefined, true), null);
-  assert.equal(managerRowOf(running, "JSdotNet/Backlog", false), "manager", "a running one keeps its row and its Stop");
-  assert.equal(managerRowOf(stopped, "JSdotNet/Backlog", false), null);
-  assert.equal(managerRowOf({ ...none, repository: "Backlog" }, "JSdotNet/Backlog", false), null);
+  const none = { repository: "Backlog", rows: [], manager: null };
+  const row = (skill) => [running, stopped, none].map((group) => managerRowOf(group, "JSdotNet/Backlog", skill));
+  const without = (skill) => [running, stopped, none].map((group) => managerRowOf(group, null, skill));
+  const start = { value: "backlog-herdr:project-manager", chosen: false };
+  assert.deepEqual(row({ ...start, found: true }), ["manager", "manager", "start"]);
+  assert.deepEqual(without({ ...start, found: true }), ["manager", "manager", null]);
+  assert.deepEqual(row({ ...start, found: false }), ["manager", null, null], "a running one keeps its row and its Stop");
+  assert.deepEqual(row({ value: "acme:pm", chosen: true, found: false }), ["manager", "missing", "missing"]);
+  assert.deepEqual(without({ value: "acme:pm", chosen: true, found: false }), ["manager", "missing", null]);
+  assert.deepEqual(row({ value: "off", chosen: true, found: false }), ["manager", null, null]);
 });
 
-test("managersInstalled reads each repository's own account folder once, and a read that says nothing changes no answer", async () => {
-  const listing = (...ids) => JSON.stringify({ version: 2, plugins: Object.fromEntries(ids.map((id) => [id, [{ scope: "user" }]])) });
+test("a project manager starts the skill the person set, a bare name too", () => {
+  const task = (skill) => managerStartArguments({ repository: "a/b", skill, folder: "D:/b", launcher: "l", transcriptId: "t" }).task;
+  assert.equal(task("herdr-ide:project-manager"), "/loop /herdr-ide:project-manager a/b");
+  assert.equal(task("my-pm"), "/loop /my-pm a/b");
+});
+
+test("managersFound looks in each repository's own account folder, and a read that says nothing changes no answer", async () => {
   const settings = settingsFrom({ accounts: [{ id: "work", name: "Work", provider: "claude", configDir: "D:/claude-work" }], repositories: { "acme/webshop": "work" } }, { home: "C:/Users/you" });
-  const read = async (files, previous) => {
+  const SKILL = "backlog-herdr:project-manager";
+  const listing = (id) => JSON.stringify({ version: 2, plugins: { [id]: [{ installPath: `C:/cache/${id}` }] } });
+  const read = async (files, { previous, skill = SKILL } = {}) => {
     const asked = [];
-    const readText = (file) => { asked.push(file); return files[file] ?? null; };
-    const got = await managersInstalled(["JSdotNet/Backlog", "JSdotNet/Other", "acme/webshop"], settings, { home: "C:\\Users\\you\\", readText, previous });
-    return { asked, got: Object.fromEntries(got) };
+    const got = await managersFound(["JSdotNet/Backlog", "JSdotNet/Other", "acme/webshop"], skill, settings, {
+      home: "C:\\Users\\you\\", previous, exists: (file) => file.startsWith("C:/cache/backlog-herdr@"),
+      readText: (file) => { asked.push(file); return files[file] ?? null; },
+    });
+    return { asked, held: got, got: Object.fromEntries([...got].map(([repository, { found }]) => [repository, found])) };
   };
   const mine = "C:/Users/you/.claude/plugins/installed_plugins.json";
   const work = "D:/claude-work/plugins/installed_plugins.json";
-  const first = await read({ [mine]: listing("herdr-ide@m", "backlog-herdr@m"), [work]: listing("herdr-ide@m") });
+  const first = await read({ [mine]: listing("backlog-herdr@jsdotnet-backlog"), [work]: listing("herdr-ide@jsdotnet-herdr") });
   assert.deepEqual(first.asked, [mine, work]);
   assert.deepEqual(first.got, { "JSdotNet/Backlog": true, "JSdotNet/Other": true, "acme/webshop": false });
   assert.deepEqual((await read({})).got, {}, "not known yet: no row");
-  assert.deepEqual((await read({}, new Map([["JSdotNet/Backlog", true]]))).got, { "JSdotNet/Backlog": true });
+  assert.deepEqual((await read({}, { previous: first.held })).got, first.got);
+  assert.deepEqual((await read({}, { previous: first.held, skill: "acme:pm" })).got, {}, "another skill's answer is none");
+  assert.deepEqual((await read({ [mine]: listing("x@y") }, { skill: "off" })).asked, [], "off looks for nothing");
+});
+
+test("a replaced agent without its label is left out by its skill, the starting names too", () => {
+  const agentSkills = agentSkillsOf(skillsFrom({ orchestrator: "acme:lead", inbox: "my-round", goals: "off" }, true));
+  assert.deepEqual(agentSkills, [...AGENT_SKILLS, "/acme:lead", "/my-round"]);
+  const live = (address, task) => ({ address, state: "live", status: "idle", cwd: "D:/Repos/Backlog", labels: {}, argv: agentArgv(task) });
+  const all = [live("a", "/loop /acme:lead"), live("b", "/loop 15m /my-round"), live("c", "/loop /backlog-herdr:orchestrator"), live("d", "/loop /other")];
+  assert.deepEqual(groupsOf(all, { agentSkills }).flatMap((g) => g.rows.map((r) => r.address)), ["d"]);
+  assert.equal(startedTerminal({ transcriptId: "0f4e2a1c-9b3d-4c7e-8a2b-1d2e3f4a5b6c" }, { terminals: [all[0]], agentSkills }), null);
 });
 
 test("the unread marks: a row is unread while its address is listed; opening it clears the mark", () => {
@@ -410,7 +430,7 @@ test("the project manager's row carries its clipboard glyph, shipped beside the 
 });
 
 test("a project manager under Default chosen on purpose passes the launcher's --default-account", () => {
-  const args = managerStartArguments({ repository: "JSdotNet/Backlog", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "auto" }, configDir: null, defaultAccount: true });
+  const args = managerStartArguments({ repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "auto" }, configDir: null, defaultAccount: true });
   assert.deepEqual(args.argv.slice(-5), ["--session-id", "t-1", "--default-account", "--permission-mode", "auto"]);
 });
 

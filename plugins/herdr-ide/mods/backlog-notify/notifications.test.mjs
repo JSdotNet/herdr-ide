@@ -1,7 +1,8 @@
 // node --test plugins/herdr-ide/mods/backlog-notify/notifications.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FROM, PART, EMPTY, NOTHING_MATCHES, ANSWER_LABEL, ANSWER_PLACEHOLDER, reviewTabs, listOf, sectionsOf, pageEmpty, answerField, moved, refiltered, pageShown, pageOrder, currentOf, settledPick, leftPick, linkTarget, nextAfterAnswer, evidenceOf } from "./notifications.js";
+import { backlogWith } from "../../tests/fixtures/backlog-machine.mjs";
+import { FROM, PART, EMPTY, NOTHING_MATCHES, ANSWER_LABEL, ANSWER_PLACEHOLDER, reviewTabs, listOf, sectionsOf, pageEmpty, answerField, moved, refiltered, pageShown, pageOrder, currentOf, settledPick, leftPick, linkTarget, nextAfterAnswer, evidenceOf, partOf, picking, readQuestions } from "./notifications.js";
 import { ALL, publish } from "./needs-you.js";
 
 const NOW = Date.parse("2026-12-04T12:00:00Z");
@@ -370,4 +371,34 @@ test("the page offers a run's review tabs only where the Tool panes header shows
     "Evidence is offered while the header draws it");
   assert.deepEqual(reviewTabs(run, []), []);
   assert.deepEqual(reviewTabs({ subject: { context: "sessions", type: "session", id: "s" } }, ["changes"]), [], "only a run question offers them");
+});
+
+test("each copy draws its part while questions are on, and nothing while they are off", () => {
+  assert.equal(partOf({ role: "menu" }, true), "menu");
+  assert.equal(partOf({ view: "question" }, true), "page");
+  assert.equal(partOf({}, true), null);
+  for (const props of [{ role: "menu" }, { view: "question" }, undefined]) assert.equal(partOf(props, false), null);
+});
+
+test("the page reads the questions while they are on, and asks nothing while they are off", async () => {
+  const answers = { list_needs_you: { questions: [{ id: "a" }] } };
+  assert.deepEqual(await readQuestions(backlogWith([], answers).client), [{ id: "a" }]);
+  const off = backlogWith(["questions"], answers);
+  assert.equal(await readQuestions(off.client), null);
+  assert.deepEqual(off.sent, []);
+});
+
+test("a read of the page under way when questions go off is dropped", async () => {
+  const b = backlogWith([], { list_needs_you: () => { b.turn("questions", "off"); return { questions: [{ id: "a" }] }; } });
+  assert.equal(await readQuestions(b.client), null);
+});
+
+test("a press picks a choice, and answers when it is the only one and needs no words", () => {
+  const spec = { choices: [{ id: "a" }, { id: "b", takesText: true }] };
+  assert.deepEqual(picking(spec, [], "a", " "), { picked: ["a"], answers: true });
+  assert.deepEqual(picking(spec, [], "a", "words"), { picked: ["a"], answers: false });
+  assert.deepEqual(picking(spec, ["a"], "a", ""), { picked: [], answers: false });
+  assert.deepEqual(picking(spec, ["a"], "b", ""), { picked: ["b"], answers: false });
+  assert.deepEqual(picking({ ...spec, allowMultiple: true }, ["a"], "b", ""), { picked: ["a", "b"], answers: false });
+  assert.deepEqual(picking({ ...spec, allowMultiple: true }, ["a", "b"], "a", ""), { picked: ["b"], answers: false });
 });

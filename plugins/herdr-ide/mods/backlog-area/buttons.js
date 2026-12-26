@@ -1,6 +1,6 @@
 // The buttons an area header draws, left to right, from its props (layouts/backlog.json). Pure, so
 // the tests load it without herdr.
-import { selectMode } from "./menu-modes.js";
+import { leftOutCommand, selectMode } from "./menu-modes.js";
 
 // "new": New session (props.newSession), which shows backlog-sessions' New session view.
 // "activity": shows or hides the Activity pane (props.activity, the Session header only, and not
@@ -35,12 +35,6 @@ export function activityButton(tree) {
   };
 }
 
-// The ids leaving full screen shows again: those it hid that the layout still has. A full-screen
-// state saved by an older layout may name a node since removed (the Activity column of the body row).
-export function restorableIds(shown, exists) {
-  return (shown ?? []).filter((id) => exists(id));
-}
-
 // The view New session selects: backlog-sessions' screen, a child of the Session area's stack
 // (layouts/backlog.json). The palette's "New session" (this mod's mod.json) shows it too.
 export const NEW_SESSION_VIEW = Object.freeze({ stack: "views", child: "new" });
@@ -58,6 +52,14 @@ export const NOTIFICATIONS_COMMAND = "notifications";
 // Menu's bell mode.
 export function notificationsCommands() {
   return [{ command: "layout.select", args: { ...NOTIFICATIONS_VIEW } }, selectMode("notifications")];
+}
+
+// What leaves the questions once their source is off: the menu's bell mode for Work, and the
+// Notifications page for the chat.
+export function questionsOffCommands(tree, questions) {
+  if (questions) return [];
+  const page = onNotifications(tree) ? { command: "layout.select", args: { stack: NOTIFICATIONS_VIEW.stack, child: "chat" } } : null;
+  return [leftOutCommand(tree, questions), page].filter(Boolean);
 }
 
 // A pull request's page: backlog-reviews' view, a child of the Session area's stack. A row of the
@@ -133,14 +135,16 @@ export function answerWrites(now = Date.now()) {
 // expands a collapsed Session area as the Menu header's + does.
 export const NEW_SESSION_COMMAND = "new-session";
 
-// The Backlog settings dialog (this mod's overlay) has four tabs; it opens on Layout unless an
+// The Backlog settings dialog (this mod's overlay) has five tabs; it opens on Layout unless an
 // opener asked for another just before: the palette's "Backlog agents settings" (backlog-area's
 // own command, `backlog-area.agent-settings`) and the Agents header's gear (backlog-agents) ask for
-// Agents, and Reviews and New session for Repositories, by writing { tab, at } to the shared
-// SETTINGS_TAB before `mod.open`.
-export const SETTINGS_TABS = Object.freeze(["layout", "agents", "repositories", "mods"]);
+// Agents, Reviews and New session for Repositories, and the palette's "Backlog sources" for Sources,
+// by writing { tab, at } to the shared SETTINGS_TAB before `mod.open`.
+export const SETTINGS_TABS = Object.freeze(["layout", "agents", "repositories", "sources", "mods"]);
 export const SETTINGS_TAB = "backlog.settingsTab";
 export const AGENT_SETTINGS_COMMAND = "agent-settings";
+export const SOURCES_TAB = "sources";
+export const SOURCES_COMMAND = "sources";
 
 // The Devbook tab's Open full size (`backlog-area.tools-full`, backlog-devbook's diagram-view.js):
 // the Tool panes full screen, or back out of it, exactly as that area strip's own button does. Only

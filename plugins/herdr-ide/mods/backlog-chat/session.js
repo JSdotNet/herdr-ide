@@ -81,6 +81,15 @@ export function sessionTitle(sessions, sessionId, fallback, { agent, terminal } 
   return rowOf(sessions, sessionId)?.title?.trim() || fallback || "Claude";
 }
 
+// Backlog's sessions as the header reads them, or null while `sessions` is off, also when it went off
+// during the read: the header then keeps herdr's own title and space. `client` is ./sources.js
+// BacklogClient.
+export async function readSessions(client) {
+  if (!(await client.follows("sessions"))) return null;
+  const listed = await client.read("list_sessions");
+  return listed && (listed.sessions ?? []).map((s) => ({ id: s.id, title: s.title, state: s.state, repository: s.repository, resolvedRepository: s.resolvedRepository }));
+}
+
 // The session's repository as Backlog knows it — resolved from a registered clone, else recorded —
 // or null. Never guessed from the folder: a guess would read exactly like a recorded one.
 export function repositoryFor(sessions, sessionId) {
@@ -95,6 +104,14 @@ export function questionsFor(questions, sessionId) {
   return (questions ?? [])
     .filter((q) => sessionOf(q) === sessionId)
     .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+}
+
+// Those questions read from Backlog, or null while `questions` is off, also when it went off during
+// the read: the chat then has no question card.
+export async function readQuestions(client, sessionId) {
+  if (!(await client.follows("questions"))) return null;
+  const listed = await client.read("list_needs_you");
+  return listed && questionsFor(listed.questions, sessionId);
 }
 
 // Whether the bell's published state (backlog.needsYou) says this session has nothing open, so
