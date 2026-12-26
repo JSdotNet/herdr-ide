@@ -27,7 +27,7 @@ import { BacklogClient } from "./sources.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
 import { APPROVAL_SHOWN_MS, approveGate, boxUp, branchAndPullRequest, ownRun, placesReader } from "./gate.js";
 import { gateBar, gateKey, ownsGate } from "./gate-bar.js";
-import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE, pinnedPrompts } from "./session.js";
+import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, readSessions, readQuestions, bellSaysNone, pickBlocker, NO_CLAUDE, pinnedPrompts } from "./session.js";
 import { cleanScreen, promptGone, pickMono, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel, turnOver, screenHeight, SCREEN_LINE, SCREEN_PAD } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
@@ -1594,17 +1594,18 @@ export default class ClaudeChat extends View {
 
   // From tick: Backlog's titles now and then, and the shown session's open questions every
   // BACKLOG_MS while the chat is on screen. The bell's backlog.needsYou says when there is nothing
-  // to ask for, so a chat with no question costs no call.
+  // to ask for, so a chat with no question costs no call. A kind that is off is not read or kept.
   backlogTick(cx) {
     if (checking() || app()?.visible === false || !this.showing()) return;
     const id = this.sessionId();
-    if (Date.now() - this.titlesAt > TITLES_MS && Date.now() >= this.bqNext) {
+    const titled = this.backlog.on("sessions"), asks = this.backlog.on("questions");
+    if (!titled) { if (this.titles.length) cx.notify(); this.titles = []; this.titlesAt = 0; }
+    if (titled && Date.now() - this.titlesAt > TITLES_MS && Date.now() >= this.bqNext) {
       this.titlesAt = Date.now();
       cx.spawn(async (cx) => {
         try {
-          const listed = await this.backlog.call("list_sessions");
-          const titles = (listed?.sessions ?? []).map((s) => ({ id: s.id, title: s.title, state: s.state, repository: s.repository, resolvedRepository: s.resolvedRepository }));
-          if (JSON.stringify(titles) !== JSON.stringify(this.titles)) { this.titles = titles; cx.notify(); }
+          const titles = await readSessions(this.backlog);
+          if (titles && JSON.stringify(titles) !== JSON.stringify(this.titles)) { this.titles = titles; cx.notify(); }
         } catch (e) {
           unexpected("read titles", e);
           // The header keeps herdr's title; the question read below says what went wrong.
@@ -1618,19 +1619,18 @@ export default class ClaudeChat extends View {
       this.bqAt = 0;
       this.showQuestions(cx, [], null);
     }
+    if (!asks) this.bqAt = this.bqNext = 0;
     if (!id) return;
-    const none = bellSaysNone(shared(NEEDS_YOU), id);
-    if (none) return this.showQuestions(cx, [], null);
-    if (Date.now() < this.bqNext || Date.now() - this.bqAt < BACKLOG_MS) return;
-    if (this.bqBusy) return;
+    if (!asks || bellSaysNone(shared(NEEDS_YOU), id)) return this.showQuestions(cx, [], null);
+    if (this.bqBusy || Date.now() < this.bqNext || Date.now() - this.bqAt < BACKLOG_MS) return;
     const started = (this.bqBusy = this.bqAt = Date.now());
     // A read started before an answer or a session switch is dropped when it lands.
     const gen = this.bqGen;
     const current = () => gen === this.bqGen && this.sessionId() === id;
     cx.spawn(async (cx) => {
       try {
-        const listed = await this.backlog.call("list_needs_you");
-        if (current()) this.showQuestions(cx, questionsFor(listed?.questions, id), null);
+        const questions = await readQuestions(this.backlog, id);
+        if (questions && current()) this.showQuestions(cx, questions, null);
       } catch (e) {
         unexpected("read questions", e);
         this.backlog.forget();
@@ -1823,7 +1823,7 @@ export default class ClaudeChat extends View {
           shown,
           status: () => agents().find((a) => a.address === address)?.status,
           again: (r) => runFiles.again(r),
-          answer: (args) => this.backlog.call("answer_question", args).catch((e) => { this.backlog.forget(); throw e; }),
+          backlog: this.backlog,
           read: async () => { const r = await hc(["read", address]).catch(() => null); return r && !r.code ? r.stdout ?? "" : null; },
           send: async (text) => { const r = await hc(["send", address, text]); if (r?.code) throw new Error((r.stderr || "hc send failed").trim()); },
         });

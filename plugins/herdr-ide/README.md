@@ -131,6 +131,12 @@ A call to a tool whose kind is off ends in `SourceOff` before a token is read or
 file is read, and Backlog looked for, when a mod starts and again when the shared value
 `backlog.sources`, `{ at }`, carries a new stamp.
 
+A mod asks which kinds are on at every tick, so a change shows within seconds and needs no restart. A
+read still under way when its kind goes off is dropped. The sections on [the chat](#the-chat),
+[the Delivery tab](#the-delivery-tab), [the Backlog layout](#the-backlog-layout) (the Queue),
+[the top bar](#the-top-bar) and [needs you](#needs-you) say what each loses. Projects and
+the Plan tab read [the plan file](#the-plan-file), so they lose nothing.
+
 Backlog is set up when `settings.json` exists in `%LOCALAPPDATA%\Backlog` or
 `%LOCALAPPDATA%\Backlog.Debug`; the app writes it on its first start. Only its existence counts: with
 the app closed, the grant missing or revoked, or the file half written, Backlog is still set up and the
@@ -536,6 +542,10 @@ The card answers through `answer_question`, as the Notifications page does, so B
 to the session (local ADR 0094 §9) and a question answered on the phone or in the
 Backlog app drops off the card on the next read. The chat reads Backlog about every 5 seconds while it
 shows, and not at all while the bell's `backlog.needsYou` lists nothing for the session.
+
+With `sessions` [off](#a-mods-grant-on-backlogs-listener) the chat reads no session from Backlog: the
+header shows herdr's own title and space name. With `questions` off it reads no question and shows no
+question card. The gate bar stays, and its Approve types into the session.
 
 The gate bar's **Approve** answers the gate as the Delivery tab's does, and says why when it cannot.
 To ask for changes, write them in the message box: the bar stays until the run records a decision
@@ -1349,6 +1359,10 @@ minimum. A plan session runs no flow itself, so this tab has no content for it �
 [the Plan tab](#the-plan-tab)'s — and a project manager runs none either. A session whose pane has
 no folder is read at its terminal's. Token counts and a pull request's checks are not drawn.
 
+With `questions` [off](#a-mods-grant-on-backlogs-listener) the callout stays, since it comes from the
+run files, but **Approve** never calls `answer_question`. A gate Backlog asks about in a session at work
+is then approved as a held one is: the reply is typed into the chat mid-turn.
+
 A delivery run's sub-agent card in the chat opens this tab ([The chat](#the-chat)).
 `mods/backlog-delivery/gate.js` picks the run and holds the gate's rules and its Approve, and
 `delivery.js` folds the stages into the stepper and reads the header and detail, both held by
@@ -1923,6 +1937,15 @@ ADR 0094 §19) is listed under *Paused after failures* with its own Resume, thro
 banner says every agent is stopped. Both come in the `list_session_requests` answer
 (`pausedRepositories`, `killSwitch`).
 
+What each kind being [off](#a-mods-grant-on-backlogs-listener) takes from the Queue (`queue.js`, held by
+`queue.test.mjs`):
+
+| Off | The Queue |
+| --- | --- |
+| `queue` | reads nothing, draws nothing and leaves `backlog.queue` null, so the Dispatch switch and the rail's count go too |
+| `entries` | names an entry request by its short id and a plan request by its tag, without a progress bar |
+| `sessions` | names a delivery's session by its short id |
+
 ### Layout settings
 
 The **Backlog settings** dialog is one window in five tabs — Layout, Agents
@@ -2178,7 +2201,10 @@ kill switch stays the app's and the phone's.
 The notifications button is the [needs-you](#needs-you) bell: it polls Backlog, raises the toasts
 and shows the count `backlog.needsYou` holds, from byte copies of `backlog-notify`'s `needs-you.js` and
 `backlog-area`'s `sources.js` (`tests/shared-copies.test.mjs` holds them). A click opens the
-Notifications page in the Session area on the oldest open question.
+Notifications page in the Session area on the oldest open question. With `questions`
+[off](#a-mods-grant-on-backlogs-listener) the bar has no bell, polls and raises nothing, and leaves
+`backlog.needsYou` empty; everything else on it stays. `bell.js` holds the poll, with
+`bell.test.mjs`.
 
 The bar also runs the [Reviews](#reviews) poll every 2 minutes while the window is visible, from its
 copy of `backlog-reviews`' `reviews-poll.js`, and publishes `backlog.reviews`. After a herdr start
@@ -2194,6 +2220,11 @@ The top bar's bell reads `list_needs_you` every 5 seconds while the window is vi
 through the question relay (local ADR 0094 §9), a delivery run's gate, a long-running agent's `ask`. It
 raises a herdr notification through `notify()` for each new one and shows the count on the bell.
 With the top bar off nothing polls: the chat's question card reads Backlog itself only while `backlog.needsYou` was never published; turned off mid-session, the last list stays until the next restart.
+
+With `questions` [off](#a-mods-grant-on-backlogs-listener) there is no bell, no toast and no badge for a
+question, and the bell mode and the Notifications page read and draw nothing. What was listed goes
+within seconds. A question asked meanwhile stays open in Backlog, and raises its toast once questions
+are on again.
 
 The questions are listed in the Menu's bell mode (`backlog-notify`, props `{ "role": "menu" }`), the
 last child of the [menu's](#the-menu-column) `menu-modes` stack: the filters, then the groups. The

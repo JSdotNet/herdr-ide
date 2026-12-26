@@ -55,7 +55,7 @@ test("Approve reads the run again, then types or answers; a refusal sends nothin
   const sent = [];
   const go = (over) => approveGate({
     shown: at("in_progress"), status: () => "idle", again: async (r) => r, read: async () => "",
-    answer: async (args) => { sent.push(args); }, send: async (text) => { sent.push(text); }, ...over,
+    backlog: { follows: async () => true, call: async (_tool, args) => { sent.push(args); }, forget() {} }, send: async (text) => { sent.push(text); }, ...over,
   });
   await go({});
   await go({ shown: at("in_progress", { validation: ASKED }), status: () => "working" });
