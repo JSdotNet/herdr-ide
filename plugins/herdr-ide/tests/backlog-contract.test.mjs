@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readPlan } from "../mods/backlog-delivery/plan-file.js";
+import { KIND_OF } from "../mods/backlog-area/sources-settings.js";
 import { LANGUAGE, NO_EVIDENCE } from "../mods/backlog-notify/stages.js";
 
 const PLUGIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -55,6 +56,10 @@ test("the mods' calls are found", () => {
   for (const tool of ["list_needs_you", "answer_question", "list_session_requests"]) assert.ok(calls.has(tool), tool);
 });
 
+test("every tool a mod calls has a kind, and every tool with a kind is called by a mod", () => {
+  assert.deepEqual([...calledTools().keys()].sort(), Object.keys(KIND_OF).sort());
+});
+
 // The IDE holds its own pickup quotas (local ADR 0094 §18 and §20): no mod reads or sets Backlog's limits.
 test("no mod calls Backlog's agent limits or its kill switch", () => {
   const calls = calledTools();
@@ -74,8 +79,8 @@ test("the Delivery and Plan tabs and Projects read no Backlog tool, and only the
   const source = (file) => fs.readFileSync(path.join(PLUGIN, "mods", file), "utf8");
   assert.deepEqual([...source("backlog-delivery/main.js").matchAll(/this\.backlog\.(\w+)/g)].map((m) => m[1]), ["locate", "call", "forget"]);
   assert.equal([...calls.get("answer_question")].some((at) => at.startsWith("backlog-projects/")), false);
-  assert.doesNotMatch(source("backlog-projects/main.js"), /"\.\/backlog\.js"|BacklogClient|backlogDown/);
-  assert.equal(fs.existsSync(path.join(PLUGIN, "mods", "backlog-projects", "backlog.js")), false);
+  assert.doesNotMatch(source("backlog-projects/main.js"), /"\.\/sources\.js"|BacklogClient|backlogDown/);
+  assert.equal(fs.existsSync(path.join(PLUGIN, "mods", "backlog-projects", "sources.js")), false);
 });
 
 test("every tool a mod calls is on the herdr mods grant's list in Backlog", { skip }, () => {
@@ -83,6 +88,7 @@ test("every tool a mod calls is on the herdr mods grant's list in Backlog", { sk
   for (const [tool, where] of calledTools()) {
     assert.ok(listed.has(tool), `${tool}, called by ${[...where].join(", ")}, is not in ${MOD_ACCESS}`);
   }
+  for (const tool of Object.keys(KIND_OF)) assert.ok(listed.has(tool), `${tool}, in KIND_OF, is not in ${MOD_ACCESS}`);
 });
 
 test("the run-stages language and the no-evidence words are the ones Backlog writes", { skip }, () => {

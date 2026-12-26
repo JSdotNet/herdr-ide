@@ -272,7 +272,7 @@ Measured on 2026-12-17 and 2026-12-18 against herdr-app 0.1.21 and hc 0.1.23 (pl
 reached GitHub: every write went to the gh stand-in.
 
 **A trial window reads the person's real Backlog settings and listener.** `HERDR_APP_HOME` moves
-herdr's own home, not Backlog's: QuickJS has no `process.env`, so each mod's `backlog.js` ignores
+herdr's own home, not Backlog's: QuickJS has no `process.env`, so each mod's `sources.js` ignores
 `LOCALAPPDATA` and reads `home()/AppData/Local`. A trial reaches a stand-in listener only by
 editing `localAppData()` in the copies installed into the trial home, which this run did; the
 repository's files have no such switch.

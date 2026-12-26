@@ -78,6 +78,6 @@ test("no file of the mod calls the Backlog app", async () => {
   const here = new URL(".", import.meta.url);
   for (const file of fs.readdirSync(here).filter((f) => /\.m?js$/.test(f) && !f.includes(".test."))) {
     const source = fs.readFileSync(new URL(file, here), "utf8");
-    assert.doesNotMatch(source, /\bfetch\(|127\.0\.0\.1|BacklogClient|["']\.\/backlog\.js|devbook_(?:list_notes|post_note|resolve_note|list_chapters)|backlog-mcp-headers|mcpServer/, file);
+    assert.doesNotMatch(source, /\bfetch\(|127\.0\.0\.1|BacklogClient|["']\.\/sources\.js|devbook_(?:list_notes|post_note|resolve_note|list_chapters)|backlog-mcp-headers|mcpServer/, file);
   }
 });
