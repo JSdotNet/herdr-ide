@@ -1925,12 +1925,13 @@ banner says every agent is stopped. Both come in the `list_session_requests` ans
 
 ### Layout settings
 
-The **Backlog settings** dialog is one window in four tabs — Layout, Agents
-([Launch settings](#launch-settings)), Repositories ([Repositories](#repositories)) and Mods ([Mods update](#mods-update)) — hosted by
+The **Backlog settings** dialog is one window in five tabs — Layout, Agents
+([Launch settings](#launch-settings)), Repositories ([Repositories](#repositories)), Sources ([Sources](#sources)) and Mods ([Mods update](#mods-update)) — hosted by
 `backlog-area`. It opens on Layout from the layout button in the Menu's footer, beside Settings, or
 the palette's **Backlog layout settings**, and on Agents from the Agents header's gear or the
 palette's **Backlog agents settings** (`backlog-area.agent-settings`), and on Repositories from the
-**Choose repositories…** button in Reviews and New session; an opener names the tab in
+**Choose repositories…** button in Reviews and New session, and on Sources from the palette's **Backlog sources**
+(`backlog-area.sources`); an opener names the tab in
 the shared `backlog.settingsTab` just before `mod.open`. Its body scrolls between the tabs and a
 footer holding Close.
 
@@ -1948,8 +1949,9 @@ resolves it, never the repository. Settings beside it still opens herdr's own se
 
 The Session area is always on, and its Activity pane is no part: the Session header's Activity button shows and hides it. A switch applies at once: off hides the part and its rail
 (`layout.hide`), on shows it again with its rail hidden (`layout.show`); a full screen is left
-first. Each start hides the parts that are off once, from the Session header, and leaves the rest
-as they are, so a collapsed area stays collapsed. The last tool tab and the last Work list cannot
+first. Each start hides the parts that are off once, from the first `backlog-area` copy to start, and leaves the rest
+as they are, so a collapsed area stays collapsed. A part whose [source](#sources) is off stays hidden,
+and its switch is drawn off and disabled with *Off in Sources*. The last tool tab and the last Work list cannot
 be turned off: the switch says *The last Work list shown: turn the Menu off instead.*, or the same
 of the tool tab and the Tool panes. Hiding the shown tab selects the first tab left.
 A part inside a column that is off keeps its own switch for when the column comes back. With the
@@ -1957,11 +1959,49 @@ Menu off, the palette's **Backlog layout settings** is the way back. With the to
 window has no title bar to drag and, on Windows and Linux, no window buttons; the switch says that
 it also stops notifications, the menu's needs-you badges and the Reviews poll, since the top bar's
 bell is the [needs-you](#needs-you) poll and the bar runs the [Reviews](#reviews) poll. The palette's **Answer what Backlog is waiting on** still opens the
-Notifications page. The Menu's bell mode has no switch of its own: it goes with the Menu. The
+Notifications page, or the Sources tab while questions are off. The Menu's bell mode has no switch of its own: it goes with the Menu. The
 [menu's modes](#the-menu-column) are no parts either: switching one selects a child of the
 `menu-modes` stack and never hides or shows a part, so a part turned off stays off in every mode.
 `mods/backlog-area/layout-settings.js`
 holds the rules, held by `tests/layout-settings.test.mjs` against the layout's own ids.
+
+#### Sources
+
+The dialog's **Sources** tab sets, per kind of data, whether it comes from Backlog or is off
+([the kinds and their tools](#a-mods-grant-on-backlogs-listener)). Another source than Backlog does
+not exist yet.
+
+| Kind | What it feeds | What the window hides while it is off |
+| --- | --- | --- |
+| Questions | The bell and its notifications, the Notifications page and the question card in the chat | The Menu's bell. A menu on the bell goes to Work, and a Session area on the Notifications page to the chat. The palette's **Answer what Backlog is waiting on**, and whatever else opens that page, opens the Sources tab |
+| Entries | The titles of entries and the progress of plans in the Queue | No whole pane |
+| Queue | Session requests, answers to deliver and the Dispatch switch | The Queue and its rail |
+| Sessions | Backlog's session titles in the chat header and the Queue | No whole pane |
+
+**The file** is `<herdr app home>/backlog/sources.json`, and it holds only what the person chose:
+
+```json
+{ "sources": { "queue": "off" } }
+```
+
+A choice applies at once. It is written against the text last read: a file changed elsewhere is read
+again, and the tab says why the choice was not kept. A kept choice gives the shared `backlog.sources`
+a new stamp, on which the mods read the file again. It also clears what a kind that went off had
+published (`backlog.needsYou`, `backlog.queue`). A source never writes `layout-settings.json`, so turning
+it on again brings back the parts as the person had them. Entering or leaving full screen shows no part
+a source hides.
+
+**Without Backlog** the tab opens with *Backlog was not found on this computer. What you have not
+chosen is off, and turns on once Backlog is set up.* A kind that is off for that reason stands on Off
+with *Not chosen*; picking Off or Backlog saves it as a choice. Backlog may be picked too, and the parts
+then show their own message.
+
+**Backlog set up later** is noticed without a restart. While it is not found, `backlog-area` looks
+again once a minute and when the tab opens. Once it is found, every kind never chosen turns on and a saved
+choice stays. The looking then stops, and nothing turns off by itself in a running window.
+
+`mods/backlog-area/source-choices.js` holds these rules, held by `tests/source-choices.test.mjs`. Which
+parts hide is in `layout-settings.js` and `menu-modes.js`.
 
 #### Repositories
 
@@ -2248,7 +2288,7 @@ and Projects, `backlog-reviews`, the team members' [pull requests](#reviews), an
 area and the tool panes stay as they were. The window starts in Work and keeps the chosen mode until
 it closes. herdr keeps a stack's child across restarts, so the first `backlog-area` copy to start
 selects Work once per app start (`backlog.menuStarted`); a window with the Session area collapsed
-starts in Work too. The bell draws no word, only its icon and the count `backlog.needsYou` holds; Reviews
+starts in Work too. The bell is left out while [questions are off](#sources). It draws no word, only its icon and the count `backlog.needsYou` holds; Reviews
 draws its word and the count of pull requests waiting on the person that `backlog.reviews` holds.
 Every count shows in every mode; a tooltip, herdr's accessible name, reads *Notifications, 4
 waiting* or *Reviews, 3 for you*. The top bar's bell, a

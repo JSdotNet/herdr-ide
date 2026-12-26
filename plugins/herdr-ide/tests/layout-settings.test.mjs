@@ -10,6 +10,8 @@ import {
   SETTINGS_FILE,
   applyTo,
   canTurnOff,
+  effectiveSettings,
+  hiddenBySource,
   isOn,
   layoutCommands,
   settingsFrom,
@@ -17,7 +19,8 @@ import {
   settingsText,
   withPart,
 } from "../mods/backlog-area/layout-settings.js";
-import { AGENT_SETTINGS_COMMAND, SETTINGS_TAB, SETTINGS_TABS, settingsTabFrom } from "../mods/backlog-area/buttons.js";
+import { AGENT_SETTINGS_COMMAND, SETTINGS_TAB, SETTINGS_TABS, SOURCES_COMMAND, settingsTabFrom } from "../mods/backlog-area/buttons.js";
+import { sourcesFrom } from "../mods/backlog-area/sources-settings.js";
 import { AGENTS } from "../mods/backlog-agents/agents.js";
 import { MENU_MODES, MENU_STACK } from "../mods/backlog-area/menu-modes.js";
 
@@ -284,6 +287,64 @@ test("withPart leaves the settings it is given unchanged", () => {
   assert.equal(isOn(s, "queue"), true);
 });
 
+// --- 4b. The parts a source hides ------------------------------------------------------------------
+
+const sourcesWith = (kind, value) => sourcesFrom({ [kind]: value }, true);
+
+test("each kind off hides its parts alone, and on again brings back what the person had", () => {
+  const expected = { questions: [], entries: [], queue: ["queue"], sessions: [] };
+  const person = off("topbar", "changes");
+  for (const [kind, parts] of Object.entries(expected)) {
+    const sources = sourcesWith(kind, "off");
+    assert.deepEqual(PARTS.filter((p) => hiddenBySource(sources, p.id)).map((p) => p.id), parts, kind);
+    const hidden = effectiveSettings(person, sources);
+    assert.deepEqual(PARTS.filter((p) => !isOn(hidden, p.id)).map((p) => p.id), ["topbar", "changes", ...parts], kind);
+    const before = applyTo(fresh(), layoutCommands(person, fresh()));
+    const without = applyTo(before, layoutCommands(person, before, { sources }));
+    for (const id of parts) assert.equal(find(without, id).hidden, true);
+    const back = applyTo(without, layoutCommands(person, without, { sources: sourcesWith(kind, "backlog") }));
+    assert.deepEqual(back, before, `${kind} on again`);
+  }
+  assert.deepEqual(person, off("topbar", "changes"), "the person's settings are untouched");
+  assert.deepEqual(effectiveSettings(person, null), person, "nothing is hidden before the sources are read");
+});
+
+test("a source off hides a collapsed Queue's rail too, and a second run does nothing", () => {
+  const collapsed = fresh();
+  find(collapsed, "queue").hidden = true;
+  find(collapsed, "queue-rail").hidden = false;
+  const sources = sourcesWith("queue", "off");
+  const commands = layoutCommands(settingsFrom(null), collapsed, { sources });
+  assert.deepEqual(commands, [cmd("layout.hide", { id: "queue-rail" })]);
+  assert.deepEqual(layoutCommands(settingsFrom(null), applyTo(collapsed, commands), { sources }), []);
+});
+
+test("a source on again leaves a part the person turned off, and a collapsed one, as they are", () => {
+  const sources = sourcesWith("queue", "backlog");
+  const gone = applyTo(fresh(), layoutCommands(off("queue"), fresh()));
+  assert.deepEqual(layoutCommands(off("queue"), gone, { sources }), []);
+  const collapsed = fresh();
+  find(collapsed, "queue").hidden = true;
+  find(collapsed, "queue-rail").hidden = false;
+  assert.deepEqual(layoutCommands(settingsFrom(null), collapsed, { sources }), []);
+});
+
+test("a source changed under full screen shows nothing until full screen is left", () => {
+  const full = applyTo(fresh(), [cmd("layout.hide", { id: "queue" }), cmd("layout.hide", { id: "sidebar" })]);
+  assert.deepEqual(layoutCommands(settingsFrom(null), full, { sources: sourcesWith("queue", "backlog"), full: true }), []);
+});
+
+test("sources leave a last tool tab on, and a group left with nothing shows its first", () => {
+  const last = off("changes", "devbook", "artifacts", "plan", "delivery", "evidence");
+  for (const kind of ["questions", "entries", "queue", "sessions"]) {
+    assert.equal(isOn(effectiveSettings(last, sourcesWith(kind, "off")), "factory"), true, kind);
+  }
+  const none = { parts: Object.fromEntries(PARTS.map((p) => [p.id, p.stack !== "tool-tabs"])) };
+  const shown = effectiveSettings(none, sourcesWith("queue", "off"));
+  assert.equal(isOn(shown, "changes"), true);
+  assert.equal(isOn(shown, "devbook"), false);
+});
+
 // --- 5. The dialog's entry points -----------------------------------------------------------------
 
 test("backlog-area opens as a dialog from the palette", () => {
@@ -305,11 +366,11 @@ test("the Menu footer opens the dialog beside Settings", () => {
   assert.ok(fs.existsSync(path.join(AREA, "layout.svg")));
 });
 
-// --- 6. One Backlog settings dialog: Layout, Agents, Repositories, Mods ----------------------------------------
+// --- 6. One Backlog settings dialog: Layout, Agents, Repositories, Sources, Mods ----------------------------------------
 
 test("the dialog opens on the tab asked for just before, else Layout", () => {
   const now = 1_000_000;
-  assert.deepEqual([...SETTINGS_TABS], ["layout", "agents", "repositories", "mods"]);
+  assert.deepEqual([...SETTINGS_TABS], ["layout", "agents", "repositories", "sources", "mods"]);
   assert.equal(settingsTabFrom(undefined, now), "layout");
   assert.equal(settingsTabFrom({ tab: "agents", at: now - 500 }, now), "agents");
   assert.equal(settingsTabFrom({ tab: "agents", at: now - 60_000 }, now), "layout", "a stale ask is ignored");
@@ -332,6 +393,21 @@ test("the palette's Backlog agents settings and the Agents gear open the dialog'
   const agentsMain = fs.readFileSync(path.join(agentsDir, "main.js"), "utf8");
   assert.ok(agentsMain.includes(`const SETTINGS_TAB = "${SETTINGS_TAB}"`), "the gear writes the key the dialog reads");
   assert.match(agentsMain, /setShared\(SETTINGS_TAB, \{ tab: "agents"[^}]*\}\);\s*run\("mod\.open", \{ name: "backlog-area" \}\)/);
+});
+
+test("the palette's Backlog sources opens the dialog's Sources tab", () => {
+  const area = JSON.parse(fs.readFileSync(path.join(AREA, "mod.json"), "utf8"));
+  assert.equal(area.palette.find((e) => e.title === "Backlog sources")?.command, `backlog-area.${SOURCES_COMMAND}`);
+  const main = fs.readFileSync(path.join(AREA, "main.js"), "utf8");
+  assert.match(main, /command === SOURCES_COMMAND\) openSettings\(SOURCES_TAB\)/);
+});
+
+test("the Layout tab draws a part a source hides off, with no click", () => {
+  const main = fs.readFileSync(path.join(AREA, "main.js"), "utf8");
+  const drawn = main.slice(main.indexOf("if (hiddenBySource(all, part.id))"), main.indexOf("const locked = on"));
+  assert.match(drawn, /"Off in Sources"/);
+  assert.match(drawn, /switchView\(t, false\)/);
+  assert.doesNotMatch(drawn, /on_click/);
 });
 
 test("the Agents tab lists backlog-agents' agents, by key, title and the plugin each requires", () => {
