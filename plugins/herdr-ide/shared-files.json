@@ -1,23 +1,36 @@
 [
   {
-    "original": "mods/backlog-queue/backlog.js",
+    "original": "mods/backlog-area/sources.js",
     "copies": [
-      "mods/backlog-chat/backlog.js",
-      "mods/backlog-delivery/backlog.js",
-      "mods/backlog-notify/backlog.js",
-      "mods/backlog-topbar/backlog.js"
+      "mods/backlog-chat/sources.js",
+      "mods/backlog-delivery/sources.js",
+      "mods/backlog-notify/sources.js",
+      "mods/backlog-queue/sources.js",
+      "mods/backlog-topbar/sources.js"
     ],
     "why": "Every mod that calls Backlog uses one client; the Delivery tab also finds with it whether the app is set up."
   },
   {
+    "original": "mods/backlog-area/sources-settings.js",
+    "copies": [
+      "mods/backlog-chat/sources-settings.js",
+      "mods/backlog-delivery/sources-settings.js",
+      "mods/backlog-notify/sources-settings.js",
+      "mods/backlog-queue/sources-settings.js",
+      "mods/backlog-topbar/sources-settings.js"
+    ],
+    "why": "The kinds of data and the person's choice per kind, which sources.js imports."
+  },
+  {
     "original": "mods/backlog-queue/answer-in-time.js",
     "copies": [
+      "mods/backlog-area/answer-in-time.js",
       "mods/backlog-chat/answer-in-time.js",
       "mods/backlog-delivery/answer-in-time.js",
       "mods/backlog-notify/answer-in-time.js",
       "mods/backlog-topbar/answer-in-time.js"
     ],
-    "why": "The time limit of backlog.js, which imports it."
+    "why": "The time limit of sources.js, which imports it."
   },
   {
     "original": "mods/backlog-agents/agent-settings.js",

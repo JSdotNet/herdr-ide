@@ -7,7 +7,7 @@
 //   takes the dialog's published reading when that is newer (./topbar.js). A click opens the
 //   Agent Usage dialog.
 // - The bell is the needs-you poller: it reads list_needs_you every POLL_MS under the Herdr mods
-//   grant (./backlog.js), publishes backlog.needsYou for the menu mods' badges, the menu's
+//   grant (./sources.js), publishes backlog.needsYou for the menu mods' badges, the menu's
 //   bell mode and the chat (./needs-you.js, backlog-notify's own, byte for byte), raises a
 //   herdr notification for each new question and shows the count. Its click and a toast's click
 //   (notification-<id>) pick the question (pickOf: the toast's own, else the list's first row) and
@@ -38,7 +38,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { mkdir } from "fs/promises";
 import { theme, props, shared, setShared, notify, checking, nextCommand, exec, appHome, home, run, terminals, panes, spaces, readTextFile, writeTextFile, window as app } from "herdr";
-import { BacklogClient } from "./backlog.js";
+import { BacklogClient } from "./sources.js";
 import { badge, fonts, palette } from "./backlog-theme.js";
 import { SHARED, PICKED, OPEN_PAGE, FILTER, ALL, publish, unreachable, fresh, toast, bellLabel, pickOf, aliasesOf, sessionNames, revealing } from "./needs-you.js";
 import { REPOSITORIES_CHANGED, readList } from "./repositories.js";

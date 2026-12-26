@@ -1,7 +1,7 @@
 // Notifications: the questions Backlog holds open for the person — a Claude session's, through the
 // question relay (local ADR 0094 §9), a delivery run's gate, a long-running agent's `ask` — listed in
 // the Menu and answered on a page of the Session area. Data comes from Backlog's MCP listener under
-// the Herdr mods grant (./backlog.js, the same file as backlog-queue's); which terminal runs a
+// the Herdr mods grant (./sources.js, the same file as backlog-area's); which terminal runs a
 // delivery run, from the run files on this computer (./runs.js).
 //
 // The top bar's bell (backlog-topbar) polls list_needs_you, publishes backlog.needsYou and raises
@@ -31,7 +31,7 @@ import { exists, readdir, readFile } from "fs/promises";
 import { theme, props, shared, setShared, checking, exec, home, layout, panes, readTextFile, run, terminals, agents, focused, window as app, appHome } from "herdr";
 import { SELECTED, candidates, findNode, reviewSteps, runOf, selection, terminalOf } from "./review.js";
 import { CONTENT, shownTabs, toolKey } from "./tool-tabs.js";
-import { BacklogClient } from "./backlog.js";
+import { BacklogClient } from "./sources.js";
 import { claudeFiles } from "./claude-files.js";
 import { RunFiles, placesOf } from "./runs.js";
 import { chip, design, fonts, message, palette, state } from "./backlog-theme.js";

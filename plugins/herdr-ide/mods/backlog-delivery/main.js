@@ -17,7 +17,7 @@
 //
 // The runs come from the run files on this computer (./runs.js), so both tabs work while the Backlog
 // app is closed: a worktree's runs are listed every LIST_MS, and the shown run's files re-read every
-// TICK_MS. Neither reads from the Backlog app: ./backlog.js finds whether it is set up, which Open in
+// TICK_MS. Neither reads from the Backlog app: ./sources.js finds whether it is set up, which Open in
 // Backlog is drawn by, and sends it the person's Approve on a gate it asks them about. The plan file is as fresh as its last write, so an entry's merged pull request
 // or open run counts over it; with no file the tab lists the plan's sessions. A plan's sessions are the
 // sub-agents its transcript holds (backlog-desktop execute-plan,
@@ -31,7 +31,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { readFile, readdir, exists } from "fs/promises";
 import os from "os";
 import { agents, appHome, checking, exec, focused, hc, home, panes, props, readTextFile, run, settings, setShared, shared, terminals, theme, window as app } from "herdr";
-import { BacklogClient } from "./backlog.js";
+import { BacklogClient } from "./sources.js";
 import { claudeFiles } from "./claude-files.js";
 import { openBacklogLink } from "./open-link.js";
 import { RunFiles } from "./runs.js";

@@ -25,6 +25,20 @@ test("a file is listed once, as an original or as a copy", () => {
   assert.deepEqual(all.filter((file, i) => all.indexOf(file) !== i), []);
 });
 
+// Read from the folders, so a mod that starts calling Backlog is held to the one client unlisted.
+test("every mod that calls Backlog holds the one client and its settings, unchanged", () => {
+  const mods = fs.readdirSync(path.join(ROOT, "mods")).map((mod) => `mods/${mod}`);
+  const has = (mod, file) => fs.existsSync(path.join(ROOT, mod, file));
+  const calling = mods.filter((mod) => has(mod, "main.js") && text(`${mod}/main.js`).includes("new BacklogClient("));
+  assert.ok(calling.length > 0);
+  for (const file of ["sources.js", "sources-settings.js"]) {
+    const holding = mods.filter((mod) => has(mod, file));
+    assert.deepEqual(calling.filter((mod) => !holding.includes(mod)), [], `${file} is missing`);
+    for (const mod of holding) assert.equal(text(`${mod}/${file}`), text(`mods/backlog-area/${file}`), `${mod}/${file}`);
+  }
+  assert.deepEqual(mods.filter((mod) => has(mod, "backlog.js")), []);
+});
+
 // Every mod imports the Backlog theme as ./backlog-theme.js, so each local mod in mods.lock.json
 // carries theme/backlog-theme.js, which theme/generate.mjs writes and copies.
 const localMods = JSON.parse(fs.readFileSync(path.join(ROOT, "mods.lock.json"), "utf8"))
