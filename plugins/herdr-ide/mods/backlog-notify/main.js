@@ -6,7 +6,7 @@
 //
 // The top bar's bell (backlog-topbar) polls list_needs_you, publishes backlog.needsYou and raises
 // the toasts; its click, a toast's click and the palette open the page. This mod polls nothing on
-// its own. One mod, two copies:
+// its own, and with `questions` off it reads and draws nothing. One mod, two copies:
 // - props { role: "menu" }: the menu's bell mode (backlog-area's menu-modes.js), with no header of
 //   its own under the mode switcher (./notifications.js sectionsOf): the filters (a project
 //   dropdown; All, Approvals, Questions), kept in backlog.notificationFilter; then the open
@@ -36,7 +36,7 @@ import { claudeFiles } from "./claude-files.js";
 import { RunFiles, placesOf } from "./runs.js";
 import { chip, design, fonts, message, palette, state } from "./backlog-theme.js";
 import { SHARED, MOD, PICKED, OPEN_PAGE, FILTER, ALL, LABELS, without, answerArgs, kindOf, metaOf, projectOf, sourceOf, CLAUDE_CODE, MAX_DOTS } from "./needs-you.js";
-import { ANSWER_PLACEHOLDER, FROM, NO_PROJECT, answerField, currentOf, evidenceOf, reviewTabs, leftPick, linkTarget, listOf, moved, nextAfterAnswer, pageEmpty, pageOrder, pageShown, refiltered, sectionsOf, settledPick } from "./notifications.js";
+import { ANSWER_PLACEHOLDER, FROM, NO_PROJECT, answerField, currentOf, evidenceOf, reviewTabs, leftPick, linkTarget, listOf, moved, nextAfterAnswer, pageEmpty, pageOrder, pageShown, partOf, picking, readQuestions, refiltered, sectionsOf, settledPick, unread } from "./notifications.js";
 import { openAtFirst, splitBody, toggled } from "./stages.js";
 import { unexpectedOf } from "./unexpected.js";
 
@@ -53,24 +53,24 @@ const AGES_MS = 30_000;
 export default class Notifications extends View {
   init(_props, cx) {
     const p = props() ?? {};
-    this.role = p.role === "menu" ? "menu" : p.view === "question" ? "page" : null;
+    this.client = new BacklogClient(p.build, (ms) => cx.sleep(ms));
+    // Whether questions come from Backlog; false until the settings are read.
+    this.asks = false;
     // The bell mode's folded groups, by project key, and whether its project dropdown is open.
     this.folded = new Set();
     this.dropping = false;
-    if (this.role === "menu" && !checking()) {
-      cx.timer.every(AGES_MS, (cx) => { if (app()?.visible !== false) cx.notify(); });
+    const page = partOf(p, true) === "page";
+    if (!checking()) {
+      this.heed(cx, page);
+      cx.timer.every(TICK_MS, (cx) => this.heed(cx, page));
+      if (!page) cx.timer.every(AGES_MS, (cx) => { if (app()?.visible !== false) cx.notify(); });
     }
-    if (this.role !== "page") return;
-    this.client = new BacklogClient(p.build, (ms) => cx.sleep(ms));
-    // Every question list_needs_you answered; `open` is those the filters let through, in the list's order.
-    this.all = [];
-    this.loaded = false;
-    this.problem = null;
+    if (!page) return;
+    // `all`: every question list_needs_you answered; `open` is those the filters let through, in the list's order.
+    Object.assign(this, unread());
     this.sending = false;
     this.picked = [];
     this.busy = 0;
-    this.readAt = 0;
-    this.nextAt = 0;
     // The question whose choices and words the page holds, and the one it selected the session for.
     this.answering = null;
     this.linked = null;
@@ -79,9 +79,19 @@ export default class Notifications extends View {
     this.input = InputState.new({ placeholder: ANSWER_PLACEHOLDER });
     this.input.on("change", (_e, cx) => { this.problem = null; cx.notify(); });
     this.input.on("submit", (_e, cx) => this.send(cx));
-    if (checking()) return;
-    this.tick(cx);
-    cx.timer.every(TICK_MS, (cx) => this.tick(cx));
+  }
+
+  // Every tick of either copy: with `questions` off the page forgets what it read, and nothing draws.
+  heed(cx, page) {
+    if (app()?.visible === false) return;
+    cx.spawn(async (cx) => {
+      const was = this.asks;
+      this.asks = await this.client.follows("questions");
+      if (this.asks !== was) cx.notify();
+      if (!page) return;
+      if (!this.asks) Object.assign(this, unread());
+      this.tick(cx);
+    });
   }
 
   shown() {
@@ -95,10 +105,10 @@ export default class Notifications extends View {
 
   // While the page shows: reads Backlog when due or when the pick is not among what it read, and
   // selects the shown question's session once per question. Hidden, it forgets the question it
-  // selected for, so coming back selects again, and releases a selection that follows nothing.
+  // selected for, so coming back selects again, and releases a selection that follows nothing; so it
+  // does with `questions` off.
   tick(cx) {
-    if (app()?.visible === false) return;
-    if (!this.shown()) {
+    if (!this.asks || !this.shown()) {
       this.linked = null;
       if (leftPick(shared(SELECTED), false)) setShared(SELECTED, null);
       return;
@@ -117,8 +127,10 @@ export default class Notifications extends View {
     const pickedAt = shared(PICKED)?.at ?? null;
     cx.spawn(async (cx) => {
       try {
-        const listed = await this.client.call("list_needs_you");
-        this.all = listed?.questions ?? [];
+        const questions = await readQuestions(this.client);
+        if (!questions) return;
+        this.all = questions;
+        this.loaded = true;
         if (!this.sending) this.problem = null;
         // A pick answered elsewhere, or none: the page settles it on the question it shows, so the
         // highlighted row is that one and the next read waits its turn.
@@ -129,9 +141,9 @@ export default class Notifications extends View {
         this.client.forget();
         this.nextAt = Date.now() + RETRY_MS;
         this.problem = String(e?.message ?? e);
+        this.loaded = true;
       } finally {
         this.readAt = Date.now();
-        this.loaded = true;
         if (this.busy === started) this.busy = 0;
         this.follow(cx);
         cx.notify();
@@ -216,13 +228,10 @@ export default class Notifications extends View {
   }
 
   pick(id, cx) {
-    const spec = this.current().question?.answer;
-    if (spec?.allowMultiple) this.picked = this.picked.includes(id) ? this.picked.filter((c) => c !== id) : [...this.picked, id];
-    else this.picked = this.picked[0] === id ? [] : [id];
+    const { picked, answers } = picking(this.current().question?.answer, this.picked, id, this.input.value());
+    this.picked = picked;
     this.problem = null;
-    // A single-pick question with no text to add is answered by the pick itself.
-    const choice = spec?.choices.find((c) => c.id === id);
-    if (!spec?.allowMultiple && !choice?.takesText && !this.input.value().trim() && this.picked.length) return this.send(cx);
+    if (answers) return this.send(cx);
     cx.notify();
   }
 
@@ -478,16 +487,8 @@ export default class Notifications extends View {
     const list = listOf(shared(SHARED), shared(FILTER) ?? ALL, shared(PICKED));
     const sections = sectionsOf(list);
     const rows = sections.find((s) => s.part !== "filters");
-    return v_flex()
-      .id("backlog-notifications")
-      .size_full()
-      .px(4)
-      .py(4)
-      .gap(2)
-      .bg(t.chrome)
-      .font_family(fonts.base)
-      .text_size(13)
-      .text_color(t.foreground)
+    return v_flex().id("backlog-notifications").size_full().px(4).py(4).gap(2).bg(t.chrome)
+      .font_family(fonts.base).text_size(13).text_color(t.foreground)
       .when(sections[0].part === "filters", (el) => el.child(this.filters(t, list)))
       .child(v_flex().id("notifications-rows").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
         .when(rows.part === "empty", (el) => el.child(div().px(8).py(4).text_size(rows.size).text_color(t.muted).child(rows.text)))
@@ -496,8 +497,7 @@ export default class Notifications extends View {
 
   render() {
     const t = palette(theme());
-    if (this.role === "menu") return this.menuView(t);
-    if (this.role === "page") return this.pageView(t);
-    return div();
+    const part = partOf(props(), this.asks);
+    return part === "menu" ? this.menuView(t) : part === "page" ? this.pageView(t) : div();
   }
 }

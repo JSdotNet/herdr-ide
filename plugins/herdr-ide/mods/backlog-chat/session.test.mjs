@@ -1,7 +1,8 @@
 // node --test plugins/herdr-ide/mods/backlog-chat/session.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { followed, titleParts, stateWord, subtitle, sessionTitle, dispatched, repositoryFor, questionsFor, bellSaysNone, pickBlocker, pinnedPrompts, promptLine, SETTINGS, NO_CLAUDE } from "./session.js";
+import { backlogWith } from "../../tests/fixtures/backlog-machine.mjs";
+import { followed, titleParts, stateWord, subtitle, sessionTitle, dispatched, repositoryFor, questionsFor, bellSaysNone, pickBlocker, pinnedPrompts, promptLine, SETTINGS, NO_CLAUDE, readQuestions, readSessions } from "./session.js";
 import builtins from "./commands.js";
 
 const agents = [{ address: "t1", tab: "a" }, { address: "t2", tab: "b" }];
@@ -210,4 +211,33 @@ test("a prompt's line: on one line, a plan entry by its title", () => {
   assert.equal(promptLine(`/backlog-tools:run-plan-item entry \`${id}\`:`), `/backlog-tools:run-plan-item entry \`${id}\`:`);
   assert.equal(promptLine("Backlog plan item `a` of plan `p`.\n\nTitle this session `p:2 - Add export` before you start."), "p:2 - Add export");
   assert.equal(promptLine("x".repeat(5000)).length, 400);
+});
+
+test("sessions on names the header from Backlog; off asks nothing and leaves herdr's title and space", async () => {
+  const header = (titles) => [sessionTitle(titles ?? [], "s1", "claude"), repositoryFor(titles ?? [], "s1") ?? "space"];
+  const on = backlogWith([], { list_sessions: { sessions: listed } });
+  assert.deepEqual(header(await readSessions(on.client)), ["Backlog import plan entry", "JSdotNet/Backlog"]);
+  const off = backlogWith(["sessions"], { list_sessions: { sessions: listed } });
+  const titles = await readSessions(off.client);
+  assert.equal(titles, null);
+  assert.deepEqual(header(titles), ["claude", "space"]);
+  assert.deepEqual(off.sent, []);
+});
+
+test("questions on reads this session's questions; off asks nothing and gives no card", async () => {
+  const mine = { id: "q1", createdAt: "2026-12-26T01:00:00Z", subject: { context: "sessions", type: "session", id: "s1" } };
+  const answers = { list_needs_you: { questions: [mine, { ...mine, id: "q2", subject: null }] } };
+  assert.deepEqual(await readQuestions(backlogWith([], answers).client, "s1"), [mine]);
+  const off = backlogWith(["questions"], answers);
+  assert.equal(await readQuestions(off.client, "s1"), null);
+  assert.deepEqual(off.sent, []);
+});
+
+test("a read under way when its kind goes off is dropped", async () => {
+  const b = backlogWith([], {
+    list_sessions: () => { b.turn("sessions", "off"); return { sessions: listed }; },
+    list_needs_you: () => { b.turn("questions", "off"); return { questions: [] }; },
+  });
+  assert.equal(await readSessions(b.client), null);
+  assert.equal(await readQuestions(b.client, "s1"), null);
 });

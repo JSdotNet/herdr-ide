@@ -97,16 +97,35 @@ export class BacklogClient {
     this.sources = sourcesFrom(this.choices, choosesAll(this.choices) || await backlogSetUp());
   }
 
-  // Rejects unless `name`'s kind is on, by settings no newer stamp has overtaken.
-  async allow(name) {
-    const kind = KIND_OF[name];
-    if (!kind) throw new TypeError(`${name} has no kind in sources-settings.js.`);
+  // Settles once the settings are read and no newer stamp has overtaken them.
+  async current() {
     let read;
     do {
       read = this.look();
       await read;
     } while (read !== this.look());
-    if (!this.on(kind)) throw new SourceOff(kind);
+  }
+
+  // Whether `kind` comes from Backlog, by the settings as they stand now rather than as last read.
+  async follows(kind) {
+    await this.current();
+    return this.on(kind);
+  }
+
+  // Rejects unless `name`'s kind is on.
+  async allow(name) {
+    const kind = KIND_OF[name];
+    if (!kind) throw new TypeError(`${name} has no kind in sources-settings.js.`);
+    if (!(await this.follows(kind))) throw new SourceOff(kind);
+  }
+
+  // A read that follows its kind: what call answers ({} for nothing), or null when the kind is off,
+  // also when it went off while the answer or the failure was on its way.
+  async read(name, args = {}) {
+    const got = await this.call(name, args).then((answer) => ({ answer: answer ?? {} }), (error) => ({ error }));
+    if (got.error instanceof SourceOff || !(await this.follows(KIND_OF[name]))) return null;
+    if (got.error) throw got.error;
+    return got.answer;
   }
 
   // The builds whose settings carry the grant: { folder, debug, grant, port }.

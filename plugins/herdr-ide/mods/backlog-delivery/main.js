@@ -18,7 +18,8 @@
 // The runs come from the run files on this computer (./runs.js), so both tabs work while the Backlog
 // app is closed: a worktree's runs are listed every LIST_MS, and the shown run's files re-read every
 // TICK_MS. Neither reads from the Backlog app: ./sources.js finds whether it is set up, which Open in
-// Backlog is drawn by, and sends it the person's Approve on a gate it asks them about. The plan file is as fresh as its last write, so an entry's merged pull request
+// Backlog is drawn by, and sends it the person's Approve on a gate it asks them about, while questions
+// come from Backlog. The plan file is as fresh as its last write, so an entry's merged pull request
 // or open run counts over it; with no file the tab lists the plan's sessions. A plan's sessions are the
 // sub-agents its transcript holds (backlog-desktop execute-plan,
 // ~/.claude/projects/<folder>/<session>/subagents/agent-*.meta.json) and the herdr terminals under it
@@ -560,8 +561,7 @@ export default class DeliveryTab extends View {
           shown: shownRun,
           status: () => agents().find((a) => a.address === address)?.status,
           again: (r) => runFiles.again(r),
-          // A listener that moved is looked for again on the next press.
-          answer: (args) => this.backlog.call("answer_question", args).catch((e) => { this.backlog.forget(); throw e; }),
+          backlog: this.backlog,
           read: async () => { const r = await hc(["read", address]).catch(() => null); return r && !r.code ? r.stdout ?? "" : null; },
           send: async (text) => { const r = await hc(["send", address, text]); if (r?.code) throw new Error((r.stderr || "hc send failed").trim()); },
         });

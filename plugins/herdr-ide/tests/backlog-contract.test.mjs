@@ -34,7 +34,7 @@ const backlog = process.env.BACKLOG_SOURCE;
 const skip = backlog ? false : "no Backlog source: set BACKLOG_SOURCE to a Backlog checkout";
 const read = (file) => fs.readFileSync(path.join(backlog, file), "utf8");
 
-// Every Backlog tool a mod calls, as `call("name"` or `backlog.call("name"` in its own sources.
+// Every Backlog tool a mod calls, as `call("name"` or `read("name"` in its own sources.
 function calledTools() {
   const calls = new Map();
   const mods = path.join(PLUGIN, "mods");
@@ -42,7 +42,7 @@ function calledTools() {
     const folder = path.join(mods, mod);
     if (!fs.statSync(folder).isDirectory()) continue;
     for (const file of fs.readdirSync(folder).filter((f) => f.endsWith(".js"))) {
-      for (const m of fs.readFileSync(path.join(folder, file), "utf8").matchAll(/\bcall\(\s*"([a-z][a-z0-9_]*)"/g)) {
+      for (const m of fs.readFileSync(path.join(folder, file), "utf8").matchAll(/\b(?:call|read)\(\s*"([a-z][a-z0-9_]*)"/g)) {
         if (!calls.has(m[1])) calls.set(m[1], new Set());
         calls.get(m[1]).add(`${mod}/${file}`);
       }
@@ -75,9 +75,9 @@ test("the Delivery and Plan tabs and Projects read no Backlog tool, and only the
     if (tool === "answer_question") continue;
     for (const at of where) assert.doesNotMatch(at, /^backlog-(delivery|projects)\//, `${at} calls ${tool}`);
   }
-  assert.deepEqual([...calls.get("get_plan_items")], ["backlog-queue/main.js"]);
+  assert.deepEqual([...calls.get("get_plan_items")], ["backlog-queue/queue.js"]);
   const source = (file) => fs.readFileSync(path.join(PLUGIN, "mods", file), "utf8");
-  assert.deepEqual([...source("backlog-delivery/main.js").matchAll(/this\.backlog\.(\w+)/g)].map((m) => m[1]), ["locate", "call", "forget"]);
+  assert.deepEqual([...source("backlog-delivery/main.js").matchAll(/this\.backlog\.(\w+)/g)].map((m) => m[1]), ["locate"]);
   assert.equal([...calls.get("answer_question")].some((at) => at.startsWith("backlog-projects/")), false);
   assert.doesNotMatch(source("backlog-projects/main.js"), /"\.\/sources\.js"|BacklogClient|backlogDown/);
   assert.equal(fs.existsSync(path.join(PLUGIN, "mods", "backlog-projects", "sources.js")), false);

@@ -1,56 +1,13 @@
 // The kinds of Backlog data (mods/backlog-area/sources-settings.js) and the client that keeps to them
-// (sources.js), run against a small stand-in for the herdr functions that client imports.
+// (sources.js), run on the stand-in machine of fixtures/backlog-machine.mjs.
 //   node --test plugins/herdr-ide/tests/sources.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
-import { KINDS, KIND_OF, SOURCES_CHANGED, choicesFrom, sourcesFrom, sourcesPath, sourcesText, startingValue } from "../mods/backlog-area/sources-settings.js";
+import { KINDS, KIND_OF, SOURCES_CHANGED, choicesFrom, sourcesFrom, sourcesText, startingValue } from "../mods/backlog-area/sources-settings.js";
+import { BacklogClient, DEBUG, FILE, GRANTED, INSTALLED, SourceOff, backlogSetUp, backlogWith, client, machine, saved } from "./fixtures/backlog-machine.mjs";
 
-// The machine a test runs on; each stand-in reads it at the call.
-let world;
-globalThis.sourcesTest = () => world;
-const module = (code) => `data:text/javascript,${encodeURIComponent(`const world = () => globalThis.sourcesTest();\n${code}`)}`;
-const STAND_INS = {
-  herdr: module(`
-    export const home = () => "C:/Users/p";
-    export const appHome = () => "C:/herdr";
-    export const shared = (key) => world().shared[key];
-    export const readTextFile = async (path) => world().read(path);
-    export const exec = async (...args) => world().exec(...args);`),
-  "fs/promises": module("export const exists = (path) => world().exists(path);"),
-};
-registerHooks({
-  resolve: (name, context, next) => (context.parentURL?.endsWith("/sources.js") && Object.hasOwn(STAND_INS, name)
-    ? { url: STAND_INS[name], format: "module", shortCircuit: true }
-    : next(name, context)),
-});
-const { BacklogClient, SourceOff, backlogSetUp } = await import("../mods/backlog-area/sources.js");
-
-const FILE = sourcesPath("C:/herdr");
-process.env.LOCALAPPDATA = "C:\\local";
-const INSTALLED = "C:/local/Backlog/settings.json";
-const DEBUG = "C:/local/Backlog.Debug/settings.json";
-const GRANTED = JSON.stringify({ mcpServer: { port: 5999, grants: { herdrMods: "g1" } } });
 const ALL = KINDS.map((k) => k.id);
 
-// A machine with these files. `asked` is each settings.json looked for, `tokens` each helper started
-// and `sent` each tool requested.
-function machine(files = {}, over = {}) {
-  world = {
-    files, shared: {}, asked: [], tokens: [], sent: [],
-    read: (path) => files[path] ?? null,
-    exists: async (path) => { world.asked.push(path); return path in files; },
-    exec: async (_program, args) => { world.tokens.push(args); return { code: 0, stdout: '{"Authorization":"Bearer t"}', stderr: "" }; },
-    ...over,
-  };
-  globalThis.fetch = over.fetch ?? (async (_url, { body }) => {
-    world.sent.push(JSON.parse(body).params.name);
-    return { status: 200, ok: true, text: async () => '{"result":{"structuredContent":{"ok":true}}}' };
-  });
-  return world;
-}
-const client = () => new BacklogClient(null, () => new Promise(() => {}));
-const saved = (sources) => JSON.stringify({ sources });
 const states = (c) => Object.fromEntries(ALL.map((kind) => [kind, c.on(kind) ? "backlog" : "off"]));
 const every = (value) => Object.fromEntries(ALL.map((kind) => [kind, value]));
 
@@ -232,6 +189,31 @@ test("Backlog found on a new stamp turns on what was not chosen and leaves what 
   c.on("queue");
   await c.ready;
   assert.deepEqual(states(c), { ...every("backlog"), questions: "off" });
+});
+
+test("a read answers null once its kind is off, whether it was off already or went off under way", async () => {
+  const b = backlogWith(["queue"], {
+    list_needs_you: () => { b.turn("questions", "off"); return { questions: [1] }; },
+    list_sessions: () => { b.turn("sessions", "off"); throw new Error("closed"); },
+  });
+  assert.equal(await b.client.read("list_deliveries"), null);
+  assert.deepEqual(b.sent, []);
+  assert.equal(await b.client.read("list_needs_you"), null, "an answer");
+  assert.equal(await b.client.read("list_sessions"), null, "a failure");
+  assert.deepEqual(b.sent, ["list_needs_you", "list_sessions"]);
+});
+
+test("a read of a kind that is on answers as a call does, and fails as one", async () => {
+  const b = backlogWith([], { list_sessions: { sessions: [1] }, list_deliveries: () => { throw new Error("closed"); } });
+  assert.deepEqual(await b.client.read("list_sessions"), { sessions: [1] });
+  await assert.rejects(b.client.read("list_deliveries"), /closed/);
+});
+
+test("follows answers by the settings a new stamp brought", async () => {
+  const b = backlogWith([]);
+  assert.equal(await b.client.follows("queue"), true);
+  b.turn("queue", "off");
+  assert.equal(await b.client.follows("queue"), false);
 });
 
 test("locate answers whatever the settings say", async () => {
