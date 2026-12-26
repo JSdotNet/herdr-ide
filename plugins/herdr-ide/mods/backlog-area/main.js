@@ -9,11 +9,11 @@
 // instead the Menu's footer: one row, Add machine with the layout settings and Settings buttons
 // beside it. With props.modes (the Menu's header) the strip starts with the Menu's mode switcher
 // (./menu-modes.js), left of its buttons, and the Menu's rail draws one icon per mode with its count.
-// Opened as an overlay it is the Backlog settings dialog, in four tabs (./buttons.js SETTINGS_TABS).
+// Opened as an overlay it is the Backlog settings dialog, in five tabs (./buttons.js SETTINGS_TABS).
 // Layout (that button, or the palette's "Backlog layout settings", the way back while the Menu is
 // off): a switch per part of the layout (./layout-settings.js), kept in
-// <app home>/backlog/layout-settings.json and applied at once; the session header applies the stored
-// settings once per app start. Agents (the Agents header's gear, or the palette's "Backlog agents
+// <app home>/backlog/layout-settings.json and applied at once; the first copy to start applies the
+// stored settings once per app start. Agents (the Agents header's gear, or the palette's "Backlog agents
 // settings"): each long-running agent's folder, the accounts — Claude config folders a start runs
 // under, with the account each agent, each repository and each profile uses — and the permission
 // profiles, kept in <app home>/backlog/agent-settings.json (./agent-settings.js, backlog-agents'
@@ -22,7 +22,9 @@
 // Stop all, kept in <app home>/backlog/quotas.json (./quotas.js). Repositories: the IDE's own list of
 // repositories, each with its short name, clone folder and whether it is shown, kept in
 // <app home>/backlog/repositories.json (./repositories.js); while it is empty the tab offers the ones
-// the IDE already knows (./find-repositories.js). Mods: the mods'
+// the IDE already knows (./find-repositories.js). Sources: which kinds
+// of data come from Backlog, kept in <app home>/backlog/sources.json (./source-choices.js); a kind that
+// is off hides the parts that show it (./layout-settings.js, ./menu-modes.js). Mods: the mods'
 // self-update (./mods-update.js), offered when the installed herdr-ide plugin is newer than the
 // stamp the last copy left: one click runs the plugin's scripts/install-mods.mjs. Never on its own.
 // With props.stack the strip also draws one tab per child of that stack, by its `title`: herdr-app
@@ -43,9 +45,9 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
 import { exists as fileExists, mkdir, readdir, readFile } from "fs/promises";
 import os from "os";
-import { agents, appHome, checking, closeOverlay, exec, home, layout, nextCommand, panes, pickFolder, focused, props, readTextFile, run, shared, setShared, spaces, terminals, theme, updates, window as app, writeTextFile } from "herdr";
+import { agents, appHome, checking, closeOverlay, exec, home, nextCommand, pickFolder, focused, props, readTextFile, run, shared, setShared, spaces, terminals, theme, updates, window as app, writeTextFile } from "herdr";
 import { badge, button as buttonStyle, fonts, message as messageStyle, palette, sectionHeader } from "./backlog-theme.js";
-import { PARTS, applyTo, canTurnOff, find, isOn, layoutCommands, settingsFrom, settingsPath, settingsText, withPart } from "./layout-settings.js";
+import { PARTS, canTurnOff, effectiveSettings, find, hiddenBySource, isOn, settingsFrom, withPart } from "./layout-settings.js";
 import { COUNT_FIELDS, LABELS as QUOTA_LABELS, TOKEN_FIELDS, parseQuota, quotaShown, quotasFrom, quotasPath, quotasText, withQuota } from "./quotas.js";
 import { newestPluginIn, stampFrom, stampPath, updateState, updateText } from "./mods-update.js";
 import {
@@ -62,17 +64,16 @@ import { PICKED_REVIEW, SELECTED, backToReview, followedSessionName, sessionHead
 import { CONTENT, autoCollapse, emptyLabel, holdsOpen, shownTabs, tabMark, toolKey, warmTab } from "./tool-tabs.js";
 import {
   AGENT_SETTINGS_COMMAND, ANSWER_COMMAND, answerWrites, NEW_SESSION_COMMAND, notificationsCommands, opensNotifications,
-  TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS,
-  REVIEW_COMMAND, REVIEW_VIEW, ACTIVITY_HELD, activityButton, activityOnPage, onPage, sessionTabs, commandCopy, headerButtons, restorableIds, settingsTabFrom,
+  TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS, SOURCES_COMMAND, SOURCES_TAB,
+  REVIEW_COMMAND, REVIEW_VIEW, ACTIVITY_HELD, activityButton, activityOnPage, onPage, sessionTabs, commandCopy, headerButtons, settingsTabFrom,
 } from "./buttons.js";
+import { CHECK_MS, NOT_FOUND } from "./source-choices.js";
+import { FULL, applyLayout, collapse, expand, hidden, loadLayoutSettings, outOfFull, rail, runCommand, saveLayoutSettings, sources, toggleFull, tree } from "./window-layout.js";
 import { unexpectedOf } from "./unexpected.js";
 
 // Reports a bug of this mod that one of its catch blocks holds.
 const unexpected = unexpectedOf("backlog-area", { appHome, checking, exec, readTextFile });
 
-export const AREAS = ["sidebar", "session", "tools", "queue"];
-// The area shown full screen: { area, shown: [ids hidden on the way in], zoomed: pane | null }.
-const FULL = "backlog.full";
 // What backlog-queue publishes for the rail's count.
 const QUEUE = "backlog.queue";
 // What the top bar's bell publishes: the menu's bell counts its `count` (./menu-modes.js).
@@ -82,7 +83,7 @@ const REVIEWS = "backlog.reviews";
 // The Dispatch switch's click, for backlog-queue to carry out: { paused, at }.
 const DISPATCH = "backlog.queue.dispatch";
 const VIEWS = { stack: "views" };
-// The app start whose session header last applied the layout settings. shared() is persisted, so
+// The app start whose first copy last applied the layout settings. shared() is persisted, so
 // the flag holds a token of this start rather than `true`: a restart applies them again. The
 // module runs once for every copy, so START is one token per app start (./menu-modes.js startReset
 // compares it too).
@@ -90,8 +91,6 @@ const APPLIED = "backlog.layoutApplied";
 const START = `${Date.now()}-${Math.random()}`;
 // An account's Claude folder, read wherever it is (./claude-files.js, backlog-agents' copy).
 const claudeFs = claudeFiles({ fs: { readdir, readFile, exists: fileExists }, readTextFile, exec, home: home() });
-
-const rail = (area) => `${area}-rail`;
 
 // The Tool panes' stack, whose tabs the tools header draws.
 const TOOL_TABS = "tool-tabs";
@@ -104,10 +103,6 @@ const WARM_DWELL_MS = 50;
 // How often the Session header checks whether a page (the Notifications page, a pull request's) was
 // opened or left (./buttons.js activityOnPage): any mod's layout.select does either, so there is no one call to hook.
 const PAGE_TICK_MS = 250;
-
-const tree = () => layout();
-const exists = (id) => find(tree(), id) !== null;
-const hidden = (id) => find(tree(), id)?.hidden === true;
 
 // The Tool panes tabs to draw now: the ones Layout settings has on (`on`, not hidden) that have
 // content for what the panes follow — the picked session, a question's own evidence, or the focused
@@ -152,8 +147,6 @@ export function openReview() {
   run("layout.select", { ...REVIEW_VIEW });
 }
 
-const runCommand = (c) => { if (c) run(c.command, c.args); };
-
 // Shows one of the Menu's modes (./menu-modes.js): the stack's child, nothing else, so the Session
 // area and the tool panes stay as they are. From the rail it opens the Menu first.
 function showMode(id, { open = false } = {}) {
@@ -179,87 +172,7 @@ function fitActivity() {
   if (command) run(command.command, command.args);
 }
 
-export function collapse(area) {
-  if (!hidden(area)) run("layout.toggle", { id: area });
-  if (hidden(rail(area))) run("layout.toggle", { id: rail(area) });
-}
-
-export function expand(area) {
-  if (shared(FULL)) leaveFull();
-  if (hidden(area)) run("layout.toggle", { id: area });
-  if (!hidden(rail(area))) run("layout.toggle", { id: rail(area) });
-}
-
-function enterFull(area) {
-  const shown = AREAS.filter((a) => a !== area)
-    .flatMap((a) => [a, rail(a)])
-    .filter((id) => exists(id) && !hidden(id));
-  for (const id of shown) run("layout.hide", { id });
-  // A fixed-width area (the Menu) would keep its px with the rest of the row empty: it takes a
-  // weight while full screen and its px back on the way out.
-  const px = find(tree(), area)?.size?.px ?? null;
-  if (px !== null) run("layout.resize", { id: area, weight: 1 });
-  let zoomed = null;
-  if (area === "session") {
-    const f = focused();
-    const mine = panes().filter((p) => p.tab === f?.tab);
-    const pane = mine.find((p) => p.pane === f?.pane);
-    if (pane && mine.length > 1 && !pane.zoomed) {
-      run("pane.zoom", { pane: pane.pane });
-      zoomed = pane.pane;
-    }
-  }
-  setShared(FULL, { area, shown, zoomed, px });
-}
-
-function leaveFull() {
-  const full = shared(FULL);
-  if (!full) return;
-  if (full.px !== null && full.px !== undefined) run("layout.resize", { id: full.area, px: full.px });
-  for (const id of restorableIds(full.shown, exists)) run("layout.show", { id });
-  if (full.zoomed && panes().find((p) => p.pane === full.zoomed)?.zoomed) run("pane.zoom", { pane: full.zoomed });
-  setShared(FULL, null);
-}
-
-// What an area strip's full screen button does: out of full screen when this area has it, else
-// into it, out of another's first.
-function toggleFull(area) {
-  if (shared(FULL)?.area === area) leaveFull();
-  else {
-    leaveFull();
-    enterFull(area);
-  }
-}
-
 const message = (e) => String(e?.message ?? e);
-
-// The person's layout settings, as stored (`text`, the snapshot a write must still match) and read.
-async function loadLayoutSettings() {
-  const text = await readTextFile(settingsPath(appHome())).catch(() => null);
-  return { text, settings: settingsFrom(text) };
-}
-
-// Keeps the settings, unless the file changed since `text` was read (rejects then).
-async function saveLayoutSettings(text, settings) {
-  const next = settingsText(settings);
-  await mkdir(`${appHome()}/backlog`, { recursive: true });
-  await writeTextFile(settingsPath(appHome()), next, text);
-  return next;
-}
-
-// `tree` is herdr's layout() unless a toggle passes the one leaving full screen leaves.
-function applyLayout(settings, changed = null, tree = layout()) {
-  for (const c of layoutCommands(settings, tree, { changed })) run(c.command, c.args);
-}
-
-// Leaves full screen and answers the layout as it is once out of it: the areas full screen hid are
-// shown again whether or not layout() reflects those commands yet.
-function outOfFull() {
-  const full = shared(FULL);
-  leaveFull();
-  const shown = (full?.shown ?? []).map((id) => ({ command: "layout.show", args: { id } }));
-  return shown.length > 0 ? applyTo(layout(), shown) : layout();
-}
 
 // The installed herdr-ide plugin, the newest in ~/.claude and the accounts' folders, and the
 // mods' stamp, read once per dialog open and after an update: { plugin, state } (./mods-update.js
@@ -431,7 +344,7 @@ const PROFILE_TEXT = {
   entries: ["Entry sessions", "Sessions the orchestrator dispatches and execute-plan starts, each in its own worktree. Its account serves a repository with none of its own, and is New session's default."],
 };
 const MODE_TEXT = { acceptEdits: "Accept edits", auto: "Auto", dontAsk: "Don't ask" };
-const TAB_TEXT = { layout: "Layout", agents: "Agents", repositories: "Repositories", mods: "Mods" };
+const TAB_TEXT = { layout: "Layout", agents: "Agents", repositories: "Repositories", sources: "Sources", mods: "Mods" };
 
 // A muted note under a section or a list.
 const hint = (t, text) => div().flex_none().px(8).pt(2).pb(4).text_size(11).text_color(t.muted).child(text);
@@ -448,8 +361,8 @@ const GUARD = { sidebar: "The last Work list shown: turn the Menu off instead.",
 export default class Area extends View {
   // A dialog copy (props.overlay) is the Backlog settings dialog. Every other copy hears the palette's
   // New session and Backlog agents settings (mod.json), and only the first header or rail shown
-  // (./buttons.js commandCopy) runs them, and the first to start puts the Menu back in Work; the
-  // session header also applies the stored layout settings once per app start.
+  // (./buttons.js commandCopy) runs them. The first to start puts the Menu back in Work and
+  // applies the stored layout settings, once per app start.
   init(_props, cx) {
     const p = props() ?? {};
     if (p.overlay) return this.initDialog(cx);
@@ -474,15 +387,25 @@ export default class Area extends View {
     if (p.area === "session" && !p.rail && !p.footer) {
       cx.timer.every(PAGE_TICK_MS, () => fitActivity());
     }
-    if (p.area === "session" && !p.rail && !p.footer && shared(APPLIED) !== START) {
-      setShared(APPLIED, START);
-      // A start that cannot apply them leaves the layout as herdr restored it.
+    // Whichever copy starts first applies the settings, as resetMenu does: a source hides its parts
+    // with the Session area collapsed too. A start that cannot apply them leaves the layout as herdr
+    // restored it.
+    const applies = shared(APPLIED) !== START;
+    if (applies) setShared(APPLIED, START);
+    cx.spawn(async (cx) => {
+      try {
+        await sources().start();
+        if (applies) applyLayout((await loadLayoutSettings()).settings);
+      } catch (e) { unexpected("apply layout", e); }
+      cx.notify();
+    });
+    cx.timer.every(CHECK_MS, (cx) => {
       cx.spawn(async () => {
         try {
-          applyLayout((await loadLayoutSettings()).settings);
-        } catch (e) { unexpected("apply layout", e); }
+          await sources().check();
+        } catch (e) { unexpected("look for backlog", e); }
       });
-    }
+    });
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
@@ -491,11 +414,16 @@ export default class Area extends View {
         if (mine && commandCopy(tree()) === mine) {
           if (command === NEW_SESSION_COMMAND) openNewSession();
           else if (opensNotifications(command)) {
-            if (command === ANSWER_COMMAND) for (const [key, value] of answerWrites()) setShared(key, value);
-            openNotifications();
+            await sources().start();
+            if (!sources().on("questions")) openSettings(SOURCES_TAB);
+            else {
+              if (command === ANSWER_COMMAND) for (const [key, value] of answerWrites()) setShared(key, value);
+              openNotifications();
+            }
           }
           else if (command === REVIEW_COMMAND) openReview();
           else if (command === AGENT_SETTINGS_COMMAND) openSettings("agents");
+          else if (command === SOURCES_COMMAND) openSettings(SOURCES_TAB);
         }
         // Full screen changes which copies show, so the first shown copy could change between two
         // copies' reads and the toggle run twice. The Tool panes' own strip shows in both states.
@@ -589,6 +517,8 @@ export default class Area extends View {
     // GitHub account per shown repository: gh's accounts (null when gh could not be read: choices
     // show unchecked) and the stored choices; `drop` is the repository whose dropdown is open.
     this.github = { text: null, choices: {}, accounts: null, loaded: false, busy: false, error: null, drop: null };
+    // The Sources tab; what it shows is sources()'s.
+    this.sourcesTabState = { loaded: false, busy: false, error: null };
     if (checking()) return;
     this.tab = settingsTabFrom(shared(SETTINGS_TAB));
     setShared(SETTINGS_TAB, { tab: null, at: 0 });
@@ -596,6 +526,7 @@ export default class Area extends View {
       Object.assign(this.dialog, await loadLayoutSettings(), { loaded: true });
       cx.notify();
     });
+    this.readSources(cx);
     this.newAccount.on("submit", (_e, cx) => { if (cx) this.addAccount(cx); });
     this.newRepository.on("submit", (_e, cx) => { if (cx) this.addRepository(cx); });
     cx.spawn(async (cx) => {
@@ -730,9 +661,63 @@ export default class Area extends View {
     cx.notify();
   }
 
+  // The sources read again, so the tab shows the file as it is and Backlog is looked for.
+  readSources(cx) {
+    const d = this.sourcesTabState;
+    if (d.busy) return;
+    d.busy = true;
+    d.error = null;
+    cx.spawn(async (cx) => {
+      try {
+        await sources().load();
+      } catch (e) {
+        unexpected("apply sources", e);
+        d.error = `Read, but not applied: ${message(e)}. It applies on the next start.`;
+      }
+      Object.assign(d, { loaded: true, busy: false });
+      cx.notify();
+    });
+  }
+
+  chooseSource(cx, kind, value) {
+    const d = this.sourcesTabState;
+    if (d.busy || !d.loaded) return;
+    d.busy = true;
+    d.error = null;
+    cx.spawn(async (cx) => {
+      d.error = await sources().choose(kind, value);
+      d.busy = false;
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  // The Sources tab: per kind of Backlog data its label, its choice, and what hides while it is off.
+  sourcesTab(t) {
+    if (!this.sourcesTabState.loaded) return hint(t, "Reading the sources…");
+    const row = (r) => v_flex().id(`source-${r.id}`).flex_none().py(4)
+      .child(h_flex().flex_none().h(32).px(8).gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_color(r.value === "off" ? t.muted : t.foreground).child(r.label))
+        .when(r.unchosen, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("Not chosen")))
+        .child(this.segmented(t, `source-${r.id}`, [["backlog", "Backlog"], ["off", "Off"]], r.value, (cx, value) => this.chooseSource(cx, r.id, value))))
+      .child(hint(t, r.note));
+    return v_flex().id("backlog-sources").flex_none()
+      .when(sources().setUp === false, (el) => el.child(messageStyle(h_flex().flex_none().mx(8), { tone: "info", marker: div() })
+        .child(div().flex_1().min_w(0).child(NOT_FOUND))))
+      .children(sources().rows().map(row))
+      .child(hint(t, "Off reads nothing of that kind from Backlog and hides what is named under it. A choice applies at once."));
+  }
+
   partRow(t, part) {
-    const settings = this.dialog.settings;
+    const { all } = sources();
+    const settings = effectiveSettings(this.dialog.settings, all);
     const on = isOn(settings, part.id);
+    if (hiddenBySource(all, part.id)) {
+      return h_flex().id(`part-${part.id}`).flex_none().h(32).px(8).gap(8).items_center().opacity(0.5)
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(part.label))
+        .child(div().flex_none().text_size(11).text_color(t.muted).child("Off in Sources"))
+        .child(switchView(t, false));
+    }
     const locked = on && !canTurnOff(settings, part.id);
     const row = h_flex().id(`part-${part.id}`).flex_none().h(32).px(8).gap(8).items_center()
       .when(Boolean(part.parent), (el) => el.pl(26))
@@ -1426,15 +1411,15 @@ export default class Area extends View {
       .children(SETTINGS_TABS.map((id) => h_flex().id(`settings-tab-${id}`).px(12).h(24).gap(6).items_center().rounded(5).cursor_pointer()
         .when(this.tab === id, (el) => el.bg(t.selected).text_color(t.foreground))
         .when(this.tab !== id, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
-        .on_click((_e, cx) => { this.tab = id; cx.notify(); })
+        .on_click((_e, cx) => { this.tab = id; if (id === SOURCES_TAB) this.readSources(cx); cx.notify(); })
         .child(TAB_TEXT[id])
         .when(id === "mods" && ready, (el) => el.tooltip("A mods update is ready").child(div().size(6).rounded_full().bg(t.accent)))));
   }
 
   renderDialog() {
     const t = palette(theme());
-    const error = this.tab === "layout" ? this.dialog.error : this.tab === "agents" ? this.agentSettings.error : this.tab === REPOSITORIES_TAB ? this.repos.error : null;
-    const body = this.tab === "agents" ? this.agentsTab(t) : this.tab === REPOSITORIES_TAB ? this.repositoriesTab(t) : this.tab === "mods" ? this.modsTab(t) : this.layoutTab(t);
+    const error = this.tab === "layout" ? this.dialog.error : this.tab === "agents" ? this.agentSettings.error : this.tab === REPOSITORIES_TAB ? this.repos.error : this.tab === SOURCES_TAB ? this.sourcesTabState.error : null;
+    const body = this.tab === "agents" ? this.agentsTab(t) : this.tab === REPOSITORIES_TAB ? this.repositoriesTab(t) : this.tab === SOURCES_TAB ? this.sourcesTab(t) : this.tab === "mods" ? this.modsTab(t) : this.layoutTab(t);
     return v_flex()
       .id("backlog-settings")
       .size_full()
@@ -1488,7 +1473,7 @@ export default class Area extends View {
   // and count only, each count shown in every mode. A click selects that child of the menu-modes stack.
   // 24 px high, so it fits the 28 px every area header has.
   modesSwitch(t) {
-    const buttons = switcherButtons(tree(), shared(NEEDS_YOU), shared(REVIEWS));
+    const buttons = switcherButtons(tree(), shared(NEEDS_YOU), shared(REVIEWS), sources().on("questions"));
     return h_flex().id("menu-modes-switch").flex_1().min_w(0).p(2).gap(2).rounded(6).bg(t.background)
       .children(buttons.map((b) => h_flex().id(`menu-mode-${b.id}`).flex_auto().min_w(0).h(20).px(4).gap(4)
         .items_center().justify_center().rounded(5).whitespace_nowrap().text_size(11).cursor_pointer()
@@ -1504,7 +1489,7 @@ export default class Area extends View {
   // The collapsed Menu's icons under Expand: one per mode, its count under it; a click opens the
   // Menu in that mode.
   menuRailModes(t) {
-    return railButtons(tree(), shared(NEEDS_YOU), shared(REVIEWS)).map((b) => v_flex().id(`rail-mode-${b.id}`).w(28).py(4).gap(2)
+    return railButtons(tree(), shared(NEEDS_YOU), shared(REVIEWS), sources().on("questions")).map((b) => v_flex().id(`rail-mode-${b.id}`).w(28).py(4).gap(2)
       .items_center().rounded(6).cursor_pointer().tooltip(b.label)
       .when(b.on, (el) => el.bg(t.selected).text_color(t.foreground))
       .when(!b.on, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
