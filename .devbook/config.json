@@ -43,7 +43,7 @@
         },
         ".devbook/_tools/devbook-meta": {
           "from": "1.50.0",
-          "hash": "sha256:8f0215cc7185a749b3492aada4eaeb8d699788969526b63024ef8a6a3125ace8",
+          "hash": "sha256:50a434b1862ff4de79d0a344940661766d68ea5a0a010da75512daf49ff023b6",
           "managed": true
         },
         ".devbook/_tools/scenarios": {
@@ -53,7 +53,7 @@
         },
         ".agents/rules/devbook-arc42.md": {
           "from": "1.50.0",
-          "hash": "sha256:05ddbbaf9c8146df9836fdaf903c6b94d38a66e740a2e5ad5c566beb5e4b6e00",
+          "hash": "sha256:bdf75527f64f100ab241c2d2d17a421e465ce56bcfd8557b6e279a8633a64ac2",
           "managed": true
         },
         ".claude/rules/devbook-arc42.md": {

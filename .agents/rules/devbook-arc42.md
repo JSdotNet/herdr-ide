@@ -397,8 +397,8 @@ other; the block's `## Dependencies` lists its users.
 The `## Technical Debt` section of `11-risks-and-technical-debt.md` lists every
 record, one table row each: a link to the record, the debt in one line, and its
 `severity`, copied from the record. Add or change the row in the same change as
-the record. Why the debt was taken, what it costs, and what resolves it stay in
-the record only.
+the record; the check warns about a record the chapter does not link. Why the
+debt was taken, what it costs, and what resolves it stay in the record only.
 
 Give `tdr/` no index document: a second list there would repeat the chapter's
 table and drift from it. One left from an earlier release still validates; move
