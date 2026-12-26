@@ -48,3 +48,4 @@ in `mods/`.
 | Claude Launcher | `scripts/start-claude.ps1` |
 | Session Hooks | `hooks/` |
 | Review Skills | `skills/pr-walkthrough`, `skills/pr-review` |
+| Project Manager Skill | `skills/project-manager` |

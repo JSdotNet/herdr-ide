@@ -1,9 +1,9 @@
 # herdr-ide
 
 The herdr IDE: the Backlog layout and mods for the herdr desktop app, the `start-claude.ps1`
-launcher, the [pull-request hook](#pull-requests) and two skills,
-[`pr-walkthrough`](#pr-walkthrough) and [`pr-review`](#pr-review). Install it under herdr only. It
-needs no other plugin. The two that add to it live in
+launcher, the [pull-request hook](#pull-requests) and three skills,
+[`pr-walkthrough`](#pr-walkthrough), [`pr-review`](#pr-review) and
+[`project-manager`](#a-project-manager-skill). Install it under herdr only. It needs no other plugin. The two that add to it live in
 [JSdotNet/Backlog](https://github.com/JSdotNet/Backlog):
 
 | Beside it | Adds to the IDE |
@@ -189,6 +189,53 @@ later whole-file draft on that file (`mergeReview` in `assets/remarks-store.mjs`
 `mods/backlog-reviews/remarks.test.mjs`). `review.json` records each run
 and its head commit, an empty one too, and `read` answers `reviewed`: `none`, `current` or
 `outdated`.
+
+## A project manager skill
+
+`skills/project-manager` is the IDE's own project manager, for a person without Backlog. It watches
+one repository and reports; it decides nothing. Backlog's
+[project manager](https://github.com/JSdotNet/Backlog/blob/main/plugins/backlog-herdr/README.md#the-project-manager)
+is the larger one, which also answers questions and decides gates. Start it in a Claude Code session in
+the repository's clone folder; the [Projects](#projects) menu starts Backlog's:
+
+```text
+/loop /herdr-ide:project-manager <owner/name>
+```
+
+Without a name it takes the folder's `origin`, and without an interval it looks every 30 minutes. Each
+round reports in at most five lines, and in one when nothing changed:
+
+- the sessions that wait on the person, with what herdr says they wait on;
+- the sessions that may be stuck: their turn is under way, and their transcript, their sub-agents'
+  included, was silent for 30 minutes;
+- the open pull requests, with their failing or pending checks and conflicts by name;
+- a suggested merge order for the ready ones: no draft, no conflict and no check failing or pending.
+  Those that change the same files come last. A pull request without any check counts as ready.
+
+`assets/look.mjs <owner/name>` does every read of a round and prints JSON. It writes no file and runs
+only `hc ls`, `hc get`, `git rev-parse`, `git remote get-url`, `gh auth token`, `gh pr list` and
+`gh pr view`, the last three as [the account chosen for the repository](#github-account-per-repository).
+What it concludes is in `assets/decide.mjs`. A missing `hc`, `git`, `gh` or GitHub login is named, and
+the rest is still read. Sessions are those the Projects menu lists: long-running agents, review sessions
+and its own tab are left out. A folder belongs to the repository its `origin` names, or without one to
+the repository named like the folder. `tests/project-manager.test.mjs` fails on any other command and on
+any file written.
+
+It never answers a session, starts or stops one, writes to GitHub, or changes a file or branch. The one
+thing it changes is a [note](#chapter-notes) the person left on its own session: it answers the note and
+resolves it when the repository's files settle it, and leaves it open otherwise.
+
+### Replacing it
+
+Another skill can take its place. It gets this from herdr, and must do this:
+
+| Part | Contract |
+| --- | --- |
+| Start | It runs as `/loop /<skill> <owner/name>` in the repository's clone folder, does one round per turn and sets its own pace. It gets nothing else from herdr. |
+| Being found | By the label `backlog.agent=project-manager` that the Projects mod sets on its terminal, never by the skill's name. |
+| Heartbeat | It writes to `<herdr app home>/backlog/project-manager/checked-in/` only when it really decides gates, as Backlog's does. Backlog then leaves the repository's gates and sessions to it. This plugin's own skill never writes there, so gates go to the person. |
+| Notes | It handles the notes left on its own session: a typed line that opens *A review note waits on* and names the commands that read and resolve the note. |
+| Stop all | It does nothing while `stopAll` is `true` in `<herdr app home>/backlog/quotas.json` ([Pickup quotas](#pickup-quotas)). A missing or unreadable file stops nothing. |
 
 ## Install
 
