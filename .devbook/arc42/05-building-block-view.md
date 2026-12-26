@@ -26,6 +26,10 @@ Two things hold for these components that the picture cannot show:
   session stays read-only, and a session not marked as unattended asks the person before it opens a
   pull request.
 
+The model is written by hand, because a generator could not find these relations in the code. The mods never
+import each other: they meet through files, herdr's shared state and commands. A new mod is therefore
+added to the model and to the table below in the same change.
+
 The table says where each component lives in `plugins/herdr-ide`. Every `backlog-` name is a folder
 in `mods/`.
 
