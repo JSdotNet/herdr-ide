@@ -20,6 +20,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
                 launcher = component "Claude Launcher" "Starts Claude Code so that its terminal returns to the same conversation, and marks what kind of session it is." "PowerShell"
                 hooks = component "Session Hooks" "Make an unmarked session ask before it opens a pull request, and hold a review session read-only." "Claude Code hooks, Node.js"
                 reviewSkills = component "Review Skills" "Walk the person through a pull request, and draft remarks on it." "Claude Code skills, Node.js"
+                projectManagerSkill = component "Project Manager Skill" "Watches one repository's sessions and pull requests, and reports on them without Backlog." "Claude Code skill, Node.js"
             }
 
             board = container "herdr-board" "The sample app: a board of cards to rehearse plan runs on." "HTML, JavaScript, Node.js"
@@ -52,6 +53,8 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         system.ide.topBar -> system.ide.usage "Runs its collector for Claude's weekly limit" "Node.js"
         claude -> system.ide.hooks "Asks before each tool call" "PreToolUse hook"
         claude -> system.ide.reviewSkills "Runs in a review session"
+        claude -> system.ide.projectManagerSkill "Runs in a project manager's session"
+        system.ide.projectManagerSkill -> herdr "Reads the terminals and their labels" "hc"
         claude -> system.board "Changes the app in a rehearsed plan run"
 
         # --- starting sessions ---------------------------------------------------
@@ -63,8 +66,9 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         backlogHerdr -> system.ide.layout "Reads the agent settings and quotas the person set" "files in herdr's app home"
         backlogHerdr -> system.ide.toolPanes "Hands over the plan's entries" "plan file"
         backlogHerdr -> system.ide.menu "Hands over the plan's entries" "plan file"
-        system.ide.menu -> backlogHerdr "Offers the orchestrator and project managers"
-        system.ide.menu -> backlogTools "Offers tend-brain and the Goal tracker"
+        system.ide.menu -> system.ide.projectManagerSkill "Starts for a repository, when set as its project manager"
+        system.ide.menu -> backlogHerdr "Offers the orchestrator and project managers, each a setting"
+        system.ide.menu -> backlogTools "Offers tend-brain and the Goal tracker, each a setting"
 
         # --- Backlog's listener --------------------------------------------------
 
@@ -82,6 +86,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         system.ide.menu -> github "Reads the state of each session's pull request" "gh"
         system.ide.sessionViews -> github "Reads the session's pull request" "gh"
         system.ide.reviewSkills -> github "Reads one pull request" "gh"
+        system.ide.projectManagerSkill -> github "Reads the repository's pull requests and their checks" "gh"
         system.ide.reviewSkills -> system.ide.reviews "Hands over the walkthrough and the drafted remarks" "files in herdr's app home"
         system.ide.reviews -> system.ide.toolPanes "Hands over the fetched pull request for its diff"
 
