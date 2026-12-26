@@ -17,11 +17,12 @@ const STAND_INS = {
   "fs/promises": module("export const exists = (path) => world().exists(path);"),
 };
 registerHooks({
-  resolve: (name, context, next) => (context.parentURL?.endsWith("/sources.js") && Object.hasOwn(STAND_INS, name)
+  resolve: (name, context, next) => (/\/(sources|backlog-set-up)\.js$/.test(context.parentURL ?? "") && Object.hasOwn(STAND_INS, name)
     ? { url: STAND_INS[name], format: "module", shortCircuit: true }
     : next(name, context)),
 });
-export const { BacklogClient, SourceOff, backlogSetUp } = await import("../../mods/backlog-area/sources.js");
+export const { BacklogClient, SourceOff } = await import("../../mods/backlog-area/sources.js");
+export const { backlogSetUp } = await import("../../mods/backlog-area/backlog-set-up.js");
 
 export const FILE = sourcesPath("C:/herdr");
 process.env.LOCALAPPDATA = "C:\\local";

@@ -8,9 +8,9 @@
 // opens its pinned tab in the agent's folder — asking for one with the folder picker when none is
 // set; a stopped agent's Start resumes the conversation it had, and a click on its row opens the
 // tab it left. props: { agents?: { <key>: { folder?, pace?, skill? } }, launcher? } (./agents.js).
-// An agent whose skill is another plugin's (`requires`: the orchestrator needs backlog-herdr,
-// tend-brain and the Goal tracker backlog-tools) has a row only while that plugin is in the installed_plugins.json of the Claude
-// folder it starts under, read at start and then at most once a minute; a running agent keeps its row.
+// The skill of each but the assistant is the person's setting (the dialog's Sources tab). An agent has a
+// row only while its skill is on and found in the Claude folder it starts under (./job-skills.js); one
+// the person named that is not found says so in place of Start; a running agent keeps its row.
 //
 // The gear on the header opens the Agents tab of the Backlog settings dialog (backlog-area): a folder
 // and an account per agent, and the permission profile of the long-running agents and of the entry sessions, kept
@@ -23,12 +23,16 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exists, mkdir, readdir, readFile } from "fs/promises";
-import { agents, appHome, checking, exec, hc, home, layout, nextCommand, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile } from "herdr";
-import { AGENTS, LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, resumeIdOf, startArguments, startable, stateOf, stopCommand, terminalOf, tickText, transcriptPath, unlabelledIn } from "./agents.js";
-import { accountFor, ensurePluginCacheFile, settingsFrom, settingsPath, settingsText, withFolder } from "./agent-settings.js";
+import { exists, readdir, readFile } from "fs/promises";
+import { agents, appHome, checking, exec, hc, home, layout, nextCommand, pickFolder, props, readTextFile, run, setShared, shared, spaces, terminals, theme } from "herdr";
+import { LABEL, agentsFrom, lastTickOf, needsYou, newTranscriptId, resumeIdOf, runs, startArguments, startable, stateOf, stopCommand, terminalOf, tickText, transcriptPath, unlabelledIn } from "./agents.js";
+import { accountFor, withFolder } from "./agent-settings.js";
 import { claudeFiles } from "./claude-files.js";
-import { installedFor, shownAgents } from "./installed-plugins.js";
+import { installedFor, shownAgents, startProblem } from "./installed-plugins.js";
+import { JobSkills } from "./job-skills.js";
+import { loadSettings, pluginCacheFile, saveSettings } from "./settings-files.js";
+import { SOURCES_CHANGED, sourcesPath } from "./sources-settings.js";
+import { backlogSetUp } from "./backlog-set-up.js";
 import { badge, button, fonts, hoverButton, hoverItem, message as messageStyle, palette, row as rowStyle, sectionHeader } from "./backlog-theme.js";
 import { unexpectedOf } from "./unexpected.js";
 
@@ -46,8 +50,8 @@ const START_MS = 30_000;
 const PIN_MS = 120_000;
 // The last working start seen per agent, { <key>: { address, at } }, kept across window restarts.
 const TICKS = "backlog-agents.ticks";
-// How often the installed plugins are read again: a folder outside home costs an exec per file.
-const INSTALLED_MS = 60_000;
+// How often a change of the skills' setting is looked for.
+const FOLLOW_MS = 2_000;
 const DOT = { working: "working", starting: "working", blocked: "blocked", done: "done", idle: "idle" };
 // An account's Claude folder, read wherever it is (./claude-files.js).
 const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
@@ -69,34 +73,13 @@ function readTicks() {
 const failure = (e) => ({ code: 1, stderr: String(e?.message ?? e) });
 const message = (e) => String(e?.message ?? e);
 
-// herdr's file access, as ./agent-settings.js takes it.
-const files = {
-  read: (path) => readTextFile(path),
-  write: (path, text, previous) => writeTextFile(path, text, previous),
-  mkdir: (folder) => mkdir(folder, { recursive: true }),
-};
-
-// The person's agent settings, as stored (`text`, the snapshot a write must still match) and read.
-async function loadSettings() {
-  const text = await readTextFile(settingsPath(appHome())).catch(() => null);
-  return { text, settings: settingsFrom(text, { home: home() }) };
-}
-
-// Keeps the settings, unless the file changed since `text` was read (rejects then).
-async function saveSettings(text, settings) {
-  const next = settingsText(settings);
-  await mkdir(`${appHome()}/backlog`, { recursive: true });
-  await writeTextFile(settingsPath(appHome()), next, text);
-  return next;
-}
-
-// The settings file `--settings` names when a profile's plugin-cache switch is on, the account's own,
-// written when missing or changed. Its path, or null when it could not be written (Claude would not start).
-const pluginCacheFile = (account) => ensurePluginCacheFile({ appHome: appHome(), ...files, account, home: home() }).catch(() => null);
 // The Backlog settings dialog opens on the tab written here just before `mod.open`
 // (backlog-area/buttons.js SETTINGS_TAB).
 const SETTINGS_TAB = "backlog.settingsTab";
-
+function openSources() {
+  setShared(SETTINGS_TAB, { tab: "sources", at: Date.now() });
+  run("mod.open", { name: "backlog-area" });
+}
 
 // A session picked in the menu while the Session area shows New session (backlog-sessions) or the
 // Notifications page (backlog-notify) or a pull request's page (backlog-reviews): the area turns to the chat, where the picked session is
@@ -123,21 +106,31 @@ export default class Agents extends View {
     // The hovered row: an agent's key, or HEADER. Its icon buttons show.
     this.hovered = null;
     this.now = Date.now();
-    // key → whether the plugin the agent `requires` is installed where it starts; absent until read.
-    this.installed = new Map();
-    this.readingInstalled = false;
-    this.installedAt = 0;
+    // The skill each job runs, and whether it was found where its agent starts.
+    this.jobs = new JobSkills({
+      read: () => readTextFile(sourcesPath(appHome())),
+      backlogSetUp,
+      stamp: () => shared(SOURCES_CHANGED)?.at,
+      check: async (skills, previous) => installedFor(agentsFrom(props()?.agents, skills), (await loadSettings()).settings,
+        { home: home(), readText: claudeFs.readText, exists: claudeFs.exists, previous }),
+      failed: unexpected,
+    });
     if (checking()) return;
-    cx.spawn(async (cx) => this.readInstalled(cx));
+    this.readSkills(cx);
+    cx.timer.every(FOLLOW_MS, (cx) => this.readSkills(cx));
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     // `backlog-agents.open-<key>` and `backlog-agents.start-<key>` (the palette's entries) do what
     // a click on the row does: open a running agent's tab, or start one that is not running.
-    // `backlog-agents.stop-<key>` does what the row's Stop does. One for an agent with no row does nothing.
+    // `backlog-agents.stop-<key>` does what the row's Stop does. One for an agent whose job is off, with
+    // no row, opens the Sources tab; one for any other agent with no row does nothing.
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         const [verb, ...rest] = String(command).split("-");
-        const row = this.rows().find((r) => r.agent.key === rest.join("-"));
+        const key = rest.join("-");
+        await this.jobs.refresh();
+        const row = this.rows().find((r) => r.agent.key === key);
+        if (!row && this.agent(key)?.off) openSources();
         if (!row || !["open", "start", "stop"].includes(verb)) continue;
         if (verb === "stop") {
           if (!startable(row.state)) this.stop(row);
@@ -149,28 +142,17 @@ export default class Agents extends View {
   }
 
   agents() {
-    return shownAgents(agentsFrom(props()?.agents), this.installed, (a) => Boolean(terminalOf(a.key, terminals())));
+    return shownAgents(agentsFrom(props()?.agents, this.jobs.skills), this.jobs.found, (a) => this.pending.has(a.key) || runs(a.key, terminals(), agents()));
   }
 
-  // Reads, for each agent that requires another plugin, whether that plugin is installed in the
-  // Claude folder the agent starts under; redraws when an answer changed. A file that cannot be read
-  // reads as not installed: the row stays away, with no error.
-  async readInstalled(cx) {
-    if (this.readingInstalled || Date.now() - this.installedAt < INSTALLED_MS) return;
-    this.readingInstalled = true;
-    this.installedAt = Date.now();
-    try {
-      const { settings } = await loadSettings();
-      const next = await installedFor(agentsFrom(props()?.agents), settings, { home: home(), readText: claudeFs.readText, previous: this.installed });
-      const changed = next.size !== this.installed.size || [...next].some(([key, on]) => this.installed.get(key) !== on);
-      this.installed = next;
-      if (changed) cx.notify();
-    } catch (e) {
-      unexpected("read installed plugins", e);
-      // Kept as it was; the next tick reads again.
-    } finally {
-      this.readingInstalled = false;
-    }
+  // One agent as it is set now, with or without a row.
+  agent(key) {
+    return agentsFrom(props()?.agents, this.jobs.skills).find((a) => a.key === key);
+  }
+
+  // Reads the skills again when due (./job-skills.js); redraws when an answer changed.
+  readSkills(cx) {
+    if (this.jobs.due()) cx.spawn(async (cx) => { if (await this.jobs.refresh()) cx.notify(); });
   }
 
   launcher() {
@@ -207,7 +189,6 @@ export default class Agents extends View {
   // Saves the remembered ticks and redraws the relative tick times.
   tick(cx) {
     this.now = Date.now();
-    cx.spawn(async (cx) => this.readInstalled(cx));
     this.rows();
     if (this.ticksDirty) {
       try {
@@ -288,9 +269,9 @@ export default class Agents extends View {
   // next start; cancelling starts nothing. A stopped agent whose terminal names a conversation
   // (`claude.session`) with a transcript in that folder resumes it, so it keeps what it knew; else
   // it starts a new one. Its old tab (the shell Claude left) is closed, so no unlabelled agent shell
-  // lingers beside the new one.
+  // lingers beside the new one. The skill is the one set by then: off, or not found, starts nothing.
   start(row, cx) {
-    const { agent } = row;
+    let { agent } = row;
     if (this.pending.has(agent.key)) return;
     this.error = null;
     const start = { since: Date.now(), tabs: new Set(), phase: "folder", address: null, transcriptId: newTranscriptId(), resume: false };
@@ -299,6 +280,15 @@ export default class Agents extends View {
     const resumeId = resumeIdOf(old);
     cx.spawn(async (cx) => {
       const given = () => ({ launcher: this.launcher(), home: home(), transcriptId: start.transcriptId, resume: start.resume });
+      await this.jobs.refresh(true);
+      agent = this.agent(agent.key);
+      const problem = startProblem(agent, this.jobs.found);
+      if (start.cancelled || agent.off || problem) {
+        this.pending.delete(agent.key);
+        this.error = problem;
+        cx.notify();
+        return;
+      }
       let { text, settings } = await loadSettings();
       let args = startArguments(agent, { ...given(), settings });
       if (!args) {
@@ -384,6 +374,7 @@ export default class Agents extends View {
   row(t, row, selected) {
     const { agent, state } = row;
     const offer = startable(state);
+    const problem = startProblem(agent, this.jobs.found);
     // A stopped agent's tab still holds the shell Claude left, with what it last printed: a click
     // opens it, as a running agent's row does; its Start button still starts.
     const opens = !offer || (state === "stopped" && Boolean(row.terminal));
@@ -398,7 +389,7 @@ export default class Agents extends View {
       return el
         .when(opens, (el) => el.on_click(() => this.open(row)))
         .when(state === "stopped", (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("stopped")))
-        .child(this.iconButton(`start-${agent.key}`, "play", `Start ${agent.title}`, shown)
+        .child(problem ? div().id(`missing-${agent.key}`).flex_none().text_size(11).text_color(t.blocked).tooltip(problem).accessibility_label(problem).child("skill not found") : this.iconButton(`start-${agent.key}`, "play", `Start ${agent.title}`, shown)
           .on_click((_e, cx) => { cx.stop_propagation(); this.start(row, cx); }));
     }
     return el

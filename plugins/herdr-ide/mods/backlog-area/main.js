@@ -22,8 +22,8 @@
 // Stop all, kept in <app home>/backlog/quotas.json (./quotas.js). Repositories: the IDE's own list of
 // repositories, each with its short name, clone folder and whether it is shown, kept in
 // <app home>/backlog/repositories.json (./repositories.js); while it is empty the tab offers the ones
-// the IDE already knows (./find-repositories.js). Sources: which kinds
-// of data come from Backlog, kept in <app home>/backlog/sources.json (./source-choices.js); a kind that
+// the IDE already knows (./find-repositories.js). Sources (./sources-tab.js): which kinds
+// of data come from Backlog and which skill each job starts, kept in <app home>/backlog/sources.json (./source-choices.js); a kind that
 // is off hides the parts that show it (./layout-settings.js, ./menu-modes.js). Mods: the mods'
 // self-update (./mods-update.js), offered when the installed herdr-ide plugin is newer than the
 // stamp the last copy left: one click runs the plugin's scripts/install-mods.mjs. Never on its own.
@@ -67,7 +67,9 @@ import {
   TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS, SOURCES_COMMAND, SOURCES_TAB,
   REVIEW_COMMAND, REVIEW_VIEW, ACTIVITY_HELD, activityButton, activityOnPage, onPage, sessionTabs, commandCopy, headerButtons, settingsTabFrom,
 } from "./buttons.js";
-import { CHECK_MS, NOT_FOUND } from "./source-choices.js";
+import { CHECK_MS } from "./source-choices.js";
+import { SourcesTab } from "./sources-tab.js";
+import { dialogAgents, skillWarnings } from "./started-skills.js";
 import { FULL, applyLayout, collapse, expand, hidden, loadLayoutSettings, outOfFull, rail, runCommand, saveLayoutSettings, sources, toggleFull, tree } from "./window-layout.js";
 import { unexpectedOf } from "./unexpected.js";
 
@@ -245,9 +247,9 @@ const pluginCacheFile = (account = null) => ensurePluginCacheFile({
 // herdr-ide plugin. By id. A folder outside the home folder is not read at all — herdr would
 // refuse it with a message — and is warned about for that alone.
 // installedAnywhere over the Agents tab's agents and every Claude folder an agent may start under
-// (~/.claude and the accounts'): an agent's rows show while some account has its plugin, so it can be
-// moved there. A failure reads as nothing installed, so those rows stay away.
-const installedOf = (settings) => installedAnywhere(AGENT_FOLDERS, claudeFolders(settings, home()), { readText: claudeFs.readText }).catch((e) => (unexpected("read installed plugins", e), new Map()));
+// (~/.claude and the accounts'): an agent's rows show while some account has its skill, so it can be
+// moved there. A failure reads as nothing found, so a starting skill's rows stay away.
+const installedOf = (settings) => sources().start().then(() => installedAnywhere(dialogAgents(sources().skills), claudeFolders(settings, home()), claudeFs)).catch((e) => (unexpected("read installed plugins", e), new Map()));
 
 async function accountWarningsOf(settings) {
   const out = {};
@@ -330,15 +332,6 @@ async function loadGithubAccounts() {
   return accounts;
 }
 
-// The long-running agents whose folder the Agents tab sets: backlog-agents' agents.js AGENTS, by
-// key, title and the plugin each requires (tests/layout-settings.test.mjs holds the two lists
-// together). One that requires a plugin has rows only while it is installed (./installed-plugins.js).
-export const AGENT_FOLDERS = Object.freeze([
-  { key: "orchestrator", title: "Orchestrator", requires: "backlog-herdr" },
-  { key: "tend-brain", title: "tend-brain", requires: "backlog-tools" },
-  { key: "goal-tracker", title: "Goal tracker", requires: "backlog-tools" },
-  { key: "assistant", title: "Assistant" },
-]);
 const PROFILE_TEXT = {
   agents: ["Long-running agents", "The agents above and each repository's project manager. Its account serves an agent or a project manager with none of its own."],
   entries: ["Entry sessions", "Sessions the orchestrator dispatches and execute-plan starts, each in its own worktree. Its account serves a repository with none of its own, and is New session's default."],
@@ -493,7 +486,7 @@ export default class Area extends View {
     this.overlay = props().overlay;
     this.tab = "layout";
     this.dialog = { text: null, settings: settingsFrom(null), loaded: false, busy: false, error: null };
-    // `installed`: key → whether the plugin an agent requires is installed where it starts.
+    // `installed`: key → whether an agent's skill is found in some account's folder.
     this.agentSettings = { text: null, settings: agentSettingsFrom(null), loaded: false, busy: false, error: null, note: null, warnings: {}, installed: new Map() };
     // The Agents tab's boxes: a new account's name, a repository to choose an account for, and one
     // per account to rename it (by id, made by syncAccountNames, never as drawn).
@@ -517,8 +510,12 @@ export default class Area extends View {
     // GitHub account per shown repository: gh's accounts (null when gh could not be read: choices
     // show unchecked) and the stored choices; `drop` is the repository whose dropdown is open.
     this.github = { text: null, choices: {}, accounts: null, loaded: false, busy: false, error: null, drop: null };
-    // The Sources tab; what it shows is sources()'s.
-    this.sourcesTabState = { loaded: false, busy: false, error: null };
+    // The Sources tab. A skill changed there changes which agents the Agents tab has rows for.
+    this.sourcesTab = new SourcesTab({
+      sources, hint, segmented: (...args) => this.segmented(...args), inputBox: (...args) => this.inputBox(...args), failed: unexpected,
+      warnings: async () => skillWarnings(sources().skills, (await loadAgentSettings()).settings, { home: home(), ...claudeFs }),
+      skillsChanged: async () => { this.agentSettings.installed = await installedOf(this.agentSettings.settings); },
+    });
     if (checking()) return;
     this.tab = settingsTabFrom(shared(SETTINGS_TAB));
     setShared(SETTINGS_TAB, { tab: null, at: 0 });
@@ -526,7 +523,7 @@ export default class Area extends View {
       Object.assign(this.dialog, await loadLayoutSettings(), { loaded: true });
       cx.notify();
     });
-    this.readSources(cx);
+    this.sourcesTab.read(cx);
     this.newAccount.on("submit", (_e, cx) => { if (cx) this.addAccount(cx); });
     this.newRepository.on("submit", (_e, cx) => { if (cx) this.addRepository(cx); });
     cx.spawn(async (cx) => {
@@ -661,53 +658,6 @@ export default class Area extends View {
     cx.notify();
   }
 
-  // The sources read again, so the tab shows the file as it is and Backlog is looked for.
-  readSources(cx) {
-    const d = this.sourcesTabState;
-    if (d.busy) return;
-    d.busy = true;
-    d.error = null;
-    cx.spawn(async (cx) => {
-      try {
-        await sources().load();
-      } catch (e) {
-        unexpected("apply sources", e);
-        d.error = `Read, but not applied: ${message(e)}. It applies on the next start.`;
-      }
-      Object.assign(d, { loaded: true, busy: false });
-      cx.notify();
-    });
-  }
-
-  chooseSource(cx, kind, value) {
-    const d = this.sourcesTabState;
-    if (d.busy || !d.loaded) return;
-    d.busy = true;
-    d.error = null;
-    cx.spawn(async (cx) => {
-      d.error = await sources().choose(kind, value);
-      d.busy = false;
-      cx.notify();
-    });
-    cx.notify();
-  }
-
-  // The Sources tab: per kind of Backlog data its label, its choice, and what hides while it is off.
-  sourcesTab(t) {
-    if (!this.sourcesTabState.loaded) return hint(t, "Reading the sources…");
-    const row = (r) => v_flex().id(`source-${r.id}`).flex_none().py(4)
-      .child(h_flex().flex_none().h(32).px(8).gap(8).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_color(r.value === "off" ? t.muted : t.foreground).child(r.label))
-        .when(r.unchosen, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("Not chosen")))
-        .child(this.segmented(t, `source-${r.id}`, [["backlog", "Backlog"], ["off", "Off"]], r.value, (cx, value) => this.chooseSource(cx, r.id, value))))
-      .child(hint(t, r.note));
-    return v_flex().id("backlog-sources").flex_none()
-      .when(sources().setUp === false, (el) => el.child(messageStyle(h_flex().flex_none().mx(8), { tone: "info", marker: div() })
-        .child(div().flex_1().min_w(0).child(NOT_FOUND))))
-      .children(sources().rows().map(row))
-      .child(hint(t, "Off reads nothing of that kind from Backlog and hides what is named under it. A choice applies at once."));
-  }
-
   partRow(t, part) {
     const { all } = sources();
     const settings = effectiveSettings(this.dialog.settings, all);
@@ -793,6 +743,11 @@ export default class Area extends View {
       const picked = await pickFolder({ prompt: `Use for ${agent.title}` }).catch(() => null);
       if (picked) this.changeAgents(cx, (s) => withFolder(s, agent.key, picked, { home: home() }));
     });
+  }
+
+  // The agents the tab has rows for: none for a job that is off, whether or not its agent still runs.
+  agentRows() {
+    return sources().skills ? shownAgents(dialogAgents(sources().skills), this.agentSettings.installed) : [];
   }
 
   folderRow(t, agent) {
@@ -920,7 +875,7 @@ export default class Area extends View {
     return v_flex().flex_none()
       .child(sectionHeader(h_flex().flex_none(), "Who runs under which account"))
       .child(hint(t, "Agents' is the long-running agents' account below."))
-      .children(shownAgents(AGENT_FOLDERS, this.agentSettings.installed).map(agentRow))
+      .children(this.agentRows().map(agentRow))
       .child(hint(t, "A repository's account runs its project manager, the sessions the orchestrator dispatches for it and its plans' entries, and is New session's default there."))
       .children(Object.entries(settings.repositories).map(repositoryRow))
       .child(h_flex().id("repository-add").flex_none().h(32).px(8).gap(8).items_center()
@@ -1052,7 +1007,7 @@ export default class Area extends View {
     return v_flex().flex_none()
       .child(sectionHeader(h_flex().flex_none(), "Model and effort"))
       .child(hint(t, "What each agent starts on, its resumes included. Claude's is the account's own default. A pick in the chat lasts for that session alone."))
-      .children(shownAgents(AGENT_FOLDERS, this.agentSettings.installed).flatMap((a) => [row(a, "model", AGENT_MODELS), row(a, "effort", AGENT_EFFORTS)]));
+      .children(this.agentRows().flatMap((a) => [row(a, "model", AGENT_MODELS), row(a, "effort", AGENT_EFFORTS)]));
   }
 
   // A profile: its mode, one of the three offered (bypassPermissions is not among them), the
@@ -1095,7 +1050,7 @@ export default class Area extends View {
       .child(v_flex().flex_none()
         .child(sectionHeader(h_flex().flex_none(), "Folders"))
         .child(hint(t, "Where each agent starts. Never the home folder: Claude Code would ask for workspace trust on every start."))
-        .children(shownAgents(AGENT_FOLDERS, this.agentSettings.installed).map((a) => this.folderRow(t, a))))
+        .children(this.agentRows().map((a) => this.folderRow(t, a))))
       .child(this.accountsBlock(t))
       .when(choices !== null, (el) => el.child(choices))
       .child(this.githubBlock(t))
@@ -1411,15 +1366,15 @@ export default class Area extends View {
       .children(SETTINGS_TABS.map((id) => h_flex().id(`settings-tab-${id}`).px(12).h(24).gap(6).items_center().rounded(5).cursor_pointer()
         .when(this.tab === id, (el) => el.bg(t.selected).text_color(t.foreground))
         .when(this.tab !== id, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
-        .on_click((_e, cx) => { this.tab = id; if (id === SOURCES_TAB) this.readSources(cx); cx.notify(); })
+        .on_click((_e, cx) => { this.tab = id; if (id === SOURCES_TAB) this.sourcesTab.read(cx); cx.notify(); })
         .child(TAB_TEXT[id])
         .when(id === "mods" && ready, (el) => el.tooltip("A mods update is ready").child(div().size(6).rounded_full().bg(t.accent)))));
   }
 
   renderDialog() {
     const t = palette(theme());
-    const error = this.tab === "layout" ? this.dialog.error : this.tab === "agents" ? this.agentSettings.error : this.tab === REPOSITORIES_TAB ? this.repos.error : this.tab === SOURCES_TAB ? this.sourcesTabState.error : null;
-    const body = this.tab === "agents" ? this.agentsTab(t) : this.tab === REPOSITORIES_TAB ? this.repositoriesTab(t) : this.tab === SOURCES_TAB ? this.sourcesTab(t) : this.tab === "mods" ? this.modsTab(t) : this.layoutTab(t);
+    const error = this.tab === "layout" ? this.dialog.error : this.tab === "agents" ? this.agentSettings.error : this.tab === REPOSITORIES_TAB ? this.repos.error : this.tab === SOURCES_TAB ? this.sourcesTab.error : null;
+    const body = this.tab === "agents" ? this.agentsTab(t) : this.tab === REPOSITORIES_TAB ? this.repositoriesTab(t) : this.tab === SOURCES_TAB ? this.sourcesTab.draw(t) : this.tab === "mods" ? this.modsTab(t) : this.layoutTab(t);
     return v_flex()
       .id("backlog-settings")
       .size_full()

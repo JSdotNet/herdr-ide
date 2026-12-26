@@ -8,18 +8,33 @@
       "mods/backlog-queue/sources.js",
       "mods/backlog-topbar/sources.js"
     ],
-    "why": "Every mod that calls Backlog uses one client; the Delivery tab also finds with it whether the app is set up."
+    "why": "Every mod that calls Backlog uses one client."
   },
   {
     "original": "mods/backlog-area/sources-settings.js",
     "copies": [
+      "mods/backlog-agents/sources-settings.js",
       "mods/backlog-chat/sources-settings.js",
       "mods/backlog-delivery/sources-settings.js",
       "mods/backlog-notify/sources-settings.js",
+      "mods/backlog-projects/sources-settings.js",
       "mods/backlog-queue/sources-settings.js",
       "mods/backlog-topbar/sources-settings.js"
     ],
-    "why": "The kinds of data and the person's choice per kind, which sources.js imports."
+    "why": "The kinds of data, the jobs that run a skill, and the person's choice per kind and job."
+  },
+  {
+    "original": "mods/backlog-area/backlog-set-up.js",
+    "copies": [
+      "mods/backlog-agents/backlog-set-up.js",
+      "mods/backlog-chat/backlog-set-up.js",
+      "mods/backlog-delivery/backlog-set-up.js",
+      "mods/backlog-notify/backlog-set-up.js",
+      "mods/backlog-projects/backlog-set-up.js",
+      "mods/backlog-queue/backlog-set-up.js",
+      "mods/backlog-topbar/backlog-set-up.js"
+    ],
+    "why": "Whether the Backlog app is set up decides what a source and a started skill start as; sources.js imports it."
   },
   {
     "original": "mods/backlog-queue/answer-in-time.js",
@@ -68,7 +83,14 @@
       "mods/backlog-area/installed-plugins.js",
       "mods/backlog-projects/installed-plugins.js"
     ],
-    "why": "Which plugins a Claude folder has installed: the settings dialog's Agents tab and a project manager's Start."
+    "why": "Whether the skill a job is set to can be found where it starts: the settings dialog and a project manager's Start."
+  },
+  {
+    "original": "mods/backlog-agents/job-skills.js",
+    "copies": [
+      "mods/backlog-projects/job-skills.js"
+    ],
+    "why": "Agents and Projects follow the skills the person set by the same rules."
   },
   {
     "original": "mods/backlog-area/github-accounts.js",

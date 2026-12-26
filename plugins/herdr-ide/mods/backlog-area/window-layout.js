@@ -7,7 +7,7 @@ import { questionsOffCommands } from "./buttons.js";
 import { applyTo, effectiveSettings, find, layoutCommands, settingsFrom, settingsPath, settingsText, shownAfterFull } from "./layout-settings.js";
 import { SourceChoices } from "./source-choices.js";
 import { sourcesPath } from "./sources-settings.js";
-import { backlogSetUp } from "./sources.js";
+import { backlogSetUp } from "./backlog-set-up.js";
 import { unexpectedOf } from "./unexpected.js";
 
 const unexpected = unexpectedOf("backlog-area", { appHome, checking, exec, readTextFile });

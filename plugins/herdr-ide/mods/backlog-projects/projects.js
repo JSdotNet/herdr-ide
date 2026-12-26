@@ -9,10 +9,11 @@
 export { progressOf, segmentsOf } from "./progress.js";
 
 import { randomUUID } from "crypto";
-import { accountFor, profileArguments } from "./agent-settings.js";
-import { pluginListed } from "./installed-plugins.js";
+import { profileArguments } from "./agent-settings.js";
+import { claudeFolderOf, lookFor } from "./installed-plugins.js";
 import { entriesNow } from "./plan-file.js";
 import { awaitsValidation, hasEnded, isOpen, isValidation, labelledSession, landsItself, namesSession } from "./run-state.js";
+import { JOBS, OFF } from "./sources-settings.js";
 
 // The label the Agents mod gives a long-running agent's terminal: those rows are part 2's.
 export const AGENT_LABEL = "backlog.agent";
@@ -26,7 +27,6 @@ export const REVIEW_LABEL = "backlog.review";
 // repository's group here rather than standing in the Agents part.
 export const MANAGER_KEY = "project-manager";
 export const REPOSITORY_LABEL = "backlog.repository";
-export const MANAGER_SKILL = "/backlog-herdr:project-manager";
 
 const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
 const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
@@ -67,20 +67,22 @@ export function planTagOf(terminal, title = null) {
 // Whether a terminal is a repository's project manager.
 export const isManager = (t) => labelsOf(t)[AGENT_LABEL] === MANAGER_KEY;
 
-// The skills the Agents menu's long-running agents run under /loop (backlog-agents/agents.js AGENTS,
-// which this mod cannot import; projects.test.mjs holds the two equal).
-export const AGENT_SKILLS = ["/backlog-herdr:orchestrator", "/backlog-tools:tend-brain", "/backlog-tools:track-goals"];
+// The skills the Agents menu's long-running agents run under /loop: what each job but the project
+// manager's starts as, and what the person set it to (`skills`, ./sources-settings.js skillsFrom).
+const AGENT_JOBS = JOBS.filter((j) => j.id !== "manager");
+export const AGENT_SKILLS = Object.freeze(AGENT_JOBS.map((j) => `/${j.withBacklog}`));
+export const agentSkillsOf = (skills) => [...new Set([...AGENT_SKILLS, ...AGENT_JOBS.map(({ id }) => skills[id].value).filter((s) => s !== OFF).map((s) => `/${s}`)])];
 
 // Whether a terminal runs one of the Agents menu's agents, which Projects never lists: its
 // backlog.agent label names one, or — a label cleared, or not written yet — its launch argv holds
-// `/loop [interval] <agent skill>`. A project manager is not one: it heads its group (isManager).
-// Only the label and argv say so, never a tab's name.
-export function isAgentTerminal(terminal) {
+// `/loop [interval] <agent skill>`, one of `agentSkills`. A project manager is not one: it heads its
+// group (isManager). Only the label and argv say so, never a tab's name.
+export function isAgentTerminal(terminal, agentSkills = AGENT_SKILLS) {
   if (!terminal) return false;
   const label = labelsOf(terminal)[AGENT_LABEL];
   if (label) return label !== MANAGER_KEY;
   const words = argvWords(terminal.argv);
-  return words.some((w, i) => w === "/loop" && (AGENT_SKILLS.includes(words[i + 1]) || (/^\d+[smhd]$/.test(words[i + 1] ?? "") && AGENT_SKILLS.includes(words[i + 2]))));
+  return words.some((w, i) => w === "/loop" && (agentSkills.includes(words[i + 1]) || (/^\d+[smhd]$/.test(words[i + 1] ?? "") && agentSkills.includes(words[i + 2]))));
 }
 
 // The clone folder of a `git rev-parse --path-format=absolute --git-common-dir` answer: the folder
@@ -101,12 +103,12 @@ export function ownerNameOf(url) {
 // front under the long-running agents' profile (./agent-settings.js; auto when none is set)
 // and its repository's account (`configDir`, null for Default; `defaultAccount` when Default was
 // chosen on purpose), with
-// `/loop /backlog-herdr:project-manager <owner/name>` as its first message.
-export function managerStartArguments({ repository, folder, launcher, transcriptId, profile = null, pluginCacheFile = null, configDir = null, defaultAccount = false, shell = "pwsh" }) {
+// `/loop /<skill> <owner/name>` as its first message, `skill` the one the person set.
+export function managerStartArguments({ repository, skill, folder, launcher, transcriptId, profile = null, pluginCacheFile = null, configDir = null, defaultAccount = false, shell = "pwsh" }) {
   const argv = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher];
   if (transcriptId) argv.push("--session-id", transcriptId);
   argv.push(...profileArguments(profile, { pluginCacheFile, configDir, defaultAccount }));
-  return { name: managerTabName(repository), folder, argv, task: `/loop ${MANAGER_SKILL} ${repository}`, focus: true };
+  return { name: managerTabName(repository), folder, argv, task: `/loop /${skill} ${repository}`, focus: true };
 }
 
 // The project manager's tab name: `PM <name>`, the repository's name without its owner.
@@ -130,35 +132,22 @@ export const managerLabels = ({ repository, transcriptId }) => [
   ...(transcriptId ? [`claude.session=${transcriptId}`] : []),
 ];
 
-// The plugin that holds MANAGER_SKILL. herdr-ide installs without it.
-export const MANAGER_PLUGIN = "backlog-herdr";
+// owner/name → { skill, found }: whether the project manager's skill is in the Claude folder that
+// repository's starts under (./installed-plugins.js lookFor), its account's, ~/.claude for Default.
+export const managersFound = (repositories, skill, settings, { home, ...reads }) =>
+  lookFor(skill === OFF ? [] : repositories.map((repository) => ({ key: repository, skill, folder: claudeFolderOf(MANAGER_KEY, settings, home, repository) })), reads);
 
-// owner/name → whether MANAGER_PLUGIN is installed in the Claude folder that repository's project
-// manager starts under: its account's, ~/.claude for Default. `readText(file)` answers a file's
-// text, or null (it may throw). A read that says nothing keeps the `previous` answer; with none
-// before, the repository stays unknown (absent from the map).
-export async function managersInstalled(repositories, settings, { home, readText, previous = null }) {
-  const texts = new Map();
-  const out = new Map();
-  for (const repository of repositories) {
-    const { configDir } = accountFor("project-manager", settings, { repository }).account;
-    const folder = configDir || `${slashed(home)}/.claude`;
-    if (!texts.has(folder)) {
-      texts.set(folder, await Promise.resolve().then(() => readText(`${folder}/plugins/installed_plugins.json`)).catch(() => null));
-    }
-    const kept = pluginListed(texts.get(folder), MANAGER_PLUGIN) ?? previous?.get(repository);
-    if (typeof kept === "boolean") out.set(repository, kept);
-  }
-  return out;
-}
-
-// A group's head row: "manager" while a labelled project manager heads it, running, or stopped with
-// its plugin installed (`installed`, from managersInstalled); else "start" when that plugin is
-// installed and the repository is a clone with a GitHub origin (`ownerName`, from ownerNameOf), as a
-// project manager needs one (local ADR 0094 §16); else null, no row.
-export function managerRowOf(group, ownerName, installed) {
-  if (group?.manager && (installed || !group.manager.stopped)) return "manager";
-  return ownerName && installed ? "start" : null;
+// A group's head row, by the project manager's skill (`value` a name or "off", `chosen` when the person
+// set it) and whether it was `found` where this repository's starts: "manager" while a labelled one
+// runs, whatever the setting, or stopped with its skill found; "start" when the skill is found and the
+// repository is a clone with a GitHub origin (`ownerName`, from ownerNameOf), as a project manager
+// needs one (local ADR 0094 §16); "missing" in place of either when a chosen skill is not found; else
+// null, no row.
+export function managerRowOf(group, ownerName, { value, chosen = false, found }) {
+  if (group?.manager && !group.manager.stopped) return "manager";
+  if (value === OFF || (!found && !chosen) || (!group?.manager && !ownerName)) return null;
+  if (!found) return "missing";
+  return group?.manager ? "manager" : "start";
 }
 
 // How the head row's Stop ends a running project manager (a groupsOf manager row): its tab closed
@@ -309,9 +298,9 @@ export function pullRequestLook(pr) {
 // Whether a terminal is a session the menu lists: a Claude (or other agent) terminal — one that
 // reports a status, or carries a transcript id — that no long-running agent claims, by label or
 // argv (isAgentTerminal), and no pull request's review session.
-export function isSession(terminal, reporting = new Set()) {
+export function isSession(terminal, reporting = new Set(), agentSkills = AGENT_SKILLS) {
   const labels = labelsOf(terminal);
-  if (labels[AGENT_LABEL] || labels[REVIEW_LABEL] || isAgentTerminal(terminal)) return false;
+  if (labels[AGENT_LABEL] || labels[REVIEW_LABEL] || isAgentTerminal(terminal, agentSkills)) return false;
   return reporting.has(terminal?.address) || Boolean(terminal?.status) || Boolean(labels["claude.session"]);
 }
 
@@ -359,7 +348,8 @@ export const OPEN_NEW_SESSION = "backlog-area.new-session";
 // runs are read — and `entries(tag)` a plan's entries from its plan file (./plan-file.js), else null. A plan row's
 // `plan.entries` are those entries as its sessions' pull requests and runs have them now (entriesNow);
 // `merged(tag, id)` says a pull request of an entry was seen merged before its session closed.
-export function groupsOf(terminals, { reporting = new Set(), waiting = null, repoOf = (t) => repositoryOf(t.cwd), info = () => ({}), facts = () => ({}), entries = () => null, merged = () => false } = {}) {
+// `agentSkills` (agentSkillsOf) tells a long-running agent without its label.
+export function groupsOf(terminals, { reporting = new Set(), waiting = null, repoOf = (t) => repositoryOf(t.cwd), info = () => ({}), facts = () => ({}), entries = () => null, merged = () => false, agentSkills = AGENT_SKILLS } = {}) {
   const all = (terminals ?? []).filter(Boolean);
   const children = new Map();
   for (const t of all) {
@@ -408,13 +398,13 @@ export function groupsOf(terminals, { reporting = new Set(), waiting = null, rep
     groups.set(repo, group);
   }
   for (const t of all) {
-    if (t.state !== "live" || labelsOf(t)[AGENT_LABEL] || labelsOf(t)[REVIEW_LABEL] || isAgentTerminal(t)) continue;
+    if (t.state !== "live" || labelsOf(t)[AGENT_LABEL] || labelsOf(t)[REVIEW_LABEL] || isAgentTerminal(t, agentSkills)) continue;
     // A sub-session shows under its plan while the plan runs; one whose plan is gone stands alone.
     if (childAddresses.has(t.address) && all.some((p) => p.address === t.parent && p.state === "live")) continue;
     const tag = planTagOf(t, info(t)?.title);
     const planEntries = tag ? entries(tag) ?? null : null;
     const subs = (children.get(t.address) ?? []).map((c) => row(c, { planEntries })).sort(byState);
-    if (subs.length === 0 && !tag && !isSession(t, reporting)) continue;
+    if (subs.length === 0 && !tag && !isSession(t, reporting, agentSkills)) continue;
     const repo = repoOf(t) ?? "Other folders";
     const r = row(t);
     r.ownNeeds = r.state === "needs";
@@ -568,8 +558,8 @@ export function sessionIdOf(terminal) {
 // argv, and `fallback` allows it (no project manager is starting), is it the unlabelled live
 // terminal of a tab the snapshot did not hold (named as asked, when it was named) in the start's
 // folder. Else null.
-export function startedTerminal(start, { tabs = [], terminals = [], windows = true, fallback = true } = {}) {
-  const live = (terminals ?? []).filter((t) => t?.state === "live" && !labelsOf(t)[AGENT_LABEL] && !labelsOf(t)["claude.session"] && !isAgentTerminal(t));
+export function startedTerminal(start, { tabs = [], terminals = [], windows = true, fallback = true, agentSkills = AGENT_SKILLS } = {}) {
+  const live = (terminals ?? []).filter((t) => t?.state === "live" && !labelsOf(t)[AGENT_LABEL] && !labelsOf(t)["claude.session"] && !isAgentTerminal(t, agentSkills));
   const named = live.find((t) => sessionIdOf(t) === start?.transcriptId);
   if (named || !fallback) return named ?? null;
   const before = new Set(Array.isArray(start?.before) ? start.before : []);

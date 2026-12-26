@@ -23,6 +23,7 @@ import { AGENT_SETTINGS_COMMAND, SETTINGS_TAB, SETTINGS_TABS, SOURCES_COMMAND, s
 import { sourcesFrom } from "../mods/backlog-area/sources-settings.js";
 import { AGENTS } from "../mods/backlog-agents/agents.js";
 import { MENU_MODES, MENU_STACK } from "../mods/backlog-area/menu-modes.js";
+import { AGENT_FOLDERS } from "../mods/backlog-area/started-skills.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const AREA = path.join(ROOT, "mods", "backlog-area");
@@ -410,16 +411,12 @@ test("the Layout tab draws a part a source hides off, with no click", () => {
   assert.doesNotMatch(drawn, /on_click/);
 });
 
-test("the Agents tab lists backlog-agents' agents, by key, title and the plugin each requires", () => {
-  const main = fs.readFileSync(path.join(AREA, "main.js"), "utf8");
-  const listed = [...main.slice(main.indexOf("AGENT_FOLDERS = Object.freeze(")).matchAll(/\{ key: "([^"]+)", title: "([^"]+)"(?:, requires: "([^"]+)")? \}/g)]
-    .slice(0, AGENTS.length).map(([, key, title, requires]) => ({ key, title, requires: requires ?? null }));
-  assert.deepEqual(listed, AGENTS.map(({ key, title, requires }) => ({ key, title, requires: requires ?? null })));
+test("the Agents tab lists backlog-agents' agents, by key, title and job", () => {
+  assert.deepEqual(AGENT_FOLDERS.map(({ key, title, job = null }) => ({ key, title, job })), AGENTS.map(({ key, title, job }) => ({ key, title, job })));
 });
 
-test("the Agents tab draws an agent that requires a plugin only while some Claude folder has it installed", () => {
+test("the Agents tab's folder, account and model rows are those of the agents shown", () => {
   const main = fs.readFileSync(path.join(AREA, "main.js"), "utf8");
-  assert.equal((main.match(/shownAgents\(AGENT_FOLDERS, this\.agentSettings\.installed\)/g) ?? []).length, 3, "folders, accounts, models");
-  assert.doesNotMatch(main, /AGENT_FOLDERS\.(map|flatMap)\(/);
-  assert.match(main, /installedAnywhere\(AGENT_FOLDERS, claudeFolders\(settings, home\(\)\)/);
+  assert.equal((main.match(/\.children\(this\.agentRows\(\)\./g) ?? []).length, 3);
+  assert.match(main, /shownAgents\(dialogAgents\(sources\(\)\.skills\), this\.agentSettings\.installed\)/);
 });
