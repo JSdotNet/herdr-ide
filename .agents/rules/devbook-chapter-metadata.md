@@ -1,11 +1,11 @@
 ---
 name: devbook-chapter-metadata
-description: Common per-chapter and per-file metadata convention for domain/, arc42/, tech/, design/, and ai/, so tooling can parse kinds, ratings, dependencies, and cross-references.
+description: Common per-chapter and per-file metadata convention for domain/, architecture/, tech/, design/, and ai/, so tooling can parse kinds, ratings, dependencies, and cross-references.
 ---
 
 # Chapter and file metadata
 
-Tools read `domain/`, `arc42/`, `tech/`, `design/`, and `ai/` as well as people do. So every
+Tools read `domain/`, `architecture/`, `tech/`, `design/`, and `ai/` as well as people do. So every
 **chapter** in them carries a small `meta` (YAML) block directly under its heading, and every
 **file** carries one directly under its top-level `#` heading.
 
@@ -24,7 +24,7 @@ file; read the part yourself before you write what it governs anywhere else:
 - `domain/` — every `##` that has a type, and each sub-chapter that has a type of its own, per
   `devbook-domain.md`. Entities, value objects, and enums inside an aggregate each carry their
   own block.
-- `arc42/<nn>-<name>.md` — the file's top-level chapter, and any `##` that is independently
+- `architecture/<nn>-<name>.md` — the file's top-level chapter, and any `##` that is independently
   trackable.
 - `tech/<layer>.md`, `ai/<nn>-<part>.md`, and `ai/concepts.md` — each `##`, one graph node per
   chapter.
@@ -52,10 +52,10 @@ Prose for this chapter starts here.
 ```
 
 - `type` is required in `domain/`, `tech/`, and `ai/`. `design/` types its requirement chapters
-  only, and `arc42/` has no `type`: setting it there is a warning.
+  only, and `architecture/` has no `type`: setting it there is a warning.
 - `rating` is required on every block in `tech/` and `ai/`, and exists nowhere else.
 - Every other field is written only when it has a value. Omit an empty list or a null.
-- **The fence stays even when the block is empty,** as in `arc42/` and on most `design/`
+- **The fence stays even when the block is empty,** as in `architecture/` and on most `design/`
   chapters. It is what makes the heading an addressable chapter: deleting it drops the chapter
   out of the graph and breaks every reference to it.
 
@@ -64,8 +64,8 @@ Prose for this chapter starts here.
 Write `## Order` with `type: aggregate`, never `## Aggregate: Order`: a reclassification is
 then a one-line edit and no anchor moves. A heading that names a **grouping** keeps its text,
 because that is its name: `## Shared Value Objects`. `### Requirement:`, `### Invariant:`, and
-`#### Scenario:` keep their prefix in `domain/` and, for requirements, in `design/`: the shape
-is OpenSpec's, and a tool that reads OpenSpec finds them by it.
+`#### Scenario:` keep their prefix in `domain/` and, for requirements, in `design/`: the prefix
+tells a rule and its cases from the prose around them, and their anchors carry it.
 
 ## File-level metadata block
 
@@ -77,25 +77,19 @@ as a whole: a file-level `rating` or `tests` is set independently of its chapter
   chapter-scoped and never used at file level: `depends-on`, `aliases`, `feature-flag`,
   `setting`, `role`, `key`, `default`, `scope`, `rule`, `version`, `alternatives`, `stage`,
   `substage`, `layer`, `feeds`, `evidence`.
-- An `arc42/` file is exactly one top-level chapter, so its one block serves as both. Never
+- An `architecture/` file is exactly one top-level chapter, so its one block serves as both. Never
   add a second.
 
 ### Where the folders live
 
 The five folders live under one `.devbook/` parent and drop the dot: `.devbook/domain/`, never
 `.devbook/.domain/`, which resolves to nothing, nor a root-level `.domain/`, which is an error.
-A proposed change lives outside the parent, in `openspec/changes/<name>/`, per
-`devbook-changes.md`; it is checked but is no part of the graph.
 
 ### Chapter and file references
 
 A chapter's address is its repository path plus the GitHub-style slug of its heading,
 `.devbook/domain/order-management/domain.md#order`; a file's is the bare path. Use these forms
 in `related` and in every folder-specific reference field, such as `depends-on`.
-
-A reference runs from a change to the devbook, never the reverse: a `related`, `depends-on`, or
-prose link into `openspec/changes/` is an error. A delta may name a chapter its own change adds,
-by the path it lands at.
 
 ### Fields
 
@@ -120,9 +114,8 @@ file, or to the folder's rule, first. A plugin on top of devbook keeps its state
 
 A block describes content, never a workflow over it. A merged chapter is in force: no field
 says it is a draft, approved, or on its way out. The host that runs the workflow keeps the state
-of the three subjects that have one — a change proposal, a decision record under discussion,
-and a debt record — and answers `devbook.decision@1`. A chapter that no longer holds is removed
-by a change's `REMOVED` delta.
+of the two subjects that have one — a decision record under discussion and a debt record — and
+answers `devbook.decision@1`. A chapter that no longer holds is removed.
 
 So these fields are errors, each naming the migration that deletes it: `status` (renamed
 `rating` in `tech/` and `ai/`), the `approved-*` and `accepted-*` fields, `sync`, `issue`,

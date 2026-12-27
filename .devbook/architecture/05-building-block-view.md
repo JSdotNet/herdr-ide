@@ -2,7 +2,7 @@
 
 ```meta
 c4: [system]
-related: [.devbook/arc42/03-context-and-scope.md, .devbook/arc42/adr/0001-repository.md]
+related: [.devbook/architecture/03-context-and-scope.md, .devbook/architecture/adr/0001-repository.md]
 ```
 
 ![Containers](c4:containers)

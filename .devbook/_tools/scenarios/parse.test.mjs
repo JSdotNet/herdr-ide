@@ -168,7 +168,7 @@ test("a scenarios file is scenarios.md, a split of it, or a split's subpage, dir
     assert.equal(isScenariosPath(".devbook/domain/work/deeper/scenarios.md"), false);
     assert.equal(isScenariosPath(".devbook/domain/scenarios.md"), false);
     assert.equal(isScenariosPath(".devbook/domain/work/requirements.md"), false);
-    assert.equal(isScenariosPath(".devbook/arc42/scenarios.md"), false);
+    assert.equal(isScenariosPath(".devbook/architecture/scenarios.md"), false);
 });
 
 test("an address splits into its file and anchor, and a journey runs beside its file", () => {

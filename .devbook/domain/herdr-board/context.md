@@ -5,7 +5,7 @@ index: root
 type: context
 c4: [system.board]
 code: [samples/herdr-board]
-related: [.devbook/arc42/05-building-block-view.md, .devbook/arc42/10-quality-requirements.md#a-simulated-plan-step-is-short]
+related: [.devbook/architecture/05-building-block-view.md, .devbook/architecture/10-quality-requirements.md#a-simulated-plan-step-is-short]
 ```
 
 herdr-board is a board of cards to rehearse plan runs on. A rehearsal needs a real application to

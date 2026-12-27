@@ -1,6 +1,6 @@
-// c4.mjs — reads an arc42 folder's Structurizr DSL workspace into plain data.
+// c4.mjs — reads the architecture folder's Structurizr DSL workspace into plain data.
 //
-// The C4 model decision makes `.devbook/arc42/workspace.dsl` the one place an
+// The C4 model decision makes `.devbook/architecture/workspace.dsl` the one place an
 // architecture element or view is defined. This module reads the subset of the
 // DSL that decision supports and returns what a check, an index, or a renderer
 // needs: the elements with their hierarchical identifiers, the relationships,

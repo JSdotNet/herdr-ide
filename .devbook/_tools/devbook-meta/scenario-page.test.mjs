@@ -67,7 +67,7 @@ const scenarios = (meta, body = "") =>
     check(has(errors(issues), "outside a scenarios file"), "a scenarios file below the context folder is none, and its journey is an error", dump(issues));
 }
 for (const [folder, relPath, meta] of [
-    ["arc42", ".devbook/arc42/set-up.md", "type: scenario\n"],
+    ["architecture", ".devbook/architecture/set-up.md", "type: scenario\n"],
     ["design", ".devbook/design/set-up.md", "type: scenario\n"],
     ["tech", ".devbook/tech/set-up.md", "type: scenario\nrating: trial\n"],
     ["ai", ".devbook/ai/set-up.md", "type: scenario\nrating: trial\n"],
@@ -150,7 +150,7 @@ for (const [relPath, markdown, where] of [
     [".devbook/domain/work/features.md", `# Features\n\n${fence("type: features\n")}\n## Board\n\n${fence("type: feature\nactor: actors.md#po\n")}\nProse.\n`, "a domain chapter"],
     [".devbook/domain/work/features.md", `# Features\n\n${fence("type: features\nstart: /x\n")}\nProse.\n`, "another domain file"],
     [FILE, scenarios("type: scenario\n").replace("type: scenarios\n", "type: scenarios\nstart: /x\n"), "a scenarios file's own block"],
-    [".devbook/arc42/01-introduction.md", `# Introduction\n\n${fence("profile: default\n")}\nProse.\n`, "an arc42 file"],
+    [".devbook/architecture/01-introduction.md", `# Introduction\n\n${fence("profile: default\n")}\nProse.\n`, "an architecture/ file"],
 ]) {
     const issues = validateDocument(relPath, markdown);
     check(has(errors(issues), "a setup field"), `a setup field on ${where} is an error`, dump(issues));

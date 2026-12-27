@@ -22,22 +22,18 @@ what a generator reads, what it writes, or the generator itself.
 Use the prefix when the asset is a template, a schema, a generated artifact,
 input consumed only by a generator or viewer, or the generator. Do not use it for documents meant
 to be read as content, even if tooling also parses them — the `domain/`,
-`arc42/`, `tech/`, `design/`, and `ai/` Markdown files are read by both
+`architecture/`, `tech/`, `design/`, and `ai/` Markdown files are read by both
 humans and tooling and stay unprefixed.
 
 ## One dot, on the parent
 
 The dot marks the one specification area a repository has, `.devbook/`; the underscore
 marks tool-interpreted data inside it. The five folders under the parent carry neither:
-`arc42/`, `domain/`, `tech/`, `design/`, `ai/` — `.devbook/domain/`, never
+`architecture/`, `domain/`, `tech/`, `design/`, `ai/` — `.devbook/domain/`, never
 `.devbook/.domain/`, and never a dotted name in prose either. Write a folder as
 `domain/` when it is the thing meant, `.devbook/domain/…` when a path is meant, and
 `domain` bare when it is the kind in a field or a stamp. See
 `devbook-chapter-metadata.md`.
-
-The change folder is the one devbook folder outside the parent: `openspec/changes/`, with
-`archive/` inside it, in OpenSpec's names, which its CLI fixes. Never spell it
-`.devbook/.changes/`, and never dot or prefix a folder inside it. See `devbook-changes.md`.
 
 ## No redundant suffixes
 

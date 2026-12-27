@@ -10,8 +10,8 @@ import { parseWorkspace } from "./c4.mjs";
 import { relationFitness, parseExceptions, testingLevel, fitnessProblems, EXCEPTIONS } from "./c4-fitness.mjs";
 import { buildGraph } from "./graph.mjs";
 
-const FILE = ".devbook/arc42/workspace.dsl";
-const GEN = ".devbook/arc42/c4/generated/components.dsl";
+const FILE = ".devbook/architecture/workspace.dsl";
+const GEN = ".devbook/architecture/c4/generated/components.dsl";
 
 // Two hand-written containers in one system, a hand-written database, and a
 // person; the generated file adds a component to each container.

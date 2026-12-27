@@ -126,7 +126,7 @@ function conventionFor(relDir) {
  * Which entry is this directory's root document.
  *
  * An authored `index: root` wins over the convention, so a folder the
- * convention says nothing about — `.devbook/arc42/adr/`, a repository's own
+ * convention says nothing about — `.devbook/architecture/adr/`, a repository's own
  * subdirectory — can still name its entry point. Two of them is an error:
  * a directory has one way in.
  */

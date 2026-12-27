@@ -1,4 +1,4 @@
-// How a mod is built (.devbook/arc42/adr/0003-mods.md): it imports only from its own folder, and
+// How a mod is built (.devbook/architecture/adr/0003-mods.md): it imports only from its own folder, and
 // main.js draws and connects, so its size may only go down.
 //   node --test plugins/herdr-ide/tests/mod-structure.test.mjs
 import { test } from "node:test";

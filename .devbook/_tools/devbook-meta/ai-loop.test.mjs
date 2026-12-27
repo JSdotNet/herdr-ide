@@ -228,9 +228,9 @@ for (const field of ["stage: [code]", "substage: [code/start]", "layer: [harness
 // --- the tool edge is depends-on, never related -----------------------------
 
 {
-    const issues = one("rating: trial\ntype: agent\nstage: [code]\nrelated: [.devbook/tech/tooling.md#claude-code, .devbook/arc42/adr/0085-hosts.md]\n");
+    const issues = one("rating: trial\ntype: agent\nstage: [code]\nrelated: [.devbook/tech/tooling.md#claude-code, .devbook/architecture/adr/0085-hosts.md]\n");
     check(Boolean(find(issues, "warning", "reaching into .tech")), "a `related` entry into .tech on an ai chapter is a warning", dump(issues));
-    check(!find(issues, "warning", ".devbook/arc42/adr/0085-hosts.md"), "a `related` entry into .arc42 stays silent", dump(issues));
+    check(!find(issues, "warning", ".devbook/architecture/adr/0085-hosts.md"), "a `related` entry into architecture/ stays silent", dump(issues));
 }
 
 {

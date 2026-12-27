@@ -4,7 +4,7 @@
 date: 2026-12-25
 c4: [system.ide]
 c4-touches: [github]
-related: [.devbook/arc42/01-introduction-and-goals.md#goal-fast-iteration, .devbook/arc42/adr/0001-repository.md]
+related: [.devbook/architecture/01-introduction-and-goals.md#goal-fast-iteration, .devbook/architecture/adr/0001-repository.md]
 ```
 
 The herdr IDE keeps each of its errors on the person's machine, and files a redacted issue per distinct
@@ -43,7 +43,7 @@ error in JSdotNet/herdr-ide. It files without asking each time, and only for a p
 ## Consequences
 
 ```meta
-related: [.devbook/arc42/05-building-block-view.md#the-herdr-ide]
+related: [.devbook/architecture/05-building-block-view.md#the-herdr-ide]
 ```
 
 **One script talks to GitHub.** Mods, hooks, the launcher and the installer only write a local record.
@@ -69,12 +69,3 @@ only. A person still merges every fix.
 
 **A fix has to raise the plugin's version.** The script compares versions to tell an error that returned
 from an installation that is out of date.
-
-## History
-
-```meta
-```
-
-| Date | Change | Why |
-| --- | --- | --- |
-| 2026-12-25 | The IDE files redacted issues for its own errors, without asking for each one. | Errors were lost before anyone could fix them. |

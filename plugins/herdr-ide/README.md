@@ -1504,7 +1504,7 @@ PowerShell 7 is, off Windows too, against a shell-script stand-in for `claude`.
 ## Error reports
 
 The IDE can keep its own errors and turn each distinct one into an issue draft for this repository.
-[Decision record 0002](../../.devbook/arc42/adr/0002-error-reporting.md) says why, and what may be
+[Decision record 0002](../../.devbook/architecture/adr/0002-error-reporting.md) says why, and what may be
 published. In `dry-run` it writes drafts on this machine only;
 in `auto` it files them as public issues, without asking for each one.
 

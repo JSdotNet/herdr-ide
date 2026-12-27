@@ -3,7 +3,7 @@
 ```meta
 date: 2026-12-25
 c4: [system.ide]
-related: [.devbook/arc42/02-constraints.md#technical-constraints, .devbook/arc42/adr/0003-mods.md]
+related: [.devbook/architecture/02-constraints.md#technical-constraints, .devbook/architecture/adr/0003-mods.md]
 ```
 
 The IDE is plain JavaScript modules, without a build step and without installed packages. Scripts that
@@ -43,13 +43,3 @@ that nothing defines. A wrong property or argument still passes. TypeScript is t
 It is pinned under `tools/check-names/` and never part of the plugin.
 
 **The launcher runs in PowerShell 7 only.** Its `#Requires` line makes Windows PowerShell 5.1 refuse it.
-
-## History
-
-```meta
-```
-
-| Date | Change | Why |
-| --- | --- | --- |
-| 2026-12-25 | CI checks names with TypeScript, its only installed package. | No test runs a `main.js`. The check found four of four planted mistakes, the tests one. |
-| 2026-12-25 | Plain JavaScript on Node, with PowerShell 7 for starting programs. | The constraint was known, but not the reasons or the split between the two. |
