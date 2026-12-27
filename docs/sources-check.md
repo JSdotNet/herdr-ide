@@ -1,6 +1,6 @@
 # Sources check: the herdr IDE with every source and skill setting on and off
 
-Run on 2026-12-27 on Windows 11, with herdr-app 0.1.21, hc 0.1.23, herdr-ide 0.90.0 from
+Run on 2026-12-27, and tried again on 2026-12-28, on Windows 11, with herdr-app 0.1.21, hc 0.1.23, herdr-ide 0.90.0 from
 `plan/herdr-sources` at `506c25c`, and Backlog at its own `plan/herdr-sources`, `abe45d44f`.
 
 **The test window never opened, so checks 1 to 6 and most of 7 and 8 were not performed.** What needs
@@ -36,26 +36,40 @@ No new core answered. Two windows, on two fresh `HC_SESSION`s and each at its se
 screen above. Two runs of `hc server start` ended with *core did not start within 15 s*. One core was left running for 15
 minutes; it used over 220 seconds of processor time, wrote nothing to its log and never answered.
 
-What was measured on the machine:
+A second try on 2026-12-28, after the Backlog app was restarted, was one `hc server start` with a fresh
+`HC_SESSION`. It ended with the same message after 15 seconds, and its core was ended at once.
 
-- It has 12,265 named pipes, of which 11,971 are named `LOCAL\dotnet_<id>`. Listing them all takes about
-  100 seconds.
-- The installed Backlog app holds about 362,000 handles, and a Backlog web harness from another worktree
-  74,000. A second web harness holds 12,000.
-- While the stuck core ran, starting a `node` process took about 770 ms; after it was ended, 150 ms.
+**The cause.** The machine has 103,051 named pipes, and 102,281 of them are named `LOCAL\dotnet_<id>`.
+Listing them all takes about 80 seconds. That a starting core lists them is likely but not proved: its
+source was not read. On the first day the listing was cut off after 100 seconds at 12,265 pipes, so that
+number was never the total.
 
-The likely cause is that a starting core lists all named pipes, and that Backlog leaks them. Neither was
-proved: the core's source was not read, and the owner of the pipes was not looked up. The herdr IDE
-itself plays no part, since the core fails before any mod loads.
+**The owner** is Backlog's web harness, `Backlog.Desktop.WebHarness`, of which five copies still run
+from worktrees of `JSdotNet/Backlog`. This was read from the system's list of open handles and from the
+names of up to 200 file handles per process, without connecting to a pipe:
 
-Three ways round it were not taken:
+| Process | Runs from | Started | File handles | Of the sampled ones, `dotnet_<id>` pipes |
+| --- | --- | --- | --- | --- |
+| 31996 | the worktree `proof-of-intent-ca95a6de…` | 24 December | 85,014 | 200 of 200 |
+| 54336 | the worktree `claude-when-i-close-the` | 24 December | 12,886 | 196 of 200 |
+| 53104 | `pstd/5f56bd31` | 26 December | 3,776 | 187 of 200 |
+| 18192 | `dbw/74258993` | 27 December | 1,201 | 164 of 200 |
+| 53888 | the worktree `dev-pcs-app-4526dea9…` | 24 December | at most 847 | not sampled |
 
-- Restarting the Backlog app, because this check must not close it.
-- The person's own core, because their sessions run there.
-- The cores other sessions left running, because each still holds a terminal of theirs.
+Every sampled pipe was the server end of a pipe whose other end is already closed. So the harness leaks
+them: it keeps its own end open. The installed Backlog app is not the owner now: after its restart it has
+617 file handles. Whether it leaked too before the restart, when it held about 362,000 handles, is not known.
 
-**To finish the check:** restart the Backlog app and end the leftover web harnesses, see that
-`hc server start` with a fresh `HC_SESSION` answers, and run checks 1 to 8 again.
+A stuck core also slows the machine: while the first one ran, starting a `node` process took about
+770 ms, and after it was ended 150 ms.
+
+The herdr IDE itself plays no part, since the core fails before any mod loads. Three ways round it were
+not taken: ending the harnesses, which are not this check's; the person's own core, because their sessions
+run there; and the cores other sessions left running, because each still holds a terminal of theirs.
+
+**To finish the check:** end the web harnesses, 31996, 54336 and 53104 at least, see that
+`hc server start` with a fresh `HC_SESSION` answers, and run checks 1 to 8 again. How many pipes a core
+can start with is not known.
 
 ## What ran without a window
 
