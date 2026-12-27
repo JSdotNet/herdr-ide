@@ -83,7 +83,7 @@ export async function evidenceOf(root, exec) {
 
 async function readChapters(root, exec, readText) {
   if (!readText) return [];
-  const paths = ruleDocumentsOf(ok(await git(exec, root, ["ls-files", "--", ".devbook/domain", ".devbook/arc42"])));
+  const paths = ruleDocumentsOf(ok(await git(exec, root, ["ls-files", "--", ".devbook/domain", ".devbook/architecture", ".devbook/arc42"])));
   const read = await Promise.all(paths.map(async (path) => ({ path, markdown: await readText(`${root}/${path}`).catch(() => null) })));
   return read.filter((c) => typeof c.markdown === "string");
 }

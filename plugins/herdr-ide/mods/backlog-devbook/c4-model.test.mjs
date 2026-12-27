@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  BOUNDARY, GRID, WORKSPACE, c4Diagram, codePathsOf, columnsOf, levelViewOf, codeViewOf, documentedBy, elementOfBox, elementStates, includesOf, joinPath, layoutInside,
+  BOUNDARY, GRID, WORKSPACES, c4Diagram, codePathsOf, columnsOf, levelViewOf, codeViewOf, documentedBy, elementOfBox, elementStates, includesOf, joinPath, layoutInside,
   levelOf, parseWorkspace, scopeOf, stereotypeOf, systemOf, tokensOf, viewTarget, wrapLines,
 } from "./c4-model.js";
 import { MIN_ZOOM, boundsOf, boxRect, diagramKey, fitView } from "./diagram.js";
@@ -78,6 +78,7 @@ const MORE = `!element shop {
     api = container "API" "The phone's door." "ASP.NET Core"
 }
 `;
+const WORKSPACE = WORKSPACES[1];
 const FILES = { [WORKSPACE]: DSL, ".devbook/arc42/more/containers.dsl": MORE };
 const model = parseWorkspace(FILES);
 

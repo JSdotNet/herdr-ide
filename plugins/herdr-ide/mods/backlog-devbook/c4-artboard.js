@@ -17,7 +17,7 @@
 // for an element.
 
 import { exec, readTextFile } from "herdr";
-import { NO_SOURCE, c4SourceOf } from "./c4-source.js";
+import { NO_SOURCE, c4SourceOf, workspaceOf } from "./c4-source.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { colors, fontWeight, fonts } from "./backlog-theme.js";
@@ -25,7 +25,7 @@ import { STATE_BOXES } from "./diagram.js";
 import { DiagramSurface } from "./diagram-view.js";
 import { chapterLabel } from "./reading-header.js";
 import {
-  LEVELS, WORKSPACE, allCodePaths, c4Diagram, codePathsOf, codeViewOf, containersWithComponents, documentedBy, elementOfBox, elementStates,
+  LEVELS, allCodePaths, c4Diagram, codePathsOf, codeViewOf, containersWithComponents, documentedBy, elementOfBox, elementStates,
   includesOf, levelOf, parseWorkspace, scopeOf, stereotypeOf, systemOf, viewTarget,
 } from "./c4-model.js";
 import {
@@ -40,20 +40,18 @@ const LEGEND = [["built", "built · code maps"], ["building", "building · this 
 // The workspace and its includes, the elements' states against the worktree and the branch, read
 // through `source` (./c4-source.js). Read from a ref, nothing counts as changed on a branch.
 async function readC4(tab, source) {
-  const files = {};
-  const want = [WORKSPACE];
+  const { workspace, text: entry } = await workspaceOf(source);
+  const files = { [workspace]: entry };
+  const want = [...includesOf(entry, workspace)];
   while (want.length) {
     const path = want.shift();
     if (path in files) continue;
     const text = await source.read(path);
-    if (text === null) {
-      if (path === WORKSPACE) throw new Error(`${source.from === "worktree" ? "This worktree" : source.label} has no ${WORKSPACE}.`);
-      continue;
-    }
+    if (text === null) continue;
     files[path] = text;
     want.push(...includesOf(text, path));
   }
-  const model = parseWorkspace(files);
+  const model = parseWorkspace(files, workspace);
   const chapters = tab.everything ?? tab.local ?? [];
   const codePaths = codePathsOf(model, chapters);
   const paths = allCodePaths(codePaths);
@@ -64,7 +62,7 @@ async function readC4(tab, source) {
   const existing = listed ?? [];
   // The listing is kept for Code, which reads the focused element's C# out of it.
   const listing = listed || !paths.length ? existing : null;
-  return { model, chapters, codePaths, listing, states: elementStates(model, { codePaths, existing, changed }) };
+  return { workspace, model, chapters, codePaths, listing, states: elementStates(model, { codePaths, existing, changed }) };
 }
 
 // The most C# files one element's Code level reads, and how many are read at once.
@@ -461,7 +459,7 @@ export function c4Pane(tab, t) {
   const focus = c4.model.elements.get(c4.focus);
   const noun = LEVELS.find((l) => l.key === c4.level)?.noun ?? c4.level;
   return pane
-    .child(div().font_family(fonts.mono).text_size(11).text_color(t.muted).truncate().child(`${WORKSPACE} › ${c4.focus ?? ""}`))
+    .child(div().font_family(fonts.mono).text_size(11).text_color(t.muted).truncate().child(`${c4.workspace} › ${c4.focus ?? ""}`))
     .child(h_flex().gap(10).items_center()
       .child(div().flex_none().text_size(10).font_weight(fontWeight.semibold).text_color(t.dim).child("C4"))
       .child(div().flex_1().min_w(0).text_size(22).font_weight(fontWeight.medium).truncate().child(`${scope?.name ?? "C4"} — ${noun}`)))

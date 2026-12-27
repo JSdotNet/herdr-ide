@@ -413,7 +413,7 @@ export function contextOf(path) {
 
 // The chapters whose body has a view of its own — a decision or debt record (the Adr artboard)
 // and arc42's quality chapter — where a block stays its source.
-export const hasOwnView = (path) => /(^|\/)arc42\/(adr|tdr)\//i.test(String(path ?? "")) || /(^|\/)arc42\/10-quality[^/]*\.md$/i.test(String(path ?? ""));
+export const hasOwnView = (path) => /(^|\/)(architecture|arc42)\/(adr|tdr)\//i.test(String(path ?? "")) || /(^|\/)(architecture|arc42)\/10-quality[^/]*\.md$/i.test(String(path ?? ""));
 
 // Whether a text holds a block the tab draws; `model` when it is a model chapter's (drawsBlock).
 export const hasDrawnBlock = (markdown, { model = false } = {}) => diagramBlocksOf(markdown).some((b) => drawsBlock(b.kind, { model }));
