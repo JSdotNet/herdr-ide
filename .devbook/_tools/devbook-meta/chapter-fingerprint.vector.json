@@ -1,21 +1,21 @@
 {
   "version": 1,
-  "description": "The shared chapter fingerprint vector, devbook.chapter.fingerprint@1 per resources/chapter-fingerprint.md. Every implementation — devbook's metadata.mjs and chapter-hash.mjs, spec-manager's, Backlog's — reads each block case's markdown as the file at path, takes the block address names, folds in each demo the block belongs to from demos (a path absent from it does not exist), and must produce canonical and fingerprint exactly. Each change case is a change folder: its proposal.md and each delta at its path, and must produce canonical and fingerprint exactly. A case with sameAs fingerprints the same as the case it names; one with differsFrom, differently.",
+  "description": "The shared chapter fingerprint vector, devbook.chapter.fingerprint@1 per resources/chapter-fingerprint.md. Every implementation — devbook's metadata.mjs and chapter-hash.mjs, spec-manager's, Backlog's — reads each block case's markdown as the file at path, takes the block address names, folds in each demo the block belongs to from demos (a path absent from it does not exist), and must produce canonical and fingerprint exactly. A case with sameAs fingerprints the same as the case it names; one with differsFrom, differently.",
   "algorithm": "sha256: followed by the first 8 lowercase hex of SHA-256 over the canonical text in UTF-8",
   "blocks": [
     {
       "name": "file block: meta and annotation fences dropped, a diagram kept, whitespace collapsed",
-      "path": ".devbook/arc42/adr/example.md",
-      "address": ".devbook/arc42/adr/example.md",
-      "markdown": "# Example Record\n\n```meta\ndate: 2026-10-29\nrelated: [\".devbook/arc42/09-architecture-decisions.md\"]\n```\n\nThe   record states   a choice.\n\n```annotation\nkind: question\nby: Job\nstatus: open\nbody: Is this the choice?\n```\n\n## Why\n\n```meta\n```\n\nBecause\tit reads.\n\n```mermaid\nflowchart LR\n  a  -->  b\n```\n",
+      "path": ".devbook/architecture/adr/example.md",
+      "address": ".devbook/architecture/adr/example.md",
+      "markdown": "# Example Record\n\n```meta\ndate: 2026-10-29\nrelated: [\".devbook/architecture/09-architecture-decisions.md\"]\n```\n\nThe   record states   a choice.\n\n```annotation\nkind: question\nby: Job\nstatus: open\nbody: Is this the choice?\n```\n\n## Why\n\n```meta\n```\n\nBecause\tit reads.\n\n```mermaid\nflowchart LR\n  a  -->  b\n```\n",
       "canonical": "Example Record\nThe record states a choice.\n## Why\nBecause it reads.\n```mermaid\nflowchart LR\na --> b\n```",
       "fingerprint": "sha256:276306ad"
     },
     {
       "name": "the same file reflowed, in CRLF, with a note added",
-      "path": ".devbook/arc42/adr/example.md",
-      "address": ".devbook/arc42/adr/example.md",
-      "markdown": "# Example Record\r\n\r\n```meta\r\ndate: 2026-10-29\r\nrelated: [\".devbook/arc42/09-architecture-decisions.md\"]\r\n```\r\n\r\n  The record states a choice.  \r\n\r\n\r\n\r\n\r\n```annotation\r\nkind: question\r\nby: Job\r\nstatus: open\r\nbody: Is this the choice?\r\n```\r\n\r\n## Why\r\n\r\n```annotation\r\nkind: flag\r\nby: Job\r\nstatus: resolved\r\nbody: Fine.\r\n```\r\n\r\n```meta\r\n```\r\n\r\nBecause\tit reads.\r\n\r\n```mermaid\r\nflowchart LR\r\n  a  -->  b\r\n```\r\n",
+      "path": ".devbook/architecture/adr/example.md",
+      "address": ".devbook/architecture/adr/example.md",
+      "markdown": "# Example Record\r\n\r\n```meta\r\ndate: 2026-10-29\r\nrelated: [\".devbook/architecture/09-architecture-decisions.md\"]\r\n```\r\n\r\n  The record states a choice.  \r\n\r\n\r\n\r\n\r\n```annotation\r\nkind: question\r\nby: Job\r\nstatus: open\r\nbody: Is this the choice?\r\n```\r\n\r\n## Why\r\n\r\n```annotation\r\nkind: flag\r\nby: Job\r\nstatus: resolved\r\nbody: Fine.\r\n```\r\n\r\n```meta\r\n```\r\n\r\nBecause\tit reads.\r\n\r\n```mermaid\r\nflowchart LR\r\n  a  -->  b\r\n```\r\n",
       "canonical": "Example Record\nThe record states a choice.\n## Why\nBecause it reads.\n```mermaid\nflowchart LR\na --> b\n```",
       "fingerprint": "sha256:276306ad",
       "sameAs": "file block: meta and annotation fences dropped, a diagram kept, whitespace collapsed"
@@ -103,57 +103,6 @@
       "markdown": "# Ordering\n\n```meta\ntype: domain\n```\n\n## Order\n\n```meta\ntype: aggregate\n```\n\n### Lines\n\n```META\nnote: dropped\n```\n\nA line holds a product.\n\n```text\nunclosed\n## Not a heading\n",
       "canonical": "Lines\nA line holds a product.\n```text\nunclosed\n## Not a heading",
       "fingerprint": "sha256:0b7c09fb"
-    }
-  ],
-  "changes": [
-    {
-      "name": "a change: its proposal's file block, then each delta by target, a delta's meta kept and its notes dropped, a demo delta without its managed region",
-      "address": "openspec/changes/pay-by-card",
-      "proposal": "# Pay by card\n\n```meta\ntype: change\n```\n\n## Why\n\nBuyers ask for it.\n",
-      "deltas": [
-        {
-          "path": "openspec/changes/pay-by-card/devbook-delta/domain/ordering/features.demo.html",
-          "markdown": "<!doctype html>\n<!-- template:begin v=3 sha256:00000000 -->\n<style></style>\n<!-- template:end -->\n<section data-screen=\"pay\">Pay</section>\n"
-        },
-        {
-          "path": "openspec/changes/pay-by-card/devbook-delta/domain/ordering/domain.md",
-          "markdown": "# Ordering\n\n```meta\nchange: pay-by-card\ndelta: added\n```\n\n## Card Payment\n\n```meta\ntype: aggregate\n```\n\nA card payment   settles an order.\n"
-        }
-      ],
-      "canonical": "sha256:0883dd4c\n.devbook/domain/ordering/domain.md\n# Ordering\n```meta\nchange: pay-by-card\ndelta: added\n```\n## Card Payment\n```meta\ntype: aggregate\n```\nA card payment settles an order.\n.devbook/domain/ordering/features.demo.html\n<!doctype html>\n\n<section data-screen=\"pay\">Pay</section>\n",
-      "fingerprint": "sha256:2b11c532"
-    },
-    {
-      "name": "the same change with its deltas read in another order and a note added",
-      "address": "openspec/changes/pay-by-card",
-      "proposal": "# Pay by card\n\n```meta\ntype: change\n```\n\n## Why\n\nBuyers ask for it.\n",
-      "deltas": [
-        {
-          "path": "openspec/changes/pay-by-card/devbook-delta/domain/ordering/domain.md",
-          "markdown": "# Ordering\n\n```meta\nchange: pay-by-card\ndelta: added\n```\n\n## Card Payment\n\n```meta\ntype: aggregate\n```\n\nA card payment   settles an order.\n\n```annotation\nkind: question\nby: Job\nstatus: open\nbody: Which cards?\n```\n"
-        },
-        {
-          "path": "openspec/changes/pay-by-card/devbook-delta/domain/ordering/features.demo.html",
-          "markdown": "<!doctype html>\n<!-- template:begin v=3 sha256:00000000 -->\n<style>b{}</style>\n<!-- template:end -->\n<section data-screen=\"pay\">Pay</section>\n"
-        }
-      ],
-      "canonical": "sha256:0883dd4c\n.devbook/domain/ordering/domain.md\n# Ordering\n```meta\nchange: pay-by-card\ndelta: added\n```\n## Card Payment\n```meta\ntype: aggregate\n```\nA card payment settles an order.\n.devbook/domain/ordering/features.demo.html\n<!doctype html>\n\n<section data-screen=\"pay\">Pay</section>\n",
-      "fingerprint": "sha256:2b11c532",
-      "sameAs": "a change: its proposal's file block, then each delta by target, a delta's meta kept and its notes dropped, a demo delta without its managed region"
-    },
-    {
-      "name": "a delta's meta block is content",
-      "address": "openspec/changes/pay-by-card",
-      "proposal": "# Pay by card\n\n```meta\ntype: change\n```\n\n## Why\n\nBuyers ask for it.\n",
-      "deltas": [
-        {
-          "path": "openspec/changes/pay-by-card/devbook-delta/domain/ordering/domain.md",
-          "markdown": "# Ordering\n\n```meta\nchange: pay-by-card\ndelta: added\n```\n\n## Card Payment\n\n```meta\ntype: entity\n```\n\nA card payment   settles an order.\n"
-        }
-      ],
-      "canonical": "sha256:0883dd4c\n.devbook/domain/ordering/domain.md\n# Ordering\n```meta\nchange: pay-by-card\ndelta: added\n```\n## Card Payment\n```meta\ntype: entity\n```\nA card payment settles an order.",
-      "fingerprint": "sha256:28a64736",
-      "differsFrom": "a change: its proposal's file block, then each delta by target, a delta's meta kept and its notes dropped, a demo delta without its managed region"
     }
   ]
 }

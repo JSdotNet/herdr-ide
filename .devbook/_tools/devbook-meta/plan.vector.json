@@ -1,0 +1,2097 @@
+{
+  "version": 1,
+  "description": "The shared cases of the plan format, devbook.plan@1 per resources/plan.md. Every reader takes each case's text and must produce its entries exactly: line is where an entry opens, counted from 1; waitsOn holds positions in entries, counted from 0; a field the entry does not state is null or an empty list. A checker must also produce its problems, in line order, by line and code. A case with no problems is a valid plan.",
+  "cases": [
+    {
+      "name": "two entries in one document: a plan entry and a step",
+      "text": "# Export to Markdown\n\n`plan` `*high` `+export` `repo:acme/desktop` `devbook:.devbook/domain/export/features.md`\n\nEverything a person can take out of the app.\n\n# 1 - Add the export command\n\n`prompt` `!ready` `*medium` `+export` `id:add-command` `repo:acme/desktop` `effort:5` `devbook:.devbook/domain/export/features.md#export-command`\n\nRead first: `.devbook/domain/export/features.md#export-command`, https://example.com/mockup.\n\nAdd the command to the palette.\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "plan",
+          "title": "Export to Markdown",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": "high",
+          "tags": ["+export"],
+          "plan": "+export",
+          "id": "export",
+          "after": [],
+          "waitsOn": [],
+          "repo": ["acme/desktop"],
+          "effort": null,
+          "devbook": [".devbook/domain/export/features.md"],
+          "readFirst": [],
+          "body": "Everything a person can take out of the app.",
+          "items": []
+        },
+        {
+          "line": 7,
+          "level": "step",
+          "title": "1 - Add the export command",
+          "number": 1,
+          "type": "prompt",
+          "status": "ready",
+          "priority": "medium",
+          "tags": ["+export"],
+          "plan": "+export",
+          "id": "add-command",
+          "after": [],
+          "waitsOn": [],
+          "repo": ["acme/desktop"],
+          "effort": 5,
+          "devbook": [".devbook/domain/export/features.md#export-command"],
+          "readFirst": [".devbook/domain/export/features.md#export-command", "https://example.com/mockup"],
+          "body": "Read first: `.devbook/domain/export/features.md#export-command`, https://example.com/mockup.\n\nAdd the command to the palette.",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "repeated after: and repo:, an exact repeat counted once, and after: resolved forwards and backwards",
+      "text": "# 1 - Reserve the name\n`task` `!done` `+export` `id:reserve` `repo:acme/desktop`\n\n# 2 - Release both\n`prompt` `!ready` `+export` `id:release` `after:reserve` `after:build` `after:reserve` `repo:acme/desktop` `repo:acme/site` `repo:acme/desktop`\n\nRead first: `acme/site:docs/release.md#steps`.\n\n# 3 - Build it\n`prompt` `!in-progress` `+export` `id:build` `after:reserve` `repo:acme/desktop`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - Reserve the name",
+          "number": 1,
+          "type": "task",
+          "status": "done",
+          "priority": null,
+          "tags": ["+export"],
+          "plan": "+export",
+          "id": "reserve",
+          "after": [],
+          "waitsOn": [],
+          "repo": ["acme/desktop"],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 4,
+          "level": "step",
+          "title": "2 - Release both",
+          "number": 2,
+          "type": "prompt",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+export"],
+          "plan": "+export",
+          "id": "release",
+          "after": ["reserve", "build"],
+          "waitsOn": [0, 2],
+          "repo": ["acme/desktop", "acme/site"],
+          "effort": null,
+          "devbook": [],
+          "readFirst": ["acme/site:docs/release.md#steps"],
+          "body": "Read first: `acme/site:docs/release.md#steps`.",
+          "items": []
+        },
+        {
+          "line": 9,
+          "level": "step",
+          "title": "3 - Build it",
+          "number": 3,
+          "type": "prompt",
+          "status": "in-progress",
+          "priority": null,
+          "tags": ["+export"],
+          "plan": "+export",
+          "id": "build",
+          "after": ["reserve"],
+          "waitsOn": [0],
+          "repo": ["acme/desktop"],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "a # heading inside a code fence is text, and so are ## headings, check lines and a Read first line there",
+      "text": "# 1 - Write the sample\n`prompt` `!ready` `+docs` `id:sample`\n\nUse this text:\n\n```markdown\n# Not an entry\n\nRead first: `not/read.md`\n## Not a sub-item\n- [ ] not a check line\n```\n\nThen publish it.\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - Write the sample",
+          "number": 1,
+          "type": "prompt",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+docs"],
+          "plan": "+docs",
+          "id": "sample",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "Use this text:\n\n```markdown\n# Not an entry\n\nRead first: `not/read.md`\n## Not a sub-item\n- [ ] not a check line\n```\n\nThen publish it.",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "an unknown token is ignored and the rest of the line is read",
+      "text": "# 1 - Ship it\n`task` `someday` `@desktop` `#deploy` `due:2027-01-15` `waiting:Jansen Roofing` `!ready` `+export` `id:ship` `effort:3`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - Ship it",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+export"],
+          "plan": "+export",
+          "id": "ship",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": 3,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "a missing status is valid and stays unstated",
+      "text": "# 1 - Ship it\n`task` `+export` `id:ship`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - Ship it",
+          "number": 1,
+          "type": "task",
+          "status": null,
+          "priority": null,
+          "tags": ["+export"],
+          "plan": "+export",
+          "id": "ship",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "several tokens in one pair of backticks are invalid",
+      "text": "# 1 - Ship it\n`prompt !ready +export` `id:ship after:build` `effort:2`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - Ship it",
+          "number": 1,
+          "type": null,
+          "status": null,
+          "priority": null,
+          "tags": [],
+          "plan": null,
+          "id": "ship after:build",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": 2,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 1, "code": "type-missing" },
+        { "line": 1, "code": "tag-count" },
+        { "line": 2, "code": "tokens-share-backticks" },
+        { "line": 2, "code": "tokens-share-backticks" }
+      ]
+    },
+    {
+      "name": "a word this format spells with a hyphen may be written with a space, a capital or an underscore",
+      "text": "# 1 - Ship it\n`Prompt` `!In Progress` `*HIGH` `+Export` `ID:Ship`\n\n# 2 - Check it\n`test` `!in_progress` `+export` `id:check` `after:Ship`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - Ship it",
+          "number": 1,
+          "type": "prompt",
+          "status": "in-progress",
+          "priority": "high",
+          "tags": ["+export"],
+          "plan": "+export",
+          "id": "Ship",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 4,
+          "level": "step",
+          "title": "2 - Check it",
+          "number": 2,
+          "type": "test",
+          "status": "in-progress",
+          "priority": null,
+          "tags": ["+export"],
+          "plan": "+export",
+          "id": "check",
+          "after": ["Ship"],
+          "waitsOn": [0],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "a bare status or priority word reads as if it had its sigil",
+      "text": "# 1 - Ship it\n`task` `high` `ready` `+export` `id:ship`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - Ship it",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": "high",
+          "tags": ["+export"],
+          "plan": "+export",
+          "id": "ship",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "sub-items: headings with and without their own line, check lines, notes, and a deeper heading that stays text",
+      "text": "# 1 - Move the store\n`prompt` `!ready` `+store` `id:move`\n\nMove it in one go.\n\n## Setup: install the tool\n`task` `!done`\n\nRun the installer.\n\n### [x] Copy the data\n\n#### Not a sub-item\n\n- [ ] Check the count\n* [X] Check the dates\n\nProse after a check line belongs to the entry.\n\n## Update the devbook\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - Move the store",
+          "number": 1,
+          "type": "prompt",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+store"],
+          "plan": "+store",
+          "id": "move",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "Move it in one go.\n\n## Setup: install the tool\n`task` `!done`\n\nRun the installer.\n\n### [x] Copy the data\n\n#### Not a sub-item\n\n- [ ] Check the count\n* [X] Check the dates\n\nProse after a check line belongs to the entry.\n\n## Update the devbook",
+          "items": [
+            {
+              "kind": "heading",
+              "level": 2,
+              "title": "Setup: install the tool",
+              "done": true,
+              "status": "done",
+              "notes": "Run the installer."
+            },
+            {
+              "kind": "heading",
+              "level": 3,
+              "title": "Copy the data",
+              "done": true,
+              "status": "done",
+              "notes": "#### Not a sub-item"
+            },
+            { "kind": "check", "title": "Check the count", "done": false },
+            { "kind": "check", "title": "Check the dates", "done": true },
+            {
+              "kind": "heading",
+              "level": 2,
+              "title": "Update the devbook",
+              "done": false,
+              "status": null,
+              "notes": ""
+            }
+          ]
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "two levels with one name: each after: resolves on its own level",
+      "text": "# Export\n`plan` `+export`\n\n# Sync\n`plan` `+sync` `after:export`\n\n# Share\n`plan` `+share` `id:sharing` `after:sync` `after:billing`\n\n# 1 - Export it\n`prompt` `!ready` `+export` `id:export`\n\n# 2 - Sync it\n`prompt` `!ready` `+sync` `id:sync-it` `after:export` `after:6f1c2f0e-0f0a-4b58-9a55-0c1d3a1f9f10`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "plan",
+          "title": "Export",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+export"],
+          "plan": "+export",
+          "id": "export",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 4,
+          "level": "plan",
+          "title": "Sync",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+sync"],
+          "plan": "+sync",
+          "id": "sync",
+          "after": ["export"],
+          "waitsOn": [0],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 7,
+          "level": "plan",
+          "title": "Share",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+share"],
+          "plan": "+share",
+          "id": "sharing",
+          "after": ["sync", "billing"],
+          "waitsOn": [1],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 10,
+          "level": "step",
+          "title": "1 - Export it",
+          "number": 1,
+          "type": "prompt",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+export"],
+          "plan": "+export",
+          "id": "export",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 13,
+          "level": "step",
+          "title": "2 - Sync it",
+          "number": 2,
+          "type": "prompt",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+sync"],
+          "plan": "+sync",
+          "id": "sync-it",
+          "after": ["export", "6f1c2f0e-0f0a-4b58-9a55-0c1d3a1f9f10"],
+          "waitsOn": [3],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "an after: naming the other level is reported and waits on nothing",
+      "text": "# Export\n`plan` `+export` `after:build`\n\n# 1 - Build it\n`prompt` `!ready` `+export` `id:build` `after:export`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "plan",
+          "title": "Export",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+export"],
+          "plan": "+export",
+          "id": "export",
+          "after": ["build"],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 4,
+          "level": "step",
+          "title": "1 - Build it",
+          "number": 1,
+          "type": "prompt",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+export"],
+          "plan": "+export",
+          "id": "build",
+          "after": ["export"],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 1, "code": "after-other-level" },
+        { "line": 4, "code": "after-other-level" }
+      ]
+    },
+    {
+      "name": "entries that wait on each other are a cycle on either level",
+      "text": "# A\n`plan` `+a` `after:b`\n\n# B\n`plan` `+b` `after:a`\n\n# 1 - One\n`task` `!ready` `+a` `id:one` `after:two`\n\n# 2 - Two\n`task` `!ready` `+a` `id:two` `after:one`\n\n# 3 - Three\n`task` `!ready` `+a` `id:three` `after:one`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "plan",
+          "title": "A",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "a",
+          "after": ["b"],
+          "waitsOn": [1],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 4,
+          "level": "plan",
+          "title": "B",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+b"],
+          "plan": "+b",
+          "id": "b",
+          "after": ["a"],
+          "waitsOn": [0],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 7,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": ["two"],
+          "waitsOn": [3],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 10,
+          "level": "step",
+          "title": "2 - Two",
+          "number": 2,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "two",
+          "after": ["one"],
+          "waitsOn": [2],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 13,
+          "level": "step",
+          "title": "3 - Three",
+          "number": 3,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "three",
+          "after": ["one"],
+          "waitsOn": [2],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 1, "code": "after-cycle" },
+        { "line": 4, "code": "after-cycle" },
+        { "line": 7, "code": "after-cycle" },
+        { "line": 10, "code": "after-cycle" }
+      ]
+    },
+    {
+      "name": "two steps with one id: are reported",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:same`\n\n# 2 - Two\n`task` `!ready` `+a` `id:same`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "same",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 4,
+          "level": "step",
+          "title": "2 - Two",
+          "number": 2,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "same",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 4, "code": "id-duplicate" }
+      ]
+    },
+    {
+      "name": "two plan entries with one tag are reported",
+      "text": "# One\n`plan` `+a`\n\n# Two\n`plan` `+a` `id:b`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "plan",
+          "title": "One",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "a",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 4,
+          "level": "plan",
+          "title": "Two",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "b",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 4, "code": "id-duplicate" }
+      ]
+    },
+    {
+      "name": "values the format cannot read leave the field unstated and the rest is read",
+      "text": "# 1 - One\n`task` `!waiting` `*urgent` `+a` `id:one` `after:` `effort:-2` `devbook:glossary` `repo:acme/site`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": null,
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": ["acme/site"],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 2, "code": "value-invalid" },
+        { "line": 2, "code": "value-invalid" },
+        { "line": 2, "code": "value-invalid" },
+        { "line": 2, "code": "value-invalid" },
+        { "line": 2, "code": "value-invalid" }
+      ]
+    },
+    {
+      "name": "a repeated single token: the last one counts",
+      "text": "# 1 - One\n`task` `!draft` `!ready` `+a` `id:one` `id:uno` `effort:1` `effort:2`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "uno",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": 2,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 2, "code": "token-repeated" },
+        { "line": 2, "code": "token-repeated" },
+        { "line": 2, "code": "token-repeated" }
+      ]
+    },
+    {
+      "name": "a plan entry has no status and no effort of its own, and its ## headings stay text",
+      "text": "# Export\n`plan` `!ready` `+export` `effort:8`\n\n## Why\n\nPeople ask for it.\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "plan",
+          "title": "Export",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+export"],
+          "plan": "+export",
+          "id": "export",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "## Why\n\nPeople ask for it.",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 1, "code": "plan-entry-field" },
+        { "line": 1, "code": "plan-entry-field" }
+      ]
+    },
+    {
+      "name": "the metadata line holds backticked tokens and nothing else",
+      "text": "# 1 - One\n`task` `!ready` and `+a`\n\nDo it.\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": null,
+          "status": null,
+          "priority": null,
+          "tags": [],
+          "plan": null,
+          "id": null,
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "`task` `!ready` and `+a`\n\nDo it.",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 1, "code": "metadata-missing" }
+      ]
+    },
+    {
+      "name": "a line of bare words is prose, not metadata",
+      "text": "# 1 - One\ntask !ready +a id:one\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": null,
+          "status": null,
+          "priority": null,
+          "tags": [],
+          "plan": null,
+          "id": null,
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "task !ready +a id:one",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 1, "code": "metadata-missing" }
+      ]
+    },
+    {
+      "name": "an entry without a type, a tag or an id:",
+      "text": "# 1 - One\n`!ready`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": null,
+          "status": "ready",
+          "priority": null,
+          "tags": [],
+          "plan": null,
+          "id": null,
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 1, "code": "type-missing" },
+        { "line": 1, "code": "tag-count" },
+        { "line": 1, "code": "id-missing" }
+      ]
+    },
+    {
+      "name": "a step carrying two tags belongs to the one every step shares",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one`\n\n# 2 - Two\n`task` `!ready` `+b` `+a` `id:two`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 4,
+          "level": "step",
+          "title": "2 - Two",
+          "number": 2,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+b", "+a"],
+          "plan": "+a",
+          "id": "two",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 4, "code": "tag-count" }
+      ]
+    },
+    {
+      "name": "a + word in a title is a plan tag too",
+      "text": "# 1 - Move +store along\n`task` `!ready` `+a` `id:one`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - Move +store along",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a", "+store"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 1, "code": "tag-count" }
+      ]
+    },
+    {
+      "name": "steps are numbered over the document, plan entries are not counted",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one`\n\n# B\n`plan` `+b`\n\n# Two\n`task` `!ready` `+b` `id:two`\n\n# 2 - Three\n`task` `!ready` `+b` `id:three`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 4,
+          "level": "plan",
+          "title": "B",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+b"],
+          "plan": "+b",
+          "id": "b",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 7,
+          "level": "step",
+          "title": "Two",
+          "number": null,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+b"],
+          "plan": "+b",
+          "id": "two",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 10,
+          "level": "step",
+          "title": "2 - Three",
+          "number": 2,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+b"],
+          "plan": "+b",
+          "id": "three",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 7, "code": "title-number" },
+        { "line": 10, "code": "title-number" }
+      ]
+    },
+    {
+      "name": "a Read first: line names paths and URLs, the repository with each path on an entry with several",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one` `repo:acme/site` `repo:acme/api`\n\nRead first: `acme/api:docs/api.md#auth`, `docs/site.md`, `the spec`, https://example.com/a?b=c.\nRead first: `acme/api:docs/other.md`.\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": ["acme/site", "acme/api"],
+          "effort": null,
+          "devbook": [],
+          "readFirst": ["acme/api:docs/api.md#auth", "docs/site.md", "https://example.com/a?b=c"],
+          "body": "Read first: `acme/api:docs/api.md#auth`, `docs/site.md`, `the spec`, https://example.com/a?b=c.\nRead first: `acme/api:docs/other.md`.",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 4, "code": "read-first" },
+        { "line": 4, "code": "read-first" },
+        { "line": 5, "code": "read-first" }
+      ]
+    },
+    {
+      "name": "a Read first: line with nothing to read",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one`\n\nRead first: the design.\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "Read first: the design.",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 4, "code": "read-first" }
+      ]
+    },
+    {
+      "name": "an address of an application's own, opening with #, is left out without a report",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one` `devbook:#notes:projects/a.md` `devbook:.devbook/architecture/12-glossary.md`\n\nRead first: `#notes:projects/a.md`, `.devbook/architecture/12-glossary.md`.\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [".devbook/architecture/12-glossary.md"],
+          "readFirst": [".devbook/architecture/12-glossary.md"],
+          "body": "Read first: `#notes:projects/a.md`, `.devbook/architecture/12-glossary.md`.",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "an address under a folder's earlier name is read as it is written",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one` `devbook:.devbook/arc42/adr/0001-storage.md`\n\nRead first: `.devbook/arc42/adr/0001-storage.md#backups`.\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [".devbook/arc42/adr/0001-storage.md"],
+          "readFirst": [".devbook/arc42/adr/0001-storage.md#backups"],
+          "body": "Read first: `.devbook/arc42/adr/0001-storage.md#backups`.",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "a fence that never closes swallows the entries after it",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one`\n\n```\n# 2 - Two\n`task` `!ready` `+a` `id:two`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "```\n# 2 - Two\n`task` `!ready` `+a` `id:two`",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 4, "code": "fence-open" }
+      ]
+    },
+    {
+      "name": "prose before the first heading is read as the title",
+      "text": "My plan\n\n# 1 - One\n`task` `!ready` `+a` `id:one`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "My plan",
+          "number": null,
+          "type": null,
+          "status": null,
+          "priority": null,
+          "tags": [],
+          "plan": null,
+          "id": null,
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 3,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 1, "code": "title-unmarked" },
+        { "line": 1, "code": "metadata-missing" },
+        { "line": 1, "code": "title-number" },
+        { "line": 3, "code": "title-number" }
+      ]
+    },
+    {
+      "name": "an entry with an empty title is left out",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one`\n\n# \n\n`task` `!ready` `+a` `id:two`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 4, "code": "title-missing" }
+      ]
+    },
+    {
+      "name": "CRLF line endings read as LF",
+      "text": "# 1 - One\r\n\r\n`task` `!ready` `+a` `id:one`\r\n\r\nDo it.\r\nTwice.\r\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "Do it.\nTwice.",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "an application's token keeps its own value, whatever words it holds",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one` `waiting:Jansen +1 id:3` `@anna high` `#needs test` `waiting on test` `repo:The test bench`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": ["The test bench"],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "an effort past the largest whole number is not read",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one` `effort:2147483647`\n\n# 2 - Two\n`task` `!ready` `+a` `id:two` `effort:2147483648`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": 2147483647,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 4,
+          "level": "step",
+          "title": "2 - Two",
+          "number": 2,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "two",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 5, "code": "value-invalid" }
+      ]
+    },
+    {
+      "name": "a tag or an id: that is no slug is read as written and reported",
+      "text": "# 1 - One\n`task` `!ready` `+my roadmap!` `id:one/two`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+my roadmap!"],
+          "plan": "+my roadmap!",
+          "id": "one/two",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 2, "code": "slug-invalid" },
+        { "line": 2, "code": "slug-invalid" }
+      ]
+    },
+    {
+      "name": "a plan entry with a number, and one with two tags that nothing can wait on",
+      "text": "# 1 - A\n`plan` `+a` `after:b`\n\n# B\n`plan` `+b` `+c` `id:b`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "plan",
+          "title": "1 - A",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "a",
+          "after": ["b"],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 4,
+          "level": "plan",
+          "title": "B",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+b", "+c"],
+          "plan": null,
+          "id": "b",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 1, "code": "title-number" },
+        { "line": 4, "code": "tag-count" }
+      ]
+    },
+    {
+      "name": "a repeated token with a value the format cannot read keeps the last one it can",
+      "text": "# 1 - One\n`task` `!ready` `!waiting` `+a` `id:one` `effort:3` `effort:x`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": 3,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 2, "code": "value-invalid" },
+        { "line": 2, "code": "value-invalid" }
+      ]
+    },
+    {
+      "name": "a plan entry's tag in an after: may carry its sigil and any case; on a step it names the other level",
+      "text": "# A\n`plan` `+a`\n\n# B\n`plan` `+b` `after:+A`\n\n# 1 - One\n`task` `!ready` `+a` `id:one` `after:+a`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "plan",
+          "title": "A",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "a",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 4,
+          "level": "plan",
+          "title": "B",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+b"],
+          "plan": "+b",
+          "id": "b",
+          "after": ["+A"],
+          "waitsOn": [0],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 7,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": ["+a"],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 7, "code": "after-other-level" }
+      ]
+    },
+    {
+      "name": "Read first: takes a root file, a path with a space, and URLs up to the comma between them",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one`\n\n  Read first: `Dockerfile`, `docs/my notes.md`, https://example.com/x,https://example.com/Plan_(y), (https://example.com/z).\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [
+            "Dockerfile",
+            "docs/my notes.md",
+            "https://example.com/x",
+            "https://example.com/Plan_(y)",
+            "https://example.com/z"
+          ],
+          "body": "  Read first: `Dockerfile`, `docs/my notes.md`, https://example.com/x,https://example.com/Plan_(y), (https://example.com/z).",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "Read first: in or after a sub-item is reported and not read",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one`\n\n- [ ] Check\n\nRead first: `docs/a.md`.\n\n## More\nRead first: `docs/b.md`.\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "- [ ] Check\n\nRead first: `docs/a.md`.\n\n## More\nRead first: `docs/b.md`.",
+          "items": [
+            { "kind": "check", "title": "Check", "done": false },
+            {
+              "kind": "heading",
+              "level": 2,
+              "title": "More",
+              "done": false,
+              "status": null,
+              "notes": "Read first: `docs/b.md`."
+            }
+          ]
+        }
+      ],
+      "problems": [
+        { "line": 6, "code": "read-first" },
+        { "line": 9, "code": "read-first" }
+      ]
+    },
+    {
+      "name": "indentation does not count: an indented # heading opens an entry",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one`\n\n- Run this:\n\n      # 2 - Two\n      `task` `!ready` `+a` `id:two`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "- Run this:",
+          "items": []
+        },
+        {
+          "line": 6,
+          "level": "step",
+          "title": "2 - Two",
+          "number": 2,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "two",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "a heading with no title ends the sub-item above and opens none",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one`\n\n## First\nIts notes.\n\n##  \nNobody's notes.\n\n## Second\nIts notes.\n#\tTab\nNobody's notes.\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "## First\nIts notes.\n\n##  \nNobody's notes.\n\n## Second\nIts notes.\n#\tTab\nNobody's notes.",
+          "items": [
+            {
+              "kind": "heading",
+              "level": 2,
+              "title": "First",
+              "done": false,
+              "status": null,
+              "notes": "Its notes."
+            },
+            {
+              "kind": "heading",
+              "level": 2,
+              "title": "Second",
+              "done": false,
+              "status": null,
+              "notes": "Its notes."
+            }
+          ]
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "a longer fence does not hold a shorter one",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one`\n\n````markdown\n```\n# 2 - Two\n`task` `!ready` `+a` `id:two`\n```\n````\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "````markdown\n```",
+          "items": []
+        },
+        {
+          "line": 6,
+          "level": "step",
+          "title": "2 - Two",
+          "number": 2,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "two",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "```\n````",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "a body keeps a last line of spaces and drops the empty ones after it",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one`\n\n\nDo it.\n   \n\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "Do it.\n   ",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "a ## or # with no space after it is text",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one`\n\n## First\nIts notes.\n##\nIts notes too.\n#\nStill its notes.\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "## First\nIts notes.\n##\nIts notes too.\n#\nStill its notes.",
+          "items": [
+            {
+              "kind": "heading",
+              "level": 2,
+              "title": "First",
+              "done": false,
+              "status": null,
+              "notes": "Its notes.\n##\nIts notes too.\n#\nStill its notes."
+            }
+          ]
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "Read first: on a plan entry may follow a heading, and on a step a heading with no title",
+      "text": "# A\n`plan` `+a`\n\n## Why\n\nRead first: `docs/a.md`.\n\n# 1 - One\n`task` `!ready` `+a` `id:one`\n\n## \nRead first: `docs/b.md`.\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "plan",
+          "title": "A",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "a",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": ["docs/a.md"],
+          "body": "## Why\n\nRead first: `docs/a.md`.",
+          "items": []
+        },
+        {
+          "line": 8,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": ["docs/b.md"],
+          "body": "## \nRead first: `docs/b.md`.",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
+      "name": "Read first: takes a URL in backticks, sheds what encloses a bare one, and reports a path without backticks",
+      "text": "# 1 - One\n`task` `!ready` `+a` `id:one`\n\nRead first: `https://example.com/q`, (https://example.com/Plan_(x)), <https://example.com/y>, \"https://example.com/z\", docs/a.md.\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [
+            "https://example.com/q",
+            "https://example.com/Plan_(x)",
+            "https://example.com/y",
+            "https://example.com/z"
+          ],
+          "body": "Read first: `https://example.com/q`, (https://example.com/Plan_(x)), <https://example.com/y>, \"https://example.com/z\", docs/a.md.",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 4, "code": "read-first" }
+      ]
+    },
+    {
+      "name": "steps that share several tags belong to the one the first step writes first",
+      "text": "# 1 - One\n`task` `!ready` `+b` `+a` `id:one`\n\n# 2 - Two\n`task` `!ready` `+a` `+b` `id:two`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+b", "+a"],
+          "plan": "+b",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 4,
+          "level": "step",
+          "title": "2 - Two",
+          "number": 2,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a", "+b"],
+          "plan": "+b",
+          "id": "two",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 1, "code": "tag-count" },
+        { "line": 4, "code": "tag-count" }
+      ]
+    },
+    {
+      "name": "a plan entry's id: that is another one's tag names both, and the id: wins",
+      "text": "# A\n`plan` `+a` `id:x`\n\n# X\n`plan` `+x` `id:y`\n\n# C\n`plan` `+c` `after:x`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "plan",
+          "title": "A",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "x",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 4,
+          "level": "plan",
+          "title": "X",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+x"],
+          "plan": "+x",
+          "id": "y",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 7,
+          "level": "plan",
+          "title": "C",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+c"],
+          "plan": "+c",
+          "id": "c",
+          "after": ["x"],
+          "waitsOn": [0],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 4, "code": "id-duplicate" }
+      ]
+    },
+    {
+      "name": "a slug opens with a letter or a digit",
+      "text": "# 1 - One\n`task` `!ready` `+_x` `id:-one`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+_x"],
+          "plan": "+_x",
+          "id": "-one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 2, "code": "slug-invalid" },
+        { "line": 2, "code": "slug-invalid" }
+      ]
+    },
+    {
+      "name": "an empty document",
+      "text": "",
+      "entries": [],
+      "problems": [
+        { "line": 1, "code": "title-missing" }
+      ]
+    }
+  ]
+}

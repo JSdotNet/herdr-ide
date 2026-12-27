@@ -1,7 +1,7 @@
 # 10. Quality Requirements
 
 ```meta
-related: [.devbook/arc42/01-introduction-and-goals.md#goal-fast-iteration]
+related: [.devbook/architecture/01-introduction-and-goals.md#goal-fast-iteration]
 ```
 
 | Scenario | Limit |
@@ -31,7 +31,7 @@ plan takes a session at most about 2 minutes of work.
 ## A break in the contract with Backlog is found
 
 ```meta
-related: [.devbook/arc42/adr/0001-repository.md#consequences]
+related: [.devbook/architecture/adr/0001-repository.md#consequences]
 ```
 
 Backlog or the IDE changes something the other one relies on. The weekly contract check compares the

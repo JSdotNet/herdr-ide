@@ -1,17 +1,30 @@
-// select.mjs — the chapters and journeys a task names, small enough to read.
+// select.mjs — the decisions, chapters, and journeys a task names, small enough
+// to read.
 //
 // `--print` emits the whole graph, which is megabytes on a real corpus. This
-// answers the question a session asks of it: which chapters name these paths or
-// terms, what is each about, and what does each link to directly. It draws no
-// conclusion a reader would want recorded, so it is written to no artifact.
+// answers the question a session asks of it: which decisions already bind these
+// paths or terms, which chapters name them, what is each about, and what does
+// each link to directly. It draws no conclusion a reader would want recorded, so
+// it is written to no artifact.
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { chapterLede } from "./graph.mjs";
+import { HISTORY_FOLDER, decisionFileKind, parseDocument } from "./metadata.mjs";
 
 /** Bytes of output, matches first: what one tool answer can carry comfortably. */
 export const SELECT_BUDGET = 16_000;
 const LEDE_LENGTH = 140;
 const LINKS_SHOWN = 8;
+const CHOICE_LENGTH = 200;
+const MATCHED_LENGTH = 300;
+
+// How near a record's element is to the one that owns an impacted path. A record
+// no path leads to shares the last rank, where a link still counts for something.
+const DIRECT = 0;
+const TOUCHES = 1;
+const NEARBY = 2;
+const NEARBY_SCORE = 1;
 
 const REFERENCE_FIELDS = ["related", "depends-on", "feature-flag", "setting"];
 const asList = (value) => (value === undefined || value === null ? [] : Array.isArray(value) ? value : [value]);
@@ -57,6 +70,128 @@ function parentFolders(term) {
 }
 
 /**
+ * The decision records by path: every document under `adr/`, subfolders
+ * included, but the ones that introduce a set and the histories.
+ */
+async function decisionRecords(repoRoot, nodes) {
+    const records = new Map();
+    for (const node of nodes) {
+        if (node.type !== "file" || !decisionFileKind(node.path)) continue;
+        const raw = await readFile(path.join(repoRoot, node.path), "utf8");
+        const { fileMeta, chapters } = parseDocument(raw);
+        if (decisionFileKind(node.path, fileMeta) !== "record") continue;
+        // The entry prints the number itself, so a title that repeats it drops it.
+        const title = node.label.replace(/^ADR[\s-]*\d+\s*[:.–—-]\s*/i, "");
+        records.set(node.path, { path: node.path, number: node.number, title, choice: standingChoice(raw.split(/\r?\n/), chapters) ?? title });
+    }
+    return records;
+}
+
+/** The lines with every table row and image blanked, so a paragraph search steps over them. */
+function proseLines(lines) {
+    const kept = lines.map((line) => (/^\s*!\[[^\]]*\]\([^)]*\)\s*$/.test(line) ? "" : line));
+    for (let i = 1; i < lines.length; i++) {
+        const rule = /^[\s>|:-]+$/.test(lines[i]) && lines[i].includes("|") && lines[i].includes("-");
+        if (!rule || !lines[i - 1].includes("|")) continue;
+        kept[i - 1] = "";
+        for (; i < lines.length && lines[i].trim() && !/^\s*(#{1,6}\s|`{3,}|~{3,})/.test(lines[i]); i++) kept[i] = "";
+    }
+    return kept;
+}
+
+/**
+ * Whether a section's first block, after its `meta` block, is prose: no fence,
+ * table, image, or heading, and no line ending in a colon that introduces one.
+ */
+function opensWithProse(lines, prose, headingLine) {
+    const nextBlock = (from) => lines.findIndex((line, index) => index >= from && line.trim());
+    let at = nextBlock(headingLine);
+    if (/^`{3,}meta\s*$/.test(lines[at] ?? "")) at = nextBlock(lines.findIndex((line, index) => index > at && /^`{3,}\s*$/.test(line)) + 1);
+    const illustrates = (index) => prose[index] === "" || /^\s*(`{3,}|~{3,})/.test(lines[index]);
+    if (at < 0 || illustrates(at) || /^#{1,6}\s/.test(lines[at])) return false;
+    let end = at;
+    while (end + 1 < lines.length && lines[end + 1].trim() && !illustrates(end + 1)) end++;
+    const next = nextBlock(end + 1);
+    return !(lines[end].trimEnd().endsWith(":") && next >= 0 && illustrates(next));
+}
+
+/**
+ * What a record decided, in its own words: the prose that opens its
+ * `## Decision`, else that section's direct headings, else its first prose, else
+ * the text under the title. A table or diagram that opens the section only
+ * illustrates the choice, and so does its caption. Null when it has none of them.
+ */
+function standingChoice(lines, headings) {
+    const prose = proseLines(lines);
+    const at = headings.findIndex(({ level, text }) => level === 2 && /^decision$/i.test(text));
+    if (at >= 0) {
+        const first = chapterLede(prose, headings[at].line);
+        if (first && opensWithProse(lines, prose, headings[at].line)) return first;
+        const rest = headings.slice(at + 1);
+        const end = rest.findIndex(({ level }) => level <= 2);
+        const parts = rest.slice(0, end < 0 ? rest.length : end).filter(({ level }) => level === 3);
+        if (parts.length) return parts.map(({ text }) => text.replace(/^(\d+(\.\d+)+|\d+[.)])\s+/, "")).join("; ");
+        if (first) return first;
+    }
+    const title = headings.find(({ level }) => level === 1);
+    return title ? chapterLede(prose, title.line) : null;
+}
+
+/**
+ * The chapters whose `code` holds a path, by the longest folder that does: a
+ * building block's or a context's, matched on whole segments.
+ */
+function codeOwners(nodes, term) {
+    const target = term.toLowerCase();
+    let owners = [];
+    let longest = 0;
+    for (const node of nodes) {
+        if (node.type !== "file") continue;
+        for (const entry of asList(node.code)) {
+            const folder = String(entry).replaceAll("\\", "/").replace(/\/+$/, "");
+            if (!`${target}/`.startsWith(`${folder.toLowerCase()}/`) || folder.length < longest) continue;
+            if (folder.length > longest) owners = [];
+            longest = folder.length;
+            owners.push({ node, folder });
+        }
+    }
+    return owners;
+}
+
+/**
+ * The records an impacted path leads to through the C4 model, each with the term
+ * and how near its element is. Walks the graph's edges, not the identifiers: a
+ * workspace may declare flat ones, which say nothing about what holds what.
+ */
+function linkedRecords({ nodes, edges }, terms, records) {
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const parents = new Map(edges.filter(({ type, source }) => type === "contains" && byId.get(source)?.type === "element").map(({ source, target }) => [target, source]));
+    const holds = (outer, inner) => {
+        for (let id = parents.get(inner); id; id = parents.get(id)) if (id === outer) return true;
+        return false;
+    };
+    const name = (id) => byId.get(id).element;
+    const claims = edges.filter(({ type, source }) => (type === "c4" || type === "c4-touches") && records.has(byId.get(source).path));
+
+    const links = [];
+    for (const term of terms) {
+        if (!isPath(term) || isAddress(term)) continue;
+        for (const { node, folder } of codeOwners(nodes, term)) {
+            for (const { target: owned } of edges.filter(({ type, source }) => type === "c4" && source === node.id)) {
+                for (const { type, source, target } of claims) {
+                    const record = byId.get(source).path;
+                    const link = (rank, how) => links.push({ record, term, rank, reason: `${type} ${name(target)}${how}, from ${folder}` });
+                    if (target === owned) link(type === "c4" ? DIRECT : TOUCHES, "");
+                    else if (holds(target, owned)) link(NEARBY, `, which holds ${name(owned)}`);
+                    else if (holds(owned, target)) link(NEARBY, `, inside ${name(owned)}`);
+                }
+            }
+        }
+    }
+    return links;
+}
+
+/**
  * Each addressable chapter's own text. A heading without a block belongs to the
  * nearest chapter above its level, else to the file, never to a sibling.
  */
@@ -91,24 +226,71 @@ async function chapterTexts(repoRoot, nodes) {
     return chapters;
 }
 
-/** Every chapter that names a term, best match first. */
-export async function selectChapters(repoRoot, graph, terms, scope = null) {
-    const inScope = (file) => !scope || file.startsWith(`${scope}/`);
-    const chapters = (await chapterTexts(repoRoot, graph.nodes)).filter((chapter) => inScope(chapter.file));
+/**
+ * What names the terms, scored: add one term at a time, and read `hits` by key.
+ * A term few of them name says more about the task than one most of them do.
+ */
+function tally(size) {
     const hits = new Map();
-    const unmatched = [];
-
-    // A term few chapters name says more about the task than one most of them do.
-    const collect = (term, measure, named = term) => {
-        const found = chapters.map((chapter) => ({ chapter, reached: measure(chapter) })).filter(({ reached }) => reached);
-        const rarity = Math.log2(1 + chapters.length / (found.length || 1));
-        for (const { chapter, reached } of found) {
-            const hit = hits.get(chapter.id) ?? { chapter, score: 0, terms: [] };
+    const add = (found, named) => {
+        const rarity = Math.log2(1 + size / (found.length || 1));
+        for (const { key, reached } of found) {
+            const hit = hits.get(key) ?? { score: 0, terms: [] };
             hit.score += reached * rarity;
             hit.terms.push(named);
-            hits.set(chapter.id, hit);
+            hits.set(key, hit);
         }
         return found.length > 0;
+    };
+    return { hits, add };
+}
+
+/** Every record a term names or an impacted path leads to: nearest link first, then the text. */
+function rankDecisions(records, hits, links) {
+    const nearest = new Map();
+    for (const link of links) if (link.rank < (nearest.get(link.record)?.rank ?? Infinity)) nearest.set(link.record, link);
+    return [...records.values()]
+        .filter((record) => hits.has(record.path) || nearest.has(record.path))
+        .map((record) => {
+            const { score, terms } = hits.get(record.path) ?? { score: 0, terms: [] };
+            const link = nearest.get(record.path);
+            return {
+                record,
+                rank: link?.rank ?? NEARBY,
+                score: score + (link?.rank === NEARBY ? NEARBY_SCORE : 0),
+                matched: link ? [link.reason, ...terms] : terms,
+            };
+        })
+        .sort((a, b) => a.rank - b.rank || b.score - a.score || a.record.path.localeCompare(b.record.path));
+}
+
+/**
+ * Every decision that binds the terms and every other chapter that names one,
+ * best match first. `scope` limits the chapters: a decision binds whatever
+ * folder the task is about. A decision's history says what no longer holds, so
+ * it is left out unless `scope` names its folder.
+ */
+export async function selectChapters(repoRoot, graph, terms, scope = null) {
+    const inScope = (file) =>
+        file.startsWith(HISTORY_FOLDER) ? HISTORY_FOLDER === `${scope}/` : !scope || file.startsWith(`${scope}/`);
+    const records = await decisionRecords(repoRoot, graph.nodes);
+    const texts = await chapterTexts(repoRoot, graph.nodes);
+    const chapters = new Map(texts.filter(({ file }) => !records.has(file) && inScope(file)).map((chapter) => [chapter.id, chapter]));
+    const sections = texts.filter(({ file }) => records.has(file));
+    const named = tally(chapters.size);
+    const decided = tally(records.size);
+    const unmatched = [];
+
+    const collect = (term, measure, label = term) => {
+        const inChapters = [...chapters].map(([key, chapter]) => ({ key, reached: measure(chapter) }));
+        // A record counts by its best section, so a long one does not win on length.
+        const best = new Map();
+        for (const section of sections) best.set(section.file, Math.max(best.get(section.file) ?? 0, measure(section)));
+        const inRecords = [...best].map(([key, reached]) => ({ key, reached }));
+        const reachedOnly = (found) => found.filter(({ reached }) => reached);
+        const byChapter = named.add(reachedOnly(inChapters), label);
+        const byRecord = decided.add(reachedOnly(inRecords), label);
+        return byChapter || byRecord;
     };
     for (const term of terms) {
         if (collect(term, (chapter) => strength(term, chapter))) continue;
@@ -119,11 +301,14 @@ export async function selectChapters(repoRoot, graph, terms, scope = null) {
         unmatched.push(term);
     }
 
-    const matches = [...hits.values()].sort(
-        (a, b) => b.score - a.score || a.chapter.id.localeCompare(b.chapter.id)
-    );
+    const matches = [...named.hits]
+        .map(([id, hit]) => ({ chapter: chapters.get(id), ...hit }))
+        .sort((a, b) => b.score - a.score || a.chapter.id.localeCompare(b.chapter.id));
+    const links = linkedRecords(graph, terms, records);
+    const decisions = rankDecisions(records, decided.hits, links);
+    const linked = new Set(links.map(({ term }) => term));
 
-    return { terms, matches, unmatched };
+    return { terms, decisions, matches, unmatched: unmatched.filter((term) => !linked.has(term)) };
 }
 
 /**
@@ -170,8 +355,17 @@ function linkLine(field, refs) {
     return `  ${field}: ${shown}${refs.length > LINKS_SHOWN ? `, … ${refs.length - LINKS_SHOWN} more in its block` : ""}`;
 }
 
-/** The answer as text: one entry per chapter, cut at the budget with the rest counted. */
-export function renderSelection({ terms, matches, unmatched }, graph, budget = SELECT_BUDGET) {
+function decisionEntry({ record: { number, title, choice, path: file }, matched }) {
+    return [
+        number === undefined ? title : `${String(number).padStart(4, "0")} ${title}`,
+        `  choice: ${shorten(choice, CHOICE_LENGTH)}`,
+        `  path: ${file}`,
+        `  matched: ${shorten(matched.join("; "), MATCHED_LENGTH)}`,
+    ].join("\n");
+}
+
+/** The answer as text: one entry per decision and per chapter, cut at the budget with the rest counted. */
+export function renderSelection({ terms, decisions, matches, unmatched }, graph, budget = SELECT_BUDGET) {
     const chapterEntries = matches.map(({ chapter, terms: named }) => {
         const { node, id, label } = chapter;
         const lede = graph.ledes.get(id) ?? (node.type === "file" ? label : "");
@@ -195,7 +389,9 @@ export function renderSelection({ terms, matches, unmatched }, graph, budget = S
         }
         return kept;
     };
-    // The last quarter is kept for the journeys of the chapters shown.
+    // Decisions get the first quarter and leave what they do not use to the
+    // chapters. The last quarter is kept for the journeys of the chapters shown.
+    const shownDecisions = take(decisions.map(decisionEntry), budget * 0.25);
     const shownChapters = take(chapterEntries, budget * 0.75);
     const selected = new Set(matches.slice(0, shownChapters.length).map(({ chapter }) => chapter.id));
     const journeys = journeysFor(graph, terms, selected).map(({ journey, parts, reasons }) =>
@@ -207,9 +403,10 @@ export function renderSelection({ terms, matches, unmatched }, graph, budget = S
     );
     const shownJourneys = take(journeys, budget);
 
-    const count = (shown, all, what) =>
-        `${all} ${what}${shown < all ? `, ${shown} shown: narrow the terms or add --scope for the other ${all - shown}` : ""}`;
-    const out = [`selected: ${count(shownChapters.length, matches.length, "chapters")}`, ...shownChapters];
+    const count = (shown, all, what, how = "narrow the terms or add --scope") =>
+        `${all} ${what}${shown < all ? `, ${shown} shown: ${how} for the other ${all - shown}` : ""}`;
+    const out = [`decisions: ${count(shownDecisions.length, decisions.length, "records", "narrow the terms")}`, ...shownDecisions];
+    out.push("", `selected: ${count(shownChapters.length, matches.length, "chapters")}`, ...shownChapters);
     out.push("", `journeys: ${count(shownJourneys.length, journeys.length, "journeys named by the terms or the chapters shown")}`, ...shownJourneys);
     const unnamed = unmatched.filter((term) => !journeysFor(graph, [term], new Set()).length);
     if (unnamed.length) out.push("", `no chapter names: ${shorten(unnamed.join(", "), 1000)}`);

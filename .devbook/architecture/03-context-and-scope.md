@@ -2,7 +2,7 @@
 
 ```meta
 c4: [system]
-related: [.devbook/arc42/01-introduction-and-goals.md, .devbook/arc42/02-constraints.md]
+related: [.devbook/architecture/01-introduction-and-goals.md, .devbook/architecture/02-constraints.md]
 ```
 
 ![System context](c4:context)

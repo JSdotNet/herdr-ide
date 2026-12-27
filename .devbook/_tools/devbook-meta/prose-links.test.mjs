@@ -19,7 +19,7 @@ const check = (ok, name, detail) => {
 };
 
 const fence = (body) => "```meta\n" + body + "```\n";
-const REL = ".devbook/arc42/09-architecture-decisions.md";
+const REL = ".devbook/architecture/09-architecture-decisions.md";
 
 const TARGET =
     `# Introduction\n\n${fence("type: introduction\n")}\n` +
@@ -29,9 +29,9 @@ const TARGET =
 async function graphOf(body) {
     const root = await mkdtemp(path.join(tmpdir(), "devbook-links-"));
     try {
-        await mkdir(path.join(root, ".devbook/arc42"), { recursive: true });
+        await mkdir(path.join(root, ".devbook/architecture"), { recursive: true });
         await mkdir(path.join(root, "plugins/devbook"), { recursive: true });
-        await writeFile(path.join(root, ".devbook/arc42/01-introduction-and-goals.md"), TARGET, "utf8");
+        await writeFile(path.join(root, ".devbook/architecture/01-introduction-and-goals.md"), TARGET, "utf8");
         await writeFile(path.join(root, "plugins/devbook/README.md"), "# Devbook\n", "utf8");
         await writeFile(
             path.join(root, REL),
@@ -75,7 +75,7 @@ const broken = await graphOf(
 const messages = linkWarnings(broken).map((p) => p.message);
 check(linkWarnings(broken).every((p) => p.severity === "warning"), "every broken link is a warning");
 check(
-    messages.some((m) => m.includes('"authority.md"') && m.includes(".devbook/arc42/authority.md does not exist")),
+    messages.some((m) => m.includes('"authority.md"') && m.includes(".devbook/architecture/authority.md does not exist")),
     "a link to a missing file inside .devbook warns"
 );
 check(

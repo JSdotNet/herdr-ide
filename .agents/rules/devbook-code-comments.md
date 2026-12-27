@@ -47,6 +47,6 @@ order. When the next line already says what it does, it carries no comment.
 `build.mjs --check` resolves every link a comment introduces with *See* — `See`, `@see`,
 `<see href=…>` — to the end of its sentence: the devbook file must exist, its `#anchor` must
 be a heading the file renders, and an ADR number must name a record under
-`.devbook/arc42/adr/`. A dead one fails the check. So write every link after *See*: a path
+`.devbook/architecture/adr/`. A dead one fails the check. So write every link after *See*: a path
 mentioned any other way is read as data and goes unchecked. The ADR's section name is not
 checked; when a record's heading changes, search the code for the old one in the same change.

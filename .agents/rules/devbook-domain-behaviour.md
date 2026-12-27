@@ -21,9 +21,8 @@ split on its own. Requirements keep their own file, because they pair with a
 feature and a feature does not live on a domain page.
 
 The two words are not a house style. A **requirement** is what the product
-promises someone outside it, and the word is OpenSpec's, kept along with its
-`### Requirement:` / `#### Scenario:` file layout so a tool that reads OpenSpec
-reads these files. An **invariant** is what a type guarantees no matter who
+promises someone outside it, written as `### Requirement:` with its
+`#### Scenario:` cases. An **invariant** is what a type guarantees no matter who
 calls it, and the word is DDD's, because that is the question the model is
 asked and the aggregate is the thing that answers it. The distinction is not
 about importance: it is about who is held to the rule, and it decides where the
@@ -53,10 +52,10 @@ its domain page, like an aggregate's.
 A rule keeps the claim; the reason it exists lives where the reason was
 decided. When a rule exists because of an architecture choice — orders are
 accepted while shipping is down because the messaging record chose to queue
-them — its `related` names that `arc42/adr/` record and the chapter writes no
+them — its `related` names that `architecture/adr/` record and the chapter writes no
 why sentence of its own, because a paraphrase goes stale when the record
 changes and the record does not know it is quoted. The record links the rule
-back, per `devbook-arc42.md`.
+back, per `devbook-architecture.md`.
 
 ## File responsibilities
 
@@ -140,14 +139,12 @@ vocabularies, so the repetition is worth naming — a `## <Feature>` chapter in
 `requirements.md` is `type: requirements`, plural, and only the
 `### Requirement:` chapters under it are `type: requirement`.
 
-`### Requirement:`, `### Invariant:`, and `#### Scenario:` carry the kind in the heading because that heading shape is
-OpenSpec's, and keeping it is the whole reason these two files exist in this
-layout: a tool that reads OpenSpec finds the requirements in a devbook
-repository without being taught anything. The cost is one prefix in three
+`### Requirement:`, `### Invariant:`, and `#### Scenario:` carry the kind in the heading:
+the prefix tells a rule and its cases from the prose around them, for a reader
+and for the check alike. The cost is one prefix in three
 heading kinds, paid once, and their anchors carry it —
 `domain.invariants.md#invariant-an-order-cannot-be-confirmed-twice`. No other
-`domain/` heading may take a prefix on the strength of this one; the
-exception is bought by an external format, not by taste.
+`domain/` heading may take a prefix on the strength of this one.
 
 - One rule per chapter, in both files. A chapter holding three related rules
   cannot be checked, enforced, or accepted as one thing, and it is a chapter a
@@ -182,7 +179,7 @@ exception is bought by an external format, not by taste.
   and one a brief cannot derive an acceptance check from. It is a warning and
   not an error because the rule is still worth recording before its cases are
   written — but a chapter left that way is not finished. A requirement that no
-  longer holds is removed by a change's `REMOVED` delta, not kept with a
+  longer holds is removed, not kept with a
   warning on it. An invariant with no
   scenarios is complete: its claim and its rejection code are the check.
 - `tests` entries are checked against the file they sit in: `unit` for an

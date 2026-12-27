@@ -9,14 +9,14 @@ Beside `devbook-domain.md`, for `context.md`, `actors.md`, and `dependencies.md`
 
 ## What belongs here
 
-- A module or bounded context written in this repository is no `arc42/` building
-  block, per "Building block or bounded context" in `devbook-arc42.md`. Its whitebox
+- A module or bounded context written in this repository is no `architecture/` building
+  block, per "Building block or bounded context" in `devbook-architecture.md`. Its whitebox
   — responsibility, interfaces, structure, runtime, and dependencies — is its
   `context.md`'s, which names the hosting C4 element in `c4` and its folders in
   `code`. A building block the context uses, such as an identity provider, is linked
   through `related`, never restated.
 - Which contexts there are, how each ships, how they relate, and which subdomain
-  each serves are the C4 workspace's, per "C4 model" in `devbook-arc42.md`. `domain/`
+  each serves are the C4 workspace's, per "C4 model" in `devbook-architecture.md`. `domain/`
   holds no context map.
 
 **`context.md` is the boundary, and the context's root document.** It opens
@@ -152,7 +152,7 @@ by another context — omits the file, and its absence is not a missing file.
     duties, four eyes — is a modeling decision and belongs in `domain.md`, beside
     the invariant it protects. A modeling decision that was contested, is
     expensive to reverse, or would otherwise be re-litigated is an
-    `arc42/adr/` record instead — one per concern, with its history — and the
+    `architecture/adr/` record instead — one per concern, with its history — and the
     chapter's `related` points at it. There is no `decisions.md` here: a
     decision log beside the model is a second copy of the *why*, and it goes
     stale on the side nobody reads.
@@ -185,11 +185,11 @@ by another context — omits the file, and its absence is not a missing file.
   release, and writing one on it is an error. No other chapter carries any of
   the three.
 - `context.md` carries `c4` on its file-level block: the C4 element that hosts the
-  context, per "C4 model" in `devbook-arc42.md` — a `container` for a context that
+  context, per "C4 model" in `devbook-architecture.md` — a `container` for a context that
   ships as a service, a `component` for one that runs as a module. How it ships, its
   relationships to other contexts, and its subdomain class are that element's, and
   no `domain/` chapter restates them. Moving a context from module to service, or
-  back, is a decision worth an `arc42/adr/` record that `context.md`'s `related`
+  back, is a decision worth an `architecture/adr/` record that `context.md`'s `related`
   points at. A `context-map.md`, a `bounded-context` chapter, or a `deployment`
   field left from before contract 39 is an error naming `039-context-map-joins-c4`.
 - Actor chapters may carry a `role` field: the role, claim, or group name

@@ -8,14 +8,13 @@
 //
 // Run: node plugins/devbook/tools/devbook-meta/demo.test.mjs
 
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { buildGraph } from "./graph.mjs";
 import { chapterFingerprint, chapterHash, isPageNamedDemo } from "./metadata.mjs";
-import { changeFingerprint } from "./delta.mjs";
-import { demoReader, DEMO_SIZE_TARGET } from "./demo.mjs";
+import { demoFileIssues, demoReader, DEMO_SIZE_TARGET } from "./demo.mjs";
 import { main as hashMain } from "./chapter-hash.mjs";
 
 let failed = 0;
@@ -94,19 +93,6 @@ const dump = (problems) => problems.map((p) => `[${p.severity}] ${p.message}`).j
 {
     const problems = await demoProblemsOf({});
     check(problems.length === 0, "a demo beside its page, every address resolving, reports nothing", dump(problems));
-}
-
-{
-    // A demo committed straight into domain/ in a flow-spec pull request: the
-    // change folder is adopted and holds an open change, but none carries it.
-    const other = "openspec/changes/rename-orders";
-    const problems = await demoProblemsOf({
-        [`${other}/proposal.md`]:
-            `# Rename orders\n\n${fence("type: change\ncategory: behaviour-change\n")}\n` +
-            `## Why\n\nNames.\n\n## Scope\n\nNames.\n`,
-        [`${other}/devbook-delta/domain/ordering/context.md`]: fence("change: rename-orders\ndelta: modified\n"),
-    });
-    check(problems.length === 0, "a demo landed directly, with no change carrying it, reports nothing", dump(problems));
 }
 
 // -- Names and pairing ----------------------------------------------------
@@ -233,6 +219,23 @@ for (const [html, name] of [
 ]) {
     const problems = await demoProblemsOf({ [DEMO]: html });
     check(has(problems, "error", "outside the template's managed region"), `${name} is not exempt from the managed region`, dump(problems));
+}
+
+for (const [meta, needle, name] of [
+    ['{"question":" "}', "no `question`", "a demo-meta with no question"],
+    ['{"question":"Q?","status":"approved","verdict":"yes"}', "`status`, `verdict` in its `demo-meta`", "a demo-meta naming a status or verdict"],
+    ["{not json", "demo-meta` that is not valid JSON", "a demo-meta that is not JSON"],
+]) {
+    const problems = await demoProblemsOf({ [DEMO]: demoHtml().replace(/(id="demo-meta">)[^<]*/, `$1${meta}`) });
+    check(has(problems, "error", needle), `${name} is an error`, dump(problems));
+}
+
+{
+    // The shipped sample demo, built on the real template, whose script names the marker in a regex.
+    // Absent from a vendored copy, which carries no assets.
+    const html = await readFile(new URL("../../assets/procedures/demo-sample/features.demo.html", import.meta.url), "utf8").catch(() => null);
+    const issues = html === null ? [] : demoFileIssues(DEMO, html).filter((i) => i.severity === "error");
+    check(issues.length === 0, "the sample demo on the shipped template passes the demo rules", dump(issues));
 }
 
 {
@@ -392,54 +395,6 @@ for (const [head, needle, name] of [
     check(!has(problems, "error", "matches no `#### Scenario:`"), "a linked walkthrough is not held to the scenario slugs", dump(problems));
 }
 
-// -- A change's proposal.md and solution.md -------------------------------
-
-const CHANGE = "openspec/changes/add-express";
-const proposalMd = (demo) =>
-    `# Add express checkout\n\n${fence(`type: change\ncategory: feature\ndemo: [${demo}]\n`)}\n` +
-    `## Why\n\nFaster.\n\n## Scope\n\nCheckout.\n`;
-const solutionMd = (demo) => `# Solution\n\n${fence(`demo: [${demo}]\n`)}\nShow express on the checkout screen.\n`;
-
-{
-    const problems = await demoProblemsOf({ [`${CHANGE}/proposal.md`]: proposalMd(`${DEMO}#express`) });
-    check(has(problems, "error", `${CHANGE}/proposal.md has \`demo\``) && has(problems, "error", 'screen "express"'), "a proposal's address missing from demo-model errors", dump(problems));
-}
-
-{
-    const problems = await demoProblemsOf({ [`${CHANGE}/proposal.md`]: proposalMd(`${DEMO}#checkout`), [`${CHANGE}/solution.md`]: solutionMd(`${DEMO}#checkout/express`) });
-    check(has(problems, "error", `${CHANGE}/solution.md has \`demo\``) && has(problems, "error", 'anchor "express"'), "a solution's address missing from demo-model errors", dump(problems));
-}
-
-{
-    // The change lands a revised demo with an express screen; its proposal
-    // addresses the screen the revision adds, which the live demo lacks.
-    const model = { ...MODEL, screens: [...MODEL.screens, screen("express")] };
-    const revised = demoHtml({ model, body: BODY + `<section id="express" data-screen></section>\n` });
-    const problems = await demoProblemsOf({
-        [`${CHANGE}/proposal.md`]: proposalMd(`${DEMO}#express`),
-        [`${CHANGE}/solution.md`]: solutionMd(`${DEMO}#express`),
-        [`${CHANGE}/devbook-delta/domain/ordering/features.demo.html`]: revised,
-    });
-    check(problems.length === 0, "a change's addresses resolve against the demo it lands", dump(problems));
-}
-
-{
-    const problems = await demoProblemsOf({
-        [`${CHANGE}/proposal.md`]: proposalMd(`${DEMO}#checkout`),
-        [`${CHANGE}/devbook-delta/domain/ordering/model.demo.html`]: demoHtml(),
-    });
-    check(has(problems, "error", "is named for .devbook/domain/ordering/model.md"), "a proposed page-named demo without its page errors", dump(problems));
-}
-
-{
-    const body = BODY + `<section id="checkout--board" data-screen data-variant="board"></section><div data-variant="list"></div>\n`;
-    const problems = await demoProblemsOf({
-        [`${CHANGE}/proposal.md`]: proposalMd(`${DEMO}#checkout`),
-        [`${CHANGE}/devbook-delta/domain/ordering/features.demo.html`]: demoHtml({ body, model: { ...MODEL, screens: [...MODEL.screens, screen("checkout--board")] } }),
-    });
-    check(has(problems, "error", "carries 2 variants"), "a proposed demo for domain/ is held to one variant too", dump(problems));
-}
-
 // -- The fingerprint ------------------------------------------------------
 
 {
@@ -493,20 +448,6 @@ const solutionMd = (demo) => `# Solution\n\n${fence(`demo: [${demo}]\n`)}\nShow 
     const text = `# Model\n\n${fence("type: model\n")}\nShapes.\n`;
     await writeFile(path.join(root, plain), text, "utf8");
     check((await printed(plain)) === chapterHash(text, 1), "a page with no demo fingerprints as before");
-}
-
-{
-    const root = await repo({
-        [`${CHANGE}/proposal.md`]: proposalMd(`${DEMO}#checkout`),
-        [`${CHANGE}/devbook-delta/domain/ordering/features.demo.html`]: demoHtml(),
-    });
-    const before = await changeFingerprint(root, "add-express");
-    await writeFile(path.join(root, CHANGE, "devbook-delta/domain/ordering/features.demo.html"), demoHtml({ body: BODY.replace("Pay", "Pay now") }), "utf8");
-    check((await changeFingerprint(root, "add-express")) !== before, "editing a proposed demo changes the change's fingerprint");
-
-    const edited = await changeFingerprint(root, "add-express");
-    await writeFile(path.join(root, CHANGE, "devbook-delta/domain/ordering/features.demo.html"), demoHtml({ body: BODY.replace("Pay", "Pay now") }).replace("body{margin:0}", "body{margin:1px}"), "utf8");
-    check((await changeFingerprint(root, "add-express")) === edited, "rewriting a proposed demo's managed region keeps the change's fingerprint");
 }
 
 for (const root of roots) await rm(root, { recursive: true, force: true });

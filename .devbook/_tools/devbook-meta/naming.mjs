@@ -9,7 +9,7 @@
 // graph's nodes carry a label and no meaning, which is why it is a file of its
 // own and not a filter over `graph.json`.
 //
-// `arc42/12-glossary.md` is not read. Its "Also called" line is prose, not an
+// `architecture/12-glossary.md` is not read. Its "Also called" line is prose, not an
 // `aliases` field, and a generator that parsed it would make a writing habit
 // part of the schema — per the checks-and-indexes decision in the repository's
 // devbook.

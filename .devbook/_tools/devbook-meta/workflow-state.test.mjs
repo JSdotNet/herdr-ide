@@ -5,21 +5,19 @@
 // six record fields, `sync`, `issue`, `effort`, `roadmap`, and `change` are
 // errors naming `038-workflow-state-leaves-the-chapter`; a `tech/` or `ai/`
 // rating is `rating`, always stated, on the adoption ladder. The tool that runs
-// a workflow keeps the rest, and `delta.mjs --apply` merges a change only over
-// the fingerprint its acceptance was recorded at.
+// a workflow keeps the rest.
 //
 // The load-bearing survivor of the old `status` rule is the empty `meta` fence:
-// `.arc42` and `.design` define no `type`, so a chapter with no relations has
+// `.architecture` and `.design` define no `type`, so a chapter with no relations has
 // nothing to write, and the fence alone marks it as a node.
 //
 // Run: `node workflow-state.test.mjs`
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { behaviourIssues, parseDocument, validateDocument, CHANGES_ROOT } from "./metadata.mjs";
+import { behaviourIssues, parseDocument, validateDocument } from "./metadata.mjs";
 import { buildGraph, buildGraphDocument, CONTRACT_VERSION } from "./graph.mjs";
 import { buildOutlineDocument } from "./outline.mjs";
-import { applyChange, changeFingerprint } from "./delta.mjs";
 import { listUnits } from "./units.mjs";
 
 let failed = 0;
@@ -42,13 +40,12 @@ const journeyFile = (meta) =>
 // ── status is moved to tooling outside tech/ and ai/ ───────────────────────
 
 for (const [where, relPath, markdown] of [
-    ["an arc42/ chapter", ".devbook/arc42/03-context.md", `# 03. Context\n\n${fence("status: draft\n")}\nProse.\n`],
+    ["an architecture/ chapter", ".devbook/architecture/03-context.md", `# 03. Context\n\n${fence("status: draft\n")}\nProse.\n`],
     ["a domain/ chapter", ".devbook/domain/ordering/domain.md", domainChapter("status: proposed\n")],
     ["a design/ chapter", ".devbook/design/color-scheme.md", `# Color Scheme\n\n${fence("status: deprecated\n")}\nProse.\n`],
-    ["a debt record", ".devbook/arc42/tdr/0001-no-retry.md", `# 1. No Retry\n\n${fence("severity: low\nstatus: planned\n")}\nProse.\n`],
-    ["a decision record", ".devbook/arc42/adr/0001-storage.md", `# Storage\n\n${fence("status: proposed\n")}\nProse.\n`],
+    ["a debt record", ".devbook/architecture/tdr/0001-no-retry.md", `# 1. No Retry\n\n${fence("severity: low\nstatus: planned\n")}\nProse.\n`],
+    ["a decision record", ".devbook/architecture/adr/0001-storage.md", `# Storage\n\n${fence("status: proposed\n")}\nProse.\n`],
     ["a journey", ".devbook/domain/work/scenarios.md", journeyFile("status: draft\n")],
-    ["a change's proposal.md", `${CHANGES_ROOT}/add-cache/proposal.md`, `# Add a cache\n\n${fence("type: change\ncategory: feature\nstatus: proposed\n")}\nWhy.\n`],
 ]) {
     const issues = validateDocument(relPath, markdown);
     check(
@@ -69,7 +66,7 @@ for (const field of ["approved-by", "approved-at", "approved-hash", "accepted-by
 
 for (const [field, value] of [["sync", "pull"], ["issue", "owner/repo#12"], ["effort", "3"], ["roadmap", "[mobile-mvp]"], ["change", "add-cache"]]) {
     for (const [relPath, markdown] of [
-        [".devbook/arc42/03-context.md", `# 03. Context\n\n${fence(`${field}: ${value}\n`)}\nProse.\n`],
+        [".devbook/architecture/03-context.md", `# 03. Context\n\n${fence(`${field}: ${value}\n`)}\nProse.\n`],
         [".devbook/tech/backend.md", `# Backend\n\n${fence(`rating: adopted\n${field}: ${value}\n`)}\nProse.\n`],
     ]) {
         const issues = validateDocument(relPath, markdown);
@@ -107,7 +104,7 @@ for (const [relPath, markdown] of [
     const issues = validateDocument(".devbook/tech/backend.md", `# Backend\n\n${fence("rating: adopted\n")}\n## PostgreSQL\n\n${fence("rating: adopted\ntype: service\n")}\nProse.\n`);
     check(issues.length === 0, "a rating stated on every tech/ block is silent", dump(issues));
 }
-for (const relPath of [".devbook/arc42/03-context.md", ".devbook/design/color-scheme.md"]) {
+for (const relPath of [".devbook/architecture/03-context.md", ".devbook/design/color-scheme.md"]) {
     const issues = validateDocument(relPath, `# Title\n\n${fence("rating: adopted\n")}\nProse.\n`);
     check(errors(issues).length === 0 && warnings(issues).some((i) => i.message.includes("unrecognized field `rating`")), `\`rating\` in ${relPath} is an unrecognized field`, dump(issues));
 }
@@ -115,7 +112,7 @@ for (const relPath of [".devbook/arc42/03-context.md", ".devbook/design/color-sc
 // ── a chapter with nothing to say ──────────────────────────────────────────
 
 for (const [relPath, markdown] of [
-    [".devbook/arc42/03-context.md", `# 03. Context\n\n${fence("")}\nProse.\n\n## Interfaces\n\n${fence("")}\nProse.\n`],
+    [".devbook/architecture/03-context.md", `# 03. Context\n\n${fence("")}\nProse.\n\n## Interfaces\n\n${fence("")}\nProse.\n`],
     [".devbook/design/color-scheme.md", `# Color Scheme\n\n${fence("")}\nProse.\n\n## Tokens\n\n${fence("")}\nProse.\n`],
     [".devbook/domain/ordering/domain.md", domainChapter("")],
     [".devbook/domain/work/scenarios.md", journeyFile("")],
@@ -189,48 +186,6 @@ async function repo(files) {
     } finally {
         await rm(root, { recursive: true, force: true });
     }
-}
-
-// ── delta.mjs --apply ───────────────────────────────────────────────────────
-
-{
-    const DECISIONS = ".devbook/arc42/09-decisions.md";
-    const DELTA = `${CHANGES_ROOT}/add-cache/devbook-delta/arc42/09-decisions.md`;
-    const decisions = `# Decisions\n\n${fence("")}\n## Caching\n\n${fence("")}\nUse a cache.\n`;
-    const files = {
-        [DECISIONS]: decisions,
-        [`${CHANGES_ROOT}/add-cache/proposal.md`]: `# Add a cache\n\n${fence("type: change\ncategory: feature\n")}\n## Why\n\nReads are slow.\n`,
-        [DELTA]: fence("change: add-cache\ndelta: modified\n") + `\n## Caching\n\n### ADDED\n\n#### Invalidation\n\n${fence("")}\nWrites evict the key.\n`,
-    };
-    const attempt = async (acceptedHashOf, mutate = async () => {}) => {
-        const root = await repo(files);
-        try {
-            const acceptedHash = await acceptedHashOf(root);
-            await mutate(root);
-            const result = await applyChange(root, "add-cache", { date: "2026-10-29", move: false, acceptedHash });
-            return { result, merged: await readFile(path.join(root, DECISIONS), "utf8") };
-        } finally {
-            await rm(root, { recursive: true, force: true });
-        }
-    };
-    const messages = (result) => errors(result.report.problems).map((i) => i.message);
-
-    const none = await attempt(async () => null);
-    check(!none.result.applied && messages(none.result).some((m) => m.includes("has no acceptance passed in")) && none.merged === decisions, "--apply refuses a change with no acceptance passed in", dump(messages(none.result)));
-
-    const stale = await attempt(
-        (root) => changeFingerprint(root, "add-cache"),
-        (root) => writeFile(path.join(root, DELTA), files[DELTA].replace("evict", "drop"), "utf8")
-    );
-    check(!stale.result.applied && messages(stale.result).some((m) => m.includes("changed after the decision")) && stale.merged === decisions, "--apply refuses an acceptance recorded at an older fingerprint", dump(messages(stale.result)));
-
-    const accepted = await attempt((root) => changeFingerprint(root, "add-cache"));
-    check(accepted.result.applied && accepted.merged.includes("### Invalidation"), "--apply merges a change accepted over its current fingerprint", dump(messages(accepted.result)));
-    check(!accepted.merged.includes("change:"), "the merge stamps no `change` on the chapters it touched", accepted.merged);
-}
-{
-    const issues = validateDocument(`${CHANGES_ROOT}/add-cache/devbook-delta/arc42/09-decisions.md`, fence("change: Add_Cache\ndelta: modified\n") + "\n## Caching\n");
-    check(errors(issues).some((i) => i.message.includes("lowercase kebab-case")), "a delta header's `change` that is not one kebab-case name is an error", dump(issues));
 }
 
 console.log(failed ? `\n${failed} case(s) failed.` : "\nAll cases passed.");

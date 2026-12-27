@@ -9,8 +9,6 @@ This file exceeds the 60-line body budget on purpose: it is the whole standard
 `prose-check` reports against, and a convention stated by half reports the wrong sentence.
 It also states the folder priority every folder rule points at, so the rank lives in one file.
 
-A change's proposal and deltas follow this rule too, because a delta becomes a chapter.
-
 Write a chapter for a person first: a new team member reading it without context. An agent
 reads the same text, and plain sentences cost it less than packed ones.
 
@@ -25,7 +23,7 @@ in this rank keeps it and the later one links to it.
 
 | Rank | Folder | Its question |
 | --- | --- | --- |
-| 1 | `arc42/` | How is the system built and run, why this choice, and what is known to be wrong? |
+| 1 | `architecture/` | How is the system built and run, why this choice, and what is known to be wrong? |
 | 2 | `design/` | How does it look and behave for a person? |
 | 3 | `tech/` | What does it build on, at what version and rating? |
 | 4 | `domain/` | What does the business mean, and what must hold? |
@@ -34,15 +32,15 @@ in this rank keeps it and the later one links to it.
 Four exceptions hold whatever the rank, and every other folder links to them:
 
 - **A business rule** stays in `domain/`: a `### Requirement:` or `### Invariant:` chapter.
-- **A term** its ubiquitous language defines stays in `domain/`. The `arc42/` glossary defines
+- **A term** its ubiquitous language defines stays in `domain/`. The `architecture/` glossary defines
   only words no bounded context owns, and links to the rest.
 - **A bounded context's whitebox** stays in its `domain/<context>/context.md`: a module the
-  repository writes is no `arc42/` building block. Which part is a building block, and which
-  concept is cross-cutting, is decided in `devbook-arc42.md`.
+  repository writes is no `architecture/` building block. Which part is a building block, and which
+  concept is cross-cutting, is decided in `devbook-architecture.md`.
 - **How AI is used** stays in `ai/`: the practice, the stage, what a tool is used for, and the
   AI vocabulary. `tech/` keeps only an AI tool's version and rating.
 
-**Why:** devbook's [Folder Priority](https://github.com/JSdotNet/devbook/blob/main/.devbook/arc42/adr/0088-chapter-schema.md#folder-priority)
+**Why:** devbook's [Folder Priority](https://github.com/JSdotNet/devbook/blob/main/.devbook/architecture/adr/0088-chapter-schema.md#folder-priority)
 decision.
 
 ### Loading a folder
@@ -77,9 +75,9 @@ a Mermaid diagram when a passage describes one of these:
 
 A Mermaid diagram stays inside one architecture element: its states and its flow. A
 diagram whose boxes are people, systems, containers, components, or deployment nodes, and the
-relationships between them, is a view of the C4 model, embedded as `devbook-arc42.md` says,
-whichever skill or row above asked for it. A chapter outside `arc42/` links to the section
-that embeds the view. Only a repository without an `arc42/` folder draws one in Mermaid.
+relationships between them, is a view of the C4 model, embedded as `devbook-architecture.md` says,
+whichever skill or row above asked for it. A chapter outside `architecture/` links to the section
+that embeds the view. Only a repository without an `architecture/` folder draws one in Mermaid.
 
 Put the diagram before the prose. A diagram or C4 view replaces its narration, so the prose
 says only what it cannot show: why it works this way, the exceptions, and the limits. Never

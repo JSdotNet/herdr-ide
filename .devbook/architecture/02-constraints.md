@@ -1,7 +1,7 @@
 # 02. Constraints
 
 ```meta
-related: [.devbook/arc42/05-building-block-view.md]
+related: [.devbook/architecture/05-building-block-view.md]
 ```
 
 These limits are given. A change to the IDE works within them.
@@ -34,7 +34,7 @@ through which AI tools call other programs. Backlog decides what a caller may do
 ## Optional plugins
 
 ```meta
-related: [.devbook/arc42/adr/0001-repository.md]
+related: [.devbook/architecture/adr/0001-repository.md]
 ```
 
 Both plugins come from the marketplace `jsdotnet-backlog`. The IDE works without them, and shows a

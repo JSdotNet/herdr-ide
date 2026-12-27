@@ -1,16 +1,16 @@
-// c4-graph.mjs — puts the arc42 folder's C4 model into the reference graph and
+// c4-graph.mjs — puts the architecture folder's C4 model into the reference graph and
 // checks the chapters against it.
 //
-// The workspace, `.devbook/arc42/workspace.dsl`, is read with c4.mjs when it
+// The workspace, `.devbook/architecture/workspace.dsl`, is read with c4.mjs when it
 // exists. Every element becomes an `element` node and every view a `view`
-// node, both inside the arc42 scope; an element's parent `contains` it, and a
+// node, both inside the architecture scope; an element's parent `contains` it, and a
 // DSL relationship is a `relationship` edge. A chapter reaches the model three
 // ways: an image embed `![…](c4:<key>)` is an `embeds` edge from the section
 // that holds it to the view, and the `c4` and `c4-touches` fields are edges of
 // those names to the elements they name. A building block's `code` stays an
 // attribute on its node; its folders are checked against the disk here.
 //
-// What `devbook-arc42.md` asks and this checks: the workspace reads clean (an
+// What `devbook-architecture.md` asks and this checks: the workspace reads clean (an
 // unknown identifier, a duplicate one, an unresolved include, and a dynamic
 // step no relationship backs are the reader's problems); every element has a
 // one-line description; every embed and every field names a view or element
@@ -23,11 +23,10 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 import { readWorkspace } from "./c4.mjs";
 import { fitnessProblems } from "./c4-fitness.mjs";
-import { C4_FIELDS, DEVBOOK_PREFIX, isRepoFolder } from "./metadata.mjs";
+import { ARCHITECTURE_FOLDER, ARCHITECTURE_PREFIX, C4_FIELDS, DEVBOOK_PREFIX, isRepoFolder } from "./metadata.mjs";
 
-export const WORKSPACE = `${DEVBOOK_PREFIX}arc42/workspace.dsl`;
+export const WORKSPACE = `${ARCHITECTURE_PREFIX}workspace.dsl`;
 
-const ARC42 = `${DEVBOOK_PREFIX}arc42/`;
 const BUILDING_BLOCK = /^building-blocks\/[^/]+\.md$/;
 const CONTEXT_PAGE = new RegExp(`^${DEVBOOK_PREFIX.replace(/[.]/g, "\\.")}domain/[^/]+/context\\.md$`);
 
@@ -141,7 +140,7 @@ export async function c4Graph(repoRoot, docs, nodes) {
                 id: elementNodeId(element.id),
                 label: element.name ?? element.id,
                 type: "element",
-                folder: "arc42",
+                folder: ARCHITECTURE_FOLDER,
                 path: element.file,
                 line: element.line,
                 kind: element.kind,
@@ -184,7 +183,7 @@ export async function c4Graph(repoRoot, docs, nodes) {
                 id: viewNodeId(view.key),
                 label: view.title ?? view.key,
                 type: "view",
-                folder: "arc42",
+                folder: ARCHITECTURE_FOLDER,
                 path: view.file,
                 line: view.line,
                 kind: view.kind,
@@ -226,7 +225,7 @@ export async function c4Graph(repoRoot, docs, nodes) {
             edges.push({ id: `embeds:${source}->${viewNodeId(view.key)}${list.length > 1 ? `#${list.length}` : ""}`, source, target: viewNodeId(view.key), type: "embeds" });
 
             const place = VIEW_PLACES[view.kind];
-            const subject = relPath.startsWith(ARC42) ? relPath.slice(ARC42.length) : null;
+            const subject = relPath.startsWith(ARCHITECTURE_PREFIX) ? relPath.slice(ARCHITECTURE_PREFIX.length) : null;
             // The building-blocks index lists the blocks; it is none of them.
             // A bounded context's `context.md` keeps its whitebox, as a block's
             // file keeps an external block's (contract 46).
@@ -257,7 +256,7 @@ export async function c4Graph(repoRoot, docs, nodes) {
 
     // ── fields ──
     for (const node of nodes.values()) {
-        if (node.folder !== "arc42" && node.folder !== "domain") continue;
+        if (node.folder !== ARCHITECTURE_FOLDER && node.folder !== "domain") continue;
         for (const field of C4_FIELDS) {
             for (const entry of new Set(node[field] ?? [])) {
                 if (typeof entry !== "string") continue;

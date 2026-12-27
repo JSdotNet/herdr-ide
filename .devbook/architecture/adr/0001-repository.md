@@ -4,7 +4,7 @@
 date: 2026-12-24
 c4: [system.ide]
 c4-touches: [backlogApp, backlogHerdr]
-related: [.devbook/arc42/01-introduction-and-goals.md, .devbook/arc42/10-quality-requirements.md]
+related: [.devbook/architecture/01-introduction-and-goals.md, .devbook/architecture/10-quality-requirements.md]
 ```
 
 The herdr IDE lives in JSdotNet/herdr-ide and is installed from that repository's own marketplace,
@@ -40,7 +40,7 @@ only through a small contract, listed under [Consequences](#consequences).
 ## Consequences
 
 ```meta
-related: [.devbook/arc42/02-constraints.md#optional-plugins, .devbook/arc42/10-quality-requirements.md#a-break-in-the-contract-with-backlog-is-found]
+related: [.devbook/architecture/02-constraints.md#optional-plugins, .devbook/architecture/10-quality-requirements.md#a-break-in-the-contract-with-backlog-is-found]
 ```
 
 **Two plugins in two marketplaces.**
@@ -76,12 +76,3 @@ line can still be found here.
 
 **Backlog's decision records stay Backlog's.** The plugin's files cite some of them as "local ADR".
 They stay in JSdotNet/Backlog, and a change to one is made there.
-
-## History
-
-```meta
-```
-
-| Date | Change | Why |
-| --- | --- | --- |
-| 2026-12-24 | The herdr IDE moves from JSdotNet/Backlog to its own repository and marketplace. | Backlog's delivery made each change to the IDE take too long. |

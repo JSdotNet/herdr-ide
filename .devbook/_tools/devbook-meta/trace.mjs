@@ -1,5 +1,5 @@
 // trace.mjs — the trace table: every chapter's `tests` links joined with one
-// run's evidence manifest, per `.devbook/arc42/adr/0098-c4-model.md`.
+// run's evidence manifest, per `.devbook/architecture/adr/0098-c4-model.md`.
 //
 //   node .devbook/_tools/devbook-meta/build.mjs --check --results <manifest.json>
 //
@@ -26,7 +26,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { validateManifest } from "./evidence-manifest.mjs";
 import { markChanges, readBase } from "./change-marks.mjs";
-import { expectedTestLevels, parseTestReference, qualityTestLevels, selectorTestTitle, testLevels, RULE_FIELD } from "./metadata.mjs";
+import { ARCHITECTURE_FOLDER, expectedTestLevels, parseTestReference, qualityTestLevels, selectorTestTitle, testLevels, RULE_FIELD } from "./metadata.mjs";
 
 export const TRACE_VERSION = 1;
 
@@ -158,7 +158,7 @@ export function buildTrace(graph, manifest, { manifestPath = "manifest.json", ru
         const expected = expectedTestLevels(node.folder, node.kind);
         const linked = [...new Set(tests.map(levelOf).filter(Boolean))];
         const own = byClaim.get(node.id) ?? [];
-        const isQuality = node.folder === "arc42" && (linked.some((level) => quality.has(level)) || own.some((item) => item.kind === "perf"));
+        const isQuality = node.folder === ARCHITECTURE_FOLDER && (linked.some((level) => quality.has(level)) || own.some((item) => item.kind === "perf"));
         if (!expected && !tests.length && !own.length) continue;
 
         const journeys = journeysOf.get(node.id) ?? [];
