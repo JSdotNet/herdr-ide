@@ -13,11 +13,15 @@ export const actionsOf = (asks) => (asks ? ["bell", "stop"] : ["stop"]);
 export class BellPoll {
   // `client` is ./sources.js BacklogClient. The rest is main.js's own: `published()` and
   // `share(value)` read and set backlog.needsYou, `raise(toast)` notifies, `names()` answers
-  // { aliases, names } for publish, `report(operation, error)` takes a failure.
-  constructor(client, { published, share, raise, names, report, now = Date.now }) {
-    Object.assign(this, { client, published, share, raise, names, report, now });
+  // { aliases, names } for publish, `setUp()` whether Backlog is set up, `report(operation, error)` takes a failure.
+  constructor(client, { published, share, raise, names, setUp, report, now = Date.now }) {
+    Object.assign(this, { client, published, share, raise, names, setUp, report, now });
     // Whether questions come from Backlog; false until the settings are read.
     this.asks = false;
+    // Whether Backlog is set up, for what the bar says of it, and the settings' stamp it was looked up
+    // for: finding Backlog later gives a new one. True until the first look.
+    this.backlog = true;
+    this.lookedFor = undefined;
     // Why the last read failed, for the bell's tooltip.
     this.error = null;
     this.signature = null;
@@ -32,6 +36,7 @@ export class BellPoll {
     const was = this.asks;
     this.asks = await this.client.follows("questions");
     if (this.asks !== was) redraw();
+    await this.look(redraw);
     if (!this.asks) return this.clear();
     if (this.busy || this.now() < this.nextAt) return;
     this.busy = true;
@@ -51,6 +56,14 @@ export class BellPoll {
     } finally {
       this.busy = false;
     }
+  }
+
+  async look(redraw) {
+    if (this.client.stamp === this.lookedFor) return;
+    this.lookedFor = this.client.stamp;
+    const was = this.backlog;
+    this.backlog = await this.setUp();
+    if (this.backlog !== was) redraw();
   }
 
   clear() {

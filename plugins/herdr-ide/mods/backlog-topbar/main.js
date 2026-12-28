@@ -38,6 +38,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { mkdir } from "fs/promises";
 import { theme, props, shared, setShared, notify, checking, nextCommand, exec, appHome, home, run, terminals, panes, spaces, readTextFile, writeTextFile, window as app } from "herdr";
+import { backlogSetUp } from "./backlog-set-up.js";
 import { BacklogClient } from "./sources.js";
 import { badge, fonts, palette } from "./backlog-theme.js";
 import { SHARED, PICKED, OPEN_PAGE, FILTER, ALL, bellLabel, pickOf, aliasesOf, sessionNames, revealing } from "./needs-you.js";
@@ -81,7 +82,7 @@ export default class TopBar extends View {
   init(_props, cx) {
     this.client = new BacklogClient(props()?.build, (ms) => cx.sleep(ms));
     this.poll = new BellPoll(this.client, {
-      published: () => shared(SHARED), share: (value) => setShared(SHARED, value), raise: notify, names: () => this.names(), report: unexpected,
+      published: () => shared(SHARED), share: (value) => setShared(SHARED, value), raise: notify, names: () => this.names(), setUp: backlogSetUp, report: unexpected,
     });
     this.step = null;
     this.reading = false;
@@ -93,8 +94,7 @@ export default class TopBar extends View {
     this.stopping = false;
     // Bumped by every Stop or Release, so a read started before it cannot put the old state back.
     this.quotasGeneration = 0;
-    this.spend = null;
-    this.spendError = null;
+    this.spend = this.spendError = null;
     this.spendBusy = false;
     this.reviewsReading = false;
     // The repository list's last change the Reviews poll read after.
@@ -397,7 +397,7 @@ export default class TopBar extends View {
 
   // Stop all agents (local ADR 0094 §20): sets the IDE's Stop all; once on, Release agents clears it.
   stop(t) {
-    const button = stopButton(this.quotas);
+    const button = stopButton(this.quotas, this.poll.backlog);
     const tip = this.quotasError ? `Not kept: ${this.quotasError}. quotas.json was read again; try once more.` : button.tip;
     const stopped = !button.on;
     return own(div())

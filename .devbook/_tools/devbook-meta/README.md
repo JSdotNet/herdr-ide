@@ -147,7 +147,7 @@ followed, so a scoped graph stays about its own folder.
 | `build.mjs` | CLI wrapper: writes all four artifacts per scope, deletes the retired `annotations.json` where an earlier release left one, runs `demo-template.mjs`'s, `code-links.mjs`'s, and `delivered.mjs`'s checks, prints stats, exits non-zero on errors. |
 | `trace.mjs` | The trace table behind `build.mjs --results <manifest>`: validates the manifest with `evidence-manifest.mjs`, joins it with every chapter's `tests`, and writes `trace.md` and `trace.json` beside the manifest. See [The trace table](#the-trace-table). |
 | `change-marks.mjs` | The marks behind `--base <ref>`: the paths the working tree changed against the merge base of `HEAD` and `<ref>`, untracked ones included, and each trace row's `change` and the removed rule chapters read from them. It calls git and no test runner. See [Change marks](#change-marks). |
-| `test-spans.mjs` | What a `tests` entry names — file, class, method, or title — and the lines that test takes up in a file, read from its declaration once comments and literals are out of the way, so `change-marks.mjs` can tell a change inside the test from one beside it. |
+| `test-spans.mjs` | What a `tests` entry names — file, class, method, or title — and the lines that test takes up in a file, read from its declaration once comments and literals are out of the way, and which class a C# class inherits from, so `change-marks.mjs` can tell a change inside the test from one beside it. |
 | `chapter-hash.mjs` | CLI over `metadata.mjs`'s `chapterFingerprint`: prints the content fingerprint of an addressed chapter, with every demo the block belongs to folded in — `<page>.demo.html` into `<page>.md`'s file block, the context's `demo.html` into `context.md`'s, and any demo a block's `demo` field names into that block — each without its managed region, so `demo-template.mjs --refresh` moves no fingerprint. A host records a decision against it, so the value recorded and the value checked come from one function. Run it from the repository root. The value is `devbook.chapter.fingerprint@1`, stated in `../../resources/chapter-fingerprint.md` for a host to recompute; `metadata.mjs` exports the text each value digests — `chapterText`, `chapterFingerprintText` — beside the value. |
 | `chapter-fingerprint.vector.json` | The shared vector every implementation of the fingerprint is tested against: block cases, each with its canonical text and value. `chapter-fingerprint.test.mjs` runs it in-process and through `chapter-hash.mjs`, with `node --test chapter-fingerprint.test.mjs`. |
 | `plan.mjs` | Reads a plan of work and reports what breaks the plan format, `devbook.plan@1` per `resources/plan.md`: the entries on their two levels, the metadata line of each, which entries wait on which, the `Read first:` line, and the sub-items. A token the format does not know is ignored and never reported. `--json` prints the reading; without it each problem is one line, and the exit code is `1` when there is any. It reads the file it is given and nothing else, and `build.mjs` does not run it. |
@@ -240,6 +240,26 @@ changed line holds the test's name, and an edit to another test in the same clas
 line removed from the test counts too. A change to code the test only calls, a shared fixture
 included, is not a change to the test. A selector that joins a `describe` title and a test title
 into one finds no test here, so link the test's own title.
+
+A `dotnet` selector may name a C# class that inherits the method. The nearest base class or
+record that declares it then holds the test, wherever its file is. A nearer method takes its place
+only when it overrides it or has the same parameter types, compared as written: an overload or an
+explicit interface implementation does not, so each overload is looked up on its own.
+
+A base name is resolved through the namespaces around the class and its file's `using`s. When
+neither settles it, as with a `global using` in another file, the name counts only if the
+repository has one class of that name. When several files declare the same full name, the parts
+of a `partial` class are read as one, even from two projects. Of separate classes the one in the
+nearest folder counts, and none does when two are equally near. Unchanged files are read only when
+the change touched a method of the linked name. Five things are not covered:
+
+- F# and Visual Basic classes
+- A default method of an interface
+- A base class outside the repository, whose lines no change here touches. When a class
+  here has the same name and is the only one, it is taken for that base
+- A selector that names the derived class and no method: it takes that class's own lines alone
+- Overloads of a method whose type parameter a derived class fills in, `T` as `int`: they are
+  matched by their number of parameters, so one may be marked, or missed, for another
 
 `trace.json` then carries `base` (`ref`, `commit`) and `removed`: each requirement or
 invariant the base has and the working tree does not, with its kind and no proof owed.

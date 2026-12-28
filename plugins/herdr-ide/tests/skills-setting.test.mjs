@@ -9,7 +9,7 @@ import { JOBS, choicesFrom, isSkill, skillChoicesFrom, skillsFrom, sourcesText }
 import { SourceChoices } from "../mods/backlog-area/source-choices.js";
 import { skillWarnings } from "../mods/backlog-area/started-skills.js";
 import { JobSkills } from "../mods/backlog-agents/job-skills.js";
-import { Dispatchers } from "../mods/backlog-session/session.js";
+import { SourceFacts } from "../mods/backlog-session/session.js";
 
 const { default: Agents } = await import("../mods/backlog-agents/main.js");
 const { default: Projects } = await import("../mods/backlog-projects/main.js");
@@ -366,7 +366,7 @@ test("the Activity pane follows a replaced manager without its label, also after
   w.live = [{ address: "pm", state: "live", argv: ["claude", "/loop /my-pm acme/shop"], labels: {} }];
   const view = new SessionSidebar();
   view.init({}, w.cx);
-  const idle = async () => { await view.dispatchers.refresh(); return view.dispatchers.changesNothing("pm"); };
+  const idle = async () => { await view.sources.refresh(); return view.sources.changesNothing("pm"); };
   assert.equal(await idle(), false);
   locked = false;
   assert.equal(await idle(), true);
@@ -381,10 +381,10 @@ test("both followers of the setting report what a read throws, and keep what the
   const said = [];
   const failed = (operation, e) => said.push([operation, e]);
   const read = async () => { throw bug; };
-  const dispatchers = new Dispatchers({ read, stamp: () => 1, terminals: () => [{ address: "a", argv: ["claude", "/loop /mine"] }], failed });
-  dispatchers.skills = ["/mine"];
-  await dispatchers.refresh();
-  assert.equal(dispatchers.changesNothing("a"), true);
+  const facts = new SourceFacts({ read, stamp: () => 1, setUp: async () => false, terminals: () => [{ address: "a", argv: ["claude", "/loop /mine"] }], failed });
+  facts.skills = ["/mine"];
+  await facts.refresh();
+  assert.equal(facts.changesNothing("a"), true);
   const jobs = new JobSkills({ read, backlogSetUp: async () => true, stamp: () => 1, check: async () => new Map(), failed });
   assert.equal(await jobs.readNow(), false);
   assert.equal(jobs.unread, true);

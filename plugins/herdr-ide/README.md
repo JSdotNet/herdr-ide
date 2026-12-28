@@ -146,8 +146,8 @@ the Plan tab read [the plan file](#the-plan-file), so they lose nothing.
 Backlog is set up when `settings.json` exists in `%LOCALAPPDATA%\Backlog` or
 `%LOCALAPPDATA%\Backlog.Debug`; the app writes it on its first start. Only its existence counts: with
 the app closed, the grant missing or revoked, or the file half written, Backlog is still set up and the
-panes say what is wrong. A check that fails counts as set up too (`backlog-set-up.js`, which Agents and
-Projects also carry; they call Backlog for nothing). Open in Backlog in the Delivery tab
+panes say what is wrong. A check that fails counts as set up too (`backlog-set-up.js`, which Agents,
+Projects and the Activity pane also carry; they call Backlog for nothing). Open in Backlog in the Delivery tab
 belongs to no kind: it looks for the grant itself.
 
 herdr's `fetch` has no time limit, so `sources.js` gives each call 30
@@ -257,7 +257,8 @@ only `hc ls`, `hc get`, `git rev-parse`, `git remote get-url`, `gh auth token`, 
 What it concludes is in `assets/decide.mjs`. A missing `hc`, `git`, `gh` or GitHub login is named, and
 the rest is still read. Sessions are those the Projects menu lists, less a project manager without its
 label, which that menu does list: long-running agents, review sessions and its own tab are left out. An agent without its label is known by its `/loop` of a starting skill or
-one [set](#skills) in `<herdr app home>/backlog/sources.json`. A folder belongs to the repository its
+one [set](#skills) in `<herdr app home>/backlog/sources.json`, by the rule the Projects menu and the Activity pane use too
+(`mods/backlog-projects/loop-skill.js`). A folder belongs to the repository its
 `origin` names, or without one to the repository named like the folder. `tests/project-manager.test.mjs`
 fails on any other command and on any file written.
 
@@ -827,7 +828,7 @@ the button and both.
 
 | Section | Shows | From |
 | --- | --- | --- |
-| Backlog entry | the entry's title and type (the metadata line's first token: `prompt`, `task`, …), and under them its status with the time the session last read it, "In progress · as of 20 Dec 14:32" | the transcript alone, never Backlog: see below |
+| Backlog entry, only for a session that named one or [with Backlog set up](#sources) | the entry's title and type (the metadata line's first token: `prompt`, `task`, …), and under them its status with the time the session last read it, "In progress · as of 20 Dec 14:32" | the transcript alone, never Backlog: see below |
 | Environment | the worktree the session started in and its branch, each with a copy button that [shows on hover](#buttons-on-hover) | herdr's pane, else the transcript's `gitBranch` and first `cwd` |
 | Tasks | the task list, done, now and to do | the transcript's `update_plan` (the Code tab's plan), `TodoWrite` and `TaskCreate`/`TaskUpdate` calls |
 | Outputs | the artifacts the session published, each a link | the transcript's `Artifact` publishes and the url each answered |
@@ -2063,7 +2064,9 @@ read. A later read that fails leaves the choices as they were until the retry.
 **Without Backlog** the tab opens with *Backlog was not found on this computer. What you have not
 chosen is off, and turns on once Backlog is set up.* A kind that is off for that reason stands on Off
 with *Not chosen*; picking Off or Backlog saves it as a choice. Backlog may be picked too, and the parts
-then show their own message.
+then show their own message. Outside this tab nothing
+speaks of Backlog then: the Activity pane has its *Backlog entry* section only for a session that named an entry,
+and the pickup quotas and the tooltip of Stop all agents leave out Backlog's own limits and kill switch.
 
 **Backlog set up later** is noticed without a restart. While it is not found, `backlog-area` looks
 again every 20 seconds and when the tab opens. Once it is found, every kind never chosen turns on and a saved
@@ -2336,7 +2339,7 @@ mode draws no header row; the count sits on the switcher's bell. It polls nothin
 - **Filters.** A project dropdown, *All projects* first, then *All*, *Approvals* and *Questions*
   with their counts in the chosen project. They live in `backlog.notificationFilter`
   (`{ project, kind }`), so the page's pager reads them too. With nothing waiting they are hidden and
-  the list says *Nothing waiting on you.*, at 13 px; with nothing let through, *Nothing matches
+  the list says *Nothing waiting on you.*, at 13 px, or *Backlog could not be read. The bell in the top bar says why.*; with nothing let through, *Nothing matches
   these filters.*
 
 A question is answered on the **Notifications page**, the Session area's `question` view

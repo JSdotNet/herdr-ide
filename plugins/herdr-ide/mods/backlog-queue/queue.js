@@ -52,8 +52,15 @@ export class QueueReader {
     };
   }
 
+  // One tick of the pane, also while Backlog does not answer and nothing is read: whether the queue is
+  // on, and whether the pane is drawn again, because that changed from `was` or a name was dropped.
+  async follow(was) {
+    const on = await this.client.follows("queue");
+    const dropped = await this.forgetOff();
+    return { on, redraw: dropped || on !== was };
+  }
+
   // Drops the names of each kind that is off, so the cards go by their ids. Answers whether any was held.
-  // main.js asks at every tick too, for the ticks that read nothing because Backlog does not answer.
   async forgetOff() {
     const held = () => this.titles.size + this.plans.size + this.sessions.size;
     const before = held();

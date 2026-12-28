@@ -2,7 +2,7 @@
 // resources/factory/lanes.json, copied without its $schema since a mod reads only its own folder.
 // After a devbook update, copy it again and name the new release here: factory.test.mjs fails until then.
 
-export const RELEASE = "1.51.0";
+export const RELEASE = "1.52.0";
 
 export const BUILT_IN = {
   "start": [

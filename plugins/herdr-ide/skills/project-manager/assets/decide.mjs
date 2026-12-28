@@ -2,6 +2,7 @@
 // tests/project-manager.test.mjs can hold it: which terminals are a repository's sessions, which of
 // them wait on the person or may be stuck, how a pull request stands, and a merge order.
 import { createHash } from "node:crypto";
+import { argvWords, loopsOneOf } from "./loop-skill.mjs";
 import { JOBS, OFF } from "./sources-settings.mjs";
 
 export const STUCK_MS = 30 * 60_000;
@@ -11,8 +12,6 @@ export const FILES_MAX = 100;
 const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 const lower = (v) => String(v ?? "").toLowerCase();
 const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
-const words = (argv) => (Array.isArray(argv) ? argv : []).flatMap((a) => String(a).trim().split(/\s+/))
-  .map((w) => w.replace(/^['"`]+|['"`]+$/g, "")).filter(Boolean);
 
 // The repository name of a folder, by the rules of repositoryOf in mods/backlog-projects/projects.js;
 // the tests hold the two equal. `common` is git's common dir, null when git did not answer.
@@ -43,11 +42,6 @@ const STARTING = JOBS.flatMap((j) => [j.withBacklog, j.without]);
 export const AGENT_SKILLS = Object.freeze(commandsOf(STARTING));
 export const agentSkillsOf = (choices) => commandsOf([...STARTING, ...Object.values(choices)]);
 
-function runsAgent(argv, agentSkills) {
-  const w = words(argv);
-  return w.some((word, i) => word === "/loop" && agentSkills.includes(/^\d+[smhd]$/.test(w[i + 1] ?? "") ? w[i + 2] : w[i + 1]));
-}
-
 // Whether a terminal is a session to report: live, running an agent, and no long-running agent, no
 // pull request's review session, and not `own`, the terminal this project manager runs in.
 // `agentSkills` (agentSkillsOf) tells a long-running agent without its label.
@@ -55,7 +49,7 @@ export function isSession(terminal, own = null, agentSkills = AGENT_SKILLS) {
   if (terminal?.state !== "live" || (own && terminal.address === own)) return false;
   const labels = labelsOf(terminal);
   if (labels["backlog.agent"] || labels["backlog.review"]) return false;
-  if (runsAgent(terminal.argv, agentSkills) || runsAgent(terminal.foreground?.argv, agentSkills)) return false;
+  if (loopsOneOf(terminal, agentSkills)) return false;
   return Boolean(terminal.status?.state) || Boolean(labels["claude.session"]);
 }
 
@@ -64,7 +58,7 @@ export function transcriptIdOf(terminal) {
   const label = labelsOf(terminal)["claude.session"];
   if (label) return label;
   for (const argv of [terminal?.argv, terminal?.foreground?.argv]) {
-    const w = words(argv);
+    const w = argvWords(argv);
     const at = w.findIndex((word) => word === "--session-id" || word === "--resume");
     if (at >= 0 && w[at + 1]) return w[at + 1];
     const joined = w.find((word) => word.startsWith("--session-id="));
