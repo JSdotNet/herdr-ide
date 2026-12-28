@@ -2,7 +2,7 @@
 // the Session column's views (layouts/backlog.json), shown and hidden by the Activity button at the
 // right of the Session header (backlog-area), the facts of the session that header names — its
 // Backlog entry with type and status, its branch and worktree, its pull request, its task list,
-// what its context holds, and the artifacts it published. It follows the header's rule
+// and the artifacts it published. It follows the header's rule
 // (./session.js followedSessionAddress): the session picked in the menu (`backlog.selectedSession`)
 // while focus stays on its tab, else the focused tab's agent. backlog-area hides the pane on the
 // Notifications page. From a switch until the new session's transcript is read the pane is empty
@@ -10,15 +10,12 @@
 // It sits flat on the session's canvas;
 // the layout's divider on its left is its edge and its drag handle.
 //
-// The task list, context, artifacts, branch and worktree come from the session's Claude Code
+// The task list, artifacts, branch and worktree come from the session's Claude Code
 // transcript (~/.claude/projects/<folder>/<session>.jsonl), read a new part at a time
 // (./session.js folds it). So does the entry: what Backlog last answered about it in the session,
 // else the pasted entry's title, else the terminal's `backlog.entry` label. This mod never asks
-// Backlog, so a status is only as fresh as that answer and is shown with its time. The context's
-// window also reads the Claude Code settings files —
-// the settings.json of the Claude folder the session runs under (~/.claude, or its account's) and
-// the session folder's .claude/settings.json and settings.local.json —
-// once a minute. The pull requests it names are also read off the session's sub-agent
+// Backlog, so a status is only as fresh as that answer and is shown with its time. What the
+// context holds is the chat's (backlog-chat's context chip). The pull requests it names are also read off the session's sub-agent
 // transcripts (<session>/subagents/*.jsonl, for them alone). GitHub says the rest through gh: `gh pr
 // list --head <branch>` in the session's checkout for the branch's own, at most once a minute per
 // checkout and branch, at once after a push or gh pr create, and quietly nothing when gh is missing
@@ -30,21 +27,20 @@
 // for the pull request through `hc send`. A click on those lines, or on a pull request's number and
 // lines, opens the Changes tab. A pull request's Auto-fix and Auto-archive (./pull-request-options.js)
 // are watched for every session, shown or not, while the window is hidden too. The
-// orchestrator and a project manager change no repository, so they have no Changes section. props: { contextWindow? } — the window to
-// measure the context against, over anything the settings or the transcript say.
+// orchestrator and a project manager change no repository, so they have no Changes section.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
 import { readFile, readdir, exists } from "fs/promises";
 import os from "os";
-import { agents, appHome, checking, exec, focused, hc, home, layout, panes, props, readTextFile, run, setShared, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, hc, home, layout, panes, readTextFile, run, setShared, shared, terminals, theme, window as app } from "herdr";
 import { claudeFoldersReader } from "./agent-settings.js";
 import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import { design, fonts, hoverButton, hoverItem, message, palette } from "./backlog-theme.js";
 import {
-  CATEGORY_COLOR, SELECTED, branchPullRequest, changesNothing, contextBreakdown, followedSessionFrom, foldSubagentText, formatShare, formatTokens,
+  SELECTED, branchPullRequest, changesNothing, followedSessionFrom, foldSubagentText,
   ASK_GITHUB_MS, COUNT_CHANGES_MS, changesFromShortstat, checksLook, createPrState, createPrText, diffBase, formatCount, ghArguments, githubTarget, labelledSession, looseChanges, paneShows, planBaseFinder, readToEnd, unread, unreadSession,
-  prLook, prOpened, pullRequestFromGh, resolveWindow, samePullRequest, sessionEntry, shouldAskGitHub, shownPullRequests, taskLook, windowLabel, withNewFiles, worktreeText,
+  prLook, prOpened, pullRequestFromGh, samePullRequest, sessionEntry, shouldAskGitHub, shownPullRequests, taskLook, withNewFiles, worktreeText,
 } from "./session.js";
 import {
   OPTIONS, archiveCommand, autoMergeArguments, fixText, hasBusyChild, mergeMethodArguments, mergeWhenReady, optionsFor, toldOf, watchStep, watchedPullRequests, withOptions,
@@ -56,7 +52,6 @@ import { unexpectedOf } from "./unexpected.js";
 const unexpected = unexpectedOf("backlog-session", { appHome, checking, exec, readTextFile });
 const planBase = planBaseFinder(exec, (file) => readFile(file, "utf8"));
 
-const CLAUDE = `${home()}/.claude`;
 // Every Claude folder a session may run under: ~/.claude, then each account's in the Backlog agent
 // settings (./agent-settings.js claudeFoldersReader, backlog-agents' copy), read again at most every 30 s.
 const claudeFoldersNow = claudeFoldersReader({ read: (path) => readFile(path, "utf8"), appHome, home: home() });
@@ -122,40 +117,12 @@ async function transcriptOf(sessionId, cwd) {
   return transcriptIn(claudeFs, await claudeFoldersNow(), sessionId, cwd);
 }
 
-// A settings file's JSON, or null when it is missing or does not parse.
-async function settingsAt(file) {
-  try {
-    const text = await claudeFs.readText(file);
-    if (!text) return null;
-    const parsed = JSON.parse(text);
-    return parsed && typeof parsed === "object" ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-// The Claude folder a transcript is under: <folder>/projects/<project>/<session>.jsonl.
-const claudeOf = (file) => (file ? file.split("/").slice(0, -3).join("/") || CLAUDE : CLAUDE);
-
-// The settings files that can set the auto-compact window, the most specific first: the session
-// folder's, then the settings.json of the Claude folder the session runs under (`claude`).
-async function settingsFor(cwd, claude = CLAUDE) {
-  const files = cwd ? [`${cwd}/.claude/settings.local.json`, `${cwd}/.claude/settings.json`] : [];
-  files.push(`${claude}/settings.json`);
-  return (await Promise.all(files.map(settingsAt))).filter(Boolean);
-}
-
 // The merged purple GitHub and Claude Desktop use: the tokens hold no such hue.
 const MERGED = "#A78BFA";
 
 const failure = (e) => String(e?.message ?? e);
 // The first line a failed command wrote.
 const firstLine = (r) => String(r.stderr || r.stdout || "").trim().split("\n", 1)[0];
-
-// The rows that open in place to what they count.
-const EXPANDS = new Set(["mcpTools", "memory", "skills", "agents"]);
-const SOURCE_WORDS = { layout: "the layout's contextWindow", settings: "the Claude Code settings", compaction: "where the session last compacted", auto: "Claude Code's auto setting for this model" };
-const ESTIMATE_TIP = "Estimated: counted from characters and scaled to the measured total";
 
 export default class SessionSidebar extends View {
   init(_props, cx) {
@@ -164,10 +131,6 @@ export default class SessionSidebar extends View {
     this.shown = null;
     // The `shown` being read, null while none is.
     this.busy = null;
-    // The Context rows opened in place, by key.
-    this.open = new Set();
-    // The Context section folded to its heading; it opens expanded.
-    this.contextCollapsed = false;
     // What GitHub last said: { at, pr }, per pull request's url in lower case, and per checkout and
     // branch ("<root>\0<branch>") with `answered`, whether it ever did.
     this.github = new Map();
@@ -262,7 +225,6 @@ export default class SessionSidebar extends View {
         return true;
       }
     }
-    if (await this.readSettings(s, s.facts.cwd || panes().find((p) => p.terminal === address)?.cwd || null, claudeOf(s.file))) changed = true;
     // A whole transcript is read as bytes to find its new part, so an idle session whose herdr
     // state has not changed is read only every IDLE_MS.
     const agent = agents().find((a) => a.address === address);
@@ -270,7 +232,7 @@ export default class SessionSidebar extends View {
     if (s.read && agent?.status !== "working" && stamp === s.stamp && Date.now() - s.readAt < IDLE_MS) return (await this.settle(s, address)) || changed;
     s.stamp = stamp;
     s.readAt = Date.now();
-    const shownFacts = (f) => JSON.stringify([f.tasks, f.context, f.artifacts, f.entryId, f.pullRequests, f.cwd, f.branch, f.contextRevision]);
+    const shownFacts = (f) => JSON.stringify([f.tasks, f.artifacts, f.entryId, f.pullRequests, f.cwd, f.branch]);
     const before = shownFacts(s.facts);
     const grew = await readToEnd(s, (pos) => claudeFs.readAfter(s.file, pos, CHUNK), () => this.shown === s);
     if (grew === null) return false;
@@ -536,16 +498,6 @@ export default class SessionSidebar extends View {
       return (await git(["merge-base", "--is-ancestor", fork, at]))?.code === 0 ? at : null;
     }
     return "HEAD";
-  }
-
-  // The settings files for the session's folder and Claude folder, read again when either changes
-  // and every LOCATE_MS — not every tick. Answers whether what they say changed.
-  async readSettings(s, cwd, claude) {
-    if (cwd === s.settings.cwd && claude === s.settings.claude && Date.now() - s.settings.at < LOCATE_MS) return false;
-    const list = await settingsFor(cwd, claude).catch((e) => (unexpected("read settings", e), []));
-    const was = JSON.stringify(s.settings.list);
-    s.settings = { cwd, claude, at: Date.now(), list };
-    return was !== JSON.stringify(list);
   }
 
   // The card reads like the Code tab's environment popover: title-case headings, one 28px row per
@@ -859,86 +811,6 @@ export default class SessionSidebar extends View {
     ];
   }
 
-  // Context, as Claude Desktop's Context view: how full against the auto-compact window, a stacked
-  // bar, a row per category (≈ where estimated) that opens in place to what it counts, the buffer
-  // and free space, the tools kept out of context and the compactions so far. Clicking the heading
-  // folds the section to it, the share used kept on the right.
-  context(t, facts) {
-    const resolved = resolveWindow({
-      model: facts.model ?? facts.context?.model ?? null,
-      settings: this.shown.settings.list,
-      compactions: facts.compactions,
-      tokens: facts.context?.tokens ?? null,
-      configured: props()?.contextWindow ?? null,
-    });
-    const b = contextBreakdown(facts, resolved);
-    const title = h_flex().gap(6).items_center()
-      .child(div().w(10).flex_none().text_size(10).text_color(t.muted).child(this.contextCollapsed ? "▸" : "▾"))
-      .child("Context");
-    const heading = this.heading(t, title, div().text_size(12)
-      .text_color(b.percent !== null && b.percent >= 85 ? t.blocked : t.muted)
-      .child(b.percent === null ? "—" : `${b.percent}% used`))
-      .id("context-heading").rounded(design.rowRadius).cursor_pointer()
-      .hover((s) => s.bg(t.raised))
-      .on_click((_e, cx) => {
-        this.contextCollapsed = !this.contextCollapsed;
-        cx.notify();
-      });
-    const section = v_flex().child(heading);
-    if (this.contextCollapsed) return section;
-    if (b.used === null) return section.child(this.muted(t, "No reply yet to measure."));
-    const auto = windowLabel(resolved.source);
-    const model = facts.model ?? facts.context?.model ?? "unknown model";
-    const tip = `${model} · model window ${formatTokens(b.modelWindow)} · auto-compact window from ${SOURCE_WORDS[resolved.source]}`;
-    const colour = (key) => t[CATEGORY_COLOR[key]] ?? t.muted;
-    const segments = b.rows.length
-      ? [...b.rows, ...b.reserve.filter((r) => r.key === "buffer")].map((r) => [r.key, r.share])
-      : [["messages", (b.used / b.window) * 100]];
-    return section
-      .child(div().id("context-window").px(8).pb(6).text_size(12).text_color(t.muted).truncate().tooltip(tip)
-        .child(`${formatTokens(b.used)} / ${formatTokens(b.window)} · Auto-compact at ${formatTokens(b.window)} (${auto})`))
-      .child(div().px(8).pb(6).child(h_flex().w_full().h(6).rounded(3).overflow_hidden().bg(t.raised)
-        .children(segments.filter(([, share]) => share > 0).map(([key, share]) =>
-          div().h(6).flex_none().w(`${Math.min(100, share)}%`).bg(colour(key))))))
-      .children(b.rows.map((r) => this.contextRow(t, r, colour(r.key), true)))
-      .children(b.reserve.map((r) => this.contextRow(t, r, colour(r.key), false)))
-      .when(b.deferred.mcp + b.deferred.system > 0, (el) => el.child(this.muted(t,
-        `Not in context: MCP tools (deferred) ${b.deferred.mcp} · System tools (deferred) ${b.deferred.system}`)
-        .id("context-deferred").tooltip("Loaded on demand; the transcript names them but not their size")))
-      .when(b.compactions.length > 0, (el) => {
-        const last = b.compactions.at(-1);
-        const how = last.trigger === "auto" ? "" : ` (${last.trigger})`;
-        const at = last.pre ? `${formatTokens(last.pre)} → ` : "";
-        return el.child(this.muted(t, `Compacted ${b.compactions.length}× · last at ${at}${formatTokens(last.post)}${how}`));
-      });
-  }
-
-  // One Context row: a dot (filled for what is in context), the label and count, the size, the
-  // share of the window; MCP tools, Memory files, Skills and Custom agents open to their names.
-  contextRow(t, r, colour, filled) {
-    const opens = EXPANDS.has(r.key) && (r.items?.length ?? 0) > 0;
-    const open = opens && this.open.has(r.key);
-    const dot = div().w(8).h(8).flex_none().rounded(4)
-      .when(filled, (d) => d.bg(colour)).when(!filled, (d) => d.border(1.5).border_color(colour));
-    const label = r.count == null ? r.label : `${r.label} (${r.count})`;
-    const size = div().flex_none().text_size(12).text_color(t.muted)
-      .child(`${r.estimated ? "≈ " : ""}${formatTokens(r.tokens)} · ${formatShare(r.share)}`);
-    const row = h_flex().id(`context-${r.key}`).h(24).px(8).gap(8).items_center().rounded(design.rowRadius)
-      .hover((s) => s.bg(t.raised))
-      .child(div().w(10).flex_none().text_size(10).text_color(t.muted).child(opens ? (open ? "▾" : "▸") : ""))
-      .child(dot)
-      .child(div().flex_1().min_w(0).truncate().text_size(12).child(label))
-      .child(r.estimated ? size.id(`context-${r.key}-size`).tooltip(ESTIMATE_TIP) : size)
-      .when(opens, (el) => el.cursor_pointer().on_click((_e, cx) => {
-        if (this.open.has(r.key)) this.open.delete(r.key);
-        else this.open.add(r.key);
-        cx.notify();
-      }));
-    if (!open) return row;
-    return v_flex().child(row).children(r.items.map((item, i) =>
-      div().id(`context-${r.key}-${i}`).pl(34).pr(8).py(1).text_size(11).text_color(t.muted).truncate().tooltip(item).child(item)));
-  }
-
   tasks(t, facts) {
     const look = {
       done: { ring: t.done, fill: t.done, ink: t.muted },
@@ -986,8 +858,6 @@ export default class SessionSidebar extends View {
       .child(this.entrySection(t))
       .child(this.rule(t))
       .child(this.environment(t, facts))
-      .child(this.rule(t))
-      .child(this.context(t, facts))
       .child(this.rule(t))
       .child(this.tasks(t, facts))
       .child(this.rule(t))
