@@ -1,5 +1,5 @@
 // The C4 reading view's model (design artboard C4): the Structurizr DSL the repository keeps —
-// `.devbook/arc42/workspace.dsl` and the files it `!include`s, the generated ones under
+// `workspace.dsl` of the architecture folder and the files it `!include`s, the generated ones under
 // `c4/generated/` among them — read into elements, relationships and views; the graph each level
 // draws, its focused element's boundary dashed around its children; each element's delivery state;
 // and the chapters that document it. Pure functions, no herdr import, so node --test reads it;
@@ -17,7 +17,8 @@
 import { LAYOUT, boxWidth, layoutGraph } from "./diagram-layout.js";
 import { boundsOf, boxHeight } from "./diagram.js";
 
-export const WORKSPACE = ".devbook/arc42/workspace.dsl";
+// Where a repository keeps the workspace, today's folder name first, then its older one.
+export const WORKSPACES = Object.freeze([".devbook/architecture/workspace.dsl", ".devbook/arc42/workspace.dsl"]);
 
 // The level switch, in its order; ./c4-code.js draws Code.
 export const LEVELS = Object.freeze([
@@ -113,8 +114,9 @@ export function includesOf(text, path) {
 // The workspace read: `files` maps a repository-relative path to its text, the entry's includes
 // among them (one missing is skipped). Deployment environments are skipped; groups add nothing to
 // an identifier, as `!identifiers hierarchical` reads them.
-export function parseWorkspace(files, entry = WORKSPACE) {
+export function parseWorkspace(files, entry = null) {
   const text = (p) => (files instanceof Map ? files.get(p) : files?.[p]);
+  entry ??= WORKSPACES.find((p) => typeof text(p) === "string") ?? WORKSPACES[0];
   const elements = new Map();
   const relationships = [];
   const views = [];
@@ -572,7 +574,7 @@ export const allCodePaths = (codePaths) => [...new Set([...codePaths.values()].f
 // The chapters whose `c4` names the element, the file's own or a section's, each once: arc42's
 // C4 chapters first, then arc42, the domain, and the decision records, then by path.
 export function documentedBy(id, chapters = []) {
-  const rank = (p) => (/\/arc42\/c4\//.test(p) ? 0 : /\/arc42\/(adr|tdr)\//.test(p) ? 3 : /\/arc42\//.test(p) ? 1 : 2);
+  const rank = (p) => (/\/(architecture|arc42)\/c4\//.test(p) ? 0 : /\/(architecture|arc42)\/(adr|tdr)\//.test(p) ? 3 : /\/(architecture|arc42)\//.test(p) ? 1 : 2);
   const out = [];
   for (const ch of chapters ?? []) {
     const metas = [ch?.meta, ...(ch?.headings ?? []).map((h) => h.meta)].filter(Boolean);
