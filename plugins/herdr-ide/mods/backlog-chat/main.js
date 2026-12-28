@@ -2,7 +2,8 @@
 // (~/.claude/projects/<folder>/<session>.jsonl), and types what you write into its terminal.
 // The terminal stays the real Claude: when it asks something (a permission), the bottom of its
 // screen shows here with buttons that press its keys. props: { terminal } (else the shown tab's
-// Claude agent). A dev container's Claude (docker exec ... claude) is read through docker.
+// Claude agent), { contextWindow? } (the window the context chip measures against, over anything the
+// settings or the transcript say). A dev container's Claude (docker exec ... claude) is read through docker.
 //
 // backlog-chat: Herdr Zoo's claude-chat with Backlog's parts (CHANGES.md). It follows the menu's
 // selected session (backlog.selected), names it in the header with its prefix and state, and
@@ -53,6 +54,8 @@ import { MODELS, MODEL_LIST, modelName } from "./models.js";
 import { closesFence, fenceOpener, hardBreaks, linkCodePaths, linkPullRequests, recommendationRanges } from "./markdown.js";
 import { unexpectedOf } from "./unexpected.js";
 import { MENU_OPEN, giveBack, sendTo, showGivenBack, unsent } from "./give-back.js";
+import { ContextChip } from "./context-chip.js";
+import { emptyContext, foldContext, isRequestLine, sharedFill } from "./context.js";
 import { FLIPPED, activeView, autoView, starting } from "./auto-view.js";
 
 // Reports a bug of this mod that one of its catch blocks holds.
@@ -310,6 +313,7 @@ function linksIn(text) {
   }
   return out;
 }
+const NARROW_CHAT = 600; // the mode, model and context controls sit under the box below this width
 // How many messages to draw at first; "Show earlier" adds this many more.
 const PAGE = 120;
 // How much of a local transcript is decoded and read at a time (see readAfter).
@@ -899,7 +903,7 @@ export default class ClaudeChat extends View {
   reset(address) {
     if (this.address) this.cache.set(this.address, { where: this.where, session: this.session, file: this.file,
       pos: this.pos, items: this.items, tools: this.tools, skills: this.skills, subs: this.subs, looked: this.looked, missing: this.missing, lastReply: this.lastReply,
-      model: this.model, effort: this.effort, fill: this.fill, modeSaid: this.modeSaid, modeSeen: this.modeSeen });
+      model: this.model, effort: this.effort, holds: this.holds, modeSaid: this.modeSaid, modeSeen: this.modeSeen });
     this.address = address;
     const kept = this.cache.get(address) ?? {};
     this.where = kept.where ?? null; this.session = kept.session ?? null; this.file = kept.file ?? null; this.pos = kept.pos ?? 0;
@@ -915,7 +919,8 @@ export default class ClaudeChat extends View {
     // The permission mode as the transcript's last user line carried it, and as Claude's footer
     // last showed it (see modeNow).
     this.modeSaid = kept.modeSaid ?? null; this.modeSeen = kept.modeSeen ?? null; this.modeDrop = false; this.filterOpen = false;
-    this.fill = kept.fill ?? null;
+    // What its context holds (./context.js).
+    this.holds = kept.holds ?? emptyContext(); (this.contextChip ??= new ContextChip((path) => claudeFs.readText(path))).open = false;
     this.drop = null; this.pickNote = null;
     this.missing = kept.missing ?? false;
     this.limit = PAGE; this.problem = null; this.screen = null; this.up = 0;
@@ -1311,6 +1316,15 @@ export default class ClaudeChat extends View {
     else if (Date.now() > p.until) { this.pending = null; this.pickNote = "No change seen: look at the Terminal"; }
   }
 
+  // How full each agent's context is, for the status bar's context item (my-status): shared
+  // `chat.context`, the shown agent's updated on each tick (./context.js sharedFill). A dev
+  // container's Claude has it too.
+  shareFill() {
+    const now = shared(CONTEXT) ?? {};
+    const next = sharedFill(now, new Set(agents().map((a) => a.address)), this.address, this.holds);
+    if (JSON.stringify(next) !== JSON.stringify(now)) setShared(CONTEXT, next);
+  }
+
   // The model and effort dropdown at the right of the box (one button since 2026-11-17, the
   // user's ask; it was two): the trigger shows both, "Fable 5.2 · high" (the one a pick is landing
   // on as "high…"), the list opens upward: models, then efforts, the current of each ticked.
@@ -1318,21 +1332,6 @@ export default class ClaudeChat extends View {
   // typed then would land in its prompt or behind the turn. The trigger then reads
   // "Sonnet 5.5 · high · after this turn", the queued row carries a dot beside the live one's ✓,
   // and a Cancel row under the kind's list takes it back.
-  // How full each agent's context is, for the status bar's context item (my-status): shared
-  // `chat.context` = { "<address>": { tokens, model } }, the shown agent's updated on each tick,
-  // agents that are gone dropped. The tokens are the last reply's own count in the transcript
-  // (what its request held, plus the reply; after a compaction, what was kept), so they're as of
-  // the last reply and a dev container's Claude has them too. (`this.fill`, not `this.ctx`: that
-  // is the right-click menu's, and reusing it sent every redraw into ctxMenu, which threw and
-  // froze the chat, 2026-11-18.)
-  shareFill() {
-    const now = shared(CONTEXT) ?? {};
-    const live = new Set(agents().map((a) => a.address));
-    const next = Object.fromEntries(Object.entries(now).filter(([address]) => live.has(address)));
-    if (this.address && this.fill?.tokens) next[this.address] = { tokens: this.fill.tokens, model: this.fill.model ?? null };
-    if (JSON.stringify(next) !== JSON.stringify(now)) setShared(CONTEXT, next);
-  }
-
   dropdown(t, agent) {
     const now = { model: this.modelNow(), effort: this.effortNow() };
     // A mode pick is the mode chip's to show; only a model or effort pick colours this one.
@@ -1845,6 +1844,7 @@ export default class ClaudeChat extends View {
       cx.spawn(async () => { try { await this.warm(); await this.scanOthers(); this.publish(); } finally { this.warming = false; } });
     }
     this.shareFill();
+    this.contextChip?.readSettings(this.where?.container ? null : this.session?.cwd ?? null, cx);
     // The skills on disk for the shown session's folder, for the / and "+" menus.
     this.readDisk(cx);
     this.readOrigin(cx);
@@ -1921,7 +1921,7 @@ export default class ClaudeChat extends View {
             const file = where.container ? `projects/${folderName(session.cwd)}/${session.sessionId}.jsonl` : await transcriptOf(session, where.claude);
             if (this.address !== address) return;
             this.items = []; this.tools = new Map(); this.skills = new Map(); this.subs = new Map(); this.trail = []; this.pos = 0; this.limit = PAGE;
-            this.fill = null; forgetRuns(this.runsOpen, address);
+            this.holds = emptyContext(); forgetRuns(this.runsOpen, address);
             this.background = [];
             this.session = session; this.file = file; this.problem = file ? null : "No transcript yet: say something.";
             if (file) { await this.load(cx); if (!where.container) this.watch(file, cx); }
@@ -2032,7 +2032,7 @@ export default class ClaudeChat extends View {
         if (file !== this.file) return;
         if (text === null) {
           this.items = []; this.tools = new Map(); this.skills = new Map(); this.subs = new Map(); this.trail = []; this.pos = 0;
-          this.fill = null; forgetRuns(this.runsOpen, this.address);
+          this.holds = emptyContext(); forgetRuns(this.runsOpen, this.address);
           this.again = true;
         } else {
           // A part skipped (one line over a read's limit outside home, or not UTF-8) still moves `pos` on.
@@ -2131,14 +2131,14 @@ export default class ClaudeChat extends View {
       // Claude's queue of messages sent during a turn (see queueOp).
       if (into === this && line.startsWith('{"type":"queue-operation"')) { this.queueOp(line); continue; }
       // The conversation's lines; the rest (api requests, snapshots, modes) start with "type".
-      if (!line.startsWith('{"parentUuid"')) continue;
+      if (!line.startsWith('{"parentUuid"') && !(into === this && isRequestLine(line))) continue;
       this.version = (this.version ?? 0) + 1;
       let d;
       try { d = JSON.parse(line); } catch { continue; }
       if (d.isSidechain && into === this) continue;
+      if (into === this) foldContext(this.holds, d);
       if (d.type === "system" && d.subtype === "compact_boundary") {
         into.items.push({ kind: "note", text: "Conversation compacted" });
-        if (into === this && typeof d.compactMetadata?.postTokens === "number" && d.compactMetadata.postTokens > 0) this.fill = { tokens: d.compactMetadata.postTokens, model: this.fill?.model };
       }
       if (d.type === "attachment" && d.attachment?.type === "skill_listing" && into === this) this.learnSkills(d.attachment.content);
       // A message sent during a turn, as Claude took it at its next step (2.1.323: an attachment
@@ -2179,11 +2179,6 @@ export default class ClaudeChat extends View {
         // Where a fork made at the next message of yours starts from (see fork).
         if (into === this) this.lastReply = { session: d.sessionId, uuid: d.uuid };
         if (into === this && /^claude-/.test(d.message?.model ?? "")) this.model = modelLabel(d.message.model);
-        // How full the context is: what this reply's request held, plus the reply (see shareFill).
-        // An API error's line ("<synthetic>") has no usage.
-        const u = d.message?.usage;
-        const held = (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0);
-        if (into === this && held > 0) this.fill = { tokens: held + (u.output_tokens ?? 0), model: d.message.model };
         for (const b of content ?? []) {
           if (b.type === "text" && b.text.trim()) into.items.push({ kind: "claude", text: b.text.trim(), cwd: d.cwd });
           else if (b.type === "tool_use") {
@@ -3999,13 +3994,16 @@ export default class ClaudeChat extends View {
     const images = this.imageCount(agent.address);
     const attached = this.attachedTo(agent.address);
     const menu = this.menu(t);
+    const context = this.contextChip.draw(t, this.holds, { settings: this.settingsNow(), configured: props()?.contextWindow ?? null, px, maxH: Math.min(480, Math.max(160, (this.rootH ?? 600) - 120)) });
     this.settlePick();
+    const narrow = (this.rootW ?? NARROW_CHAT) < NARROW_CHAT;
+    const controls = h_flex().flex_none().gap(6).child(this.modeDropdown(t, agent)).child(this.dropdown(t, agent)).when(Boolean(context), (el) => el.child(context));
     if (hidden > 0) rows.unshift(h_flex().w_full().justify_center().child(
       this.button(t, "earlier", `Show earlier (${hidden})`, (_e, cx) => { this.limit += PAGE; cx.notify(); })));
 
     // Ctrl+F from anywhere in the chat (the box, the search box) opens the search, or goes back to it.
     return root.id("chat-root").track_focus(this.rootKeys)
-      .on_size_change((s, cx) => { if (s.height !== this.rootH) { this.rootH = s.height; cx.notify(); } })
+      .on_size_change((s, cx) => { if (s.height !== this.rootH || s.width !== this.rootW) { this.rootH = s.height; this.rootW = s.width; cx.notify(); } })
       // Files dropped on the chat attach to the next message (not on a sub-agent's read-only view).
       // herdr reports no drag hovering a mod, so nothing lights up while dragging.
       .on_drop((e, cx) => { if (!sub) this.dropFiles(e?.paths ?? [], cx); })
@@ -4070,6 +4068,7 @@ export default class ClaudeChat extends View {
           .child(h_flex().flex_1().min_w(0).gap(6).items_end().p(6).rounded(8).bg(t.background).border(1).border_color(t.input)
             .child(div().flex_1().min_w(0).child(Textarea.new(this.box)))
             .when(/^win/.test(os.platform()), (el) => el.child(this.talkButton(t))))
-          .child(h_flex().flex_none().gap(6).pb(4).child(this.modeDropdown(t, agent)).child(this.dropdown(t, agent)))));
+          .when(!narrow, (el) => el.child(controls.pb(4))))
+        .when(narrow, (el) => el.child(controls.justify_end())));
   }
 }

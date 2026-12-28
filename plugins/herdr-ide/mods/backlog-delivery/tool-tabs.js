@@ -27,12 +27,14 @@ export function currentReports(content, started) {
   return Object.fromEntries(reports.filter(([, report]) => report?.at >= started));
 }
 
-// The key the tool panes' content is reported under: the picked terminal; q:<id> for a question
+// The key the tool panes' content is reported under: the picked terminal while it is one of
+// `liveAddresses` (the addresses herdr's terminals() lists); q:<id> for a question
 // picked in Notifications with no live terminal, r:<owner/name>#<number> for a pull request picked in
 // Reviews (the panes follow nothing then, but Changes shows its diff); else the focused agent's
-// address, which the panes follow when nothing is picked.
-export function toolKey(selected, focusedAddress) {
-  if (selected?.terminal) return selected.terminal;
+// address, which the panes follow when nothing is picked or the picked terminal is gone. It must
+// answer as the panes' own followedAddress does: under another key their reports are never found.
+export function toolKey(selected, focusedAddress, liveAddresses) {
+  if (selected?.terminal) return liveAddresses.has(selected.terminal) ? selected.terminal : focusedAddress ?? null;
   if (selected?.from === "notifications" && selected.question != null) return `q:${selected.question}`;
   if (selected?.from === "review" && selected.review != null) return `r:${selected.review}`;
   return focusedAddress ?? null;

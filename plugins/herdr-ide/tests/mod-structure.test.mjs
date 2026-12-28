@@ -64,7 +64,7 @@ const LIMITS = {
   "backlog-area": 1613,
   "backlog-artifacts": 485,
   "backlog-changes": 1382,
-  "backlog-chat": 4075,
+  "backlog-chat": 4074,
   "backlog-delivery": 645,
   "backlog-devbook": 1770,
   "backlog-evidence": 835,
@@ -72,7 +72,7 @@ const LIMITS = {
   "backlog-projects": 753,
   "backlog-queue": 342,
   "backlog-reviews": 1111,
-  "backlog-session": 998,
+  "backlog-session": 868,
   "backlog-topbar": 479,
   "backlog-usage": 1955,
 };

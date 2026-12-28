@@ -204,7 +204,7 @@ export default class Notifications extends View {
     const on = (stack?.children ?? []).filter((c) => !c.hidden && c.id).map((c) => c.id);
     const selected = shared(SELECTED);
     const agent = focused()?.agent ?? agents().find((a) => a.focused)?.address ?? null;
-    return shownTabs(on, currentReports(shared(CONTENT), shared(TOOLS_STARTED)), toolKey(selected, agent), stack?.active ?? null, selected?.evidence ?? []).tabs;
+    return shownTabs(on, currentReports(shared(CONTENT), shared(TOOLS_STARTED)), toolKey(selected, agent, new Set(terminals().map((x) => x.address))), stack?.active ?? null, selected?.evidence ?? []).tabs;
   }
 
   // Shows the run's evidence on `child`'s tool tab beside the page, which stays.
