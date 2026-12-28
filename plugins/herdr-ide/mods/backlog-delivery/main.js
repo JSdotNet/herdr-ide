@@ -43,7 +43,7 @@ import {
 } from "./delivery.js";
 import { MergedEntries, entriesNow, freshnessOf, readPlan } from "./plan-file.js";
 import { STATE_WORDS, asksPerson, assignSessions, planItemsOf, planMark, planModel, planName, planSegments, stateTone } from "./plan.js";
-import { CONTENT, reported } from "./tool-tabs.js";
+import { CONTENT, TOOLS_STARTED, currentReports, reported } from "./tool-tabs.js";
 import { unexpectedOf } from "./unexpected.js";
 
 // Reports a bug of this mod that one of its catch blocks holds.
@@ -373,7 +373,7 @@ export default class DeliveryTab extends View {
       has = !s.worktree ? false : hasContent(s.runs, s.sessionId);
       mark = runMark(s.run);
     }
-    const next = reported(shared(CONTENT), this.tab, s.address, has, Date.now(), mark);
+    const next = reported(currentReports(shared(CONTENT), shared(TOOLS_STARTED)), this.tab, s.address, has, Date.now(), mark);
     if (next) setShared(CONTENT, next);
   }
 

@@ -52,7 +52,7 @@ import {
   REVIEW_JUMP, rowMarked, withRemark,
 } from "./changes.js";
 import { NOTES_CHANGED, countText, deliveryText, notesFile, notesFor, scriptOf } from "./change-notes.js";
-import { CONTENT, reported } from "./tool-tabs.js";
+import { CONTENT, TOOLS_STARTED, currentReports, reported } from "./tool-tabs.js";
 import { unexpectedOf } from "./unexpected.js";
 
 // Reports a bug of this mod that one of its catch blocks holds.
@@ -232,7 +232,7 @@ export default class GitDiff extends View {
       this.parts = shown.parts ?? null;
       if (shown.source) { this.shownPart = "branch"; this.take({ root: shown.root, on: null, source: shown.source }, cx); }
     }
-    const next = reported(shared(CONTENT), "changes", `r:${picked}`, true);
+    const next = reported(currentReports(shared(CONTENT), shared(TOOLS_STARTED)), "changes", `r:${picked}`, true);
     if (next) setShared(CONTENT, next);
   }
 
@@ -250,7 +250,7 @@ export default class GitDiff extends View {
   report() {
     const key = this.session?.terminal ?? null;
     const has = this.parts ? hasContent(this.parts) : this.sessionError ? false : null;
-    const next = reported(shared(CONTENT), "changes", key, has);
+    const next = reported(currentReports(shared(CONTENT), shared(TOOLS_STARTED)), "changes", key, has);
     if (next) setShared(CONTENT, next);
   }
 

@@ -57,9 +57,10 @@ import { installedAnywhere, shownAgents } from "./installed-plugins.js";
 import { folderProblem, inBatches, inspect, offerOf } from "./find-repositories.js";
 import { REPOSITORIES_CHANGED, REPOSITORIES_TAB, entryOf, folderOf, listFrom, listText, repositoriesPath, shownOf, withChange, withRepository, withoutRepository } from "./repositories.js";
 import { accountsFromStatus, choiceFor, choiceState, choicesFrom, choicesText, githubAccountsPath, withChoice } from "./github-accounts.js";
+import { START, STARTED_AT } from "./app-start.js";
 import { MENU_STARTED, railButtons, selectMode, startReset, switcherButtons } from "./menu-modes.js";
 import { PICKED_REVIEW, SELECTED, backToReview, followedSessionName, sessionHeaderKind, sessionHeaderName, sessionHeaderTip } from "./scope.js";
-import { CONTENT, autoCollapse, emptyLabel, holdsOpen, shownTabs, tabMark, toolKey, warmTab } from "./tool-tabs.js";
+import { CONTENT, TOOLS_STARTED, autoCollapse, currentReports, emptyLabel, holdsOpen, shownTabs, tabMark, toolKey, warmTab } from "./tool-tabs.js";
 import {
   AGENT_SETTINGS_COMMAND, ANSWER_COMMAND, answerWrites, NEW_SESSION_COMMAND, notificationsCommands, opensNotifications,
   TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS,
@@ -82,12 +83,8 @@ const REVIEWS = "backlog.reviews";
 // The Dispatch switch's click, for backlog-queue to carry out: { paused, at }.
 const DISPATCH = "backlog.queue.dispatch";
 const VIEWS = { stack: "views" };
-// The app start whose session header last applied the layout settings. shared() is persisted, so
-// the flag holds a token of this start rather than `true`: a restart applies them again. The
-// module runs once for every copy, so START is one token per app start (./menu-modes.js startReset
-// compares it too).
+// The app start (./app-start.js START) whose session header last applied the layout settings.
 const APPLIED = "backlog.layoutApplied";
-const START = `${Date.now()}-${Math.random()}`;
 // An account's Claude folder, read wherever it is (./claude-files.js, backlog-agents' copy).
 const claudeFs = claudeFiles({ fs: { readdir, readFile, exists: fileExists }, readTextFile, exec, home: home() });
 
@@ -112,15 +109,16 @@ const hidden = (id) => find(tree(), id)?.hidden === true;
 // The Tool panes tabs to draw now: the ones Layout settings has on (`on`, not hidden) that have
 // content for what the panes follow — the picked session, a question's own evidence, or the focused
 // agent — by the reports the panes publish (./tool-tabs.js shownTabs). `select`: the tab to select
-// when the active one is not drawn.
+// when the active one is not drawn. `content`: this window's reports alone.
 function toolTabsNow() {
   const stack = find(tree(), TOOL_TABS);
   const on = (stack?.children ?? []).filter((c) => !c.hidden && c.id).map((c) => c.id);
   const selected = shared(SELECTED);
   const agent = focused()?.agent ?? agents().find((a) => a.focused)?.address ?? null;
   const key = toolKey(selected, agent);
-  const { tabs, select } = shownTabs(on, shared(CONTENT), key, stack?.active ?? null, selected?.evidence ?? []);
-  return { stack, on, selected, key, tabs, select };
+  const content = currentReports(shared(CONTENT), shared(TOOLS_STARTED));
+  const { tabs, select } = shownTabs(on, content, key, stack?.active ?? null, selected?.evidence ?? []);
+  return { stack, on, selected, key, content, tabs, select };
 }
 
 // Opens the Backlog settings dialog on one of its tabs (./buttons.js settingsTabFrom).
@@ -455,6 +453,8 @@ export default class Area extends View {
     if (p.overlay) return this.initDialog(cx);
     if (checking()) return;
     resetMenu();
+    // Before the tools header first reads the panes' reports (./tool-tabs.js currentReports).
+    if (shared(TOOLS_STARTED) !== STARTED_AT) setShared(TOOLS_STARTED, STARTED_AT);
     // The tools header keeps the active tab among the ones drawn, and collapses the area to its rail
     // while no tab has content (Decision N1, ./tool-tabs.js autoCollapse).
     if (p.area === "tools" && !p.rail && p.stack === TOOL_TABS) {
@@ -530,7 +530,7 @@ export default class Area extends View {
     for (const id of now.on) if (!(id in this.pendingSince) && !this.warmed.has(id)) this.pendingSince[id] = at;
     // Not on a tick that just selected a tab: the active tab read before it no longer stands.
     if (!collapsed && !now.select) this.warm(cx, now, at);
-    const pending = holdsOpen(now.on, shared(CONTENT), now.key, this.toolsSince, at);
+    const pending = holdsOpen(now.on, now.content, now.key, this.toolsSince, at);
     const next = autoCollapse(now.on.map((id) => now.tabs.includes(id)), this.collapsedBy, collapsed, pending);
     this.collapsedBy = next.collapsedBy;
     if (next.action === "collapse") collapse("tools");
@@ -542,7 +542,7 @@ export default class Area extends View {
   // (toolsTick's guard): herdr starts no copy whose block cannot show. A tab the person picked
   // meanwhile is theirs and stays.
   warm(cx, now, at) {
-    const tab = warmTab(now.on, shared(CONTENT), now.key, now.stack.active ?? null, this.pendingSince, at);
+    const tab = warmTab(now.on, now.content, now.key, now.stack.active ?? null, this.pendingSince, at);
     if (!tab) return;
     delete this.pendingSince[tab];
     this.warmed.add(tab);
@@ -1646,7 +1646,7 @@ export default class Area extends View {
           })
           .child(`← ${back}`)))
         .when(shown.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
-          .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id, toolTabs ? tabMark(shared(CONTENT), c.id, toolTabs.key) : null)))))
+          .children(shown.map((c) => tab(tabs, stack, c.id, c.title ?? c.id, toolTabs ? tabMark(toolTabs.content, c.id, toolTabs.key) : null)))))
         .when(Boolean(nothing), (el) => el.child(div().id("tools-nothing").min_w(0).truncate().text_size(11).text_color(t.muted).child(nothing)))))
       .when(sessionViews.length > 0, (el) => el.child(h_flex().gap(2).text_size(11)
         .children(sessionViews.map((v) => tab(views, VIEWS.stack, v.child, v.text)))))

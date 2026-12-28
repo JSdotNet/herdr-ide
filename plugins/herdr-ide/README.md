@@ -1801,7 +1801,10 @@ the header draws a tab when Layout settings has it on and its pane said yes for 
 picked terminal, `q:<question id>` for a question with no live terminal, `r:<owner/name>#<number>` for
 a pull request's page, else the focused agent. A
 tab whose pane has not said yet for that key is pending and is not drawn, so no tab shows only to
-vanish once clicked. A herdr mod copy starts only the first time its block shows, so a pane never
+vanish once clicked. herdr keeps shared state across restarts, so a report from before this window
+started (`backlog.toolsStarted`, which the first `backlog-area` copy writes once per app start) counts
+as not said (`currentReports`): its tab is pending until the pane says again. A herdr
+mod copy starts only the first time its block shows, so a pane never
 selected would never say: the header warms it instead. Once a tab has been pending for three
 seconds (`WARM_MS`), and only while the Tool panes are open, not under another area's full screen
 and in a visible window, the header selects it for one frame (`WARM_DWELL_MS`) and then selects the

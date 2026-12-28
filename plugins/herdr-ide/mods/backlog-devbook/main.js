@@ -89,7 +89,7 @@ import {
   RELATED_COLOUR, changedChapters, diffChanges, entryOf, kindOf, managerChapters, planBranches,
   relatedChapters, rowVerdict, sessionLine, contentReport,
 } from "./session-list.js";
-import { CONTENT, reported } from "./tool-tabs.js";
+import { CONTENT, TOOLS_STARTED, currentReports, reported } from "./tool-tabs.js";
 import { unexpectedOf } from "./unexpected.js";
 
 // Reports a bug of this mod that one of its catch blocks holds.
@@ -569,7 +569,7 @@ export default class DevbookTab extends View {
   report(startedOn) {
     const r = contentReport(startedOn, this.session ?? null, this.related, !this.root && !this.repository);
     if (!r) return;
-    const next = reported(shared(CONTENT), "devbook", r.key, r.has);
+    const next = reported(currentReports(shared(CONTENT), shared(TOOLS_STARTED)), "devbook", r.key, r.has);
     if (next) setShared(CONTENT, next);
   }
 
