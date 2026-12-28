@@ -39,6 +39,23 @@ for (const mod of mods) {
   });
 }
 
+// The methods of a file's classes that a field of the same name replaces: `this.mark = …` beside
+// `mark(f) {` leaves no method to call. A bound method (`this.x = this.x.bind(this)`) is not one.
+export const replaced = (source) => {
+  const methods = new Set([...source.matchAll(/^ {2}(?:async )?([A-Za-z_]\w*)\([^\n]*\) \{/gm)].map((m) => m[1]));
+  return [...new Set([...source.matchAll(/\bthis\.([A-Za-z_]\w*)\s*=(?![=>])/g)].map((m) => m[1]))].filter((n) => methods.has(n) && !source.includes(`this.${n}.bind(`));
+};
+
+test("a field with a method's name is seen", () => {
+  assert.deepEqual(replaced("class A {\n  mark(f) {\n    this.mark = f;\n  }\n  other() {\n    return this.other === 1;\n  }\n}"), ["mark"]);
+});
+
+for (const mod of mods) {
+  test(`mods/${mod}/main.js gives no field a method's name`, () => {
+    assert.deepEqual(replaced(fs.readFileSync(path.join(MODS, mod, "main.js"), "utf8").replace(/\r\n/g, "\n")), []);
+  });
+}
+
 // The most lines each main.js may have: its size on 25 December 2026. Lower a number when the file
 // shrinks; never raise one: move the logic into a module beside it. A mod not listed gets NEW_MOD.
 const NEW_MOD = 400;
@@ -47,14 +64,14 @@ const LIMITS = {
   "backlog-area": 1613,
   "backlog-artifacts": 485,
   "backlog-changes": 1382,
-  "backlog-chat": 4079,
+  "backlog-chat": 4075,
   "backlog-delivery": 645,
-  "backlog-devbook": 1790,
+  "backlog-devbook": 1770,
   "backlog-evidence": 835,
   "backlog-notify": 503,
   "backlog-projects": 753,
   "backlog-queue": 342,
-  "backlog-reviews": 1115,
+  "backlog-reviews": 1111,
   "backlog-session": 998,
   "backlog-topbar": 479,
   "backlog-usage": 1955,

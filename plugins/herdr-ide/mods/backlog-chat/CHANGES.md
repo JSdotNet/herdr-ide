@@ -2,8 +2,8 @@
 
 Derived from the `claude-chat` mod of [Herdr Zoo](https://github.com/mysteriousHerb/herdr-zoo)
 by Tian Zhao, at commit `b5f79d48858ac4c614b223052e876766c27a489a` (`mods/claude-chat/`), under
-the MIT License. `LICENSE` and `NOTICE` here are that project's, unchanged. `commands.js` and
-`question.js` are the original; the files below are new or modified.
+the MIT License. `LICENSE` and `NOTICE` here are that project's, unchanged. `commands.js` is
+the original; the files below are new or modified.
 
 It was copied to add Backlog's parts of the design's Chat artboard, not for Windows: the original
 passed `herdr-app check` and opened on Windows (`../../docs/rehearsal.md`).
@@ -68,6 +68,7 @@ passed `herdr-app check` and opened on Windows (`../../docs/rehearsal.md`).
 | `main.js`, `stopped.js`, `stopped.test.mjs` | A tab whose Claude stopped shows the conversation its terminal is labelled with (`claude.session`), sends nothing to the shell left there, and offers Resume, which starts the launcher again in the same terminal (`node --test stopped.test.mjs`). |
 | `processes.js`, `screen.js` | The process walk and a dev container's command line (`processes.js`, new), and what Claude's prompt holds (`screen.js`), moved out of `main.js` unchanged. |
 | `main.js`, `auto-view.js`, `auto-view.test.mjs` | The switch between Chat and Terminal (`autoView`) moved to `auto-view.js`. It waits while herdr has listed no terminal yet, as a window starts, and a Claude listed before a switch to the Terminal shows still brings the chat back ([The chat](../../README.md#the-chat)) (`node --test auto-view.test.mjs`). |
+| `main.js`, `question.js`, `give-back.js`, `give-back.test.mjs` | A message, an answer or a queued message Claude does not take goes back into the box, or is kept for its session's box, with a note that says why; a message that starts with a dash is sent ([The chat](../../README.md#the-chat)) (`node --test give-back.test.mjs`). |
 
 The shared keys the original writes (`chat.look`, `chat.views`, `chat.flipped`, …) keep their
 names, so a person moving from `claude-chat` keeps their chat settings. Run one of the two, not

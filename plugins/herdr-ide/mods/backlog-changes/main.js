@@ -198,7 +198,7 @@ export default class GitDiff extends View {
       // Another session: the last one's diff goes, unless this is the first look after a restart.
       // A project manager's goes even then: it has none of its own.
       if (this.followed !== undefined || session?.role === "manager") { this.req = null; this.clear(); this.reviewKey = null; this.commits = []; this.branchSrc = null; }
-      this.followed = key; this.located = 0; this.part = null; this.parts = null; this.shownPart = null;
+      this.followed = key; this.located = 0; this.part = null; this.parts = null; this.shownPart = null; this.picked = null;
       this.session = session; this.sessionError = session?.role === "manager" ? MANAGER_NOTE : null;
     }
     // A project manager only reads and dispatches: its clone's diff is not its work.
@@ -226,7 +226,7 @@ export default class GitDiff extends View {
     if (key !== this.followed) {
       this.req = null; this.clear(); this.reviewKey = null; this.commits = []; this.branchSrc = null;
       this.followed = key; this.part = null; this.shownPart = null;
-      if (this.mark?.review !== picked) { this.mark = null; }
+      if (this.picked?.review !== picked) { this.picked = null; }
       this.session = { terminal: null, review: picked, root: shown.root ?? null, repository: picked.split("#")[0] };
       this.sessionError = shown.note ?? null;
       this.parts = shown.parts ?? null;
@@ -650,7 +650,7 @@ export default class GitDiff extends View {
     const j = shared(REVIEW_JUMP);
     const review = this.session?.review;
     // The same jump republished with the remark's new decision or words: redrawn, not scrolled again.
-    if (j && j.at === this.jumpSeen && j.remark && this.mark?.remark?.id === j.remark.id && JSON.stringify(j.remark) !== JSON.stringify(this.mark.remark)) this.mark = { ...this.mark, remark: j.remark };
+    if (j && j.at === this.jumpSeen && j.remark && this.picked?.remark?.id === j.remark.id && JSON.stringify(j.remark) !== JSON.stringify(this.picked.remark)) this.picked = { ...this.picked, remark: j.remark };
     if (!j || j.at === this.jumpSeen || !review || j.review !== review || !this.loaded || this.req?.root !== this.session.root) return;
     this.jumpSeen = j.at;
     // A jump left from before, met by a pane that started following later, is not replayed.
@@ -658,15 +658,15 @@ export default class GitDiff extends View {
     const f = this.all().find((x) => x.path === j.file);
     if (f && this.req.source.kind === "commit") { this.jumpSeen = null; this.pickCommit(null, cx); return; }
     // A remark's pick carries the remark, drawn under its line (withRemark).
-    this.mark = f && j.start ? { review, path: j.file, start: j.start, end: j.end, side: j.side === "old" ? "old" : "new", ...(j.remark ? { remark: j.remark } : {}) } : null;
+    this.picked = f && j.start ? { review, path: j.file, start: j.start, end: j.end, side: j.side === "old" ? "old" : "new", ...(j.remark ? { remark: j.remark } : {}) } : null;
     if (!f) { this.actionError = `${j.file} is not in this pull request's diff.`; return; }
     this.actionError = null;
     this.select(f, cx);
-    if (this.mark) this.goal = { id: fileId(f), mark: this.mark };
+    if (this.picked) this.goal = { id: fileId(f), mark: this.picked };
   }
 
-  // Whether the mark is on this file.
-  marks(doc) { return Boolean(this.mark) && doc.path === this.mark.path; }
+  // Whether the picked lines are in this file.
+  marks(doc) { return Boolean(this.picked) && doc.path === this.picked.path; }
 
   buildRows(doc) {
     const patches = doc.stage?.patches ?? null;
@@ -1176,19 +1176,19 @@ export default class GitDiff extends View {
   // A file's rows: a picked remark's put under its line, kept while the same rows and mark show.
   shownRows(doc, side) {
     const rows = side ? doc.split : doc.unified;
-    if (!this.marks(doc) || !this.mark.remark) return rows;
+    if (!this.marks(doc) || !this.picked.remark) return rows;
     const columns = Math.max(40, Math.floor((this.room() - metrics.number - 20) / metrics.char));
     const c = this.remarkRows;
-    if (c?.rows === rows && c.mark === this.mark && c.columns === columns) return c.out;
-    const out = withRemark(rows, this.mark, side, columns);
-    this.remarkRows = { rows, mark: this.mark, columns, out };
+    if (c?.rows === rows && c.mark === this.picked && c.columns === columns) return c.out;
+    const out = withRemark(rows, this.picked, side, columns);
+    this.remarkRows = { rows, mark: this.picked, columns, out };
     return out;
   }
 
   // A row of code with the picked lines it is one of, and what its file's hunks are busy with.
   row(doc, item, t) {
     const of = (busy) => (busy?.doc === doc ? busy : null);
-    return codeRow(doc, item, t, { mark: this.marks(doc) ? this.mark : null, staging: of(this.hunkBusy)?.index, reading: of(this.gapBusy)?.hunk });
+    return codeRow(doc, item, t, { mark: this.marks(doc) ? this.picked : null, staging: of(this.hunkBusy)?.index, reading: of(this.gapBusy)?.hunk });
   }
 
   // The width the diff has.

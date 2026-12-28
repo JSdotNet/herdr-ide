@@ -52,6 +52,7 @@ import { ACCENTS, ACCENT_NAMES, BGS, FGS, fade, hexToHsl, hslToHex } from "./col
 import { MODELS, MODEL_LIST, modelName } from "./models.js";
 import { closesFence, fenceOpener, hardBreaks, linkCodePaths, linkPullRequests, recommendationRanges } from "./markdown.js";
 import { unexpectedOf } from "./unexpected.js";
+import { MENU_OPEN, giveBack, sendTo, showGivenBack, unsent } from "./give-back.js";
 import { FLIPPED, activeView, autoView, starting } from "./auto-view.js";
 
 // Reports a bug of this mod that one of its catch blocks holds.
@@ -926,6 +927,7 @@ export default class ClaudeChat extends View {
     // The shown session's background tasks' titles (./status-line.js).
     this.background = [];
     this.rowH = new Map(); this.seek = null; this.arrived = null;
+    showGivenBack(this);
   }
 
   // The other Claude agents' sessions, found ahead of time (one process walk for all), so
@@ -1766,7 +1768,7 @@ export default class ClaudeChat extends View {
           again: (r) => runFiles.again(r),
           backlog: this.backlog,
           read: async () => { const r = await hc(["read", address]).catch(() => null); return r && !r.code ? r.stdout ?? "" : null; },
-          send: async (text) => { const r = await hc(["send", address, text]); if (r?.code) throw new Error((r.stderr || "hc send failed").trim()); },
+          send: async (text) => { const why = await sendTo(hc, address, text); if (why) throw new Error(why); },
         });
       } catch (e) {
         unexpected("approve gate", e);
@@ -2391,6 +2393,7 @@ export default class ClaudeChat extends View {
     this.slash = null;
     // While Claude asks, what's typed is the "Type something" answer.
     if (text && ask.typeAnswer(this, text, cx)) { cx.timer.after(600, (cx) => this.tick(cx)); return cx.notify(); }
+    const images = this.images ?? 0;
     this.images = 0;
     // The attachments go as a line each after the text: `[Image: <path>]` or `[File: <path>]`, in a
     // dev container the path of its copy there. Queued while Claude works, they stay with the text.
@@ -2403,15 +2406,12 @@ export default class ClaudeChat extends View {
     const idle = !["working", "blocked"].includes(this.target()?.status);
     // While Claude works, the message waits in its prompt as a queued message: shown in the log
     // until the transcript has it (queuedNow), with "Send now" (steer).
-    if (message && this.target()?.status === "working") this.queueFor(address).push({ text: message, at: Date.now() });
+    const queued = message && this.target()?.status === "working" ? { text: message, at: Date.now() } : null;
+    if (queued) this.queueFor(address).push(queued);
     cx.spawn(async (cx) => {
-      if (idle && !(await this.leaveMenu(address, cx))) {
-        if (this.address === address && !this.box.value()) { this.box.set_value(text); this.typed = text; }
-        // Back in front of any attached meanwhile, each path once.
-        if (files.length) this.attached.set(address, withAttachments(files, this.attachedTo(address), { windows: /^win/.test(os.platform()) }));
-        return this.note("Claude's terminal has a box open that Esc didn't close: answer it there first.", cx);
-      }
-      await hc(message ? ["send", address, message] : ["keys", address, "enter"]);
+      const why = idle && !(await this.leaveMenu(address, cx).catch(() => false)) ? MENU_OPEN
+        : message ? await sendTo(hc, address, message) : (await hc(["keys", address, "enter"]).catch(() => null))?.code !== 0 ? "Claude's terminal didn't take the images." : null;
+      if (why) this.note(unsent(this, address, { text, files, images, queued }, why, /^win/.test(os.platform())), cx);
     });
     // These open a menu or a screen in Claude's terminal: show it there.
     if (OPENS.has(text.slice(1))) this.toTerminal(address);
@@ -2487,8 +2487,9 @@ export default class ClaudeChat extends View {
     if (this.stopped()) return this.note(STOPPED_NOTE, cx);
     const agent = agents().find((a) => a.address === address);
     if (["working", "blocked"].includes(agent?.status)) return this.note("Add a folder once Claude has stopped.", cx);
-    if (!(await this.leaveMenu(address, cx))) return this.note("Claude's terminal has a box open that Esc didn't close: answer it there first.", cx);
-    await hc(["send", address, `/add-dir ${folder}`]);
+    if (!(await this.leaveMenu(address, cx))) return this.note(MENU_OPEN, cx);
+    const why = await sendTo(hc, address, `/add-dir ${folder}`);
+    if (why) return this.note(why, cx);
     this.toTerminal(address);
   }
 
@@ -3175,7 +3176,7 @@ export default class ClaudeChat extends View {
   // Text left in Claude's prompt (Esc on a turn gives the queued messages back to the prompt,
   // where the chat didn't show them and the next /model or /effort would have typed into them;
   // the user's report 2026-11-17) goes into the chat's box instead: the prompt is emptied and the
-  // text put under whatever the box holds. The queued messages' own texts are used when the
+  // text put under whatever the box holds, or kept for that box while another session shows. The queued messages' own texts are used when the
   // screen shows exactly them (the screen wraps long lines, and folds a long paste to
   // "[Pasted text #1 +19 lines]"). Returns the text taken, or null.
   async reclaimPrompt(t, cx) {
@@ -3186,13 +3187,9 @@ export default class ClaudeChat extends View {
     const text = queued.length && (squash(held) === squash(queued.join("")) || /\[Pasted text #\d+/.test(held)) ? queued.join("\n\n") : held;
     if (await this.emptyPrompt(t, held, cx)) return null;
     if (this.queues?.get(t)) this.queues.set(t, []);
-    if (this.address === t) {
-      const had = this.box.value();
-      this.box.set_value(had.trim() ? `${had.replace(/\s+$/, "")}\n\n${text}` : text);
-      this.typed = this.box.value();
-      this.box.focus();
-      cx.notify();
-    }
+    giveBack(this, t, text);
+    if (this.address === t) this.box.focus();
+    cx.notify();
     return text;
   }
 
@@ -3240,9 +3237,9 @@ export default class ClaudeChat extends View {
     const send = async (text) => {
       // Not on the screen: not sent blind, kept for the box.
       if (!folded && !got.includes(squash(text))) { lost.push(text); return log.push(`not popped: ${JSON.stringify(text.slice(0, 80))}`); }
-      const r = await hc(["send", t, text]).catch((e) => ({ code: 1, stderr: String(e) }));
-      if (r.code) { lost.push(text); log.push(`send failed: ${(r.stderr || "").trim().slice(0, 200)}`); }
-      return !r.code;
+      const why = await sendTo(hc, t, text);
+      if (why) { lost.push(text); log.push(`send failed: ${why}`); }
+      return !why;
     };
     if (first && (await send(first)) === true) {
       await hc(["keys", t, "ctrl+enter"]);
@@ -3258,8 +3255,7 @@ export default class ClaudeChat extends View {
     if (lost.length) {
       // Not seen in the prompt, or Claude stopped taking messages (a permission prompt): back
       // into the box, not lost.
-      if (this.address === t && !this.box.value()) { this.box.set_value(lost.join("\n\n")); this.typed = this.box.value(); }
-      return done("Some queued messages couldn't be sent again (is Claude asking something?): they are in the box.");
+      return done(`Some queued messages couldn't be sent again (is Claude asking something?): they are ${giveBack(this, t, lost.join("\n\n"))}.`);
     }
     return done(null);
   }

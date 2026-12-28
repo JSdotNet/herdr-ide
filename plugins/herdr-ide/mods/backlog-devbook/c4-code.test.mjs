@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   codeDiagram, codeFilesOf, codeFromMermaid, codeTabs, defaultLens, memberOf, membersAt, readCSharp, roleOf, sharedNamespace,
-  stripCSharp, tabOwning, typeHeader,
+  stripCSharp, tabOwning, tooLarge, typeHeader,
 } from "./c4-code.js";
 import { badgeWidth } from "./diagram.js";
 import { boxWidth } from "./diagram-layout.js";
@@ -322,6 +322,13 @@ test("Code reads an element's C# out of the listing the view already made", () =
   assert.deepEqual(codeFilesOf(listed, ["src/Shop/Orders/"]), ["src/Shop/Orders/Order.cs"]);
   assert.deepEqual(codeFilesOf(listed, ["src/Shop/Orders", "src/Shop/Kernel/Money.cs"]), ["src/Shop/Orders/Order.cs", "src/Shop/Kernel/Money.cs"]);
   assert.deepEqual(codeFilesOf(listed, []), []);
+});
+
+test("a tab too large to lay out in one draw says so and what to pick instead", () => {
+  const tab = (types, uses) => ({ types: Array(types).fill({}), uses: Array(uses).fill({}) });
+  assert.equal(tooLarge(tab(200, 300), "everything"), null);
+  assert.match(tooLarge(tab(201, 0), "everything"), /201 types and 0 uses\. Pick Domain or Application/);
+  assert.match(tooLarge(tab(10, 301), "application"), /301 uses\. Pick another tab/);
 });
 
 test("a name in two namespaces resolves through the file's using directives, else stays unresolved", () => {

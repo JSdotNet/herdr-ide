@@ -640,6 +640,14 @@ The **+** left of the box opens a menu:
 | Slash commands | puts a `/` at the caret and opens the / menu |
 | Plugins | each enabled plugin with its skill count; one picked lists its skills, each list with a back row, and a skill picked puts `/plugin:skill ` in the box |
 
+A message herdr or Claude does not take — Claude waits on a permission, its terminal has a box open —
+is not lost: its words go back into the box, under anything typed since, with its attachments, and a
+note says why. When another session shows by then, the words are kept for the session they were meant
+for and go in the box when it shows again; they do not survive a restart of herdr. Queued messages
+that Stop or a queue row's button takes back out of Claude's prompt go the same way. When `hc` gave no
+answer the message may have arrived, so the note says to look in the terminal first
+(`give-back.js`).
+
 In a dev container session Add files and Add folder are off, their tooltip saying why: the
 container cannot see this machine's files, and the skills on disk are not read. Whenever no
 plugin was found on disk, a dev container always, Plugins groups the listing's namespaced skills
@@ -1306,7 +1314,7 @@ for an element, and again each time the view opens.
 | Lens | Domain / Application / Everything. Domain is the default when a base list names `IAggregateRoot`, `AggregateRoot`, `ImmutableAggregateRoot`, `IEntity` or `Entity`, or a record or record struct has a `static Create` returning `Result<Self>` — a value object, which carries no marker (in the Mermaid, an `aggregate root`, `entity` or `value object` stereotype); Application otherwise. Everything is never the default |
 | Detail | Names / Public / All, shared by every lens and kept while the view is open: Names draws the stereotype and the name, Public adds the public members, All every member. Below All, a type that is not public or is nested is not drawn |
 | Tabs | Domain: one tab per aggregate root, holding the root and the types it reaches over holds uses without entering another root, with other roots and shared types it holds drawn dashed by name as stubs; then Shared, the types two aggregates reach; then Unowned, the marked types no root reaches. Application: the types Domain does not draw, one tab per namespace, titled without the leading part every namespace shares. Everything: one tab with every type and every use. A tab with nothing to draw at the detail is left out; more than eight tabs become a picker, the tab shown and a list that opens under it |
-| Diagram | the tab on the diagram surface, laid out as a boundary's children are: a root in the accent, a value object in teal, any other type solid, a stub dashed, each box's members cut at twelve lines with "+ n more". Only inherits (labelled "inherits") and holds draw as arrows, never into an enum; every other use is a count badge at the end of the type's title. Everything draws every use, a reference labelled "uses" |
+| Diagram | the tab on the diagram surface, laid out as a boundary's children are: a root in the accent, a value object in teal, any other type solid, a stub dashed, each box's members cut at twelve lines with "+ n more". Only inherits (labelled "inherits") and holds draw as arrows, never into an enum; every other use is a count badge at the end of the type's title. Everything draws every use, a reference labelled "uses". A tab of more than 200 types or 300 uses is not drawn, since laying it out would hold the window for seconds: it says how large it is and what to pick instead |
 | Picked type | a press on a type shows its stereotype, files, every member, and the types its badge counts; a press on a stub opens the tab that draws it in full |
 | Footer | how many types were read from how many files in which folders, and how to read an arrow and a badge |
 
@@ -2539,7 +2547,7 @@ remarks posts them, as one GitHub review; no skill or session posts.
 | Running | *Claude is reviewing 3 files. Its remarks appear here.* — the files the fetch counted — and **Stop**; *Claude is waiting for your permission or an answer.* with **Show progress** while it waits on the person |
 | Finished, nothing found | *Claude found nothing to remark on.* |
 | Finished | each remark: its kind, file and line, words, and **Approve**, **Reject** and **Edit**; a posted one says *Posted* with **Show the review on GitHub** instead |
-| Older head | the same, under *The pull request changed since this review: its remarks may be on lines that moved.* with **Review it again**, when the last review ran at another head commit; a remark kept from an earlier head says *on an older commit* on its row |
+| Older head | the same, under *The pull request changed since this review: its remarks may be on lines that moved.* with **Review it again**, when the last review ran at another head commit than the page's; the page first reads the pull request again, once, so a review of a head pushed since it opened is not called old; a remark kept from an earlier head says *on an older commit* on its row |
 | Cannot be read | that the stored remarks cannot be read and why, with **Review it again** |
 
 | Action | Does |
@@ -2590,7 +2598,7 @@ review posts, all three are off, so a double press posts once.
 | What happens | The bar |
 | --- | --- |
 | GitHub takes it | marks each posted remark `posted: { id, url, at }` in `remarks.json`, clears the message, reads the list again and says *The review is posted.* with **Open on GitHub** |
-| GitHub's head is not the one the remarks were made for (read again right before posting) | posts nothing, says so, and offers **Review it again** |
+| GitHub's head is not the one the remarks were made for (read again right before posting) | posts nothing, says so, reads the pull request again, and offers **Review it again** |
 | GitHub refuses it (HTTP 4xx) | shows GitHub's reason and keeps every remark and the message |
 | the answer is lost (a timeout, a dropped connection, a 5xx) | reads the pull request's reviews first: one by the same account with the same head, kind and body since the press is taken as posted only when its comments are the ones sent, each file and its words as often; up to three such reviews are read, the newest first. None that holds them says to post it again; reviews or comments that cannot be read, or more than three that look like it, say to look on the pull request before posting again. An approval without remarks or words is an equal bare approval |
 | `post-review.mjs` exits 2, as it does under any Claude session: `BACKLOG_REVIEW` is 1 or `CLAUDECODE` is set in its environment | posts nothing and says *The review was not posted: herdr was started from a Claude session's shell. Start herdr from another shell, then post again.* |
@@ -2962,7 +2970,8 @@ Esc leaves the view.
 On the **+** menu, Add files or photos and Slash commands do what they do in the chat, and Plugins
 drills into the same folder's plugins. Add folder takes herdr's folder picker and puts the folder
 as a removable chip above the box; Start passes each as `--add-dir <folder>`, which
-`start-claude.ps1` hands on to Claude.
+`start-claude.ps1` hands on to Claude. They go before the other settings: `--add-dir` takes a list,
+and right before the first message it would take the message as one more folder.
 
 ### The session menu
 

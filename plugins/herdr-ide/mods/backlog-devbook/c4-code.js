@@ -443,8 +443,19 @@ export function codeFilesOf(listed = [], paths = []) {
 // The level read from C# sources: `files` is [{ path, text }], repository-relative paths. Each
 // type once — a partial type's parts merged, its first file first — in id order.
 export function readCSharp(files = []) {
+  return levelOfParts((files ?? []).map(csharpPartsOf));
+}
+
+// The two halves of readCSharp, for a caller that hands its turn back between files: one file's
+// types and global usings, then the level of all of them.
+export function csharpPartsOf(file) {
   const globals = new Set();
-  const parts = (files ?? []).flatMap((f) => partsOf(String(f.path ?? "").replace(/\\/g, "/"), f.text, globals));
+  return { parts: partsOf(String(file.path ?? "").replace(/\\/g, "/"), file.text, globals), globals };
+}
+
+export function levelOfParts(read = []) {
+  const globals = new Set(read.flatMap((r) => [...r.globals]));
+  const parts = read.flatMap((r) => r.parts);
   const byId = new Map();
   for (const p of parts) {
     const known = byId.get(p.id);
@@ -709,6 +720,17 @@ export function membersAt(type, detail) {
 
 // The label a connector carries per use: a holding one bare.
 const USE_LABELS = { inherits: "inherits", references: "uses" };
+
+// The largest tab laid out, as for a flowchart (./flowchart.js): the layout runs while the pane
+// renders, and past this it would hold the window for seconds.
+const MAX_TYPES = 200;
+const MAX_USES = 300;
+// Why a tab is not drawn and what to pick instead; null when it is drawn.
+export function tooLarge(tab, lens) {
+  if (tab.types.length <= MAX_TYPES && tab.uses.length <= MAX_USES) return null;
+  const other = lens === "everything" ? "Pick Domain or Application, or an element with less code." : "Pick another tab, or an element with less code.";
+  return `Not drawn: too large, with ${tab.types.length} types and ${tab.uses.length} uses. ${other}`;
+}
 
 // A tab laid out for the diagram surface: each type a box — the stereotype over its name, its
 // members at the detail, "+ n more" past MEMBER_LINES, the edge its role's (a root in the accent,

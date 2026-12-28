@@ -10,6 +10,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { hc } from "herdr";
+import { giveBack, sendTo } from "./give-back.js";
 
 const flat = (s) => String(s ?? "").replace(/[│┃]/g, " ").replace(/\s+/g, " ").trim();
 const RECOMMENDED = / \(Recommended\)$/;
@@ -92,10 +93,12 @@ export function typeAnswer(view, text, cx) {
   const address = view.address;
   const keys = moves(w.cursor, questions[w.at].options.length + 1, false);
   view.screen = null;
-  cx.spawn(async () => {
-    if (keys.length) await hc(["keys", address, ...keys]);
+  cx.spawn(async (cx) => {
+    // Not typed on another row than its own: that would pick an option.
+    const moved = keys.length ? await hc(["keys", address, ...keys]).catch(() => null) : { code: 0 };
     // Claude is blocked, so hc refuses to type unless forced.
-    await hc(["send", "--force", address, text]);
+    const why = moved?.code === 0 ? await sendTo(hc, address, text, { force: true }) : "Not sent: Claude's cursor didn't move to the answer.";
+    if (why) view.note(`${why} The answer is ${giveBack(view, address, text)}.`, cx);
   });
   return true;
 }

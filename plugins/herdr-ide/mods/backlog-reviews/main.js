@@ -48,10 +48,11 @@ import { button as buttonStyle, fonts, message as messageStyle, palette, row as 
 import { REPOSITORIES_CHANGED, REPOSITORIES_TAB, SETTINGS_ASK, folderOf, readList } from "./repositories.js";
 import { REVIEWS, isStale, readKept, readReviews } from "./reviews-poll.js";
 import { NO_MATCH, UNREAD, listNote, listedIn, shownIn, viewOf } from "./reviews.js";
-import { OPEN_PAGE, PICKED_REVIEW, REVIEW_CHANGES, SELECTED, changesOf, pageOf, pickOf, reviewKey, rowOf } from "./review-page.js";
+import { OPEN_PAGE, PICKED_REVIEW, REVIEW_CHANGES, SELECTED, changesOf, docOf, pageOf, pickOf, reviewKey, rowOf } from "./review-page.js";
 import { FIND_MS, NO_CLONE_CARD, REPORT_MS, keyParts, accountOf, cardsOf, deliveryOf, openedTab, recordOf, sessionKey, sessionLabels, sessionTabName, sessionTerminal, sessionsToEnd, skillMessage, startArguments, startRefusal, startedTerminal, undoStart } from "./review-session.js";
 import { ASK_LABEL, REVIEW_JUMP, askText, jumpOf, openJumpOf, placeOf, restLabel, walkTabOf } from "./walkthrough-tab.js";
 import { ALL_DECIDED, MESSAGE_LABEL, REMARKS_CHANGED, REVIEW_AGAIN, postAnswerOf, postBarOf, remarkJumpOf, remarksOf, remarksTabOf, rowNoteOf, tabNoteOf } from "./remarks-tab.js";
+import { answerShown, followHead, headOf } from "./pr-head.js";
 import { POST_TIMEOUT_MS, afterPost, failureToShow, mayPost, postArgv, pressQueue } from "./remark-actions.js";
 import { unexpectedOf } from "./unexpected.js";
 
@@ -406,7 +407,7 @@ export default class Reviews extends View {
     this.posting = false;
     this.postLast = null;
     if (checking()) return;
-    cx.timer.every(TICK_MS, (cx) => { this.followList(cx); this.followPick(cx); this.followSession(cx); this.saveEdit(cx); this.followRemarks(); this.followWalk(cx); });
+    cx.timer.every(TICK_MS, (cx) => { this.followList(cx); followHead(this, this.pickedKey()); this.followPick(cx); this.followSession(cx); this.saveEdit(cx); this.followRemarks(); this.followWalk(cx); });
     cx.timer.every(AGES_MS, (cx) => { if (app()?.visible !== false) cx.notify(); });
   }
 
@@ -456,13 +457,8 @@ export default class Reviews extends View {
         const args = [`${home}/mods/${CHILD}/review.mjs`, "--app-home", home, "--repository", pick.repository, "--number", String(pick.number)];
         if (clone) args.push("--clone", clone);
         const r = await exec("node", args, { timeout: PAGE_TIMEOUT_MS }).catch(() => null);
-        let doc = null;
-        try { doc = r && r.code === 0 ? JSON.parse(String(r.stdout).trim()) : null; } catch { doc = null; }
         const now = shared(PICKED_REVIEW);
-        if (doc?.v === 1 && now?.repository === pick.repository && now?.number === pick.number) this.doc = doc;
-        else if (now?.repository === pick.repository && now?.number === pick.number) {
-          this.doc = { v: 1, repository: pick.repository, number: pick.number, error: r && r.code === 0 ? "review.mjs answered something this page cannot read." : "review.mjs gave no answer: is Node on PATH, and the mods up to date?", pr: null, changes: { state: "failed", error: "The pull request could not be fetched." } };
-        }
+        if (now?.repository === pick.repository && now?.number === pick.number) this.doc = docOf(r, pick);
       } catch (e) {
         unexpected("open review", e);
         throw e;
@@ -706,7 +702,7 @@ export default class Reviews extends View {
     const status = this.status?.key === key ? this.status.doc : null;
     return walkTabOf({
       card: status ? cards.find((c) => c.id === "walk") : null, stored: status?.walkthrough ?? null,
-      head: this.doc?.pr?.head ?? this.doc?.changes?.headSha ?? null, files: this.doc?.changes?.files ?? null,
+      head: headOf(this.doc), files: this.doc?.changes?.files ?? null,
       reviewCard: cards.find((c) => c.id === "review") ?? null, review: key, jump: shared(REVIEW_JUMP) ?? null,
     });
   }
@@ -865,7 +861,7 @@ export default class Reviews extends View {
           .catch((e) => ({ code: null, stderr: String(e?.message ?? e) }));
         const doc = postAnswerOf(r);
         const after = afterPost(doc);
-        this.postLast = { key, doc };
+        this.postLast = { key, doc, head };
         if (after.remarks && this.status?.key === key && this.status.doc) this.status = { key, doc: { ...this.status.doc, remarks: { list: after.remarks } } };
         if (after.posted) {
           if (this.messageKey === key) this.postMessage.set_value("");
@@ -892,8 +888,8 @@ export default class Reviews extends View {
   // The bar under the remarks: what will be posted and to whose pull request, the message, and the
   // three buttons (./remarks-tab.js postBarOf).
   postBar(t, key, view) {
-    const head = this.doc?.pr?.head ?? this.doc?.changes?.headSha ?? null;
-    const last = this.postLast?.key === key ? this.postLast.doc : null;
+    const head = headOf(this.doc);
+    const last = answerShown(this.postLast, { key, head, state: view.state });
     const bar = postBarOf({
       list: remarksOf(this.status?.key === key ? this.status.doc?.remarks : null)?.list ?? [], message: this.postMessage.value(),
       author: this.doc?.pr?.author ?? null, busy: this.posting, moved: view.state === "outdated", head, last, prUrl: this.doc?.pr?.url ?? null,
@@ -920,7 +916,7 @@ export default class Reviews extends View {
     const status = this.status?.key === key ? this.status.doc : null;
     const view = remarksTabOf({
       card: cards.find((c) => c.id === "review") ?? null, stored: status?.remarks ?? null, reviewed: status?.reviewed ?? null,
-      head: this.doc?.pr?.head ?? this.doc?.changes?.headSha ?? null, files: this.doc?.changes?.files ?? null, ready: Boolean(status),
+      head: headOf(this.doc), files: this.doc?.changes?.files ?? null, ready: Boolean(status),
     });
     const button = (a, id) => buttonStyle(div().id(id), { primary: a.primary }).flex_none().cursor_pointer()
       .when(Boolean(a.disabled), (el) => el.opacity(0.6).tooltip(a.disabled))
