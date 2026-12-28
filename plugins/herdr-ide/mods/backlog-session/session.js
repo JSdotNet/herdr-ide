@@ -356,11 +356,12 @@ export function changesNothing(terminal, skills = STARTING) {
 }
 
 // changesNothing for the terminal at an address, by the skills the person set. read() answers the
-// settings file's text or null, stamp() the stamp of its last change, and terminals() herdr's.
+// settings file's text or null, stamp() the stamp of its last change, terminals() herdr's, and
+// failed(operation, error) is told what went wrong.
 export class Dispatchers {
-  constructor({ read, stamp, terminals }) {
+  constructor({ read, stamp, terminals, failed = () => {} }) {
     // `readStamp` is the stamp of the last read that succeeded, undefined before one did.
-    Object.assign(this, { read, stamp, terminals, skills: STARTING, readStamp: undefined });
+    Object.assign(this, { read, stamp, terminals, failed, skills: STARTING, readStamp: undefined });
   }
 
   // Reads the file again once it changed; one that cannot be read is tried again at the next call.
@@ -370,8 +371,9 @@ export class Dispatchers {
     try {
       this.skills = dispatcherSkillsOf(skillChoicesFrom(await this.read()));
       this.readStamp = stamp;
-    } catch {
+    } catch (e) {
       // What was last read stands.
+      this.failed("read started skills", e);
     }
   }
 

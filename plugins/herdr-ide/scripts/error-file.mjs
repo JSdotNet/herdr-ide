@@ -4,7 +4,8 @@
 //   no issue yet             opens one, or takes the one that already carries the error's marker
 //   an open issue            its text gets the new count, at most once a day, unless somebody edited it
 //   closed as completed      reopened once the error is seen, after it closed, in the version `main`
-//                            had by then or a later one: an older installation simply lacks the fix
+//                            had by then or a later one: an older installation simply lacks the fix.
+//                            A comment says so, in a later run when this one cannot post it
 //   closed for another reason    left alone: a person decided
 //   deleted, or moved to another repository    never filed again
 //
@@ -13,7 +14,8 @@
 // for one issue costs that issue a day; anything else that fails ends the run.
 
 import { createHash } from "node:crypto";
-import { doubts, issueOf, markerOf } from "./error-draft.mjs";
+import { doubts, isAbout, issueOf } from "./error-draft.mjs";
+import { compareVersions } from "./versions.mjs";
 
 export const REPOSITORY = "JSdotNet/herdr-ide";
 export const NEW_PER_DAY = 5;
@@ -33,13 +35,6 @@ export function isUnedited(body) {
   const text = String(body ?? "").replace(/\r\n/g, "\n");
   const seal = SEAL.exec(text);
   return Boolean(seal) && hashOf(text.slice(0, seal.index)) === seal[1];
-}
-
-// Below 0 when `a` is the older version; null when either is none.
-export function compareVersions(a, b) {
-  const [x, y] = [a, b].map((v) => (/^\d+\.\d+\.\d+$/.test(v ?? "") ? v.split(".").map(Number) : null));
-  if (!x || !y) return null;
-  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
 }
 
 // A failure of GitHub, gh or the clock: expected, and tried again in a later run. `status`: GitHub's
@@ -82,7 +77,7 @@ export async function fileIssues({ errors, never, filed, names, gh, save, now = 
   let labelled = null;
   let own = null;
   const find = async (fingerprint) => {
-    const marked = (list) => list.find((i) => !i.pull_request && String(i.body ?? "").startsWith(markerOf(fingerprint)));
+    const marked = (list) => list.find((i) => !i.pull_request && isAbout(i.body, fingerprint));
     labelled ??= await issuesBy(`labels=${LABEL}`);
     const found = marked(labelled);
     if (found) return found;
@@ -128,8 +123,18 @@ export async function fileIssues({ errors, never, filed, names, gh, save, now = 
   // Whether the error came back after its fix.
   const returned = async (error, issue) => {
     if (issue.state_reason !== "completed" || error.lastSeen <= new Date(issue.closed_at).toISOString()) return false;
-    const since = compareVersions(error.pluginVersion, await versionAt(issue.closed_at));
-    return since !== null && since >= 0;
+    const fixed = await versionAt(issue.closed_at);
+    // Bare numbers only: the comment names the version, and anything can write a record.
+    return [error.pluginVersion, fixed].every((v) => /^\d+\.\d+\.\d+$/.test(v ?? "")) && compareVersions(error.pluginVersion, fixed) >= 0;
+  };
+
+  // Posts the comment a reopened issue is owed. After a run that ended in between it may be there
+  // already, so `again` looks first.
+  const explain = async (target, error, again) => {
+    const text = error.issue.owes;
+    const there = again && (await json("--paginate", "--slurp", `${target}/comments?per_page=100`)).flat().some((c) => c.body === text);
+    if (!there) await json(`${target}/comments`, "-X", "POST", "-f", `body=${text}`);
+    delete error.issue.owes;
   };
 
   // Answers false when the day's limit left it for tomorrow.
@@ -139,16 +144,23 @@ export async function fileIssues({ errors, never, filed, names, gh, save, now = 
       if (!(await returned(error, issue))) return true;
       if (filed.count >= NEW_PER_DAY) return false;
       filed.count += 1;
+      error.issue.owes = `The herdr IDE recorded this error again, on ${error.lastSeen.slice(0, 10)} in herdr-ide ${error.pluginVersion}.`;
       save();
       try {
         await json(target, "-X", "PATCH", "-f", "state=open");
       } catch (e) {
-        if (e.sent === false || isRefused(e)) filed.count -= 1;
+        if (e.sent === false || isRefused(e)) {
+          delete error.issue.owes;
+          filed.count -= 1;
+        }
         throw e;
       }
       did.reopened.push(error.issue.number);
-      await json(`${target}/comments`, "-X", "POST", "-f", `body=The herdr IDE recorded this error again, on ${error.lastSeen.slice(0, 10)} in herdr-ide ${error.pluginVersion}.`);
-    } else if (isUnedited(issue.body)) {
+      await explain(target, error, false);
+      return true;
+    }
+    if (error.issue.owes) await explain(target, error, true);
+    if (isUnedited(issue.body)) {
       const text = sealed(issueOf(fingerprint, error).body);
       if (text.trim() !== issue.body.replace(/\r\n/g, "\n").trim()) {
         await json(target, "-X", "PATCH", "-f", `body=${text}`);

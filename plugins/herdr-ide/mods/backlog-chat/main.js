@@ -2404,7 +2404,7 @@ export default class ClaudeChat extends View {
     const queued = message && this.target()?.status === "working" ? { text: message, at: Date.now() } : null;
     if (queued) this.queueFor(address).push(queued);
     cx.spawn(async (cx) => {
-      const why = idle && !(await this.leaveMenu(address, cx).catch(() => false)) ? MENU_OPEN
+      const why = idle && !(await this.leaveMenu(address, cx).catch((e) => (unexpected("leave menu", e), false))) ? MENU_OPEN
         : message ? await sendTo(hc, address, message) : (await hc(["keys", address, "enter"]).catch(() => null))?.code !== 0 ? "Claude's terminal didn't take the images." : null;
       if (why) this.note(unsent(this, address, { text, files, images, queued }, why, /^win/.test(os.platform())), cx);
     });

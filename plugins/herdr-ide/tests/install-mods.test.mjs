@@ -11,7 +11,6 @@ import { fileURLToPath } from "node:url";
 import {
   STAMP_FILE,
   appHomeFrom,
-  compareVersions,
   copyOrder,
   installedPluginFrom,
   localSourceOf,
@@ -24,10 +23,29 @@ import {
   updateState,
   updateText,
 } from "../mods/backlog-area/mods-update.js";
+import { compareVersions } from "../mods/backlog-area/versions.js";
+import { install } from "../scripts/install-mods.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = path.join(ROOT, "scripts", "install-mods.mjs");
 const SHA = "0123456789abcdef0123456789abcdef01234567";
+
+test("a temporary folder that cannot be removed is a fault, not a crash", (t) => {
+  const plugin = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-"));
+  t.after(() => fs.rmSync(plugin, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(plugin, ".claude-plugin"));
+  fs.writeFileSync(path.join(plugin, ".claude-plugin", "plugin.json"), '{ "version": "1.2.3" }');
+  fs.writeFileSync(path.join(plugin, "mods.lock.json"), "[]");
+  const { rmSync } = fs;
+  let left = null;
+  const mocked = t.mock.method(fs, "rmSync", (folder) => { left = folder; throw new Error("EBUSY"); });
+  const faults = [];
+  const summary = install({ plugin, home: path.join(plugin, "home"), herdrApp: "none", onFault: (f) => faults.push(f) });
+  mocked.mock.restore();
+  rmSync(left, { recursive: true, force: true });
+  assert.equal(summary.stamped, true);
+  assert.deepEqual(faults, [{ mod: null, message: "The temporary folder could not be removed: EBUSY" }]);
+});
 
 // --- 1. The pure module ---------------------------------------------------------------------------
 

@@ -48,8 +48,9 @@ export class JobSkills {
     try {
       this.choices = skillChoicesFrom(await this.read());
       this.unread = false;
-    } catch {
+    } catch (e) {
       // Unreadable just now: what was last read stands until the retry.
+      this.failed("read started skills", e);
       this.unread = true;
       return false;
     }

@@ -155,7 +155,7 @@ export default class SessionSidebar extends View {
     this.copied = null;
     // The id of the hovered fact or pull request row, whose button shows (./backlog-theme.js hoverItem).
     this.hovered = null;
-    this.dispatchers = new Dispatchers({ read: () => readTextFile(sourcesPath(appHome())), stamp: () => shared(SOURCES_CHANGED)?.at, terminals });
+    this.dispatchers = new Dispatchers({ read: () => readTextFile(sourcesPath(appHome())), stamp: () => shared(SOURCES_CHANGED)?.at, terminals, failed: unexpected });
     if (checking()) return;
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     cx.timer.after(50, (cx) => this.tick(cx));

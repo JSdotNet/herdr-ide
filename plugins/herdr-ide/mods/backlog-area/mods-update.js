@@ -7,6 +7,8 @@
 // No stamp means the version in herdr is unknown, so the update is offered. Nothing here updates
 // anything on its own: the dialog offers it and the person clicks.
 
+import { compareVersions, isVersion } from "./versions.js";
+
 // Under herdr's app home (`appHome()` in a mod).
 export const STAMP_FILE = "backlog/mods-version.json";
 export const PLUGIN_KEY = "herdr-ide@";
@@ -30,25 +32,6 @@ const parse = (text) => {
     return null;
   }
 };
-
-// [major, minor, patch] of an x.y.z version (a leading v and any prerelease or build ignored), or
-// null when it is not one.
-function partsOf(version) {
-  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(String(version ?? "").trim());
-  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
-}
-
-export const isVersion = (version) => partsOf(version) !== null;
-
-// -1, 0 or 1 as a is older, the same as or newer than b. A version that is not x.y.z sorts below
-// every one that is.
-export function compareVersions(a, b) {
-  const pa = partsOf(a);
-  const pb = partsOf(b);
-  if (!pa || !pb) return pa ? 1 : pb ? -1 : 0;
-  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] < pb[i] ? -1 : 1;
-  return 0;
-}
 
 // The newest herdr-ide install in one installed_plugins.json's text, as
 // { version, installPath } with the path slashed, or null when there is none.

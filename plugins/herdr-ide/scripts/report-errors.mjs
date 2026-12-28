@@ -19,7 +19,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { appHomeOf, isTrial, pathsOf, readMode, recordError, writeWhole } from "./error-record.mjs";
+import { appHomeOf, isEngineError, isTrial, loadFailure, pathsOf, readMode, recordError, writeWhole } from "./error-record.mjs";
 import { cleanMessage, doubts, fingerprintOf, issueOf, publicFields } from "./error-draft.mjs";
 import { NEW_PER_DAY, REPOSITORY, fileIssues } from "./error-file.mjs";
 import { choiceFor, choicesFrom, githubAccountsPath, runGh } from "./github-accounts.mjs";
@@ -60,18 +60,29 @@ const textsIn = (value) => {
   return value && typeof value === "object" ? Object.values(value).flatMap(textsIn) : [];
 };
 
-// The errors of `herdr-app status` that are this plugin's: one that names a mod it installs, or the
-// backlog layout. herdr documents no shape for an item, so a text and an object of
-// texts are both read.
+// Whether an error of herdr's list is about this mod: it starts with the mod, by name ("mod <name>
+// failed to load: …", "mod <name>: …") or by its path. A mod named further on is only mentioned, by
+// another mod's error or by a settings file's.
+const isOf = (mod, text) => new RegExp(String.raw`^(?:(?:mods?[\\/ ]+)?|(?:\\\\\?\\)?(?:[A-Za-z]:|~)?[\\/][^:\n]*[\\/]mods[\\/])${mod}(?![\w-])`).test(text);
+const isLayout = (text) => /^(?:(?:\\\\\?\\)?(?:[A-Za-z]:|~)?[\\/][^:\n]*[\\/])?layouts[\\/]backlog\.json(?![\w.-])/.test(text);
+// The watch on a mod's files is herdr's.
+const HERDRS = /^(?:mod )?[\w-]+: no hot reload: /;
+
+// The errors of `herdr-app status` that are this plugin's: about a mod it installs, or the backlog
+// layout. herdr gives texts but documents no shape, so an object of texts is read as well: the
+// first is then the mod's name.
 export function ownStatusErrors(status, mods) {
   if (!Array.isArray(status?.errors)) return [];
   return status.errors.flatMap((item) => {
-    const message = textsIn(item).join(": ").trim();
-    if (!message) return [];
-    const mod = mods.find((m) => new RegExp(`(?<![\\w-])${m}(?![\\w-])`).test(message));
-    const layout = /layouts[\\/]backlog\.json/.test(message) || (status.layout === "backlog" && /^layout\b/i.test(message));
-    if (!mod && !layout) return [];
-    return [{ component: mod ? `mods/${mod}` : "layouts/backlog", operation: "load", kind: "LoadError", message, stack: message, urgent: true }];
+    const texts = textsIn(item).map((t) => t.trim()).filter(Boolean);
+    const message = texts.join(": ");
+    if (!message || HERDRS.test(message)) return [];
+    const named = mods.find((m) => texts.length > 1 && texts[0] === m);
+    if (named) return [loadFailure(named, texts.slice(1).join(": "))];
+    const mod = mods.find((m) => isOf(m, message));
+    if (mod) return [loadFailure(mod, message)];
+    if (!isLayout(message) && !(status.layout === "backlog" && /^layout\b/i.test(message))) return [];
+    return [{ component: "layouts/backlog", operation: "load", kind: "LoadError", message, stack: message, urgent: true }];
   });
 }
 
@@ -110,7 +121,7 @@ function addRecord(index, record, versions, mods) {
     error.message = fields.message;
     error.frames = fields.frames;
     error.pluginVersion = record.pluginVersion ?? null;
-    error.herdrVersion = versions.herdr;
+    error.herdrVersion = record.herdrVersion ?? versions.herdr;
     error.system = versions.system;
   }
   error.records = [...error.records, record].sort((a, b) => a.at.localeCompare(b.at)).slice(-KEEP_RECORDS);
@@ -231,7 +242,7 @@ export async function run({ home = appHomeOf(), env = process.env, now = new Dat
     if (status) {
       const own = ownStatusErrors(status, mods);
       const key = (e) => `${e.component} ${cleanMessage(e.message)}`;
-      for (const e of own) if (!index.showing.includes(key(e))) recordError(e, { home, env, now });
+      for (const e of own) if (!index.showing.includes(key(e))) recordError({ ...e, run: "" }, { home, env, now }); // herdr says not in which window
       index.showing = own.map(key);
     }
 
@@ -333,7 +344,8 @@ async function main(argv) {
   try {
     if (opts.record || opts.entry !== null) {
       const entry = parse(opts.entry ?? fs.readFileSync(0, "utf8"));
-      if (entry && typeof entry === "object") recordError(entry);
+      // A mod's entry comes from the window, which starts this script itself.
+      if (entry && typeof entry === "object") recordError(opts.entry === null ? entry : { ...entry, run: `window ${process.ppid}` });
       return 0;
     }
     const summary = await run({ herdrApp: opts.herdrApp });
@@ -342,7 +354,8 @@ async function main(argv) {
     else process.stdout.write(`${summary.read} read, ${summary.drafted.length} drafted, ${summary.held.length} held, ${summary.waiting} waiting (${told(summary)}).\n`);
     return 0;
   } catch (e) {
-    process.stderr.write(`report-errors: ${e.message}\n`);
+    // A bug in this script shows its stack, which the plugin's tool-failure hook looks for.
+    process.stderr.write(`${isEngineError(e.name) ? e.stack : `report-errors: ${e.message}`}\n`);
     return 1;
   }
 }

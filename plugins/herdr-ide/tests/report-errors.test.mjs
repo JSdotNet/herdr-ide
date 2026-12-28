@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { spawn, spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { cleanMessage, doubts, fingerprintOf, issueOf, pluginFrames, publicFields } from "../scripts/error-draft.mjs";
 import { ownStatusErrors } from "../scripts/report-errors.mjs";
 
@@ -174,6 +174,21 @@ test("herdr's error list gives only this plugin's mods and layout, as text or ob
   assert.deepEqual(ownStatusErrors({}, mods), []);
 });
 
+test("an error that only mentions one of the mods, or that is herdr's own, is left out", () => {
+  const mods = ["backlog-queue"];
+  const status = (text) => ownStatusErrors({ layout: "backlog", errors: [text] }, mods);
+  for (const said of [
+    "mod backlog-queue failed to load: boom", "mod backlog-queue: boom", "mods/backlog-queue/main.js: boom",
+    "C:\\Users\\jane doe\\.config\\herdr-app\\mods\\backlog-queue\\main.js: boom", "\\\\?\\C:\\x\\mods\\backlog-queue: boom", "/home/jane/.config/herdr-app/mods/backlog-queue/main.js: boom",
+  ]) assert.deepEqual(status(said).map((e) => e.component), ["mods/backlog-queue"], said);
+  assert.deepEqual(status("C:\\x\\layouts\\backlog.json: bad").map((e) => e.component), ["layouts/backlog"]);
+  for (const said of [
+    "mod my-mod: cannot resolve module `../backlog-queue/x.js`", "mod my-mod failed to load: mods/backlog-queue is gone", "mod my-mod: layouts/backlog.json is bad",
+    "settings.error: unknown mod backlog-queue", "keys.json: no command backlog-queue.open", "mod backlog-queue: no hot reload: too many files",
+    { name: "my-mod", needs: "backlog-queue", error: "gone" }, "layouts/backlog.json.bak: bad",
+  ]) assert.deepEqual(status(said), [], JSON.stringify(said));
+});
+
 test("a mod this plugin does not install is not reported, backlog- in its name or not", () => {
   for (const name of ["backlog-acmecorp", "git-diff"]) assert.equal(publicFields({ ...entry, component: `mods/${name}` }, MODS), null);
 });
@@ -280,12 +295,86 @@ test("a second run while one is busy does nothing, and a lock left behind is tak
   assert.equal(fs.existsSync(lock), false);
 });
 
-test("the same error within a minute is recorded once", (t) => {
+test("the same error is recorded at most once a minute, also across the turn of the minute", (t) => {
   const w = world(t);
-  // Three tries cross one minute boundary at most.
-  for (let i = 0; i < 3; i++) record(w, entry);
-  assert.ok(w.list("inbox").length <= 2, String(w.list("inbox")));
-  assert.ok(w.list("inbox").every((f) => f.endsWith(".json")));
+  const at = (now) => {
+    const own = JSON.stringify(pathToFileURL(path.join(SCRIPTS, "error-record.mjs")).href);
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", `import { recordError } from ${own};
+      for (const now of ${JSON.stringify(now)}) console.log(recordError(${JSON.stringify(entry)}, { now: new Date(now) }) !== null);`], { encoding: "utf8", env: w.env });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim().split("\n").map((l) => l.trim() === "true");
+  };
+  assert.deepEqual(at(["2026-12-28T10:00:59Z", "2026-12-28T10:01:00Z", "2026-12-28T10:01:58Z", "2026-12-28T10:01:59Z", "2026-12-28T10:02:30Z"]), [true, false, false, true, false]);
+  assert.equal(w.list("inbox").length, 2);
+});
+
+test("a record holds the herdr that ran and the window or session, and the issue names that version only", (t) => {
+  const w = world(t);
+  write(path.join(w.home, "update-notes.json"), { last_run: "0.1.20" });
+  record(w, { ...entry, urgent: true }, { HC_TERMINAL_ID: "term-7" });
+  const [file] = w.list("inbox");
+  const kept = JSON.parse(w.draft("inbox", file));
+  assert.deepEqual([kept.herdrVersion, kept.run], ["0.1.20", "term-7"]);
+  // herdr was updated before the record is read.
+  const [drafted] = report(w, { app: herdrApp(w, []) }).drafted;
+  assert.match(w.draft("drafts", `${drafted}.md`), /herdr 0\.1\.20/);
+  assert.doesNotMatch(w.draft("drafts", `${drafted}.md`), /term-7/);
+  const r = spawnSync(process.execPath, [REPORTER, "--entry", JSON.stringify({ ...entry, message: "other" })], { encoding: "utf8", env: { ...w.env, HC_TERMINAL_ID: "term-7" } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(JSON.parse(w.draft("inbox", w.list("inbox")[0])).run, /^window \d+$/);
+});
+
+test("a mod that fails its check and then fails in the window is one draft", (t) => {
+  const w = world(t);
+  const at = path.join(w.home, "mods", "backlog-queue");
+  const trace = `boom is not defined\n    at <anonymous> (${path.join(at, "main.js")}?v=1:344:1)`;
+  const checker = path.join(w.user, "check.mjs");
+  write(checker, `console.error(${JSON.stringify(`WARN  herdr_shell::engine: a reload stranded tasks\n${trace}\n\n\ncheck failed: ${at}`)}); process.exit(1);\n`);
+  assert.equal(install(w, plugin(w, [{ kind: "mod", name: "backlog-queue", source: "local:mods/backlog-queue" }]), checker).status, 1);
+  assert.equal(w.list("inbox").length, 1);
+  assert.equal(report(w).drafted.length, 1);
+  for (const said of [`mod backlog-queue failed to load: ${trace}`, `mod backlog-queue: reloading ${at}: ${trace.replace("v=1", "v=22")}`]) report(w, { app: herdrApp(w, [said]) });
+  const drafts = w.list("drafts");
+  assert.equal(drafts.length, 1);
+  assert.match(w.draft("drafts", drafts[0]), /\nboom is not defined\n/);
+});
+
+test("two reporters that file at once open one issue", async (t) => {
+  const w = world(t);
+  write(path.join(w.root, "error-reporting.json"), { mode: "auto" });
+  write(path.join(w.home, "backlog", "github-accounts.json"), { "JSdotNet/herdr-ide": "jane-doe" });
+  inbox(w, "a", { at: ago(1), urgent: true });
+  const log = path.join(w.user, "opened.txt");
+  const go = path.join(w.user, "go");
+  // A GitHub of their own that answers slowly: nothing here runs gh.
+  const filer = path.join(w.user, "filer.mjs");
+  write(filer, `import fs from "node:fs";
+import { run } from ${JSON.stringify(pathToFileURL(REPORTER).href)};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const gh = async (args) => {
+  await wait(300);
+  const post = args.includes("POST");
+  if (post) fs.appendFileSync(${JSON.stringify(log)}, "opened\\n");
+  return { ok: true, code: 0, stderr: "", error: null, stdout: JSON.stringify(post ? { number: 1 } : args.includes("user") ? { login: "jane-doe" } : []) };
+};
+console.log("ready");
+while (!fs.existsSync(${JSON.stringify(go)})) await wait(5);
+console.log(JSON.stringify(await run({ herdrApp: "none", gh })));
+`);
+  const filers = [1, 2].map(() => {
+    const child = spawn(process.execPath, [filer], { env: w.env, stdio: ["ignore", "pipe", "inherit"] });
+    let said = "";
+    let ready;
+    const started = new Promise((r) => { ready = r; });
+    child.stdout.on("data", (d) => { said += d; if (said.includes("ready")) ready(); });
+    const done = new Promise((r) => child.on("close", () => { ready(); r(JSON.parse(said.trim().split("\n").at(-1))); }));
+    return { started, done };
+  });
+  await Promise.all(filers.map((f) => f.started));
+  fs.writeFileSync(go, "");
+  const answers = await Promise.all(filers.map((f) => f.done));
+  assert.ok(answers.some((a) => a.filing?.opened.length === 1), JSON.stringify(answers));
+  assert.equal(fs.readFileSync(log, "utf8"), "opened\n");
 });
 
 test("a file in the inbox that is no record is cleared and drafts nothing", (t) => {
@@ -318,8 +407,26 @@ test("the installer records a failed copy and a failed check, and nothing on suc
   write(checker, "console.error('boom is not defined'); process.exit(1);");
   assert.equal(install(w, plugin(w, [queue, { kind: "file", name: "gone.ps1", source: "local:scripts/gone.ps1" }]), checker).status, 1);
   const records = w.list("inbox").map((f) => JSON.parse(w.draft("inbox", f)));
-  assert.deepEqual(records.map((r) => [r.component, r.operation, r.pluginVersion]).sort(), [["mods/backlog-queue", "check", "2.0.0"], ["scripts/install-mods.mjs", "install", "2.0.0"]]);
+  assert.deepEqual(records.map((r) => [r.component, r.operation, r.pluginVersion]).sort(), [["mods/backlog-queue", "load", "2.0.0"], ["scripts/install-mods.mjs", "install", "2.0.0"]]);
   assert.equal(report(w).drafted.length, 2);
+});
+
+test("a check that herdr could not start is not the mod's fault", (t) => {
+  const w = world(t);
+  const checker = path.join(w.user, "check.mjs");
+  write(checker, 'console.error("check did not run: the window never opened"); process.exit(1);\n');
+  assert.equal(install(w, plugin(w, [{ kind: "mod", name: "backlog-queue", source: "local:mods/backlog-queue" }]), checker).status, 1);
+  assert.deepEqual(w.list("inbox"), []);
+});
+
+test("the installer records that it got no temporary folder", (t) => {
+  const w = world(t);
+  Object.assign(w.env, brokenTemp(w));
+  const ran = install(w, plugin(w, []));
+  assert.equal(ran.status, 1, ran.stderr);
+  assert.equal(JSON.parse(ran.stdout).errors.length, 1);
+  const [file] = w.list("inbox");
+  assert.equal(JSON.parse(w.draft("inbox", file)).component, "scripts/install-mods.mjs");
 });
 
 test("the installer does not record what no change here can mend", (t) => {
@@ -347,31 +454,35 @@ const PWSH = (() => {
   const r = spawnSync("pwsh", ["-NoLogo", "-NoProfile", "-Command", "(Get-Process -Id $PID).Path"], { encoding: "utf8" });
   return r.status === 0 ? r.stdout.trim() : null;
 })();
-const windowsOnly = !PWSH ? "pwsh is not installed" : process.platform !== "win32" && "the stand-in claude is a .cmd";
+const skip = !PWSH && "pwsh is not installed";
 
 // The launcher as herdr runs it, from the app home's bin, with a stand-in claude.
 function launch(w, args, more = {}) {
   const bin = path.join(w.home, "bin");
-  for (const f of ["start-claude.ps1", "report-errors.mjs", "error-record.mjs", "error-draft.mjs", "error-file.mjs", "github-accounts.mjs"]) {
+  for (const f of ["start-claude.ps1", "report-errors.mjs", "error-record.mjs", "error-draft.mjs", "error-file.mjs", "github-accounts.mjs", "versions.mjs"]) {
     fs.mkdirSync(bin, { recursive: true });
     fs.copyFileSync(path.join(SCRIPTS, f), path.join(bin, f));
   }
   fs.copyFileSync(path.join(SCRIPTS, "..", "mods.lock.json"), path.join(bin, "mods.lock.json"));
-  write(path.join(w.user, "stand-in", "claude.cmd"), "@exit /b 3\r\n");
+  if (process.platform === "win32") write(path.join(w.user, "stand-in", "claude.cmd"), "@exit /b 3\r\n");
+  else {
+    write(path.join(w.user, "stand-in", "claude"), "#!/bin/sh\nexit 3\n");
+    fs.chmodSync(path.join(w.user, "stand-in", "claude"), 0o755);
+  }
   const PATH = [path.join(w.user, "stand-in"), path.dirname(PWSH), path.dirname(process.execPath)].join(path.delimiter);
   return spawnSync(PWSH, ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(bin, "start-claude.ps1"), ...args], {
     encoding: "utf8", timeout: 60_000, env: { ...w.env, PATH, OSC7577_TOKEN: "", ...more },
   });
 }
 
-// TEMP pointing at a file: the settings overlay cannot be written.
+// The temporary folder is a file: the settings overlay cannot be written.
 const brokenTemp = (w) => {
   const file = path.join(w.user, "not-a-folder");
   write(file, "x");
-  return { TEMP: file, TMP: file };
+  return { TEMP: file, TMP: file, TMPDIR: file };
 };
 
-test("the launcher records its own failure, and still fails as it did", { skip: windowsOnly }, (t) => {
+test("the launcher records its own failure, and still fails as it did", { skip }, (t) => {
   const w = world(t);
   const ran = launch(w, ["the secret task"], brokenTemp(w));
   assert.equal(ran.status, 1, ran.stderr);
@@ -385,7 +496,7 @@ test("the launcher records its own failure, and still fails as it did", { skip: 
   assert.equal(pluginFrames(record.stack, MODS)[0].at, "Get-HostSettingsArguments");
 });
 
-test("the launcher records nothing for a refused option, or while reporting is off", { skip: windowsOnly }, (t) => {
+test("the launcher records nothing for a refused option, or while reporting is off", { skip }, (t) => {
   const w = world(t);
   assert.equal(launch(w, ["--dangerously-skip-permissions"]).status, 2);
   assert.deepEqual(w.list("inbox"), []);
@@ -394,7 +505,7 @@ test("the launcher records nothing for a refused option, or while reporting is o
   assert.equal(fs.existsSync(path.join(off.root, "errors")), false);
 });
 
-test("a session start runs the reporter in the background and keeps claude's exit code", { skip: windowsOnly }, async (t) => {
+test("a session start runs the reporter in the background and keeps claude's exit code", { skip }, async (t) => {
   const w = world(t);
   inbox(w, "a", { at: ago(1), urgent: true });
   assert.equal(launch(w, ["task"]).status, 3);

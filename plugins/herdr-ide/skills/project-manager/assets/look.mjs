@@ -175,7 +175,8 @@ async function look(given) {
 try {
   process.stdout.write(`${JSON.stringify(await look(process.argv[2]), null, 2)}\n`);
 } catch (e) {
-  // The one expected failure is a repository it cannot name; anything else is a bug and shows its stack.
-  process.stderr.write(`${/repository/i.test(e.message) ? e.message : e.stack}\n`);
+  // The one expected failure is a repository it cannot name; anything else is a bug and shows its
+  // stack, which the plugin's tool-failure hook looks for.
+  process.stderr.write(`${e.name === "Error" && /repository/i.test(e.message) ? e.message : e.stack}\n`);
   process.exitCode = 1;
 }

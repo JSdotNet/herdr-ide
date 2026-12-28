@@ -58,6 +58,17 @@ export function installedVersion(home) {
   }
 }
 
+// The herdr that ran last on this home, which it writes down at each start, or null. herdr documents
+// the file for its update notes only, so the reporter asks `herdr-app --version` when it says nothing.
+export function herdrVersion(home) {
+  try {
+    const { last_run: version } = JSON.parse(fs.readFileSync(path.join(home, "update-notes.json"), "utf8"));
+    return VERSION.test(version) ? version : null;
+  } catch {
+    return null;
+  }
+}
+
 export function writeWhole(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const own = `${file}.${process.pid}.tmp`;
@@ -85,13 +96,37 @@ export class ExpectedFailure extends Error {
 const ENGINE_ERRORS = ["TypeError", "ReferenceError", "RangeError", "InternalError"];
 export const isEngineError = (name) => ENGINE_ERRORS.includes(name);
 
+// The entry for a mod that does not load, from what herdr said about it: the one place, so that
+// `herdr-app check` in the installer and the window's error list give one error, not two. herdr's
+// own words around the error go: its warnings, the check's last line, and the mod it names in front.
+export function loadFailure(mod, said) {
+  const stack = String(said ?? "").replace(/\x1b\[[\d;]*m/g, "").split(/\r?\n/)
+    .filter((line) => !/^\s*(?:\d{4}-\S+\s+)?(?:TRACE|DEBUG|INFO|WARN)\s+\w+::|^check failed: /.test(line)).join("\n").trim();
+  const message = stack
+    .replace(new RegExp(String.raw`^(?:mods?[\\/ ]+)?${mod}(?![\w-])(?: failed to load)?:\s*`), "")
+    .replace(new RegExp(String.raw`^reloading [^\n]*?[\\/]${mod}:\s*`), "");
+  return { component: `mods/${mod}`, operation: "load", kind: "LoadError", message, stack, urgent: true };
+}
+
+const minuteOf = (date) => date.toISOString().slice(0, 16).replace(/[-:]/g, "");
+const AGAIN_MS = 60_000;
+// When a record was made; NaN for none, or one that cannot be read.
+function recordedAt(file) {
+  try {
+    return Date.parse(JSON.parse(fs.readFileSync(file, "utf8")).at);
+  } catch {
+    return NaN;
+  }
+}
+
 const text = (value, max) => String(value ?? "").slice(0, max);
 
 // Records one error for report-errors.mjs. `entry`: component (`mods/<name>` or `scripts/<file>`),
 // operation, kind, message, stack, urgent (a load failure or crash, reported on its first
-// occurrence), pluginVersion. Answers the file written, or null when reporting is off, this is a
-// trial, or the same error was already recorded this minute. It never throws: a failure to record
-// must not become a failure of what was recorded.
+// occurrence), pluginVersion, run (the window or session it happened in; the herdr terminal when not
+// given). Answers the file written, or null when reporting is off, this is a trial, or the same error
+// was recorded less than a minute ago and report-errors.mjs has not read it yet. It never throws: a failure to record must not become a failure
+// of what was recorded.
 export function recordError(entry, { home = appHomeOf(), env = process.env, now = new Date() } = {}) {
   try {
     if (readMode(home) === "off" || isTrial(home, env)) return null;
@@ -104,12 +139,17 @@ export function recordError(entry, { home = appHomeOf(), env = process.env, now 
       stack: text(entry.stack, 20_000),
       urgent: entry.urgent === true,
       pluginVersion: entry.pluginVersion ?? installedVersion(home),
+      herdrVersion: herdrVersion(home),
+      run: text(entry.run ?? env.HC_TERMINAL_ID, 200) || null,
     };
     const same = createHash("sha256")
       .update(JSON.stringify([record.component, record.operation, record.kind, record.message]))
       .digest("hex").slice(0, 16);
-    const file = path.join(pathsOf(home).inbox, `${now.toISOString().slice(0, 16).replace(/[-:]/g, "")}-${same}.json`);
+    // Named by the minute, so two programs that record one error at once write one file.
+    const fileOf = (date) => path.join(pathsOf(home).inbox, `${minuteOf(date)}-${same}.json`);
+    const file = fileOf(now);
     if (fs.existsSync(file)) return null;
+    if (now - recordedAt(fileOf(new Date(now.getTime() - AGAIN_MS))) < AGAIN_MS) return null;
     writeWhole(file, `${JSON.stringify(record, null, 2)}\n`);
     return file;
   } catch {
