@@ -1,7 +1,7 @@
 // node --test plugins/herdr-ide/mods/backlog-delivery/delivery.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { backlogWith } from "../../tests/fixtures/backlog-machine.mjs";
+import { FILE, INSTALLED, GRANTED, backlogWith, client as backlogClient, lockSettings, machine, saved } from "../../tests/fixtures/backlog-machine.mjs";
 import {
   agentIdsOf, awaitsValidation, claudeFoldersFrom, claudeProjectFolder, dueEntries, rereads, currentStage, duration, entryAgents, entryChildren, entryRow, followedAddress, hasContent, isManager,
   labelledSession, ownRun, pickRun, planEntries, planTagOf, runView, sessionCwd, sessionKind, stageMark, stageNote, worktreeKey,
@@ -477,4 +477,17 @@ test("Approve answers in Backlog while questions are on, and types mid-turn with
   assert.deepEqual(await approve([]), { sent: ["answer_question"], typed: [] });
   assert.deepEqual(await approve(["questions"]), { sent: [], typed: [heldApproval(run)] });
   assert.match(gateCallout(run), /waits on you/, "the callout comes from the run files, whatever the source");
+});
+
+test("Approve sends and types nothing while the choice of sources was never read", async () => {
+  const { approveGate } = await import("./delivery.js");
+  const w = machine({ [INSTALLED]: GRANTED, [FILE]: saved({ questions: "off" }) });
+  lockSettings(w);
+  const typed = [];
+  const approve = approveGate({
+    shown: flow(AT_GATE, { validation: ASKED }), status: () => "working", again: async (r) => r, backlog: backlogClient(),
+    read: async () => "❯ \n  esc to interrupt", send: async (text) => { typed.push(text); },
+  });
+  await assert.rejects(approve, /choice of sources could not be read just now/);
+  assert.deepEqual([w.sent, typed], [[], []]);
 });

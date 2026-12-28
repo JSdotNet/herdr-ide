@@ -49,6 +49,10 @@ export const isSkill = (name) => typeof name === "string" && name !== OFF && SKI
 // The shared value that says the file changed or Backlog was found: { at }, never the settings.
 export const SOURCES_CHANGED = "backlog.sources";
 
+// How soon the file is read again after a read of it failed. A file that is not there reads as null,
+// which is no failure: nothing is chosen.
+export const RETRY_MS = 2_000;
+
 // Under herdr's app home (`appHome()` in a mod).
 export const SOURCES_FILE = "backlog/sources.json";
 

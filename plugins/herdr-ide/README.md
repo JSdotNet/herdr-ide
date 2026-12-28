@@ -131,6 +131,12 @@ A call to a tool whose kind is off ends in `SourceOff` before a token is read or
 file is read, and Backlog looked for, when a mod starts and again when the shared value
 `backlog.sources`, `{ at }`, carries a new stamp.
 
+**When the file cannot be read,** a mod reads it again at its next tick, at least 2 seconds later, until a
+read succeeds. While it was never read, nobody knows what is off: no call is sent for any kind, the panes
+stay as empty as with the kind off, and pressing Approve says to try again where the answer would go to
+Backlog. After an earlier good read the last choices stand until the retry. A file that is not there is no
+failed read: it chooses nothing, at once.
+
 A mod asks which kinds are on at every tick, so a change shows within seconds and needs no restart. A
 read still under way when its kind goes off is dropped. The sections on [the chat](#the-chat),
 [the Delivery tab](#the-delivery-tab), [the Backlog layout](#the-backlog-layout) (the Queue),
@@ -250,9 +256,10 @@ only `hc ls`, `hc get`, `git rev-parse`, `git remote get-url`, `gh auth token`, 
 `gh pr view`, the last three as [the account chosen for the repository](#github-account-per-repository).
 What it concludes is in `assets/decide.mjs`. A missing `hc`, `git`, `gh` or GitHub login is named, and
 the rest is still read. Sessions are those the Projects menu lists: long-running agents, review sessions
-and its own tab are left out. A folder belongs to the repository its `origin` names, or without one to
-the repository named like the folder. `tests/project-manager.test.mjs` fails on any other command and on
-any file written.
+and its own tab are left out. An agent without its label is known by its `/loop` of a starting skill or
+one [set](#skills) in `<herdr app home>/backlog/sources.json`. A folder belongs to the repository its
+`origin` names, or without one to the repository named like the folder. `tests/project-manager.test.mjs`
+fails on any other command and on any file written.
 
 It never answers a session, starts or stops one, writes to GitHub, or changes a file or branch. The one
 thing it changes is a [note](#chapter-notes) the person left on its own session: it answers the note and
@@ -2020,6 +2027,10 @@ a new stamp, on which the mods read the file again. It also clears what a kind t
 published (`backlog.needsYou`, `backlog.queue`). A source never writes `layout-settings.json`, so turning
 it on again brings back the parts as the person had them. Entering or leaving full screen shows no part
 a source hides.
+
+**A file that cannot be read** as the window starts leaves the layout as herdr restored it. The window reads the
+file again every 2 seconds and applies it once it can; until then the tab says that the sources cannot be
+read. A later read that fails leaves the choices as they were until the retry.
 
 **Without Backlog** the tab opens with *Backlog was not found on this computer. What you have not
 chosen is off, and turns on once Backlog is set up.* A kind that is off for that reason stands on Off

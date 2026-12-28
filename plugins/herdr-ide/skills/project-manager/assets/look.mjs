@@ -7,9 +7,10 @@ import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import { appHomeFrom, claudeFolders, repositoryOfOrigin, settingsFrom, settingsPath } from "./agent-settings.mjs";
-import { conversationsOf, inRepository, isSession, mergeOrder, pullRequestRow, sessionRow, stateKey } from "./decide.mjs";
+import { agentSkillsOf, conversationsOf, inRepository, isSession, mergeOrder, pullRequestRow, sessionRow, stateKey } from "./decide.mjs";
 import { isRepository, runGh } from "./github-accounts.mjs";
 import { quotasFrom, quotasPath } from "./quotas.mjs";
+import { skillChoicesFrom, sourcesPath } from "./sources-settings.mjs";
 
 const LIMIT_MS = { hc: 15_000, git: 15_000, gh: 60_000 };
 const LIST_MAX = 100;
@@ -28,7 +29,8 @@ function run(command, args, { env } = {}) {
 }
 
 const firstLine = (text) => String(text ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
-// Null for a file that is missing or unreadable: no Stop all, no account beside the default one.
+// Null for a file that is missing or unreadable: no Stop all, no account beside the default one, no
+// skill beside the starting ones.
 const readText = (file) => fs.readFile(file, "utf8").catch(() => null);
 const parsed = (text) => {
   try {
@@ -117,7 +119,8 @@ async function readSessions(repository, { appHome, home, own, now, problems }) {
   });
   const claude = claudeFolders(settingsFrom(await readText(settingsPath(appHome)), { home }), home);
   const running = await runningIn(claude);
-  return each(terminals.filter((t) => isSession(t, own)), async (t) => {
+  const agentSkills = agentSkillsOf(skillChoicesFrom(await readText(sourcesPath(appHome))));
+  return each(terminals.filter((t) => isSession(t, own, agentSkills)), async (t) => {
     if (t.status?.state !== "working") return sessionRow(t, null, now);
     const written = (await each(conversationsOf(t, running), (id) => activityOf(claude, id, t.cwd))).filter((at) => at !== null);
     return sessionRow(t, written.length ? Math.max(...written) : null, now);

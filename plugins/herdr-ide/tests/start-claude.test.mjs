@@ -24,7 +24,7 @@ function launch(args) {
   return spawnSync(PWSH, ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LAUNCHER, ...args], { encoding: "utf8", env, timeout: 60_000 });
 }
 
-test("after claude ends the launcher turns mouse and focus reporting and bracketed paste off and keeps claude's exit code", { skip: skip || (process.platform !== "win32" && "the stand-in claude is a .cmd") }, () => {
+test("after claude ends the launcher turns mouse and focus reporting, bracketed paste and the keyboard protocol off and keeps claude's exit code", { skip: skip || (process.platform !== "win32" && "the stand-in claude is a .cmd") }, () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-"));
   try {
     fs.writeFileSync(path.join(folder, "claude.cmd"), "@exit /b 3\r\n");
@@ -32,6 +32,7 @@ test("after claude ends the launcher turns mouse and focus reporting and bracket
     const ran = spawnSync(PWSH, ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LAUNCHER, "task"], { encoding: "utf8", env, timeout: 60_000 });
     assert.equal(ran.status, 3, ran.stderr);
     for (const mode of [1000, 1002, 1003, 1005, 1006, 1015, 1004, 2004]) assert.ok(ran.stdout.includes(`\x1b[?${mode}l`), `?${mode}l missing`);
+    assert.ok(ran.stdout.includes("\x1b[<9u"), "the keyboard protocol stays on");
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }

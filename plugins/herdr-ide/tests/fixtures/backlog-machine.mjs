@@ -46,6 +46,15 @@ export function machine(files = {}, over = {}) {
   });
   return world;
 }
+// Lets the settings file's next `times` reads fail, as a locked file's do.
+export function lockSettings(w, times = 1) {
+  const read = w.read;
+  w.read = (path) => {
+    if (path !== FILE || times === 0) return read(path);
+    times -= 1;
+    throw new Error("locked");
+  };
+}
 export const client = () => new BacklogClient(null, () => new Promise(() => {}));
 export const saved = (sources) => JSON.stringify({ sources });
 

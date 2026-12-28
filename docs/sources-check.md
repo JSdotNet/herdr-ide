@@ -17,6 +17,7 @@ was seen only in part is said with the check.
 | 7. `herdr-ide` alone | **Pass** |
 | 8. The skill settings, and the four Backlog skills without the app | **Pass**, the running manager by a stand-in |
 | 9. Both test suites, no contract check skipped | **One known failure** in `plugins/herdr-ide`; no contract check skipped |
+| [10. The merged window](#10-the-merged-window), herdr-ide 0.91.2 | **Pass after a fix**: Resume did not bring a stopped session back. The two presses were made by a script, not by a mouse |
 | The person's `settings.json` and `layout-settings.json` | Unchanged |
 
 The window ran on a scratch `HERDR_APP_HOME` with an `HC_SESSION` of its own. Its sessions ran in this
@@ -31,7 +32,7 @@ worktree. Notifications, the Dispatch switch and the requests of the person's Ba
   Sources tab had just looked. Finding Backlog could so take almost two minutes. It now looks every 20
   seconds, which makes it 40 at most.
 
-Each has a test in `tests/source-choices.test.mjs` that failed before its fix. herdr-ide is now 0.90.1.
+Each has a test in `tests/source-choices.test.mjs` that failed before its fix. They came with herdr-ide 0.90.1.
 
 ## 1. All on
 
@@ -185,6 +186,53 @@ The sentence is the same in all four: *This needs the Backlog app, which is not 
   (`mods/backlog-reviews/review-session.test.mjs`). It reads the real home folder, where the plugin is
   installed. It is known to fail on this machine on `main` too, and to pass in CI.
 
+## 10. The merged window
+
+Checks 1 to 9 ran before `main` was merged into `plan/herdr-sources`. The merged window was opened on
+2026-12-28 from `b54a99b`, herdr-ide 0.91.2, with herdr-app 0.1.21 and hc 0.1.23. It had a scratch
+`HERDR_APP_HOME` and an `HC_SESSION` of its own.
+
+| Looked at | Result |
+| --- | --- |
+| Every source on, no `sources.json` | **Pass**: the bell in the top bar and in the menu, the Queue and the chat are there as in check 1 ([picture](sources-check/10-all-on.png)) |
+| Restart with every source off | **Pass**: no bell and no Queue in any frame of the first 25 seconds ([frames](sources-check/10-first-frames.png)) |
+| The tool tabs of a live session after that restart | **Pass**: Changes and Evidence came back within 45 seconds ([picture](sources-check/10-tool-tabs.png)) |
+| The Queue turned off and on without a restart | **Pass**: it went and came back, and its calls stopped and began again ([picture](sources-check/10-queue-off-on.png)) |
+| A stopped session resumed in the chat | **Failed, then pass after a fix** ([picture](sources-check/10-resume.png)) |
+| A `sources.json` that cannot be read | **Pass**, see below ([picture](sources-check/10-unreadable.png)) |
+
+**How it was driven.** Nobody was there to allow control of the mouse, so nothing was clicked. The window was
+driven with herdr's own commands and shot by its process id. For the Off and Backlog buttons and for Resume,
+the scratch copies of `backlog-area` and `backlog-chat` got a few extra lines that call what the button calls.
+So the buttons were seen, and what they do was seen, but not a click on them. The first three rows ran on the
+mods as installed; the other rows on copies that read a stand-in Backlog.
+
+**The fix: Resume.** A Claude that is killed leaves its keyboard protocol on in the terminal. The Esc that Resume
+types to clear the line then arrives as `[27u`. PowerShell reads the 7 as a repeat count, and the line
+it gets starts with `['''''''` and does not parse. This happened two times out of two. `start-claude.ps1` now turns the protocol
+off once claude has ended. After that Resume brought the session back two times out of two, and it answered a
+message. A test in `tests/start-claude.test.mjs` fails without the fix. herdr-ide is now 0.91.3. A session that was started
+by the older launcher still has the fault until it is started again.
+
+**The unreadable file.** Questions and Queue were saved as off, and another program held the file locked as the window started.
+
+- The Sources tab said *The sources cannot be read just now. They are read again every few seconds.*
+- No call reached the stand-in in the 36 seconds the window was open with the file locked. With every source on it got
+  13 calls in its first 22 seconds.
+- The Queue's area stood there empty, as herdr had restored it, and no bell was drawn.
+- 1.2 seconds after the file was free the Queue was gone, by itself. The only call after that was for Sessions, which was on.
+
+**Found beside it, left as it is:**
+
+- **The Session area can open on Terminal instead of Chat after a restart.** Seen once in about ten starts, one
+  where herdr took 7 seconds to list its terminals. The likely cause is `autoView` in
+  `mods/backlog-chat/main.js`: it switches to Terminal while no Claude is listed yet, and on its next tick, before
+  that switch shows, drops the note that would switch it back. That was read from the code and not
+  reproduced. The sources work did not change it.
+- **Tool panes that collapsed by themselves stay collapsed after a restart**, also when the session has content by
+  then. `autoCollapse` in `tool-tabs.js` counts a collapse from before the start as the person's own. That is how it is written, so
+  the tool tabs above were seen with the area open before the restart.
+
 ## Found beside the checks
 
 - **A tool tab can stay away after a restart.** What each tool pane last reported outlives the window. When the
@@ -204,4 +252,4 @@ The sentence is the same in all four: *This needs the Backlog app, which is not 
 | `settings.json` (SHA-256) | `30953ecd…e8bac5` | `30953ecd…e8bac5` |
 | `backlog/layout-settings.json` | does not exist | does not exist |
 
-Every window, core and terminal this check started has been ended.
+The same two rows held before and after check 10. Every window, core and terminal this check started has been ended.

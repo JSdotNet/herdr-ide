@@ -2,6 +2,7 @@
 // tests/project-manager.test.mjs can hold it: which terminals are a repository's sessions, which of
 // them wait on the person or may be stuck, how a pull request stands, and a merge order.
 import { createHash } from "node:crypto";
+import { JOBS, OFF } from "./sources-settings.mjs";
 
 export const STUCK_MS = 30 * 60_000;
 // `gh pr view` names at most this many of a pull request's changed files.
@@ -34,24 +35,27 @@ export function inRepository(repository, { cwd, common = null, origin = null }) 
   return lower(repositoryNameOf(cwd, common)) === lower(String(repository).split("/").pop());
 }
 
-// The skills a long-running agent runs under /loop, for one whose label is missing.
-export const AGENT_SKILLS = [
-  "/backlog-herdr:orchestrator", "/backlog-tools:tend-brain", "/backlog-tools:track-goals",
-  "/backlog-herdr:project-manager", "/herdr-ide:project-manager",
-];
+// The skills a long-running agent runs under /loop, for one whose label is missing: what each job
+// starts as, and with agentSkillsOf also what the person set it to (`choices`, ./sources-settings.mjs
+// skillChoicesFrom).
+const commandsOf = (skills) => [...new Set(skills.filter((s) => s !== OFF).map((s) => `/${s}`))];
+const STARTING = JOBS.flatMap((j) => [j.withBacklog, j.without]);
+export const AGENT_SKILLS = Object.freeze(commandsOf(STARTING));
+export const agentSkillsOf = (choices) => commandsOf([...STARTING, ...Object.values(choices)]);
 
-function runsAgent(argv) {
+function runsAgent(argv, agentSkills) {
   const w = words(argv);
-  return w.some((word, i) => word === "/loop" && AGENT_SKILLS.includes(/^\d+[smhd]$/.test(w[i + 1] ?? "") ? w[i + 2] : w[i + 1]));
+  return w.some((word, i) => word === "/loop" && agentSkills.includes(/^\d+[smhd]$/.test(w[i + 1] ?? "") ? w[i + 2] : w[i + 1]));
 }
 
 // Whether a terminal is a session to report: live, running an agent, and no long-running agent, no
 // pull request's review session, and not `own`, the terminal this project manager runs in.
-export function isSession(terminal, own = null) {
+// `agentSkills` (agentSkillsOf) tells a long-running agent without its label.
+export function isSession(terminal, own = null, agentSkills = AGENT_SKILLS) {
   if (terminal?.state !== "live" || (own && terminal.address === own)) return false;
   const labels = labelsOf(terminal);
   if (labels["backlog.agent"] || labels["backlog.review"]) return false;
-  if (runsAgent(terminal.argv) || runsAgent(terminal.foreground?.argv)) return false;
+  if (runsAgent(terminal.argv, agentSkills) || runsAgent(terminal.foreground?.argv, agentSkills)) return false;
   return Boolean(terminal.status?.state) || Boolean(labels["claude.session"]);
 }
 

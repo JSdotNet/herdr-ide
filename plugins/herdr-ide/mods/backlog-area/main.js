@@ -68,7 +68,7 @@ import {
   TOOLS_FULL_COMMAND, NEW_SESSION_VIEW, SETTINGS_TAB, SETTINGS_TABS, SOURCES_COMMAND, SOURCES_TAB,
   REVIEW_COMMAND, REVIEW_VIEW, ACTIVITY_HELD, activityButton, activityOnPage, onPage, sessionTabs, commandCopy, headerButtons, settingsTabFrom,
 } from "./buttons.js";
-import { CHECK_MS } from "./source-choices.js";
+import { RETRY_MS } from "./sources-settings.js";
 import { SourcesTab } from "./sources-tab.js";
 import { dialogAgents, skillWarnings } from "./started-skills.js";
 import { FULL, applyLayout, collapse, expand, hidden, loadLayoutSettings, outOfFull, rail, runCommand, saveLayoutSettings, sources, toggleFull, tree } from "./window-layout.js";
@@ -247,7 +247,7 @@ const pluginCacheFile = (account = null) => ensurePluginCacheFile({
 // installedAnywhere over the Agents tab's agents and every Claude folder an agent may start under
 // (~/.claude and the accounts'): an agent's rows show while some account has its skill, so it can be
 // moved there. A failure reads as nothing found, so a starting skill's rows stay away.
-const installedOf = (settings) => sources().start().then(() => installedAnywhere(dialogAgents(sources().skills), claudeFolders(settings, home()), claudeFs)).catch((e) => (unexpected("read installed plugins", e), new Map()));
+const installedOf = (settings) => sources().start().then(() => (sources().skills ? installedAnywhere(dialogAgents(sources().skills), claudeFolders(settings, home()), claudeFs) : new Map())).catch((e) => (unexpected("read installed plugins", e), new Map()));
 
 async function accountWarningsOf(settings) {
   const out = {};
@@ -392,7 +392,7 @@ export default class Area extends View {
       } catch (e) { unexpected("apply layout", e); }
       cx.notify();
     });
-    cx.timer.every(CHECK_MS, (cx) => {
+    cx.timer.every(RETRY_MS, (cx) => {
       cx.spawn(async () => {
         try {
           await sources().check();
