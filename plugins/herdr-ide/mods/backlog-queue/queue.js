@@ -52,13 +52,17 @@ export class QueueReader {
     };
   }
 
-  // Drops the names of each kind that is off, so the cards go by their ids.
+  // Drops the names of each kind that is off, so the cards go by their ids. Answers whether any was held.
+  // main.js asks at every tick too, for the ticks that read nothing because Backlog does not answer.
   async forgetOff() {
+    const held = () => this.titles.size + this.plans.size + this.sessions.size;
+    const before = held();
     if (!(await this.client.follows("entries"))) {
       this.titles.clear();
       this.plans.clear();
     }
     if (!(await this.client.follows("sessions"))) this.sessions.clear();
+    return held() < before;
   }
 
   async readTitles(requests) {

@@ -38,13 +38,14 @@ import { claudeFoldersReader } from "./agent-settings.js";
 import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import { design, fonts, hoverButton, hoverItem, message, palette } from "./backlog-theme.js";
 import {
-  SELECTED, branchPullRequest, changesNothing, followedSessionFrom, foldSubagentText,
+  Dispatchers, SELECTED, branchPullRequest, followedSessionFrom, foldSubagentText,
   ASK_GITHUB_MS, COUNT_CHANGES_MS, changesFromShortstat, checksLook, createPrState, createPrText, diffBase, formatCount, ghArguments, githubTarget, labelledSession, looseChanges, paneShows, planBaseFinder, readToEnd, unread, unreadSession,
   prLook, prOpened, pullRequestFromGh, samePullRequest, sessionEntry, shouldAskGitHub, shownPullRequests, taskLook, withNewFiles, worktreeText,
 } from "./session.js";
 import {
   OPTIONS, archiveCommand, autoMergeArguments, fixText, hasBusyChild, mergeMethodArguments, mergeWhenReady, optionsFor, toldOf, watchStep, watchedPullRequests, withOptions,
 } from "./pull-request-options.js";
+import { SOURCES_CHANGED, sourcesPath } from "./sources-settings.js";
 import { tabCommands } from "./tab-commands.js";
 import { unexpectedOf } from "./unexpected.js";
 
@@ -154,6 +155,7 @@ export default class SessionSidebar extends View {
     this.copied = null;
     // The id of the hovered fact or pull request row, whose button shows (./backlog-theme.js hoverItem).
     this.hovered = null;
+    this.dispatchers = new Dispatchers({ read: () => readTextFile(sourcesPath(appHome())), stamp: () => shared(SOURCES_CHANGED)?.at, terminals });
     if (checking()) return;
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     cx.timer.after(50, (cx) => this.tick(cx));
@@ -255,7 +257,8 @@ export default class SessionSidebar extends View {
     const was = JSON.stringify(s.entry);
     s.entry = sessionEntry(s.facts, terminals().find((t) => t.address === address));
     const entry = was !== JSON.stringify(s.entry);
-    const idle = this.changesNothing(s);
+    await this.dispatchers.refresh();
+    const idle = this.dispatchers.changesNothing(address);
     const cleared = idle && (s.github !== null || s.changes !== null);
     if (cleared) Object.assign(s, { github: null, changes: null });
     const github = !idle && await this.readGitHub(s, address);
@@ -288,11 +291,6 @@ export default class SessionSidebar extends View {
       if (got.text) foldSubagentText(s.facts, got.text);
       s.side.set(file, got.end);
     }
-  }
-
-  // Whether the session `s` is an agent that changes no repository.
-  changesNothing(s) {
-    return changesNothing(terminals().find((t) => t.address === s.address));
   }
 
   // The rows' pull requests, with what GitHub said of each.
@@ -862,7 +860,7 @@ export default class SessionSidebar extends View {
       .child(this.tasks(t, facts))
       .child(this.rule(t))
       .child(this.outputs(t, facts))
-      .when(this.shown.primed && !this.changesNothing(this.shown), (el) => el.child(this.rule(t)).child(this.changesSection(t)))
+      .when(this.shown.primed && !this.dispatchers.changesNothing(this.shown.address), (el) => el.child(this.rule(t)).child(this.changesSection(t)))
       .when(Boolean(problem), (el) => el.child(this.said(problem, problemTone))));
   }
 }

@@ -23,8 +23,9 @@ Three things hold for these components that the picture cannot show:
 
 - **A shared module is copied, never imported.** herdr lets a mod import only from its own folder. What
   several mods need, the theme included, is copied into each, and a test keeps the copies equal.
-- **The mods reach Backlog only through `sources.js`.** It is one of those shared modules. It knows which
-  [kind of data](adr/0007-backlog-as-a-setting.md) each Backlog tool belongs to, and calls none for a kind that is off.
+- **The mods reach Backlog only through `sources.js`.** It is one of those shared modules. It reads which
+  [kind of data](adr/0007-backlog-as-a-setting.md) each Backlog tool belongs to from `sources-settings.js`, a second
+  one, and calls none for a kind that is off.
 - **The launcher marks review sessions and unattended sessions.** The hooks read that mark. A review
   session stays read-only, and a session not marked as unattended asks the person before it opens a
   pull request.

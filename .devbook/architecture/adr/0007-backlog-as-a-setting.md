@@ -75,8 +75,8 @@ related: [.devbook/architecture/05-building-block-view.md#the-herdr-ide]
 **`off` is silent.** The IDE makes no call to Backlog for that kind, and hides the parts that need it
 instead of showing an error.
 
-**One client knows the kinds.** `sources.js` holds which Backlog tool belongs to which kind. Each mod that
-calls Backlog carries a copy, because [a mod imports only from its own folder](0003-mods.md).
+**One client keeps to the kinds.** `sources-settings.js` holds which Backlog tool belongs to which kind, and
+`sources.js` makes every call by it. Each mod that calls Backlog carries a copy of both, because [a mod imports only from its own folder](0003-mods.md).
 
 **The choice is kept per person,** in `<herdr app home>/backlog/sources.json`. No skill of Backlog reads
 that file, so the list of [what those skills count on](0001-repository.md#consequences) does not grow.

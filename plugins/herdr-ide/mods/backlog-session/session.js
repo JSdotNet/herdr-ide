@@ -6,6 +6,7 @@
 // draws; session.test.mjs holds this.
 
 import { planBaseOfHead } from "./plan-base.js";
+import { JOBS, OFF, skillChoicesFrom } from "./sources-settings.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects:
 // { terminal, tab, from }.
@@ -337,13 +338,46 @@ export function branchPullRequest(pr, startedAt) {
 }
 
 // Whether a terminal runs an agent that changes no repository, the orchestrator or a project
-// manager: its `backlog.agent` label says so or, with none written, the `/loop` it was launched with.
+// manager: its `backlog.agent` label says so or, with none written, the `/loop` it was launched with on
+// one of `skills`: what those two jobs start as, and with dispatcherSkillsOf also what the person set
+// them to (`choices`, ./sources-settings.js skillChoicesFrom).
 // What its checkout holds is never its own work.
 const DISPATCHERS = new Set(["orchestrator", "project-manager"]);
-const DISPATCHER_LOOP = /\/loop\s+(?:\d+[smhd]\s+)?\/backlog-herdr:(?:orchestrator|project-manager)(?![\w-])/;
-export function changesNothing(terminal) {
+const DISPATCHER_JOBS = JOBS.filter(({ id }) => id === "orchestrator" || id === "manager");
+export const dispatcherSkillsOf = (choices) => DISPATCHER_JOBS
+  .flatMap(({ id, withBacklog, without }) => [withBacklog, without, choices[id]])
+  .filter((skill) => skill && skill !== OFF).map((skill) => `/${skill}`);
+const STARTING = dispatcherSkillsOf({});
+export function changesNothing(terminal, skills = STARTING) {
   const label = terminal?.labels?.["backlog.agent"];
-  return label ? DISPATCHERS.has(label) : DISPATCHER_LOOP.test([terminal?.argv ?? []].flat().join(" "));
+  if (label) return DISPATCHERS.has(label);
+  const words = [terminal?.argv ?? []].flat().join(" ").split(/[\s"']+/);
+  return words.some((w, i) => w === "/loop" && skills.includes(words[/^\d+[smhd]$/.test(words[i + 1] ?? "") ? i + 2 : i + 1]));
+}
+
+// changesNothing for the terminal at an address, by the skills the person set. read() answers the
+// settings file's text or null, stamp() the stamp of its last change, and terminals() herdr's.
+export class Dispatchers {
+  constructor({ read, stamp, terminals }) {
+    // `readStamp` is the stamp of the last read that succeeded, undefined before one did.
+    Object.assign(this, { read, stamp, terminals, skills: STARTING, readStamp: undefined });
+  }
+
+  // Reads the file again once it changed; one that cannot be read is tried again at the next call.
+  async refresh() {
+    const stamp = this.stamp() ?? null;
+    if (stamp === this.readStamp) return;
+    try {
+      this.skills = dispatcherSkillsOf(skillChoicesFrom(await this.read()));
+      this.readStamp = stamp;
+    } catch {
+      // What was last read stands.
+    }
+  }
+
+  changesNothing(address) {
+    return changesNothing(this.terminals().find((t) => t.address === address), this.skills);
+  }
 }
 
 // The head commit's checks as { total, failing, pending }. A check that ran again counts by its

@@ -46,8 +46,9 @@ related: [.devbook/architecture/adr/0001-repository.md, .devbook/architecture/ad
 Both plugins come from the marketplace `jsdotnet-backlog`. The IDE works without them. It needs
 one only for a job that is [set to a skill of that plugin](adr/0007-backlog-as-a-setting.md).
 
-A job's row follows the skill that is set, whichever plugin holds it. The row is hidden while the job is
-`off`, and it offers Start only while that skill is installed.
+A job's row follows the skill that is set, whichever plugin holds it. It offers Start only while
+that skill is installed. A job that is `off`, or whose starting skill is not installed, has no row. A skill the
+person named that is not installed keeps the row, which says so. An agent that runs always keeps its row.
 
 | Plugin | Adds |
 | --- | --- |

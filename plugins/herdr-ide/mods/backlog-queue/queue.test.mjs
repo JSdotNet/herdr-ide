@@ -69,6 +69,21 @@ test("a kind turned off drops the names it gave, and turned on again gives them 
   assert.deepEqual(names(), ["Fix it", 2, "The session"]);
 });
 
+test("a kind turned off loses its names without a read, and says so once", async () => {
+  const { reader, turn, sent } = reading([]);
+  await reader.read();
+  const asked = sent.length;
+  assert.equal(await reader.forgetOff(), false, "every kind is on");
+  turn("entries", "off");
+  assert.equal(await reader.forgetOff(), true);
+  assert.deepEqual([reader.title(ENTRY), reader.progress(PLAN), reader.recipient(DELIVERY)], ["Entry 12345678", null, "The session"]);
+  turn("sessions", "off");
+  assert.equal(await reader.forgetOff(), true);
+  assert.equal(reader.recipient(DELIVERY), "session abcdef01");
+  assert.equal(await reader.forgetOff(), false);
+  assert.equal(sent.length, asked, "Backlog is not asked");
+});
+
 test("a queue that goes off while its names are read is dropped", async () => {
   const r = reading([], { list_sessions: () => { r.turn("queue", "off"); return ANSWERS.list_sessions; } });
   assert.equal(await r.reader.read(), null);

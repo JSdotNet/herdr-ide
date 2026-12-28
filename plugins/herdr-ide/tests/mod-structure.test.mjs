@@ -72,7 +72,7 @@ const LIMITS = {
   "backlog-projects": 753,
   "backlog-queue": 342,
   "backlog-reviews": 1111,
-  "backlog-session": 868,
+  "backlog-session": 866,
   "backlog-topbar": 479,
   "backlog-usage": 1955,
 };
