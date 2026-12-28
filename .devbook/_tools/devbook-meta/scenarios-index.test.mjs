@@ -23,7 +23,7 @@ const check = (ok, name, detail) => {
 const fence = (body) => "```meta\n" + body + "```\n";
 const dump = (value) => JSON.stringify(value, null, 2);
 
-const FOLDERS = [".devbook/arc42", ".devbook/domain"];
+const FOLDERS = [".devbook/architecture", ".devbook/domain"];
 const PAGE = ".devbook/domain/work/scenarios.md";
 const OTHER = ".devbook/domain/shop/scenarios.md";
 const REQUIREMENTS = ".devbook/domain/work/requirements.md";
@@ -69,7 +69,7 @@ async function withCorpus(files, run) {
 }
 
 const corpus = {
-    ".devbook/arc42/01-introduction.md": `# Introduction\n\n${fence("")}\nWhat this is.\n`,
+    ".devbook/architecture/01-introduction.md": `# Introduction\n\n${fence("")}\nWhat this is.\n`,
     ".devbook/domain/work/context.md": CONTEXT,
     ".devbook/domain/work/actors.md": ACTORS,
     ".devbook/domain/work/features.md": FEATURES,
@@ -168,9 +168,9 @@ await withCorpus(corpus, async (root, graph) => {
     );
 
     const domain = buildScenariosDocument(root, ".devbook/domain", graph, FOLDERS);
-    const arc42 = buildScenariosDocument(root, ".devbook/arc42", graph, FOLDERS);
+    const architecture = buildScenariosDocument(root, ".devbook/architecture", graph, FOLDERS);
     check(domain.scenarios.length === 2 && dump(domain.sources) === dump([".devbook/domain"]), "the domain scope lists its journeys");
-    check(arc42.scenarios.length === 0 && arc42.problems.length === 0 && arc42.stats.journeys === 0, "a folder with no journey writes an empty register", dump(arc42));
+    check(architecture.scenarios.length === 0 && architecture.problems.length === 0 && architecture.stats.journeys === 0, "a folder with no journey writes an empty register", dump(architecture));
 
     const graphDocument = await buildGraphDocument(root, ".", graph, FOLDERS);
     check(!("scenarios" in graphDocument), "graph.json does not change shape", Object.keys(graphDocument).join(", "));
@@ -202,8 +202,8 @@ await withCorpus(
 );
 
 // A corpus with no journey.
-await withCorpus({ ".devbook/arc42/01-introduction.md": `# Introduction\n\n${fence("")}\nWhat this is.\n` }, async (root, graph) => {
-    const document = buildScenariosDocument(root, ".", graph, [".devbook/arc42"]);
+await withCorpus({ ".devbook/architecture/01-introduction.md": `# Introduction\n\n${fence("")}\nWhat this is.\n` }, async (root, graph) => {
+    const document = buildScenariosDocument(root, ".", graph, [".devbook/architecture"]);
     check(dump(document.scenarios) === "[]" && document.stats.journeys === 0, "a corpus with no journey writes an empty register", dump(document));
 });
 

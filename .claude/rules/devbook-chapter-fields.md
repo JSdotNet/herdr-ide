@@ -1,6 +1,6 @@
 ---
 paths:
-  - ".devbook/arc42/**"
+  - ".devbook/architecture/**"
   - ".devbook/domain/**/context.md"
 ---
 

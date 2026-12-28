@@ -34,15 +34,12 @@ The file is one HTML document built on the repository's demo template,
 nothing fetched, the template's managed region kept byte for byte, and no
 `<script>` outside it except `demo-model` and `demo-meta`. It aims at 500 KB and may exceed it.
 Only `/prototype` writes one. It lands as a copy of a prototype trimmed to the
-agreed variant, by whichever route its author picks: directly, in a `flow-spec`
-pull request whose description records the verdict — the question and its
-answer — or, where the change folder is adopted, as a demo delta of a change,
-per `devbook-changes.md`, with the verdict in the proposal's `Why`. Both routes
-are equal, and neither is owed the other. Once landed it is never edited in
+agreed variant, in a `flow-spec` pull request whose description records the
+verdict: the question and its answer. Once landed it is never edited in
 place: a revision starts from a new prototype of the current demo. The one exception
 is the managed region: `demo-template.mjs --refresh` rewrites it in every demo
 from the template, and touches nothing else in the file. The region stands outside
-the page's fingerprint, so a refresh lifts no approval.
+the page's fingerprint, so a refresh moves no fingerprint.
 
 ## The fields
 
@@ -55,9 +52,7 @@ the page's fingerprint, so a refresh lifts no approval.
   demo: [.devbook/domain/ordering/features.demo.html#checkout, .devbook/domain/ordering/features.demo.html#checkout-declined]
   ```
 
-  Available on any chapter in any folder, and on the file-level blocks of a
-  change's `proposal.md` and `solution.md`, per `devbook-changes.md`. A
-  walkthrough is **free** or **linked**:
+  Available on any chapter in any folder. A walkthrough is **free** or **linked**:
 
   - A **free** walkthrough carries its own `text` per step. A requirement names
     one per inline Given/When/Then scenario, beside its `tests`: the walkthrough

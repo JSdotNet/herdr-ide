@@ -3,7 +3,7 @@
 ```meta
 date: 2026-12-25
 c4: [system.ide]
-related: [.devbook/arc42/adr/0003-mods.md, .devbook/arc42/adr/0004-runtime.md]
+related: [.devbook/architecture/adr/0003-mods.md, .devbook/architecture/adr/0004-runtime.md]
 ```
 
 Tests use `node --test` and sit beside the module they test, or in `tests/` when they cover the whole
@@ -49,12 +49,3 @@ machine.
 
 **The proof runs with the tests.** `safety-rules.test.mjs` switches each rule off in a copy of the plugin
 and expects the tests that guard it to fail. It adds about 20 seconds.
-
-## History
-
-```meta
-```
-
-| Date | Change | Why |
-| --- | --- | --- |
-| 2026-12-25 | `node --test`, one claim per test, a proof for the three safety rules. | The way of testing was a habit without a record. |

@@ -1,4 +1,4 @@
-// The three rules that hold a session back (.devbook/arc42/adr/0006-tests.md), each switched off in
+// The three rules that hold a session back (.devbook/architecture/adr/0006-tests.md), each switched off in
 // a copy of the plugin: the tests that guard it must then fail. A test that passes either way proves
 // nothing, and this keeps that proof when the tests or the rules change.
 //   node --test plugins/herdr-ide/tests/safety-rules.test.mjs

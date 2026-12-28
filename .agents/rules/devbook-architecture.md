@@ -1,11 +1,11 @@
 ---
-name: devbook-arc42
+name: devbook-architecture
 description: Structure and authoring rules for the arc42 architecture documentation folder.
 ---
 
-# Architecture documentation (`arc42/`)
+# Architecture documentation (`architecture/`)
 
-`arc42/` holds arc42-structured architecture documentation for the system:
+`architecture/` holds arc42-structured architecture documentation for the system:
 context, building blocks, runtime views, cross-cutting concerns, and
 architecture decisions, at the level of the whole system or a major
 deployable unit.
@@ -13,9 +13,11 @@ deployable unit.
 ## Where a fact lives
 
 Which folder keeps a fact, and how a task loads one, is "One folder keeps a fact" in
-`devbook-writing.md`. `arc42/` ranks first, so it keeps what it shares with any other folder
+`devbook-writing.md`. `architecture/` ranks first, so it keeps what it shares with any other folder
 except a business rule, a term, and a bounded context's whitebox. Load it for architecture, decision, debt, and blueprint
-work, and for other work only when it depends on a documented constraint, decision, or view.
+work. Other work looks up the decision records in `adr/` that bear on it, and opens another chapter
+only when a decision that governs the change links to it, the change edits it, or a question is
+open that it answers.
 
 ## Structure
 
@@ -23,7 +25,7 @@ Use the standard arc42 chapter set as individual files (create files only
 when a chapter has real content — do not scaffold empty placeholders):
 
 ```
-.devbook/arc42/
+.devbook/architecture/
   01-introduction-and-goals.md
   02-constraints.md
   03-context-and-scope.md
@@ -40,13 +42,14 @@ when a chapter has real content — do not scaffold empty placeholders):
   c4/                            (files workspace.dsl includes, when it splits)
     generated/                   (what a script writes from the code; no person edits it)
   adr/                           (decision records — NNNN-<concern>.md, one per technical concern)
+    history/                     (each record's decisions over time — same path as the record)
   tdr/                           (technical debt records — NNNN-<slug>.md, one per item)
   building-blocks/               (one file per building block pulled in from outside the repository)
 ```
 
 ## Folder rules
 
-These rules describe the persisted shape of `arc42/` assets only. Authoring
+These rules describe the persisted shape of `architecture/` assets only. Authoring
 workflow, routing, and cross-document governance are handled by separate
 instructions.
 
@@ -59,10 +62,10 @@ instructions.
   inside it, must carry the metadata block described in
   `devbook-chapter-metadata.md` (cross-folder tags) — required for the derived
   index and
-  graph tooling. There is no `depends-on` field in `arc42/` —
+  graph tooling. There is no `depends-on` field in `architecture/` —
   architecture chapters describe standing structure, not sequenced work;
   cross-references use `related` instead.
-- Because an `arc42/` file is always exactly one top-level chapter, that
+- Because an `architecture/` file is always exactly one top-level chapter, that
   chapter's metadata block also serves as the file's file-level metadata
   block described in `devbook-chapter-metadata.md`
   — do not add a second, duplicate block for the file.
@@ -82,7 +85,8 @@ instructions.
   filename is the only place it lives, so a record carries no `number` field.
   A new record takes the next free number, or the number it already carries in
   a set the repository adopted. The check reports a record named otherwise,
-  the field, and a number two records share as errors.
+  the field, and a number two records share as errors. A file in `adr/history/`
+  repeats its record's name and claims no number of its own.
 - **Give each debt record a `date`** for the day the debt was logged; it is
   content, not a modification timestamp.
 - **A quality scenario names its proof, when it has one.** Each `##` or deeper
@@ -100,13 +104,13 @@ instructions.
 ## C4 model
 
 The folder's architecture is one Structurizr DSL workspace,
-`.devbook/arc42/workspace.dsl`, and it is the only place an element or a view is
+`.devbook/architecture/workspace.dsl`, and it is the only place an element or a view is
 defined. Start it with `!identifiers hierarchical`. It may `!include` files under
-`.devbook/arc42/c4/`, to split a large model by building block, and nothing
+`.devbook/architecture/c4/`, to split a large model by building block, and nothing
 outside that folder.
 
 A script that reads the code writes its part of the model under
-`.devbook/arc42/c4/generated/`, and the workspace includes it like any other file
+`.devbook/architecture/c4/generated/`, and the workspace includes it like any other file
 in `c4/`. Never edit a file there: the next run replaces it, so change the code or
 the hand-written workspace instead. A generated file adds its elements to a
 hand-written system or container with `!element <identifier> { … }`, so include it
@@ -176,7 +180,7 @@ relation, or list the pair in `c4/relation-exceptions.json` as
 excuses nothing is reported. Each finding warns below `policy.testing.level` 3 and
 fails the check from 3.
 
-A chapter in `arc42/` or `domain/` names workspace elements in `c4` and
+A chapter in `architecture/` or `domain/` names workspace elements in `c4` and
 `c4-touches`, and a building block or a `context.md` names its code folders in `code`, as
 `devbook-chapter-fields.md` defines them.
 
@@ -220,22 +224,25 @@ numbered per "Folder rules", and it always describes the standing choice. The
 number belongs to the concern: a new decision on it keeps the number. A new
 decision on a concern that already has a record changes that record: the choice is
 rewritten, the reasons and rejected alternatives are brought in line, and a row
-is added to its history. Open a new file, with the next free number, only for a concern no record covers.
+is added to its history file. Open a new file, with the next free number, only for a concern no record covers.
 Two concerns that are always decided together are one record; a record that
 keeps growing a second subject is two. A record for a concern the system no
 longer has says so in its standing choice and a history row; it is never
-deleted, because the history is the part a reader most needs.
+deleted, and neither is its history.
 
 A repository that starts from a set of default records — its organization's,
 a template's — copies each in full with its number, changes the standing choice
-in place where its own differs, with a history row saying why, and numbers its
-own concerns after them. A part of a default the repository does not use is one
+in place where its own differs, with a row in that record's history file saying
+why, and numbers its own concerns after them. A part of a default the repository does not use is one
 line with the reason. The copy keeps no link to the repository it came from.
 
 Each record, in this order:
 
 - The standing choice, in one or two sentences under the title, before any
-  section.
+  section. It says what stands; how it works in detail goes in `## Why`, and
+  what it costs in `## Consequences`. The check warns past 100 words, fenced
+  blocks and headings not counted. In a record that keeps a `## Decision` section it
+  measures that section instead.
 - `## Why` — the reasons that carry it, as they stand today. Name each
   constraint and assumption the choice rests on as a fact a reader can check
   is still true: "the shipping system takes at most 50 calls a second", not
@@ -248,15 +255,31 @@ Each record, in this order:
 - `## Consequences` — what the choice costs and the risks it accepts, one line
   each, linking the `tdr/` record of any debt it takes on. Omit the section
   only when the choice costs nothing a reader would weigh.
-- `## History` — a table headed `| Date | Change | Why |`, newest first, one
-  row per decision: the date, what changed, and why in a clause. The bottom row
-  is the concern's first choice. The header is fixed, so a reader can list one
-  concern's decisions across every record. The check reports a record with
-  another header, or no History table, as a warning, never an error: a record
-  written before the header was fixed keeps validating until a person splits
-  each row's reason into its own column.
-  The `date` field carries the newest row's date; it is content, not a
-  modification timestamp.
+
+The record's `date` field carries the date of the newest row in its history; it
+is content, not a modification timestamp.
+
+**A record's history is a file of its own**, under `adr/history/` at the record's
+path below `adr/`: `adr/history/0001-storage.md` for `adr/0001-storage.md`,
+`adr/history/guidelines/0001-platform.md` for a record in a subfolder. A record
+holds no `## History` section and does not link to the file, so opening a decision
+never loads it. Open the history when the change reopens the decision, or when the
+question is how it came to stand.
+
+- The file is titled `# <record title> History`, and its `related` names the record.
+- It holds one table headed `| Date | Change | Why |`, newest first, one row per
+  decision: the date, what changed, and why in a clause. The bottom row is the
+  concern's first choice. The header is fixed, so a reader can list one concern's
+  decisions across every record.
+- Add the row in the same change that rewrites the standing choice, and set the
+  record's `date` to it. Create the file with a new record's first row, and move it
+  with a record that moves.
+
+The check reports a `## History` section left in a record and a history file
+without its record as errors naming `051-history-files`. A record without a history
+file and a table with another header are warnings: a table written before the
+header was fixed keeps validating until a person splits each row's reason into its
+own column.
 
 A proposed change to a concern lives in that record, on the branch of its pull
 request, in a `## Proposed` section stating the candidate choice against the
@@ -265,8 +288,10 @@ standing one; while the pull request is open the host keeps the record's
 and a history row and the section goes; declined, it becomes a history row
 saying so. A proposal never sits as a loose document beside the set.
 
-The `adr/` index lists every concern with its standing choice in one line, and
+The `adr/` index lists every concern with its standing choice in one sentence, and
 `09-architecture-decisions.md` links to the index and restates nothing.
+
+`adr/0001-storage.md`:
 
 ```markdown
 # Storage
@@ -291,10 +316,15 @@ PostgreSQL 16 through EF Core, one database per bounded context.
 
 \`\`\`meta
 \`\`\`
+```
 
-## History
+`adr/history/0001-storage.md`:
+
+```markdown
+# Storage History
 
 \`\`\`meta
+related: [".devbook/architecture/adr/0001-storage.md"]
 \`\`\`
 
 | Date | Change | Why |
@@ -397,8 +427,8 @@ other; the block's `## Dependencies` lists its users.
 The `## Technical Debt` section of `11-risks-and-technical-debt.md` lists every
 record, one table row each: a link to the record, the debt in one line, and its
 `severity`, copied from the record. Add or change the row in the same change as
-the record. Why the debt was taken, what it costs, and what resolves it stay in
-the record only.
+the record; the check warns about a record the chapter does not link. Why the
+debt was taken, what it costs, and what resolves it stay in the record only.
 
 Give `tdr/` no index document: a second list there would repeat the chapter's
 table and drift from it. One left from an earlier release still validates; move

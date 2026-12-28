@@ -20,7 +20,7 @@ import { pathToFileURL } from "node:url";
 
 import { WORKSPACE } from "./c4-graph.mjs";
 import { buildGraph } from "./graph.mjs";
-import { slugify } from "./metadata.mjs";
+import { ARCHITECTURE_FOLDER, ARCHITECTURE_PREFIX, slugify } from "./metadata.mjs";
 
 /** A group past this many chapters is set aside rather than split. */
 export const DEFAULT_MAX_GROUP_CHAPTERS = 40;
@@ -91,7 +91,7 @@ export function collectUnits(graph) {
         if (!roots.has(node.id)) continue;
         if (node.folder === "domain" && DOMAIN_ROOT_KINDS.includes(node.kind)) {
             addUnit({ id: node.id, kind: node.kind, root: node.id, label: node.label, context: contextOf(node.path) });
-        } else if (node.folder === "arc42" && node.type === "file") {
+        } else if (node.folder === ARCHITECTURE_FOLDER && node.type === "file") {
             addUnit({ id: node.id, kind: "building-block", root: node.id, label: node.label, context: null });
         } else if (node.folder === "design" && node.type === "chapter") {
             addUnit({ id: node.id, kind: "design-component", root: node.id, label: node.label, context: null });
@@ -143,17 +143,17 @@ export function collectUnits(graph) {
     };
 
     // 2. A building block holds every chapter of its file, its row in the
-    // building block view, and — where arc42 has one — the workspace with the
+    // building block view, and — where architecture/ has one — the workspace with the
     // files it includes, per "The workspace is part of the kind" in
     // spec-kinds/building-block.md; a design component every chapter under it.
     const workspaceFiles = new Set();
     for (const node of nodes.values()) {
-        if (node.folder === "arc42" && (node.type === "element" || node.type === "view") && node.path) workspaceFiles.add(node.path);
+        if (node.folder === ARCHITECTURE_FOLDER && (node.type === "element" || node.type === "view") && node.path) workspaceFiles.add(node.path);
     }
     if (workspaceFiles.size) workspaceFiles.add(WORKSPACE);
     for (const unit of units.values()) {
         if (unit.kind === "building-block") {
-            unit.files.add(".devbook/arc42/05-building-block-view.md");
+            unit.files.add(`${ARCHITECTURE_PREFIX}05-building-block-view.md`);
             for (const file of workspaceFiles) unit.files.add(file);
             for (const node of nodes.values()) {
                 if (node.type === "chapter" && node.path === unit.root) assign(node.id, unit.id);
