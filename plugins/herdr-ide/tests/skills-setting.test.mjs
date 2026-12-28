@@ -11,6 +11,7 @@ import { skillWarnings } from "../mods/backlog-area/started-skills.js";
 
 const { default: Agents } = await import("../mods/backlog-agents/main.js");
 const { default: Projects } = await import("../mods/backlog-projects/main.js");
+const { default: SessionSidebar } = await import("../mods/backlog-session/main.js");
 const { SourcesTab } = await import("../mods/backlog-area/sources-tab.js");
 
 const HERDR = "backlog-herdr@jsdotnet-backlog", TOOLS = "backlog-tools@jsdotnet-backlog", OWN = "herdr-ide@jsdotnet-herdr";
@@ -191,6 +192,32 @@ test("without Backlog only the assistant has a row, and the others appear once B
   assert.deepEqual(a.rows(), ["orchestrator", "tend-brain", "goal-tracker", "assistant"]);
 });
 
+// The settings file of a window, locked until `open()`.
+function lockedSources(files) {
+  let locked = true;
+  const all = { ...files };
+  return { over: { readTextFile: async (path) => { if (locked && path === SOURCES) throw new Error("locked"); return all[path] ?? null; } }, open: () => { locked = false; } };
+}
+const later = async (t, ms, f) => { t.mock.timers.tick(ms); await f(); };
+
+test("while the settings file was never read no job can start, and a saved off holds once it is read", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const files = { [AGENT_SETTINGS]: FOLDERS, [BACKLOG]: "{}", [SOURCES]: '{"skills":{"orchestrator":"off","inbox":"my-round"}}', ...claudeFolder([...ALL, "my-round"]) };
+  const { over, open } = lockedSources(files);
+  const a = await openAgents(files, over);
+  assert.deepEqual(a.rows(), ["assistant"]);
+  await a.command("start-orchestrator");
+  await later(t, 2_000, a.w.tick);
+  assert.deepEqual([a.rows(), a.tasks()], [["assistant"], []]);
+  open();
+  await later(t, 1_000, a.w.tick);
+  assert.deepEqual(a.rows(), ["assistant"], "read again no sooner than 2 seconds after the failed read");
+  await later(t, 1_000, a.w.tick);
+  assert.deepEqual(a.rows(), ["tend-brain", "goal-tracker", "assistant"]);
+  await a.click("start-tend-brain");
+  assert.deepEqual(a.tasks(), ["/loop /my-round"]);
+});
+
 test("a changed name applies at the next Start and leaves the running agent its row and Stop", async () => {
   const a = await openAgents({ [BACKLOG]: "{}", ...claudeFolder([...ALL, "acme@m:lead", "my-round"]) });
   const orchestrator = running("orchestrator");
@@ -244,8 +271,8 @@ test("a chosen skill whose plugin is missing or turned off shows the warning in 
 const session = (address, over = {}) => ({ address, state: "live", status: "idle", cwd: "D:/Repos/Shop", labels: { "claude.session": address }, ...over });
 const manager = { ...session("pm"), labels: { "backlog.agent": "project-manager", "backlog.repository": "acme/shop" } };
 
-async function openProjects(files, live) {
-  const w = windowWith(files, { exec: git });
+async function openProjects(files, live, over = {}) {
+  const w = windowWith(files, { exec: git, ...over });
   const set = (list) => Object.assign(w, { live: list, reporting: list.filter((t) => t.status).map((t) => ({ address: t.address, status: t.status })) });
   set(live);
   const view = new Projects();
@@ -300,6 +327,17 @@ test("a manager that is off: no row with none, a running one keeps its Stop, a s
   assert.equal(p.head(), null);
 });
 
+test("while the settings file was never read no manager can start", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const files = { [BACKLOG]: "{}", [SOURCES]: '{"skills":{"manager":"my-pm"}}', ...claudeFolder([...ALL, "my-pm"]) };
+  const { over, open } = lockedSources(files);
+  const p = await openProjects(files, [session("s")], over);
+  assert.equal(p.head(), null);
+  open();
+  await later(t, 2_000, p.w.tick);
+  assert.equal(await p.start(), "/loop /my-pm acme/shop");
+});
+
 test("a chosen manager that is not found shows the warning in place of Start; a starting one no row", async () => {
   const p = await openProjects({ [BACKLOG]: "{}", ...claudeFolder([`${OWN}:project-manager`]) }, [session("s")]);
   assert.equal(p.head(), null);
@@ -315,4 +353,23 @@ test("Projects leaves a replaced agent out of its list by the skill it runs", as
   await p.w.setSkills({ orchestrator: "acme:lead" });
   assert.equal(nodeOf(p.draw(), "project-lead"), null);
   assert.ok(nodeOf(p.draw(), "project-s"));
+});
+
+// --- 5. The Activity pane -------------------------------------------------------------------------
+
+test("the Activity pane follows a replaced manager without its label, also after a file it could not read", async () => {
+  let locked = true;
+  const files = { [SOURCES]: '{"skills":{"manager":"my-pm"}}' };
+  const w = windowWith(files, { readTextFile: async (path) => { if (locked && path === SOURCES) throw new Error("locked"); return files[path] ?? null; } });
+  w.live = [{ address: "pm", state: "live", argv: ["claude", "/loop /my-pm acme/shop"], labels: {} }];
+  const view = new SessionSidebar();
+  view.init({}, w.cx);
+  const idle = async () => { await view.dispatchers.refresh(); return view.dispatchers.changesNothing("pm"); };
+  assert.equal(await idle(), false);
+  locked = false;
+  assert.equal(await idle(), true);
+  files[SOURCES] = '{"skills":{"manager":"other"}}';
+  assert.equal(await idle(), true, "read again only once it changed");
+  w.shared["backlog.sources"] = { at: 1 };
+  assert.equal(await idle(), false);
 });

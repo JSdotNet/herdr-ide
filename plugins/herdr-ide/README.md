@@ -8,11 +8,11 @@ launcher, the [pull-request hook](#pull-requests) and three skills,
 
 | Beside it | Adds to the IDE |
 | --- | --- |
-| [`backlog-herdr`](https://github.com/JSdotNet/Backlog/blob/main/plugins/backlog-herdr/README.md) | the Orchestrator row of [Agents](#agents) and each repository's project manager in [Projects](#projects) |
+| [`backlog-herdr`](https://github.com/JSdotNet/Backlog/blob/main/plugins/backlog-herdr/README.md) | the Orchestrator row of [Agents](#agents) and, in [Projects](#projects), a larger project manager per repository than [the IDE's own](#a-project-manager-skill) |
 | [`backlog-tools`](https://github.com/JSdotNet/Backlog/blob/main/plugins/backlog-tools/README.md) | the tend-brain and Goal tracker rows of [Agents](#agents) |
 
-A row shows only while its skill is found in the Claude folder it would start under, and
-[which skill that is](#skills) is a setting. The two review skills shape their reply per this plugin's own `resources/review-reply.md`. A
+A row shows while its skill is found in the Claude folder it would start under, or was
+named by the person, or while its agent runs, and [which skill that is](#skills) is a setting. The two review skills shape their reply per this plugin's own `resources/review-reply.md`. A
 mod still reads a repository's `.devbook/backlog-tools.json`, a file and not the plugin.
 
 `docs/rehearsal.md` records how herdr behaves on Windows when it drives a Claude Code session,
@@ -55,7 +55,7 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Note a changed line for a session | `POST /change-notes`, for a Changes mod older than 0.54.0; no mod here calls it |
 
 `devbook_list_contexts`, `devbook_list_chapters` and `devbook_read_chapter` need a Backlog app newer
-than v0.1.172: an older one refuses them as `served under no scope`, so the `project-manager` skill
+than v0.1.172: an older one refuses them as `served under no scope`, so Backlog's `project-manager` skill
 reads no arc42 chapter until the app updates. The Devbook tab calls Backlog for nothing.
 
 Every other tool, every route but `/mcp` and `/change-notes`, and `request_access` answer 403.
@@ -255,8 +255,8 @@ round reports in at most five lines, and in one when nothing changed:
 only `hc ls`, `hc get`, `git rev-parse`, `git remote get-url`, `gh auth token`, `gh pr list` and
 `gh pr view`, the last three as [the account chosen for the repository](#github-account-per-repository).
 What it concludes is in `assets/decide.mjs`. A missing `hc`, `git`, `gh` or GitHub login is named, and
-the rest is still read. Sessions are those the Projects menu lists: long-running agents, review sessions
-and its own tab are left out. An agent without its label is known by its `/loop` of a starting skill or
+the rest is still read. Sessions are those the Projects menu lists, less a project manager without its
+label, which that menu does list: long-running agents, review sessions and its own tab are left out. An agent without its label is known by its `/loop` of a starting skill or
 one [set](#skills) in `<herdr app home>/backlog/sources.json`. A folder belongs to the repository its
 `origin` names, or without one to the repository named like the folder. `tests/project-manager.test.mjs`
 fails on any other command and on any file written.
@@ -835,7 +835,8 @@ the button and both.
 
 The session is the terminal's `claude.session` label, else the Claude found in its process tree
 (`~/.claude/sessions/<pid>.json`), looked up again each minute so a `/clear` moves it to the new
-transcript. Its transcript under `~/.claude/projects/` is read every 2 seconds while the window
+transcript. An orchestrator or project manager without its `backlog.agent` label is known by its `/loop`
+of a starting skill or one [set](#skills). Its transcript under `~/.claude/projects/` is read every 2 seconds while the window
 shows, a new part at a time. `mods/backlog-session/session.js`
 folds the transcript, held by `session.test.mjs`. A dev container's Claude is not followed.
 
@@ -2090,6 +2091,10 @@ else reaches a command line. A saved name is used with and without Backlog.
 
 A change applies at the next Start. An agent or project manager that runs keeps its row and its Stop
 until it ends.
+
+**While the file cannot be read** and never was, no job can start, because nobody knows which one is off:
+an agent that runs keeps its row, and the rest have none. The file is read again after 2 seconds or more,
+until a read succeeds. After an earlier good read the last choices stand until the retry.
 
 **Whether a skill can start** is looked up in the Claude folder it starts under
 (`installed-plugins.js`):

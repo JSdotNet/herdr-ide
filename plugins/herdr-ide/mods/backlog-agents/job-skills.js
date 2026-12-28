@@ -3,7 +3,7 @@
 // together so a row never shows a new name beside an old answer. Free of herdr, whose functions it is
 // given, so tests/skills-setting.test.mjs runs it as it is. Copied into backlog-projects.
 
-import { JOBS, skillChoicesFrom, skillsFrom } from "./sources-settings.js";
+import { JOBS, RETRY_MS, skillChoicesFrom, skillsFrom } from "./sources-settings.js";
 
 // How often everything is read again: a Claude folder outside home costs an exec per file.
 export const CHECK_MS = 60_000;
@@ -20,6 +20,9 @@ export class JobSkills {
     this.skills = skillsFrom({}, false);
     this.found = new Map();
     this.choices = {};
+    // Whether the last read of the settings file failed. Until one succeeds nobody knows which job is
+    // off, so nothing is found and no job can start.
+    this.unread = false;
     // Once Backlog is found it stays so in this window, as the Sources tab has it.
     this.setUp = false;
     this.readAt = null;
@@ -28,7 +31,7 @@ export class JobSkills {
   }
 
   due() {
-    return this.readAt === null || (this.stamp() ?? null) !== this.readStamp || this.now() - this.readAt >= CHECK_MS;
+    return this.readAt === null || (this.stamp() ?? null) !== this.readStamp || this.now() - this.readAt >= (this.unread ? RETRY_MS : CHECK_MS);
   }
 
   // Reads everything again when due or forced, after any read under way. Answers whether anything
@@ -44,8 +47,11 @@ export class JobSkills {
   async readNow() {
     try {
       this.choices = skillChoicesFrom(await this.read());
+      this.unread = false;
     } catch {
-      // Unreadable just now: what was last read stands.
+      // Unreadable just now: what was last read stands until the retry.
+      this.unread = true;
+      return false;
     }
     try {
       if (!this.setUp && !JOBS.every(({ id }) => Object.hasOwn(this.choices, id))) this.setUp = await this.backlogSetUp();

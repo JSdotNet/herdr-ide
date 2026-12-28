@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   emptyFacts, entryTime, fold, foldSubagentText, foldText, followedSessionAddress, followedSessionFrom, folderName,
-  branchPullRequest, changesFromShortstat, changesNothing, checksLook, checksOf, createPrState, createPrText, diffBase, formatCount, looseChanges, linesFromGrep, shownPullRequests, ghArguments, githubTarget, labelledSession, paneShows, planBaseFinder, prLook, readToEnd, unreadSession, prOpened, pullRequestFromGh, sessionEntry, shouldAskGitHub, taskLook, worktreeText,
+  branchPullRequest, changesFromShortstat, changesNothing, checksLook, checksOf, createPrState, dispatcherSkillsOf, createPrText, diffBase, formatCount, looseChanges, linesFromGrep, shownPullRequests, ghArguments, githubTarget, labelledSession, paneShows, planBaseFinder, prLook, readToEnd, unreadSession, prOpened, pullRequestFromGh, sessionEntry, shouldAskGitHub, taskLook, worktreeText,
 } from "./session.js";
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -474,4 +474,22 @@ test("a checkout's plan branch is looked for once in a while, and by the reposit
   const before = asked.length;
   assert.equal(await planBase("/repo"), "refs/remotes/origin/epic/x");
   assert.equal(asked.length, before);
+});
+
+test("an orchestrator or project manager without its label is known by the skill it loops", () => {
+  const loops = (...argv) => ({ argv: ["claude", ...argv] });
+  for (const skill of ["backlog-herdr:orchestrator", "backlog-herdr:project-manager", "herdr-ide:project-manager"]) {
+    assert.equal(changesNothing(loops(`/loop /${skill} acme/shop`)), true, skill);
+    assert.equal(changesNothing(loops("/loop", "30m", `/${skill}`)), true, `${skill}, with an interval`);
+  }
+  assert.equal(changesNothing({ argv: 'claude "/loop /backlog-herdr:orchestrator"' }), true, "one quoted line");
+  assert.equal(changesNothing(loops("/loop /backlog-herdr:orchestrator-notes")), false);
+  assert.equal(changesNothing(loops("/loop /backlog-tools:tend-brain")), false);
+  assert.equal(changesNothing(loops("read /herdr-ide:project-manager")), false);
+  assert.equal(changesNothing(null), false);
+  const set = dispatcherSkillsOf({ manager: "acme:pm", orchestrator: "off", inbox: "my-round" });
+  assert.equal(changesNothing(loops("/loop /acme:pm acme/shop"), set), true);
+  assert.equal(changesNothing(loops("/loop /acme:pm acme/shop")), false);
+  assert.equal(changesNothing(loops("/loop /my-round"), set), false, "a job that may change files");
+  assert.equal(changesNothing({ ...loops("/loop /acme:pm"), labels: { "backlog.agent": "assistant" } }, set), false, "the label wins");
 });

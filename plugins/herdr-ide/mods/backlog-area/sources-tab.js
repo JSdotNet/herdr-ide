@@ -134,7 +134,7 @@ export class SourcesTab {
       .children(this.sources().rows().map((r) => this.sourceRow(t, r)))
       .child(this.hint(t, "Off reads nothing of that kind from Backlog and hides what is named under it. A choice applies at once."))
       .child(sectionHeader(h_flex().flex_none(), "Skills"))
-      .child(this.hint(t, "The skill herdr starts for each job, as plugin:skill or a personal skill's name. Enter keeps a name; it applies at the next start. Reset goes back to the starting value."))
+      .child(this.hint(t, "The skill herdr starts for each job, as plugin:skill or a personal skill's name. Enter keeps a name; it applies at the next start. Reset goes back to the starting value. What a skill of your own must do is in herdr-ide's README, under What a replacement must do."))
       .children(this.sources().skillRows().map((r) => this.skillRow(t, r)));
   }
 }
