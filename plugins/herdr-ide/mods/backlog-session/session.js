@@ -5,6 +5,7 @@
 // (<session>/subagents/*.jsonl), and what GitHub says of it. main.js reads the files, asks gh and
 // draws; session.test.mjs holds this.
 
+import { connectorPublish } from "./artifact-publish.js";
 import { loopsOneOf } from "./loop-skill.js";
 import { planBaseOfHead } from "./plan-base.js";
 import { JOBS, OFF, skillChoicesFrom } from "./sources-settings.js";
@@ -153,12 +154,20 @@ function onResult(facts, use, text, result, at) {
     if (action === "publish" && !use.input?.asset && url) {
       const title = result?.title ?? use.input?.title ?? url;
       const kind = result?.type?.title ?? result?.typeTitle ?? (use.input?.type_url ? "Artifact" : "Page");
-      const at = facts.artifacts.findIndex((a) => a.url === url);
-      const artifact = { url, title: String(title), kind: String(kind) };
-      if (at >= 0) facts.artifacts[at] = { ...facts.artifacts[at], title: artifact.title };
-      else facts.artifacts.push(artifact);
+      holdArtifact(facts, { url, title: String(title), kind: String(kind) });
     }
-  } else onPullRequestResult(facts, use, text, result);
+  } else {
+    const page = connectorPublish(use.name, use.input, text);
+    if (page) holdArtifact(facts, { url: page.url, title: page.title, kind: "Page" });
+    else onPullRequestResult(facts, use, text, result);
+  }
+}
+
+// One row a link, with its newest title.
+function holdArtifact(facts, { url, title, kind }) {
+  const held = facts.artifacts.find((a) => a.url === url);
+  if (held) held.title = title ?? held.title;
+  else facts.artifacts.push({ url, title: title ?? url, kind });
 }
 
 // Backlog's tools that answer with one entry: its id and status, and from most its title. Only

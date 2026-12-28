@@ -36,9 +36,9 @@ card draws it locked, and no agent can ask for it or be granted it.
 
 | The grant may | Through |
 | --- | --- |
-| Read entries | `find_item`, `read_item`, `list_entries` |
+| Read entries. The mods call `read_item` alone | `find_item`, `read_item`, `list_entries` |
 | Read plans and their progress: the Queue alone. The Plan tab and Projects read [the plan file](#the-plan-file); mods installed before 0.63.0 still ask | `get_plan_items`, `get_planned_work` and its alias `get_roadmap` |
-| Read goals | `list_goals` |
+| Read goals. No mod calls it | `list_goals` |
 | Read the session queue and the answers waiting delivery | `list_session_requests`, `list_deliveries` |
 | Read session states | `list_sessions` |
 | Read delivery runs and their stages. No mod calls them: they read [the run files](#the-run-files); mods installed before 0.58.0 still do | `list_runs`, `get_run` |
@@ -46,7 +46,7 @@ card draws it locked, and no agent can ask for it or be granted it.
 | Read the needs-you list | `list_needs_you`: the open questions |
 | Read Backlog's repositories: owner/name, alias, clone folder, archived — never a token. No mod calls it: they read [the IDE's own list](#repositories); mods installed before 0.55.0 still do | `list_repositories` |
 | Answer a question | `answer_question`, as this desktop |
-| Start a session for a prompt entry | `start_session` |
+| Start a session for a prompt entry. No mod calls it | `start_session` |
 | Post a Devbook note. No mod calls it since 0.59.0 | `devbook_post_note` |
 | Pause or resume dispatching | `set_dispatch_paused` |
 | Read Backlog's limits on the agents: today's budget, the kill switch, the paused repositories. No mod calls it since 0.62.0: the top bar reads the IDE's own [pickup quotas](#pickup-quotas); mods installed before 0.62.0 still do | `get_agent_limits` |
@@ -61,7 +61,7 @@ reads no arc42 chapter until the app updates. The Devbook tab calls Backlog for 
 Every other tool, every route but `/mcp` and `/change-notes`, and `request_access` answer 403.
 `/change-notes` admits `herdr:mods` alone.
 
-This list is one of the four things `tests/backlog-contract.test.mjs` holds against Backlog's source:
+This list is one of the five things `tests/backlog-contract.test.mjs` holds against Backlog's source:
 
 - every tool a mod calls, and every tool `sources-settings.js` gives a kind, is on the grant's list
   in `src/App/Backlog.Channel.Mcp/McpModAccess.cs`;
@@ -70,7 +70,9 @@ This list is one of the four things `tests/backlog-contract.test.mjs` holds agai
 - what `backlog-herdr`'s `write-plan-file.mjs` writes is what [the plan file](#the-plan-file)'s
   reader reads;
 - `backlog-herdr`'s copies of files whose original is here are not behind: its two
-  `agent-settings.mjs`, and the `start-claude.ps1` and `change-notes.js` its tests read.
+  `agent-settings.mjs`, and the `start-claude.ps1` and `change-notes.js` its tests read;
+- the Factory tab's `built-in-lanes.js` are the lanes Backlog copied, while both name the same
+  `delivery` release.
 
 The test reads Backlog from `BACKLOG_SOURCE`, a Backlog checkout, and skips with it unset; with it
 set, a Backlog file that is gone fails. `.github/workflows/backlog-contract.yml` runs it against
@@ -831,7 +833,7 @@ the button and both.
 | Backlog entry, only for a session that named one or [with Backlog set up](#sources) | the entry's title and type (the metadata line's first token: `prompt`, `task`, …), and under them its status with the time the session last read it, "In progress · as of 20 Dec 14:32" | the transcript alone, never Backlog: see below |
 | Environment | the worktree the session started in and its branch, each with a copy button that [shows on hover](#buttons-on-hover) | herdr's pane, else the transcript's `gitBranch` and first `cwd` |
 | Tasks | the task list, done, now and to do | the transcript's `update_plan` (the Code tab's plan), `TodoWrite` and `TaskCreate`/`TaskUpdate` calls |
-| Outputs | the artifacts the session published, each a link | the transcript's `Artifact` publishes and the url each answered |
+| Outputs | the artifacts the session published, each a link | the transcript's `Artifact` and artifacts connector publishes, and the url each answered |
 | Changes | as Claude Desktop's Changes section, folded by its heading: a row per pull request the session named, the last first — an icon in its state's colour (open green, draft gray, merged purple, closed red), its title, a click on which opens its page, under it `#N` and the lines added and removed, a click on which opens the Changes tab, a dot for its checks (green passed, amber running, red failed) and a `⋯` menu that [shows on hover](#buttons-on-hover) ([its items](#a-pull-requests-menu)); a merged or closed one shows `#N` alone. Above them, work the branch has no open pull request for: its lines and **Create PR**, whose chevron offers a draft; a click on the lines opens the Changes tab. A pull request that appears while the pane watches sits on a tinted row for ten minutes. The orchestrator and a project manager change no repository, so they have no Changes section | the pull requests every `link_change` or `gh pr create` named, in the main thread or a sub-agent's, the one GitHub has for the branch unless it merged or closed before the session started, and with neither the first one the entry's text links; titles, states, lines and checks from GitHub. The branch's own lines are `git diff --shortstat` from the merge base with `origin/<base of the branch's pull request>`, else the plan branch it was started from, else `origin/HEAD` — after a merge, from where the merged pull request ended — uncommitted edits and files git does not track yet included, every 10 s, nothing fetched. Create PR types a request into the session through `hc send`, so the repository's rules and the [pull request policy](#pull-requests) still hold |
 
 The session is the terminal's `claude.session` label, else the Claude found in its process tree
@@ -1038,8 +1040,8 @@ The LINKS row lists, in this order:
 | Open in Backlog | — | this chapter in Backlog's Devbook |
 
 A chip whose target the tree does not hold is drawn faded and opens nothing. An entry chip opens,
-and Open in Backlog is drawn, only where the Backlog app is set up — its `settings.json` carries
-the Herdr mods grant, read from disk without a call. A chip opens a
+and Open in Backlog is drawn, only where the Backlog app is set up — its `settings.json` is there,
+read from disk without a call, whether or not it carries the Herdr mods grant. A chip opens a
 chapter in the tab; an entry and Open in Backlog go to the app through its `backlog://window/…`
 link (local ADR 0098 §10), handed to the system's own opener (`open-link.js`; herdr's `open_url`
 takes only web links), since the Herdr mods grant may not call `open_window`. A selection in the body still posts its note to the section it starts in: its
@@ -1360,6 +1362,7 @@ its end.
 | Artifact | Found in the transcript as | Preview |
 | --- | --- | --- |
 | A page published from a local HTML file | an `Artifact` publish with a `.html` `file_path` | a still picture of its first viewport, taken with the desktop's headless Chrome by `html-preview.py` (Python 3.9+, Chrome, Chromium, Brave or Edge); Refresh takes it again |
+| A page published with the artifacts connector | a `publish_files`, `publish_version`, `edit_version` or `create_from_type` result naming its url (`artifact-publish.js`) | the same still when `publish_files` sent an `index.html`, until the page is changed another way; else none: Open in browser |
 | An artifact made from a type | an `Artifact` publish with `type_url`, its type named by the session's quickstart | none: Open in browser |
 | A Claude Doc | a publish from the Docs type, or a Claude Docs connector result naming the doc's `frame` | its Markdown, once the session exported it with `format: "markdown"` |
 

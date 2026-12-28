@@ -330,5 +330,12 @@
       "mods/backlog-session/plan-base.js"
     ],
     "why": "Which plan a branch was started from: the Changes tab's base and the Activity pane's counts."
+  },
+  {
+    "original": "mods/backlog-artifacts/artifact-publish.js",
+    "copies": [
+      "mods/backlog-session/artifact-publish.js"
+    ],
+    "why": "Which pages a session published with the artifacts connector: the Artifacts tab and the Activity pane's Outputs."
   }
 ]

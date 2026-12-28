@@ -311,3 +311,52 @@ test("Artifacts has content once the transcript lists an artifact", () => {
   assert.equal(hasContent(f), true);
   assert.equal(hasContent(null), null, "unknown before the transcript is read");
 });
+
+// A `publish_files` answer as Claude Code records it: the JSON on one line, then prose for the model.
+const CONNECTOR = "mcp__claude-artifacts__";
+const published = (id, url, title) => {
+  const content = [
+    { type: "text", text: JSON.stringify({ read: "owner", slug: "f55c0dc6-efff-4989-8eb3-a91548ce8444", title, url, version: "1798061565-2d72" }) },
+    { type: "text", text: "When you tell the user, say you created or updated the artifact." },
+  ];
+  return result(id, content, content);
+};
+
+test("a page published with publish_files: its url and title from the answer, its index.html for the still", () => {
+  const f = emptyFacts();
+  const url = "https://claude.ai/artifact/XJHdfZD5vp2cEYVkkp9qy5";
+  const path = "C:\\Users\\me\\scratchpad\\plan.html";
+  fold(f, use("a", `${CONNECTOR}publish_files`, { title: "Plan", files: [{ as: "site.css", path: "C:\\s\\site.css" }, { as: "index.html", path }] }));
+  fold(f, published("a", url, "Move plan"));
+  const [page] = f.artifacts;
+  assert.deepEqual([page.url, page.title, page.kind, page.file], [url, "Move plan", "Artifact", path]);
+  assert.equal(previewOf(page), "still");
+
+  fold(f, use("b", `${CONNECTOR}publish_files`, { slug: "f55c", files: [{ as: "site.css", path: "C:\\s\\site.css" }] }));
+  fold(f, published("b", url, "Move plan, revised"));
+  assert.equal(f.artifacts.length, 1);
+  assert.deepEqual([f.artifacts[0].title, f.artifacts[0].file], ["Move plan, revised", path]);
+});
+
+test("an edit on the server leaves the local file behind, so the page has no still", () => {
+  const f = emptyFacts();
+  const url = "https://claude.ai/artifact/Page1";
+  fold(f, use("a", `${CONNECTOR}publish_files`, { files: [{ as: "index.html", path: "/s/a.html" }] }));
+  fold(f, published("a", url, "A"));
+  fold(f, use("b", `${CONNECTOR}edit_version`, { edits: [] }));
+  fold(f, published("b", url, "A"));
+  assert.equal(f.artifacts.length, 1);
+  assert.equal(previewOf(f.artifacts[0]), "link");
+});
+
+test("publish_version and create_from_type list their page; the connector's reads and a failed publish do not", () => {
+  const f = emptyFacts();
+  const calls = [["publish_version", "V"], ["create_from_type", "T"], ["get_artifact", "G"], ["read_file", "R"]];
+  for (const [tool, name] of calls) {
+    fold(f, use(tool, CONNECTOR + tool, {}));
+    fold(f, published(tool, `https://claude.ai/artifact/${name}`, name));
+  }
+  fold(f, use("x", `${CONNECTOR}publish_files`, { files: [] }));
+  fold(f, result("x", "conflict", null, true));
+  assert.deepEqual(f.artifacts.map((a) => a.title), ["V", "T"]);
+});
