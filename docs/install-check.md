@@ -6,13 +6,13 @@ Code 2.1.358), at `main` commit `ae0ecea`, plugin version 0.90.1.
 
 The first run was unattended, so it left out the parts that open herdr, start a session in it or copy
 mods into it. The person did those later the same day and reported that all of them passed; no output or
-screenshot of them was kept. **One check is still open:** 1c, the contract workflow.
+screenshot of them was kept. Check 1c, the contract workflow, failed at first and passed later that day.
 
 | Check | Result |
 | --- | --- |
 | 1a. Plugin tests | pass, after JSdotNet/herdr-ide#55 fixed the one test that failed |
 | 1b. Sample tests | pass |
-| 1c. Contract workflow | **fail**: 1 of the 4 copies is behind |
+| 1c. Contract workflow | pass, after JSdotNet/Backlog#3032 refreshed the one copy that was behind |
 | 2a. Installed plugins | pass |
 | 2b. Session started through the launcher | pass, reported by the person |
 | 2c. Load from a scratch config folder | pass |
@@ -41,13 +41,17 @@ with the machine's own home it fails again. The fault is in the test, not in the
 JSdotNet/herdr-ide#55 fixed it. With `main` merged in, all tests of the repository pass on this machine
 with its own home: 2768 tests, 2731 pass, 0 fail, 37 skipped.
 
-**The contract workflow**, started by hand on `main`, failed:
-[run 52202674726](https://github.com/JSdotNet/herdr-ide/actions/runs/52202674726), 10 tests, 9 passed. It
-compared all four copies, and three match. Backlog's
-`plugins/backlog-herdr/tests/fixtures/herdr-ide/start-claude.ps1` is behind
+**The contract workflow**, started by hand on `main`, passes:
+[run 52227870607](https://github.com/JSdotNet/herdr-ide/actions/runs/52227870607), 12 tests, 12 passed, none
+skipped. It ran on 2026-12-28 at 04:57 UTC, on commit `d14f114` here and `99dca2d` in Backlog, and all four
+copies match.
+
+The first run that day,
+[run 52202674726](https://github.com/JSdotNet/herdr-ide/actions/runs/52202674726), failed with 9 of 10 tests
+passed. Backlog's `plugins/backlog-herdr/tests/fixtures/herdr-ide/start-claude.ps1` was behind
 `plugins/herdr-ide/scripts/start-claude.ps1`: commit `b659946` of 2026-12-28 made the launcher switch off
-bracketed paste (mode 2004) as well, after JSdotNet/Backlog#2971 had merged on 2026-12-25. Copying the
-file to Backlog again ends the difference. Read again later that day, the two files on `main` still differ.
+bracketed paste (mode 2004) as well, after JSdotNet/Backlog#2971 had merged on 2026-12-25.
+JSdotNet/Backlog#3032 copied the file again.
 
 ### 2. Installed plugins and a clean load
 
