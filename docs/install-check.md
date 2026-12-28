@@ -4,23 +4,23 @@ Whether `herdr-ide` installs and loads from its own marketplace, `jsdotnet-herdr
 plan `+herdr-repo`. Checked on 2026-12-28 on the development machine (Windows 11, Node 24.22.3, Claude
 Code 2.1.358), at `main` commit `ae0ecea`, plugin version 0.90.1.
 
-**This check is not finished.** Nobody attended the run, so it did only what leaves the machine's herdr
-setup and its running agents as they are. The parts that open herdr, start a session in it or copy mods
-into it were not run.
+The first run was unattended, so it left out the parts that open herdr, start a session in it or copy
+mods into it. The person did those later the same day and reported that all of them passed; no output or
+screenshot of them was kept. **Two checks are still open:** 1c and 5, both read again after that report.
 
 | Check | Result |
 | --- | --- |
-| 1a. Plugin tests | fail: 1 of 2288 |
+| 1a. Plugin tests | pass, after JSdotNet/herdr-ide#55 fixed the one test that failed |
 | 1b. Sample tests | pass |
-| 1c. Contract workflow | fail: 1 of the 4 copies is behind |
+| 1c. Contract workflow | **fail**: 1 of the 4 copies is behind |
 | 2a. Installed plugins | pass |
-| 2b. Session started through the launcher | not run — needs an attended session |
+| 2b. Session started through the launcher | pass, reported by the person |
 | 2c. Load from a scratch config folder | pass |
-| 3. `install-mods.mjs` | not run — needs an attended session |
-| 4. herdr on the `backlog` layout | not run — needs an attended session |
-| 5a. The IDE's own repository list | fail: herdr-ide is not in it |
-| 5b. Backlog's `list_repositories` | fail: herdr-ide has no clone folder |
-| 6. Orchestrator and project manager | not run — needs an attended session |
+| 3. `install-mods.mjs` | pass, reported by the person; the stamp names the installed version |
+| 4. herdr on the `backlog` layout | pass, reported by the person; no screenshot |
+| 5a. The IDE's own repository list | **fail**: herdr-ide is not in it |
+| 5b. Backlog's `list_repositories` | **fail**: herdr-ide has no clone folder |
+| 6. Orchestrator and project manager | pass, reported by the person |
 
 ## What ran
 
@@ -38,6 +38,8 @@ walkthrough*, `mods/backlog-reviews/review-session.test.mjs:576`. It expects no 
 `--config-dir` the test passes. `herdr-ide@jsdotnet-herdr` is installed in this machine's `~/.claude`, so
 the two skills are found. Run alone with `USERPROFILE` and `HOME` set to an empty folder, the test passes;
 with the machine's own home it fails again. The fault is in the test, not in the install.
+JSdotNet/herdr-ide#55 fixed it. With `main` merged in, all tests of the repository pass on this machine
+with its own home: 2768 tests, 2731 pass, 0 fail, 37 skipped.
 
 **The contract workflow**, started by hand on `main`, failed:
 [run 52202674726](https://github.com/JSdotNet/herdr-ide/actions/runs/52202674726), 10 tests, 9 passed. It
@@ -45,7 +47,7 @@ compared all four copies, and three match. Backlog's
 `plugins/backlog-herdr/tests/fixtures/herdr-ide/start-claude.ps1` is behind
 `plugins/herdr-ide/scripts/start-claude.ps1`: commit `b659946` of 2026-12-28 made the launcher switch off
 bracketed paste (mode 2004) as well, after JSdotNet/Backlog#2971 had merged on 2026-12-25. Copying the
-file to Backlog again ends the difference.
+file to Backlog again ends the difference. Read again later that day, the two files on `main` still differ.
 
 ### 2. Installed plugins and a clean load
 
@@ -74,6 +76,8 @@ loaded; no skill or hook was run.
 
 ### 5. Repository lists
 
+Read twice on 2026-12-28, the second time after the person's report, with the same result:
+
 | List | JSdotNet/herdr-ide |
 | --- | --- |
 | `~/.config/herdr-app/backlog/repositories.json` | missing: it holds JSdotNet/Backlog and JSdotNet/devbook |
@@ -89,7 +93,9 @@ To finish it:
    **Choose folder…** and pick `D:\Repos\herdr-ide`.
 3. Read both lists again. Pass when each names JSdotNet/herdr-ide with that folder.
 
-## Left for an attended session
+## What the person checked
+
+The steps of each check, kept so that it can be repeated.
 
 ### 2b. A session started through the launcher
 
@@ -109,8 +115,10 @@ Without `--config-dir` or a `CLAUDE_CONFIG_DIR`, the session starts under `~/.cl
 
 ### 3. `install-mods.mjs`
 
-This copies mods into the running herdr, which reloads each one that changed. Before the run,
-`~/.config/herdr-app/backlog/mods-version.json` said 0.89.0, the installed version.
+This copies mods into the running herdr, which reloads each one that changed. The script stamps
+`~/.config/herdr-app/backlog/mods-version.json` only when every mod passed its check. The stamp says
+0.89.0, the installed version, at 2026-12-27T23:44:20Z. That is before this check began, so it is from an
+earlier successful run.
 
 1. To check the newest version, update the plugin first. Skip this to check 0.89.0.
 
@@ -141,8 +149,8 @@ repository in the list, so both repositories need a session for this check.
 2. Run `herdr-app do layout.switch '{"name":"backlog"}'`.
 3. Pass when the window shows the top bar, the menu with JSdotNet/Backlog and JSdotNet/herdr-ide under
    Projects, the Session area and the tool panes.
-4. Save a screenshot of the window as `docs/install-check/herdr-layout.png` and link it here. None was
-   made in this run.
+4. Save a screenshot of the window as `docs/install-check/herdr-layout.png` and link it here. None has
+   been made.
 
 ### 6. Orchestrator and project manager
 
