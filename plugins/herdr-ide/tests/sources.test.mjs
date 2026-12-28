@@ -3,8 +3,8 @@
 //   node --test plugins/herdr-ide/tests/sources.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { KINDS, KIND_OF, SOURCES_CHANGED, choicesFrom, sourcesFrom, sourcesText, startingValue } from "../mods/backlog-area/sources-settings.js";
-import { BacklogClient, DEBUG, FILE, GRANTED, INSTALLED, SourceOff, backlogSetUp, backlogWith, client, machine, saved } from "./fixtures/backlog-machine.mjs";
+import { KINDS, KIND_OF, RETRY_MS, SOURCES_CHANGED, choicesFrom, sourcesFrom, sourcesText, startingValue } from "../mods/backlog-area/sources-settings.js";
+import { BacklogClient, DEBUG, FILE, GRANTED, INSTALLED, SourceOff, backlogSetUp, backlogWith, client, lockSettings, machine, saved } from "./fixtures/backlog-machine.mjs";
 
 const ALL = KINDS.map((k) => k.id);
 
@@ -177,6 +177,55 @@ test("a settings file that cannot be read again keeps what was last read", async
   c.on("queue");
   await c.ready;
   assert.deepEqual(states(c), { ...every("backlog"), queue: "off" });
+});
+
+test("a first read that fails sends nothing for any kind, and is tried again until it succeeds", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+  const w = machine({ [INSTALLED]: GRANTED, [FILE]: saved({ questions: "off" }) });
+  lockSettings(w, 2);
+  const c = client();
+  for (let failed = 1; failed <= 2; failed += 1) {
+    for (const tool of Object.keys(KIND_OF)) await assert.rejects(c.call(tool), (e) => e.name === "SourcesUnread" && /could not be read just now/.test(e.message), tool);
+    assert.equal(await c.read("list_sessions"), null);
+    assert.deepEqual(states(c), every("off"));
+    assert.equal(c.unread, true, "not known, rather than off");
+    assert.deepEqual([w.tokens, w.sent], [[], []]);
+    t.mock.timers.tick(RETRY_MS);
+  }
+  await assert.rejects(c.call("list_needs_you"), SourceOff);
+  assert.equal(c.unread, false);
+  assert.deepEqual(await c.read("list_sessions"), { ok: true });
+  assert.deepEqual(states(c), { ...every("backlog"), questions: "off" });
+  assert.deepEqual(w.sent, ["list_sessions"]);
+});
+
+test("a read that fails after a new stamp keeps the last choices until the retry", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+  const w = machine({ [INSTALLED]: GRANTED, [FILE]: saved({ queue: "off" }) });
+  const c = client();
+  await c.ready;
+  w.files[FILE] = saved({ queue: "off", questions: "off" });
+  w.shared[SOURCES_CHANGED] = { at: 1 };
+  lockSettings(w);
+  assert.equal(await c.follows("questions"), true);
+  assert.equal(await c.follows("queue"), false);
+  t.mock.timers.tick(RETRY_MS);
+  await assert.rejects(c.call("list_needs_you"), SourceOff);
+  assert.deepEqual(states(c), { ...every("backlog"), queue: "off", questions: "off" });
+  assert.deepEqual(w.sent, []);
+});
+
+test("a file that is not there chooses nothing at once, also after a kind was saved as off", async () => {
+  const w = machine({ [INSTALLED]: GRANTED });
+  const c = client();
+  assert.deepEqual(await c.call("list_needs_you"), { ok: true });
+  w.files[FILE] = saved({ questions: "off" });
+  w.shared[SOURCES_CHANGED] = { at: 1 };
+  assert.equal(await c.follows("questions"), false);
+  delete w.files[FILE];
+  w.shared[SOURCES_CHANGED] = { at: 2 };
+  assert.equal(await c.follows("questions"), true);
+  assert.equal(c.unread, false);
 });
 
 test("Backlog found on a new stamp turns on what was not chosen and leaves what was saved", async () => {

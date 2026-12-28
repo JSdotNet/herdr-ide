@@ -3,12 +3,12 @@
 // tests/source-choices.test.mjs runs it as it is. The kinds, the jobs and the file's form are
 // ./sources-settings.js's.
 
-import { JOBS, KINDS, OFF, SOURCES_CHANGED, choicesFrom, isSkill, skillChoicesFrom, skillsFrom, sourcesFrom, sourcesText } from "./sources-settings.js";
+import { JOBS, KINDS, OFF, RETRY_MS, SOURCES_CHANGED, choicesFrom, isSkill, skillChoicesFrom, skillsFrom, sourcesFrom, sourcesText } from "./sources-settings.js";
 
-// How often Backlog is looked for while it is not set up. The Sources tab looks too, and a timer tick
-// close after its look is left out, so finding it takes up to twice this: within a minute.
+// How often Backlog is looked for while it is not set up, the Sources tab's looks counted in.
 export const CHECK_MS = 20_000;
-// Every backlog-area copy has a timer of its own; a look this close to the last one is left out.
+// Every backlog-area copy has a timer of its own, which runs check() each RETRY_MS; a look or a retry
+// this close to the last one is left out.
 const SLACK_MS = 1_000;
 
 export const NOT_FOUND = "Backlog was not found on this computer. What you have not chosen is off, and turns on once Backlog is set up.";
@@ -33,9 +33,13 @@ export class SourceChoices {
     this.skills = null;
     this.lookedAt = 0;
     this.started = null;
+    // Whether the first reads failed, so nothing is known; and when the last read failed, else null.
+    this.unread = false;
+    this.failedAt = null;
   }
 
-  // The first read, once however many copies ask. It applies nothing: the window's start does.
+  // The first read, once however many copies ask. It applies nothing: the window's start does. When it
+  // fails, `all` stays null, and the retry that reads the file applies it.
   start() {
     this.started ??= this.load();
     return this.started;
@@ -75,29 +79,48 @@ export class SourceChoices {
   }
 
   // Reads the file, and looks for Backlog while it is not found. What differs from before is applied.
+  // A file that cannot be read just now leaves what was last read, and check() reads it again.
   async load() {
-    let text = this.text;
+    const had = this.text;
+    let text = had;
     try {
       text = await this.read();
+      this.failedAt = null;
     } catch (e) {
-      // Unreadable just now: what was last read stands.
       this.failed("read sources", e);
+      this.failedAt = this.now();
+      this.unread = this.all === null;
+      if (this.unread) return;
     }
     const found = await this.look();
+    // A choice kept meanwhile is newer than what this read.
+    if (this.text !== had) return;
     const first = this.all === null;
+    const late = this.unread;
+    this.unread = false;
     const newlyFound = found && !this.setUp;
     this.text = text;
     this.setUp = found || this.setUp === true;
     const skills = JSON.stringify(this.skills);
     const before = this.take(choicesFrom(text), skillChoicesFrom(text));
-    if (first) return;
+    if (first) {
+      if (late) await this.apply();
+      return;
+    }
     if (newlyFound || KINDS.some(({ id }) => before[id].value !== this.all[id].value)) await this.announce(before);
     else if (JSON.stringify(this.skills) !== skills) this.tell();
   }
 
-  // Looks again while Backlog is not set up, at most once in CHECK_MS, and turns on what was never
-  // chosen once it is found.
+  // Reads the file again after a read that failed. Else looks again while Backlog is not set up, at most
+  // once in CHECK_MS, and turns on what was never chosen once it is found.
   async check() {
+    if (this.failedAt !== null) {
+      if (this.now() - this.failedAt < RETRY_MS - SLACK_MS) return;
+      // Another copy's timer finds a retry under way.
+      this.failedAt = this.now();
+      await this.load();
+      return;
+    }
     if (this.setUp !== false || this.now() - this.lookedAt < CHECK_MS - SLACK_MS) return;
     if (!(await this.look()) || this.setUp) return;
     this.setUp = true;

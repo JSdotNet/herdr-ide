@@ -108,9 +108,12 @@ export const sources = () => (windowSources ??= new SourceChoices({
 // The layout settings last applied, the sources counted in (./layout-settings.js effectiveSettings).
 let effective = null;
 
+// While the sources were never read, a start leaves the layout as herdr restored it, so no part a source
+// hides comes up; the read that succeeds applies it.
 // `tree` is herdr's layout() unless a toggle passes the one leaving full screen leaves.
 export function applyLayout(settings, changed = null, tree = layout()) {
   const { all } = sources();
+  if (all === null && changed === null) return;
   effective = effectiveSettings(settings, all);
   const commands = layoutCommands(settings, tree, { changed, sources: all, full: Boolean(shared(FULL)) });
   for (const c of [...commands, ...questionsOffCommands(tree, sources().on("questions"))]) runCommand(c);
