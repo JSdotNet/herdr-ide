@@ -6,6 +6,8 @@
 // "worktree" or the ref read. No herdr import: the caller passes `exec` and `readTextFile`, so
 // node --test drives it with fakes.
 
+import { WORKSPACES } from "./c4-model.js";
+
 export const FALLBACK_REF = "origin/main";
 const TIMEOUT = 20_000;
 
@@ -54,6 +56,16 @@ export async function defaultRef(root, exec) {
     if (ok?.code === 0) return ref;
   }
   return null;
+}
+
+// The workspace file a source holds, under either name of the architecture folder:
+// { workspace, text }. Throws when it holds none.
+export async function workspaceOf(source) {
+  for (const workspace of WORKSPACES) {
+    const text = await source.read(workspace);
+    if (text !== null) return { workspace, text };
+  }
+  throw new Error(`${source.from === "worktree" ? "This worktree" : source.label} has no ${WORKSPACES[0]}.`);
 }
 
 // The source a tab's C4 view reads: its worktree, else the default branch of its checkout; null

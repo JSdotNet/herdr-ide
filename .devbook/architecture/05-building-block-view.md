@@ -2,7 +2,7 @@
 
 ```meta
 c4: [system]
-related: [.devbook/arc42/03-context-and-scope.md, .devbook/arc42/adr/0001-repository.md]
+related: [.devbook/architecture/03-context-and-scope.md, .devbook/architecture/adr/0001-repository.md]
 ```
 
 ![Containers](c4:containers)
@@ -14,7 +14,7 @@ is a small, real application for [rehearsing plan runs](../domain/herdr-board/co
 
 ```meta
 c4: [system.ide]
-related: [.devbook/arc42/adr/0003-mods.md, .devbook/arc42/adr/0007-backlog-as-a-setting.md]
+related: [.devbook/architecture/adr/0003-mods.md, .devbook/architecture/adr/0007-backlog-as-a-setting.md]
 ```
 
 ![Components of the herdr IDE](c4:components)

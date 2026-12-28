@@ -23,7 +23,7 @@ import {
   SELECTED, emptyFacts, entryDue, folderName, followedAddress, foldText, groupedView, hasContent, labelledSession, markOf, previewOf,
   sessionKind, subagentTranscripts, subagentsFolder, transcriptSet,
 } from "./artifacts.js";
-import { CONTENT, reported } from "./tool-tabs.js";
+import { CONTENT, TOOLS_STARTED, currentReports, reported } from "./tool-tabs.js";
 import { button as buttonStyle, design, fonts, message, palette } from "./backlog-theme.js";
 import { unexpectedOf } from "./unexpected.js";
 
@@ -320,7 +320,7 @@ export default class Artifacts extends View {
     if (s.kind === "manager" || !s.sessionId || !s.file) has = false;
     else if (hasContent(s.facts) || this.groups().length > 0) has = true;
     else has = s.read ? false : null;
-    const next = reported(shared(CONTENT), "artifacts", s.address, has);
+    const next = reported(currentReports(shared(CONTENT), shared(TOOLS_STARTED)), "artifacts", s.address, has);
     if (next) setShared(CONTENT, next);
   }
 

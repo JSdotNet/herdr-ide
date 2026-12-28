@@ -2,7 +2,7 @@
 // already holds: every `term` chapter in `domain/`, and every other `domain/`
 // chapter that carries `aliases`, under its own title, its lede as the
 // description. A `requirement` or `invariant` chapter is not a term: its
-// `aliases` are the codes it is cited by. `arc42/`'s glossary is not read — its "Also called" line is
+// `aliases` are the codes it is cited by. `architecture/`'s glossary is not read — its "Also called" line is
 // prose, not a field. The register carries its own `schemaVersion` of 1, sorts
 // by name, and reports a term with no definition and a spelling two terms
 // claim, both as warnings.
@@ -22,8 +22,8 @@ const check = (ok, name, detail) => {
 
 const fence = (body) => "```meta\n" + body + "```\n";
 const DOMAIN = ".devbook/domain/ordering/domain.md";
-const GLOSSARY = ".devbook/arc42/12-glossary.md";
-const FOLDERS = [".devbook/arc42", ".devbook/domain"];
+const GLOSSARY = ".devbook/architecture/12-glossary.md";
+const FOLDERS = [".devbook/architecture", ".devbook/domain"];
 
 const domain = [
     `# Domain\n\n${fence("index: root\ntype: domain\n")}`,
@@ -74,7 +74,7 @@ try {
         JSON.stringify(register.terms.map((t) => t.name))
     );
     check(!byName["Order Line"], "a model chapter with no `aliases` is not a term");
-    check(!byName.Adoption, "an arc42 glossary chapter is not read");
+    check(!byName.Adoption, "an architecture/ glossary chapter is not read");
     check(
         !register.terms.some((term) => term.path === REQUIREMENTS || term.path === INVARIANTS),
         "a requirement or invariant is not a term, aliases or not",
@@ -127,8 +127,8 @@ try {
     );
     check(register.problems.every((p) => p.severity === "warning"), "the register reports nothing at error severity");
 
-    const arc42 = buildNamingDocument(root, ".devbook/arc42", graph, FOLDERS);
-    check(arc42.terms.length === 0 && arc42.problems.length === 0, "a folder with no terms writes an empty register", JSON.stringify(arc42));
+    const architecture = buildNamingDocument(root, ".devbook/architecture", graph, FOLDERS);
+    check(architecture.terms.length === 0 && architecture.problems.length === 0, "a folder with no terms writes an empty register", JSON.stringify(architecture));
     check(namingPathFor(".") === ".devbook/_meta/naming.json", "the rollup lands in .devbook/_meta/");
     check(namingPathFor(".devbook/domain") === ".devbook/domain/_meta/naming.json", "a folder's lands in its own _meta/");
 

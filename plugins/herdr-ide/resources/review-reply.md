@@ -5,10 +5,6 @@ description: How the pull-request skills of herdr-ide, pr-walkthrough and pr-rev
 
 # Review reply
 
-`pr-walkthrough` and `pr-review` point here, so they need no other plugin. It is their part of
-`backlog-tools/resources/skill-reply.md` and `chat-reports.md`, which the skills of the other
-Backlog plugins follow.
-
 ## Version line
 
 - Open the reply with `herdr-ide@<version>`, `version` read from

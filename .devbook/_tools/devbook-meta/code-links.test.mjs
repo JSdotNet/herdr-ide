@@ -1,6 +1,6 @@
 // A code comment's devbook link — a path with its anchor, or a decision record by
 // number, after "See" — resolves or fails the check. Only comments are read, a bare
-// path mention is data, and the ADR number is checked only where .devbook/arc42/adr/
+// path mention is data, and the ADR number is checked only where .devbook/architecture/adr/
 // exists.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,8 +16,8 @@ async function repoWith(files, { adr = true } = {}) {
     await mkdir(path.join(root, ".devbook/domain/work"), { recursive: true });
     await writeFile(path.join(root, ".devbook/domain/work/domain.md"), CHAPTER, "utf8");
     if (adr) {
-        await mkdir(path.join(root, ".devbook/arc42/adr"), { recursive: true });
-        await writeFile(path.join(root, ".devbook/arc42/adr/0012-use-postgres.md"), "# Use Postgres\n", "utf8");
+        await mkdir(path.join(root, ".devbook/architecture/adr"), { recursive: true });
+        await writeFile(path.join(root, ".devbook/architecture/adr/0012-use-postgres.md"), "# Use Postgres\n", "utf8");
     }
     for (const [rel, text] of Object.entries(files)) {
         await mkdir(path.dirname(path.join(root, rel)), { recursive: true });

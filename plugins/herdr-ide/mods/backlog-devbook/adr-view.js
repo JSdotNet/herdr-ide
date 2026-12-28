@@ -1,5 +1,5 @@
 // The Devbook tab's view of a decision or debt record (design artboard Adr): a file under
-// .devbook/arc42/adr/ or .devbook/arc42/tdr/ reads as its number tile, a status track
+// adr/ or tdr/ of .devbook/architecture/ (or its older name, .devbook/arc42/) reads as its number tile, a status track
 // Proposed → Decided → Built → Superseded, the amendment that lands with its code, its Decision
 // subsections as numbered rows, its Context's first paragraph and what it TOUCHES. Pure functions,
 // no herdr import, so node --test reads them; adr-artboard.js draws what they answer.
@@ -17,7 +17,7 @@ const norm = (path) => String(path ?? "").replace(/\\/g, "/");
 // scope: "Local" | "Org" }, or null for any other chapter — a README, an index, a file with no
 // number. An org record sits under adr/guidelines/; both folders number from 0001.
 export function recordOf(path) {
-  const m = /^(?:\.\/)?\.devbook\/arc42\/(adr|tdr)\/(?:(guidelines)\/)?(\d{3,})-[^/]*\.md$/i.exec(norm(path));
+  const m = /^(?:\.\/)?\.devbook\/(?:architecture|arc42)\/(adr|tdr)\/(?:(guidelines)\/)?(\d{3,})-[^/]*\.md$/i.exec(norm(path));
   if (!m) return null;
   const adr = m[1].toLowerCase() === "adr";
   return Object.freeze({
@@ -217,12 +217,16 @@ function countsOf(delivery, anchor) {
   return counts && counts.total > 0 ? { built: counts.built, total: counts.total } : null;
 }
 
-// A canonical path (.arc42/…, as delivery-state.js spells it) back under .devbook/.
-const underDevbook = (canonical) => (canonical.startsWith(".devbook/") ? canonical : `.devbook/${canonical.replace(/^\./, "")}`);
+// A reference's path under .devbook/: as written when it is written so, else its canonical path
+// (.arc42/…, as delivery-state.js spells it) put back there.
+function underDevbook(raw) {
+  const path = norm(raw).split("#")[0].trim().replace(/^\.\//, "");
+  return path.startsWith(".devbook/") ? path : `.devbook/${canonicalPath(raw).replace(/^\./, "")}`;
+}
 
 // A record's number chip: { number, label, path, title }, path null when the tree has no such file.
 function numberChip(m, raw) {
-  const path = m?.path ?? underDevbook(canonicalPath(raw));
+  const path = m?.path ?? underDevbook(raw);
   const record = recordOf(path);
   const label = record ? (record.scope === "Org" ? `G${record.number}` : record.number) : path.split("/").at(-1);
   return { number: record?.number ?? null, label, path: m?.path ?? null, title: m?.title ?? path };

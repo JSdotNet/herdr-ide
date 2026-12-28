@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { resumeWords } from "../mods/backlog-chat/stopped.js";
 
 const LAUNCHER = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts", "start-claude.ps1");
 const found = spawnSync("pwsh", ["-NoLogo", "-NoProfile", "-Command", "(Get-Process -Id $PID).Path"], { encoding: "utf8" });
@@ -23,14 +24,14 @@ function launch(args) {
   return spawnSync(PWSH, ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LAUNCHER, ...args], { encoding: "utf8", env, timeout: 60_000 });
 }
 
-test("after claude ends the launcher turns mouse and focus reporting off and keeps claude's exit code", { skip: skip || (process.platform !== "win32" && "the stand-in claude is a .cmd") }, () => {
+test("after claude ends the launcher turns mouse and focus reporting and bracketed paste off and keeps claude's exit code", { skip: skip || (process.platform !== "win32" && "the stand-in claude is a .cmd") }, () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-"));
   try {
     fs.writeFileSync(path.join(folder, "claude.cmd"), "@exit /b 3\r\n");
     const env = { ...process.env, PATH: `${folder}${path.delimiter}${path.dirname(PWSH)}`, OSC7577_TOKEN: "" };
     const ran = spawnSync(PWSH, ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LAUNCHER, "task"], { encoding: "utf8", env, timeout: 60_000 });
     assert.equal(ran.status, 3, ran.stderr);
-    for (const mode of [1000, 1002, 1003, 1005, 1006, 1015, 1004]) assert.ok(ran.stdout.includes(`\x1b[?${mode}l`), `?${mode}l missing`);
+    for (const mode of [1000, 1002, 1003, 1005, 1006, 1015, 1004, 2004]) assert.ok(ran.stdout.includes(`\x1b[?${mode}l`), `?${mode}l missing`);
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }
@@ -533,10 +534,18 @@ test("backlog-herdr is on only where the account's Claude folder lists it, and a
   }
 });
 
+test("the chat's Resume keeps an unattended mark and never adds one", () => {
+  const id = "f1efc959-a4b9-43c8-a079-d0376f0e28c2", start = ["pwsh", "-File", LAUNCHER, "--session-id", id];
+  assert.ok(!resumeWords({ argv: start }, id).includes("--backlog-unattended"));
+  assert.deepEqual(resumeWords({ argv: [...start, "--backlog-unattended", "plan"] }, id).slice(3, 5), ["--backlog-unattended", "plan"]);
+});
+
 test("the menu's own starts — Agents, Projects, New session — never mark a session unattended", () => {
   const mods = path.join(path.dirname(LAUNCHER), "..", "mods");
   for (const mod of fs.readdirSync(mods)) {
     for (const file of fs.readdirSync(path.join(mods, mod)).filter((f) => f.endsWith(".js"))) {
+      // The chat's Resume keeps the options a session was started with, as the launcher's own restore does.
+      if (mod === "backlog-chat" && file === "stopped.js") continue;
       assert.ok(!fs.readFileSync(path.join(mods, mod, file), "utf8").includes("--backlog-unattended"), `mods/${mod}/${file}`);
     }
   }

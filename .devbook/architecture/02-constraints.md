@@ -1,7 +1,7 @@
 # 02. Constraints
 
 ```meta
-related: [.devbook/arc42/05-building-block-view.md]
+related: [.devbook/architecture/05-building-block-view.md]
 ```
 
 These limits are given. A change to the IDE works within them.
@@ -22,7 +22,7 @@ These limits are given. A change to the IDE works within them.
 ## Backlog is reached through its listener
 
 ```meta
-related: [.devbook/arc42/adr/0007-backlog-as-a-setting.md]
+related: [.devbook/architecture/adr/0007-backlog-as-a-setting.md]
 ```
 
 The Backlog desktop app serves an MCP listener on the loopback address only. MCP is the protocol
@@ -40,7 +40,7 @@ Backlog decides what a caller may do:
 ## Optional plugins
 
 ```meta
-related: [.devbook/arc42/adr/0001-repository.md, .devbook/arc42/adr/0007-backlog-as-a-setting.md]
+related: [.devbook/architecture/adr/0001-repository.md, .devbook/architecture/adr/0007-backlog-as-a-setting.md]
 ```
 
 Both plugins come from the marketplace `jsdotnet-backlog`. The IDE works without them. It needs

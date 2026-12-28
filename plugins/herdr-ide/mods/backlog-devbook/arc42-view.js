@@ -1,5 +1,5 @@
 // The Devbook tab's arc42 view (design artboard Arc42): a numbered arc42 chapter,
-// `.devbook/arc42/NN-*.md`, read with its sections. Pure functions,
+// `.devbook/architecture/NN-*.md` (or `.devbook/arc42/`, its older name), read with its sections. Pure functions,
 // no herdr import, so node --test reads them; arc42-pane.js draws what they answer.
 //
 // - the breadcrumb and the "In this chapter" list: the `##` and `###` sections, those holding a
@@ -20,8 +20,8 @@ export const ARC42_TITLES = Object.freeze([
 
 // Each under .devbook/, or under a legacy root folder (.arc42/, .domain/) a repository that has
 // not moved its devbook still keeps.
-const NUMBERED = /^\.(?:devbook\/)?arc42\/(\d{2})-[^/]+\.md$/i;
-const C4_DIR = /^\.(?:devbook\/)?arc42\/c4\/(?:.+\/)?([^/]+)\.md$/i;
+const NUMBERED = /^\.(?:devbook\/(?:architecture|arc42)|arc42)\/(\d{2})-[^/]+\.md$/i;
+const C4_DIR = /^\.(?:devbook\/(?:architecture|arc42)|arc42)\/c4\/(?:.+\/)?([^/]+)\.md$/i;
 const CONTEXT = /^\.(?:devbook\/)?domain\/([^/]+)\/context\.md$/i;
 // An image line whose target is a C4 view: ![Component Diagram — Desktop App](c4:components-desktop).
 export const C4_IMAGE = /^\s*!\[([^\]]*)\]\(c4:([^)\s]+)\)\s*$/;
@@ -213,7 +213,7 @@ export function blocksOf(markdown, { start = 0, anchor = null, contexts = [] } =
 }
 
 // The chapter that documents a C4 view, for "Open view" until the C4 reading view lands: one under
-// arc42/c4/ named for the view or whose own `c4` lists it; null when the devbook has none.
+// the architecture folder's c4/ named for the view or whose own `c4` lists it; null when the devbook has none.
 export function c4ChapterOf(view, models = []) {
   const key = String(view ?? "").toLowerCase();
   if (!key) return null;

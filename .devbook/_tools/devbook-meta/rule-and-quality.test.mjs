@@ -75,10 +75,10 @@ const ruleProblems = (graph) => graph.problems.filter((p) => /`rule`/.test(p.mes
 
 // ---- quality scenarios: count, bench, slo ----------------------------------
 
-const QUALITY = ".devbook/arc42/10-quality-requirements.md";
-const RUNTIME = ".devbook/arc42/06-runtime-view.md";
+const QUALITY = ".devbook/architecture/10-quality-requirements.md";
+const RUNTIME = ".devbook/architecture/06-runtime-view.md";
 
-const arc42 = (title, sectionMeta) =>
+const numbered = (title, sectionMeta) =>
     `# ${title}\n\n${fence("")}\nThe chapter.\n\n## Search answers in 200 ms\n\n${fence(sectionMeta)}\n` +
     "A person searching the catalogue sees results within 200 ms at the 95th percentile.\n";
 
@@ -94,7 +94,7 @@ check(!testLevels().includes("count") && !testLevels().includes("bench"), "the b
 {
     const found = issuesOf(
         QUALITY,
-        arc42(
+        numbered(
             "Quality Requirements",
             "tests: [count:dotnet:Catalog.Tests.SearchQueryCountTests, bench:dotnet:Catalog.Benchmarks.SearchBenchmarks]\nslo: catalog-search-latency-p95\n"
         )
@@ -103,17 +103,17 @@ check(!testLevels().includes("count") && !testLevels().includes("bench"), "the b
 }
 
 {
-    const found = issuesOf(QUALITY, arc42("Quality Requirements", ""));
+    const found = issuesOf(QUALITY, numbered("Quality Requirements", ""));
     check(found.length === 0, "a quality scenario with no tests and no slo reports nothing", dump(found));
 }
 
 {
-    const found = issuesOf(QUALITY, arc42("Quality Requirements", "tests: e2e:playwright:tests/search.spec.ts\n"));
+    const found = issuesOf(QUALITY, numbered("Quality Requirements", "tests: e2e:playwright:tests/search.spec.ts\n"));
     check(found.length === 0, "a quality scenario may also name a behaviour level", dump(found));
 }
 
 {
-    const found = issuesOf(RUNTIME, arc42("Runtime View", "tests: bench:dotnet:Catalog.Benchmarks.SearchBenchmarks\n"));
+    const found = issuesOf(RUNTIME, numbered("Runtime View", "tests: bench:dotnet:Catalog.Benchmarks.SearchBenchmarks\n"));
     check(
         found.length === 1 && found[0].severity === "error" && found[0].message.includes("quality scenario"),
         "count or bench outside chapter 10 is an error",
@@ -132,7 +132,7 @@ check(!testLevels().includes("count") && !testLevels().includes("bench"), "the b
 }
 
 {
-    const found = issuesOf(RUNTIME, arc42("Runtime View", "slo: catalog-search-latency-p95\n"));
+    const found = issuesOf(RUNTIME, numbered("Runtime View", "slo: catalog-search-latency-p95\n"));
     check(
         found.length === 1 && found[0].severity === "error" && found[0].message.includes("`slo`"),
         "slo outside chapter 10 is an error",
@@ -151,7 +151,7 @@ check(!testLevels().includes("count") && !testLevels().includes("bench"), "the b
 }
 
 {
-    const found = issuesOf(QUALITY, arc42("Quality Requirements", "slo: [a-alert, b-alert]\n"));
+    const found = issuesOf(QUALITY, numbered("Quality Requirements", "slo: [a-alert, b-alert]\n"));
     check(
         found.length === 1 && found[0].severity === "error" && found[0].message.includes("`slo`"),
         "slo names one alert, not a list",
@@ -161,7 +161,7 @@ check(!testLevels().includes("count") && !testLevels().includes("bench"), "the b
 
 {
     const graph = await graphOf({
-        [QUALITY]: arc42("Quality Requirements", "tests: bench:dotnet:Catalog.Benchmarks.SearchBenchmarks\nslo: catalog-search-latency-p95\n"),
+        [QUALITY]: numbered("Quality Requirements", "tests: bench:dotnet:Catalog.Benchmarks.SearchBenchmarks\nslo: catalog-search-latency-p95\n"),
     });
     const node = [...graph.nodes].find((n) => n.id === `${QUALITY}#search-answers-in-200-ms`);
     check(

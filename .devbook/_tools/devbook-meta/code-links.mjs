@@ -12,7 +12,7 @@
 // link whose file is gone, whose anchor no heading renders, or whose decision record
 // does not exist. Only comments are read: a string literal holding a devbook path is
 // data, not a link. Markdown is not code and is not read. An ADR's section name is not
-// checked, and an ADR number is checked only where `.devbook/arc42/adr/` exists — a
+// checked, and an ADR number is checked only where `.devbook/architecture/adr/` exists — a
 // repository without it keeps its decisions somewhere this tool cannot know.
 
 import { readFile, readdir, stat } from "node:fs/promises";
@@ -20,10 +20,10 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { parseDocument } from "./metadata.mjs";
+import { ARCHITECTURE_PREFIX, parseDocument } from "./metadata.mjs";
 import { fileAnchors } from "./graph.mjs";
 
-const ADR_FOLDER = ".devbook/arc42/adr";
+const ADR_FOLDER = `${ARCHITECTURE_PREFIX}adr`;
 const MAX_BYTES = 1024 * 1024;
 
 // Comment syntax per extension. `line` starts a comment to the end of the line;

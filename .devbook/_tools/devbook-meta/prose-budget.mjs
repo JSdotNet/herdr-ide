@@ -1,9 +1,10 @@
-// prose-budget.mjs — the three-level spec's prose checks.
+// prose-budget.mjs — the three-level spec's prose checks, and the length of a
+// decision record's standing choice.
 //
 // A bounded context specifies at three short levels, per the *Three-level
-// spec* section of `.devbook/arc42/adr/0088-chapter-schema.md`: a feature says
+// spec* section of `.devbook/architecture/adr/0088-chapter-schema.md`: a feature says
 // what a person can do and why, a requirement is one SHALL sentence and its
-// cases, a journey walks one flow. This module measures the first two.
+// cases, a journey walks one flow. `proseIssues` measures the first two.
 //
 // - A `feature` lead over `prose.feature-lead` words, a `sub-feature` over
 //   `prose.sub-feature`. Fenced blocks — the flow, a `meta` block — and
@@ -21,8 +22,15 @@
 // Each finding is a warning at `policy["prose.level"]` 1, the default, and an
 // error at 2. The level is read from the committed `.devbook/config.json`
 // only: no overlay may set it. A budget absent or malformed is its default.
+//
+// `standingChoiceIssues` holds a record under `architecture/adr/` to its own limit, per
+// devbook-architecture.md. That limit is the rule's and no policy value, and a choice
+// over it is a warning at every level.
 
-import { parseDocument } from "./metadata.mjs";
+import { ARCHITECTURE_RULE, decisionFileKind, parseDocument } from "./metadata.mjs";
+
+/** The most words a decision record's standing choice runs to, per devbook-architecture.md. */
+export const STANDING_CHOICE_WORDS = 100;
 
 export const PROSE_DEFAULTS = Object.freeze({ level: 1, "feature-lead": 120, "sub-feature": 60, shall: 40, scenario: 45 });
 
@@ -148,4 +156,25 @@ export function proseIssues(relPath, markdown, policy = PROSE_DEFAULTS, chapters
         }
     });
     return issues;
+}
+
+/**
+ * A decision record's standing choice over its word limit, always a warning.
+ * The choice is the `## Decision` section where the record has one, else the text
+ * between the title and the first section. Tables and lists count; fenced
+ * blocks — the `meta` block, a diagram — and headings do not.
+ */
+export function standingChoiceIssues(relPath, markdown, { fileMeta, chapters } = parseDocument(markdown)) {
+    if (decisionFileKind(relPath, fileMeta) !== "record") return [];
+    const decision = chapters.findIndex(({ level, text }) => level === 2 && /^decision$/i.test(text));
+    const at = decision >= 0 ? decision : chapters.findIndex(({ level }) => level === 1);
+    if (at < 0) return [];
+    const next = chapters.slice(at + 1).find(({ level }) => level <= 2);
+    const count = countWords(visibleProse(markdown.split(/\r?\n/).slice(chapters[at].line, next ? next.line - 1 : undefined)));
+    if (count <= STANDING_CHOICE_WORDS) return [];
+    const where = decision >= 0 ? "in its `## Decision` section" : "between its title and its first section";
+    return [{
+        severity: "warning",
+        message: `states its choice in ${count} words ${where}, over ${STANDING_CHOICE_WORDS}: say what stands in one or two sentences, and move the detail into \`## Why\` or \`## Consequences\`. See ${ARCHITECTURE_RULE}.`,
+    }];
 }

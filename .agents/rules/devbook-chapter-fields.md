@@ -17,7 +17,7 @@ reading order.
   where the date is part of the content (a decision record's newest decision, a TDR's logged
   date) and omit it everywhere else. Available in every folder.
 
-- **slo** (optional, `arc42/` quality scenarios only) — the production alert
+- **slo** (optional, `architecture/` quality scenarios only) — the production alert
   that watches a quality scenario once it ships, one name as the monitoring
   system knows it:
 
@@ -33,28 +33,28 @@ reading order.
   an `ai/` usage file. A numbered filename (`09-architecture-decisions.md`)
   supplies the number on its own, so the field is only needed when the
   filename does not carry one, or carries the wrong one. A decision or debt
-  record never carries it: its number is its filename, per `devbook-arc42.md`. See
+  record never carries it: its number is its filename, per `devbook-architecture.md`. See
   "[Where reading order comes from](#where-reading-order-comes-from)".
 - **index** (optional, **file-level blocks only**) — how this document steers
   the generated outline. `index: root` makes it its directory's entry point, so
   it sorts first; `index: exclude` keeps it out of `_meta/index.json` altogether
   while leaving it in the reference graph. Omit the field for an ordinary listed
   document, which is nearly every file.
-- **c4** (optional, `arc42/`, `domain/`) — the C4 model elements this chapter or
-  file is about, as bare identifiers of `.devbook/arc42/workspace.dsl`:
+- **c4** (optional, `architecture/`, `domain/`) — the C4 model elements this chapter or
+  file is about, as bare identifiers of `.devbook/architecture/workspace.dsl`:
   `c4: [backlog.cloud.api]`. Each must name an element the workspace defines.
   Like `tests`, the entries are not `<path>#<heading-slug>` references; each one
   is an edge to an element, and an element's chapters, records, and code are
   read back along those edges, never stored on it.
-- **c4-touches** (optional, `arc42/`, `domain/`) — the elements this chapter's
+- **c4-touches** (optional, `architecture/`, `domain/`) — the elements this chapter's
   consequences name but its decision is not about, in the form of `c4`. An
   element belongs in one of the two fields, never both.
 - **code** (optional, the top-level block of a `domain/<context>/context.md` or an
-  `arc42/building-blocks/<slug>.md` file only) — the repository-relative folders that
+  `architecture/building-blocks/<slug>.md` file only) — the repository-relative folders that
   hold the context's code, or the code that wires a building block in:
   `code: [src/Modules/Orders]`. Folders, never files. The chapter names its element
-  in `c4` beside it, per `devbook-arc42.md`.
-- **severity** (required on an `arc42/tdr/` debt record, and nowhere else) — `low`, `medium`, `high`, or
+  in `c4` beside it, per `devbook-architecture.md`.
+- **severity** (required on an `architecture/tdr/` debt record, and nowhere else) — `low`, `medium`, `high`, or
   `critical`: what the debt costs while it stands. A record without it is reported as a
   warning, never an error, so a debt set written before the field keeps validating until each is ranked.
   Where the debt stands — identified, planned, in progress, resolved — is the
@@ -91,15 +91,15 @@ its directory. A chapter's position is already its position in the document.
 
 | Field | Where it went |
 |---|---|
-| `status` in `domain/`, `arc42/`, `design/`, on a journey, on a change's `proposal.md` | Nowhere for an ordinary chapter. A decision record's `proposed` is the host's state while its pull request is open; a change proposal's `draft`, `approved`, `accepted` are the host's, over the proposal's fingerprint. A chapter that should no longer be followed is removed by a change's `REMOVED` delta, per `devbook-changes.md` |
+| `status` in `domain/`, `architecture/`, `design/`, on a journey | Nowhere for an ordinary chapter. A decision record's `proposed` is the host's state while its pull request is open. A chapter that should no longer be followed is removed |
 | `status` on a debt record | The host's state for the record. The record's prose says what resolved it |
-| `approved-by`, `approved-at`, `approved-hash`, `accepted-by`, `accepted-at`, `accepted-hash` | The host's state for the change proposal, keyed by the fingerprint of the devbook plugin's `resources/chapter-fingerprint.md` |
+| `approved-by`, `approved-at`, `approved-hash`, `accepted-by`, `accepted-at`, `accepted-hash` | Dropped. Merging the pull request is the approval |
 | `.devbook/statuses.json` | The host's configuration per product. The check no longer reads the file |
 | `sync` | Backlog's direction map per repository and folder |
 | `issue` | The tracker's reference to the chapter |
-| `effort` | A change proposal's tasks, and the work item each becomes |
+| `effort` | The work item |
 | `roadmap` | Dropped. Backlog's goals and roadmap plans group the work |
-| `change` | Dropped. Git history and the archived change folder record the merge |
+| `change` | Dropped. Git history records the merge |
 
 ## Sync units
 
@@ -108,7 +108,7 @@ as one **sync unit**: an aggregate with the entities, value objects, and enums
 it owns, the domain events it raises, its invariants, and the requirements and
 terms that name it; a domain service the same way; a feature with its
 sub-features and requirements; one `feature-flag` or `setting` chapter; one
-`user` or `technical` actor chapter; one `arc42/building-blocks/<name>.md` file;
+`user` or `technical` actor chapter; one `architecture/building-blocks/<name>.md` file;
 one `##` component chapter of `design/component-libraries.md`. An
 `organisation` roots no unit. `.devbook/_tools/devbook-meta/units.mjs` lists
 the units and groups them; which units a sweep levels, and which way, is
@@ -141,7 +141,7 @@ Per directory, `_meta/index.json` is generated like this:
    | `tech/` | `technology-graph.md` |
    | `design/` | `README.md` |
    | `ai/` | `adoption-map.md` |
-   | `arc42/` | none — declare `index: root` if the directory has one |
+   | `architecture/` | none — declare `index: root` if the directory has one |
 
    A directory the convention covers but whose root document is missing is
    reported as a warning. `index: root` overrides the convention, and two of
@@ -195,8 +195,8 @@ repository-wide rollup:
 ```text
 .devbook/_meta/graph.json          # reference graph, all adopted folders
 .devbook/_meta/index.json          # reading outline, all adopted folders
-.devbook/arc42/_meta/graph.json   # arc42/ only
-.devbook/arc42/_meta/index.json
+.devbook/architecture/_meta/graph.json   # architecture/ only
+.devbook/architecture/_meta/index.json
 .devbook/domain/_meta/…
 .devbook/tech/_meta/…
 .devbook/design/_meta/…

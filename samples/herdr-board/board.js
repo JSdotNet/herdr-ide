@@ -17,3 +17,11 @@ export function renderCards(cards) {
 </li>`)
     .join('\n');
 }
+
+/**
+ * How many cards there are, in words: `1 card`, else `<n> cards`.
+ * See .devbook/domain/herdr-board/requirements.md#requirement-card-count
+ */
+export function cardCount(cards) {
+  return cards.length === 1 ? '1 card' : `${cards.length} cards`;
+}

@@ -5,63 +5,47 @@
 // here: `node:crypto` is what fingerprints a chapter's content.
 import { createHash } from "node:crypto";
 //
-// The schema used across .devbook/{arc42,domain,tech,design,ai} is intentionally small and
+// The schema used across .devbook/{architecture,domain,tech,design,ai} is intentionally small and
 // flat (single-line scalars, null, or bracket lists), so we parse it with a
 // tiny hand-written reader instead of pulling in a YAML dependency.
 /**
+ * The folder of structure, decisions, and technical debt, named here alone:
+ * build every path, pattern, and message from it. "arc42 chapter 10" in a
+ * message names the arc42 template's chapter, not this folder.
+ */
+export const ARCHITECTURE_FOLDER = "architecture";
+
+/**
+ * The folder's name until contract 52, and the migration that moves it. Nothing
+ * reads a chapter there: the graph build reports the folder and stops at that.
+ */
+export const RETIRED_ARCHITECTURE_FOLDER = ".devbook/arc42";
+export const ARCHITECTURE_MIGRATION = "052-architecture-folder";
+
+/** The delivered rule that states what the folder's files contain. */
+export const ARCHITECTURE_RULE = `devbook-${ARCHITECTURE_FOLDER}.md`;
+
+/**
  * The five devbook folders, by kind. A repository adopts any subset, and every
- * one of them lives under the one `.devbook/` parent: `.devbook/arc42`,
+ * one of them lives under the one `.devbook/` parent: `.devbook/architecture`,
  * `.devbook/domain`, and so on. The parent already carries the "hidden support
  * directory" signal, so the subfolders drop the dot. There is no other layout
  * (the chapter-schema decision); five root-level dot-folders are reported, never indexed.
  */
-export const DEVBOOK_FOLDER_NAMES = ["arc42", "domain", "tech", "design", "ai"];
+export const DEVBOOK_FOLDER_NAMES = [ARCHITECTURE_FOLDER, "domain", "tech", "design", "ai"];
 
 /** The one parent folder, and the prefix that identifies a path inside it. */
 export const DEVBOOK_ROOT = ".devbook";
 export const DEVBOOK_PREFIX = `${DEVBOOK_ROOT}/`;
 
-/**
- * The change folder: where a proposed change to the devbook lives until it is
- * merged. It sits outside `.devbook/` because OpenSpec, whose change lane it
- * is, resolves `changes/` only under a folder literally named `openspec/` —
- * the spike recorded in the repository's devbook-openspec building block. The
- * names are OpenSpec's and fixed. A repository adopts it like any folder, by
- * having it; `archive/` inside it is history and never indexed.
- *
- * Of each change, `proposal.md` and every file under `devbook-delta/` are
- * devbook chapters. `solution.md` and `tasks.md` are the change's own working
- * files, and nothing in them lands in the devbook.
- */
-export const CHANGES_FOLDER = "changes";
-export const CHANGES_ROOT = "openspec/changes";
-export const CHANGES_ARCHIVE = `${CHANGES_ROOT}/archive`;
-export const DELTA_FOLDER = "devbook-delta";
-
-/**
- * Where a path sits in the change folder, or null outside it and inside
- * `archive/`. `part` is `proposal`, `delta`, or `other`; a delta's `target` is
- * the devbook file it changes — its path under `devbook-delta/`, re-rooted at
- * `.devbook/`.
- */
-export function changePathParts(relPath) {
-    const normalized = String(relPath).replace(/\\/g, "/");
-    if (!normalized.startsWith(`${CHANGES_ROOT}/`)) return null;
-    const [name, ...rest] = normalized.slice(CHANGES_ROOT.length + 1).split("/");
-    if (!name || name === "archive") return null;
-    const inner = rest.join("/");
-    if (inner === "proposal.md") return { name, part: "proposal", target: null };
-    if (rest[0] === DELTA_FOLDER && rest.length > 1) {
-        return { name, part: "delta", target: `${DEVBOOK_PREFIX}${rest.slice(1).join("/")}` };
-    }
-    return { name, part: "other", target: null };
-}
+/** The prefix that identifies a path inside the architecture folder. */
+export const ARCHITECTURE_PREFIX = `${DEVBOOK_PREFIX}${ARCHITECTURE_FOLDER}/`;
 
 // Workflow state is not content (the chapter-schema decision, contract 38). A
 // branch's devbook states what is true of its code, so a merged chapter is in
-// force and carries no status. A change proposal, a decision record under
-// discussion, and a debt record have state, and the tool that runs the
-// workflow keeps it outside git, answering `devbook.decision@1`.
+// force and carries no status. A decision record under discussion and a debt
+// record have state, and the tool that runs the workflow keeps it outside git,
+// answering `devbook.decision@1`.
 //
 // The one decision a chapter still records is a `tech/` or `ai/` rating: where
 // a technology, or a way of working with one, stands on the adoption ladder.
@@ -76,29 +60,64 @@ const RATING_BY_FOLDER = { tech: RATINGS, ai: RATINGS };
 /** The ratings a folder's blocks take, or `[]` in a folder that rates nothing. */
 export const ratingsFor = (folder) => [...(RATING_BY_FOLDER[folder] ?? [])];
 
-// A debt record under `arc42/tdr/` is debt on its way to being paid. Its state
+// A debt record under `architecture/tdr/` is debt on its way to being paid. Its state
 // is the tool's; its `severity`, what the debt costs while it stands, is
 // content and sits on its top-level block. Contract 33.
-const DEBT_FOLDER = `${DEVBOOK_PREFIX}arc42/tdr/`;
+const DEBT_FOLDER = `${ARCHITECTURE_PREFIX}tdr/`;
 
 // What a debt costs while it stands, on a debt record's top-level block only.
 export const DEBT_SEVERITIES = ["low", "medium", "high", "critical"];
 
-// A decision record's `## History` table header, fixed so a reader can list
-// one concern's decisions across every record.
-const DECISION_FOLDER = `${DEVBOOK_PREFIX}arc42/adr/`;
+// A decision record's history is a file of its own, `adr/history/` at the
+// record's path below `adr/`, so opening a record never loads it. Its table
+// header is fixed, so a reader can list one concern's decisions across every
+// record. Contract 51.
+export const DECISION_FOLDER = `${ARCHITECTURE_PREFIX}adr/`;
+export const HISTORY_FOLDER = `${DECISION_FOLDER}history/`;
 export const HISTORY_HEADER = ["Date", "Change", "Why"];
+export const HISTORY_MIGRATION = "051-history-files";
 
 /**
- * Lint a decision record's `## History` section, per `devbook-arc42.md`: an
- * `arc42/adr/` file other than the folder's index holds the section, and its
- * table is headed `Date | Change | Why`. Every finding is a warning: a record
- * written before the header was fixed needs a person to split each row's
- * reason into its own column, and keeps validating until one does.
+ * What a file under `architecture/adr/` is: a `record`, subfolders included, the
+ * `history` of one, or null for a document that introduces a set and for any
+ * other file.
  */
-export function historyHeaderIssues(relPath, markdown, fileMeta) {
+export function decisionFileKind(relPath, fileMeta) {
     const normalized = String(relPath).replace(/\\/g, "/");
-    if (!normalized.startsWith(DECISION_FOLDER) || !normalized.endsWith(".md") || fileMeta?.index === "root") return [];
+    if (!normalized.startsWith(DECISION_FOLDER) || !normalized.endsWith(".md")) return null;
+    if (indexRole(fileMeta) === "root" || /\/readme\.md$/i.test(normalized)) return null;
+    return normalized.startsWith(HISTORY_FOLDER) ? "history" : "record";
+}
+
+/** The path a decision record's history lives at. */
+export const historyPathOf = (recordPath) => HISTORY_FOLDER + recordPath.slice(DECISION_FOLDER.length);
+
+/** The path of the record a history file belongs to. */
+export const recordPathOf = (historyPath) => DECISION_FOLDER + historyPath.slice(HISTORY_FOLDER.length);
+
+/** The `## History` heading a record still holds, or undefined. */
+const historySection = (chapters) => chapters.find(({ level, text }) => level === 2 && /^history\s*#*$/i.test(text));
+
+function historySectionIssues(relPath, markdown) {
+    const section = historySection(parseDocument(markdown).chapters);
+    if (!section) return [];
+    return [{
+        severity: "error",
+        message: `holds a \`## History\` section on line ${section.line} — a decision's history lives in ${historyPathOf(String(relPath).replace(/\\/g, "/"))}, so opening the record never loads it. Run \`${HISTORY_MIGRATION}\`, which moves the table. See ${ARCHITECTURE_RULE}.`,
+    }];
+}
+
+/**
+ * Lint where a decision's history sits and how its table is headed, per
+ * `devbook-architecture.md`. A `## History` section left in a record is an error. In
+ * a history file the first table is headed `Date | Change | Why`, and anything
+ * else is a warning: a table written before the header was fixed needs a person
+ * to split each row's reason into its own column.
+ */
+export function historyIssues(relPath, markdown, fileMeta) {
+    const kind = decisionFileKind(relPath, fileMeta);
+    if (kind === "record") return historySectionIssues(relPath, markdown);
+    if (kind !== "history") return [];
     const expected = HISTORY_HEADER.join(" | ");
     const warn = (message) => [{ severity: "warning", message }];
 
@@ -107,7 +126,6 @@ export function historyHeaderIssues(relPath, markdown, fileMeta) {
     const DELIMITER_ROW = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
     const lines = String(markdown).split(/\r?\n/);
     let fence = null;
-    let inHistory = false;
     for (let index = 0; index < lines.length; index++) {
         const text = lines[index];
         const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(text);
@@ -117,32 +135,53 @@ export function historyHeaderIssues(relPath, markdown, fileMeta) {
             else if (run[0] === fence[0] && run.length >= fence.length && !text.slice(text.indexOf(run) + run.length).trim()) fence = null;
             continue;
         }
-        if (fence) continue;
-        if (/^\s{0,3}#{1,2}\s/.test(text)) {
-            if (inHistory) break;
-            inHistory = /^\s{0,3}##\s+History\s*#*\s*$/.test(text);
-            continue;
-        }
-        if (!inHistory || !text.includes("|") || !DELIMITER_ROW.test(lines[index + 1] ?? "") || !lines[index + 1].includes("-")) continue;
+        if (fence || !text.includes("|") || !DELIMITER_ROW.test(lines[index + 1] ?? "") || !lines[index + 1].includes("-")) continue;
         const header = text.trim().replace(/^\|/, "").replace(/(?<!\\)\|\s*$/, "").split(/(?<!\\)\|/).map((cell) => cell.trim());
         if (header.join(" | ") === expected) return [];
-        return warn(`has a \`## History\` table headed \`${header.join(" | ")}\` on line ${index + 1} — a decision record's History is headed \`${expected}\`, so a reader can list a concern's decisions in order. Move each row's reason into the Why column. See devbook-arc42.md.`);
+        return warn(`has a table headed \`${header.join(" | ")}\` on line ${index + 1} — a decision's history is headed \`${expected}\`, so a reader can list a concern's decisions in order. Move each row's reason into the Why column. See ${ARCHITECTURE_RULE}.`);
     }
-    return inHistory
-        ? warn(`has a \`## History\` section with no table — head one \`${expected}\`, newest row first. See devbook-arc42.md.`)
-        : warn(`has no \`## History\` section — a decision record ends on a table headed \`${expected}\`, newest row first. See devbook-arc42.md.`);
+    return warn(`has no table — a decision's history is one table headed \`${expected}\`, newest row first. See ${ARCHITECTURE_RULE}.`);
+}
+
+/**
+ * Pair every decision record with its history file, over the whole corpus as
+ * `{ relPath, fileMeta, chapters }`. A history file no record owns is an error; a
+ * record without one is a warning, because no script can write the rows. A
+ * record that still holds its section is `historyIssues`' to report.
+ */
+export function historyPairIssues(docs) {
+    const kinds = new Map(docs.map(({ relPath, fileMeta }) => [relPath, decisionFileKind(relPath, fileMeta)]));
+    const issues = [];
+    for (const { relPath, chapters } of docs) {
+        const kind = kinds.get(relPath);
+        if (kind === "history" && kinds.get(recordPathOf(relPath)) !== "record") {
+            issues.push({
+                severity: "error",
+                path: relPath,
+                message: `${relPath} is the history of no record: ${recordPathOf(relPath)} does not exist. \`${HISTORY_MIGRATION}\` gives a history file its record's path below \`adr/\`, so move this one with its record. See ${ARCHITECTURE_RULE}.`,
+            });
+        }
+        if (kind === "record" && kinds.get(historyPathOf(relPath)) !== "history" && !historySection(chapters)) {
+            issues.push({
+                severity: "warning",
+                path: relPath,
+                message: `${relPath} has no history file — write ${historyPathOf(relPath)}, a table headed \`${HISTORY_HEADER.join(" | ")}\`, newest row first. See ${ARCHITECTURE_RULE}.`,
+            });
+        }
+    }
+    return issues;
 }
 
 /**
  * Whether this block is a debt record's top-level block: a file under
- * `arc42/tdr/` other than the folder's index, at file level.
+ * `architecture/tdr/` other than the folder's index, at file level.
  */
 export function isDebtRecord(relPath, blockLevel, fileMeta) {
     const normalized = String(relPath).replace(/\\/g, "/");
     return blockLevel === "file" && normalized.startsWith(DEBT_FOLDER) && normalized.endsWith(".md") && fileMeta?.index !== "root";
 }
 
-// A decision or debt record is `NNNN-<slug>.md`, per devbook-arc42.md: the
+// A decision or debt record is `NNNN-<slug>.md`, per devbook-architecture.md: the
 // number is how a record is cited and what orders its folder, and the filename
 // is the one place it lives. Contract 45.
 export const RECORD_FILENAME = /^\d{4}-[^/]+\.md$/;
@@ -177,13 +216,13 @@ export function recordNumberIssues(relPath, fileMeta) {
     if (!RECORD_FILENAME.test(name)) {
         issues.push({
             severity: "error",
-            message: `is not named \`NNNN-<slug>.md\` — a ${kind} record carries a four-digit number in its filename, unique in \`${folder}/\` and never reused. Run \`${RECORD_MIGRATION}\`, which numbers the set and rewrites every link. See devbook-arc42.md.`,
+            message: `is not named \`NNNN-<slug>.md\` — a ${kind} record carries a four-digit number in its filename, unique in \`${folder}/\` and never reused. Run \`${RECORD_MIGRATION}\`, which numbers the set and rewrites every link.${folder === "adr" ? " Rename its file under `adr/history/` with it." : ""} See ${ARCHITECTURE_RULE}.`,
         });
     }
     if (fileMeta && Object.hasOwn(fileMeta, "number")) {
         issues.push({
             severity: "error",
-            message: `carries \`number\` — a ${kind} record's number is its filename alone. Delete the field; \`${RECORD_MIGRATION}\` moves it into the filename. See devbook-arc42.md.`,
+            message: `carries \`number\` — a ${kind} record's number is its filename alone. Delete the field; \`${RECORD_MIGRATION}\` moves it into the filename. See ${ARCHITECTURE_RULE}.`,
         });
     }
     return issues;
@@ -202,7 +241,7 @@ export function isRepoFolder(entry) {
 // the name alone, so anchors are slugs of the bare name.
 //
 // A folder whose lists are empty defines no kind distinction of its own: in
-// `.arc42` the only such distinction (chapter vs section) is already carried
+// `.architecture` the only such distinction (chapter vs section) is already carried
 // by heading level, so inventing values there would restate the document
 // structure. `type` is omitted there and reported when used. `.design` is the
 // same apart from its one `requirement` kind.
@@ -225,9 +264,8 @@ const TYPE_BY_FOLDER = {
             // The plural is the per-feature or per-aggregate grouping chapter,
             // whose `related` names the prose chapter it belongs to; the
             // singular is one rule. A `requirement` promises something to
-            // someone outside the model and keeps OpenSpec's word along with
-            // its `### Requirement:` / `#### Scenario:` heading shape; an
-            // `invariant` is what a type guarantees no matter who calls it and
+            // someone outside the model, as a `### Requirement:` with
+            // `#### Scenario:` cases; an `invariant` is what a type guarantees no matter who calls it and
             // takes DDD's, because the aggregate is what answers for it.
             "requirements",
             "requirement",
@@ -311,15 +349,12 @@ const TYPE_BY_FOLDER = {
         ],
         file: ["adoption-map", "stage", "concepts"],
     },
-    arc42: { chapter: [], file: [] },
+    [ARCHITECTURE_FOLDER]: { chapter: [], file: [] },
     // `.design` defines one kind and nothing else: a rule a component either
-    // keeps or breaks is a `### Requirement:` under the component's chapter,
-    // typed so a tool that reads OpenSpec reads it. Every other `.design`
-    // chapter is a guideline and stays untyped — see `OPTIONAL_TYPE_FOLDERS`.
+    // keeps or breaks is a `### Requirement:` under the component's chapter.
+    // Every other `.design` chapter is a guideline and stays untyped — see
+    // `OPTIONAL_TYPE_FOLDERS`.
     design: { chapter: ["requirement"], file: [] },
-    // A change's `proposal.md` is a `change`. Its sections are sections, and a
-    // delta's chapters are typed by the folder they land in, never by this one.
-    [CHANGES_FOLDER]: { chapter: [], file: ["change"] },
 };
 
 // Folders whose value set marks out a few chapters rather than classifying
@@ -373,15 +408,6 @@ const FLAG_DEFAULTS = ["on", "off"];
 // Who may change a setting at runtime: the person it belongs to, an
 // administrator for the whole tenant, or an operator for the whole system.
 const SETTING_SCOPES = ["user", "tenant", "system"];
-
-// What kind of change a proposal is, named once because it decides which flow
-// applies a step: new functionality, a change to behaviour that exists, or a
-// defect. OpenSpec's `devbook` schema asks for it in the same three words.
-export const CHANGE_CATEGORIES = ["feature", "behaviour-change", "defect"];
-
-// A change's name as its folder spells it, and so as `change` spells it in a
-// delta's header.
-const CHANGE_NAME_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 // `tests` links a chapter or file to the test cases that assert what it claims.
 // Entries are `<level>:<runner>:<selector>` — coarse to fine, so a consumer can
@@ -463,7 +489,7 @@ const TEST_RUNNERS = {
 // because the author's intent is obvious and the fix is to move it to `related`.
 // Every devbook path sits under `.devbook/`; the root-level dot-folder spelling
 // of the retired layout is still recognized, since the intent reads the same.
-const DEVBOOK_PATH_PREFIX = /^(?:\.devbook\/|\.)(?:domain|arc42|tech|design|ai)\//;
+const DEVBOOK_PATH_PREFIX = new RegExp(`^(?:\\.devbook/|\\.)(?:${DEVBOOK_FOLDER_NAMES.join("|")})/`);
 
 // What proves a behaviour chapter, by the file it sits in. The level of proof
 // follows the kind of promise: a requirement is made to someone outside the
@@ -718,25 +744,23 @@ const REMOVED_FIELDS = {
     // workflow keeps it, and `038-workflow-state-leaves-the-chapter` deletes
     // each of these. The messages say where each went.
     status: movedToTooling(
-        "a merged chapter is in force and carries no status. A change proposal's, a decision " +
-            "record's, and a debt record's state is kept by the tool that runs the workflow, through " +
-            "`devbook.decision@1`, and a chapter that should no longer be followed is removed by a " +
-            "change's `REMOVED` delta"
+        "a merged chapter is in force and carries no status. A decision record's and a debt " +
+            "record's state is kept by the tool that runs the workflow, through " +
+            "`devbook.decision@1`, and a chapter that should no longer be followed is removed"
     ),
     ...Object.fromEntries(
         ["approved-by", "approved-at", "approved-hash", "accepted-by", "accepted-at", "accepted-hash"].map((field) => [
             field,
             movedToTooling(
-                "approval and acceptance are decisions on a change proposal, kept by the tool that " +
-                    "runs the workflow over the proposal's fingerprint, through `devbook.decision@1`; a chapter keeps none"
+                "a merged chapter is in force: merging its pull request is the approval, and the chapter keeps none"
             ),
         ])
     ),
     sync: movedToTooling("which units a sweep levels, and which way, is Backlog's direction map per repository and folder"),
     issue: movedToTooling("the tracker keeps its own reference to the chapter's address"),
-    effort: movedToTooling("an estimate belongs to a change proposal's tasks and the work item each becomes"),
+    effort: movedToTooling("an estimate belongs to the work item"),
     roadmap: movedToTooling("dropped — Backlog's goals and roadmap plans group the work"),
-    change: movedToTooling("dropped — git history and the archived change folder record the merge"),
+    change: movedToTooling("dropped — git history records where a chapter came from"),
     // How a context ships is the C4 workspace's since contract 39: the element
     // `context.md` names in `c4` is a container, or a component of one.
     deployment: joinsC4("how a context ships is the C4 element `context.md` names in `c4` — a container of its own, or a component inside the one that hosts it"),
@@ -744,7 +768,7 @@ const REMOVED_FIELDS = {
 
 /** The message for what contract 39 moved from the context map into the C4 workspace. */
 function joinsC4(where) {
-    return `${where}. Run the \`039-context-map-joins-c4\` migration, which moves it into \`.devbook/arc42/workspace.dsl\`.`;
+    return `${where}. Run the \`039-context-map-joins-c4\` migration, which moves it into \`${ARCHITECTURE_PREFIX}workspace.dsl\`.`;
 }
 
 // `domain/`'s context map and its per-context sections, retired by contract 39
@@ -763,7 +787,7 @@ const RENAMED_RATING =
 
 // The C4 model's two fields: the workspace elements a chapter is about, and
 // the ones its consequences name. Each entry is a bare identifier of
-// `.devbook/arc42/workspace.dsl`, resolved by the graph build. Contract 33.
+// `.devbook/architecture/workspace.dsl`, resolved by the graph build. Contract 33.
 export const C4_FIELDS = ["c4", "c4-touches"];
 
 // An invariant's `rule`: the id of the code rule that enforces it,
@@ -773,7 +797,7 @@ export const C4_FIELDS = ["c4", "c4-touches"];
 export const RULE_FIELD = "rule";
 export const RULE_ID = /^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*){2}$/;
 const C4_IDENTIFIER = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
-const BUILDING_BLOCK_FILE = /^\.devbook\/arc42\/building-blocks\/[^/]+\.md$/;
+const BUILDING_BLOCK_FILE = new RegExp(`^${ARCHITECTURE_PREFIX.replace(/[.]/g, "\\.")}building-blocks/[^/]+\\.md$`);
 // A bounded context's root page, which names the folders of its own code. Contract 46.
 const CONTEXT_FILE = /^\.devbook\/domain\/[^/]+\/context\.md$/;
 
@@ -789,11 +813,10 @@ const FOLDER_EXTRA_FIELDS = {
         // The folders of a bounded context's code, on its `context.md`. Contract 46.
         "code",
     ],
-    arc42: [...C4_FIELDS, "code", "severity", SLO_FIELD],
+    [ARCHITECTURE_FOLDER]: [...C4_FIELDS, "code", "severity", SLO_FIELD],
     tech: [RATING_FIELD, "kind", "version", "depends-on", "alternatives"],
     design: [],
     ai: [RATING_FIELD, "depends-on", "stage", "substage", "layer", "feeds", "evidence"],
-    [CHANGES_FOLDER]: ["category"],
 };
 
 // The flow page of `domain/`, retired by contract 37: a diagram opens the
@@ -1034,11 +1057,10 @@ const FIELD_TYPE_SCOPE = {
         default: ["feature-flag", "setting"],
         scope: ["setting"],
     },
-    arc42: {},
+    [ARCHITECTURE_FOLDER]: {},
     tech: {},
     design: {},
     ai: {},
-    [CHANGES_FOLDER]: {},
 };
 
 // ---------------------------------------------------------------------------
@@ -1059,7 +1081,7 @@ const COMPONENT_FILE = "component-libraries.md";
 
 /**
  * Whether this block roots a sync unit: a `domain/` chapter of one of the
- * root kinds on a context page, an `arc42/building-blocks/<name>.md` file, or
+ * root kinds on a context page, an `architecture/building-blocks/<name>.md` file, or
  * a `##` component chapter of `design/component-libraries.md`. `units.mjs`
  * groups every other chapter under the unit it belongs to. `blockLevel` is
  * "file" for the level-1 block and "chapter" for every other heading;
@@ -1068,7 +1090,7 @@ const COMPONENT_FILE = "component-libraries.md";
  */
 export function isUnitRoot(relPath, blockLevel, meta, headingLevel = blockLevel === "file" ? 1 : 2) {
     const folder = folderKindForPath(relPath);
-    if (!["domain", "arc42", "design"].includes(folder)) return false;
+    if (!["domain", ARCHITECTURE_FOLDER, "design"].includes(folder)) return false;
     const subject = String(relPath).replace(/\\/g, "/").slice(DEVBOOK_PREFIX.length + folder.length + 1);
     const type = resolveType(folder, meta);
     if (folder === "domain") {
@@ -1076,7 +1098,7 @@ export function isUnitRoot(relPath, blockLevel, meta, headingLevel = blockLevel 
         if (OWNED_PAGE_BASES.includes(domainFileName(relPath).base)) return false;
         return UNIT_ROOT_TYPES.includes(type);
     }
-    if (folder === "arc42") {
+    if (folder === ARCHITECTURE_FOLDER) {
         return blockLevel === "file" && /^building-blocks\/[^/]+\.md$/.test(subject) && indexRole(meta) !== "root";
     }
     return subject === COMPONENT_FILE && blockLevel === "chapter" && headingLevel === 2 && type === null;
@@ -1084,7 +1106,6 @@ export function isUnitRoot(relPath, blockLevel, meta, headingLevel = blockLevel 
 
 /** Determine which devbook folder a repo-relative path belongs to. */
 export function folderKindForPath(relPath) {
-    if (changePathParts(relPath)) return CHANGES_FOLDER;
     const normalized = String(relPath).replace(/\\/g, "/");
     // An address is just a repository path, and every devbook path starts with
     // the one parent. Nothing else in the schema knows about the layout.
@@ -1481,7 +1502,7 @@ export const qualityTestLevels = () => [...QUALITY_TEST_LEVELS];
  * arc42 document numbered 10.
  */
 export function isQualityScenario(relPath, blockLevel, fileMeta) {
-    return folderKindForPath(relPath) === "arc42" && blockLevel === "chapter" && documentNumber(relPath, fileMeta) === 10;
+    return folderKindForPath(relPath) === ARCHITECTURE_FOLDER && blockLevel === "chapter" && documentNumber(relPath, fileMeta) === 10;
 }
 
 /**
@@ -2038,11 +2059,11 @@ export function c4FieldIssues(relPath, blockLevel, meta, fileMeta) {
     const normalized = String(relPath).replace(/\\/g, "/");
     const say = (severity, message) => issues.push({ severity, message });
 
-    if (folder === "arc42" || folder === "domain") {
+    if (folder === ARCHITECTURE_FOLDER || folder === "domain") {
         for (const field of C4_FIELDS) {
             for (const entry of toList(meta[field])) {
                 if (!C4_IDENTIFIER.test(entry)) {
-                    say("error", `has \`${field}\` entry "${entry}", which is not a workspace identifier — name an element of .devbook/arc42/workspace.dsl as the DSL spells it, \`system.container.component\`, never a path or an anchor.`);
+                    say("error", `has \`${field}\` entry "${entry}", which is not a workspace identifier — name an element of ${ARCHITECTURE_PREFIX}workspace.dsl as the DSL spells it, \`system.container.component\`, never a path or an anchor.`);
                 }
             }
         }
@@ -2054,17 +2075,17 @@ export function c4FieldIssues(relPath, blockLevel, meta, fileMeta) {
         }
     }
 
-    // `code` is an arc42/ and domain/ field, `severity` an arc42/ one; anywhere
+    // `code` is an architecture/ and domain/ field, `severity` an architecture/ one; anywhere
     // else the sweep for unrecognized fields reports them, as it did before
     // they existed.
-    if (folder !== "arc42" && folder !== "domain") return issues;
+    if (folder !== ARCHITECTURE_FOLDER && folder !== "domain") return issues;
 
     if (meta.code != null) {
         const onBlock =
             blockLevel === "file" &&
-            (folder === "arc42" ? BUILDING_BLOCK_FILE.test(normalized) && fileMeta?.index !== "root" : CONTEXT_FILE.test(normalized));
+            (folder === ARCHITECTURE_FOLDER ? BUILDING_BLOCK_FILE.test(normalized) && fileMeta?.index !== "root" : CONTEXT_FILE.test(normalized));
         if (!onBlock) {
-            say("error", "has `code`, which sits on the top-level block of a bounded context's `domain/<context>/context.md` or an `arc42/building-blocks/<slug>.md` file only — the chapter names the folders that hold its code. See devbook-chapter-fields.md.");
+            say("error", `has \`code\`, which sits on the top-level block of a bounded context's \`domain/<context>/context.md\` or an \`${ARCHITECTURE_FOLDER}/building-blocks/<slug>.md\` file only — the chapter names the folders that hold its code. See devbook-chapter-fields.md.`);
         }
         for (const entry of toList(meta.code)) {
             if (!isRepoFolder(entry)) {
@@ -2073,19 +2094,19 @@ export function c4FieldIssues(relPath, blockLevel, meta, fileMeta) {
         }
     }
 
-    if (folder !== "arc42") return issues;
+    if (folder !== ARCHITECTURE_FOLDER) return issues;
 
     const debt = isDebtRecord(relPath, blockLevel, fileMeta);
     if (meta.severity != null) {
         if (!debt) {
-            say("error", "has `severity`, which sits on an `arc42/tdr/` debt record's top-level block only. See devbook-arc42.md.");
+            say("error", `has \`severity\`, which sits on an \`${ARCHITECTURE_FOLDER}/tdr/\` debt record's top-level block only. See ${ARCHITECTURE_RULE}.`);
         } else if (Array.isArray(meta.severity) || !DEBT_SEVERITIES.includes(meta.severity)) {
             say("error", `has \`severity\` "${toList(meta.severity).join(", ")}", expected one of: ${DEBT_SEVERITIES.join(", ")}.`);
         }
     } else if (debt) {
         // Always stated, per the rule; a warning, so a debt set written before
         // the field existed keeps validating until each record is ranked.
-        say("warning", `is a debt record without \`severity\` — state what the debt costs while it stands: ${DEBT_SEVERITIES.join(", ")}. See devbook-arc42.md.`);
+        say("warning", `is a debt record without \`severity\` — state what the debt costs while it stands: ${DEBT_SEVERITIES.join(", ")}. See ${ARCHITECTURE_RULE}.`);
     }
     return issues;
 }
@@ -2145,9 +2166,6 @@ const STRUCTURAL_DOMAIN_BASES = ["model", "dependencies"];
 export function isStructuralDocument(relPath) {
     const kind = folderKindForPath(relPath);
     if (!kind) return false;
-    // A proposal's `## Why`, `## Scope`, and the rest are sections of one
-    // document; its file-level block is the change's only block.
-    if (kind === CHANGES_FOLDER) return changePathParts(relPath).part === "proposal";
     const subject = String(relPath).replace(/\\/g, "/").slice(DEVBOOK_PREFIX.length + kind.length + 1);
     if (subject === STRUCTURAL_ROOT_FILES[kind]) return true;
     if (kind !== "domain" || subject.split("/").length !== 2) return false;
@@ -2172,19 +2190,7 @@ export function validateDocument(relPath, markdown) {
     if (!kind) {
         issues.push({
             severity: "info",
-            message: `${relPath} is not under .devbook/arc42/, domain/, tech/, design/, or ai/ — no metadata rules apply.`,
-        });
-        return issues;
-    }
-
-    // A delta is checked against the chapter it targets, which only the delta
-    // merge can resolve; here, only its own header is in reach.
-    const changePart = changePathParts(relPath);
-    if (changePart?.part === "delta") return deltaHeaderIssues(relPath, markdown);
-    if (changePart && changePart.part !== "proposal") {
-        issues.push({
-            severity: "info",
-            message: `${relPath} is a change's own working file — only \`proposal.md\` and \`${DELTA_FOLDER}/\` hold devbook chapters, so no metadata rules apply.`,
+            message: `${relPath} is not under ${ARCHITECTURE_PREFIX}, domain/, tech/, design/, or ai/ — no metadata rules apply.`,
         });
         return issues;
     }
@@ -2198,7 +2204,7 @@ export function validateDocument(relPath, markdown) {
     // The annotation fence retired in contract 38; one left behind is reported
     // here, in the same pass, so a repository cannot forget to look.
     for (const issue of retiredFenceIssues(markdown)) issues.push(issue);
-    for (const issue of historyHeaderIssues(relPath, markdown, fileMeta)) issues.push(issue);
+    for (const issue of historyIssues(relPath, markdown, fileMeta)) issues.push(issue);
     for (const issue of recordNumberIssues(relPath, fileMeta)) issues.push(issue);
     const optionalFields = new Set([
         ...COMMON_OPTIONAL_FIELDS,
@@ -2350,7 +2356,7 @@ export function validateDocument(relPath, markdown) {
 
         // `type` records what kind of thing this chapter or file is, in the
         // vocabulary its folder defines. Folders that define no vocabulary
-        // (`.arc42`) omit the field entirely; `.design` types only its
+        // (`.architecture`) omit the field entirely; `.design` types only its
         // requirement chapters.
         for (const issue of typeIssues(kind, blockLevel, chapter.meta, fileBase)) {
             issues.push({ severity: issue.severity, message: `${label} ${issue.message}` });
@@ -2417,12 +2423,12 @@ export function validateDocument(relPath, markdown) {
 
         // A quality scenario's `slo` names one production alert, and only a
         // quality scenario carries one.
-        if (kind === "arc42" && chapter.meta[SLO_FIELD] != null) {
+        if (kind === ARCHITECTURE_FOLDER && chapter.meta[SLO_FIELD] != null) {
             const slo = chapter.meta[SLO_FIELD];
             if (!isQualityScenario(relPath, blockLevel, fileMeta)) {
                 issues.push({
                     severity: "error",
-                    message: `${label} has \`slo\`, which only a quality scenario — a chapter of arc42 chapter 10, below its title — carries. See devbook-arc42.md.`,
+                    message: `${label} has \`slo\`, which only a quality scenario — a chapter of arc42 chapter 10, below its title — carries. See ${ARCHITECTURE_RULE}.`,
                 });
             } else if (Array.isArray(slo) || !String(slo).trim()) {
                 issues.push({
@@ -2440,23 +2446,6 @@ export function validateDocument(relPath, markdown) {
                 issues.push({
                     severity: "error",
                     message: `${label} has \`rule\` ${JSON.stringify(rule)}, which is not one rule id — write \`<context>.<aggregate>.<rule>\`, each segment kebab-case, e.g. \`work.task.status-lifecycle\`.`,
-                });
-            }
-        }
-
-        // A proposal names its change's category once, from a closed set,
-        // because the category is what picks the flow that applies a step.
-        if (kind === CHANGES_FOLDER && blockLevel === "file") {
-            const category = chapter.meta.category;
-            if (category == null) {
-                issues.push({
-                    severity: "error",
-                    message: `${label} is missing required \`category\`. Expected one of: ${CHANGE_CATEGORIES.join(", ")}.`,
-                });
-            } else if (!CHANGE_CATEGORIES.includes(category)) {
-                issues.push({
-                    severity: "error",
-                    message: `${label} has \`category\` "${Array.isArray(category) ? category.join(", ") : category}", expected one of: ${CHANGE_CATEGORIES.join(", ")}.`,
                 });
             }
         }
@@ -2575,81 +2564,6 @@ export function validateDocument(relPath, markdown) {
         }
     }
 
-    return issues;
-}
-
-// ---------------------------------------------------------------------------
-// Deltas — a change's chapters, at the path of the file each one changes
-// ---------------------------------------------------------------------------
-
-/** The three things a delta does to the chapters it names. */
-export const DELTA_KINDS = ["added", "modified", "removed"];
-
-/** The three section headings under a targeted chapter, and what each does. */
-export const DELTA_SECTIONS = ["ADDED", "MODIFIED", "REMOVED"];
-
-/**
- * A delta's own `meta` block — the one that opens the file, above any heading
- * — and the line after its closing fence. `null` when the file does not open
- * with one.
- */
-export function parseDeltaHeader(markdown) {
-    const lines = markdown.split(/\r?\n/);
-    let i = 0;
-    while (i < lines.length && lines[i].trim() === "") i++;
-    if (i >= lines.length || !/^```meta\s*$/.test(lines[i].trim())) return null;
-    const body = [];
-    let k = i + 1;
-    while (k < lines.length && lines[k].trim() !== "```") body.push(lines[k++]);
-    if (k >= lines.length) return null;
-    return { meta: parseMetaBody(body.join("\n")), end: k + 1 };
-}
-
-/**
- * The rules a delta's header answers on its own: it names its change, which is
- * the folder it sits in, and one delta kind, and it carries nothing else — a
- * delta has no status of its own and inherits everything through `change`.
- */
-export function deltaHeaderIssues(relPath, markdown) {
-    const issues = [];
-    const where = changePathParts(relPath);
-    const header = parseDeltaHeader(markdown);
-    if (!header) {
-        issues.push({
-            severity: "error",
-            message: `opens with no \`meta\` block — a delta starts with one carrying \`change: ${where?.name ?? "<name>"}\` and \`delta\` (${DELTA_KINDS.join(", ")}).`,
-        });
-        return issues;
-    }
-    const { change, delta } = header.meta;
-    if (change == null) {
-        issues.push({ severity: "error", message: `is missing required \`change\` in its opening \`meta\` block.` });
-    } else if (Array.isArray(change) || !CHANGE_NAME_PATTERN.test(change)) {
-        issues.push({
-            severity: "error",
-            message: `has \`change\` "${toList(change).join(", ")}" — it names one change, as its folder under ${CHANGES_ROOT}/ spells it: lowercase kebab-case.`,
-        });
-    } else if (where && change !== where.name) {
-        issues.push({
-            severity: "error",
-            message: `has \`change\` "${change}" but sits in the change folder \`${where.name}\` — a delta names the change it belongs to.`,
-        });
-    }
-    if (delta == null) {
-        issues.push({
-            severity: "error",
-            message: `is missing required \`delta\` in its opening \`meta\` block. Expected one of: ${DELTA_KINDS.join(", ")}.`,
-        });
-    } else if (!DELTA_KINDS.includes(delta)) {
-        issues.push({ severity: "error", message: `has \`delta\` "${delta}", expected one of: ${DELTA_KINDS.join(", ")}.` });
-    }
-    for (const key of Object.keys(header.meta)) {
-        if (key === "change" || key === "delta") continue;
-        issues.push({
-            severity: "error",
-            message: `carries \`${key}\` in its opening \`meta\` block, which holds only \`change\` and \`delta\` — a delta has no status of its own and inherits through its change.`,
-        });
-    }
     return issues;
 }
 
@@ -2840,39 +2754,6 @@ function hashedText(lines, from, end, dropped) {
         .map((entry) => entry.replace(/\s+/g, " ").trim())
         .filter((entry) => entry !== "")
         .join("\n");
-}
-
-/**
- * The content fingerprint of a whole change — what a host records the
- * change's approval and acceptance at, the way `chapterHash` covers a chapter.
- * A change is decided as one review, so the fingerprint is one value over the
- * proposal and every delta: editing any of them moves it, and a decision
- * recorded at the old value no longer stands.
- *
- * The proposal is hashed as its file block is. A delta keeps its `meta`
- * fences, because in a delta they are content — the header says what kind of
- * change it is, and a `MODIFIED` block is the fields it sets — and drops only
- * its `annotation` fences, as fingerprint@1 states. Each delta is keyed by the devbook file it targets,
- * so moving one to another target is an edit. A demo delta is read as a page
- * fingerprint reads a demo, its managed region left out. `deltas` is a list of
- * `{ target, markdown }`, in any order.
- */
-export function changeHash(proposalMarkdown, deltas) {
-    return digest(changeText(proposalMarkdown, deltas));
-}
-
-/** The text `changeHash` digests. */
-export function changeText(proposalMarkdown, deltas) {
-    const parts = [chapterHash(proposalMarkdown, parseDocument(proposalMarkdown).chapters.find((c) => c.level === 1)?.line ?? 1)];
-    for (const delta of [...deltas].sort((a, b) => (a.target < b.target ? -1 : a.target > b.target ? 1 : 0))) {
-        if (isDemoPath(delta.target)) {
-            parts.push(`${delta.target}\n${demoFingerprintText(delta.markdown)}`);
-            continue;
-        }
-        const lines = delta.markdown.split(/\r?\n/);
-        parts.push(`${delta.target}\n${hashedText(lines, 0, lines.length, ["annotation"])}`);
-    }
-    return parts.join("\n");
 }
 
 /**

@@ -191,7 +191,7 @@ The sentence is the same in all four: *This needs the Backlog app, which is not 
   same session is still there after a restart, the header trusts that old report and does not start the pane.
   Content that came meanwhile, such as new evidence, then shows no tab until another session is picked. The
   code (`warmTab` in `mods/backlog-area/tool-tabs.js`) is the same as before this plan, so it is left for
-  a change of its own.
+  a change of its own. Fixed since, in herdr-ide 0.90.2.
 - **Leftover Backlog web harnesses can stop herdr.** The first tries, on 27 and 28 December, got no window: no
   new herdr core started within its 15 seconds. The machine had 103,051 named pipes, nearly all left open by
   copies of `Backlog.Desktop.WebHarness`. After three of them were ended, on the person's word, 2,192 pipes

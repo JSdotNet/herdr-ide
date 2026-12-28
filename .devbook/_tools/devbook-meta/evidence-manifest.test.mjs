@@ -123,7 +123,7 @@ test("a proof item carries its verdict, and only PROVEN passes", () => {
 
 test("a perf item carries its value, budget, and unit, and passes only within budget", () => {
     // A patch value of undefined drops the field, as JSON would never carry it.
-    const perf = (patch) => ({ ...valid(), items: [JSON.parse(JSON.stringify({ claim: ".devbook/arc42/10-quality-requirements.md#search-under-200ms", kind: "perf", path: "perf/bench.json", outcome: "passed", value: 142.5, budget: 200, unit: "ms", ...patch }))] });
+    const perf = (patch) => ({ ...valid(), items: [JSON.parse(JSON.stringify({ claim: ".devbook/architecture/10-quality-requirements.md#search-under-200ms", kind: "perf", path: "perf/bench.json", outcome: "passed", value: 142.5, budget: 200, unit: "ms", ...patch }))] });
     assert.deepEqual(validateManifest(perf({})), []);
     assert.deepEqual(validateManifest(perf({ value: 200 })), []);
     assert.deepEqual(validateManifest(perf({ value: 7, budget: 5, outcome: "failed" })), []);

@@ -2,7 +2,7 @@
 
 ```meta
 c4: [system]
-related: [.devbook/arc42/01-introduction-and-goals.md, .devbook/arc42/02-constraints.md, .devbook/arc42/adr/0007-backlog-as-a-setting.md]
+related: [.devbook/architecture/01-introduction-and-goals.md, .devbook/architecture/02-constraints.md, .devbook/architecture/adr/0007-backlog-as-a-setting.md]
 ```
 
 ![System context](c4:context)

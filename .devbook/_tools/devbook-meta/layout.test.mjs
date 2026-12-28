@@ -1,13 +1,15 @@
 // Exercises the one folder layout: five folders under a single `.devbook/`
 // parent whose subfolders drop the dot. The root-level dot-folder spelling
-// (`.arc42/`) is no longer a layout (the chapter-schema decision): a stray one is reported as an
+// (`.architecture/`) is no longer a layout (the chapter-schema decision): a stray one is reported as an
 // error and never indexed, so a repository that has not moved learns it from
 // the check rather than from a quiet half-corpus.
 //
 // Run: `node layout.test.mjs`
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { folderKindForPath, validateDocument, DEVBOOK_FOLDER_NAMES, DEVBOOK_ROOT } from "./metadata.mjs";
 import {
     buildGraph,
@@ -165,6 +167,25 @@ try {
         JSON.stringify(strayGraph.problems.map((p) => p.message))
     );
     check(!strayGraph.nodes.some((n) => n.path && n.path.startsWith(".design/")), "the stray folder is not indexed");
+
+    // -- The architecture folder's name before contract 52 ----------------------
+    await mkdir(path.join(root, ".devbook", "arc42", "adr"), { recursive: true });
+    await writeFile(path.join(root, ".devbook", "arc42", "adr", "0001-storage.md"), `# Storage\n\n${fence("")}\nText.\n`, "utf8");
+    // The checker passes the folders it found, so the error may not depend on discovery.
+    for (const folders of [undefined, layout.folders]) {
+        const retired = (await buildGraph(root, folders)).problems.filter((p) => p.message.includes("052-architecture-folder"));
+        check(retired.length === 1 && retired[0].severity === "error" && retired[0].path === ".devbook/arc42", "the retired folder is one error naming its migration", JSON.stringify(retired));
+    }
+    check(!(await buildGraph(root)).nodes.some((n) => n.path?.startsWith(".devbook/arc42/")), "the retired folder is not indexed");
+    const build = (dir) => spawnSync(process.execPath, [fileURLToPath(new URL("./build.mjs", import.meta.url)), "--check", "--root", dir], { encoding: "utf8" });
+    const run = build(root);
+    check(run.status === 1 && `${run.stdout}${run.stderr}`.includes("052-architecture-folder"), "the check fails on it", run.stdout + run.stderr);
+    const only = path.join(root, "only");
+    await mkdir(path.join(only, ".arc42"), { recursive: true });
+    check((await discoverLayout(only)).stray.join() === ".arc42", "a root-level .arc42 is stray");
+    await mkdir(path.join(only, ".devbook", "arc42"), { recursive: true });
+    const alone = build(only);
+    check(alone.status === 2 && alone.stderr.includes("052-architecture-folder"), "a repository with no other folder is told the same", alone.stderr);
 } finally {
     await rm(root, { recursive: true, force: true });
 }

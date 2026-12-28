@@ -6,7 +6,7 @@ import { get } from 'node:http';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 
-import { renderCards } from './board.js';
+import { cardCount, renderCards } from './board.js';
 import { createBoardServer, startBoard } from './server.mjs';
 
 test('a card shows its title, owner and state', () => {
@@ -26,6 +26,13 @@ test('markup in a card is shown as text', () => {
   assert.match(html, /&lt;b&gt;T&lt;\/b&gt; &amp; &quot;co&quot;/);
   assert.match(html, /&lt;i&gt;O&#39;Neil&lt;\/i&gt;/);
   assert.match(html, /data-state="&quot;&gt;&lt;script&gt;s&lt;\/script&gt;"/);
+});
+
+test('the count says card for one card and cards for any other number', () => {
+  const card = { title: 'Mend the fence', owner: 'Ada', state: 'doing' };
+
+  assert.equal(cardCount([]), '0 cards');
+  assert.equal(cardCount([card]), '1 card');
 });
 
 test('cards.json holds five well-formed cards', async () => {
@@ -53,7 +60,7 @@ test('A person opens the board', async (t) => {
   const page = await fetch(`${url}/`);
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-type'), /^text\/html/);
-  assert.match(await page.text(), /<h1>Herd board<\/h1>/);
+  assert.match(await page.text(), /<h1>Herd board · simulation<\/h1>/);
 
   const cards = await (await fetch(`${url}/cards.json`)).json();
   const script = await (await fetch(`${url}/board.js`)).text();
@@ -62,6 +69,18 @@ test('A person opens the board', async (t) => {
   for (const { title, owner, state } of cards) {
     for (const value of [title, owner, state]) assert.ok(html.includes(`>${value}<`), value);
   }
+});
+
+test('A person sees the card count', async (t) => {
+  const url = await serveBoard(t);
+
+  const page = await (await fetch(`${url}/`)).text();
+  assert.match(page, /<\/h1>\s*<p id="card-count"><\/p>/);
+
+  const cards = await (await fetch(`${url}/cards.json`)).json();
+  const script = await (await fetch(`${url}/board.js`)).text();
+  const served = await import(`data:text/javascript,${encodeURIComponent(script)}`);
+  assert.equal(served.cardCount(cards), '5 cards');
 });
 
 test("the page's own files are served with their type", async (t) => {

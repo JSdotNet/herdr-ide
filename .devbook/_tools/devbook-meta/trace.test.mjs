@@ -25,7 +25,7 @@ const BUILD = path.join(path.dirname(fileURLToPath(import.meta.url)), "build.mjs
 
 const REQUIREMENTS = ".devbook/domain/ordering/requirements.md";
 const INVARIANTS = ".devbook/domain/ordering/domain.invariants.md";
-const QUALITY = ".devbook/arc42/10-quality-requirements.md";
+const QUALITY = ".devbook/architecture/10-quality-requirements.md";
 const ACK = `${REQUIREMENTS}#requirement-a-confirmed-order-is-acknowledged`;
 const REFUND = `${REQUIREMENTS}#requirement-a-cancelled-order-is-refunded`;
 const ONCE = `${INVARIANTS}#invariant-an-order-cannot-be-confirmed-twice`;

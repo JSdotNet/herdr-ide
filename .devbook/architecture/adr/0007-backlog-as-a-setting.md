@@ -4,11 +4,28 @@
 date: 2026-12-26
 c4: [system.ide]
 c4-touches: [backlogApp, backlogHerdr, backlogTools]
-related: [.devbook/arc42/02-constraints.md#backlog-is-reached-through-its-listener, .devbook/arc42/02-constraints.md#optional-plugins, .devbook/arc42/adr/0001-repository.md, .devbook/arc42/adr/0003-mods.md]
+related: [.devbook/architecture/02-constraints.md#backlog-is-reached-through-its-listener, .devbook/architecture/02-constraints.md#optional-plugins, .devbook/architecture/adr/0001-repository.md, .devbook/architecture/adr/0003-mods.md]
 ```
 
 Everyone installs every mod, and the plugin `herdr-ide` is not split further. Each person sets which kinds
-of data come from Backlog, and which skill herdr starts for each of four jobs.
+of data come from Backlog, and which skill herdr starts for each of four jobs. What a
+person has not set follows from whether Backlog is set up on the machine.
+
+## Why
+
+```meta
+```
+
+- **Not everyone has Backlog.** The marketplace is public, and `herdr-ide` needs no other plugin. Someone
+  without Backlog should see no message about it.
+- **A person may want only part of Backlog.** One setting for everything could not keep the questions and
+  drop the queue.
+- **Most of the IDE does not need Backlog.** The diff, the devbook, the plan file and the reviews
+  read herdr's own files, git and GitHub.
+- **Watching a repository needs no Backlog.** Sessions and pull requests can be read through herdr, `git`
+  and `gh`. The other three jobs work on Backlog's queue, inbox and goals.
+- **The setting is a word, not a switch.** Another source can then be added without changing what people
+  have saved.
 
 **Four kinds of data.** Each is set to `backlog` or `off`:
 
@@ -38,22 +55,6 @@ The repository list, delivery runs, notes and chapters are herdr's own, so they 
 - A closed app, or a missing or revoked grant, still counts as set up. Those messages stay visible,
   because the person has to act on them.
 
-## Why
-
-```meta
-```
-
-- **Not everyone has Backlog.** The marketplace is public, and `herdr-ide` needs no other plugin. Someone
-  without Backlog should see no message about it.
-- **A person may want only part of Backlog.** One setting for everything could not keep the questions and
-  drop the queue.
-- **Most of the IDE does not need Backlog.** The diff, the devbook, the plan file and the reviews
-  read herdr's own files, git and GitHub.
-- **Watching a repository needs no Backlog.** Sessions and pull requests can be read through herdr, `git`
-  and `gh`. The other three jobs work on Backlog's queue, inbox and goals.
-- **The setting is a word, not a switch.** Another source can then be added without changing what people
-  have saved.
-
 ## Rejected
 
 ```meta
@@ -68,7 +69,7 @@ The repository list, delivery runs, notes and chapters are herdr's own, so they 
 ## Consequences
 
 ```meta
-related: [.devbook/arc42/05-building-block-view.md#the-herdr-ide]
+related: [.devbook/architecture/05-building-block-view.md#the-herdr-ide]
 ```
 
 **`off` is silent.** The IDE makes no call to Backlog for that kind, and hides the parts that need it
@@ -94,12 +95,3 @@ sequencer live in JSdotNet/Backlog and need the app, whatever is set here.
 - a source other than Backlog;
 - moving the skills of `backlog-tools` to devbook or to a shared plugin;
 - a replacement for any job but the project manager.
-
-## History
-
-```meta
-```
-
-| Date | Change | Why |
-| --- | --- | --- |
-| 2026-12-26 | Four kinds of Backlog data and four started skills become settings. | The IDE should work quietly for a person without Backlog, or with only part of it. |
