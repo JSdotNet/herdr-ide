@@ -8,7 +8,8 @@
 // ways: an image embed `![…](c4:<key>)` is an `embeds` edge from the section
 // that holds it to the view, and the `c4` and `c4-touches` fields are edges of
 // those names to the elements they name. A building block's `code` stays an
-// attribute on its node; its folders are checked against the disk here.
+// attribute on its node, and an element's rides beside the nodes; the folders
+// of both are checked against the disk here.
 //
 // What `devbook-architecture.md` asks and this checks: the workspace reads clean (an
 // unknown identifier, a duplicate one, an unresolved include, and a dynamic
@@ -110,13 +111,23 @@ async function kindOf(absolutePath) {
 /**
  * The C4 part of the graph. `docs` is every indexed document as the graph
  * build read it, `nodes` the chapter and file nodes by id. Returns the nodes
- * and edges to add, and the problems.
+ * and edges to add, the problems, and the code folders of each element that
+ * names its own, by node id.
  */
 export async function c4Graph(repoRoot, docs, nodes) {
     const added = [];
     const edges = [];
     const problems = [];
     const report = (severity, at, message) => problems.push({ severity, path: at, message });
+    const elementCode = new Map();
+    const checkFolder = async (at, subject, entry, what) => {
+        const found = await kindOf(path.join(repoRoot, String(entry).replace(/\\/g, "/")));
+        if (found === "file") {
+            report("error", at, `${subject} has \`code\` entry "${entry}", which is a file — \`code\` lists folders, never files.`);
+        } else if (found === null) {
+            report("warning", at, `${subject} has \`code\` entry "${entry}", and no such folder exists — the ${what} and its code have drifted apart.`);
+        }
+    };
 
     let workspace = null;
     if (await kindOf(path.join(repoRoot, WORKSPACE)) === "file") {
@@ -151,6 +162,13 @@ export async function c4Graph(repoRoot, docs, nodes) {
             }
             if (element.tags.length) node.tags = element.tags;
             if (!nodes.has(node.id) && !added.some((n) => n.id === node.id)) added.push(node);
+
+            if (element.code) elementCode.set(node.id, element.code.map(({ folder }) => folder));
+            for (const { folder, file, line } of element.code ?? []) {
+                const subject = `${file}:${line} \`${element.id}\``;
+                if (isRepoFolder(folder)) await checkFolder(file, subject, folder, "element");
+                else report("error", file, `${subject} has \`code\` entry "${folder}", which is not a repository-relative folder — write it from the repository root, with no leading \`/\`, no \`.\` or \`..\`, and no \`#\`, and separate folders with one comma.`);
+            }
 
             if (DESCRIBED.has(element.kind)) {
                 const description = element.description ?? "";
@@ -274,14 +292,9 @@ export async function c4Graph(repoRoot, docs, nodes) {
         }
         for (const entry of node.code ?? []) {
             if (!isRepoFolder(entry)) continue; // the lint reported it
-            const found = await kindOf(path.join(repoRoot, String(entry).replace(/\\/g, "/")));
-            if (found === "file") {
-                report("error", node.path, `${node.id} has \`code\` entry "${entry}", which is a file — \`code\` lists folders, never files.`);
-            } else if (found === null) {
-                report("warning", node.path, `${node.id} has \`code\` entry "${entry}", and no such folder exists — the block and its code have drifted apart.`);
-            }
+            await checkFolder(node.path, node.id, entry, "block");
         }
     }
 
-    return { nodes: added, edges, problems };
+    return { nodes: added, edges, problems, elementCode };
 }

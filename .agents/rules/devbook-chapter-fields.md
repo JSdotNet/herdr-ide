@@ -44,8 +44,8 @@ reading order.
   file is about, as bare identifiers of `.devbook/architecture/workspace.dsl`:
   `c4: [backlog.cloud.api]`. Each must name an element the workspace defines.
   Like `tests`, the entries are not `<path>#<heading-slug>` references; each one
-  is an edge to an element, and an element's chapters, records, and code are
-  read back along those edges, never stored on it.
+  is an edge to an element, and an element's chapters and records are read back
+  along those edges, never stored on it.
 - **c4-touches** (optional, `architecture/`, `domain/`) — the elements this chapter's
   consequences name but its decision is not about, in the form of `c4`. An
   element belongs in one of the two fields, never both.
@@ -53,7 +53,8 @@ reading order.
   `architecture/building-blocks/<slug>.md` file only) — the repository-relative folders that
   hold the context's code, or the code that wires a building block in:
   `code: [src/Modules/Orders]`. Folders, never files. The chapter names its element
-  in `c4` beside it, per `devbook-architecture.md`.
+  in `c4` beside it. An element with no such chapter names its folders in the
+  workspace, per `devbook-architecture.md`.
 - **severity** (required on an `architecture/tdr/` debt record, and nowhere else) — `low`, `medium`, `high`, or
   `critical`: what the debt costs while it stands. A record without it is reported as a
   warning, never an error, so a debt set written before the field keeps validating until each is ranked.

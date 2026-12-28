@@ -6,7 +6,7 @@
   },
   "components": {
     "devbook": {
-      "pluginVersion": "1.52.0",
+      "pluginVersion": "1.53.0",
       "contractVersion": 52,
       "adopted": [
         "architecture",
@@ -45,8 +45,8 @@
           "managed": true
         },
         ".devbook/_tools/devbook-meta": {
-          "from": "1.52.0",
-          "hash": "sha256:59249623b250837ef6c56cb665707ca3d268fd452ac6ec5f827e2604532dd2df",
+          "from": "1.53.0",
+          "hash": "sha256:123e2c79939597e3cd7a0e708d0c7c791eb578137da5c8a667c8d2f58a13558a",
           "managed": true
         },
         ".devbook/_tools/scenarios": {
@@ -55,8 +55,8 @@
           "managed": true
         },
         ".agents/rules/devbook-architecture.md": {
-          "from": "1.51.0",
-          "hash": "sha256:107d697e2b2dec05083819939ea3f9b0792aaef49ce7fe2459d2f7d0a0012832",
+          "from": "1.53.0",
+          "hash": "sha256:5f8e8827866fe1adb80e7e119d0662da84b94f116eb0c7df42d9bab97c4bb182",
           "managed": true
         },
         ".claude/rules/devbook-architecture.md": {
@@ -70,8 +70,8 @@
           "managed": true
         },
         ".agents/rules/devbook-chapter-fields.md": {
-          "from": "1.51.0",
-          "hash": "sha256:bf76eea0ce5d4ad92d37b4263e9486dc9832ebdc099135939e14248f03621224",
+          "from": "1.53.0",
+          "hash": "sha256:cccfc82f648fe4c29d8527cd661678684a0f050198f2b1f7f657760f33d132c3",
           "managed": true
         },
         ".claude/rules/devbook-chapter-fields.md": {
@@ -145,8 +145,8 @@
           "managed": true
         },
         ".agents/rules/devbook-domain.md": {
-          "from": "1.51.0",
-          "hash": "sha256:70562a2f7477e0354fd964ac2804e49fe7c4df0539abd975b12ee919c0c97356",
+          "from": "1.53.0",
+          "hash": "sha256:5f6b2354c5d236ca36a7f9e1b348ff2f97eed88211596f2a6722fde7d620f692",
           "managed": true
         },
         ".claude/rules/devbook-domain.md": {
@@ -355,8 +355,8 @@
           "managed": true
         },
         ".agents/rules/devbook-tech.md": {
-          "from": "1.51.0",
-          "hash": "sha256:a1a247b80bd8e83a64b0b32b0b5f0a0b83cf36a8e7943977a0e2a58ed49817d5",
+          "from": "1.53.0",
+          "hash": "sha256:78a3f794d6209762f50130373fa381d5d7365552369d08385653aacda11e7639",
           "managed": true
         },
         ".claude/rules/devbook-tech.md": {

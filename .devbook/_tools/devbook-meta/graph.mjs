@@ -381,7 +381,7 @@ const DEBT_CHAPTER = `${ARCHITECTURE_PREFIX}11-risks-and-technical-debt.md`;
 // wrote under the old meaning, one confirmed move at a time.
 //
 // 47 moves a run's local evidence to `.evidence/` at the repository root, the
-// folder every evidence procedure writes and Spec Check, `pr-body`, and
+// folder every evidence procedure writes and Spec Check, `pr-evidence`, and
 // `publish-evidence` read. No chapter changes shape; `047-evidence-folder`
 // rewrites each adopted procedure still as it landed.
 //
@@ -1116,7 +1116,8 @@ export async function buildGraph(repoRoot, folders = null) {
 
     // The C4 model: the workspace's elements and views as nodes, its
     // containment and relationships as edges, and the `embeds`, `c4`, and
-    // `c4-touches` edges from the chapters, each checked against the rule.
+    // `c4-touches` edges from the chapters, each checked against the rule. The
+    // elements' code folders ride beside the nodes; `select.mjs` reads them.
     const c4 = await c4Graph(repoRoot, docs, nodes);
     for (const node of c4.nodes) nodes.set(node.id, node);
     edges.push(...c4.edges);
@@ -1142,7 +1143,7 @@ export async function buildGraph(repoRoot, folders = null) {
     }
     const trace = { testingLevel, cases: casesOf, journeys: journeysOf, derived: scenarios.derivedTests };
 
-    return { nodes: [...nodes.values()], edges, problems, ledes, unitRoots, scenarios: scenarios.register, trace };
+    return { nodes: [...nodes.values()], edges, problems, ledes, unitRoots, elementCode: c4.elementCode, scenarios: scenarios.register, trace };
 }
 
 /**

@@ -122,7 +122,8 @@ function routeOf(flow, kinds) {
 }
 
 const PHASES = {
-  "phase-update-base": "Update base", "phase-scope": "Scope", "phase-plan": "Plan", "phase-implement": "Implement",
+  "phase-update-base": "Update base", "phase-scope": "Scope", "phase-plan": "Plan", "phase-structure": "Structure",
+  "phase-reproduce": "Reproduce", "phase-implement": "Implement",
   "phase-review": "Review", "phase-build-test": "Build & test", "phase-verify": "Verify", "phase-spec-check": "Spec check",
   "phase-drafting": "Drafting", "phase-check-review": "Check review", "phase-create-pr": "Ready for review",
   "phase-report-back": "Report back", "phase-summary": "Summary",

@@ -247,6 +247,38 @@ for (const [name, overrides, needle, severity = "error"] of [
     const hit = graph.problems.find((p) => p.message.includes(needle));
     check(hit?.severity === severity, `${name} is ${severity === "error" ? "an error" : "a warning"}`, dump(hit ?? c4Problems(graph)));
 }
+
+// ── an element's own code folders ───────────────────────────────────────────
+
+{
+    const DB = 'db = container "Database" "Holds orders." "PostgreSQL"';
+    const inFile = ".devbook/architecture/c4/data.dsl";
+    const withCode = (code, extra = {}) => graphOf({ ...ws(DB, `${DB} {\n                properties {\n                    "code" "${code}"\n                }\n            }`), "src/data/a.sql": "x", "src/shared/a.sql": "x", ...extra });
+    const about = (graph) => graph.problems.filter((p) => p.message.includes("`shop.db`"));
+
+    const clean = await withCode("src/data, src/shared");
+    check(about(clean).length === 0, "an element naming folders that exist reads clean", dump(about(clean)));
+    check(JSON.stringify([...clean.elementCode]) === '[["c4:shop.db",["src/data","src/shared"]]]', "the folders ride beside the nodes, by element node id", dump([...clean.elementCode]));
+    const without = await graphOf(ws(DB, DB));
+    check(without.elementCode.size === 0 && dump(node(clean, "c4:shop.db")) === dump(node(without, "c4:shop.db")), "an element's node keeps its shape", dump(node(clean, "c4:shop.db")));
+
+    for (const [name, code, needle, severity] of [
+        ["a malformed folder", "../data", "`shop.db` has `code` entry \"../data\", which is not a repository-relative folder", "error"],
+        ["an empty entry", "src/data,", "`shop.db` has `code` entry \"\", which is not a repository-relative folder", "error"],
+        ["a file", "src/data/a.sql", "`shop.db` has `code` entry \"src/data/a.sql\", which is a file", "error"],
+        ["a missing folder", "src/gone", "`shop.db` has `code` entry \"src/gone\", and no such folder exists", "warning"],
+    ]) {
+        const found = about(await withCode(code));
+        check(found.length === 1 && found[0].severity === severity && found[0].message.startsWith(".devbook/architecture/workspace.dsl:9 ") && found[0].message.includes(needle), `${name} on an element is ${severity === "error" ? "an error" : "a warning"} naming its line`, dump(found));
+    }
+
+    const reopened = await graphOf({
+        ".devbook/architecture/workspace.dsl": WORKSPACE.replace('        customer -> shop.web "Browses"', '        !include c4/data.dsl\n        customer -> shop.web "Browses"'),
+        [inFile]: '!element shop.db {\n    properties {\n        "code" "src/gone"\n    }\n}\n',
+    });
+    check(about(reopened).length === 1 && about(reopened)[0].path === inFile && about(reopened)[0].message.startsWith(`${inFile}:3 `), "a folder named where the element is reopened is reported there", dump(about(reopened)));
+}
+
 // ── image views: the code level, in a building block's `## Structure` ─────
 
 {

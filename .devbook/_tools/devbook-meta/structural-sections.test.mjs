@@ -46,6 +46,16 @@ for (const [path, fileMeta] of [
     check(m.length === 1, `${path}: a chapter without a block is still reported`, dump(m));
 }
 
+// In a layer file the warning also names the home of a section that is no
+// technology, so nobody answers it with a block that invents one.
+{
+    const home = "belongs in `technology-graph.md`";
+    const tech = missing(".devbook/tech/backend.md", "rating: adopted\n");
+    check(tech.length === 1 && tech[0].message.includes(home), "a tech layer section without a block is pointed at technology-graph.md", dump(tech));
+    const ai = missing(".devbook/ai/01-plan.md", "rating: trial\ntype: stage\n");
+    check(ai.length === 1 && !ai[0].message.includes(home), "another folder's warning does not name technology-graph.md", dump(ai));
+}
+
 // Only the folder root's own file is structural: a same-named file deeper in
 // the tree is an ordinary document.
 check(!isStructuralDocument(".devbook/tech/sub/technology-graph.md"), "technology-graph.md below the tech root is not structural");

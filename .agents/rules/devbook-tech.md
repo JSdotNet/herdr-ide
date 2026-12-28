@@ -56,6 +56,9 @@ last — the order shown in the tree above. See
   - Explains the rating ladder and how to read/extend the graph.
   - Its `##` sections do **not** carry per-chapter metadata blocks; the file
     carries a file-level block only (same rule as a bounded context's `model.md`).
+  - Holds every section that is not one technology, such as a summary of what the
+    stack leaves out or holds back. In a layer file each `##` is a technology, and
+    a block added to such a section puts a technology in the graph that does not exist.
   - It is `tech/`'s root document, so it is the first file read in the folder.
 - **`_meta/*.json`** — Derived indexes for this folder, written only by
   `build.mjs --write`. Never hand-edited, never written in a session, never committed;
@@ -71,7 +74,7 @@ last — the order shown in the tree above. See
 ## <Technology Name>
 
 \`\`\`meta
-rating: candidate
+rating: adopted
 type: framework
 version: "9.0"
 depends-on: [".devbook/tech/shared.md#net-runtime"]
@@ -97,18 +100,21 @@ context to be understood, not a design document.
 
 ### rating
 
-Maturity of the technology **in this project**, on a tech-radar-style ladder:
+How settled the choice of this technology is **in this project**, on a
+tech-radar-style ladder. It rates the choice and never whether code uses it yet:
 
 | Value | Meaning |
 |---|---|
-| `candidate` | Named as the intended choice, not yet validated by real use. |
+| `candidate` | Proposed for its role. The choice is still open. |
 | `trial` | Being tried out in a limited, reversible way. |
-| `adopted` | In active use and the default choice for its role. |
+| `adopted` | The settled, default choice for its role, whether or not code uses it yet. |
 | `hold` | Kept but no longer expanded; avoid new usage. |
 | `retired` | No longer used; kept for history. |
 
-Early in a project most entries are legitimately `candidate`. The ladder is
-fixed; no repository configuration narrows or widens it.
+A repository that settles its stack before it writes code rates that stack `adopted`.
+A technology no manifest names yet keeps its rating and its chapter: missing use is
+no reason to lower one or remove the other. The ladder is fixed; no repository
+configuration narrows or widens it.
 
 **`rating` is required on every `tech/` block, with no value to omit.** A rating
 is a decision the branch makes, and being stated is its entire purpose: a

@@ -354,7 +354,16 @@ const cases = [
     ["an unclosed block", "workspace {\n!identifiers hierarchical\nmodel {\n", /never closed/, 3],
     ["an unknown workspace statement", wrap("").replace("model {", "configuration {\n}\nmodel {"), /`configuration` is outside the supported DSL subset inside `workspace`/, 3],
     ["an unknown model statement", wrap("!constant X 1"), /`!constant` is outside the supported DSL subset inside `model`/, 4],
-    ["`properties` in an element block", wrap("a = softwareSystem \"A\" {\nproperties {\n\"k\" \"v\"\n}\n}"), /`properties` is outside the supported DSL subset inside `softwareSystem`/, 5],
+    ["`properties` on a person", wrap("a = person \"A\" {\nproperties {\n\"code\" \"src\"\n}\n}"), /`properties` is outside the supported DSL subset inside `person`/, 5],
+    ["`properties` in the model", wrap("properties {\n\"code\" \"src\"\n}"), /`properties` is outside the supported DSL subset inside `model`/, 4],
+    ["`properties` in the workspace", wrap("").replace("model {", "properties {\n\"code\" \"src\"\n}\nmodel {"), /`properties` is outside the supported DSL subset inside `workspace`/, 3],
+    ["`properties` on a deployment node", wrap("deploymentEnvironment \"E\" {\nn = deploymentNode \"N\" {\nproperties {\n\"code\" \"src\"\n}\n}\n}"), /`properties` is outside the supported DSL subset inside `deploymentNode`/, 6],
+    ["`properties` on a relationship", wrap("a = person \"A\"\na -> a {\nproperties {\n\"code\" \"src\"\n}\n}"), /`properties` is outside the supported DSL subset inside `relationship`/, 6],
+    ["`properties` in a view", wrap("", "systemLandscape k {\nproperties {\n\"code\" \"src\"\n}\n}"), /`properties` is outside the supported DSL subset inside `systemLandscape view`/, 8],
+    ["`properties` with no block", wrap("a = softwareSystem \"A\" {\nproperties\n}"), /`properties` has no block/, 5],
+    ["a property with no value", wrap("a = softwareSystem \"A\" {\nproperties {\n\"code\"\n}\n}"), /`code` is no property/, 6],
+    ["a property with two values", wrap("a = softwareSystem \"A\" {\nproperties {\n\"code\" \"src/a\" \"src/b\"\n}\n}"), /`code` is no property/, 6],
+    ["a block inside `properties`", wrap("a = softwareSystem \"A\" {\nproperties {\n\"code\" \"src\" {\n\"k\" \"v\"\n}\n}\n}"), /`code` is no property/, 6],
     ["`description` in an element block", wrap("a = softwareSystem \"A\" {\ndescription \"d\"\n}"), /`description` is outside the supported DSL subset inside `softwareSystem`/, 5],
     ["`styles` in views", wrap("", "styles {\nelement \"Person\" {\nshape person\n}\n}"), /`styles` is outside the supported DSL subset inside `views`/, 7],
     ["an unknown view statement", wrap("a = softwareSystem \"A\"", "systemContext a k {\nanimation {\n}\n}"), /`animation` is outside the supported DSL subset inside `systemContext view`/, 8],
@@ -454,6 +463,48 @@ for (const [name, model, pattern] of [
 ]) {
     const r = parseWorkspace(wrap(model));
     check(reports(r, pattern), `problem: \`!element\` ${name}`, show(r.problems));
+}
+
+// ── `properties`: the folders that hold an element's code ───────────────────
+
+{
+    const r = parseWorkspace(wrap([
+        's = softwareSystem "S" {',
+        '    properties {',
+        '        "code" "src/Host"',
+        '        "owner" "Team A"',
+        '    }',
+        '    api = container "API" {',
+        '        properties {',
+        '            "code" "src/Api, src/Api Contracts"',
+        '            "Code" "src/Other"',
+        '        }',
+        '        orders = component "Orders" {',
+        '            properties {',
+        '                code src/Orders',
+        '            }',
+        '        }',
+        '    }',
+        '    db = container "DB"',
+        '    properties = container "Properties"',
+        '}',
+        '!element s.api {',
+        '    properties {',
+        '        "code" "src/Api, src/Late"',
+        '    }',
+        '}',
+    ].join("\n")));
+    const folders = (id) => el(r, id)?.code?.map(({ folder }) => folder);
+    check(r.problems.length === 0, "`properties` reads clean, other keys included", show(r.problems));
+    check(eq(folders("s"), ["src/Host"]) && eq(folders("s.api.orders"), ["src/Orders"]), "`code` names a system's and a component's folders", show(r.elements));
+    check(eq(folders("s.api"), ["src/Api", "src/Api Contracts", "src/Late"]), "a reopened element's folders add up, each once", show(el(r, "s.api")));
+    check(eq(el(r, "s.api")?.code?.map(({ line }) => line), [11, 11, 25]), "each folder keeps the line that names it", show(el(r, "s.api")));
+    check(!("code" in el(r, "s.db")), "an element that names no folder carries no `code`", show(el(r, "s.db")));
+    check(!!el(r, "s.properties"), "an element may be called `properties`", show(r.elements));
+}
+{
+    const r = parseWorkspace(wrap('a = softwareSystem "A" {\nproperties {\nfoo\n"code" "src/A,"\n}\n}\nb = person "B"'));
+    check(r.problems.length === 1 && eq(el(r, "a")?.code?.map(({ folder }) => folder), ["src/A", ""]) && !!el(r, "b"), "reading continues past a malformed property, and an empty entry is kept for the check", show(r));
 }
 
 // ── the lexer ───────────────────────────────────────────────────────────────

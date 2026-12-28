@@ -17,6 +17,10 @@ export const SELECT_BUDGET = 16_000;
 const LEDE_LENGTH = 140;
 const LINKS_SHOWN = 8;
 const CHOICE_LENGTH = 200;
+// The least of a list item that still says something, however many share the choice.
+const ITEM_LENGTH = 40;
+// A wholly bold paragraph of more words than this is a sentence, not a label.
+const LABEL_WORDS = 4;
 const MATCHED_LENGTH = 300;
 
 // How near a record's element is to the one that owns an impacted path. A record
@@ -115,17 +119,72 @@ function opensWithProse(lines, prose, headingLine) {
     return !(lines[end].trimEnd().endsWith(":") && next >= 0 && illustrates(next));
 }
 
+/** The items of the list that starts at `from`, each on one line without its marker; none when another block does. */
+function listItems(lines, from) {
+    const items = [];
+    let afterBlank = false;
+    let fence = null;
+    for (const line of lines.slice(from)) {
+        // An unindented line ends the item, and with it a fence nobody closed.
+        if (fence && /^\S/.test(line)) fence = null;
+        if (fence) {
+            const mark = /^\s*(`{3,}|~{3,})\s*$/.exec(line)?.[1];
+            if (mark?.startsWith(fence)) fence = null;
+            continue;
+        }
+        const opened = items.length ? /^\s+(`{3,}(?!.*`)|~{3,})/.exec(line) : null;
+        if (opened) {
+            fence = opened[1];
+            // What follows the fence explains the item, as after a blank line.
+            afterBlank = true;
+            continue;
+        }
+        const item = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line);
+        if (item) items.push(item[1].trim());
+        else if (line.trim()) {
+            if (!items.length || /^\s*(#{1,6}\s|`{3,}|~{3,})/.test(line) || (afterBlank && !/^\s/.test(line))) break;
+            // An item's later paragraphs explain it, so they are skipped to the next marker.
+            if (afterBlank) continue;
+            items[items.length - 1] += ` ${line.trim()}`;
+        }
+        afterBlank = !line.trim();
+    }
+    return items;
+}
+
+/**
+ * A section's first paragraph, with the items of the list after it when it only
+ * introduces them: it ends in a colon, or is no more than a bold label.
+ */
+function withItsList(first, lines, prose, headingLine) {
+    const label = /^\*\*([^*]+)\*\*[.:]?$/.exec(first)?.[1];
+    if (!/:(\*\*)?$/.test(first) && !(label && label.trim().split(/\s+/).length <= LABEL_WORDS)) return first;
+    const opens = (line) => line.trim() && first.startsWith(line.replace(/^\s*>\s?/, "").trim().replace(/\s+/g, " "));
+    let next = prose.findIndex((line, index) => index >= headingLine && opens(line));
+    while (prose[next]?.trim()) next++;
+    while (next < lines.length && !lines[next].trim()) next++;
+    const items = listItems(lines, next).map((item) => item.replace(/[.;:,]$/, ""));
+    if (!items.length) return first;
+    const whole = `${first} ${items.join("; ")}`;
+    if (whole.length <= CHOICE_LENGTH) return whole;
+    // An equal share each, so the first items do not use up the length.
+    const share = Math.floor((CHOICE_LENGTH - first.length + 1) / items.length) - 2;
+    return `${first} ${items.map((item) => shorten(item, Math.max(share, ITEM_LENGTH))).join("; ")}`;
+}
+
 /**
  * What a record decided, in its own words: the prose that opens its
  * `## Decision`, else that section's direct headings, else its first prose, else
  * the text under the title. A table or diagram that opens the section only
- * illustrates the choice, and so does its caption. Null when it has none of them.
+ * illustrates the choice, and so does its caption. Prose that only introduces a
+ * list brings its items along. Null when it has none of them.
  */
 function standingChoice(lines, headings) {
     const prose = proseLines(lines);
     const at = headings.findIndex(({ level, text }) => level === 2 && /^decision$/i.test(text));
     if (at >= 0) {
-        const first = chapterLede(prose, headings[at].line);
+        const lede = chapterLede(prose, headings[at].line);
+        const first = lede && withItsList(lede, lines, prose, headings[at].line);
         if (first && opensWithProse(lines, prose, headings[at].line)) return first;
         const rest = headings.slice(at + 1);
         const end = rest.findIndex(({ level }) => level <= 2);
@@ -138,21 +197,22 @@ function standingChoice(lines, headings) {
 }
 
 /**
- * The chapters whose `code` holds a path, by the longest folder that does: a
- * building block's or a context's, matched on whole segments.
+ * The chapters and C4 elements whose `code` holds a path, by the longest folder
+ * that does, matched on whole segments: a building block's, a context's, or an
+ * element's own.
  */
-function codeOwners(nodes, term) {
+function codeOwners({ nodes, elementCode }, term) {
     const target = term.toLowerCase();
     let owners = [];
     let longest = 0;
-    for (const node of nodes) {
-        if (node.type !== "file") continue;
-        for (const entry of asList(node.code)) {
+    const chapters = nodes.filter(({ type }) => type === "file").map(({ id, code }) => [id, asList(code)]);
+    for (const [id, folders] of [...chapters, ...elementCode]) {
+        for (const entry of folders) {
             const folder = String(entry).replaceAll("\\", "/").replace(/\/+$/, "");
             if (!`${target}/`.startsWith(`${folder.toLowerCase()}/`) || folder.length < longest) continue;
             if (folder.length > longest) owners = [];
             longest = folder.length;
-            owners.push({ node, folder });
+            owners.push({ id, folder });
         }
     }
     return owners;
@@ -160,10 +220,12 @@ function codeOwners(nodes, term) {
 
 /**
  * The records an impacted path leads to through the C4 model, each with the term
- * and how near its element is. Walks the graph's edges, not the identifiers: a
+ * and how near its element is: the one that names the path's folder, or the ones
+ * the chapter naming it links. Walks the graph's edges, not the identifiers: a
  * workspace may declare flat ones, which say nothing about what holds what.
  */
-function linkedRecords({ nodes, edges }, terms, records) {
+function linkedRecords(graph, terms, records) {
+    const { nodes, edges, elementCode } = graph;
     const byId = new Map(nodes.map((node) => [node.id, node]));
     const parents = new Map(edges.filter(({ type, source }) => type === "contains" && byId.get(source)?.type === "element").map(({ source, target }) => [target, source]));
     const holds = (outer, inner) => {
@@ -171,13 +233,14 @@ function linkedRecords({ nodes, edges }, terms, records) {
         return false;
     };
     const name = (id) => byId.get(id).element;
+    const elementsOf = (id) => (elementCode.has(id) ? [id] : edges.filter(({ type, source }) => type === "c4" && source === id).map(({ target }) => target));
     const claims = edges.filter(({ type, source }) => (type === "c4" || type === "c4-touches") && records.has(byId.get(source).path));
 
     const links = [];
     for (const term of terms) {
         if (!isPath(term) || isAddress(term)) continue;
-        for (const { node, folder } of codeOwners(nodes, term)) {
-            for (const { target: owned } of edges.filter(({ type, source }) => type === "c4" && source === node.id)) {
+        for (const { id, folder } of codeOwners(graph, term)) {
+            for (const owned of elementsOf(id)) {
                 for (const { type, source, target } of claims) {
                     const record = byId.get(source).path;
                     const link = (rank, how) => links.push({ record, term, rank, reason: `${type} ${name(target)}${how}, from ${folder}` });
