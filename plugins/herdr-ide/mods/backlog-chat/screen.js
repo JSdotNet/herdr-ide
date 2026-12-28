@@ -155,3 +155,17 @@ export const SCREEN_PAD = 8;
 // The screen card's height: every row, its padding and the 1 px end row, up to the most the
 // chat leaves it, past which it scrolls.
 export const screenHeight = (rows, line, most) => Math.min(rows * line + 2 * SCREEN_PAD + 1, most);
+
+// Claude's empty prompt while it holds queued messages (a narrow terminal wraps it).
+export const QUEUE_HINT = { test: (s) => s.replace(/[^a-z]/gi, "") === "Pressuptoeditqueuedmessages" };
+// What Claude's prompt holds, read off its screen: the lines between the last two rules, after "❯ ".
+export function promptText(screen) {
+  const lines = screen.split("\n");
+  const rules = [];
+  lines.forEach((l, i) => { if (/^\s*─{20,}\s*$/.test(l)) rules.push(i); });
+  if (rules.length < 2) return "";
+  const [a, b] = rules.slice(-2);
+  const text = lines.slice(a + 1, b).map((l) => l.replace(/^\s*❯?\s?/, "")).join("\n").trim();
+  // A fresh session's empty prompt shows a hint, `Try "fix typecheck errors"` (2.1.326): empty.
+  return /^Try "[^"\n]*"$/.test(text) ? "" : text;
+}
