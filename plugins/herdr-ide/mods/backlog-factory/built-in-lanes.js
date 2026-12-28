@@ -1,5 +1,8 @@
-// The order a run follows when its repository commits no .devbook/factory.json: delivery 1.50.0's
+// The order a run follows when its repository commits no .devbook/factory.json: delivery's
 // resources/factory/lanes.json, copied without its $schema since a mod reads only its own folder.
+// After a devbook update, copy it again and name the new release here: factory.test.mjs fails until then.
+
+export const RELEASE = "1.51.0";
 
 export const BUILT_IN = {
   "start": [
@@ -161,7 +164,7 @@ export const BUILT_IN = {
       "name": "Spec",
       "flow": "flow-spec",
       "kinds": [
-        "arc42",
+        "architecture",
         "domain",
         "tech",
         "design",

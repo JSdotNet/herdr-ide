@@ -1,7 +1,8 @@
 // The only checks that hold the plugin to Backlog's source (JSdotNet/Backlog): what a mod sends
-// Backlog and reads back, the plan file backlog-herdr writes for the IDE, and Backlog's copies of
-// files whose original is here. The plugin owns everything else it once copied — its theme
-// (theme/tokens.json), its texts and its devbook fixtures — and follows no Backlog file.
+// Backlog and reads back, the plan file backlog-herdr writes for the IDE, Backlog's copies of
+// files whose original is here, and the delivery lanes both copy from devbook, whose repository is
+// private. The plugin owns everything else it once copied — its theme (theme/tokens.json), its texts
+// and its devbook fixtures — and follows no Backlog file.
 //   node --test plugins/herdr-ide/tests/backlog-contract.test.mjs
 //
 // Backlog's source is read from BACKLOG_SOURCE, a Backlog checkout; unset, each check skips with its
@@ -14,12 +15,14 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readPlan } from "../mods/backlog-delivery/plan-file.js";
+import { BUILT_IN, RELEASE } from "../mods/backlog-factory/built-in-lanes.js";
 import { LANGUAGE, NO_EVIDENCE } from "../mods/backlog-notify/stages.js";
 
 const PLUGIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MOD_ACCESS = "src/App/Backlog.Channel.Mcp/McpModAccess.cs";
 const FENCE = "src/Core/Backlog.UI.Components/Feedback/RunStagesFence.cs";
 const QUESTIONS = "src/Modules/Sessions/Backlog.Modules.Sessions/ValidationQuestions.cs";
+const FACTORY = "src/Modules/Factory/Backlog.Modules.Factory/Contract";
 const PLAN_WRITER = "plugins/backlog-herdr/skills/execute-plan/assets/write-plan-file.mjs";
 // Backlog's copy -> its original in this plugin.
 const COPIES = {
@@ -108,6 +111,15 @@ test("what execute-plan writes is what the Plan tab and Projects read", { skip }
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+// Backlog pins its copy to a delivery release by hash. The two repositories need not update on the
+// same day, so the lanes are compared only while both name the same release.
+test("the built-in lanes are the ones Backlog copied from the same delivery release", { skip }, (t) => {
+  const { release } = JSON.parse(read(`${FACTORY}/release.json`));
+  if (release !== RELEASE) return t.skip(`Backlog copies delivery ${release}, the IDE ${RELEASE}`);
+  const { $schema, ...lanes } = JSON.parse(read(`${FACTORY}/lanes.json`));
+  assert.deepEqual(BUILT_IN, lanes);
 });
 
 for (const [copy, original] of Object.entries(COPIES)) {
