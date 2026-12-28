@@ -68,6 +68,7 @@ passed `herdr-app check` and opened on Windows (`../../docs/rehearsal.md`).
 | `main.js`, `stopped.js`, `stopped.test.mjs` | A tab whose Claude stopped shows the conversation its terminal is labelled with (`claude.session`), sends nothing to the shell left there, and offers Resume, which starts the launcher again in the same terminal (`node --test stopped.test.mjs`). |
 | `processes.js`, `screen.js` | The process walk and a dev container's command line (`processes.js`, new), and what Claude's prompt holds (`screen.js`), moved out of `main.js` unchanged. |
 | `main.js`, `auto-view.js`, `auto-view.test.mjs` | The switch between Chat and Terminal (`autoView`) moved to `auto-view.js`. It waits while herdr has listed no terminal yet, as a window starts, and a Claude listed before a switch to the Terminal shows still brings the chat back ([The chat](../../README.md#the-chat)) (`node --test auto-view.test.mjs`). |
+| `main.js`, `context-chip.js`, `context.js`, `context.test.mjs` | A context chip right of the model / effort dropdown: how full the session's context is, and on a click its breakdown as Claude Desktop's Context view, moved here from the Activity pane. `chat.context` is written from the same facts ([The context chip](../../README.md#the-context-chip)) (`node --test context.test.mjs`). |
 
 The shared keys the original writes (`chat.look`, `chat.views`, `chat.flipped`, …) keep their
 names, so a person moving from `claude-chat` keeps their chat settings. Run one of the two, not
