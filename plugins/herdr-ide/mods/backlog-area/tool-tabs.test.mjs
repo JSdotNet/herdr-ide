@@ -15,12 +15,29 @@ test("the panes report under one shared key", () => {
 });
 
 test("the key is the followed terminal, a question with no terminal, or the focused agent", () => {
-  assert.equal(toolKey({ terminal: "t1", tab: "a", from: "agents" }, "t9"), "t1");
-  assert.equal(toolKey({ terminal: "t1", tab: "a", from: "notifications", question: "q7" }, "t9"), "t1");
-  assert.equal(toolKey({ terminal: null, tab: null, from: "notifications", question: "q7" }, "t9"), "q:q7");
-  assert.equal(toolKey({ terminal: null, from: "agents" }, "t9"), "t9", "any other null pick follows focus, as today");
-  assert.equal(toolKey(null, "t9"), "t9");
-  assert.equal(toolKey(null, null), null);
+  const live = new Set(["t1", "t9"]);
+  assert.equal(toolKey({ terminal: "t1", tab: "a", from: "agents" }, "t9", live), "t1");
+  assert.equal(toolKey({ terminal: "t1", tab: "a", from: "notifications", question: "q7" }, "t9", live), "t1");
+  assert.equal(toolKey({ terminal: null, tab: null, from: "notifications", question: "q7" }, "t9", live), "q:q7");
+  assert.equal(toolKey({ terminal: null, from: "agents" }, "t9", live), "t9", "any other null pick follows focus, as today");
+  assert.equal(toolKey(null, "t9", live), "t9");
+  assert.equal(toolKey(null, null, live), null);
+});
+
+test("a pick whose terminal is gone gives way to the focused agent, as in every pane", async () => {
+  const live = new Set(["t52"]);
+  const gone = { terminal: "t4b", tab: "a", from: "agents" };
+  assert.equal(toolKey(gone, "t52", live), "t52");
+  assert.equal(toolKey(gone, null, live), null);
+  const key = toolKey(gone, "t52", live);
+  assert.deepEqual(shownTabs(["changes", "factory"], { changes: has("t52", false), factory: has("t52", true) }, key, "changes").tabs, ["factory"]);
+  const panes = ["changes/changes", "devbook/devbook", "artifacts/artifacts", "delivery/delivery", "evidence/evidence", "factory/factory"];
+  for (const pane of panes) {
+    const { followedAddress } = await import(`../backlog-${pane}.js`);
+    for (const picked of [gone, { ...gone, terminal: "t52" }, { ...gone, from: "notifications", question: "q7" }, null]) {
+      assert.equal(toolKey(picked, "t52", live), followedAddress(picked, "t52", live), pane);
+    }
+  }
 });
 
 test("a tab shows only when it is on and has content for the followed session", () => {
