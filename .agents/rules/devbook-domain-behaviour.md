@@ -148,9 +148,7 @@ heading kinds, paid once, and their anchors carry it —
 
 - One rule per chapter, in both files. A chapter holding three related rules
   cannot be checked, enforced, or accepted as one thing, and it is a chapter a
-  brief has to split before it can quote it. A requirement states its one rule
-  as a single SHALL sentence; an invariant as a single claim that is either
-  true or false, in the domain's own language.
+  brief has to split before it can quote it.
 - `Enforced at:` is the line prose loses, and every invariant chapter carries
   one. An invariant is what the type guarantees no matter who calls it, and
   *where* it is guaranteed is what tells an `apply-change` pass whether a guard
@@ -182,16 +180,6 @@ heading kinds, paid once, and their anchors carry it —
   longer holds is removed, not kept with a
   warning on it. An invariant with no
   scenarios is complete: its claim and its rejection code are the check.
-- `tests` entries are checked against the file they sit in: `unit` for an
-  invariant, `seam`, `integration`, or `e2e` for a requirement, and the derived
-  `e2e` for a requirement with a `Proved by:` case. A rule chapter with no
-  `tests`, a requirement backed only by unit tests, or an invariant backed only
-  by seam or end-to-end tests is reported — a warning below testing level 2, an
-  error from 2, per `devbook-chapter-tests.md`.
-- A requirement's test that ends in a title is named after one of its
-  `#### Scenario:` cases, as written or in snake_case; name drift warns below
-  testing level 3 and fails from 3, per `devbook-chapter-tests.md`.
-
 - On a `requirement` or `invariant` chapter, `aliases` holds the codes the rule
   is cited by elsewhere — a requirement code from the document it was captured
   from, a ticket key — not surface names: a rule is not a word of the language.
@@ -352,10 +340,3 @@ tests: unit:dotnet:<Ordering.Domain.Tests.IbanTests.TheRule>
 
 Enforced at: constructor (<SharedValueObjectName>)
 ```
-
-An invariant carries no scenario. Given/When/Then in the aggregate's event terms
-restates a claim like "the start date is not after the end date" three times
-over, and the unit test in `tests` already names the case. A requirement keeps
-its scenarios, read in the product's terms — a state, an action, an outcome —
-because it is a promise to someone outside the model and the scenario is how
-the promise is checked.

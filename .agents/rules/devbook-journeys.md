@@ -84,17 +84,9 @@ A product owner sets up the backlog of a new product, adds the first item and mo
 ## Where a journey lives
 
 **Journeys live in `scenarios.md`, beside the requirements they prove.** A
-journey is one end-to-end walk through the product: a `##` chapter typed
-`scenario` in the context's `scenarios.md`, with its `###` parts and their
-Given/When/Then steps. A requirement's case points at the part that proves it, so
-one journey proves the requirements of as many features as it walks through, and a
-feature or requirement points at a journey through `related` like at any other
-chapter. A journey sits in the context of the requirements it proves, and a part
-proves cases in that context only: a case another context promises is proved at
-`seam` there, or by a journey of its own. The check reports a `Proved by:` into
-another context's journey. Its runs sit beside
-the file, in `scenarios/<journey>/`; profiles and data sets live in
-`.devbook/scenarios/`, which holds no journey.
+requirement's case points at the part that proves it, so one journey proves the
+requirements of as many features as it walks through. A case another context
+promises is proved at `seam` there, or by a journey of its own.
 
 A split `scenarios.<name>.md` may hold several journeys: those of one subject, such as
 `scenarios.returns.md`. It may split once more into subpages, `scenarios.<name>.<page>.md`,

@@ -249,9 +249,6 @@ Early in adoption most entries are legitimately `candidate` or `trial`. Resist
 promoting a chapter to `adopted` because the tool is good; promote it when the
 **Adopted by** line says the team actually works this way.
 
-A `retired` chapter is never deleted. What was tried and abandoned is the part of
-this record nobody can reconstruct later.
-
 **`date` is the day the current rating was set.** Write it whenever `rating`
 moves on a chapter — when the trial started, when it was promoted, when it was
 retired — and leave it alone otherwise. It is what lets the picture show when a
@@ -372,12 +369,5 @@ domain chapter beside it.
   ever takes. A folder where nothing was ever demoted is a wish list.
 - **Record what was dropped.** Set `retired` and say why in the chapter's prose
   rather than deleting it.
-- **Register the tool in `tech/` first**, then link it with `depends-on`, never
-  `related`. Do not restate its version, vendor, or licence here — that
-  duplicates a fact with a version number attached, which is exactly the kind
-  that goes stale.
 - **Update `adoption-map.md`'s file table and diagram in the same change** that
   adds a chapter or moves one between stages or layers.
-- **Move `date` with `rating`.** The rating and the day it was set are one edit,
-  and **Moves up when** goes with them: write it when a chapter enters `trial`
-  or `candidate`, drop it when it reaches `adopted`.

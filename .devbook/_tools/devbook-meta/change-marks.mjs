@@ -7,16 +7,16 @@
 // the merge base of `HEAD` and `<ref>`. A row is `added` when its chapter does
 // not exist at the base, `changed` when its text outside the `meta` block
 // differs, and `test` when the text is the same but its `tests` links differ or
-// a changed line lies inside a test one of them names. A requirement or
-// invariant the base has and the working tree does not is listed as removed. No
-// test runner is called: `test-spans.mjs` finds a test by the names in its
-// selector.
+// a changed line lies inside a test one of them names, one its C# class inherits
+// included. A requirement or invariant the base has and the working tree does
+// not is listed as removed. No test runner is called: `test-spans.mjs` finds a
+// test by the names in its selector.
 
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { DEVBOOK_PREFIX, chapterText, expectedTestLevels, folderKindForPath, parseDocument, resolveType } from "./metadata.mjs";
-import { mayHold, readTests, testTarget } from "./test-spans.mjs";
+import { baseNames, hides, mayHold, readTests, readTypes, resolveBase, testTarget } from "./test-spans.mjs";
 
 export const CHANGE_VALUES = ["added", "changed", "test"];
 
@@ -56,11 +56,14 @@ const chapterAt = (markdown, slug) => parseDocument(markdown).chapters.find((ent
 
 /** A line that says nothing about which test it belongs to: blank, or closing punctuation. */
 const isFiller = (line) => /^[\s{}()[\];,]*$/.test(line);
+const CSHARP_FILE = /\.cs$/i;
 
 /**
- * One side of a changed file, as a check whether the change touched a target's
- * test there: `ranges` are the lines it added to the working tree's text, or
- * removed from the base's.
+ * One side of a changed file: `touches(target)`, whether the change touched the
+ * target's test there, and `typesHolding(name)`, the C# types of a file that
+ * holds the word, whose `declares(method)` says which methods the change touched.
+ * `ranges` are the lines the change added to the working tree's text, or removed
+ * from the base's.
  */
 function readSide(rel, text, ranges) {
     const lines = text.split("\n");
@@ -70,7 +73,50 @@ function readSide(rel, text, ranges) {
             for (let n = Math.max(first, from); n <= Math.min(last, to, lines.length); n++) if (!isFiller(lines[n - 1])) return true;
             return false;
         });
-    return (target) => spansOf(target).some(isTouched);
+    let types = null;
+    return {
+        touches: (target) => spansOf(target).some(isTouched),
+        typesHolding: (name) => {
+            if (!CSHARP_FILE.test(rel) || !text.includes(name)) return [];
+            types ??= readTypes(rel, text).map((type) => ({ ...type, declares: (method) => type.declares(method).map((one) => ({ ...one, isTouched: isTouched(one.lines) })) }));
+            return types;
+        },
+    };
+}
+
+/**
+ * Whether the change touched the test `method` that a class named `names`
+ * inherits, on one side: an ancestor's method counts unless a nearer class hides
+ * it. The parts of a type are read together, so `typesOf(name)` gives the types
+ * of every file that holds the word.
+ */
+async function touchesInherited(names, method, typesOf) {
+    const known = new Set();
+    const learn = async (name) => {
+        for (const type of await typesOf(name)) known.add(type);
+    };
+    await learn(names.at(-1));
+    const starts = [...known].filter((type) => type.isClass && type.isNamed(names));
+    for (const id of new Set(starts.map((type) => type.id))) {
+        const visited = new Set();
+        // What each class of the chain declares by that name, the nearest first.
+        const chain = [];
+        let parts = starts.filter((type) => type.id === id);
+        while (parts.length && !visited.has(parts[0].id)) {
+            visited.add(parts[0].id);
+            chain.push(parts.flatMap((type) => type.declares(method)));
+            const heirs = parts;
+            parts = [];
+            for (const heir of heirs) {
+                for (const name of baseNames(heir)) await learn(name);
+                parts = resolveBase(heir, [...known]).filter((type) => type.isClass);
+                if (parts.length) break;
+            }
+        }
+        const isHidden = (far, n) => chain.slice(0, n).some((nearer, k) => nearer.some((near) => hides(near, far, chain.slice(k + 1).flat())));
+        if (chain.some((declared, n) => n > 0 && declared.some((far) => far.isTouched && !isHidden(far, n)))) return true;
+    }
+    return false;
 }
 
 /**
@@ -78,10 +124,11 @@ function readSide(rel, text, ranges) {
  * `changed` lists the paths that differ from the base; `baseText(path)` and
  * `workText(path)` give a file's text at the base and in the working tree, or
  * null where it does not exist; `changedLines(path)` gives the lines that differ
- * as `{ base, work }`, each a list of `[first, last]` from 1. Returns `{ marks, removed }`: `marks` a Map from
+ * as `{ base, work }`, each a list of `[first, last]` from 1; `filesHolding(name)`
+ * gives the tracked C# files that hold a word. Returns `{ marks, removed }`: `marks` a Map from
  * a row's chapter to its change value, `removed` `[{ chapter, kind }]`.
  */
-export async function markChanges(graph, rows, { changed, baseText, workText, changedLines }) {
+export async function markChanges(graph, rows, { changed, baseText, workText, changedLines, filesHolding }) {
     const nodes = new Map(graph.nodes.filter((node) => node.type === "chapter").map((node) => [node.id, node]));
     const derivedOf = graph.trace?.derived ?? new Map();
     const changedSet = new Set(changed);
@@ -90,11 +137,40 @@ export async function markChanges(graph, rows, { changed, baseText, workText, ch
         if (!sides.has(rel)) {
             const lines = await changedLines(rel);
             const [work, base] = [await workText(rel), await baseText(rel)];
-            sides.set(rel, [...(work === null ? [] : [readSide(rel, work, lines.work)]), ...(base === null ? [] : [readSide(rel, base, lines.base)])]);
+            sides.set(rel, { work: work === null ? null : readSide(rel, work, lines.work), base: base === null ? null : readSide(rel, base, lines.base) });
         }
         return sides.get(rel);
     };
     const testFiles = changed.filter((rel) => !rel.startsWith(DEVBOOK_PREFIX));
+
+    const changedTypes = async (side, name) => {
+        const types = [];
+        for (const rel of testFiles) if (CSHARP_FILE.test(rel)) types.push(...((await sidesOf(rel))[side]?.typesHolding(name) ?? []));
+        return types;
+    };
+    // An unchanged file reads the same on both sides, and nothing in it is touched.
+    const unchanged = new Map();
+    const holding = new Map();
+    const unchangedTypes = async (name) => {
+        if (!holding.has(name)) holding.set(name, (await filesHolding(name)).filter((rel) => !changedSet.has(rel) && !rel.startsWith(DEVBOOK_PREFIX)));
+        const types = [];
+        for (const rel of holding.get(name)) {
+            if (!unchanged.has(rel)) unchanged.set(rel, readTypes(rel, (await workText(rel)) ?? ""));
+            types.push(...unchanged.get(rel));
+        }
+        return types;
+    };
+    /** Whether the change touched the C# test `target` names in a class it is inherited from. */
+    const isInheritedHit = async ({ runner, names }) => {
+        if (runner !== "dotnet" || names.length < 2) return false;
+        const method = names.at(-1);
+        for (const side of ["work", "base"]) {
+            // Without a changed method of that name no ancestor can hit, so no other file is read.
+            if (!(await changedTypes(side, method)).some((type) => type.declares(method).some((one) => one.isTouched))) continue;
+            if (await touchesInherited(names.slice(0, -1), method, async (name) => [...(await changedTypes(side, name)), ...(await unchangedTypes(name))])) return true;
+        }
+        return false;
+    };
 
     const marks = new Map();
     for (const row of rows) {
@@ -125,12 +201,13 @@ export async function markChanges(graph, rows, { changed, baseText, workText, ch
             let hit = false;
             for (const rel of testFiles) {
                 if (!mayHold(target, rel)) continue;
-                if ((await sidesOf(rel)).some((touches) => touches(target))) {
+                const { work, base } = await sidesOf(rel);
+                if (work?.touches(target) || base?.touches(target)) {
                     hit = true;
                     break;
                 }
             }
-            if (hit) {
+            if (hit || (await isInheritedHit(target))) {
                 marks.set(node.id, "test");
                 break;
             }
@@ -158,8 +235,8 @@ export async function markChanges(graph, rows, { changed, baseText, workText, ch
 /**
  * The diff against `ref` as `markChanges` reads it: the merge base of `HEAD`
  * and `ref`, every path the working tree changed against it — uncommitted and
- * untracked included, a rename as its two paths — and readers for both sides
- * and for the lines that differ.
+ * untracked included, a rename as its two paths — and readers for both sides,
+ * for the lines that differ, and for the files that hold a word.
  * Throws when git cannot resolve the base.
  */
 export function readBase(repoRoot, ref) {
@@ -196,6 +273,15 @@ export function readBase(repoRoot, ref) {
                 if (Number(workCount)) lines.work.push([Number(workFirst), Number(workFirst) + Number(workCount) - 1]);
             }
             return lines;
+        },
+        filesHolding: async (name) => {
+            try {
+                return list(["grep", "-l", "-z", "-w", "-F", "--no-color", "--no-full-name", "--no-recurse-submodules", "-e", name, "--", ":(icase)*.cs"]);
+            } catch (error) {
+                // Git exits 1 when no file holds the word.
+                if (error.status === 1) return [];
+                throw error;
+            }
         },
     };
 }
