@@ -14,8 +14,9 @@
 // The subset: `workspace`, `model`, `views`, `!identifiers hierarchical`,
 // `!include` of a relative file under the workspace's `c4/` folder; `!element`
 // reopening a system or container at the top of the model; `person`,
-// `softwareSystem`, `container`, `component`, `group`, `tags`; relationships with
-// description, technology, and tags; `deploymentEnvironment`, `deploymentNode`,
+// `softwareSystem`, `container`, `component`, `group`, `tags`; `properties` on a
+// system, container, or component, read for its `code` folders alone; relationships
+// with description, technology, and tags; `deploymentEnvironment`, `deploymentNode`,
 // `infrastructureNode`, `containerInstance`, `softwareSystemInstance`; the
 // six view kinds with key, scope, description, `title`, `include`, `exclude`,
 // `autolayout`, and a dynamic view's steps; and an `image` view on a component,
@@ -338,6 +339,7 @@ class Parser {
             if (word === "!identifiers" && !parent) { this.identifiers(s.parts, false); continue; }
             if (word === "!element") { this.reopen(s, parent, group); continue; }
             if (word === "tags" && parent && !s.block) { parent.tags.push(...splitTags(this.values(s.parts, 1, 1, "tags")[0])); continue; }
+            if (word === "properties" && s.parts.length === 1 && parent && parent.kind !== "person") { this.properties(s, parent); continue; }
             if (word === "group" && [null, "softwareSystem", "container"].includes(parent?.kind ?? null)) { this.group(s, parent, group, (g) => this.model(head, parent, g)); continue; }
             if (this.relationship(s, parent, null)) continue;
             const keyword = this.keyword(s.parts);
@@ -357,6 +359,26 @@ class Parser {
                 continue;
             }
             this.unknown(keyword ?? head, s.block, where);
+        }
+    }
+
+    // Every other key belongs to another tool. An empty folder is kept, so the
+    // check on the folders reports it.
+    properties(s, element) {
+        const head = s.parts[0];
+        if (!s.block) { this.report(head, "`properties` has no block, so it sets nothing."); return; }
+        for (const { parts, block } of this.block(head)) {
+            if (block) this.skip();
+            if (block || parts.length !== 2 || !parts.every(isValue)) {
+                this.report(parts[0], `\`${parts[0].text}\` is no property: each line of \`properties\` is one key and one value; it was skipped.`);
+                continue;
+            }
+            const [key, value] = parts;
+            if (key.text !== "code") continue;
+            element.code ??= [];
+            for (const folder of value.text.split(",").map((f) => f.trim())) {
+                if (!element.code.some((known) => known.folder === folder)) element.code.push({ folder, file: key.file, line: key.line });
+            }
         }
     }
 

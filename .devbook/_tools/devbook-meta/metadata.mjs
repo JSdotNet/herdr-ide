@@ -75,7 +75,6 @@ export const DEBT_SEVERITIES = ["low", "medium", "high", "critical"];
 export const DECISION_FOLDER = `${ARCHITECTURE_PREFIX}adr/`;
 export const HISTORY_FOLDER = `${DECISION_FOLDER}history/`;
 export const HISTORY_HEADER = ["Date", "Change", "Why"];
-export const HISTORY_MIGRATION = "051-history-files";
 
 /**
  * What a file under `architecture/adr/` is: a `record`, subfolders included, the
@@ -101,9 +100,10 @@ const historySection = (chapters) => chapters.find(({ level, text }) => level ==
 function historySectionIssues(relPath, markdown) {
     const section = historySection(parseDocument(markdown).chapters);
     if (!section) return [];
+    const target = historyPathOf(String(relPath).replace(/\\/g, "/"));
     return [{
         severity: "error",
-        message: `holds a \`## History\` section on line ${section.line} — a decision's history lives in ${historyPathOf(String(relPath).replace(/\\/g, "/"))}, so opening the record never loads it. Run \`${HISTORY_MIGRATION}\`, which moves the table. See ${ARCHITECTURE_RULE}.`,
+        message: `holds a \`## History\` section on line ${section.line} — a decision's history is a file of its own, so opening the record never loads it. Move the table to ${target} by hand. See ${ARCHITECTURE_RULE}.`,
     }];
 }
 
@@ -158,7 +158,7 @@ export function historyPairIssues(docs) {
             issues.push({
                 severity: "error",
                 path: relPath,
-                message: `${relPath} is the history of no record: ${recordPathOf(relPath)} does not exist. \`${HISTORY_MIGRATION}\` gives a history file its record's path below \`adr/\`, so move this one with its record. See ${ARCHITECTURE_RULE}.`,
+                message: `${relPath} is the history of no record: ${recordPathOf(relPath)} does not exist. Move it by hand to its record's path under ${HISTORY_FOLDER}. See ${ARCHITECTURE_RULE}.`,
             });
         }
         if (kind === "record" && kinds.get(historyPathOf(relPath)) !== "history" && !historySection(chapters)) {
@@ -2323,7 +2323,9 @@ export function validateDocument(relPath, markdown) {
             if (chapter.level > 1 && !section) {
                 issues.push({
                     severity: "warning",
-                    message: `${label} has no \`meta\` block. Add one if this heading is an addressable chapter for this folder.`,
+                    message: `${label} has no \`meta\` block. ${kind === "tech"
+                        ? "Add one if this heading is a technology; a section that is not one belongs in `technology-graph.md`, whose sections carry no block."
+                        : "Add one if this heading is an addressable chapter for this folder."}`,
                 });
             }
             continue;

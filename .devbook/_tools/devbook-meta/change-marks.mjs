@@ -59,20 +59,35 @@ const isFiller = (line) => /^[\s{}()[\];,]*$/.test(line);
 const CSHARP_FILE = /\.cs$/i;
 
 /**
+ * Every place a range could stand and describe the same change. Lines added or
+ * removed between two that repeat have more than one: a test put above another
+ * reads as `[Fact]` to `}`, or as its own name to the next test's `[Fact]`, and
+ * git picks one. A test the change touched is touched in all of them.
+ */
+function placesOf([first, last, room], lines) {
+    const places = [[first, last]];
+    if (!room) return places;
+    for (let [from, to] = [first, last]; from > room[0] && lines[from - 2] === lines[to - 1]; ) places.push([--from, --to]);
+    for (let [from, to] = [first, last]; to < Math.min(room[1], lines.length) && lines[to] === lines[from - 1]; ) places.push([++from, ++to]);
+    return places;
+}
+
+/**
  * One side of a changed file: `touches(target)`, whether the change touched the
  * target's test there, and `typesHolding(name)`, the C# types of a file that
  * holds the word, whose `declares(method)` says which methods the change touched.
  * `ranges` are the lines the change added to the working tree's text, or removed
- * from the base's.
+ * from the base's, as `changedLines` gives them.
  */
 function readSide(rel, text, ranges) {
     const lines = text.split("\n");
     const spansOf = readTests(rel, text);
-    const isTouched = ([from, to]) =>
-        ranges.some(([first, last]) => {
-            for (let n = Math.max(first, from); n <= Math.min(last, to, lines.length); n++) if (!isFiller(lines[n - 1])) return true;
-            return false;
-        });
+    const places = ranges.map((range) => placesOf(range, lines));
+    const holds = ([first, last], [from, to]) => {
+        for (let n = Math.max(first, from); n <= Math.min(last, to, lines.length); n++) if (!isFiller(lines[n - 1])) return true;
+        return false;
+    };
+    const isTouched = (span) => places.some((equal) => equal.every((place) => holds(place, span)));
     let types = null;
     return {
         touches: (target) => spansOf(target).some(isTouched),
@@ -124,7 +139,9 @@ async function touchesInherited(names, method, typesOf) {
  * `changed` lists the paths that differ from the base; `baseText(path)` and
  * `workText(path)` give a file's text at the base and in the working tree, or
  * null where it does not exist; `changedLines(path)` gives the lines that differ
- * as `{ base, work }`, each a list of `[first, last]` from 1; `filesHolding(name)`
+ * as `{ base, work }`, each a list of `[first, last]` from 1, with `[from, to]`
+ * third when the other side has no line for it: the lines around it up to the
+ * next difference, which it may shift over; `filesHolding(name)`
  * gives the tracked C# files that hold a word. Returns `{ marks, removed }`: `marks` a Map from
  * a row's chapter to its change value, `removed` `[{ chapter, kind }]`.
  */
@@ -268,10 +285,20 @@ export function readBase(repoRoot, ref) {
             if (untracked.has(rel)) return { base: [[1, Infinity]], work: [[1, Infinity]] };
             const lines = { base: [], work: [] };
             const diff = git(["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--indent-heuristic", "--unified=0", "--inter-hunk-context=0", commit, "--", rel]);
-            for (const [, baseFirst, baseCount = "1", workFirst, workCount = "1"] of diff.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) {
-                if (Number(baseCount)) lines.base.push([Number(baseFirst), Number(baseFirst) + Number(baseCount) - 1]);
-                if (Number(workCount)) lines.work.push([Number(workFirst), Number(workFirst) + Number(workCount) - 1]);
-            }
+            // The lines a hunk covers on one side. With none, git names the line before it.
+            const cover = (first, count) => (count ? [first, first + count - 1] : [first + 1, first]);
+            const hunks = [...diff.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map(([, baseFirst, baseCount = "1", workFirst, workCount = "1"]) => ({
+                base: cover(Number(baseFirst), Number(baseCount)),
+                work: cover(Number(workFirst), Number(workCount)),
+            }));
+            const isEmpty = ([first, last]) => last < first;
+            hunks.forEach((hunk, n) => {
+                for (const [side, other] of [["base", "work"], ["work", "base"]]) {
+                    if (isEmpty(hunk[side])) continue;
+                    const room = [(hunks[n - 1]?.[side][1] ?? 0) + 1, (hunks[n + 1]?.[side][0] ?? Infinity) - 1];
+                    lines[side].push(isEmpty(hunk[other]) ? [...hunk[side], room] : hunk[side]);
+                }
+            });
             return lines;
         },
         filesHolding: async (name) => {

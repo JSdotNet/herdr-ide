@@ -6,9 +6,9 @@ description: Structure and authoring rules for the domain devbook folder, one fo
 # Domain documentation (`domain/`)
 
 `domain/` is the ubiquitous-language record of the domain model, organized by bounded context:
-what the business means, and what must hold. It describes the model the branch's code
-implements. A model not yet built waits in an open pull request, or in the change
-lane the repository adopted. Load the relevant
+what the business means, and what must hold. It describes the agreed model, which may be
+ahead of the code: a merged chapter the code does not implement yet is work to build. In a
+repository that adopted the change lane, a model not yet built waits there instead. Load the relevant
 context's chapters for domain work, and for implementation work that touches domain behaviour, an
 aggregate boundary, or naming.
 

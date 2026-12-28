@@ -2,7 +2,7 @@
 //
 // The history of `architecture/adr/<path>` is `architecture/adr/history/<path>`, a table headed
 // `Date | Change | Why`. A `## History` section left in a record and a history
-// file without its record are errors naming the migration. A record without a
+// file without its record are errors saying what to move by hand. A record without a
 // history file is a warning, and so is another header: a table written before the
 // header was fixed keeps validating until a person splits each row's reason out.
 // Contract 51.
@@ -55,12 +55,13 @@ test("a record beside its history file is clean", async () => {
     assert.deepEqual(await problems({ [RECORD]: record(), [HISTORY]: history(THREE) }), []);
 });
 
-test("a History section left in a record is one error naming the file and the migration", async () => {
+test("a History section left in a record is one error naming the file its table moves to by hand", async () => {
     const found = (await problems({ [RECORD]: record(`\n## History\n\n${fence()}\n${THREE}`) })).filter((p) => p.path === RECORD);
     assert.equal(found.length, 1, JSON.stringify(found));
     assert.equal(found[0].severity, "error");
     assert.match(found[0].message, /`## History` section on line 16/);
-    assert.ok(found[0].message.includes(HISTORY) && found[0].message.includes("051-history-files"));
+    assert.ok(found[0].message.includes(`Move the table to ${HISTORY} by hand`), found[0].message);
+    assert.ok(!found[0].message.includes("051-history-files"), found[0].message);
 });
 
 test("a heading in a fence, below level 2, or in a debt record is no History section", () => {
@@ -70,12 +71,14 @@ test("a heading in a fence, below level 2, or in a debt record is no History sec
     assert.deepEqual(historyIssues(`${ADR}/README.md`, record(`\n## History\n\n${THREE}`), { index: "root" }), []);
 });
 
-test("a history file without its record is an error naming the migration", async () => {
+test("a history file without its record is an error naming the folder it moves in by hand", async () => {
     const orphan = `${ADR}/history/0002-api.md`;
     const found = await problems({ [RECORD]: record(), [HISTORY]: history(THREE), [orphan]: history(THREE) });
     assert.equal(found.length, 1, JSON.stringify(found));
     assert.equal(found[0].severity, "error");
-    assert.ok(found[0].message.includes(`${ADR}/0002-api.md does not exist`) && found[0].message.includes("051-history-files"));
+    assert.ok(found[0].message.includes(`${ADR}/0002-api.md does not exist`), found[0].message);
+    assert.ok(found[0].message.includes(`Move it by hand to its record's path under ${ADR}/history/`), found[0].message);
+    assert.ok(!found[0].message.includes("051-history-files"), found[0].message);
 });
 
 test("a record without a history file is a warning", async () => {

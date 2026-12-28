@@ -130,10 +130,27 @@ It holds the elements, their relationships, and the views:
 | `->` relationship | One element using another, with what it does and over what technology. |
 
 Give every element a `description` of one line saying what it is. The workspace
-never holds prose, decisions, debt, or code paths: the chapter that embeds a view
-explains it, `adr/` and `tdr/` hold the reasons, and a building block's `code`
-field holds its folders. No element carries a DSL `properties` block, so a code folder
-has nowhere to go but `code`.
+never holds prose, decisions, or debt: the chapter that embeds a view explains it,
+and `adr/` and `tdr/` hold the reasons.
+
+Name an element's code folders in one place. An element with a `context.md` or a
+building block keeps them in that chapter's `code`. An element with neither, such as
+an app, a service, or a shared library, names them itself, in the `properties` of its
+`softwareSystem`, `container`, or `component`:
+
+```
+!element shop.web {
+    properties {
+        "code" "src/Web, src/Web.Contracts"
+    }
+}
+```
+
+List folders, never files, from the repository root, with forward slashes and a comma
+between two. The check holds them as it holds a chapter's `code`, and `--select` finds
+an element's decisions from either. Every other key belongs to another tool and is
+ignored. `!element` never reopens a component, so name a generated component's folder
+on the container that holds it.
 
 A `domain/` bounded context lives in the element that hosts it: a `container` when
 it ships as a service of its own, or a `component` of the container that hosts it as
@@ -223,18 +240,20 @@ which then gets its record.
 numbered per "Folder rules", and it always describes the standing choice. The
 number belongs to the concern: a new decision on it keeps the number. A new
 decision on a concern that already has a record changes that record: the choice is
-rewritten, the reasons and rejected alternatives are brought in line, and a row
-is added to its history file. Open a new file, with the next free number, only for a concern no record covers.
+rewritten, the reasons and rejected alternatives are brought in line, and its
+history follows, per "A record's history" below. Open a new file, with the next free number, only for a concern no record covers.
 Two concerns that are always decided together are one record; a record that
 keeps growing a second subject is two. A record for a concern the system no
-longer has says so in its standing choice and a history row; it is never
+longer has says so in its standing choice and its history; it is never
 deleted, and neither is its history.
 
 A repository that starts from a set of default records — its organization's,
-a template's — copies each in full with its number, changes the standing choice
-in place where its own differs, with a row in that record's history file saying
-why, and numbers its own concerns after them. A part of a default the repository does not use is one
-line with the reason. The copy keeps no link to the repository it came from.
+a template's — copies the full text of each with its number, never a summary:
+every section, rule, sample, alternative, and consequence. It changes the standing
+choice in place where its own differs, with the reason in the record's history,
+and numbers its own concerns after them. A part of a default the repository does
+not use is one line with the reason. The copy keeps no link to the repository it
+came from, and the default's history file is not copied.
 
 Each record, in this order:
 
@@ -268,25 +287,32 @@ question is how it came to stand.
 
 - The file is titled `# <record title> History`, and its `related` names the record.
 - It holds one table headed `| Date | Change | Why |`, newest first, one row per
-  decision: the date, what changed, and why in a clause. The bottom row is the
-  concern's first choice. The header is fixed, so a reader can list one concern's
-  decisions across every record.
-- Add the row in the same change that rewrites the standing choice, and set the
+  change to the decision itself: the date, what changed, and why in a clause. The
+  bottom row is the day the record was taken over from a set of defaults or written
+  for the repository, with its first choice. The header is fixed, so a
+  reader can list one concern's decisions across every record.
+- Never a row: moving or completing the text, renumbering, renaming, or restructuring
+  the record, updating a citation, levelling with a default without a changed choice, or build
+  progress, such as what was built or released.
+- Until the first version of the system is built, a record keeps that one row: a
+  choice revised before then is rewritten in place, in the record and in the row,
+  and the date stays.
+- From then on, add a row in the same change that rewrites the standing choice, and set the
   record's `date` to it. Create the file with a new record's first row, and move it
   with a record that moves.
 
 The check reports a `## History` section left in a record and a history file
-without its record as errors naming `051-history-files`. A record without a history
-file and a table with another header are warnings: a table written before the
-header was fixed keeps validating until a person splits each row's reason into its
-own column.
+without its record as errors that say where to move the table or the file by hand. A
+record without a history file and a table with another header are warnings: a table
+written before the header was fixed keeps validating until a person splits each row's
+reason into its own column.
 
 A proposed change to a concern lives in that record, on the branch of its pull
 request, in a `## Proposed` section stating the candidate choice against the
 standing one; while the pull request is open the host keeps the record's
 `proposed` state, and the record carries none. Decided, it folds into the choice
-and a history row and the section goes; declined, it becomes a history row
-saying so. A proposal never sits as a loose document beside the set.
+and its history and the section goes; declined, it changes no choice, so it becomes
+an entry in `## Rejected`. A proposal never sits as a loose document beside the set.
 
 The `adr/` index lists every concern with its standing choice in one sentence, and
 `09-architecture-decisions.md` links to the index and restates nothing.

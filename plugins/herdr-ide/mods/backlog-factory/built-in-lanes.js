@@ -2,7 +2,7 @@
 // resources/factory/lanes.json, copied without its $schema since a mod reads only its own folder.
 // After a devbook update, copy it again and name the new release here: factory.test.mjs fails until then.
 
-export const RELEASE = "1.52.0";
+export const RELEASE = "1.53.0";
 
 export const BUILT_IN = {
   "start": [
@@ -21,17 +21,17 @@ export const BUILT_IN = {
         "dependency",
         "project"
       ],
-      "first": "plan",
+      "first": "structure",
       "steps": {
-        "plan": {
-          "phase": "phase-plan",
+        "structure": {
+          "phase": "phase-structure",
           "when": {
             "kinds": [
               "create"
             ]
           },
           "next": {
-            "planned": "implement",
+            "structured": "implement",
             "revise-scope": "scope",
             "skipped": "implement"
           }
@@ -100,8 +100,15 @@ export const BUILT_IN = {
       "kinds": [
         "defect"
       ],
-      "first": "implement",
+      "first": "reproduce",
       "steps": {
+        "reproduce": {
+          "phase": "phase-reproduce",
+          "next": {
+            "reproduced": "implement",
+            "revise-scope": "scope"
+          }
+        },
         "implement": {
           "phase": "phase-implement",
           "next": {

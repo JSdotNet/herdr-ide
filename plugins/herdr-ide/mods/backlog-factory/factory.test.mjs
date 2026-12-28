@@ -55,10 +55,11 @@ test("the built-in lanes read in the order a run meets them", () => {
   const map = mapOf(BUILT_IN);
   assert.deepEqual(map.start, ["Update base", "Scope"]);
   assert.deepEqual(map.lanes.map((l) => [l.name, l.route]), [["Feature", "other kinds"], ["Bug", "defect"], ["Spec", "flow-spec"]]);
-  assert.deepEqual(map.lanes[0].steps.map((s) => s.name), ["Plan", "Implement", "Review", "Build & test", "Verify", "Spec check", "Ready check",
+  assert.deepEqual(map.lanes[0].steps.map((s) => s.name), ["Structure", "Implement", "Review", "Build & test", "Verify", "Spec check", "Ready check",
     "Personal Validation", "Ready for review", "Report back", "Summary"]);
   const step = (id) => map.lanes[0].steps.find((s) => s.id === id);
-  assert.equal(step("plan").note, "create only");
+  assert.equal(step("structure").note, "create only");
+  assert.equal(map.lanes[1].steps[0].name, "Reproduce");
   assert.equal(loopText(step("review")), "back to Implement, 3 rounds");
   assert.equal(loopText(step("ready")), "back to Implement, 2 rounds");
   assert.equal(loopText(step("personal-validation")), null, "a revise is the person's, not a loop");

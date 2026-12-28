@@ -231,6 +231,61 @@ test("a Decision that opens with an image gives its headings, never the image's 
     assert.deepEqual(await choices(files), { "0001": "Fly at dawn; Land at dusk", "0002": "We fly daily." });
 });
 
+test("a Decision that opens with a lead-in or a bold label gives the list after it", async () => {
+    const files = {
+        [`${ADR}/0001-colon.md`]: record("Colon", "A zeppelin lead.\n\n## Decision\n\n**Keep**, both:\n\n1. **Dawn flights.** They leave\n   on time.\n\n   Fog\n   delays them.\n\n2) Dusk landings\n\nThe rest goes."),
+        [`${ADR}/0002-label.md`]: record("Label", "A zeppelin lead.\n\n## Decision\n\n**Flights.**\n\n- Fly at dawn.\n* Land at dusk.\n\n**Crew.**\n\n- Two pilots."),
+        [`${ADR}/0003-bold-colon.md`]: record("Bold colon", "A zeppelin lead.\n\n## Decision\n\n**We keep:**\n\n+ Dawn flights\n\n## Consequences\n\n- Noise."),
+    };
+    assert.deepEqual(await choices(files), {
+        "0001": "**Keep**, both: **Dawn flights.** They leave on time; Dusk landings",
+        "0002": "**Flights.** Fly at dawn; Land at dusk",
+        "0003": "**We keep:** Dawn flights",
+    });
+});
+
+test("a fence inside a list item is stepped over, and one outside the list ends it", async () => {
+    const lead = "A zeppelin lead.\n\n## Decision\n\n**Keep**, both:\n\n1. Dawn flights:\n";
+    const files = {
+        [`${ADR}/0001-inside.md`]: record("Inside", `${lead}\n   \`\`\`sh\n   - not an item\n\n   # not a heading\n   \`\`\`\n\n2. Dusk landings`),
+        [`${ADR}/0002-nested-mark.md`]: record("Nested mark", `${lead}   ~~~~\n   ~~~\n   - not an item\n   ~~~~\n   This explains it.\n2. Dusk landings`),
+        [`${ADR}/0003-outside.md`]: record("Outside", `${lead}\n\`\`\`sh\nfly\n\`\`\`\n\n2. Dusk landings`),
+        [`${ADR}/0004-unclosed.md`]: record("Unclosed", `${lead}\n   \`\`\`sh\n   fly\n2. Dusk landings`),
+    };
+    assert.deepEqual(await choices(files), {
+        "0001": "**Keep**, both: Dawn flights; Dusk landings",
+        "0002": "**Keep**, both: Dawn flights; Dusk landings",
+        "0003": "**Keep**, both: Dawn flights",
+        "0004": "**Keep**, both: Dawn flights; Dusk landings",
+    });
+});
+
+test("a Decision that states its choice, or has no list after its lead-in, gives that paragraph alone", async () => {
+    const list = "\n\n- Fly at dawn.\n- Land at dusk.";
+    const files = {
+        [`${ADR}/0001-bold.md`]: record("Bold", `A zeppelin lead.\n\n## Decision\n\n**Every flight leaves from one field.**${list}`),
+        [`${ADR}/0002-plain.md`]: record("Plain", `A zeppelin lead.\n\n## Decision\n\nWe fly daily.${list}`),
+        [`${ADR}/0003-colon.md`]: record("Colon", `A zeppelin lead.\n\n## Decision\n\nWe fly daily:\n\nAt dawn.${list}`),
+        [`${ADR}/0004-label.md`]: record("Label", `A zeppelin lead.\n\n## Decision\n\n**Flights.**\n\n### Later${list}`),
+        [`${ADR}/0005-table.md`]: record("Table", `A zeppelin lead.\n\n## Decision\n\nWe fly by the table:\n\n${TABLE}${list}`),
+    };
+    assert.deepEqual(await choices(files), {
+        "0001": "**Every flight leaves from one field.**",
+        "0002": "We fly daily.",
+        "0003": "We fly daily:",
+        "0004": "**Flights.**",
+        "0005": "We fly by the table:",
+    });
+});
+
+test("long items after a lead-in share the length, so each one's opening shows", async () => {
+    const items = ["Dawn", "Noon", "Dusk"].map((time) => `- **${time} flights.** ${"They fly on and on. ".repeat(10)}`);
+    const files = { [`${ADR}/0001-long.md`]: record("Long", `A zeppelin lead.\n\n## Decision\n\n**Keep**, all three:\n\n${items.join("\n")}`) };
+    const choice = (await choices(files))["0001"];
+    assert.ok(choice.length <= 200, choice);
+    assert.match(choice, /^\*\*Keep\*\*, all three: \*\*Dawn flights\.\*\* .*…; \*\*Noon flights\.\*\* .*…; \*\*Dusk flights\.\*\* .*…$/);
+});
+
 test("a long standing choice is shortened", async () => {
     const files = { [`${ADR}/0001-long.md`]: record("Long", "A zeppelin flies on and on. ".repeat(40)) };
     const { decisions } = await select(["zeppelin"], { files });
@@ -271,6 +326,56 @@ test("a code folder matches whole path segments only", async () => {
     const files = { ...MODEL, [`${ADR}/0001-web.md`]: record("Web", "One.", "c4: [shop.web]\n") };
     assert.deepEqual((await select(["src/Shopping/Cart.cs"], { files })).decided, []);
     assert.deepEqual((await select(["src/Shop/Cart.cs"], { files })).decided, ["0001-web"]);
+});
+
+/** The model with folders on the database, which no chapter documents. */
+const withFolders = (folders) => ({
+    ...MODEL,
+    ".devbook/architecture/workspace.dsl": MODEL[".devbook/architecture/workspace.dsl"].replace(
+        '"Holds orders."', `"Holds orders." {\n                properties {\n                    "code" "${folders}"\n                }\n            }`
+    ),
+});
+const ON_BOTH = {
+    [`${ADR}/0001-web.md`]: record("Web", "One.", "c4: [shop.web]\n"),
+    [`${ADR}/0002-db.md`]: record("Db", "Two.", "c4: [shop.db]\n"),
+};
+
+test("a path no chapter's code holds finds the decisions on the element that names its folder", async () => {
+    const files = {
+        ...withFolders("db/schema, src/Data"),
+        ...ON_BOTH,
+        [`${ADR}/0003-holding.md`]: record("Holding", "Three.", "c4: [shop]\n"),
+        [`${ADR}/0004-touching.md`]: record("Touching", "Four.", "c4-touches: [shop.db]\n"),
+    };
+    const { stdout, decided, decisions } = await select(["src/Data/Orders.cs"], { files });
+    assert.deepEqual(decided, ["0002-db", "0004-touching", "0003-holding"]);
+    assert.match(decisions, /0002-db\.md\n {2}matched: c4 shop\.db, from src\/Data$/m);
+    assert.match(decisions, /0004-touching\.md\n {2}matched: c4-touches shop\.db, from src\/Data$/m);
+    assert.match(decisions, /0003-holding\.md\n {2}matched: c4 shop, which holds shop\.db, from src\/Data$/m);
+    assert.doesNotMatch(stdout, /no chapter names/);
+    assert.deepEqual((await select(["db/schema/orders.sql"], { files })).decided, ["0002-db", "0004-touching", "0003-holding"]);
+});
+
+test("a path neither a chapter nor an element names lists no decision and says so", async () => {
+    const { status, stdout } = await select(["lib/Mail/Send.cs"], { files: { ...withFolders("src/Data"), ...ON_BOTH } });
+    assert.equal(status, 0);
+    assert.match(stdout, /^decisions: 0 records$/m);
+    assert.match(stdout, /^no chapter names: lib\/Mail\/Send\.cs$/m);
+});
+
+test("the longest folder decides across chapters and elements, a tie counts both, and segments match whole", async () => {
+    const decided = async (folders, term) => (await select([term], { files: { ...withFolders(folders), ...ON_BOTH } })).decided;
+    assert.deepEqual(await decided("src/Shop/Data", "src/Shop/Data/Orders.cs"), ["0002-db"]);
+    assert.deepEqual(await decided("src", "src/Shop/Data/Orders.cs"), ["0001-web"]);
+    assert.deepEqual(await decided("src/Shop", "src/Shop/Data/Orders.cs"), ["0001-web", "0002-db"]);
+    assert.deepEqual(await decided("src/Data", "src/Database/Orders.cs"), []);
+});
+
+test("a folder named where an element is reopened counts beside the ones it was declared with", async () => {
+    const files = { ...withFolders("src/Data"), ...ON_BOTH };
+    const workspace = ".devbook/architecture/workspace.dsl";
+    files[workspace] = files[workspace].replace(/ {4}\}\n\}\n$/, '        !element shop.db {\n            properties {\n                "code" "src/Late"\n            }\n        }\n    }\n}\n');
+    for (const term of ["src/Data/Orders.cs", "src/Late/Orders.cs"]) assert.deepEqual((await select([term], { files })).decided, ["0002-db"], term);
 });
 
 test("without a workspace a path links nothing, and text still finds a decision", async () => {
