@@ -1428,7 +1428,7 @@ export default class Area extends View {
   // and count only, each count shown in every mode. A click selects that child of the menu-modes stack.
   // 24 px high, so it fits the 28 px every area header has.
   modesSwitch(t) {
-    const buttons = switcherButtons(tree(), shared(NEEDS_YOU), shared(REVIEWS), sources().on("questions"));
+    const buttons = switcherButtons(tree(), shared(NEEDS_YOU), shared(REVIEWS), sources().shows("questions"));
     return h_flex().id("menu-modes-switch").flex_1().min_w(0).p(2).gap(2).rounded(6).bg(t.background)
       .children(buttons.map((b) => h_flex().id(`menu-mode-${b.id}`).flex_auto().min_w(0).h(20).px(4).gap(4)
         .items_center().justify_center().rounded(5).whitespace_nowrap().text_size(11).cursor_pointer()
@@ -1444,7 +1444,7 @@ export default class Area extends View {
   // The collapsed Menu's icons under Expand: one per mode, its count under it; a click opens the
   // Menu in that mode.
   menuRailModes(t) {
-    return railButtons(tree(), shared(NEEDS_YOU), shared(REVIEWS), sources().on("questions")).map((b) => v_flex().id(`rail-mode-${b.id}`).w(28).py(4).gap(2)
+    return railButtons(tree(), shared(NEEDS_YOU), shared(REVIEWS), sources().shows("questions")).map((b) => v_flex().id(`rail-mode-${b.id}`).w(28).py(4).gap(2)
       .items_center().rounded(6).cursor_pointer().tooltip(b.label)
       .when(b.on, (el) => el.bg(t.selected).text_color(t.foreground))
       .when(!b.on, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))

@@ -39,6 +39,15 @@ test("the first read, asked for by every copy, looks once and applies nothing", 
   assert.deepEqual(w.values(), every("backlog"));
 });
 
+test("a kind shows nothing until the first read, so one set to Off is never drawn and then hidden", async () => {
+  for (const [file, shown] of [[saved({ questions: "off" }), false], [null, true]]) {
+    const sources = new SourceChoices({ read: async () => file, write: async () => {}, backlogSetUp: async () => true, share: () => {}, apply: async () => {} });
+    assert.equal(sources.shows("questions"), false, "not read yet");
+    await sources.start();
+    assert.equal(sources.shows("questions"), shown);
+  }
+});
+
 test("each kind goes off and on again, kept alone, told to the mods, then applied", async () => {
   const cleared = { questions: ["clear backlog.needsYou"], queue: ["clear backlog.queue"] };
   for (const kind of KINDS) {
@@ -139,4 +148,19 @@ test("a read with nothing new tells the mods nothing", async () => {
   const w = await windowOf({ file: saved({ queue: "off" }) });
   await w.sources.load();
   assert.deepEqual(w.log, []);
+});
+
+test("Backlog set up right after a look is found within a minute, though the next timer tick is left out", async () => {
+  const w = await windowOf({ backlog: false });
+  const tick = () => { w.clock += CHECK_MS; return w.sources.check(); };
+  w.clock += CHECK_MS - 5_000;
+  await w.sources.load(); // the Sources tab opens and looks
+  w.backlog = true;
+  const since = w.clock;
+  w.clock += 5_000;
+  await w.sources.check();
+  assert.equal(w.sources.setUp, false, "too close to the look");
+  await tick();
+  assert.equal(w.sources.setUp, true);
+  assert.ok(w.clock - since <= 60_000, `${w.clock - since} ms`);
 });
