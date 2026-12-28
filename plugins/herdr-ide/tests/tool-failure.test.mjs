@@ -101,7 +101,7 @@ function world(t, mode = "dry-run") {
   const root = path.join(user, ".config", "herdr-app", "herdr-ide");
   fs.mkdirSync(root, { recursive: true });
   fs.writeFileSync(path.join(root, "error-reporting.json"), JSON.stringify({ mode }));
-  const env = { ...process.env, USERPROFILE: user, HOME: user, HERDR_APP_HOME: "", HC_SESSION: "", BACKLOG_REVIEW: "" };
+  const env = { ...process.env, USERPROFILE: user, HOME: user, HERDR_APP_HOME: "", HC_SESSION: "", HC_TERMINAL_ID: "t7", BACKLOG_REVIEW: "" };
   const records = () => {
     const inbox = path.join(root, "errors", "inbox");
     return fs.existsSync(inbox) ? fs.readdirSync(inbox).map((f) => JSON.parse(fs.readFileSync(path.join(inbox, f), "utf8"))) : [];
@@ -117,6 +117,13 @@ test("the hook records and says nothing; with reporting off it only says nothing
     assert.deepEqual([r.status, r.stdout, r.stderr], [0, "", ""]);
     assert.equal(w.records().length, count);
   }
+});
+
+test("a session outside a herdr terminal records nothing", (t) => {
+  const w = world(t);
+  const r = hook(path.join(PLUGIN, "hooks", "tool-failure.mjs"), JSON.stringify(call(`node "${WALK}" read 1`, crash(WALK))), { ...w.env, HC_TERMINAL_ID: "" });
+  assert.deepEqual([r.status, r.stdout, r.stderr], [0, "", ""]);
+  assert.equal(w.records().length, 0);
 });
 
 // A copy of the plugin whose policy hook has a bug where it answers.

@@ -50,5 +50,6 @@ in `mods/`.
 | Theme | `theme/` |
 | Claude Launcher | `scripts/start-claude.ps1` |
 | Session Hooks | `hooks/` |
+| Error Reporter | `scripts/report-errors.mjs`, `scripts/error-record.mjs`, `scripts/error-draft.mjs`, `scripts/error-file.mjs`, and `unexpected.js` in each mod but `backlog-shaping` |
 | Review Skills | `skills/pr-walkthrough`, `skills/pr-review` |
 | Project Manager Skill | `skills/project-manager` |

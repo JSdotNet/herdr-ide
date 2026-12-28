@@ -113,7 +113,7 @@ export default class Agents extends View {
       stamp: () => shared(SOURCES_CHANGED)?.at,
       check: async (skills, previous) => installedFor(agentsFrom(props()?.agents, skills), (await loadSettings()).settings,
         { home: home(), readText: claudeFs.readText, exists: claudeFs.exists, previous }),
-      failed: unexpected,
+      failed: (_operation, e) => unexpected("read started skills", e),
     });
     if (checking()) return;
     this.readSkills(cx);

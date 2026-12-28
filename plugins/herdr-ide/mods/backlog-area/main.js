@@ -975,8 +975,8 @@ export default class Area extends View {
         .content(v_flex().w(240).p(4).gap(1).mt(4).rounded(8).bg(t.popover).border(1).border_color(t.border).children(options)));
   }
 
-  // GitHub account per repository: which account gh runs as for each shown repository. Only the
-  // review features read it; every other gh call runs as gh's active account.
+  // GitHub account per repository: which account gh runs as for each shown repository. The
+  // review features and the error reports read it; every other gh call runs as gh's active account.
   githubBlock(t) {
     const g = this.github;
     const repositories = shownOf(this.repos.repositories).map((r) => r.repository);
@@ -984,7 +984,7 @@ export default class Area extends View {
     const unsigned = ready ? repositories.filter((r) => choiceState(choiceFor(g.choices, r), g.accounts).signedIn === false) : [];
     return v_flex().id("github-accounts").flex_none()
       .child(sectionHeader(h_flex().flex_none(), "GitHub account per repository"))
-      .child(hint(t, "The gh account reviews read and post as. Active account is whichever gh has active. A token is never stored here: it is read from gh for each call."))
+      .child(hint(t, "The gh account reviews read and post as, and error reports are filed as. Active account is whichever gh has active; error reports are never filed as that one. A token is never stored here: it is read from gh for each call."))
       .when(!ready, (el) => el.child(hint(t, "Reading the repositories and gh's accounts…")))
       .when(ready && repositories.length === 0, (el) => el.child(h_flex().id("github-no-repositories").flex_none().px(8).pb(4).gap(8).items_center()
         .child(div().flex_1().min_w(0).text_size(11).text_color(t.muted).child("No repository is shown. Add the ones you work in on the Repositories tab."))

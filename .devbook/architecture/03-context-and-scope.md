@@ -18,4 +18,4 @@ Code session starts there. [Introduction and goals](01-introduction-and-goals.md
 | Watching a repository | The `backlog-herdr` plugin; without Backlog, the IDE's [own project manager](adr/0007-backlog-as-a-setting.md) |
 | Tending the Brain and tracking goals | The `backlog-tools` plugin |
 | The AI's work inside a session | Claude Code |
-| Pull requests and their review threads | GitHub |
+| Pull requests and their review threads, and this repository's issues | GitHub |

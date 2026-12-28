@@ -1616,7 +1616,7 @@ It is off until the person makes `<herdr app home>/herdr-ide/error-reporting.jso
 | `scripts/start-claude.ps1` | An error that ends the start | A refused option, no `claude` on `PATH`, and how `claude` itself ended |
 | The hooks (`hooks/`) | A bug in a hook's own code; its answer stays what it was | A hook that cannot start or runs out of time, which only Claude Code sees |
 | A session's failed `node` call | A bug in a script of the installed `pr-walkthrough` skill or of an installed mod of `mods.lock.json`, or a file of it that does not load | Every other failed call, a script that refuses, a person's own mod, and a checkout of this repository |
-| The mods, but Shaping and Factory | A bug in a mod's own code that one of its main catch blocks holds: a `TypeError`, `ReferenceError`, `RangeError` or `InternalError` with a line of a mod in its stack | A refusal, a program or a file that fails, Backlog being away, JSON that does not parse, and a folder or address herdr does not grant |
+| The mods, but Shaping | A bug in a mod's own code that one of its main catch blocks holds: a `TypeError`, `ReferenceError`, `RangeError` or `InternalError` with a line of a mod in its stack | A refusal, a program or a file that fails, Backlog being away, JSON that does not parse, and a folder or address herdr does not grant |
 
 Each mod reports through its `unexpected.js`, a copy of the top bar's
 (`tests/shared-copies.test.mjs`), which hands the error to `report-errors.mjs --entry` and says the same
@@ -1626,7 +1626,7 @@ that Projects and Reviews report and then pass on to herdr can give two drafts.
 
 `hooks/tool-failure.mjs` reads a session's failed calls, a `PostToolUseFailure` hook on `node` commands. It runs
 in the background, says nothing to the session, and keeps only the error's name, message and stack: not the command, nor
-the rest of the output. It works in every session that loads the plugin, in a herdr terminal or not.
+the rest of the output. It acts only in a herdr terminal (`HC_TERMINAL_ID` is set).
 
 `scripts/report-errors.mjs` does the work. The lock file installs it in `<herdr app home>/bin/` with its
 modules and a copy of the lock file, which says which mods are the IDE's. The top bar runs it every ten minutes, and the launcher at each session start. It keeps
@@ -1650,14 +1650,15 @@ all it knows in `<herdr app home>/herdr-ide/errors/`:
 - **Rejecting a draft.** Delete its file: that error is then never drafted or filed again. Its fingerprint stands in
   `never` in `index.json`; take it out to undo this. An edit in a draft is not filed, and the next repeat overwrites it.
 - **What is filed.** In `auto`, `scripts/error-file.mjs` files each draft, never a held one, as the GitHub account the settings
-  dialog names for JSdotNet/herdr-ide, else `gh`'s active one. Each machine opens or reopens at most five issues a day (UTC).
+  dialog names for JSdotNet/herdr-ide. It never uses `gh`'s active one, because an issue shows who filed it: with none chosen
+  the drafts wait. The dialog offers the choice once JSdotNet/herdr-ide is on its Repositories tab. Each machine opens or reopens at most five issues a day (UTC).
   Drafts written during a `dry-run` are filed too, so read them before you switch.
 - **One issue per error.** A hidden marker with the fingerprint finds an issue that is already there. A repeat updates its
   text at most once a day, with the count of the machine that saw it, unless somebody edited it. An issue closed as completed
   is reopened when the error is seen again in the version that was on `main` when it closed, or a later one. One closed for
   another reason stays closed, and one that is deleted or moved is never filed again from that machine. Two people whose accounts may not
   label issues in the repository can each open an issue for the same error.
-- **When nothing can be filed**, the drafts wait and `filing` in `index.json` says why: GitHub is away, `gh` is not signed in,
+- **When nothing can be filed**, the drafts wait and `filing` in `index.json` says why: GitHub is away, `gh` is not signed in, no account is chosen,
   or a settings file with names cannot be read.
 - **Trials record nothing**: `HC_SESSION` is set, or `HERDR_APP_HOME` names another folder than
   `~/.config/herdr-app`.
@@ -1731,7 +1732,7 @@ agent can still be moved to the account that has it.
 | Permission mode: Accept edits, Auto or Don't ask | the long-running agents and project managers; separately, the entry sessions the orchestrator and execute-plan start in their worktrees, and a pull request's [review session](#the-review-session) | `--permission-mode acceptEdits`, `auto` or `dontAsk`; `auto` when nothing is set. `bypassPermissions` is never offered, a stored one reads as `auto`, and the launcher refuses it. A review session always adds `--backlog-review --disallowedTools Edit,NotebookEdit,mcp__*` beside the profile's flags, whatever the profile says |
 | Read installed plugin files without asking, off by default | the same two profiles | `--settings <herdr app home>/backlog/plugin-cache-read.json`, a file allowing `Read(~/.claude/plugins/cache/**)` and nothing else, so a skill reads its plugin's files with the file-read tool without a prompt; under another account `plugin-cache-read-<id>.json`, allowing that account's `plugins/cache/**` |
 | Model and effort: Claude's, or an alias (Opus, Fable, Sonnet, Haiku) and a level (Low to Max) | each of the four long-running agents | `--model <alias>` and `--effort <level>` after the profile's flags, so a Start, a resume and a restored terminal keep them; none for Claude's, which is the account's own default. A pick in the chat's dropdown lasts for that session alone |
-| GitHub account per repository | the review features' gh calls, see [GitHub account per repository](#github-account-per-repository) | `GH_TOKEN` for that gh child process alone; nothing for any other start |
+| GitHub account per repository | the review features' gh calls and the filing of [error reports](#error-reports), see [GitHub account per repository](#github-account-per-repository) | `GH_TOKEN` for that gh child process alone; nothing for any other start |
 | Accounts, and who runs under which | see [Accounts](#accounts) | `--config-dir <the account's folder>`, before the mode; `--default-account` for Default chosen on purpose while accounts exist; nothing with no account |
 
 The switch is a settings file rather than `--add-dir`: an added folder the workspace trust does not
@@ -1834,10 +1835,10 @@ account** — whichever account gh has active, the default — and each github.c
 no entry. A chosen account gh no longer has, or has with a failing token, stays chosen and reads
 *no longer signed in*: it is never replaced by another.
 
-Only the review features use the choice; every other gh call runs as gh's active account, as
-before. They run gh through `runGh(repository, args)` in `mods/backlog-area/github-accounts.js`,
-copied into each mod or skill that needs it and as `scripts/github-accounts.mjs`, which no script
-imports at run time: only `tests/github-accounts.test.mjs` loads it. All copies are held
+Only the review features and the [error reports](#error-reports) use the choice; every other gh call
+runs as gh's active account. Error reports are filed as a chosen account only, never as the active one. They run gh through `runGh(repository, args)` in `mods/backlog-area/github-accounts.js`,
+copied into each mod or skill that needs it and as `scripts/github-accounts.mjs`, which
+`scripts/report-errors.mjs` imports. All copies are held
 byte for byte by `tests/shared-copies.test.mjs`:
 
 | Step | Does |
