@@ -256,9 +256,10 @@ only `hc ls`, `hc get`, `git rev-parse`, `git remote get-url`, `gh auth token`, 
 `gh pr view`, the last three as [the account chosen for the repository](#github-account-per-repository).
 What it concludes is in `assets/decide.mjs`. A missing `hc`, `git`, `gh` or GitHub login is named, and
 the rest is still read. Sessions are those the Projects menu lists: long-running agents, review sessions
-and its own tab are left out. A folder belongs to the repository its `origin` names, or without one to
-the repository named like the folder. `tests/project-manager.test.mjs` fails on any other command and on
-any file written.
+and its own tab are left out. An agent without its label is known by its `/loop` of a starting skill or
+one [set](#skills) in `<herdr app home>/backlog/sources.json`. A folder belongs to the repository its
+`origin` names, or without one to the repository named like the folder. `tests/project-manager.test.mjs`
+fails on any other command and on any file written.
 
 It never answers a session, starts or stops one, writes to GitHub, or changes a file or branch. The one
 thing it changes is a [note](#chapter-notes) the person left on its own session: it answers the note and

@@ -19,7 +19,8 @@
       "mods/backlog-notify/sources-settings.js",
       "mods/backlog-projects/sources-settings.js",
       "mods/backlog-queue/sources-settings.js",
-      "mods/backlog-topbar/sources-settings.js"
+      "mods/backlog-topbar/sources-settings.js",
+      "skills/project-manager/assets/sources-settings.mjs"
     ],
     "why": "The kinds of data, the jobs that run a skill, and the person's choice per kind and job."
   },
