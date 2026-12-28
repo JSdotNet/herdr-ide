@@ -8,6 +8,8 @@ import { settingsFrom } from "../mods/backlog-area/agent-settings.js";
 import { JOBS, choicesFrom, isSkill, skillChoicesFrom, skillsFrom, sourcesText } from "../mods/backlog-area/sources-settings.js";
 import { SourceChoices } from "../mods/backlog-area/source-choices.js";
 import { skillWarnings } from "../mods/backlog-area/started-skills.js";
+import { JobSkills } from "../mods/backlog-agents/job-skills.js";
+import { SourceFacts } from "../mods/backlog-session/session.js";
 
 const { default: Agents } = await import("../mods/backlog-agents/main.js");
 const { default: Projects } = await import("../mods/backlog-projects/main.js");
@@ -372,4 +374,19 @@ test("the Activity pane follows a replaced manager without its label, also after
   assert.equal(await idle(), true, "read again only once it changed");
   w.shared["backlog.sources"] = { at: 1 };
   assert.equal(await idle(), false);
+});
+
+test("both followers of the setting report what a read throws, and keep what they last read", async () => {
+  const bug = new TypeError("x is not a function");
+  const said = [];
+  const failed = (operation, e) => said.push([operation, e]);
+  const read = async () => { throw bug; };
+  const facts = new SourceFacts({ read, stamp: () => 1, setUp: async () => false, terminals: () => [{ address: "a", argv: ["claude", "/loop /mine"] }], failed });
+  facts.skills = ["/mine"];
+  await facts.refresh();
+  assert.equal(facts.changesNothing("a"), true);
+  const jobs = new JobSkills({ read, backlogSetUp: async () => true, stamp: () => 1, check: async () => new Map(), failed });
+  assert.equal(await jobs.readNow(), false);
+  assert.equal(jobs.unread, true);
+  assert.deepEqual(said, [["read started skills", bug], ["read started skills", bug]]);
 });

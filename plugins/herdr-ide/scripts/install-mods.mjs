@@ -31,7 +31,7 @@ import {
   stampText,
   targetOf,
 } from "../mods/backlog-area/mods-update.js";
-import { ExpectedFailure, recordError } from "./error-record.mjs";
+import { ExpectedFailure, loadFailure, recordError } from "./error-record.mjs";
 
 function parseArgs(argv) {
   const opts = { plugin: null, home: null, herdrApp: "herdr-app", json: false };
@@ -142,7 +142,9 @@ function check(herdrApp, folder) {
     : [herdrApp, ["check", folder]];
   try {
     const r = run(command, args);
-    return { ok: r.status === 0, output: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
+    const output = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim();
+    // herdr's words when its checker could not start, which says nothing about the mod.
+    return { ok: r.status === 0, output, expected: /^check did not run: /m.test(output) };
   } catch (e) {
     return { ok: false, output: String(e?.message ?? e), expected: e instanceof ExpectedFailure };
   }
@@ -156,8 +158,9 @@ export function install({ plugin, home, herdrApp = "herdr-app", onFault = () => 
     summary.errors.push(message);
     if (!(e instanceof ExpectedFailure)) onFault({ mod: null, message });
   };
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "backlog-herdr-mods-"));
+  let tempRoot = null;
   try {
+    tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "backlog-herdr-mods-"));
     summary.version = JSON.parse(fs.readFileSync(path.join(plugin, ".claude-plugin", "plugin.json"), "utf8")).version ?? null;
     const entries = copyOrder(lockEntriesFrom(fs.readFileSync(path.join(plugin, "mods.lock.json"), "utf8")));
     const fetch = fetcher(tempRoot);
@@ -192,7 +195,11 @@ export function install({ plugin, home, herdrApp = "herdr-app", onFault = () => 
   } catch (e) {
     failed(e);
   } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
+    try {
+      if (tempRoot) fs.rmSync(tempRoot, { recursive: true, force: true });
+    } catch (e) {
+      failed(e, `The temporary folder could not be removed: ${e.message}`);
+    }
   }
   return summary;
 }
@@ -200,9 +207,9 @@ export function install({ plugin, home, herdrApp = "herdr-app", onFault = () => 
 // Records one of the plugin's own failures, for report-errors.mjs. See ADR 0002.
 function recordFault({ mod, message }, pluginVersion, home) {
   const what = mod
-    ? { component: `mods/${mod}`, operation: "check", kind: "LoadError", stack: message }
-    : { component: "scripts/install-mods.mjs", operation: "install", kind: "InstallError" };
-  recordError({ ...what, message, urgent: true, pluginVersion }, { home });
+    ? loadFailure(mod, message)
+    : { component: "scripts/install-mods.mjs", operation: "install", kind: "InstallError", message, urgent: true };
+  recordError({ ...what, pluginVersion }, { home });
 }
 
 function main() {

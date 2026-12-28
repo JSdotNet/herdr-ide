@@ -358,12 +358,13 @@ export function changesNothing(terminal, skills = STARTING) {
 // What the pane takes from the person's sources: changesNothing for the terminal at an address, by
 // the skills they set, and whether Backlog is set up. read() answers the settings file's text or
 // null, stamp() the stamp of its last change, which finding Backlog later gives too, setUp()
-// whether Backlog is set up (./backlog-set-up.js), and terminals() herdr's.
+// whether Backlog is set up (./backlog-set-up.js), terminals() herdr's, and failed(operation, error)
+// is told what went wrong.
 export class SourceFacts {
-  constructor({ read, stamp, setUp, terminals }) {
+  constructor({ read, stamp, setUp, terminals, failed = () => {} }) {
     // `readStamp` is the stamp of the last read that succeeded, undefined before one did; `backlog`
     // is setUp's last answer, false before the first.
-    Object.assign(this, { read, stamp, setUp, terminals, skills: STARTING, readStamp: undefined, backlog: false });
+    Object.assign(this, { read, stamp, setUp, terminals, failed, skills: STARTING, readStamp: undefined, backlog: false });
   }
 
   // Whether the pane has its "Backlog entry" section: for an entry the session named, and without one
@@ -382,8 +383,9 @@ export class SourceFacts {
     try {
       this.skills = dispatcherSkillsOf(skillChoicesFrom(await this.read()));
       this.readStamp = stamp;
-    } catch {
+    } catch (e) {
       // What was last read stands.
+      this.failed("read started skills", e);
     }
     return this.backlog !== was;
   }

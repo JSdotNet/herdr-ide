@@ -7,7 +7,7 @@
 // Most failed calls belong to the work done in the session, so one is recorded only when
 //   - what it printed is a bug of an IDE script: an error of the engine with a line of that script's
 //     folder in its stack, or a file that does not load. The script is one of a skill of the installed
-//     plugin, or of an IDE mod in herdr's app home: a checkout of this repository is somebody's work,
+//     plugin, its installer or error reporter, or one of an IDE mod in herdr's app home: a checkout of this repository is somebody's work,
 //     and so is a person's own mod; and
 //   - the command names that script, by its path or its file name.
 // A script that refuses says so in a plain message, which is no bug. Only the error is recorded,
@@ -20,9 +20,14 @@ import { recordFailure } from "./own-failure.mjs";
 
 // Each run of characters has a limit, so that a long output is read in linear time.
 const FILE = String.raw`/[\w./-]{1,200}\.m?js`;
-const SKILL = String.raw`/plugins/cache/[^/"'\n]{1,100}/herdr-ide/(?<version>\d+\.\d+\.\d+)/(?<skill>skills/[\w-]{1,60})${FILE}`;
+const PLUGIN = String.raw`/plugins/cache/[^/"'\n]{1,100}/herdr-ide/(?<version>\d+\.\d+\.\d+)`;
+// The installer with the two files of a mod it reads, and the reporter with the files it is made of, in the plugin or in herdr's app home.
+const REPORTER = "report-errors|error-record|error-draft|error-file|github-accounts|versions";
+const SCRIPT = String.raw`(?:(?<installer>scripts/install-mods\.mjs|mods/backlog-area/(?:mods-update|versions)\.js)|scripts/(?:${REPORTER})\.mjs)`;
+const SKILL = String.raw`${PLUGIN}/(?:(?<skill>skills/[\w-]{1,60})${FILE}|${SCRIPT})`;
+const BIN = String.raw`/herdr-app/bin/(?:${REPORTER})\.mjs`;
 const MOD = String.raw`/herdr-app/mods/(?<mod>[\w-]{1,60})${FILE}`;
-const OWN = new RegExp(`${SKILL}|${MOD}`, "g");
+const OWN = new RegExp(`${SKILL}|${MOD}|${BIN}`, "g");
 // An error as node prints it: its name, a code, its message, and its stack.
 const PRINTED = /^([A-Z]\w*Error|Error)(?: \[(\w+)\])?: (.*)\n((?:[ \t]+at .*(?:\n|$))+)/gm;
 
@@ -35,7 +40,7 @@ export function failureOf({ tool_name: tool, tool_input: input, error, is_interr
   const command = plain(input.command);
   if (!/(?:^|[\s;&|(/"'])node(?:\.exe)?["']?\s/.test(command)) return null;
   // The IDE's files that a text names, top first.
-  const ownIn = (text) => [...text.matchAll(OWN)].filter(({ groups }) => groups.skill || mods.includes(groups.mod));
+  const ownIn = (text) => [...text.matchAll(OWN)].filter(({ groups }) => !groups.mod || mods.includes(groups.mod));
   const said = plain(error);
   const named = ownIn(command).length > 0 || ownIn(said).some(([file]) => command.includes(file.slice(file.lastIndexOf("/") + 1)));
   if (!named) return null;
@@ -50,7 +55,7 @@ export function failureOf({ tool_name: tool, tool_input: input, error, is_interr
     const at = ownIn(broken ? top : stack)[0]?.groups;
     if (!at) continue;
     return {
-      component: at.skill ?? `mods/${at.mod}`, operation: broken ? "load for a session" : "run by a session", kind, message,
+      component: at.skill ?? (at.mod ? `mods/${at.mod}` : `scripts/${at.installer ? "install-mods" : "report-errors"}.mjs`), operation: broken ? "load for a session" : "run by a session", kind, message,
       stack: broken ? `    at ${top}\n${stack}` : stack, urgent: broken, ...(at.version && { pluginVersion: at.version }),
     };
   }
@@ -68,8 +73,9 @@ async function main() {
     let raw = "";
     process.stdin.setEncoding("utf8");
     for await (const chunk of process.stdin) raw += chunk;
-    const failure = failureOf(JSON.parse(raw), installedMods());
-    if (failure) recordError(failure);
+    const input = JSON.parse(raw);
+    const failure = failureOf(input, installedMods());
+    if (failure) recordError({ ...failure, run: input.session_id });
   } catch (e) {
     await recordFailure("tool-failure.mjs", e);
   }

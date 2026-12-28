@@ -19,7 +19,7 @@ const url = (file) => `file:///${file.replace(/ /g, "%20")}`;
 // As node prints an uncaught error, and as Claude Code hands it to the hook.
 const crash = (file, line = "TypeError: Cannot read properties of null (reading 'acme')") =>
   `Exit code 1\nprivate output\n${url(file)}:12\r\n    code\r\n    ^\r\n\r\n${line}\r\n    at stepLines (${url(file)}:12:3)\r\n    at async node:internal/modules/esm/loader:647:26\r\n\r\nNode.js v24.0.0`;
-const call = (command, error, more = {}) => ({ tool_name: "Bash", tool_input: { command }, error, is_interrupt: false, ...more });
+const call = (command, error, more = {}) => ({ session_id: "s1", tool_name: "Bash", tool_input: { command }, error, is_interrupt: false, ...more });
 
 test("a bug in an installed script is recorded, without the command or the other output", () => {
   const got = failureOf(call(`node "${WALK}" read acme/secret#1`, crash(WALK)));
@@ -116,6 +116,7 @@ test("the hook records and says nothing; with reporting off it only says nothing
     const r = hook(path.join(PLUGIN, "hooks", "tool-failure.mjs"), JSON.stringify(call(`node "${WALK}" read 1`, crash(WALK))), w.env);
     assert.deepEqual([r.status, r.stdout, r.stderr], [0, "", ""]);
     assert.equal(w.records().length, count);
+    if (count) assert.equal(w.records()[0].run, "s1");
   }
 });
 
@@ -180,6 +181,30 @@ test("hooks.json runs the hook in the background, on failed node commands only",
     assert.equal(h.timeout, 60);
     assert.match(h.command, /hooks\/tool-failure\.mjs/);
   }
+});
+
+test("a bug in the installer or the reporter is recorded, wherever it runs from", () => {
+  const bin = "C:/Users/jane doe/.config/herdr-app/bin";
+  for (const [ran, broke, component, version] of [
+    [`${CACHE}/scripts/install-mods.mjs`, `${CACHE}/scripts/install-mods.mjs`, "scripts/install-mods.mjs", "1.2.3"],
+    [`${CACHE}/scripts/install-mods.mjs`, `${CACHE}/mods/backlog-area/versions.js`, "scripts/install-mods.mjs", "1.2.3"],
+    [`${CACHE}/scripts/report-errors.mjs`, `${CACHE}/scripts/error-file.mjs`, "scripts/report-errors.mjs", "1.2.3"],
+    [`${bin}/report-errors.mjs`, `${bin}/report-errors.mjs`, "scripts/report-errors.mjs", undefined],
+    [`${bin}/report-errors.mjs`, `${bin}/error-draft.mjs`, "scripts/report-errors.mjs", undefined],
+  ]) {
+    const got = failureOf(call(`node "${ran}" --json`, crash(broke)));
+    assert.deepEqual([got?.component, got?.pluginVersion], [component, version], broke);
+    assert.ok(publicFields(got, ["backlog-area"]).frames[0].file.endsWith(`/${broke.split("/").at(-1)}`), broke);
+  }
+  assert.equal(failureOf(call(`node "${bin}/mine.mjs"`, crash(`${bin}/mine.mjs`))), null);
+});
+
+test("every skill with a script, every hook and every script the hook names can be drafted", () => {
+  const holds = (folder) => fs.readdirSync(path.join(PLUGIN, folder), { recursive: true }).some((f) => /\.m?js$/.test(f));
+  const skills = fs.readdirSync(path.join(PLUGIN, "skills")).map((s) => `skills/${s}`).filter(holds);
+  assert.ok(skills.length > 1);
+  const hooks = fs.readdirSync(path.join(PLUGIN, "hooks")).filter((f) => f.endsWith(".mjs") && f !== "own-failure.mjs").map((f) => `hooks/${f}`);
+  for (const component of [...skills, ...hooks]) assert.ok(OTHER_COMPONENTS.includes(component), component);
 });
 
 test("every file a draft may name exists", () => {

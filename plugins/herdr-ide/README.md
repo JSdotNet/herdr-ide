@@ -1647,18 +1647,18 @@ It is off until the person makes `<herdr app home>/herdr-ide/error-reporting.jso
 
 | Source | Recorded | Left out |
 | --- | --- | --- |
-| herdr's error list (`herdr-app status`) | A mod of `mods.lock.json` or the `backlog` layout that fails | Every other mod, layout and settings file |
-| `scripts/install-mods.mjs` | A copy or a mod check that failed | An `ExpectedFailure`: no connection, and no `git` or `herdr-app` to run or none that ends within 60 seconds |
+| herdr's error list (`herdr-app status`) | An error that starts with a mod of `mods.lock.json` or with the `backlog` layout | Every other mod, layout and settings file, also when its error mentions one of ours, and herdr's watch on a mod's files |
+| `scripts/install-mods.mjs` | A copy or a mod check that failed, or its temporary folder. A failed check and herdr's own error for that mod count as one error | An `ExpectedFailure`: no connection, no `git` or `herdr-app` to run or none that ends within 60 seconds, and a check that herdr could not start |
 | `scripts/start-claude.ps1` | An error that ends the start | A refused option, no `claude` on `PATH`, and how `claude` itself ended |
 | The hooks (`hooks/`) | A bug in a hook's own code; its answer stays what it was | A hook that cannot start or runs out of time, which only Claude Code sees |
-| A session's failed `node` call | A bug in a script of the installed `pr-walkthrough` skill or of an installed mod of `mods.lock.json`, or a file of it that does not load | Every other failed call, a script that refuses, a person's own mod, and a checkout of this repository |
+| A session's failed `node` call | A bug in a script of the installed `pr-walkthrough` or `project-manager` skill, of the installer, of the error reporter, or of an installed mod of `mods.lock.json`, or a file of one that does not load | Every other failed call, a script that refuses, a person's own mod, and a checkout of this repository |
 | The mods, but Shaping | A bug in a mod's own code that one of its main catch blocks holds: a `TypeError`, `ReferenceError`, `RangeError` or `InternalError` with a line of a mod in its stack | A refusal, a program or a file that fails, Backlog being away, JSON that does not parse, and a folder or address herdr does not grant |
 
 Each mod reports through its `unexpected.js`, a copy of the top bar's
 (`tests/shared-copies.test.mjs`), which hands the error to `report-errors.mjs --entry` and says the same
 one at most every five minutes, and at most ten in that time. What the pane shows stays as it was. An
-error no catch block holds is herdr's to show, and is read from its error list when it stands there; the few
-that Projects and Reviews report and then pass on to herdr can give two drafts.
+error no catch block holds is herdr's to show, and is read from its error list when it stands there. One that
+a mod reports and then passes on to herdr can give two drafts.
 
 `hooks/tool-failure.mjs` reads a session's failed calls, a `PostToolUseFailure` hook on `node` commands. It runs
 in the background, says nothing to the session, and keeps only the error's name, message and stack: not the command, nor
@@ -1670,7 +1670,7 @@ all it knows in `<herdr app home>/herdr-ide/errors/`:
 
 | Path | Holds |
 | --- | --- |
-| `inbox/` | The errors recorded since the last run, whole and unredacted |
+| `inbox/` | The errors recorded since the last run, whole and unredacted, each with the herdr version and, where it is known, the window, terminal or session it happened in |
 | `index.json` | Each distinct error with its count, dates and last five full records; an error not seen for 30 days is dropped |
 | `drafts/<fingerprint>.md` | An issue as it would be filed |
 | `held/<fingerprint>.md` | An issue that would not be filed, with the reason on its first line |
@@ -1691,9 +1691,9 @@ all it knows in `<herdr app home>/herdr-ide/errors/`:
   Drafts written during a `dry-run` are filed too, so read them before you switch.
 - **One issue per error.** A hidden marker with the fingerprint finds an issue that is already there. A repeat updates its
   text at most once a day, with the count of the machine that saw it, unless somebody edited it. An issue closed as completed
-  is reopened when the error is seen again in the version that was on `main` when it closed, or a later one. One closed for
+  is reopened, with a comment, when the error is seen again in the version that was on `main` when it closed, or a later one. One closed for
   another reason stays closed, and one that is deleted or moved is never filed again from that machine. Two people whose accounts may not
-  label issues in the repository can each open an issue for the same error.
+  label issues in the repository can each open an issue for the same error, and so can two machines that file it at the same moment.
 - **When nothing can be filed**, the drafts wait and `filing` in `index.json` says why: GitHub is away, `gh` is not signed in, no account is chosen,
   or a settings file with names cannot be read.
 - **Trials record nothing**: `HC_SESSION` is set, or `HERDR_APP_HOME` names another folder than

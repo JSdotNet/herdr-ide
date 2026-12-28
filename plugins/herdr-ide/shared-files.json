@@ -96,6 +96,13 @@
     "why": "Agents and Projects follow the skills the person set by the same rules."
   },
   {
+    "original": "mods/backlog-area/versions.js",
+    "copies": [
+      "scripts/versions.mjs"
+    ],
+    "why": "The self-update and the filing of errors compare the plugin's versions alike."
+  },
+  {
     "original": "mods/backlog-area/github-accounts.js",
     "copies": [
       "mods/backlog-reviews/github-accounts.mjs",

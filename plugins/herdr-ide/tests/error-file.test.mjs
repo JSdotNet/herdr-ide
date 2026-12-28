@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { markerOf } from "../scripts/error-draft.mjs";
-import { NEW_PER_DAY, compareVersions, fileIssues, isUnedited } from "../scripts/error-file.mjs";
+import { issueOf, markerOf } from "../scripts/error-draft.mjs";
+import { NEW_PER_DAY, fileIssues, isUnedited } from "../scripts/error-file.mjs";
 import { ghAs, run } from "../scripts/report-errors.mjs";
 
 const NOW = new Date("2026-12-20T12:00:00Z");
@@ -52,6 +52,7 @@ function github({ issues = [], merges = [{ at: "2026-12-20T10:29:00Z", version: 
         .map((m) => ({ sha: m.version, committer: { login: "web-flow" }, commit: { message: "Merge pull request #5 from x/y\n\ntext" } }))]);
     }
     if (url.includes("/contents/")) return answer({ content: Buffer.from(JSON.stringify({ version: /ref=(.+)$/.exec(url)[1] })).toString("base64") });
+    if (url.includes("/comments") && method === "GET") return answer([comments.filter((c) => c.number === number)]);
     if (url.endsWith("/comments")) return answer(comments.push({ number, ...fields }));
     if (method === "PATCH") return answer(Object.assign(issues.find((i) => i.number === number), fields));
     if (method === "POST") {
@@ -137,6 +138,7 @@ test("a completed issue is reopened only for an error seen after it, in a versio
     ["a later version", {}, { pluginVersion: "1.10.0" }, true],
     ["an older installation", {}, { pluginVersion: "1.2.2" }, false],
     ["no version known", {}, { pluginVersion: null }, false],
+    ["a version with more behind it", {}, { pluginVersion: "1.2.3-jane's-laptop" }, false],
     ["last seen before it closed", { closed_at: "2026-12-20T11:30:00Z" }, {}, false],
     ["closed as not planned", { state_reason: "not_planned" }, {}, false],
     ["closed as a duplicate", { state_reason: "duplicate" }, {}, false],
@@ -157,6 +159,38 @@ test("the version of the fix is that of the last merge before the issue closed",
     await file(hub, { aaa: error({ pluginVersion }) });
     assert.equal(hub.issues[0].state, state);
   }
+});
+
+test("a reopened issue gets its comment in a later run when the first could not post it, and only once", async () => {
+  for (const [why, failure, left] of [
+    ["no answer, not posted", { code: 1, error: "bad gateway (HTTP 502)" }, 0],
+    ["no answer, but posted", { code: 1, error: "bad gateway (HTTP 502)", after: true }, 1],
+    ["refused", { code: 1, error: "no (HTTP 403)" }, 0],
+  ]) {
+    let down = true;
+    const hub = github({ issues: [closed("aaa")], fail: (method, url) => (down && method === "POST" && url.endsWith("/comments") ? failure : null) });
+    const errors = { aaa: error() };
+    assert.notEqual((await file(hub, errors)).error, null, why);
+    assert.deepEqual([hub.issues[0].state, hub.comments.length], ["open", left], why);
+    down = false;
+    await file(hub, errors, { now: later(25) });
+    await file(hub, errors, { now: later(50) });
+    assert.equal(hub.comments.length, 1, why);
+    assert.match(hub.comments[0].body, /recorded this error again, on 2026-12-20 in herdr-ide 1\.2\.3/);
+    assert.equal(errors.aaa.issue.owes, undefined);
+  }
+});
+
+test("an issue is found when somebody wrote above its text, but not by a marker inside a message", async () => {
+  const theirs = issueOf("aaa", error()).body;
+  const quoting = issueOf("ccc", error({ message: `x ${markerOf("bbb")}` })).body;
+  const hub = github({ issues: [
+    { number: 1, state: "open", body: `Seen on my laptop too.\r\n\r\n${theirs.replace(/\n/g, "\r\n")}`, labels: ["herdr-error"], user: "jane", repository_url: HERE },
+    { number: 2, state: "open", body: `${quoting}\n${markerOf("bbb")}\n`, labels: ["herdr-error"], user: "jane", repository_url: HERE },
+  ] });
+  const errors = { aaa: error(), bbb: error() };
+  assert.deepEqual((await file(hub, errors)).opened, [3]);
+  assert.equal(errors.aaa.issue.number, 1);
 });
 
 test("a reopened issue counts for the day before GitHub is asked", async () => {
@@ -267,13 +301,6 @@ test("without GitHub the first failure ends the run, and a late run starts no ca
   const slow = github();
   assert.match((await file(slow, errors, { clock: () => (t += 20_000) })).error, /out of time/);
   assert.equal(slow.issues.length, 0);
-});
-
-test("versions compare by number", () => {
-  assert.ok(compareVersions("0.9.0", "0.10.0") < 0);
-  assert.ok(compareVersions("1.0.0", "0.99.9") > 0);
-  assert.equal(compareVersions("1.0.0", "1.0.0"), 0);
-  assert.equal(compareVersions(null, "1.0.0"), null);
 });
 
 // --- the whole script, in a home of its own ---------------------------------------------------------
