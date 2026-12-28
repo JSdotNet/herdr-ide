@@ -5,6 +5,11 @@ on:
   push:
     branches:
       - main
+  # Auto-merge merges with GitHub's own token, and such a push starts no workflow.
+  # So main is checked every night, and by hand when needed.
+  schedule:
+    - cron: '0 3 * * *' # every day, 03:00 UTC
+  workflow_dispatch:
 
 permissions:
   contents: read
