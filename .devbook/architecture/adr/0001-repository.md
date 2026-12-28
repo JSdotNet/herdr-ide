@@ -61,12 +61,13 @@ related: [.devbook/architecture/02-constraints.md#optional-plugins, .devbook/arc
 - the terminal labels `backlog.agent`, `backlog.entry`, `backlog.repository`, `backlog.request` and `claude.session`.
 
 **A break shows late.** A change on one side can break the other without a red check on its pull
-request. A weekly contract check limits that to a week. It covers four things only:
+request. A weekly contract check limits that to a week. It covers five things only:
 
 - the names of the Backlog tools the mods call;
 - the words of the `run-stages` block that Backlog writes and the IDE reads;
 - the plan file;
-- the copies Backlog keeps of files whose original is here.
+- the copies Backlog keeps of files whose original is here;
+- the delivery lanes that both repositories copy from devbook, while they name the same release.
 
 **The IDE owns its look.** Its colours and texts are its own. They follow no Backlog file, no check
 compares them, and the two may drift apart.

@@ -5,7 +5,8 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BUILT_IN } from "./built-in-lanes.js";
+import { fileURLToPath } from "node:url";
+import { BUILT_IN, RELEASE } from "./built-in-lanes.js";
 import { FILE, describeDuration, followedAddress, isManager, laneRows, loopText, mapOf, parseFactory, phaseName, readFactory, repositoryOf, sourceText } from "./factory.js";
 
 const exec = (file, args) => new Promise((resolve) => execFile(file, args, (e, stdout, stderr) => resolve({ code: e ? e.code ?? 1 : 0, stdout, stderr })));
@@ -24,6 +25,15 @@ async function repository(t) {
 }
 
 const lane = (steps, more = {}) => mapOf({ lanes: { x: { name: "X", flow: "flow-code", kinds: ["defect"], first: Object.keys(steps)[0], steps, ...more } } }).lanes[0];
+
+const CONFIG = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../../../.devbook/config.json");
+
+// devbook's plugins share one version, and this repository's config records the release it adopted.
+test("the built-in lanes are copied from the devbook release this repository adopted", { skip: fs.existsSync(CONFIG) ? false : "an installed plugin has no repository around it" }, () => {
+  const adopted = JSON.parse(fs.readFileSync(CONFIG, "utf8")).components.devbook.pluginVersion;
+  assert.equal(RELEASE, adopted,
+    `copy plugins/delivery/resources/factory/lanes.json of devbook ${adopted} into built-in-lanes.js and set RELEASE`);
+});
 
 test("a project manager is known by its label, and names its repository", () => {
   const pm = { labels: { "backlog.agent": "project-manager", "backlog.repository": "acme/webshop" } };
