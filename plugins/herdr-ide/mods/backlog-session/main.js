@@ -35,10 +35,11 @@ import { readFile, readdir, exists } from "fs/promises";
 import os from "os";
 import { agents, appHome, checking, exec, focused, hc, home, layout, panes, readTextFile, run, setShared, shared, terminals, theme, window as app } from "herdr";
 import { claudeFoldersReader } from "./agent-settings.js";
+import { backlogSetUp } from "./backlog-set-up.js";
 import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import { design, fonts, hoverButton, hoverItem, message, palette } from "./backlog-theme.js";
 import {
-  Dispatchers, SELECTED, branchPullRequest, followedSessionFrom, foldSubagentText,
+  SELECTED, SourceFacts, branchPullRequest, followedSessionFrom, foldSubagentText,
   ASK_GITHUB_MS, COUNT_CHANGES_MS, changesFromShortstat, checksLook, createPrState, createPrText, diffBase, formatCount, ghArguments, githubTarget, labelledSession, looseChanges, paneShows, planBaseFinder, readToEnd, unread, unreadSession,
   prLook, prOpened, pullRequestFromGh, samePullRequest, sessionEntry, shouldAskGitHub, shownPullRequests, taskLook, withNewFiles, worktreeText,
 } from "./session.js";
@@ -155,7 +156,7 @@ export default class SessionSidebar extends View {
     this.copied = null;
     // The id of the hovered fact or pull request row, whose button shows (./backlog-theme.js hoverItem).
     this.hovered = null;
-    this.dispatchers = new Dispatchers({ read: () => readTextFile(sourcesPath(appHome())), stamp: () => shared(SOURCES_CHANGED)?.at, terminals });
+    this.sources = new SourceFacts({ read: () => readTextFile(sourcesPath(appHome())), stamp: () => shared(SOURCES_CHANGED)?.at, setUp: backlogSetUp, terminals });
     if (checking()) return;
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     cx.timer.after(50, (cx) => this.tick(cx));
@@ -243,6 +244,7 @@ export default class SessionSidebar extends View {
     if (!s.read) {
       s.entry = sessionEntry(s.facts, terminals().find((t) => t.address === address));
       s.read = true;
+      await this.sources.refresh();
       draw();
     }
     // Once a pull request is named the sub-agents are read at leisure: another may still open one.
@@ -254,16 +256,15 @@ export default class SessionSidebar extends View {
   // After the transcripts: the entry they name, what GitHub says of the pull request, and whether
   // it just appeared. The session is primed once this ends. Answers whether anything shown changed.
   async settle(s, address) {
-    const was = JSON.stringify(s.entry);
+    const [was, found] = [JSON.stringify(s.entry), await this.sources.refresh()];
     s.entry = sessionEntry(s.facts, terminals().find((t) => t.address === address));
     const entry = was !== JSON.stringify(s.entry);
-    await this.dispatchers.refresh();
-    const idle = this.dispatchers.changesNothing(address);
+    const idle = this.sources.changesNothing(address);
     const cleared = idle && (s.github !== null || s.changes !== null);
     if (cleared) Object.assign(s, { github: null, changes: null });
     const github = !idle && await this.readGitHub(s, address);
     const counted = !idle && await this.readChanges(s, address);
-    let changed = entry || cleared || github || counted || !s.primed;
+    let changed = entry || found || cleared || github || counted || !s.primed;
     const prs = idle ? [] : this.pullRequests(s);
     const urls = prs.map((pr) => pr.url);
     if (JSON.stringify(urls) !== JSON.stringify(s.prUrls)) {
@@ -853,14 +854,13 @@ export default class SessionSidebar extends View {
     const { facts, problem, problemTone } = this.shown;
     if (shows === "problem") return root.child(card.child(this.said(problem, problemTone)));
     return root.child(card
-      .child(this.entrySection(t))
-      .child(this.rule(t))
+      .when(this.sources.showsEntry(this.shown.entry), (el) => el.child(this.entrySection(t)).child(this.rule(t)))
       .child(this.environment(t, facts))
       .child(this.rule(t))
       .child(this.tasks(t, facts))
       .child(this.rule(t))
       .child(this.outputs(t, facts))
-      .when(this.shown.primed && !this.dispatchers.changesNothing(this.shown.address), (el) => el.child(this.rule(t)).child(this.changesSection(t)))
+      .when(this.shown.primed && !this.sources.changesNothing(this.shown.address), (el) => el.child(this.rule(t)).child(this.changesSection(t)))
       .when(Boolean(problem), (el) => el.child(this.said(problem, problemTone))));
   }
 }

@@ -14,6 +14,11 @@ const SLACK_MS = 1_000;
 export const NOT_FOUND = "Backlog was not found on this computer. What you have not chosen is off, and turns on once Backlog is set up.";
 export const OWN_MANAGER = "The project manager is herdr's own.";
 
+// What the pickup quotas say they limit; `setUp` is SourceChoices', false where Backlog was not found.
+export const pickupHint = (setUp) => (setUp === false
+  ? "How much an orchestrator may start and spend."
+  : "How much herdr picks up from Backlog's queue. Backlog's own limits hold beside these; the stricter wins.");
+
 // The shared value a kind's mod publishes, cleared when the kind goes off so no badge outlives it.
 const PUBLISHED = { questions: "backlog.needsYou", queue: "backlog.queue" };
 
@@ -51,7 +56,7 @@ export class SourceChoices {
   }
 
   // Whether what a kind draws may show: never before the first read, so a kind set to Off is not
-  // drawn for a moment as the window starts.
+  // drawn for a moment as the window starts, and one that could not be read opens no empty page.
   shows(kind) {
     return this.all !== null && this.on(kind);
   }

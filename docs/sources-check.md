@@ -18,6 +18,7 @@ was seen only in part is said with the check.
 | 8. The skill settings, and the four Backlog skills without the app | **Pass**, the running manager by a stand-in |
 | 9. Both test suites, no contract check skipped | **One known failure** in `plugins/herdr-ide`; no contract check skipped |
 | [10. The merged window](#10-the-merged-window), herdr-ide 0.91.2 | **Pass after a fix**: Resume did not bring a stopped session back. The two presses were made by a script, not by a mouse |
+| [11. What was not seen before](#11-what-was-not-seen-before), herdr-ide 0.92.4 | **Pass**: the question card, the names, a running manager set to Off, a merge order |
 | The person's `settings.json` and `layout-settings.json` | Unchanged |
 
 The window ran on a scratch `HERDR_APP_HOME` with an `HC_SESSION` of its own. Its sessions ran in this
@@ -83,7 +84,7 @@ part show.
 | [Sessions](sources-check/4-sessions-off.jpg) | no pane | yes |
 
 Not seen: the question card in a chat, entry titles in the Queue and Backlog's session titles. The queue
-was empty and no session of the window was known to Backlog.
+was empty and no session of the window was known to Backlog. [Check 11](#11-what-was-not-seen-before) saw all three.
 
 ## 5. All on again
 
@@ -130,7 +131,7 @@ all three skills as `herdr-ide:<name>`. It made one read, `look.mjs`, and report
 - no merge order, because none of the three is ready.
 
 It then scheduled its next round, as the skill says; the session was ended before that. So a suggested
-order for ready pull requests was not seen.
+order for ready pull requests was not seen here, but in [check 11](#11-what-was-not-seen-before).
 
 Compared before and after, these were the same: each open pull request's head commit, draft state, update
 time and number of comments and reviews, every remote and local branch, the worktrees, this checkout, and
@@ -154,7 +155,8 @@ The test skill `harmless-check` was in the scratch Claude folder, and the window
 
 For the two steps with a running agent, two signed-in test sessions of this check were given the labels
 herdr puts on a started agent. A Claude that is not signed in never reports, and herdr then rightly reads
-the project manager as stopped. So a manager started by the row itself and then set to Off was not seen.
+the project manager as stopped. So a manager started by the row itself and then set to Off was not seen here, but in
+[check 11](#11-what-was-not-seen-before).
 
 ### The four Backlog skills without the app
 
@@ -233,6 +235,38 @@ by the older launcher still has the fault until it is started again.
   then. `autoCollapse` in `tool-tabs.js` counts a collapse from before the start as the person's own. That is how it is written, so
   the tool tabs above were seen with the area open before the restart.
 
+## 11. What was not seen before
+
+Run on 2026-12-28 with herdr-ide 0.92.4, on the change that brings that version, with herdr-app 0.1.21 and hc 0.1.23. The window had a scratch
+`HERDR_APP_HOME` and an `HC_SESSION` of its own. Its Backlog was a stand-in with one made-up question, request,
+answer and session title; nothing of the person's Backlog was read.
+
+| Looked at | Seen |
+| --- | --- |
+| The question card in a chat | It stands over the box, and the header says *needs you*. With Questions off the card and both bells went |
+| Entry titles, with Entries off | *A made-up entry's title* became *Entry 12345678* in the Queue, and came back with Entries on |
+| Session titles, with Sessions off | The chat header took herdr's own title and the Queue the session's short id, and both came back |
+| Backlog closed | The bell's list says *Backlog could not be read. The bell in the top bar says why.*, and the chat says why over its box, also after switching to another session and back. Entries and Sessions set to Off meanwhile still took the names away |
+| No Backlog on the computer | No bell, no Queue, and no *Backlog entry* section in the Activity pane |
+| Backlog set up later | The section, the bells and the Queue were there within 40 seconds, without a restart |
+| A project manager started from its row, then set to Off | It ran a round of `herdr-ide:project-manager`. After Off its row stayed, and the row of a repository whose manager does not run was gone |
+| A suggested merge order | For three ready pull requests, two of them on one file: the third first, then those two, *because those two share files* |
+
+![Every source on, then Questions, Entries and Sessions off](sources-check/11-names-and-question.jpg)
+
+![Backlog closed, with Entries and Sessions off](sources-check/11-backlog-closed.jpg)
+
+![A manager that runs, then the same with the job Off](sources-check/11-manager-off.jpg)
+
+![No Backlog on the computer](sources-check/11-no-backlog.jpg)
+
+**How it was driven.** As in check 10, no mouse was used. Scratch copies of `backlog-area` and `backlog-projects`
+called what the buttons call, and ten mods got the stand-in's folder. The three ready pull requests came from a stand-in
+`gh`, for one round of herdr-ide 0.92.3's skill outside the window, because no repository had a ready one.
+
+**Not seen:** a mouse click on Off, Backlog, Start, Stop or an answer; the tooltip of Stop all agents and the text
+of the pickup quotas without Backlog; and the Answer command while `sources.json` cannot be read. Tests hold the last three.
+
 ## Found beside the checks
 
 - **A tool tab can stay away after a restart.** What each tool pane last reported outlives the window. When the
@@ -252,4 +286,4 @@ by the older launcher still has the fault until it is started again.
 | `settings.json` (SHA-256) | `30953ecd…e8bac5` | `30953ecd…e8bac5` |
 | `backlog/layout-settings.json` | does not exist | does not exist |
 
-The same two rows held before and after check 10. Every window, core and terminal this check started has been ended.
+The same two rows held before and after checks 10 and 11. Every window, core and terminal this check started has been ended.

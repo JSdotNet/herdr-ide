@@ -60,7 +60,8 @@ export const saved = (sources) => JSON.stringify({ sources });
 
 // A machine with Backlog set up and every kind on but those in `off`. `answers` holds each tool's
 // structured result, or a function of its arguments that gives one or throws. `turn(kind, value)`
-// changes the settings as the dialog does; `sent` is each tool requested.
+// changes the settings as the dialog does; `sent` is each tool requested and
+// `files` the machine's own.
 export function backlogWith(off, answers = {}) {
   const sources = Object.fromEntries(KINDS.map(({ id }) => [id, off.includes(id) ? "off" : "backlog"]));
   const w = machine({ [INSTALLED]: GRANTED, [FILE]: saved(sources) }, {
@@ -77,5 +78,5 @@ export function backlogWith(off, answers = {}) {
     w.files[FILE] = saved(sources);
     w.shared[SOURCES_CHANGED] = { at: ++at };
   };
-  return { client: client(), sent: w.sent, turn };
+  return { client: client(), sent: w.sent, turn, files: w.files };
 }

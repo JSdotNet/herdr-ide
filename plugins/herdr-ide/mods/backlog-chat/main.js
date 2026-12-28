@@ -28,7 +28,7 @@ import { BacklogClient } from "./sources.js";
 import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
 import { APPROVAL_SHOWN_MS, approveGate, boxUp, branchAndPullRequest, ownRun, placesReader } from "./gate.js";
 import { gateBar, gateKey, ownsGate } from "./gate-bar.js";
-import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, readSessions, readQuestions, bellSaysNone, pickBlocker, NO_CLAUDE, pinnedPrompts } from "./session.js";
+import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, readSessions, readQuestions, bellSaysNone, unreadNote, pickBlocker, NO_CLAUDE, pinnedPrompts } from "./session.js";
 import { claudeArgs, dockerExec, ownSession, processRuns, processTree } from "./processes.js";
 import { RESUME_MS, STOPPED_NOTE, STOPPED_TITLE, resumeIn, resumeWords, stoppedSession } from "./stopped.js";
 import { QUEUE_HINT, cleanScreen, promptGone, promptText, pickMono, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel, turnOver, screenHeight, SCREEN_LINE, SCREEN_PAD } from "./screen.js";
@@ -1550,16 +1550,16 @@ export default class ClaudeChat extends View {
           if (titles && JSON.stringify(titles) !== JSON.stringify(this.titles)) { this.titles = titles; cx.notify(); }
         } catch (e) {
           unexpected("read titles", e);
-          // The header keeps herdr's title; the question read below says what went wrong.
+          // The header keeps herdr's title; the next read tries again.
         }
       });
     }
-    // Another session shown: the last one's card goes at once, and its questions are read now.
+    // Another session shown: the last one's card goes at once, a failed read's note at the next answer.
     if (id !== this.bqFor) {
       this.bqFor = id;
       this.bqGen = (this.bqGen ?? 0) + 1;
       this.bqAt = 0;
-      this.showQuestions(cx, [], null);
+      this.showQuestions(cx, [], this.bqError);
     }
     if (!asks) this.bqAt = this.bqNext = 0;
     if (!id) return;
@@ -1589,8 +1589,7 @@ export default class ClaudeChat extends View {
   showQuestions(cx, questions, error) {
     const was = this.bq[0]?.id ?? null;
     const same = JSON.stringify(questions.map((q) => q.id)) === JSON.stringify(this.bq.map((q) => q.id)) && error === this.bqError;
-    this.bq = questions;
-    this.bqError = error;
+    Object.assign(this, { bq: questions, bqError: error });
     if ((questions[0]?.id ?? null) !== was) {
       this.bqPicked = []; this.bqProblem = null;
       this.bqText.set_value("");
@@ -4040,6 +4039,7 @@ export default class ClaudeChat extends View {
         .when(Boolean(chips), (el) => el.child(chips))
         .when(Boolean(status), (el) => el.child(status))
         .when(Boolean(gate), (el) => el.child(gate))
+        .when(Boolean(this.bqError) && !sub, (el) => el.child(div().id("bq-unread").px(4).truncate().text_size(px(12)).text_color(t.muted).tooltip(unreadNote(this.bqError)).child(unreadNote(this.bqError))))
         .when(Boolean(this.pasteNote), (el) => el.child(div().px(4).text_size(px(12)).text_color(t.muted).child(this.pasteNote)))
         .when(Boolean(this.pickNote), (el) => el.child(div().px(4).text_size(px(12)).text_color(t.accent).child(this.pickNote)))
         .when(images > 0 || attached.length > 0, (el) => el.child(h_flex().flex_wrap().gap(8).items_center().px(4).text_size(px(12)).text_color(t.muted)

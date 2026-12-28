@@ -1,7 +1,7 @@
 // node --test plugins/herdr-ide/mods/backlog-topbar/bell.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { backlogWith } from "../../tests/fixtures/backlog-machine.mjs";
+import { INSTALLED, backlogSetUp, backlogWith } from "../../tests/fixtures/backlog-machine.mjs";
 import { BellPoll, actionsOf } from "./bell.js";
 
 const question = (id) => ({ id, title: `Question ${id}`, createdAt: "2026-12-26T01:00:00Z", repository: "o/r" });
@@ -12,7 +12,7 @@ function bell(off, answers, published = null) {
   const state = { shared: published, raised: [], reported: [], drawn: 0, now: 1_000_000 };
   const poll = new BellPoll(b.client, {
     published: () => state.shared, share: (value) => { state.shared = value; }, raise: (t) => state.raised.push(t.title),
-    names: async () => ({ aliases: { "o/r": "Short" }, names: {} }), report: (operation) => state.reported.push(operation), now: () => state.now,
+    names: async () => ({ aliases: { "o/r": "Short" }, names: {} }), setUp: backlogSetUp, report: (operation) => state.reported.push(operation), now: () => state.now,
   });
   return { ...b, state, poll, tick: () => poll.tick(() => { state.drawn += 1; }) };
 }
@@ -83,4 +83,19 @@ test("a failure keeps the last list, waits before the next read, and goes at onc
   turn("questions", "off");
   await tick();
   assert.deepEqual([state.shared, poll.error], [null, null]);
+});
+
+test("the bar speaks of Backlog where it is set up, whatever is off, and once it is found later", async () => {
+  const off = bell(["questions", "entries", "queue", "sessions"], {});
+  await off.tick();
+  assert.equal(off.poll.backlog, true, "every source off");
+  const { files, tick, turn, poll } = bell(["questions"], {});
+  const settings = files[INSTALLED];
+  delete files[INSTALLED];
+  await tick();
+  assert.equal(poll.backlog, false, "without Backlog, one source chosen or not");
+  files[INSTALLED] = settings;
+  turn("questions", "off");
+  await tick();
+  assert.equal(poll.backlog, true);
 });

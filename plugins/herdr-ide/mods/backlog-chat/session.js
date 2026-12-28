@@ -114,6 +114,9 @@ export async function readQuestions(client, sessionId) {
   return listed && questionsFor(listed.questions, sessionId);
 }
 
+// What the chat says over its box while those questions cannot be read, or null.
+export const unreadNote = (error) => (error ? `Backlog's questions could not be read: ${error}` : null);
+
 // Whether the bell's published state (backlog.needsYou) says this session has nothing open, so
 // the chat need not ask Backlog. Null when it cannot tell: no bell, or Backlog unreadable.
 export function bellSaysNone(published, sessionId) {

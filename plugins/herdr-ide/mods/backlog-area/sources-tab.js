@@ -6,6 +6,8 @@ import { v_flex, h_flex, InputState } from "gpui-base";
 import { button as buttonStyle, message as messageStyle, sectionHeader } from "./backlog-theme.js";
 import { JOBS, OFF, RETRY_MS } from "./sources-settings.js";
 
+export { pickupHint } from "./source-choices.js";
+
 export class SourcesTab {
   // sources() answers the window's SourceChoices; hint, segmented and inputBox are the dialog's own;
   // warnings() answers { <job>: text } for the skills not found; skillsChanged() runs once a skill

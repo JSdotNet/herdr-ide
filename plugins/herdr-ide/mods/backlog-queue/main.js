@@ -77,9 +77,9 @@ export default class Queue extends View {
 
   refresh(cx) {
     cx.spawn(async (cx) => {
-      const was = this.on;
-      this.on = await this.client.follows("queue");
-      if ((await this.reader.forgetOff()) || this.on !== was) cx.notify();
+      const { on, redraw } = await this.reader.follow(this.on);
+      this.on = on;
+      if (redraw) cx.notify();
       if (!this.on) return this.clear();
       if (this.busy || Date.now() < this.nextAt) return;
       const run = (this.busy = Date.now());

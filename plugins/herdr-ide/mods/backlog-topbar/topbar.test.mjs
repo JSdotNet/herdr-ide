@@ -113,6 +113,8 @@ test("Stop all agents sets the IDE's Stop all; once on, the button releases it",
   assert.equal(stopButton(read({})).label, "Stop all agents");
   assert.equal(stopButton(read({})).on, true);
   assert.equal(stopButton(null).on, true);
+  assert.match(stopButton(read({}), true).tip, /Backlog's own kill switch/);
+  assert.doesNotMatch(stopButton(read({}), false).tip, /Backlog/, "with nothing read from Backlog");
   const on = stopButton(read({ stopAll: true }));
   assert.equal(on.label, "Release agents");
   assert.equal(on.on, false);
