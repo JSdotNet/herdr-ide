@@ -60,7 +60,7 @@ test('A person opens the board', async (t) => {
   const page = await fetch(`${url}/`);
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-type'), /^text\/html/);
-  assert.match(await page.text(), /<h1>Herd board · simulation<\/h1>/);
+  assert.match(await page.text(), /<h1>Herd board<\/h1>/);
 
   const cards = await (await fetch(`${url}/cards.json`)).json();
   const script = await (await fetch(`${url}/board.js`)).text();
@@ -77,10 +77,19 @@ test('A person sees the card count', async (t) => {
   const page = await (await fetch(`${url}/`)).text();
   assert.match(page, /<\/h1>\s*<p id="card-count"><\/p>/);
 
-  const cards = await (await fetch(`${url}/cards.json`)).json();
-  const script = await (await fetch(`${url}/board.js`)).text();
-  const served = await import(`data:text/javascript,${encodeURIComponent(script)}`);
-  assert.equal(served.cardCount(cards), '5 cards');
+  // Run the page's own script against a stand-in for the elements it fills.
+  const elements = {};
+  globalThis.document = { querySelector: (selector) => (elements[selector] ??= {}) };
+  t.after(() => delete globalThis.document);
+  const load = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (path) => load(new URL(path, url)));
+
+  const [, script] = page.match(/<script type="module">(.*?)<\/script>/s);
+  const board = new URL('./board.js', import.meta.url).href;
+  await import(`data:text/javascript,${encodeURIComponent(script.replace('./board.js', board))}`);
+
+  assert.equal(elements['#problem']?.textContent, undefined);
+  assert.equal(elements['#card-count'].textContent, '5 cards');
 });
 
 test("the page's own files are served with their type", async (t) => {
