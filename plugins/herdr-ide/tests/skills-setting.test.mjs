@@ -70,11 +70,13 @@ test("a chosen skill is looked for under every account that would run it, and th
 
 // --- 2. The Sources tab ---------------------------------------------------------------------------
 
-async function openTab({ files = {}, backlog = true, missing = {} } = {}) {
+// `locked` is how many of the settings file's first reads fail.
+async function openTab({ files = {}, backlog = true, missing = {}, locked = 0, sleep = null } = {}) {
   const w = windowWith(files);
   const told = [];
   const choices = new SourceChoices({
-    read: async () => w.files[SOURCES] ?? null, write: async (text) => { w.files[SOURCES] = text; },
+    read: async () => { if (locked > 0) { locked -= 1; throw new Error("locked"); } return w.files[SOURCES] ?? null; },
+    write: async (text) => { w.files[SOURCES] = text; },
     backlogSetUp: async () => backlog, share: (key) => told.push(key), apply: async () => told.push("apply"),
   });
   let looked = 0;
@@ -83,6 +85,7 @@ async function openTab({ files = {}, backlog = true, missing = {} } = {}) {
     sources: () => choices, hint: plain, segmented: plain, inputBox: (_t, state) => ({ node: { text: `[${state.value()}]`, parts: [] } }),
     warnings: async () => missing, skillsChanged: async () => { looked += 1; }, failed: (_operation, e) => { throw e; },
   });
+  if (sleep) w.cx.sleep = sleep;
   tab.read(w.cx);
   await w.settle();
   const draw = () => tab.draw({}).node;
@@ -109,6 +112,14 @@ test("the tab keeps a name, turns a job off and resets it, telling the mods and 
   assert.deepEqual(JSON.parse(t.w.files[SOURCES]).sources, { queue: "off" }, "the kinds stay");
   assert.deepEqual(t.told, ["backlog.sources", "backlog.sources", "backlog.sources"]);
   assert.equal(t.looked(), 4, "once at the opening and once per change");
+});
+
+test("a file that cannot be read says so in the tab, which opens once a retry reads it", async () => {
+  const t = await openTab({ files: { [SOURCES]: '{"skills":{"inbox":"off"}}' }, locked: 1 });
+  assert.equal(t.tab.loaded, true);
+  assert.deepEqual(t.row("inbox"), ["Tidy the inbox", "[]", "Reset", "Off"]);
+  const s = await openTab({ locked: Infinity, sleep: () => new Promise(() => {}) });
+  assert.deepEqual(textsOf(s.draw()), ["The sources cannot be read just now. They are read again every few seconds."]);
 });
 
 test("a name of another shape is refused with the reason, and not kept", async () => {

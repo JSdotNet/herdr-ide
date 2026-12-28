@@ -4,16 +4,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CHECK_MS, NOT_FOUND, SourceChoices } from "../mods/backlog-area/source-choices.js";
+import { RETRY_MS } from "../mods/backlog-area/sources-settings.js";
 
 const KINDS = ["questions", "entries", "queue", "sessions"];
 const saved = (sources) => JSON.stringify({ sources });
 
-// A window over one file. `log` is what it wrote, shared and applied, in order; `looks` counts the
-// looks for Backlog.
-async function windowOf({ file = null, backlog = true } = {}) {
-  const w = { file, backlog, looks: 0, clock: 1_000, log: [], applyFails: false };
+// A window over one file. `log` is what it wrote, shared and applied, in order; `looks` counts the looks
+// for Backlog. `locked` is how many of the next reads fail.
+async function windowOf({ file = null, backlog = true, locked = 0 } = {}) {
+  const w = { file, backlog, locked, looks: 0, clock: 1_000, log: [], applyFails: false };
   w.sources = new SourceChoices({
-    read: async () => w.file,
+    read: async () => {
+      if (w.locked === 0) return w.file;
+      w.locked -= 1;
+      throw new Error("locked");
+    },
     write: async (text, previous) => {
       if (w.file !== previous) throw new Error("the file changed");
       w.file = text;
@@ -94,6 +99,61 @@ test("a file that cannot be read just now leaves what was read", async () => {
   await w.sources.load();
   assert.equal(w.sources.on("queue"), false);
   assert.deepEqual(w.log, []);
+});
+
+test("a first read that fails counts nothing as chosen, and the retry applies what the file hides", async () => {
+  const w = await windowOf({ file: saved({ queue: "off" }), locked: 2 });
+  const nothingRead = () => assert.deepEqual([w.sources.unread, w.sources.all, w.sources.skills, w.sources.shows("sessions"), w.log], [true, null, null, false, []]);
+  nothingRead();
+  await w.sources.check();
+  assert.equal(w.locked, 1, "not at once");
+  w.clock += RETRY_MS;
+  await Promise.all([w.sources.check(), w.sources.check()]);
+  assert.equal(w.locked, 0, "one retry, however many copies tick");
+  nothingRead();
+  w.clock += RETRY_MS;
+  await w.sources.check();
+  assert.equal(w.sources.unread, false);
+  assert.deepEqual(w.values(), { ...every("backlog"), queue: "off" });
+  assert.deepEqual(w.log, ["apply"]);
+});
+
+test("a later read that fails is tried again, and what changed is applied then", async () => {
+  const w = await windowOf({ file: saved({ queue: "off" }) });
+  w.file = saved({ queue: "off", questions: "off" });
+  w.locked = 1;
+  await w.sources.load();
+  assert.deepEqual(w.values(), { ...every("backlog"), queue: "off" });
+  w.clock += RETRY_MS;
+  await w.sources.check();
+  assert.deepEqual(w.values(), { ...every("backlog"), queue: "off", questions: "off" });
+  assert.deepEqual(w.log, ["backlog.sources", "clear backlog.needsYou", "apply"]);
+  w.locked = 1;
+  w.clock += RETRY_MS;
+  await w.sources.check();
+  assert.equal(w.locked, 1, "no retry once it is read");
+});
+
+test("a missing file is no failed read: it chooses nothing, with no retry", async () => {
+  const w = await windowOf({ file: saved({ queue: "off" }) });
+  w.file = null;
+  await w.sources.load();
+  assert.deepEqual(w.values(), every("backlog"));
+  assert.equal(w.sources.failedAt, null);
+});
+
+test("a choice kept while a retry reads the file is not undone by it", async () => {
+  const w = await windowOf({ file: saved({ queue: "off" }), locked: 0 });
+  let answer;
+  const { read } = w.sources;
+  w.sources.read = () => new Promise((resolve) => { answer = resolve; });
+  const old = w.file;
+  const retry = w.sources.load();
+  w.sources.read = read;
+  assert.equal(await w.sources.choose("questions", "off"), null);
+  answer(old);
+  await retry;
+  assert.equal(w.sources.on("questions"), false);
 });
 
 test("without Backlog every kind stands on Off as not chosen, and one choice is saved alone", async () => {

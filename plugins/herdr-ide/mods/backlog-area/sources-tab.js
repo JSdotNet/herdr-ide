@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { button as buttonStyle, message as messageStyle, sectionHeader } from "./backlog-theme.js";
-import { JOBS, OFF } from "./sources-settings.js";
+import { JOBS, OFF, RETRY_MS } from "./sources-settings.js";
 
 export class SourcesTab {
   // sources() answers the window's SourceChoices; hint, segmented and inputBox are the dialog's own;
@@ -25,7 +25,8 @@ export class SourcesTab {
     }));
   }
 
-  // The file read again, so the tab shows it as it is and Backlog is looked for.
+  // The file read again, so the tab shows it as it is and Backlog is looked for. Read until it is once
+  // read: the tab has nothing to show or change before that.
   read(cx) {
     if (this.busy) return;
     this.busy = true;
@@ -33,6 +34,11 @@ export class SourcesTab {
     cx.spawn(async (cx) => {
       try {
         await this.sources().load();
+        while (this.sources().unread) {
+          cx.notify();
+          await cx.sleep(RETRY_MS);
+          await this.sources().load();
+        }
       } catch (e) {
         this.failed("apply sources", e);
         this.error = `Read, but not applied: ${String(e?.message ?? e)}. It applies on the next start.`;
@@ -120,7 +126,7 @@ export class SourcesTab {
   }
 
   draw(t) {
-    if (!this.loaded) return this.hint(t, "Reading the sources…");
+    if (!this.loaded) return this.hint(t, this.sources().unread ? "The sources cannot be read just now. They are read again every few seconds." : "Reading the sources…");
     const opening = this.sources().opening();
     return v_flex().id("backlog-sources").flex_none()
       .when(opening !== null, (el) => el.child(messageStyle(h_flex().flex_none().mx(8), { tone: "info", marker: div() })
