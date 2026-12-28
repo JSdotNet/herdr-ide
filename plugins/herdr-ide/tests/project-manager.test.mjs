@@ -9,8 +9,9 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { AGENT_SKILLS as PROJECTS_AGENT_SKILLS, repositoryOf } from "../mods/backlog-projects/projects.js";
+import { skillChoicesFrom } from "../mods/backlog-area/sources-settings.js";
 import {
-  AGENT_SKILLS, checksOf, conversationsOf, inRepository, isSession, mergeOrder, pullRequestRow, repositoryNameOf, sessionRow, stateKey, transcriptIdOf,
+  AGENT_SKILLS, agentSkillsOf, checksOf, conversationsOf, inRepository, isSession, mergeOrder, pullRequestRow, repositoryNameOf, sessionRow, stateKey, transcriptIdOf,
 } from "../skills/project-manager/assets/decide.mjs";
 
 const SKILL = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "skills", "project-manager");
@@ -67,6 +68,17 @@ test("a finished terminal, a long-running agent, a review session, a plain shell
 
 test("the agents of the Agents menu are all known as long-running", () => {
   for (const skill of PROJECTS_AGENT_SKILLS) assert.ok(AGENT_SKILLS.includes(skill), skill);
+});
+
+test("an agent on the skill its job is set to is known without its label, beside the starting ones", () => {
+  const skills = agentSkillsOf(skillChoicesFrom(JSON.stringify({ skills: { manager: "my:pm", orchestrator: "my:orch", inbox: "tidy", goals: "off" } })));
+  const running = (command) => terminal({ labels: {}, argv: ["claude", command] });
+  for (const command of ["/loop /my:pm o/app", "/loop 30m /my:orch", "/loop /tidy", ...AGENT_SKILLS.map((s) => `/loop ${s}`)]) {
+    assert.equal(isSession(running(command), null, skills), false, command);
+    assert.equal(isSession(terminal({ labels: {}, foreground: { argv: ["claude", command] } }), null, skills), false, command);
+  }
+  for (const command of ["/loop /off", "/loop /my:other", "/my:orch"]) assert.equal(isSession(running(command), null, skills), true, command);
+  assert.equal(isSession(running("/loop /my:orch")), true);
 });
 
 test("a session's transcript is its label's, else its command line's", () => {
@@ -275,6 +287,19 @@ test("a round reads this repository's sessions and pull requests", () => {
   assert.deepEqual(out.pullRequests.map((p) => [p.number, p.draft, p.checks, p.ready]), [[2, false, "green", true], [1, true, "green", false]]);
   assert.deepEqual(out.suggestedMergeOrder, [{ number: 2, sharesWith: [] }]);
   assert.deepEqual(out.problems, []);
+});
+
+test("a round leaves out an unlabelled agent on the skill set in sources.json, and a file it cannot read sets none", () => {
+  const running = (address, tab, command) => ({ [`hc get ${address} --json`]: ok({ address, state: "live", cwd: "/w/waiting", argv: ["claude", command], status: { state: "blocked" }, labels: { where: `s / ${tab}` } }) });
+  const answers = { ...running("t1", "Orchestrator", "/loop /my:orch"), ...running("t2", "Manager", "/loop 30m /pm o/app"), ...running("t3", "Goals", "/loop /backlog-tools:track-goals") };
+  const tabs = (text) => {
+    const { out, stderr, wrote } = scenario({ answers, files: text === null ? {} : { "herdr/backlog/sources.json": text } });
+    assert.ok(out, stderr);
+    assert.deepEqual([out.problems, wrote], [[], []]);
+    return out.sessions.map((s) => s.tab);
+  };
+  assert.deepEqual(tabs(JSON.stringify({ skills: { orchestrator: "my:orch", manager: "pm", goals: "off" } })), ["Idle"]);
+  for (const text of [null, "{ not json", JSON.stringify({ skills: "my:orch" })]) assert.deepEqual(tabs(text), ["Orchestrator", "Manager", "Idle"], String(text));
 });
 
 test("the script runs nothing outside its read-only list and writes no file", () => {
