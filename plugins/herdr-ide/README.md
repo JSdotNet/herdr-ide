@@ -2022,7 +2022,7 @@ with *Not chosen*; picking Off or Backlog saves it as a choice. Backlog may be p
 then show their own message.
 
 **Backlog set up later** is noticed without a restart. While it is not found, `backlog-area` looks
-again once a minute and when the tab opens. Once it is found, every kind never chosen turns on and a saved
+again every 20 seconds and when the tab opens. Once it is found, every kind never chosen turns on and a saved
 choice stays. The looking then stops, and nothing turns off by itself in a running window.
 
 `mods/backlog-area/source-choices.js` holds these rules, held by `tests/source-choices.test.mjs`. Which

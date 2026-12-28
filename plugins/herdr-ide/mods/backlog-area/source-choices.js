@@ -5,8 +5,9 @@
 
 import { JOBS, KINDS, OFF, SOURCES_CHANGED, choicesFrom, isSkill, skillChoicesFrom, skillsFrom, sourcesFrom, sourcesText } from "./sources-settings.js";
 
-// How often Backlog is looked for while it is not set up.
-export const CHECK_MS = 60_000;
+// How often Backlog is looked for while it is not set up. The Sources tab looks too, and a timer tick
+// close after its look is left out, so finding it takes up to twice this: within a minute.
+export const CHECK_MS = 20_000;
 // Every backlog-area copy has a timer of its own; a look this close to the last one is left out.
 const SLACK_MS = 1_000;
 
@@ -43,6 +44,12 @@ export class SourceChoices {
   // On until the first read, as sources.js has it.
   on(kind) {
     return this.all?.[kind]?.value !== "off";
+  }
+
+  // Whether what a kind draws may show: never before the first read, so a kind set to Off is not
+  // drawn for a moment as the window starts.
+  shows(kind) {
+    return this.all !== null && this.on(kind);
   }
 
   // The tab's rows; `unchosen` is a kind that is off only because Backlog was not found.
