@@ -142,7 +142,10 @@ export async function approveGate({ shown, status, again, backlog, read, send })
   // The run shown may be seconds old and its gate decided since.
   const current = shown ? await again(shown) : null;
   if (!awaitsValidation(current)) throw new Error("the run no longer waits at Personal Validation");
-  const route = approvalRoute(status(), current, await backlog.follows("questions"));
+  const asks = await backlog.follows("questions");
+  // Nobody knows yet whether Backlog holds the question or the session is typed to.
+  if (backlog.unread && approvalRoute(status(), current).via === "backlog") throw new Error("your choice of sources could not be read just now: try again in a few seconds");
+  const route = approvalRoute(status(), current, asks);
   if (route.via === "backlog") {
     // A listener that moved is looked for again on the next press.
     return void (await backlog.call("answer_question", route.args).catch((e) => { backlog.forget(); throw e; }));
