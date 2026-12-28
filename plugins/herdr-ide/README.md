@@ -1913,7 +1913,7 @@ It draws only the tabs that have content for what the panes follow, for a sessio
 a question picked in Notifications and a pull request picked in Reviews alike. Each pane says whether it has content for the
 terminal it follows in herdr shared state `backlog.toolContent` (`{ [tab]: { key, has, at, mark } }`), and
 the header draws a tab when Layout settings has it on and its pane said yes for the current key: the
-picked terminal, `q:<question id>` for a question with no live terminal, `r:<owner/name>#<number>` for
+picked terminal while it lives, `q:<question id>` for a question with no live terminal, `r:<owner/name>#<number>` for
 a pull request's page, else the focused agent. A
 tab whose pane has not said yet for that key is pending and is not drawn, so no tab shows only to
 vanish once clicked. herdr keeps shared state across restarts, so a report from before this window

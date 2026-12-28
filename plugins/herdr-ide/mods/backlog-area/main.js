@@ -104,15 +104,15 @@ const WARM_DWELL_MS = 50;
 const PAGE_TICK_MS = 250;
 
 // The Tool panes tabs to draw now: the ones Layout settings has on (`on`, not hidden) that have
-// content for what the panes follow — the picked session, a question's own evidence, or the focused
-// agent — by the reports the panes publish (./tool-tabs.js shownTabs). `select`: the tab to select
-// when the active one is not drawn. `content`: this window's reports alone.
+// content for what the panes follow — the picked session while it lives, a question's own evidence,
+// or the focused agent — by the reports the panes publish (./tool-tabs.js shownTabs). `select`: the
+// tab to select when the active one is not drawn. `content`: this window's reports alone.
 function toolTabsNow() {
   const stack = find(tree(), TOOL_TABS);
   const on = (stack?.children ?? []).filter((c) => !c.hidden && c.id).map((c) => c.id);
   const selected = shared(SELECTED);
   const agent = focused()?.agent ?? agents().find((a) => a.focused)?.address ?? null;
-  const key = toolKey(selected, agent);
+  const key = toolKey(selected, agent, new Set(terminals().map((x) => x.address)));
   const content = currentReports(shared(CONTENT), shared(TOOLS_STARTED));
   const { tabs, select } = shownTabs(on, content, key, stack?.active ?? null, selected?.evidence ?? []);
   return { stack, on, selected, key, content, tabs, select };
