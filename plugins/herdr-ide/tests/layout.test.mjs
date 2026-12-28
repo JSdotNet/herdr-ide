@@ -9,11 +9,11 @@ import { NEW_SESSION, PICKED_REVIEW, followedSessionName, sessionHeaderKind, ses
 import {
   ACTIVITY_HELD, ACTIVITY_PANE, ANSWER_COMMAND, EVERY_QUESTION, NEW_SESSION_COMMAND, NOTIFICATION_FILTER, NEW_SESSION_VIEW, NOTIFICATIONS_COMMAND, NOTIFICATIONS_VIEW, PICKED_QUESTION, TOOLS_FULL_COMMAND,
   LEFT_ON_PICK, PAGES, REVIEW_COMMAND, REVIEW_VIEW,
-  activityButton, activityOnPage, answerPick, answerWrites, notificationsCommands, onNotifications, onPage, opensNotifications, sessionTabs, commandCopy, restorableIds, headerButtons, viewAfterPick,
+  activityButton, activityOnPage, answerPick, answerWrites, notificationsCommands, onNotifications, onPage, opensNotifications, sessionTabs, commandCopy, headerButtons, questionsOffCommands, viewAfterPick,
 } from "../mods/backlog-area/buttons.js";
 import { FULL as DIAGRAM_FULL, TOOLS_FULL } from "../mods/backlog-devbook/diagram.js";
 import { MENU_MODES, MENU_STACK, activeMode, selectMode, startCommand, startReset } from "../mods/backlog-area/menu-modes.js";
-import { applyTo } from "../mods/backlog-area/layout-settings.js";
+import { applyTo, effectiveSettings, settingsFrom, shownAfterFull } from "../mods/backlog-area/layout-settings.js";
 import { ALL as EVERY_NOTIFICATION, FILTER as NOTIFY_FILTER, PICKED as NOTIFY_PICKED } from "../mods/backlog-notify/needs-you.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -226,11 +226,32 @@ test("header buttons: Activity before full screen when asked", () => {
 });
 
 test("leaving full screen shows again only the ids the layout still has", () => {
-  const has = (id) => find(layout, id) !== null;
-  assert.equal(has("session-sidebar"), false, "the Activity column is gone");
-  assert.deepEqual(restorableIds(["sidebar", "session-sidebar", "session-sidebar-rail", "tools"], has), ["sidebar", "tools"], "a state saved while Activity was a column of the body row");
-  assert.deepEqual(restorableIds(undefined, has), []);
-  assert.deepEqual(restorableIds(["sidebar"], () => false), []);
+  assert.equal(find(layout, "session-sidebar"), null, "the Activity column is gone");
+  assert.deepEqual(shownAfterFull(["sidebar", "session-sidebar", "session-sidebar-rail", "tools"], layout, null), ["sidebar", "tools"], "a state saved while Activity was a column of the body row");
+  assert.deepEqual(shownAfterFull(undefined, layout, null), []);
+  assert.deepEqual(shownAfterFull(["sidebar"], { id: "root" }, null), []);
+});
+
+test("leaving full screen never shows a part a source hides, and shows one whose source went on meanwhile", () => {
+  const sources = (value) => effectiveSettings(settingsFrom(null), { queue: { value } });
+  const full = applyTo(layout, ["sidebar", "session", "queue"].map((id) => ({ command: "layout.hide", args: { id } })));
+  assert.deepEqual(shownAfterFull(["sidebar", "session", "queue"], full, sources("off")), ["sidebar", "session"]);
+  assert.deepEqual(shownAfterFull(["sidebar", "session", "queue-rail"], full, sources("off")), ["sidebar", "session"], "nor its rail");
+  assert.deepEqual(shownAfterFull(["sidebar", "session"], full, sources("backlog")), ["sidebar", "session", "queue"]);
+  assert.deepEqual(shownAfterFull(["sidebar", "session", "queue-rail"], full, sources("backlog")), ["sidebar", "session", "queue-rail"], "a collapsed Queue comes back collapsed");
+  const personOff = effectiveSettings(settingsFrom({ parts: { queue: false } }), { queue: { value: "backlog" } });
+  assert.deepEqual(shownAfterFull(["sidebar"], full, personOff), ["sidebar"], "a part the person turned off stays off");
+});
+
+test("with questions off the bell mode goes to Work and the Notifications page to the chat", () => {
+  const opened = applyTo(layout, notificationsCommands());
+  const after = applyTo(opened, questionsOffCommands(opened, false));
+  assert.equal(activeMode(after), "work");
+  assert.equal(find(after, "views").active, "chat");
+  assert.deepEqual(questionsOffCommands(after, false), [], "nothing left to do");
+  assert.deepEqual(questionsOffCommands(opened, true), []);
+  const terminal = applyTo(layout, [{ command: "layout.select", args: { stack: "views", child: "main" } }]);
+  assert.deepEqual(questionsOffCommands(terminal, false), [], "another view stays");
 });
 
 test("New session is a view of the Session area's stack, which the Menu header's + and the palette select", () => {
@@ -469,6 +490,11 @@ test("backlog-area writes what the palette's Answer clears and picks before it o
   assert.match(source, /if \(command === ANSWER_COMMAND\) for \(const \[key, value\] of answerWrites\(\)\) setShared\(key, value\);\s+openNotifications\(\);/);
 });
 
+test("while questions are off both notification commands open the Sources tab instead", () => {
+  const source = fs.readFileSync(path.join(ROOT, "mods", "backlog-area", "main.js"), "utf8");
+  assert.match(source, /if \(opensNotifications\(command\)\) \{\s+await sources\(\)\.start\(\);\s+if \(!sources\(\)\.on\("questions"\)\) openSettings\(SOURCES_TAB\);\s+else \{/);
+});
+
 test("the top bar is still the top bar's mod alone", () => {
   assert.equal(find(layout, "topbar")?.content?.mod, "backlog-topbar");
 });
@@ -513,7 +539,7 @@ test("the top bar is the window's title bar: no system bar, dragged by the bar",
 test("the Devbook tab's Open full size is backlog-area's tools-full command, read against its full-screen state", () => {
   assert.equal(TOOLS_FULL, `backlog-area.${TOOLS_FULL_COMMAND}`);
   assert.equal(DIAGRAM_FULL, "backlog.full");
-  assert.match(fs.readFileSync(path.join(ROOT, "mods", "backlog-area", "main.js"), "utf8"), /const FULL = "backlog\.full"/);
+  assert.match(fs.readFileSync(path.join(ROOT, "mods", "backlog-area", "window-layout.js"), "utf8"), /const FULL = "backlog\.full"/);
 });
 
 test("the Activity header names no session for a Notifications question with no live terminal", () => {

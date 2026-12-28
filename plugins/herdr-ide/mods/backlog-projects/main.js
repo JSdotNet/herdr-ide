@@ -1,9 +1,8 @@
 // The Projects part of the menu column (layouts/backlog.json, design artboard MenuProjects): one
 // folding group per repository, whose header carries a + that opens New session on its clone. First
-// in a group is its project-manager row — the repository's
-// /loop /backlog-herdr:project-manager tab (local ADR 0094 §16), or Start while none runs, the
-// repository is a clone with a GitHub origin and the plugin holding that skill is installed in the
-// Claude folder it would start under; a folder with neither has no such row — then the
+// in a group is its project-manager row — the tab running the skill the person set under /loop (local
+// ADR 0094 §16), or Start while none runs, the repository is a clone with a GitHub origin and that
+// skill is found in the Claude folder it would start under; a folder with neither has no such row — then the
 // sessions working there, ordered by their delivery state: needs you, running, parked, idle,
 // landed, ended (./projects.js deliveryStateOf), each row's dot in its state's colour with the
 // reason as its tooltip. A plan session (the parent execute-plan starts its entry
@@ -28,15 +27,17 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exists, mkdir, readdir, readFile } from "fs/promises";
-import { agents, appHome, checking, exec, hc, home, layout, openOverlay, props, readTextFile, run, setShared, shared, spaces, terminals, theme, writeTextFile, window as app } from "herdr";
-import { launchProfile, settingsFrom, settingsPath } from "./agent-settings.js";
+import { exists, readdir, readFile } from "fs/promises";
+import { agents, appHome, checking, exec, hc, home, layout, openOverlay, props, readTextFile, run, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
 import { claudeFiles } from "./claude-files.js";
+import { foundOf, skillWarning } from "./installed-plugins.js";
+import { managerProfile, managerSkills } from "./manager-start.js";
 import { MergedEntries, freshnessOf, readPlan } from "./plan-file.js";
 import { RunFiles } from "./runs.js";
 import { badge, button, colors, fonts, hoverButton, hoverItem, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
 import { labelledSession, worktreeKey } from "./run-state.js";
-import { AGENT_LABEL, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, UNREAD, cloneFolderOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersInstalled, markedRead, newTranscriptId, ownerNameOf, progressOf, providerIconOf, pullRequestLook, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
+import { OFF } from "./sources-settings.js";
+import { AGENT_LABEL, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, UNREAD, agentSkillsOf, cloneFolderOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, markedRead, newTranscriptId, ownerNameOf, progressOf, providerIconOf, pullRequestLook, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
 import { unexpectedOf } from "./unexpected.js";
 
 // Reports a bug of this mod that one of its catch blocks holds.
@@ -58,8 +59,6 @@ const FOLDED = "backlog-projects.folded";
 // New folders and plans are looked up every TICK_MS; a plan's entries are read again every POLL_MS.
 const TICK_MS = 5_000;
 const POLL_MS = 30_000;
-// How often the installed plugins are read again: a folder outside home costs an exec per file.
-const INSTALLED_MS = 60_000;
 // A tick lists the runs of at most LIST_MAX worktrees; gh for at most PR_MAX pull requests, each
 // worktree's again after PR_MS.
 const LIST_MAX = 4;
@@ -83,19 +82,6 @@ const ROW_PL = 8;
 const SUB_PL = 20;
 // The task list's marks: done green, in a session yellow, ready teal.
 const MARK = { done: state.done, inSession: colors.primary, ready: state.working };
-
-// The long-running agents' profile the person set in the Backlog agents settings (auto when
-// none is), under the repository's account (else the long-running agents'), with that account's
-// plugin-cache settings file when its switch is on (./agent-settings.js).
-const managerProfile = (repository) => launchProfile("agents", {
-  appHome: appHome(),
-  home: home(),
-  who: "project-manager",
-  repository,
-  read: (path) => readTextFile(path),
-  write: (path, text, previous) => writeTextFile(path, text, previous),
-  mkdir: (folder) => mkdir(folder, { recursive: true }),
-});
 
 // An account's Claude folder, read wherever it is (./claude-files.js).
 const claudeFs = claudeFiles({ fs: { readdir, readFile, exists }, readTextFile, exec, home: home() });
@@ -138,11 +124,10 @@ export default class Projects extends View {
     this.clones = new Map();
     // repository name → its origin's GitHub owner/name, else null; a clone being asked is absent.
     this.origins = new Map();
-    // GitHub owner/name → whether its project manager's plugin is installed where it starts; absent until read.
-    this.managers = new Map();
+    // The skill each job runs, and per GitHub owner/name whether the project manager's was found
+    // where it starts; the repositories looked at.
+    this.jobs = managerSkills({ repositories: () => this.repositories(), claudeFs, failed: unexpected });
     this.managersRead = new Set();
-    this.readingManagers = false;
-    this.managersAt = 0;
     // repository name → a project manager's Start in progress:
     // { since, tabs (ids before it), phase: "tab" | "label" | "pin", address, transcriptId, repository }.
     this.pending = new Map();
@@ -281,34 +266,24 @@ export default class Projects extends View {
     });
   }
 
-  // Reads whether each repository's project manager can start (./projects.js managersInstalled), at
-  // once for a repository not read yet, else every INSTALLED_MS; redraws when an answer changed.
+  // Reads the started skills again when due (./job-skills.js), at once for a repository not looked at
+  // yet; redraws when an answer changed.
   readManagers(cx) {
-    const repositories = [...new Set([...this.origins.values()].filter(Boolean))];
-    const due = Date.now() - this.managersAt >= INSTALLED_MS || repositories.some((r) => !this.managersRead.has(r));
-    if (checking() || this.readingManagers || repositories.length === 0 || !due) return;
-    this.readingManagers = true;
-    this.managersAt = Date.now();
-    this.managersRead = new Set(repositories);
-    cx.spawn(async (cx) => {
-      try {
-        const text = await readTextFile(settingsPath(appHome())).catch(() => null);
-        const next = await managersInstalled(repositories, settingsFrom(text, { home: home() }), { home: home(), readText: claudeFs.readText, previous: this.managers });
-        const changed = next.size !== this.managers.size || [...next].some(([key, on]) => this.managers.get(key) !== on);
-        this.managers = next;
-        if (changed) cx.notify();
-      } catch (e) {
-        unexpected("read project managers", e);
-        throw e;
-      } finally {
-        this.readingManagers = false;
-      }
-    });
+    const force = this.repositories().some((r) => !this.managersRead.has(r));
+    if (checking() || (!force && !this.jobs.due())) return;
+    this.managersRead = new Set(this.repositories());
+    cx.spawn(async (cx) => { if (await this.jobs.refresh(force)) cx.notify(); });
   }
 
-  // Whether the repository's project manager can start; false until read.
-  managerInstalled(name) {
-    return this.managers.get(this.origins.get(name)) === true;
+  // The clones' GitHub owner/names known so far.
+  repositories() {
+    return [...new Set([...this.origins.values()].filter(Boolean))];
+  }
+
+  // The project manager's skill for a clone, as managerRowOf takes it.
+  managerSkill(name) {
+    const { value, chosen } = this.jobs.skills.manager;
+    return { value, chosen, found: foundOf(this.jobs.found, this.origins.get(name), value) === true };
   }
 
   // The menu's groups. A row reads its worktree's runs — its own, by ownRun — and pull request once
@@ -320,6 +295,7 @@ export default class Projects extends View {
       reporting: new Set(reported.keys()),
       waiting: shared(NEEDS_YOU),
       repoOf: (t) => this.repoOf(t),
+      agentSkills: agentSkillsOf(this.jobs.skills),
       facts: (t) => {
         const worktree = this.worktreeOf(t);
         const held = worktree ? this.runs.get(worktree) : null;
@@ -393,7 +369,7 @@ export default class Projects extends View {
 
   // Opens the repository's project-manager tab in its clone folder, labelled so its group finds it
   // again and pinned once it reports (local ADR 0094 §16). Its owner/name is its origin's, as
-  // resolveOrigin cached it.
+  // resolveOrigin cached it. The skill is the one set by then: off, or not found, starts nothing.
   startManager(group, cx) {
     const name = group.repository;
     if (this.pending.has(name)) return;
@@ -411,13 +387,21 @@ export default class Projects extends View {
     const start = { since: Date.now(), tabs: new Set(this.tabsById().keys()), phase: "tab", address: null, transcriptId: newTranscriptId(), repository };
     this.pending.set(name, start);
     cx.spawn(async (cx) => {
+      await this.jobs.refresh(true);
+      const { value: skill, found } = this.managerSkill(name);
+      if (skill === OFF || !found) {
+        this.pending.delete(name);
+        if (skill !== OFF) this.error = { tone: "warning", text: skillWarning(skill) };
+        cx.notify();
+        return;
+      }
       const launcher = props()?.launcher ?? `${appHome()}/bin/start-claude.ps1`;
       const { profile, pluginCacheFile, configDir, defaultAccount, warning } = await managerProfile(repository);
       if (warning) this.error = errorLineOf(warning, "warning");
       // Looked for only from here: the tab is requested right after.
       start.tabs = new Set(this.tabsById().keys());
       start.since = Date.now();
-      run("tab.new", managerStartArguments({ repository, folder, launcher, transcriptId: start.transcriptId, profile, pluginCacheFile, configDir, defaultAccount }));
+      run("tab.new", managerStartArguments({ repository, skill, folder, launcher, transcriptId: start.transcriptId, profile, pluginCacheFile, configDir, defaultAccount }));
       if (!this.claiming) {
         this.claiming = true;
         cx.timer.after(1_000, (cx) => this.claimLoop(cx));
@@ -497,7 +481,7 @@ export default class Projects extends View {
       if (this.labelling.has(start.transcriptId)) continue;
       // A project manager starting at the same time is never taken for it: without an argv to
       // match, a start waits until none is.
-      const terminal = startedTerminal(start, { tabs, terminals: all, windows, fallback: this.pending.size === 0 });
+      const terminal = startedTerminal(start, { tabs, terminals: all, windows, fallback: this.pending.size === 0, agentSkills: agentSkillsOf(this.jobs.skills) });
       if (!terminal) {
         if (Date.now() - (start.since || 0) > START_MS) {
           setShared(PENDING_STARTS, withoutStart(shared(PENDING_STARTS), start.transcriptId));
@@ -536,15 +520,18 @@ export default class Projects extends View {
     return withStarts(groups, shared(PENDING_STARTS), {
       pick,
       repoOf: (folder) => this.repos.get(folder) || repositoryOf(folder),
-      terminalOf: (start) => startedTerminal(start, { tabs, terminals: all, windows, fallback: this.pending.size === 0 })
+      terminalOf: (start) => startedTerminal(start, { tabs, terminals: all, windows, fallback: this.pending.size === 0, agentSkills: agentSkillsOf(this.jobs.skills) })
         ?? all.find((t) => t?.state === "live" && t.labels?.["claude.session"] === start.transcriptId) ?? null,
     });
   }
 
   // The group's head row: its project manager, opened on a click, or Start while none runs, the
-  // repository has a GitHub origin and the project manager's plugin is installed; else no row.
+  // repository has a GitHub origin and the project manager's skill is found; else no row. A skill the
+  // person set that is not found says so in place of Start.
   manager(t, group, selected) {
-    if (!managerRowOf(group, this.origins.get(group.repository), this.managerInstalled(group.repository))) return null;
+    const skill = this.managerSkill(group.repository);
+    const row = managerRowOf(group, this.origins.get(group.repository), skill);
+    if (!row) return null;
     const m = group.manager;
     const id = `manager-${group.repository}`;
     const shown = this.hovered === id;
@@ -572,10 +559,14 @@ export default class Projects extends View {
       .child(div().w(8).h(8).rounded(4).flex_none().bg(starting ? t.working : t.dim))
       .child(this.managerIcon(t.muted))
       .child(div().flex_1().truncate().text_color(t.muted).child(m && !starting ? "Project manager stopped" : "Project manager"))
-      .child(starting
+      .child(row === "missing" ? this.notFound(t, group, skillWarning(skill.value)) : starting
         ? this.iconButton(`start-manager-${group.repository}`, svg("mods/workspace-chrome/spinner.svg").size(12).spin(900), "Starting the project manager", true)
         : this.iconButton(`start-manager-${group.repository}`, svg("mods/backlog-projects/play.svg").size(12), "Start the project manager", shown)
           .on_click((_e, cx) => { cx.stop_propagation(); this.startManager(group, cx); cx.notify(); }));
+  }
+
+  notFound(t, group, why) {
+    return div().id(`missing-manager-${group.repository}`).flex_none().text_size(11).text_color(t.blocked).tooltip(why).accessibility_label(why).child("skill not found");
   }
 
   // Opens New session on the group's clone; with no clone known, on the folder it would offer anyway.

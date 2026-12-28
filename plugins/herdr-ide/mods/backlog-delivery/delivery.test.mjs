@@ -1,6 +1,7 @@
 // node --test plugins/herdr-ide/mods/backlog-delivery/delivery.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { backlogWith } from "../../tests/fixtures/backlog-machine.mjs";
 import {
   agentIdsOf, awaitsValidation, claudeFoldersFrom, claudeProjectFolder, dueEntries, rereads, currentStage, duration, entryAgents, entryChildren, entryRow, followedAddress, hasContent, isManager,
   labelledSession, ownRun, pickRun, planEntries, planTagOf, runView, sessionCwd, sessionKind, stageMark, stageNote, worktreeKey,
@@ -457,7 +458,23 @@ test("Approve answers Backlog's question for a session waiting on it, else types
   assert.equal(approvalRoute("working", flow(AT_GATE, { validation: DISMISSED })).midTurn, true);
   assert.deepEqual(approvalRoute("working", flow(AT_GATE)), { via: "chat", text: APPROVAL, midTurn: false });
   assert.deepEqual(approvalRoute("done", flow(AT_GATE, { validation: ASKED })), { via: "chat", text: APPROVAL, midTurn: false }, "an idle session goes on from its chat");
+  assert.deepEqual(approvalRoute("working", flow(AT_GATE, { validation: ASKED }), false), approvalRoute("working", flow(AT_GATE, { validation: HELD })), "with questions off, as a gate that is held");
+  assert.deepEqual(approvalRoute("done", flow(AT_GATE, { validation: ASKED }), false), { via: "chat", text: APPROVAL, midTurn: false });
   assert.equal(approveBlocker("working", "❯ \n  esc to interrupt", true), null);
   assert.equal(approveBlocker("working", "Enter to select · Esc to cancel", true).box, true);
   assert.match(approveBlocker("blocked", "", true).why, /working/);
+});
+
+test("Approve answers in Backlog while questions are on, and types mid-turn with no tool called while they are off", async () => {
+  const { approveGate, gateCallout, heldApproval } = await import("./delivery.js");
+  const run = flow(AT_GATE, { validation: ASKED });
+  const approve = async (off) => {
+    const { client, sent } = backlogWith(off);
+    const typed = [];
+    await approveGate({ shown: run, status: () => "working", again: async (r) => r, backlog: client, read: async () => "❯ \n  esc to interrupt", send: async (text) => { typed.push(text); } });
+    return { sent, typed };
+  };
+  assert.deepEqual(await approve([]), { sent: ["answer_question"], typed: [] });
+  assert.deepEqual(await approve(["questions"]), { sent: [], typed: [heldApproval(run)] });
+  assert.match(gateCallout(run), /waits on you/, "the callout comes from the run files, whatever the source");
 });
