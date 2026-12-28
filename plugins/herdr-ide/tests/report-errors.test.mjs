@@ -404,19 +404,23 @@ test("the installer records a failed copy and a failed check, and nothing on suc
   assert.deepEqual(w.list("inbox"), []);
 
   const checker = path.join(w.user, "checker.mjs");
-  write(checker, "console.error('boom is not defined'); process.exit(1);");
+  write(checker, "console.error('boom is not defined\\n\\n\\ncheck failed: mods/backlog-queue'); process.exit(1);");
   assert.equal(install(w, plugin(w, [queue, { kind: "file", name: "gone.ps1", source: "local:scripts/gone.ps1" }]), checker).status, 1);
   const records = w.list("inbox").map((f) => JSON.parse(w.draft("inbox", f)));
   assert.deepEqual(records.map((r) => [r.component, r.operation, r.pluginVersion]).sort(), [["mods/backlog-queue", "load", "2.0.0"], ["scripts/install-mods.mjs", "install", "2.0.0"]]);
   assert.equal(report(w).drafted.length, 2);
 });
 
-test("a check that herdr could not start is not the mod's fault", (t) => {
+test("a check that herdr could not start or finish is not the mod's fault, but stops the install", (t) => {
   const w = world(t);
   const checker = path.join(w.user, "check.mjs");
-  write(checker, 'console.error("check did not run: the window never opened"); process.exit(1);\n');
-  assert.equal(install(w, plugin(w, [{ kind: "mod", name: "backlog-queue", source: "local:mods/backlog-queue" }]), checker).status, 1);
-  assert.deepEqual(w.list("inbox"), []);
+  for (const said of ["check did not run: the window never opened", "memory allocation of 4194288 bytes failed\nnote: run with `RUST_BACKTRACE=1`", ""]) {
+    write(checker, `process.stderr.write(${JSON.stringify(said)}); process.exitCode = 1;\n`);
+    const ran = install(w, plugin(w, [{ kind: "mod", name: "backlog-queue", source: "local:mods/backlog-queue" }]), checker);
+    assert.equal(ran.status, 1, said);
+    assert.equal(JSON.parse(ran.stdout).stamped, false, said);
+    assert.deepEqual(w.list("inbox"), [], said);
+  }
 });
 
 test("the installer records that it got no temporary folder", (t) => {

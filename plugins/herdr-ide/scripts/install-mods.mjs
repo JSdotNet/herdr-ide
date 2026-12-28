@@ -143,8 +143,9 @@ function check(herdrApp, folder) {
   try {
     const r = run(command, args);
     const output = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim();
-    // herdr's words when its checker could not start, which says nothing about the mod.
-    return { ok: r.status === 0, output, expected: /^check did not run: /m.test(output) };
+    // herdr ends its verdict on a mod with this line. A checker that could not start, or that crashed
+    // when the machine ran out of memory, says nothing about the mod.
+    return { ok: r.status === 0, output, expected: !/^check failed: /m.test(output) };
   } catch (e) {
     return { ok: false, output: String(e?.message ?? e), expected: e instanceof ExpectedFailure };
   }

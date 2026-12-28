@@ -1648,7 +1648,7 @@ It is off until the person makes `<herdr app home>/herdr-ide/error-reporting.jso
 | Source | Recorded | Left out |
 | --- | --- | --- |
 | herdr's error list (`herdr-app status`) | An error that starts with a mod of `mods.lock.json` or with the `backlog` layout | Every other mod, layout and settings file, also when its error mentions one of ours, and herdr's watch on a mod's files |
-| `scripts/install-mods.mjs` | A copy or a mod check that failed, or its temporary folder. A failed check and herdr's own error for that mod count as one error | An `ExpectedFailure`: no connection, no `git` or `herdr-app` to run or none that ends within 60 seconds, and a check that herdr could not start |
+| `scripts/install-mods.mjs` | A copy or a mod check that failed, or its temporary folder. A failed check and herdr's own error for that mod count as one error | An `ExpectedFailure`: no connection, no `git` or `herdr-app` to run or none that ends within 60 seconds, and a check that herdr could not start or finish |
 | `scripts/start-claude.ps1` | An error that ends the start | A refused option, no `claude` on `PATH`, and how `claude` itself ended |
 | The hooks (`hooks/`) | A bug in a hook's own code; its answer stays what it was | A hook that cannot start or runs out of time, which only Claude Code sees |
 | A session's failed `node` call | A bug in a script of the installed `pr-walkthrough` or `project-manager` skill, of the installer, of the error reporter, or of an installed mod of `mods.lock.json`, or a file of one that does not load | Every other failed call, a script that refuses, a person's own mod, and a checkout of this repository |
