@@ -12,6 +12,9 @@ task-scoped context, never baseline context: load the chapters a task names, wal
 | --- | --- | --- |
 | `.devbook/architecture/` | Structure, decisions, and technical debt | `devbook-architecture.md` |
 | `.devbook/domain/` | Bounded contexts and the ubiquitous language | `devbook-domain.md` |
+| `.devbook/tech/` | The technology graph and its ratings | `devbook-tech.md` |
+| `.devbook/design/` | Design principles, tokens, and component guidelines | `devbook-design.md` |
+| `.devbook/ai/` | How the team works with AI, stage by stage; it records a way of working and never instructs one | `devbook-ai.md` |
 
 Never edit a `devbook-*` rule, its wrappers in `.claude/rules/` and `.github/instructions/`, or
 anything under `.devbook/_tools/`: `devbook:init` installs them, and the check fails on an edited

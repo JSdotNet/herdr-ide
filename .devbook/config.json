@@ -10,7 +10,10 @@
       "contractVersion": 52,
       "adopted": [
         "architecture",
-        "domain"
+        "domain",
+        "tech",
+        "design",
+        "ai"
       ],
       "procedures": {
         "adopted": [
@@ -38,7 +41,7 @@
         },
         "AGENTS.md#devbook": {
           "from": "1.51.0",
-          "hash": "sha256:8ece49f69168adba5b9d9802585e5ab97e0f121ddbc04d46899dcd3e175b529b",
+          "hash": "sha256:cb18cb595eaae04dd8ee7c274a08f09184ce03d04b8a0097171f5b31135df860",
           "managed": true
         },
         ".devbook/_tools/devbook-meta": {
@@ -314,6 +317,56 @@
         ".github/skills/run/SKILL.md": {
           "from": "1.50.0",
           "hash": "sha256:a1cc50a919f82af7f59aa471b2424692a2b787509be8bccda78ecd722559b3b0",
+          "managed": true
+        },
+        ".devbook/_tools/devbook-tech": {
+          "from": "1.51.0",
+          "hash": "sha256:516d3085d0036802d5592773dfb4d81778a0c30b486972c1cfa30b37c3416c49",
+          "managed": true
+        },
+        ".agents/rules/devbook-ai.md": {
+          "from": "1.51.0",
+          "hash": "sha256:64146d94a96fa7b56c548a86f5c66451e6b2950b3896ec7334b007b488fb0082",
+          "managed": true
+        },
+        ".claude/rules/devbook-ai.md": {
+          "from": "1.51.0",
+          "hash": "sha256:71565ce2531437853a08501a5631f5ee2ae0d17b012e499bf0d0a8f42a829b58",
+          "managed": true
+        },
+        ".github/instructions/devbook-ai.instructions.md": {
+          "from": "1.51.0",
+          "hash": "sha256:2b4060d4b8b3eb5a32783993eccb566f14ffa9fe08a3f4ed397584317a052664",
+          "managed": true
+        },
+        ".agents/rules/devbook-design.md": {
+          "from": "1.51.0",
+          "hash": "sha256:a8ac1954cfe5bd4769bd5dd4ef5d9fae439aeff5140545022b197ca698f66714",
+          "managed": true
+        },
+        ".claude/rules/devbook-design.md": {
+          "from": "1.51.0",
+          "hash": "sha256:83b34973226befcf2a37e5d1b35f57548188159cf4d4e3be1d0bb9ae2de53408",
+          "managed": true
+        },
+        ".github/instructions/devbook-design.instructions.md": {
+          "from": "1.51.0",
+          "hash": "sha256:06e93d3fbf4d512948e6a75c030cc174210db186ac5dcd7820da9451340adb51",
+          "managed": true
+        },
+        ".agents/rules/devbook-tech.md": {
+          "from": "1.51.0",
+          "hash": "sha256:a1a247b80bd8e83a64b0b32b0b5f0a0b83cf36a8e7943977a0e2a58ed49817d5",
+          "managed": true
+        },
+        ".claude/rules/devbook-tech.md": {
+          "from": "1.51.0",
+          "hash": "sha256:6e8ad7dcafeb8fe02cb344761641e2123794195ec7e6cf9405760928e6d39e55",
+          "managed": true
+        },
+        ".github/instructions/devbook-tech.instructions.md": {
+          "from": "1.51.0",
+          "hash": "sha256:b5e876e4851849a2f9dc75fabb595cde1fb1a9e7eeb5d509a5bfa7fc0586ec97",
           "managed": true
         }
       },
