@@ -257,6 +257,7 @@
       "mods/backlog-delivery/unexpected.js",
       "mods/backlog-devbook/unexpected.js",
       "mods/backlog-evidence/unexpected.js",
+      "mods/backlog-factory/unexpected.js",
       "mods/backlog-notify/unexpected.js",
       "mods/backlog-projects/unexpected.js",
       "mods/backlog-queue/unexpected.js",
@@ -265,7 +266,7 @@
       "mods/backlog-sessions/unexpected.js",
       "mods/backlog-usage/unexpected.js"
     ],
-    "why": "Each mod but Shaping and Factory reports its own bugs, under its own name."
+    "why": "Each mod but Shaping reports its own bugs, under its own name."
   },
   {
     "original": "mods/backlog-changes/plan-base.js",

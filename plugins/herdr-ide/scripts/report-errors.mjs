@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import { appHomeOf, isTrial, pathsOf, readMode, recordError, writeWhole } from "./error-record.mjs";
 import { cleanMessage, doubts, fingerprintOf, issueOf, publicFields } from "./error-draft.mjs";
 import { NEW_PER_DAY, REPOSITORY, fileIssues } from "./error-file.mjs";
-import { runGh } from "./github-accounts.mjs";
+import { choiceFor, choicesFrom, githubAccountsPath, runGh } from "./github-accounts.mjs";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -156,6 +156,16 @@ function privateNames(home) {
   return { names: names.filter((n) => typeof n === "string"), unread };
 }
 
+// An issue shows who filed it, so it is filed as the account the person chose for the repository, and
+// never as whichever one gh has active.
+function chosenAccount(home) {
+  const file = githubAccountsPath(home);
+  return fs.existsSync(file) ? choiceFor(choicesFrom(fs.readFileSync(file, "utf8")), REPOSITORY) : null;
+}
+
+// gh as one login for a whole run: a choice cleared meanwhile does not put the rest under another account.
+export const ghAs = (login, deps) => (args) => runGh(REPOSITORY, args, { ...deps, readText: async () => JSON.stringify({ [REPOSITORY]: login }) });
+
 const draftText = (issue, why) => [
   ...(why.length ? [`Held, not a draft to file: its text ${why.join(", ")}.`, ""] : []),
   `Title: ${issue.title}`,
@@ -204,7 +214,7 @@ function takeLock(file) {
   return null;
 }
 
-export async function run({ home = appHomeOf(), env = process.env, now = new Date(), herdrApp: command = "herdr-app", gh = (args) => runGh(REPOSITORY, args, { appHome: home, env }) } = {}) {
+export async function run({ home = appHomeOf(), env = process.env, now = new Date(), herdrApp: command = "herdr-app", gh = null } = {}) {
   const started = Date.now();
   const mode = readMode(home);
   if (mode === "off") return { ran: false, why: "off" };
@@ -286,9 +296,13 @@ export async function run({ home = appHomeOf(), env = process.env, now = new Dat
     for (const name of files) fs.rmSync(path.join(at.inbox, name), { force: true });
     if (mode === "auto") {
       if (index.filed?.day !== today) index.filed = { day: today, count: 0 };
-      summary.filing = unread.length
-        ? { opened: [], reopened: [], updated: [], left: 0, doubtful: [], error: `${unread.join(" and ")} cannot be read, so a private name could be missed` }
-        : await fileIssues({ errors: index.errors, never: index.never, filed: index.filed, names, gh, save, now, started });
+      const login = chosenAccount(home);
+      const stopped = unread.length ? `${unread.join(" and ")} cannot be read, so a private name could be missed`
+        : login ? null
+        : `no GitHub account is chosen for ${REPOSITORY}: add it on the Repositories tab of the Backlog settings, then choose its account on the Agents tab`;
+      summary.filing = stopped
+        ? { opened: [], reopened: [], updated: [], left: 0, doubtful: [], error: stopped }
+        : await fileIssues({ errors: index.errors, never: index.never, filed: index.filed, names, gh: gh ?? ghAs(login, { appHome: home, env }), save, now, started });
       for (const fingerprint of summary.filing.doubtful) hold(fingerprint, index.errors[fingerprint], doubts(index.errors[fingerprint], names));
       // Kept for the person: the top bar shows nothing of a run.
       index.filing = { at: now.toISOString(), error: summary.filing.error };
