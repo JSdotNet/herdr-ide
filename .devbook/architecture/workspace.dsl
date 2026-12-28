@@ -18,7 +18,8 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
                 theme = component "Theme" "The colours, type sizes and shared element styles of every mod." "JavaScript, JSON"
                 reviews = component "Reviews" "The team's open pull requests, and a page per pull request with its overview, walkthrough and remarks." "herdr mod, Node.js"
                 launcher = component "Claude Launcher" "Starts Claude Code so that its terminal returns to the same conversation, and marks what kind of session it is." "PowerShell"
-                hooks = component "Session Hooks" "Make an unmarked session ask before it opens a pull request, and hold a review session read-only." "Claude Code hooks, Node.js"
+                hooks = component "Session Hooks" "Make an unmarked session ask before it opens a pull request, hold a review session read-only, and notice when one of the IDE's scripts breaks in a session." "Claude Code hooks, Node.js"
+                errorReporter = component "Error Reporter" "Once the person switched it on, keeps the IDE's own errors on this machine and files a redacted issue for each one." "Node.js"
                 reviewSkills = component "Review Skills" "Walk the person through a pull request, and draft remarks on it." "Claude Code skills, Node.js"
             }
 
@@ -27,7 +28,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
 
         herdr = softwareSystem "herdr" "The desktop app and terminal core that run the sessions and host the IDE's mods and layout." "External"
         claude = softwareSystem "Claude Code" "The AI coding agent that runs in each session." "External"
-        github = softwareSystem "GitHub" "Pull requests, their reviews and their checks." "External"
+        github = softwareSystem "GitHub" "Pull requests, their reviews and their checks, and this repository's issues." "External"
         backlogApp = softwareSystem "Backlog desktop app" "Holds the queue, the plan entries, the open questions and the gates." "External"
         backlogHerdr = softwareSystem "backlog-herdr" "Backlog's optional plugin for herdr: the orchestrator, the project manager, execute-plan and the sequencer." "External"
         backlogTools = softwareSystem "backlog-tools" "Backlog's optional plugin with tend-brain and the Goal tracker." "External"
@@ -50,7 +51,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         system.ide.topBar -> claude "Counts the day's tokens from the transcripts" "file system"
         system.ide.usage -> claude "Reads the transcripts" "file system"
         system.ide.topBar -> system.ide.usage "Runs its collector for Claude's weekly limit" "Node.js"
-        claude -> system.ide.hooks "Asks before each tool call" "PreToolUse hook"
+        claude -> system.ide.hooks "Asks before each tool call, and reports a failed one" "PreToolUse and PostToolUseFailure hooks"
         claude -> system.ide.reviewSkills "Runs in a review session"
         claude -> system.board "Changes the app in a rehearsed plan run"
 
@@ -84,6 +85,22 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         system.ide.reviewSkills -> github "Reads one pull request" "gh"
         system.ide.reviewSkills -> system.ide.reviews "Hands over the walkthrough and the drafted remarks" "files in herdr's app home"
         system.ide.reviews -> system.ide.toolPanes "Hands over the fetched pull request for its diff"
+
+        # --- the IDE's own errors ------------------------------------------------
+
+        system.ide.topBar -> system.ide.errorReporter "Starts it every ten minutes, and hands it its own bugs" "Node.js"
+        system.ide.needsYou -> system.ide.errorReporter "Hands it its own bugs" "Node.js"
+        system.ide.menu -> system.ide.errorReporter "Hands it its own bugs" "Node.js"
+        system.ide.sessionViews -> system.ide.errorReporter "Hands it its own bugs" "Node.js"
+        system.ide.toolPanes -> system.ide.errorReporter "Hands it its own bugs" "Node.js"
+        system.ide.queue -> system.ide.errorReporter "Hands it its own bugs" "Node.js"
+        system.ide.usage -> system.ide.errorReporter "Hands it its own bugs" "Node.js"
+        system.ide.layout -> system.ide.errorReporter "Hands it a failed install and its own bugs" "Node.js"
+        system.ide.reviews -> system.ide.errorReporter "Hands it its own bugs" "Node.js"
+        system.ide.launcher -> system.ide.errorReporter "Starts it at each session start, and hands it a failed start" "Node.js"
+        system.ide.hooks -> system.ide.errorReporter "Hand it their own bugs and a session's broken IDE script" "Node.js"
+        system.ide.errorReporter -> herdr "Reads the mods and layouts that failed to load" "herdr-app status"
+        system.ide.errorReporter -> github "Files, updates and reopens redacted issues" "gh"
 
         # --- the look ------------------------------------------------------------
 

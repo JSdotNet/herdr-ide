@@ -139,4 +139,10 @@ test("a folder git cannot read says so rather than showing the built-in order", 
   assert.match(read.problem, /could not be read/);
   const threw = await readFactory(() => Promise.reject(new Error("timed out")), dir);
   assert.match(threw.problem, /timed out/);
+  assert.equal(threw.error.message, "timed out");
+});
+
+test("only text that is no JSON is the person's to fix: a bug in the map is thrown", (t) => {
+  t.mock.method(JSON, "parse", () => ({ get lanes() { throw new TypeError("a bug"); } }));
+  assert.throws(() => parseFactory("{}"), /a bug/);
 });

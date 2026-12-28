@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { markerOf } from "../scripts/error-draft.mjs";
 import { NEW_PER_DAY, compareVersions, fileIssues, isUnedited } from "../scripts/error-file.mjs";
-import { run } from "../scripts/report-errors.mjs";
+import { ghAs, run } from "../scripts/report-errors.mjs";
 
 const NOW = new Date("2026-12-20T12:00:00Z");
 const later = (hours) => new Date(NOW.getTime() + hours * 3_600_000);
@@ -278,6 +278,18 @@ test("versions compare by number", () => {
 
 // --- the whole script, in a home of its own ---------------------------------------------------------
 
+test("every call of a run is made as the login it started with", async () => {
+  const tokens = [];
+  const gh = ghAs("jane-doe", { appHome: "/nowhere", env: {}, run: async (_command, args, { env }) => {
+    if (args[0] === "auth") return { code: 0, stdout: `token of ${args.at(-1)}`, stderr: "" };
+    tokens.push(env.GH_TOKEN);
+    return { code: 0, stdout: "[]", stderr: "" };
+  } });
+  await gh(["api", "user"]);
+  await gh(["api", "user"]);
+  assert.deepEqual(tokens, ["token of jane-doe", "token of jane-doe"]);
+});
+
 test("a run files in auto only: not in dry-run, not off, and not in a trial window", async (t) => {
   const user = fs.mkdtempSync(path.join(os.tmpdir(), "filing-"));
   const before = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME };
@@ -307,6 +319,16 @@ test("a run files in auto only: not in dry-run, not off, and not in a trial wind
   assert.equal((await once({ HC_SESSION: "s" })).ran, false);
   assert.deepEqual(hub.calls, []);
 
+  // Never as gh's active account: without a chosen one the draft waits.
+  const accounts = path.join(home, "backlog", "github-accounts.json");
+  fs.mkdirSync(path.dirname(accounts), { recursive: true });
+  for (const choices of [null, { "acme/rocket": "jane-acme" }, { "JSdotNet/herdr-ide": "" }]) {
+    if (choices) fs.writeFileSync(accounts, JSON.stringify(choices));
+    assert.match((await once()).filing.error, /no GitHub account is chosen for JSdotNet\/herdr-ide/);
+  }
+  assert.deepEqual(hub.calls, []);
+  fs.writeFileSync(accounts, JSON.stringify({ "jsdotnet/herdr-ide": "jane-doe" }));
+
   assert.deepEqual((await once()).filing.opened, [1], "a draft of the dry run is filed too");
   assert.deepEqual((await once()).filing.opened, []);
   assert.equal(hub.issues.length, 1);
@@ -334,7 +356,6 @@ test("a run files in auto only: not in dry-run, not off, and not in a trial wind
   inbox("rocket broke");
   const [named] = (await once()).drafted;
   mode("auto");
-  fs.mkdirSync(path.join(home, "backlog"), { recursive: true });
   const repositories = path.join(home, "backlog", "repositories.json");
   fs.writeFileSync(repositories, '{ "repositories": [ { "repository": "acme/rock');
   assert.match((await once()).filing.error, /repositories\.json cannot be read/);

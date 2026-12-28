@@ -9,10 +9,13 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, checking, exec, focused, panes, setShared, settings, shared, terminals, theme, window as app } from "herdr";
+import { agents, appHome, checking, exec, focused, panes, readTextFile, setShared, settings, shared, terminals, theme, window as app } from "herdr";
 import { design, fonts, message, palette, state as stateColors } from "./backlog-theme.js";
 import { SELECTED, followedAddress, isManager, laneRows, loopText, readFactory, repositoryOf, sourceText } from "./factory.js";
 import { CONTENT, TOOLS_STARTED, currentReports, reported } from "./tool-tabs.js";
+import { unexpectedOf } from "./unexpected.js";
+
+const unexpected = unexpectedOf("backlog-factory", { appHome, checking, exec, readTextFile });
 
 // How often the followed session is looked at, and the configuration read again.
 const TICK_MS = 3_000;
@@ -62,7 +65,8 @@ export default class FactoryTab extends View {
     this.busy = true;
     cx.spawn(async (cx) => {
       try {
-        const read = await readFactory(exec, s.cwd);
+        const { error, ...read } = await readFactory(exec, s.cwd);
+        if (error) unexpected("read factory", error);
         const changed = JSON.stringify(read) !== JSON.stringify(s.read);
         s.read = read;
         s.readAt = Date.now();
