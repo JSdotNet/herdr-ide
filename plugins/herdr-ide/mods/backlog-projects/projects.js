@@ -11,6 +11,7 @@ export { progressOf, segmentsOf } from "./progress.js";
 import { randomUUID } from "crypto";
 import { profileArguments } from "./agent-settings.js";
 import { claudeFolderOf, lookFor } from "./installed-plugins.js";
+import { argvWords, loopsOneOf } from "./loop-skill.js";
 import { entriesNow } from "./plan-file.js";
 import { awaitsValidation, hasEnded, isOpen, isValidation, labelledSession, landsItself, namesSession } from "./run-state.js";
 import { JOBS, OFF } from "./sources-settings.js";
@@ -74,15 +75,14 @@ export const AGENT_SKILLS = Object.freeze(AGENT_JOBS.map((j) => `/${j.withBacklo
 export const agentSkillsOf = (skills) => [...new Set([...AGENT_SKILLS, ...AGENT_JOBS.map(({ id }) => skills[id].value).filter((s) => s !== OFF).map((s) => `/${s}`)])];
 
 // Whether a terminal runs one of the Agents menu's agents, which Projects never lists: its
-// backlog.agent label names one, or — a label cleared, or not written yet — its launch argv holds
+// backlog.agent label names one, or — a label cleared, or not written yet — its command line holds
 // `/loop [interval] <agent skill>`, one of `agentSkills`. A project manager is not one: it heads its
 // group (isManager). Only the label and argv say so, never a tab's name.
 export function isAgentTerminal(terminal, agentSkills = AGENT_SKILLS) {
   if (!terminal) return false;
   const label = labelsOf(terminal)[AGENT_LABEL];
   if (label) return label !== MANAGER_KEY;
-  const words = argvWords(terminal.argv);
-  return words.some((w, i) => w === "/loop" && (agentSkills.includes(words[i + 1]) || (/^\d+[smhd]$/.test(words[i + 1] ?? "") && agentSkills.includes(words[i + 2]))));
+  return loopsOneOf(terminal, agentSkills);
 }
 
 // The clone folder of a `git rev-parse --path-format=absolute --git-common-dir` answer: the folder
@@ -530,14 +530,6 @@ export function errorLineOf(value, tone = "error") {
 }
 
 const folderKey = (p, windows) => (windows ? slashed(p).toLowerCase() : slashed(p));
-
-// The words of an argv, quotes dropped: herdr's tab.new wraps the argv it was given in the default
-// shell (`pwsh.exe -NoExit -Command "& 'pwsh' '-File' '…' '--session-id' '<id>' …"`), so an
-// argument can arrive inside one quoted -Command string rather than as an element of its own.
-function argvWords(argv) {
-  return (Array.isArray(argv) ? argv : []).flatMap((a) => String(a).trim().split(/\s+/))
-    .map((w) => w.replace(/^['"`]+|['"`]+$/g, "")).filter(Boolean);
-}
 
 // The --session-id a terminal's launch argv names — split, joined or shell-wrapped — else the one
 // its foreground process's argv names, else null.

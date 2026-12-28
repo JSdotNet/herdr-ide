@@ -20,6 +20,7 @@ export const PART = "backlog-notifications";
 const PAGE = Object.freeze({ stack: "views", child: "question" });
 
 export const EMPTY = "Nothing waiting on you.";
+export const NOT_READ = "Backlog could not be read. The bell in the top bar says why.";
 export const NOTHING_MATCHES = "Nothing matches these filters.";
 const READING = "Reading Backlog…";
 // The size, in px, the bell mode and the page draw their empty text at: the body's.
@@ -62,7 +63,8 @@ export async function readQuestions(client) {
 //   the list's order — each { key, label, on };
 // - `kinds`: All, Approvals, Questions, each { id, label, count, on }, counted in the chosen project;
 // - `filters`: whether they show, only while something waits;
-// - `empty`: "Nothing waiting on you." with nothing open, "Nothing matches these filters." with
+// - `empty`: "Nothing waiting on you." with nothing open, NOT_READ when that is only because Backlog
+//   cannot be read, "Nothing matches these filters." with
 //   nothing let through, else null.
 // An unreachable Backlog keeps what it last published.
 export function listOf(published, filter, pick, now = Date.now()) {
@@ -91,7 +93,7 @@ export function listOf(published, filter, pick, now = Date.now()) {
       selected: pick?.id != null && q.id === pick.id,
     })),
   }));
-  const empty = all.length === 0 ? EMPTY : groups.length === 0 ? NOTHING_MATCHES : null;
+  const empty = all.length === 0 ? (published?.error ? NOT_READ : EMPTY) : groups.length === 0 ? NOTHING_MATCHES : null;
   return { count: all.length, groups, projects, kinds, filters: all.length > 0, empty };
 }
 

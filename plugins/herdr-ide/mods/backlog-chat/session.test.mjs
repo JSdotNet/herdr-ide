@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { backlogWith } from "../../tests/fixtures/backlog-machine.mjs";
-import { followed, titleParts, stateWord, subtitle, sessionTitle, dispatched, repositoryFor, questionsFor, bellSaysNone, pickBlocker, pinnedPrompts, promptLine, SETTINGS, NO_CLAUDE, readQuestions, readSessions } from "./session.js";
+import { followed, titleParts, stateWord, subtitle, sessionTitle, dispatched, repositoryFor, questionsFor, bellSaysNone, pickBlocker, pinnedPrompts, promptLine, SETTINGS, NO_CLAUDE, readQuestions, readSessions, unreadNote } from "./session.js";
 import builtins from "./commands.js";
 
 const agents = [{ address: "t1", tab: "a" }, { address: "t2", tab: "b" }];
@@ -240,4 +240,9 @@ test("a read under way when its kind goes off is dropped", async () => {
   });
   assert.equal(await readSessions(b.client), null);
   assert.equal(await readQuestions(b.client, "s1"), null);
+});
+
+test("the chat says why Backlog's questions could not be read, and nothing while they can", () => {
+  assert.equal(unreadNote("Backlog answered 503 to list_needs_you."), "Backlog's questions could not be read: Backlog answered 503 to list_needs_you.");
+  assert.equal(unreadNote(null), null);
 });

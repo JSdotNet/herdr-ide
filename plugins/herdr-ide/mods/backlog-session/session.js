@@ -5,6 +5,7 @@
 // (<session>/subagents/*.jsonl), and what GitHub says of it. main.js reads the files, asks gh and
 // draws; session.test.mjs holds this.
 
+import { loopsOneOf } from "./loop-skill.js";
 import { planBaseOfHead } from "./plan-base.js";
 import { JOBS, OFF, skillChoicesFrom } from "./sources-settings.js";
 
@@ -338,7 +339,7 @@ export function branchPullRequest(pr, startedAt) {
 }
 
 // Whether a terminal runs an agent that changes no repository, the orchestrator or a project
-// manager: its `backlog.agent` label says so or, with none written, the `/loop` it was launched with on
+// manager: its `backlog.agent` label says so or, with none written, the `/loop` it runs on
 // one of `skills`: what those two jobs start as, and with dispatcherSkillsOf also what the person set
 // them to (`choices`, ./sources-settings.js skillChoicesFrom).
 // What its checkout holds is never its own work.
@@ -351,28 +352,40 @@ const STARTING = dispatcherSkillsOf({});
 export function changesNothing(terminal, skills = STARTING) {
   const label = terminal?.labels?.["backlog.agent"];
   if (label) return DISPATCHERS.has(label);
-  const words = [terminal?.argv ?? []].flat().join(" ").split(/[\s"']+/);
-  return words.some((w, i) => w === "/loop" && skills.includes(words[/^\d+[smhd]$/.test(words[i + 1] ?? "") ? i + 2 : i + 1]));
+  return loopsOneOf(terminal, skills);
 }
 
-// changesNothing for the terminal at an address, by the skills the person set. read() answers the
-// settings file's text or null, stamp() the stamp of its last change, and terminals() herdr's.
-export class Dispatchers {
-  constructor({ read, stamp, terminals }) {
-    // `readStamp` is the stamp of the last read that succeeded, undefined before one did.
-    Object.assign(this, { read, stamp, terminals, skills: STARTING, readStamp: undefined });
+// What the pane takes from the person's sources: changesNothing for the terminal at an address, by
+// the skills they set, and whether Backlog is set up. read() answers the settings file's text or
+// null, stamp() the stamp of its last change, which finding Backlog later gives too, setUp()
+// whether Backlog is set up (./backlog-set-up.js), and terminals() herdr's.
+export class SourceFacts {
+  constructor({ read, stamp, setUp, terminals }) {
+    // `readStamp` is the stamp of the last read that succeeded, undefined before one did; `backlog`
+    // is setUp's last answer, false before the first.
+    Object.assign(this, { read, stamp, setUp, terminals, skills: STARTING, readStamp: undefined, backlog: false });
   }
 
-  // Reads the file again once it changed; one that cannot be read is tried again at the next call.
+  // Whether the pane has its "Backlog entry" section: for an entry the session named, and without one
+  // only where Backlog is set up, so a person without Backlog reads nothing about it.
+  showsEntry(entry) {
+    return Boolean(entry) || this.backlog;
+  }
+
+  // Looks again once the file changed; one that cannot be read is tried again at the next call.
+  // Answers whether `backlog` changed.
   async refresh() {
     const stamp = this.stamp() ?? null;
-    if (stamp === this.readStamp) return;
+    if (stamp === this.readStamp) return false;
+    const was = this.backlog;
+    this.backlog = await this.setUp();
     try {
       this.skills = dispatcherSkillsOf(skillChoicesFrom(await this.read()));
       this.readStamp = stamp;
     } catch {
       // What was last read stands.
     }
+    return this.backlog !== was;
   }
 
   changesNothing(address) {

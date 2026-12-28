@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   emptyFacts, entryTime, fold, foldSubagentText, foldText, followedSessionAddress, followedSessionFrom, folderName,
-  branchPullRequest, changesFromShortstat, changesNothing, checksLook, checksOf, createPrState, dispatcherSkillsOf, createPrText, diffBase, formatCount, looseChanges, linesFromGrep, shownPullRequests, ghArguments, githubTarget, labelledSession, paneShows, planBaseFinder, prLook, readToEnd, unreadSession, prOpened, pullRequestFromGh, sessionEntry, shouldAskGitHub, taskLook, worktreeText,
+  SourceFacts, branchPullRequest, changesFromShortstat, changesNothing, checksLook, checksOf, createPrState, dispatcherSkillsOf, createPrText, diffBase, formatCount, looseChanges, linesFromGrep, shownPullRequests, ghArguments, githubTarget, labelledSession, paneShows, planBaseFinder, prLook, readToEnd, unreadSession, prOpened, pullRequestFromGh, sessionEntry, shouldAskGitHub, taskLook, worktreeText,
 } from "./session.js";
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -492,4 +492,24 @@ test("an orchestrator or project manager without its label is known by the skill
   assert.equal(changesNothing(loops("/loop /acme:pm acme/shop")), false);
   assert.equal(changesNothing(loops("/loop /my-round"), set), false, "a job that may change files");
   assert.equal(changesNothing({ ...loops("/loop /acme:pm"), labels: { "backlog.agent": "assistant" } }, set), false, "the label wins");
+});
+
+test("without Backlog the pane names no Backlog entry, unless the session named one", async () => {
+  let setUp = false, stamp = null, unreadable = false;
+  const facts = new SourceFacts({
+    read: async () => { if (unreadable) throw new Error("locked"); return null; },
+    stamp: () => stamp, setUp: async () => setUp, terminals: () => [],
+  });
+  assert.equal(facts.showsEntry(null), false, "before the first look");
+  assert.equal(await facts.refresh(), false);
+  assert.equal(facts.showsEntry(null), false);
+  assert.equal(facts.showsEntry({ title: "Fix it" }), true);
+  // Backlog set up later: backlog-area gives the settings a new stamp, whether they can be read or not.
+  setUp = true;
+  assert.equal(await facts.refresh(), false, "no new stamp, no look");
+  stamp = 5;
+  unreadable = true;
+  assert.equal(await facts.refresh(), true);
+  assert.equal(facts.showsEntry(null), true);
+  assert.equal(await facts.refresh(), false);
 });

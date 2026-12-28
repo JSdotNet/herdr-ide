@@ -69,18 +69,21 @@ test("a kind turned off drops the names it gave, and turned on again gives them 
   assert.deepEqual(names(), ["Fix it", 2, "The session"]);
 });
 
-test("a kind turned off loses its names without a read, and says so once", async () => {
+test("a kind turned off loses its names at the next tick, without a read, and says so once", async () => {
   const { reader, turn, sent } = reading([]);
+  assert.deepEqual(await reader.follow(false), { on: true, redraw: true }, "the first tick");
   await reader.read();
   const asked = sent.length;
-  assert.equal(await reader.forgetOff(), false, "every kind is on");
+  assert.deepEqual(await reader.follow(true), { on: true, redraw: false }, "every kind is on");
   turn("entries", "off");
-  assert.equal(await reader.forgetOff(), true);
+  assert.deepEqual(await reader.follow(true), { on: true, redraw: true });
   assert.deepEqual([reader.title(ENTRY), reader.progress(PLAN), reader.recipient(DELIVERY)], ["Entry 12345678", null, "The session"]);
   turn("sessions", "off");
-  assert.equal(await reader.forgetOff(), true);
+  assert.deepEqual(await reader.follow(true), { on: true, redraw: true });
   assert.equal(reader.recipient(DELIVERY), "session abcdef01");
-  assert.equal(await reader.forgetOff(), false);
+  assert.deepEqual(await reader.follow(true), { on: true, redraw: false });
+  turn("queue", "off");
+  assert.deepEqual(await reader.follow(true), { on: false, redraw: true });
   assert.equal(sent.length, asked, "Backlog is not asked");
 });
 

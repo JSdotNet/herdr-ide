@@ -3,7 +3,7 @@
 //   node --test plugins/herdr-ide/tests/source-choices.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CHECK_MS, NOT_FOUND, SourceChoices } from "../mods/backlog-area/source-choices.js";
+import { CHECK_MS, NOT_FOUND, SourceChoices, pickupHint } from "../mods/backlog-area/source-choices.js";
 import { RETRY_MS } from "../mods/backlog-area/sources-settings.js";
 
 const KINDS = ["questions", "entries", "queue", "sessions"];
@@ -223,4 +223,10 @@ test("Backlog set up right after a look is found within a minute, though the nex
   await tick();
   assert.equal(w.sources.setUp, true);
   assert.ok(w.clock - since <= 60_000, `${w.clock - since} ms`);
+});
+
+test("the pickup quotas name Backlog's queue unless Backlog was not found", () => {
+  assert.match(pickupHint(null), /Backlog's queue/);
+  assert.match(pickupHint(true), /Backlog's queue/);
+  assert.doesNotMatch(pickupHint(false), /Backlog/);
 });

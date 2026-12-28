@@ -490,9 +490,9 @@ test("backlog-area writes what the palette's Answer clears and picks before it o
   assert.match(source, /if \(command === ANSWER_COMMAND\) for \(const \[key, value\] of answerWrites\(\)\) setShared\(key, value\);\s+openNotifications\(\);/);
 });
 
-test("while questions are off both notification commands open the Sources tab instead", () => {
+test("while questions are off, or the sources were never read, both notification commands open the Sources tab instead", () => {
   const source = fs.readFileSync(path.join(ROOT, "mods", "backlog-area", "main.js"), "utf8");
-  assert.match(source, /if \(opensNotifications\(command\)\) \{\s+await sources\(\)\.start\(\);\s+if \(!sources\(\)\.on\("questions"\)\) openSettings\(SOURCES_TAB\);\s+else \{/);
+  assert.match(source, /if \(opensNotifications\(command\)\) \{\s+await sources\(\)\.start\(\);\s+if \(!sources\(\)\.shows\("questions"\)\) openSettings\(SOURCES_TAB\);\s+else \{/);
 });
 
 test("the top bar is still the top bar's mod alone", () => {

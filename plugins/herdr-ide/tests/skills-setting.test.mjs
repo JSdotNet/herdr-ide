@@ -364,7 +364,7 @@ test("the Activity pane follows a replaced manager without its label, also after
   w.live = [{ address: "pm", state: "live", argv: ["claude", "/loop /my-pm acme/shop"], labels: {} }];
   const view = new SessionSidebar();
   view.init({}, w.cx);
-  const idle = async () => { await view.dispatchers.refresh(); return view.dispatchers.changesNothing("pm"); };
+  const idle = async () => { await view.sources.refresh(); return view.sources.changesNothing("pm"); };
   assert.equal(await idle(), false);
   locked = false;
   assert.equal(await idle(), true);

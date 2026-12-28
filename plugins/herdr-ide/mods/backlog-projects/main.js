@@ -486,7 +486,7 @@ export default class Projects extends View {
         if (Date.now() - (start.since || 0) > START_MS) {
           setShared(PENDING_STARTS, withoutStart(shared(PENDING_STARTS), start.transcriptId));
           if (pickAfterClaim(shared(SELECTED), start.transcriptId, null) === null) setShared(SELECTED, null);
-          this.error = { tone: "warning", text: "A new session started, but its terminal was not found to label: Backlog may not list it." };
+          this.error = { tone: "warning", text: "A new session started, but its terminal was not found to label, so it was not opened here and may be missing from lists." };
           cx.notify();
         }
         continue;

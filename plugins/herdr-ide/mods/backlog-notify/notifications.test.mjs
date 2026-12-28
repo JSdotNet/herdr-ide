@@ -65,6 +65,10 @@ test("nothing open reads as nothing waiting, with the filters hidden", () => {
   assert.equal(listOf(undefined, undefined, null, NOW).empty, EMPTY);
 });
 
+test("with nothing to list, a Backlog that cannot be read is not taken for nothing waiting", () => {
+  assert.equal(listOf({ count: 0, questions: [], error: true }, ALL, null, NOW).empty, "Backlog could not be read. The bell in the top bar says why.");
+});
+
 test("an unreachable Backlog keeps the rows it last had", () => {
   const list = listOf({ ...published, error: true }, ALL, null, NOW);
   assert.deepEqual(rowIds(list), ["q1", "q2", "q3"]);

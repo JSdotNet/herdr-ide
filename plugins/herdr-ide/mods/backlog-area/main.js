@@ -69,7 +69,7 @@ import {
   REVIEW_COMMAND, REVIEW_VIEW, ACTIVITY_HELD, activityButton, activityOnPage, onPage, sessionTabs, commandCopy, headerButtons, settingsTabFrom,
 } from "./buttons.js";
 import { RETRY_MS } from "./sources-settings.js";
-import { SourcesTab } from "./sources-tab.js";
+import { SourcesTab, pickupHint } from "./sources-tab.js";
 import { dialogAgents, skillWarnings } from "./started-skills.js";
 import { FULL, applyLayout, collapse, expand, hidden, loadLayoutSettings, outOfFull, rail, runCommand, saveLayoutSettings, sources, toggleFull, tree } from "./window-layout.js";
 import { unexpectedOf } from "./unexpected.js";
@@ -408,7 +408,7 @@ export default class Area extends View {
           if (command === NEW_SESSION_COMMAND) openNewSession();
           else if (opensNotifications(command)) {
             await sources().start();
-            if (!sources().on("questions")) openSettings(SOURCES_TAB);
+            if (!sources().shows("questions")) openSettings(SOURCES_TAB);
             else {
               if (command === ANSWER_COMMAND) for (const [key, value] of answerWrites()) setShared(key, value);
               openNotifications();
@@ -1130,7 +1130,7 @@ export default class Area extends View {
       : read.problems.length > 0 ? `Not read, so not limiting: ${read.problems.join("; ")}.` : null;
     return v_flex().id("pickup-quotas").flex_none()
       .child(sectionHeader(h_flex().flex_none(), "Pickup quotas"))
-      .child(hint(t, "How much herdr picks up from Backlog's queue. Backlog's own limits hold beside these; the stricter wins. Empty is none. Enter keeps a box; tokens take 2M or 400k."))
+      .child(hint(t, `${pickupHint(sources().setUp)} Empty is none. Enter keeps a box; tokens take 2M or 400k.`))
       .when(!q.loaded, (el) => el.child(hint(t, "Reading quotas.json…")))
       .when(q.loaded, (el) => el.children([...TOKEN_FIELDS, ...COUNT_FIELDS].map(row))
         .child(h_flex().id("quota-stopAll").flex_none().h(32).px(8).gap(8).items_center().cursor_pointer()

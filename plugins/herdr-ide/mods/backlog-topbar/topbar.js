@@ -125,12 +125,12 @@ export function budgetTip(read, spend, error = null, now = Date.now()) {
 
 // The Stop all button: its label, its tooltip, the value a click sets, and whether a click may write
 // (never over a newer IDE's file).
-export function stopButton(read) {
+export function stopButton(read, backlog = true) {
   if (read?.newer) return { label: "Stop all agents", on: true, refused: true, tip: `quotas.json is a newer herdr IDE's (${read.problems.join("; ")}): this one does not change it` };
   if (read?.quotas?.stopAll) {
     return { label: "Release agents", on: false, refused: false, tip: "herdr's Stop all is on: every orchestrating agent stops at its next check-in — click to let them start sessions again" };
   }
-  return { label: "Stop all agents", on: true, refused: false, tip: "Stops the orchestrator and every project manager at their next check-in; running sessions finish their turn. Backlog's own kill switch stays the app's and the phone's" };
+  return { label: "Stop all agents", on: true, refused: false, tip: `Stops the orchestrator and every project manager at their next check-in; running sessions finish their turn.${backlog ? " Backlog's own kill switch stays the app's and the phone's" : ""}` };
 }
 
 // The sessions the IDE started, from herdr's terminals(): [{ id, entry, agent }], one per transcript
