@@ -21,7 +21,6 @@ has no reading position. The change that edits it runs
 `node .devbook/_tools/devbook-meta/demo-template.mjs --refresh`, which re-stamps
 its begin marker and rewrites every demo's managed region from it; the check
 reports a demo left on an earlier version, and fails on a region edited by hand.
-The region is outside every fingerprint, so the refresh lifts no approval.
 
 ## Authoritative source
 
@@ -142,8 +141,7 @@ implementation. A guideline that is no longer to be followed is removed;
 one still being written is an open change, not a chapter here.
 
 `type` is `requirement` on a requirement chapter and absent everywhere else, so
-a guideline's block ends up empty. **Keep the empty `meta` fence** — it
-is what makes the heading an addressable chapter, and deleting it drops the
-chapter out of the derived graph and out of every reference pointing at it.
+a guideline's block ends up empty. **Keep the empty `meta` fence**, per
+`devbook-chapter-metadata.md`.
 
 `design/` defines no folder-specific relation fields — use `related` only.

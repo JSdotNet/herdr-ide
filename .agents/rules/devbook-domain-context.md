@@ -71,11 +71,6 @@ Users first, then organisations, then technical actors, with no grouping heading
 — `type` already says which is which. Generalisation ("every Consultant is an
 Employee") is a sentence in the first beat, never a nested chapter.
 
-A `user` chapter carries `role`: the role, claim, or group name as the
-authorization layer spells it, a string or a list. It is what lets a role check
-found in code resolve to the actor that holds it instead of to prose. Omit it
-where it has no value; an `organisation` or `technical` chapter rarely has one.
-
 An actor is the EventStorming and Domain Storytelling actor — the one that issues
 a command — and deliberately not a persona. A persona is a UX archetype of goals
 and frustrations, is not ubiquitous language, and belongs in `design/` where a
@@ -169,9 +164,6 @@ by another context — omits the file, and its absence is not a missing file.
   - For each relationship, document the DDD pattern, why or what the
     dependency relies on, and the mechanism and the contract. A strategic rule
     that constrains the relationship is a sentence under its table.
-  - An actor chapter never restates one of these relationships: another bounded context or a
-    module is a dependency, not an actor, and a `technical` actor is named there only for what
-    it triggers.
 
 ## Field rules
 
@@ -204,10 +196,6 @@ by another context — omits the file, and its absence is not a missing file.
   no other chapter type carries it. `role` here is the RBAC role a right is
   granted to, never the role a domain object plays in a relationship — that is
   modelled in `domain.md`.
-- In the dependency tables — under `## Dependencies` in `context.md` or in
-  `dependencies.md` — use explicit DDD relationship terminology for each
-  cross-context row when applicable (for example: `ACL`,
-  `Customer/Supplier`, `Partnership`, `OHS + Published Language`).
 
 ## Templates
 

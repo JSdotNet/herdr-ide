@@ -10,8 +10,8 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { buildGraph } from "./graph.mjs";
 import { buildTrace, traceDocument, traceMarkdown } from "./trace.mjs";
-import { ownText } from "./change-marks.mjs";
-import { testTarget } from "./test-spans.mjs";
+import { markChanges, ownText } from "./change-marks.mjs";
+import { readTests, testTarget } from "./test-spans.mjs";
 
 let failed = 0;
 const check = (ok, name, detail) => {
@@ -180,6 +180,55 @@ try {
     check(testTarget("not a link") === null, "a malformed entry names nothing");
 }
 
+// ── C# strings a test may hold ─────────────────────────────────────────────
+//
+// Each statement stands alone in test A, with test B after it. Both keep their
+// own lines, whatever quotes and brackets the statement holds.
+
+const STATEMENTS = [
+    ["a nested string", 'var s = $"{x.Replace("(", "")}";'],
+    ["a nested string that holds a brace", 'var s = $"{x.Replace("}", "{")}";'],
+    ["an interpolated string in a hole of another", 'var s = $"{$"{x.Replace("(", "")}("}(";'],
+    ["escaped braces around a hole", 'var s = $"{{{x.Replace("(", "")}}} {{ (";'],
+    ["an escaped quote in the text", 'var s = $"\\"( {x} \\"(";'],
+    ["a char literal of a quote in a hole", "var s = $\"{x.Split('\"')}(\";"],
+    ["a comment in a hole", 'var s = $"{x /* " ( */}(";'],
+    ["a hole over two lines", 'var s = $"{x\n            .Replace("(", "")}(";'],
+    ["an indexer and a lambda body in a hole", 'var s = $"{d["{"].Select(y => { return "("; })}(";'],
+    ["a quote in the format of a hole", "var s = $\"{x:h'(}(\";"],
+    ["a conditional in parentheses in a hole", 'var s = $"{(x ? "(" : "[")}(";'],
+    ["a verbatim string with a nested string", 'var s = $@"{x.Replace("(", "")}\\";'],
+    ["a verbatim string opened the other way round", 'var s = @$"{d["{"]}\\";'],
+    ["a verbatim string with doubled quotes over two lines", 'var s = $@"""(\n""{x}"" (";'],
+    ["a raw string with a nested raw string", 'var s = $"""{x.Replace("(", """(""")} " ( """;'],
+    ["a raw string with two dollars", 'var s = $$"""{ ( {{x.Replace("(", "}}")}} }""";'],
+    ["a raw string with a hole against a text brace", 'var s = $$"""{{{x.Replace("(", "")}}} (""";'],
+    ["a raw string of four quotes over lines", 'var s = $""""\n            """ ( {x.Replace("(", "")}\n            """";'],
+    ["a for loop in a hole over two lines", 'var s = $"{xs.Select(y => {\n            for (var i = 0; i < 2; i++) { } return y; })}(";'],
+    ["a for loop in a hole of a verbatim string", 'var s = $@"{xs.Select(y => { for (var i = 0; i < 2; i++) { } return y; })}\n ( ";'],
+    ["a for loop in a hole of a raw string over lines", 'var s = $"""\n            {xs.Select(y => { for (var i = 0; i < 2; i++) { } return y; })} (\n            """;'],
+    ["a hole that never closes", 'var s = $"{x.Replace("(";'],
+    ["a hole that closes the wrong bracket", 'var s = $"{x.Replace("(", ""]}";'],
+    ["an interpolated string that never closes", 'var s = $"{x} (;'],
+    ["a verbatim string with a hole that never closes", 'var s = $@"{x.Replace("(";'],
+    ["a verbatim string whose hole runs into the next statement", 'var s = $@"{x;'],
+    ["a raw string with a hole that never closes", 'var s = $"""{x.Replace("(";'],
+    ["a raw string that never closes", 'var s = $"""{x} (;'],
+    ["a plain string", 'var s = "{ \\"(";'],
+    ["a plain verbatim string", 'var s = @"\\"; var t = @"""(";'],
+    ["a plain raw string", 'var s = """{ " ( """;'],
+];
+for (const [name, statement] of STATEMENTS) {
+    const file = (eol) => ("namespace Ns;\nclass T\n{\n    void A()\n    {\n        " + statement + "\n    }\n\n    void B()\n    {\n        Go(\"(\", $\"{x}\", $@\"{x}\", $\"\"\"{x}\"\"\");\n    }\n}\n").replace(/\n/g, eol);
+    const end = 7 + statement.split("\n").length - 1;
+    const want = JSON.stringify([[[4, end]], [[end + 2, end + 5]]]);
+    for (const [ending, eol] of [["LF", "\n"], ["CRLF", "\r\n"]]) {
+        const spansOf = readTests("T.cs", file(eol));
+        const got = JSON.stringify(["A", "B"].map((test) => spansOf(testTarget("unit:dotnet:Ns.T." + test))));
+        check(got === want, name + " keeps each test its own lines, " + ending, "want " + want + ", got " + got);
+    }
+}
+
 // ── Which test a change touched ────────────────────────────────────────────
 //
 // One repository, one requirement per case, every file changed at once: a case
@@ -187,6 +236,9 @@ try {
 
 const cs = (namespace, name, ...members) => `namespace ${namespace};\n\npublic class ${name}\n{\n${members.join("\n")}}\n`;
 const fact = (name, body = "Assert.True(true);") => `    [Fact]\n    public void ${name}()\n    {\n        ${body}\n    }\n`;
+/** A class with a base list, and the usings of its file. */
+const heir = (namespace, declared, members = [], usings = "") => `${usings}namespace ${namespace};\n\npublic class ${declared}\n{\n${members.join("\n")}}\n`;
+const EDIT = "Assert.True(false);";
 const CASES = [
     {
         name: "a word in a file of another language marks nothing",
@@ -412,6 +464,260 @@ const CASES = [
         work: { "src/Note.java": "class Note { void today() {} }\n" },
         want: null,
     },
+
+    // ── Inherited C# tests ─────────────────────────────────────────────────
+    {
+        name: "an inherited test changed in the same file marks its row",
+        test: "seam:dotnet:Kin.One.DerivedOne.Today",
+        base: { "kin/One.cs": cs("Kin.One", "BaseOne", fact("Today")) + "\npublic class DerivedOne : BaseOne\n{\n}\n" },
+        work: { "kin/One.cs": cs("Kin.One", "BaseOne", fact("Today", EDIT)) + "\npublic class DerivedOne : BaseOne\n{\n}\n" },
+        want: "test",
+    },
+    {
+        name: "an inherited test changed in another changed file marks its row",
+        test: "seam:dotnet:Kin.Two.DerivedTwo.Today",
+        base: { "kin/TwoBase.cs": cs("Kin.Two", "BaseTwo", fact("Today")), "kin/Two.cs": heir("Kin.Two", "DerivedTwo : BaseTwo", [fact("Own")]) },
+        work: { "kin/TwoBase.cs": cs("Kin.Two", "BaseTwo", fact("Today", EDIT)), "kin/Two.cs": heir("Kin.Two", "DerivedTwo : BaseTwo", [fact("Own", EDIT)]) },
+        want: "test",
+    },
+    {
+        name: "an inherited test marks its row while the derived class sits in an unchanged file",
+        test: "seam:dotnet:Kin.Three.DerivedThree.Today",
+        base: { "kin/ThreeBase.cs": cs("Kin.Three", "BaseThree", fact("Today")), "kin/Three.cs": heir("Kin.Three", "DerivedThree : BaseThree") },
+        work: { "kin/ThreeBase.cs": cs("Kin.Three", "BaseThree", fact("Today", EDIT)) },
+        want: "test",
+    },
+    {
+        name: "a deleted inherited test marks the row that still links it",
+        test: "seam:dotnet:Kin.Four.DerivedFour.Today",
+        base: { "kin/FourBase.cs": cs("Kin.Four", "BaseFour", fact("Today"), fact("Kept")), "kin/Four.cs": heir("Kin.Four", "DerivedFour : BaseFour") },
+        work: { "kin/FourBase.cs": cs("Kin.Four", "BaseFour", fact("Kept")) },
+        want: "test",
+    },
+    {
+        name: "a test two classes up is found through an unchanged class between",
+        test: "seam:dotnet:Kin.Five.DerivedFive.Today",
+        base: { "kin/FiveBase.cs": cs("Kin.Five", "BaseFive", fact("Today")), "kin/FiveMid.cs": heir("Kin.Five", "MidFive : BaseFive"), "kin/Five.cs": heir("Kin.Five", "DerivedFive : MidFive") },
+        work: { "kin/FiveBase.cs": cs("Kin.Five", "BaseFive", fact("Today", EDIT)) },
+        want: "test",
+    },
+    {
+        name: "a generic base after a primary constructor and before a constraint is found",
+        test: "seam:dotnet:Kin.Six.DerivedSix.Today",
+        base: { "kin/SixBase.cs": heir("Kin.Shared", "BaseSix<TOne, TTwo> where TOne : class where TTwo : new()", [fact("Today")]), "kin/Six.cs": heir("Kin.Six", "DerivedSix<T>(Dictionary<string, (int, T)> rows, string mark = \":\")\n    : global::Kin.Shared.BaseSix<Dictionary<string, T>, int>(rows), IDisposable\n    where T : class") },
+        work: { "kin/SixBase.cs": heir("Kin.Shared", "BaseSix<TOne, TTwo> where TOne : class where TTwo : new()", [fact("Today", EDIT)]) },
+        want: "test",
+    },
+    {
+        name: "a record inherits a test of the record its parameters go to",
+        test: "seam:dotnet:Kin.Seven.DerivedSeven.Today",
+        base: { "kin/Seven.cs": `namespace Kin.Seven;\n\npublic record BaseSeven(int N)\n{\n${fact("Today")}}\n\npublic record DerivedSeven(int N) : BaseSeven(N);\n` },
+        work: { "kin/Seven.cs": `namespace Kin.Seven;\n\npublic record BaseSeven(int N)\n{\n${fact("Today", EDIT)}}\n\npublic record DerivedSeven(int N) : BaseSeven(N);\n` },
+        want: "test",
+    },
+    {
+        name: "a base named through a using is told from its namesake",
+        test: "seam:dotnet:Kin.Eight.DerivedEight.Today",
+        base: { "kin/EightA.cs": cs("Kin.Shared", "BaseEight", fact("Today")), "kin/EightB.cs": cs("Kin.Other", "BaseEight", fact("Today")), "kin/Eight.cs": heir("Kin.Eight", "DerivedEight : BaseEight", [], "using Kin.Shared;\n\n") },
+        work: { "kin/EightA.cs": cs("Kin.Shared", "BaseEight", fact("Today", EDIT)) },
+        want: "test",
+    },
+    {
+        name: "a changed namesake of a base named through a using marks nothing",
+        test: "seam:dotnet:Kin.Nine.DerivedNine.Today",
+        base: { "kin/NineA.cs": cs("Kin.Shared", "BaseNine", fact("Today")), "kin/NineB.cs": cs("Kin.Other", "BaseNine", fact("Today")), "kin/Nine.cs": heir("Kin.Nine", "DerivedNine : BaseNine", [], "using Kin.Shared;\n\n") },
+        work: { "kin/NineB.cs": cs("Kin.Other", "BaseNine", fact("Today", EDIT)) },
+        want: null,
+    },
+    {
+        name: "a base named through an alias is found",
+        test: "seam:dotnet:Kin.Ten.DerivedTen.Today",
+        base: { "kin/TenA.cs": cs("Kin.Shared", "BaseTen", fact("Today")), "kin/TenB.cs": cs("Kin.Other", "BaseTen", fact("Today")), "kin/Ten.cs": heir("Kin.Ten", "DerivedTen : Root", [], "using Root = Kin.Shared.BaseTen;\n\n") },
+        work: { "kin/TenA.cs": cs("Kin.Shared", "BaseTen", fact("Today", EDIT)) },
+        want: "test",
+    },
+    {
+        name: "a changed base of the outer namespace marks nothing when a nearer one has its name",
+        test: "seam:dotnet:Kin.Near.Eleven.DerivedEleven.Today",
+        base: { "kin/ElevenA.cs": cs("Kin", "BaseEleven", fact("Today")), "kin/ElevenB.cs": cs("Kin.Near", "BaseEleven", fact("Today")), "kin/Eleven.cs": heir("Kin.Near.Eleven", "DerivedEleven : BaseEleven") },
+        work: { "kin/ElevenA.cs": cs("Kin", "BaseEleven", fact("Today", EDIT)) },
+        want: null,
+    },
+    {
+        name: "a base nested in another class is found by its qualified name",
+        test: "seam:dotnet:Kin.Twelve.DerivedTwelve.Today",
+        base: { "kin/TwelveBase.cs": `namespace Kin.Twelve;\n\npublic class HostTwelve\n{\n    public class Root\n    {\n${fact("Today")}    }\n}\n`, "kin/Twelve.cs": heir("Kin.Twelve", "DerivedTwelve : HostTwelve.Root") },
+        work: { "kin/TwelveBase.cs": `namespace Kin.Twelve;\n\npublic class HostTwelve\n{\n    public class Root\n    {\n${fact("Today", EDIT)}    }\n}\n` },
+        want: "test",
+    },
+    {
+        name: "a base no using names is found when one class alone has its name",
+        test: "seam:dotnet:Kin.Thirteen.DerivedThirteen.Today",
+        base: { "kin/ThirteenBase.cs": cs("Kin.Shared", "BaseThirteen", fact("Today")), "kin/Thirteen.cs": heir("Kin.Thirteen", "DerivedThirteen : BaseThirteen") },
+        work: { "kin/ThirteenBase.cs": cs("Kin.Shared", "BaseThirteen", fact("Today", EDIT)) },
+        want: "test",
+    },
+    {
+        name: "a base no using names marks nothing when two classes have its name",
+        test: "seam:dotnet:Kin.Fourteen.DerivedFourteen.Today",
+        base: { "kin/FourteenA.cs": cs("Kin.Shared", "BaseFourteen", fact("Today")), "kin/FourteenB.cs": cs("Kin.Other", "BaseFourteen", fact("Today")), "kin/Fourteen.cs": heir("Kin.Fourteen", "DerivedFourteen : BaseFourteen") },
+        work: { "kin/FourteenA.cs": cs("Kin.Shared", "BaseFourteen", fact("Today", EDIT)) },
+        want: null,
+    },
+    {
+        name: "a changed base test marks nothing for a class that overrides it",
+        test: "seam:dotnet:Kin.Fifteen.DerivedFifteen.Today",
+        base: { "kin/FifteenBase.cs": cs("Kin.Fifteen", "BaseFifteen", fact("Today")), "kin/Fifteen.cs": heir("Kin.Fifteen", "DerivedFifteen : BaseFifteen", ["    public override void Today() => Go();\n"]) },
+        work: { "kin/FifteenBase.cs": cs("Kin.Fifteen", "BaseFifteen", fact("Today", EDIT)) },
+        want: null,
+    },
+    {
+        name: "a changed base test marks nothing when an unchanged partial part declares its own",
+        test: "seam:dotnet:Kin.Sixteen.DerivedSixteen.Today",
+        base: {
+            "kin/SixteenBase.cs": cs("Kin.Sixteen", "BaseSixteen", fact("Today")),
+            "kin/Sixteen.cs": "namespace Kin.Sixteen;\n\npublic partial class DerivedSixteen : BaseSixteen\n{\n}\n",
+            "kin/Sixteen.Own.cs": "namespace Kin.Sixteen;\n\npublic partial class DerivedSixteen\n{\n    public new void Today() => Go();\n}\n",
+        },
+        work: { "kin/SixteenBase.cs": cs("Kin.Sixteen", "BaseSixteen", fact("Today", EDIT)), "kin/Sixteen.cs": "namespace Kin.Sixteen;\n\npublic partial class DerivedSixteen : BaseSixteen\n{\n    int n;\n}\n" },
+        want: null,
+    },
+    {
+        name: "a changed base test marks nothing when a nearer ancestor declares its own",
+        test: "seam:dotnet:Kin.Seventeen.DerivedSeventeen.Today",
+        base: { "kin/SeventeenBase.cs": cs("Kin.Seventeen", "BaseSeventeen", fact("Today")), "kin/SeventeenMid.cs": heir("Kin.Seventeen", "MidSeventeen : BaseSeventeen", ["    public override void Today() => Go();\n"]), "kin/Seventeen.cs": heir("Kin.Seventeen", "DerivedSeventeen : MidSeventeen") },
+        work: { "kin/SeventeenBase.cs": cs("Kin.Seventeen", "BaseSeventeen", fact("Today", EDIT)) },
+        want: null,
+    },
+    {
+        name: "a generic class of the same name is a nearer ancestor of its own",
+        test: "seam:dotnet:Kin.Eighteen.DerivedEighteen.Today",
+        base: { "kin/EighteenBase.cs": cs("Kin.Eighteen", "BaseEighteen", fact("Today")), "kin/EighteenMid.cs": heir("Kin.Eighteen", "BaseEighteen<T> : BaseEighteen", ["    public override void Today() => Go();\n"]), "kin/Eighteen.cs": heir("Kin.Eighteen", "DerivedEighteen : BaseEighteen<int>") },
+        work: { "kin/EighteenBase.cs": cs("Kin.Eighteen", "BaseEighteen", fact("Today", EDIT)) },
+        want: null,
+    },
+    {
+        name: "another method changed in the base marks nothing for an inherited test",
+        test: "seam:dotnet:Kin.Nineteen.DerivedNineteen.Today",
+        base: { "kin/NineteenBase.cs": cs("Kin.Nineteen", "BaseNineteen", fact("Today"), fact("Later")), "kin/Nineteen.cs": heir("Kin.Nineteen", "DerivedNineteen : BaseNineteen") },
+        work: { "kin/NineteenBase.cs": cs("Kin.Nineteen", "BaseNineteen", fact("Today"), fact("Later", EDIT)) },
+        want: null,
+    },
+    {
+        name: "a changed base list alone marks nothing",
+        test: "seam:dotnet:Kin.Twenty.DerivedTwenty.Today",
+        base: { "kin/TwentyBase.cs": cs("Kin.Twenty", "BaseTwenty", fact("Today")), "kin/TwentyNew.cs": cs("Kin.Twenty", "NewTwenty", fact("Today")), "kin/Twenty.cs": heir("Kin.Twenty", "DerivedTwenty : BaseTwenty") },
+        work: { "kin/Twenty.cs": heir("Kin.Twenty", "DerivedTwenty : NewTwenty") },
+        want: null,
+    },
+    {
+        name: "a default method of an interface marks nothing",
+        test: "seam:dotnet:Kin.Last.DerivedLast.Today",
+        base: { "kin/LastBase.cs": `namespace Kin.Last;\n\npublic interface IRunLast\n{\n${fact("Today")}}\n`, "kin/Last.cs": heir("Kin.Last", "DerivedLast : IRunLast") },
+        work: { "kin/LastBase.cs": `namespace Kin.Last;\n\npublic interface IRunLast\n{\n${fact("Today", EDIT)}}\n` },
+        want: null,
+    },
+    {
+        name: "a changed namesake in another folder marks nothing for the class beside its own base",
+        test: "seam:dotnet:Kin.TwinA.Web.SmokeTwinA.Today",
+        base: { "kin/twina/api/Base.cs": cs("Kin.TwinA", "BaseTwinA", fact("Today")), "kin/twina/web/Base.cs": cs("Kin.TwinA", "BaseTwinA", fact("Today")), "kin/twina/web/Smoke.cs": heir("Kin.TwinA.Web", "SmokeTwinA : BaseTwinA") },
+        work: { "kin/twina/api/Base.cs": cs("Kin.TwinA", "BaseTwinA", fact("Today", EDIT)) },
+        want: null,
+    },
+    {
+        name: "a changed base beside its heir marks the row when another folder has a namesake",
+        test: "seam:dotnet:Kin.TwinB.Web.SmokeTwinB.Today",
+        base: { "kin/twinb/api/Base.cs": cs("Kin.TwinB", "BaseTwinB", fact("Today")), "kin/twinb/web/support/Base.cs": cs("Kin.TwinB", "BaseTwinB", fact("Today")), "kin/twinb/web/Smoke.cs": heir("Kin.TwinB.Web", "SmokeTwinB : BaseTwinB", [], "using Kin.TwinB;\n\n") },
+        work: { "kin/twinb/web/support/Base.cs": cs("Kin.TwinB", "BaseTwinB", fact("Today", EDIT)) },
+        want: "test",
+    },
+    {
+        name: "a changed namesake outside any namespace marks nothing for the class beside its own base",
+        test: "seam:dotnet:SmokeTwinC.Today",
+        base: { "kin/twinc/api/Base.cs": `public class BaseTwinC\n{\n${fact("Today")}}\n`, "kin/twinc/web/Base.cs": `public class BaseTwinC\n{\n${fact("Today")}}\n`, "kin/twinc/web/Smoke.cs": "public class SmokeTwinC : BaseTwinC { }\n" },
+        work: { "kin/twinc/api/Base.cs": `public class BaseTwinC\n{\n${fact("Today", EDIT)}}\n` },
+        want: null,
+    },
+    {
+        name: "a changed base marks nothing when a namesake is as near to the heir",
+        test: "seam:dotnet:Kin.TwinD.SmokeTwinD.Today",
+        base: { "kin/twind/api/Base.cs": cs("Kin.TwinD", "BaseTwinD", fact("Today")), "kin/twind/web/Base.cs": cs("Kin.TwinD", "BaseTwinD", fact("Today")), "kin/twind/Smoke.cs": heir("Kin.TwinD", "SmokeTwinD : BaseTwinD") },
+        work: { "kin/twind/api/Base.cs": cs("Kin.TwinD", "BaseTwinD", fact("Today", EDIT)) },
+        want: null,
+    },
+    {
+        name: "a test in the farther part of a partial base marks its row",
+        test: "seam:dotnet:Kin.Parts.SmokeParts.Today",
+        base: { "kin/parts/far/Base.cs": heir("Kin.Parts", "BaseParts", [fact("Today")]).replace("class", "partial class"), "kin/parts/near/Base.cs": heir("Kin.Parts", "BaseParts").replace("class", "partial class"), "kin/parts/near/Smoke.cs": heir("Kin.Parts", "SmokeParts : BaseParts") },
+        work: { "kin/parts/far/Base.cs": heir("Kin.Parts", "BaseParts", [fact("Today", EDIT)]).replace("class", "partial class") },
+        want: "test",
+    },
+    {
+        name: "a base that a global using names is found from a file with a using of its own",
+        test: "seam:dotnet:Kin.Vendor.DerivedVendor.Today",
+        base: { "kin/VendorBase.cs": cs("Kin.Shared", "BaseVendor", fact("Today")), "kin/Vendor.cs": heir("Kin.Vendor", "DerivedVendor : BaseVendor", [], "using System;\n\n") },
+        work: { "kin/VendorBase.cs": cs("Kin.Shared", "BaseVendor", fact("Today", EDIT)) },
+        want: "test",
+    },
+    // What the heir declares beside the base's method, and whether that method still reaches it.
+    ...[
+        ["an overload", "Today()", "private void Today(int n) { }", "test"],
+        ["an explicit interface implementation", "Today()", "void IRun<int>.Today() { }", "test"],
+        ["a generic overload", "Today()", "public void Today<T>() { }", "test"],
+        ["an overload by ref", "Today(int n)", "public void Today(ref int n) { }", "test"],
+        ["an overload with one type argument changed", "Today(Dictionary<string, int> a, int b)", "public void Today(Dictionary<string, long> a, int b) { }", "test"],
+        ["an override of another overload", "Today()", "public override void Today(int n) { }", "test"],
+        ["the same parameters written otherwise", "Today(int n, Dictionary<string, (int, int)> rows, params string[] rest)", "public new void Today([Range(1, 2)] [Odd] int count = 3, System.Collections.Generic.Dictionary<string,(int,int)> r = null, string[] @all = null) { }", null],
+        ["an override with the base's type parameter filled in", "Today(T n)", "public override void Today(int n) { }", null],
+    ].flatMap(([what, declared, own, want], n) => {
+        const space = `Kin.Sig${n}`;
+        const root = (body) => heir(space, `BaseSig${n}<T>`, [`    [Theory]\n    public virtual void ${declared}\n    {\n        ${body}\n    }\n`]);
+        const files = { [`kin/Sig${n}Base.cs`]: root("Go();"), [`kin/Sig${n}.cs`]: heir(space, `DerivedSig${n} : BaseSig${n}<int>`, [`    ${own}\n`]) };
+        return [{ name: `a changed base test ${want ? "still marks" : "marks nothing for"} a class that declares ${what}`, test: `seam:dotnet:${space}.DerivedSig${n}.Today`, base: files, work: { [`kin/Sig${n}Base.cs`]: root(EDIT) }, want }];
+    }),
+    {
+        name: "an override of one overload marks nothing for it and leaves the other inherited",
+        test: "seam:dotnet:Kin.Pair.DerivedPair.Today",
+        base: { "kin/PairBase.cs": cs("Kin.Pair", "BasePair", "    public virtual void Today(int n) { }\n", "    public virtual void Today(string s) { }\n"), "kin/Pair.cs": heir("Kin.Pair", "DerivedPair : BasePair", ["    public override void Today(int n) { }\n"]) },
+        work: { "kin/PairBase.cs": cs("Kin.Pair", "BasePair", "    public virtual void Today(int n) { }\n", "    public virtual void Today(string s) { Go(); }\n") },
+        want: "test",
+    },
+    {
+        name: "an overload in the class between leaves the test above it inherited",
+        test: "seam:dotnet:Kin.Mid.DerivedMid.Today",
+        base: { "kin/MidBase.cs": cs("Kin.Mid", "BaseMid", fact("Today")), "kin/MidMid.cs": heir("Kin.Mid", "MidMid : BaseMid", ["    protected void Today(int n) { }\n"]), "kin/Mid.cs": heir("Kin.Mid", "DerivedMid : MidMid") },
+        work: { "kin/MidBase.cs": cs("Kin.Mid", "BaseMid", fact("Today", EDIT)) },
+        want: "test",
+    },
+    // The base and the class between each declare an overload, and the heir overrides one of them.
+    ...[
+        ["int n", "far", null],
+        ["int n", "mid", "test"],
+        ["string s", "far", "test"],
+        ["string s", "mid", null],
+    ].flatMap(([overridden, edited, want], n) => {
+        const space = `Kin.Chain${n}`;
+        const file = (name, declared, parameters, body) => ({ [`kin/chain${n}/${name}.cs`]: heir(space, declared, [`    [Theory]\n    public virtual void Today(${parameters})\n    {\n        ${body}\n    }\n`]) });
+        const far = (body) => file("Far", `FarChain${n}`, "int n", body);
+        const mid = (body) => file("Mid", `MidChain${n} : FarChain${n}`, "string s", body);
+        const own = { [`kin/chain${n}/Own.cs`]: heir(space, `OwnChain${n} : MidChain${n}`, [`    public override void Today(${overridden}) { }\n`]) };
+        const where = edited === "far" ? "the base" : "the class between";
+        return [{ name: `an override of Today(${overridden}) ${want ? "leaves" : "hides"} the overload changed in ${where}`, test: `seam:dotnet:${space}.OwnChain${n}.Today`, base: { ...far("Go();"), ...mid("Go();"), ...own }, work: edited === "far" ? far(EDIT) : mid(EDIT), want }];
+    }),
+    {
+        name: "an override with a type parameter filled in, in the class between, hides the base's test",
+        test: "seam:dotnet:Kin.Filled.OwnFilled.Today",
+        base: { "kin/FilledBase.cs": heir("Kin.Filled", "BaseFilled<T>", ["    public virtual void Today(T n) { Go(); }\n"]), "kin/FilledMid.cs": heir("Kin.Filled", "MidFilled : BaseFilled<int>", ["    public override void Today(int n) { }\n"]), "kin/Filled.cs": heir("Kin.Filled", "OwnFilled : MidFilled") },
+        work: { "kin/FilledBase.cs": heir("Kin.Filled", "BaseFilled<T>", ["    public virtual void Today(T n) { Stop(); }\n"]) },
+        want: null,
+    },
+    {
+        name: "classes that inherit from each other end the search",
+        test: "seam:dotnet:Kin.Ring.RingOne.Today",
+        base: { "kin/Ring.cs": "namespace Kin.Ring;\n\npublic class RingOne : RingTwo { }\npublic class RingTwo : RingOne { }\n" },
+        work: {},
+        want: null,
+    },
 ];
 
 {
@@ -437,6 +743,32 @@ const CASES = [
     } finally {
         await rm(cases, { recursive: true, force: true });
     }
+}
+
+// ── Which unchanged files are read ─────────────────────────────────────────
+
+{
+    const before = { "Base.cs": cs("Ns", "Base", fact("Today"), fact("Later")), "Derived.cs": heir("Ns", "Derived : Base"), "Other.cs": cs("Ns", "Other", fact("Go")) };
+    const marksFor = async (method, body) => {
+        const after = { ...before, "Base.cs": cs("Ns", "Base", method === "Today" ? fact("Today", body) : fact("Today"), method === "Later" ? fact("Later", body) : fact("Later")) };
+        const read = [];
+        const line = after["Base.cs"].split("\n").findIndex((text) => text.includes(body)) + 1;
+        const id = ".devbook/domain/a.md#requirement-a";
+        const graph = { nodes: [{ type: "chapter", id, path: ".devbook/domain/a.md", slug: "requirement-a", tests: ["unit:dotnet:Ns.Derived.Today"] }] };
+        const { marks } = await markChanges(graph, [{ chapter: id }], {
+            changed: ["Base.cs"],
+            baseText: async (rel) => before[rel] ?? null,
+            workText: async (rel) => {
+                if (rel !== "Base.cs") read.push(rel);
+                return after[rel] ?? null;
+            },
+            changedLines: async () => ({ base: [[line, line]], work: [[line, line]] }),
+            filesHolding: async (name) => Object.keys(after).filter((rel) => after[rel].includes(name)),
+        });
+        return dump([marks.get(id) ?? null, read]);
+    };
+    check((await marksFor("Today", EDIT)) === dump(["test", ["Derived.cs"]]), "an inherited test reads the unchanged files that hold its class", await marksFor("Today", EDIT));
+    check((await marksFor("Later", EDIT)) === dump([null, []]), "no unchanged file is read when no changed method has the linked name", await marksFor("Later", EDIT));
 }
 
 if (failed) {

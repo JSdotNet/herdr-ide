@@ -80,8 +80,8 @@ function isDevbookPath(value) {
 function readMetadata(line, report) {
     const meta = { type: null, status: null, priority: null, tags: [], id: null, after: [], repo: [], effort: null, devbook: [] };
     const stated = new Set();
-    const setOnce = (field, value, token) => {
-        if (stated.has(field)) report("token-repeated", `\`${token}\` states ${field} a second time; the last one counts`);
+    const setOnce = (field, value, token, counts = "the last one counts") => {
+        if (stated.has(field)) report("token-repeated", `\`${token}\` states ${field} a second time; ${counts}`);
         stated.add(field);
         meta[field] = value;
     };
@@ -133,8 +133,10 @@ function readMetadata(line, report) {
                 checkSlug(rest);
             }
         } else if (typeOf(token)) {
-            // `plan` names the level, so a second type word never takes it away.
-            setOnce("type", meta.type === "plan" ? "plan" : typeOf(token), token);
+            // `plan` names the level, so another type word never takes it away.
+            const type = typeOf(token);
+            if (type !== meta.type && [type, meta.type].includes("plan")) setOnce("type", "plan", token, "`plan` wins over another type");
+            else setOnce("type", type, token);
         } else if (priorityOf(token)) setOnce("priority", priorityOf(token), token);
         else if (statusOf(token)) setOnce("status", statusOf(token), token);
     }
@@ -342,8 +344,11 @@ function resolveDocument(entries, report) {
     // A plan entry answers to its id, then to its tag, with or without the sigil. One
     // without exactly one tag is no plan, so nothing can wait on it.
     const findStep = (value) => steps.find((step) => step.id === value);
+    const tagOf = (value) => `+${value.replace(/^\+/, "").toLowerCase()}`;
     const findPlan = (value) => plans.find((plan) => plan.plan && plan.id === value)
-        ?? plans.find((plan) => plan.plan && plan.plan.slice(1) === value.replace(/^\+/, "").toLowerCase());
+        ?? plans.find((plan) => plan.plan && plan.plan === tagOf(value));
+    // A step that names one of those still names the other level.
+    const namesPlan = (value) => plans.some((plan) => plan.id === value || plan.tags.includes(tagOf(value)));
     for (const entry of entries) {
         const isStep = entry.level === "step";
         for (const value of entry.after) {
@@ -351,7 +356,7 @@ function resolveDocument(entries, report) {
             if (target) {
                 const position = entries.indexOf(target);
                 if (!entry.waitsOn.includes(position)) entry.waitsOn.push(position);
-            } else if (isStep ? findPlan(value) : findStep(value)) {
+            } else if (isStep ? namesPlan(value) : findStep(value)) {
                 report(line(entry), "after-other-level", `\`after:${value}\` names ${isStep ? "a plan entry" : "a step"}; an entry waits on its own level only`);
             }
         }

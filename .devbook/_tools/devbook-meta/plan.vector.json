@@ -1354,6 +1354,62 @@
       "problems": []
     },
     {
+      "name": "a token of the format and an application's token in one pair of backticks are one unknown token",
+      "text": "# 1 - One\n`task @repos` `!ready` `+a` `id:one`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": null,
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 1, "code": "type-missing" }
+      ]
+    },
+    {
+      "name": "a status and a priority behind an application's token in one pair of backticks are its value",
+      "text": "# 1 - One\n`task` `@repos !ready *high` `+a` `id:one`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": null,
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": []
+    },
+    {
       "name": "an effort past the largest whole number is not read",
       "text": "# 1 - One\n`task` `!ready` `+a` `id:one` `effort:2147483647`\n\n# 2 - Two\n`task` `!ready` `+a` `id:two` `effort:2147483648`\n",
       "entries": [
@@ -1480,6 +1536,56 @@
       "problems": [
         { "line": 1, "code": "title-number" },
         { "line": 4, "code": "tag-count" }
+      ]
+    },
+    {
+      "name": "a step's after: naming the id: of a plan entry with two tags is reported and waits on nothing",
+      "text": "# B\n`plan` `+b` `+c` `id:whole`\n\n# 1 - One\n`task` `!ready` `+a` `id:one` `after:whole`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "plan",
+          "title": "B",
+          "number": null,
+          "type": "plan",
+          "status": null,
+          "priority": null,
+          "tags": ["+b", "+c"],
+          "plan": null,
+          "id": "whole",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 4,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a"],
+          "plan": "+a",
+          "id": "one",
+          "after": ["whole"],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 1, "code": "tag-count" },
+        { "line": 4, "code": "after-other-level" }
       ]
     },
     {
@@ -1970,6 +2076,56 @@
           "priority": null,
           "tags": ["+a", "+b"],
           "plan": "+b",
+          "id": "two",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        }
+      ],
+      "problems": [
+        { "line": 1, "code": "tag-count" },
+        { "line": 4, "code": "tag-count" }
+      ]
+    },
+    {
+      "name": "steps whose first tags differ belong to the later + tag they share",
+      "text": "# 1 - One\n`task` `!ready` `+a` `+c` `id:one`\n\n# 2 - Two\n`task` `!ready` `+b` `+c` `id:two`\n",
+      "entries": [
+        {
+          "line": 1,
+          "level": "step",
+          "title": "1 - One",
+          "number": 1,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+a", "+c"],
+          "plan": "+c",
+          "id": "one",
+          "after": [],
+          "waitsOn": [],
+          "repo": [],
+          "effort": null,
+          "devbook": [],
+          "readFirst": [],
+          "body": "",
+          "items": []
+        },
+        {
+          "line": 4,
+          "level": "step",
+          "title": "2 - Two",
+          "number": 2,
+          "type": "task",
+          "status": "ready",
+          "priority": null,
+          "tags": ["+b", "+c"],
+          "plan": "+c",
           "id": "two",
           "after": [],
           "waitsOn": [],
