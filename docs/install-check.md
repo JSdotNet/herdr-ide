@@ -6,7 +6,7 @@ Code 2.1.358), at `main` commit `ae0ecea`, plugin version 0.90.1.
 
 The first run was unattended, so it left out the parts that open herdr, start a session in it or copy
 mods into it. The person did those later the same day and reported that all of them passed; no output or
-screenshot of them was kept. **Two checks are still open:** 1c and 5, both read again after that report.
+screenshot of them was kept. **Two checks are still open:** 1c and 5a, both read again after that report.
 
 | Check | Result |
 | --- | --- |
@@ -19,7 +19,7 @@ screenshot of them was kept. **Two checks are still open:** 1c and 5, both read 
 | 3. `install-mods.mjs` | pass, reported by the person; the stamp names the installed version |
 | 4. herdr on the `backlog` layout | pass, reported by the person; no screenshot |
 | 5a. The IDE's own repository list | **fail**: herdr-ide is not in it |
-| 5b. Backlog's `list_repositories` | **fail**: herdr-ide has no clone folder |
+| 5b. Backlog's `list_repositories` | pass, once the person had set the clone folder |
 | 6. Orchestrator and project manager | pass, reported by the person |
 
 ## What ran
@@ -76,12 +76,12 @@ loaded; no skill or hook was run.
 
 ### 5. Repository lists
 
-Read twice on 2026-12-28, the second time after the person's report, with the same result:
+Last read on 2026-12-28 at 05:08, after the person set the clone folder in Backlog:
 
 | List | JSdotNet/herdr-ide |
 | --- | --- |
 | `~/.config/herdr-app/backlog/repositories.json` | missing: it holds JSdotNet/Backlog and JSdotNet/devbook |
-| `list_repositories` of the `backlog` server | listed, with `cloneDirectory` null |
+| `list_repositories` of the `backlog` server | listed, with `cloneDirectory` `d:\Repos\herdr-ide`; it was null in the first run |
 
 The clone itself exists: `D:\Repos\herdr-ide`, with `origin` JSdotNet/herdr-ide.
 
