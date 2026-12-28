@@ -210,7 +210,7 @@ export function relatedChapters({ references = [], changed = [], noted = [], pat
 
 // A project manager's list: the arc42 chapters 1, 2 and 10 it reads, in the tree's order.
 export function managerChapters(paths = []) {
-  return paths.filter((p) => /(^|\/)arc42\/(01|02|10)-[^/]+$/i.test(String(p))).map((path) => ({ path, reasons: [REASONS.read] }));
+  return paths.filter((p) => /(^|\/)(architecture|arc42)\/(01|02|10)-[^/]+$/i.test(String(p))).map((path) => ({ path, reasons: [REASONS.read] }));
 }
 
 // The default branch patterns of .devbook/backlog-tools.json (backlog-tools'

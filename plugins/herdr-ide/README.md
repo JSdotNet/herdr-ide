@@ -783,7 +783,7 @@ lists arc42 chapters 1, 2 and 10, the ones it reads. Either way it draws those o
 | Part | Shows | Through |
 | --- | --- | --- |
 | Bar | one 40 px row, the design's Compact artboard: the area menu's button (the picked area's glyph, name and count), the search, and the delivery-state filter's button, badged with how many states are off; the filter is not drawn while a view is open | — |
-| Area menu | Domain, Architecture (the `arc42/` folder), Quality, Tech, Design, AI, each with its chapter count but Quality, a view. One area is always picked, and there is none of everything: the tab opens on the area of the session's first related chapter, else Domain, until the reader picks one. Only the picked area's chapters are read; the others are counted from the file list, and while a search is typed only the picked area is counted. Each leads with the desktop's `DevbookAreaIcon` glyph — Lucide's boxes, landmark, activity, cpu, palette and sparkles — drawn at 14 px as a stroke SVG | `area-<key>.svg` beside the mod |
+| Area menu | Domain, Architecture (the `architecture/` folder, or `arc42/`, its name before devbook 1.51.0; every path below holds for either), Quality, Tech, Design, AI, each with its chapter count but Quality, a view. One area is always picked, and there is none of everything: the tab opens on the area of the session's first related chapter, else Domain, until the reader picks one. Only the picked area's chapters are read; the others are counted from the file list, and while a search is typed only the picked area is counted. Each leads with the desktop's `DevbookAreaIcon` glyph — Lucide's boxes, landmark, activity, cpu, palette and sparkles — drawn at 14 px as a stroke SVG | `area-<key>.svg` beside the mod |
 | Search | filters the picked area's list to the chapters whose name or path holds every word | — |
 | States | the filter's popover: Built, Building, Planned and Drift toggles with their counts; a state toggled off is struck through and its chapters, requirements and invariants leave the list | the delivery states below |
 | This session | a 30 px strip under the bar: a teal dot, "This session", the session's name and its entry's title and how many of its related chapters are in the picked area (`1 of 3 chapters`, or `3 chapters` when all are), and an "Only these" toggle that narrows the list to them. Pressed, it unfolds into each related chapter of the picked area — with none there it names the areas that hold them, as it does for a view area — with an 8 px dot in its sync verdict's ink — the header badge's verdict, none when it has none — and a chip per reason | see below |
@@ -869,7 +869,7 @@ as spec-manager's comparison does; its tooltip says which.
   stands beside the row or card the text became, or the toggle that hides it; the header's line is
   the whole chapter's.
 - **In the lists**, beside a chapter, a group, an area of the area menu, the C4 view (a changed
-  `.dsl` under `arc42/`), a *This session* row and an "In this chapter" section. A group or an area
+  `.dsl` under `architecture/`), a *This session* row and an "In this chapter" section. A group or an area
   is green when every change in it is a new chapter.
 
 The lists follow *This session*'s Changed, so a plan session's come from its pushed branches; the
@@ -928,8 +928,8 @@ range is the body's, and the title and `meta` block it starts after are added ba
 functions, held by `reading-header.test.mjs`; the verdict tones are `verdictTones` of
 `backlog-theme.js`.
 
-A decision record under `.devbook/arc42/adr/` (org ones under `adr/guidelines/`) or a debt record
-under `.devbook/arc42/tdr/` reads as the design's Adr artboard instead of its Markdown. The header
+A decision record under `.devbook/architecture/adr/` (org ones under `adr/guidelines/`) or a debt record
+under `.devbook/architecture/tdr/` reads as the design's Adr artboard instead of its Markdown. The header
 draws a 52 px tile with ADR or TDR and the number in place of the kind tag, beside the title
 without its `ADR nnnn:` prefix. The body, top to bottom:
 
@@ -990,7 +990,7 @@ since herdr stops a render that runs too long.
 `mods/backlog-devbook/behaviour.js` reads and joins as pure functions, held by `behaviour.test.mjs`;
 `behaviour-pane.js` reads the files and draws.
 
-A numbered arc42 chapter, `.devbook/arc42/NN-*.md` with NN from 01 to 12 — the quality chapter
+A numbered arc42 chapter, `.devbook/architecture/NN-*.md` with NN from 01 to 12 — the quality chapter
 only when it does not open as the Quality artboard below — opens as the arc42 view,
 the design's Arc42 artboard; an arc42 / Markdown switch under the header reads it as Markdown
 again. A selection takes a note in either, left on the section it starts in:
@@ -1004,7 +1004,7 @@ again. A selection takes a note in either, left on the section it starts in:
 
 Open view opens the C4 view below at the view's level and scope. A dynamic or deployment view,
 a key the workspace does not define, or a session with no worktree still reads as Markdown: the
-chapter under `arc42/c4/` named for the view, or whose `c4` lists it, else this chapter switched
+chapter under `architecture/c4/` named for the view, or whose `c4` lists it, else this chapter switched
 to its Markdown.
 `mods/backlog-devbook/arc42-view.js` reads the sections, breadcrumb, blocks and modules as
 pure functions, held by `arc42-view.test.mjs`;
@@ -1158,7 +1158,7 @@ container at Containers, anything else at Context. Top to bottom:
 
 | Part | Shows |
 | --- | --- |
-| Header | `.devbook/arc42/workspace.dsl › <focused element>` in mono, then C4 and the scope's name with its level: `Desktop App — components` |
+| Header | `.devbook/architecture/workspace.dsl › <focused element>` in mono, then C4 and the scope's name with its level: `Desktop App — components` |
 | Level switch | Context / Containers / Components / Code, the level shown filled in the accent |
 | Focus | the focused element's name, `[Container: ASP.NET Core]`-style kind and technology, its state, and its description |
 | Diagram | the level on the diagram surface above: Context the software system with the people and systems it relates to; Containers its containers inside its dashed boundary, the people and systems around it; Components the focused container's components inside its dashed boundary, the containers, people and systems around them; Code the focused element's types, below |
@@ -1169,7 +1169,7 @@ container at Containers, anything else at Context. Top to bottom:
 A press on a box focuses its element, the boundary its scope, so a container picked at Containers
 is the one Components draws; a level that has nothing inside its boundary says so and offers the
 containers that hold components. The model is the Structurizr DSL the repository keeps:
-`.devbook/arc42/workspace.dsl` and every `!include` it names, the generated
+`.devbook/architecture/workspace.dsl` and every `!include` it names, the generated
 `c4/generated/containers.dsl`, `components.dsl` and `code.dsl` among them, read from the worktree —
 or, for a session without one, such as a project manager's, from the remote's default branch in its
 checkout (`git show origin/HEAD:<path>`, else `origin/main`), the level switch saying

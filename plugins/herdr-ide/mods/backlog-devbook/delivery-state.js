@@ -29,8 +29,10 @@ export const ORDER = Object.freeze(["built", "building", "planned", "drift"]);
 export const DRIFT_VERDICTS = Object.freeze(["code-ahead", "spec-ahead", "conflict"]);
 
 // Each folder's spellings DevbookChapterKey.FolderPrefixes gives a repository that has not moved
-// one, longest first: .devbook/<f>, devbook/<f>, then the bare <f>; .<f> is already canonical.
-const PREFIXES = FOLDERS.flatMap(({ key }) => [`.devbook/${key}`, `devbook/${key}`, key].map((prefix) => ({ prefix, key })))
+// one, longest first: .devbook/<f>, devbook/<f>, then the bare <f>; .<f> is already canonical. The
+// architecture folder is keyed as arc42, its older name, so a key holds across the rename.
+const PREFIXES = [...FOLDERS.map(({ key }) => ({ name: key, key })), { name: "architecture", key: "arc42" }]
+  .flatMap(({ name, key }) => [`.devbook/${name}`, `devbook/${name}`, name].map((prefix) => ({ prefix, key })))
   .sort((a, b) => b.prefix.length - a.prefix.length);
 
 // A chapter path as DevbookChapterKey.Canonical spells it in a repository that has not moved a
