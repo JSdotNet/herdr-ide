@@ -40,7 +40,7 @@ for (const [path, fileMeta] of [
     [".devbook/ai/01-plan.md", "status: trial\ntype: stage\n"],
     [".devbook/domain/ordering/context.md", "index: root\ntype: context\n"],
     [".devbook/domain/ordering/domain.md", "type: domain\n"],
-    [".devbook/arc42/05-building-block-view.md", "index: root\n"],
+    [".devbook/architecture/05-building-block-view.md", "index: root\n"],
 ]) {
     const m = missing(path, fileMeta);
     check(m.length === 1, `${path}: a chapter without a block is still reported`, dump(m));

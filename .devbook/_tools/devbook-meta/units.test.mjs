@@ -77,9 +77,9 @@ const files = {
         `### Requirement: An order SHALL name its customer\n\n${fence(`type: requirement\nrelated: [${D}#order, ${D}#customer]\n`)}\nAn order SHALL name its customer.\n`,
         `### Requirement: A guest order SHALL price\n\n${fence(`type: requirement\nrelated: [${F}#guest-checkout, ${D}#order, ${D}#pricing]\n`)}\nIt SHALL price.\n`,
     ].join("\n"),
-    ".devbook/arc42/05-building-block-view.md": `# Building Block View\n\n${fence("")}\nThe blocks.\n`,
-    ".devbook/arc42/building-blocks/README.md": `# Building Blocks\n\n${fence("index: root\n")}\nThe index.\n`,
-    ".devbook/arc42/building-blocks/billing.md": `# billing\n\n${fence("")}\nBilling.\n\n## Interfaces\n\n${fence("")}\nIts interfaces.\n`,
+    ".devbook/architecture/05-building-block-view.md": `# Building Block View\n\n${fence("")}\nThe blocks.\n`,
+    ".devbook/architecture/building-blocks/README.md": `# Building Blocks\n\n${fence("index: root\n")}\nThe index.\n`,
+    ".devbook/architecture/building-blocks/billing.md": `# billing\n\n${fence("")}\nBilling.\n\n## Interfaces\n\n${fence("")}\nIts interfaces.\n`,
     ".devbook/design/component-libraries.md": [
         `# Component Libraries\n\n${fence("")}`,
         `## Button\n\n${fence("")}\nA button.\n`,
@@ -107,7 +107,7 @@ try {
     check(
         JSON.stringify(collected.units.map((u) => [u.kind, u.id])) ===
             JSON.stringify([
-                ["building-block", ".devbook/arc42/building-blocks/billing.md"],
+                ["building-block", ".devbook/architecture/building-blocks/billing.md"],
                 ["design-component", ".devbook/design/component-libraries.md#button"],
                 ["shared-types", `${CTX}#shared-types`],
                 ["user", `${CTX}/actors.md#buyer`],
@@ -149,8 +149,8 @@ try {
 
     check(has(".devbook/design/component-libraries.md#button", ".devbook/design/component-libraries.md#requirement-a-button-shall-focus"), "a design component holds the requirements under it");
     check(
-        unit(".devbook/arc42/building-blocks/billing.md").files.includes(".devbook/arc42/05-building-block-view.md") &&
-            has(".devbook/arc42/building-blocks/billing.md", ".devbook/arc42/building-blocks/billing.md#interfaces"),
+        unit(".devbook/architecture/building-blocks/billing.md").files.includes(".devbook/architecture/05-building-block-view.md") &&
+            has(".devbook/architecture/building-blocks/billing.md", ".devbook/architecture/building-blocks/billing.md#interfaces"),
         "a building block holds its sections and its row in the building block view"
     );
 
@@ -234,11 +234,11 @@ try {
 // --- The workspace ------------------------------------------------------------------
 
 {
-    const BLOCK = ".devbook/arc42/building-blocks/billing.md";
+    const BLOCK = ".devbook/architecture/building-blocks/billing.md";
     const bare = await fixture();
     const withWorkspace = await fixture({
-        ".devbook/arc42/workspace.dsl": `workspace {\nmodel {\nshop = softwareSystem "Shop" "Sells." {\n!include c4/billing.dsl\n}\n}\nviews {\ncontainer shop "containers" {\ninclude *\n}\n}\n}\n`,
-        ".devbook/arc42/c4/billing.dsl": `billing = container "Billing" "Bills."\n`,
+        ".devbook/architecture/workspace.dsl": `workspace {\nmodel {\nshop = softwareSystem "Shop" "Sells." {\n!include c4/billing.dsl\n}\n}\nviews {\ncontainer shop "containers" {\ninclude *\n}\n}\n}\n`,
+        ".devbook/architecture/c4/billing.dsl": `billing = container "Billing" "Bills."\n`,
     });
     try {
         const filesOf = async (at) => collectUnits(await buildGraph(at)).units.find((u) => u.id === BLOCK)?.files ?? [];
@@ -246,8 +246,8 @@ try {
         check(!without.some((f) => f.includes("workspace.dsl")), "without a workspace, a building block lists no workspace.dsl", dump(without));
         const withIt = await filesOf(withWorkspace);
         check(
-            withIt.includes(".devbook/arc42/workspace.dsl") && withIt.includes(".devbook/arc42/c4/billing.dsl"),
-            "where arc42 has a workspace, a building block lists workspace.dsl and the files it includes",
+            withIt.includes(".devbook/architecture/workspace.dsl") && withIt.includes(".devbook/architecture/c4/billing.dsl"),
+            "where architecture/ has a workspace, a building block lists workspace.dsl and the files it includes",
             dump(withIt)
         );
     } finally {

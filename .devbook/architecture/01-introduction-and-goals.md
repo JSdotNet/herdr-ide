@@ -1,7 +1,7 @@
 # 01. Introduction and Goals
 
 ```meta
-related: [.devbook/arc42/03-context-and-scope.md, .devbook/arc42/adr/0001-repository.md]
+related: [.devbook/architecture/03-context-and-scope.md, .devbook/architecture/adr/0001-repository.md]
 ```
 
 The herdr IDE turns the herdr desktop app into a workspace for AI coding sessions. The person who
@@ -10,7 +10,7 @@ runs those sessions starts them, follows them, answers their questions and revie
 ## What it offers
 
 ```meta
-related: [.devbook/arc42/05-building-block-view.md]
+related: [.devbook/architecture/05-building-block-view.md]
 ```
 
 | Part | What the person gets |
@@ -27,7 +27,7 @@ None of these skills posts anything. Only the remarks the person approved go to 
 ## Goal: fast iteration
 
 ```meta
-related: [.devbook/arc42/10-quality-requirements.md, .devbook/arc42/adr/0001-repository.md]
+related: [.devbook/architecture/10-quality-requirements.md, .devbook/architecture/adr/0001-repository.md]
 ```
 
 A change to the IDE should be tried, checked and corrected within minutes. That was not possible

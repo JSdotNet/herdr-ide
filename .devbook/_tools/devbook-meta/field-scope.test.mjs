@@ -163,13 +163,13 @@ const dump = (issues) => JSON.stringify(issues, null, 2);
 }
 {
     const issues = validateDocument(
-        ".devbook/arc42/08-crosscutting-concepts.md",
+        ".devbook/architecture/08-crosscutting-concepts.md",
         `# Crosscutting Concepts\n\n${fence("date: 2026-12-04\n")}\n## Rules\n\n` +
             `${fence("rule: work.task.status-lifecycle\n")}\nProse.\n`
     );
 
     check(
-        Boolean(find(issues, "warning", "unrecognized field `rule` for the arc42 folder")),
+        Boolean(find(issues, "warning", "unrecognized field `rule` for the architecture folder")),
         "`rule` outside `domain/` is reported",
         dump(issues)
     );

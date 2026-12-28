@@ -12,7 +12,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { changeHash, changePathParts, changeText, chapterFingerprint, chapterFingerprintText, parseDocument, slugify } from "./metadata.mjs";
+import { chapterFingerprint, chapterFingerprintText, parseDocument, slugify } from "./metadata.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const vector = JSON.parse(await readFile(path.join(here, "chapter-fingerprint.vector.json"), "utf8"));
@@ -25,8 +25,6 @@ const lineOf = (markdown, address) => {
     const { chapters } = parseDocument(markdown);
     return (slug ? chapters.find((c) => c.slug === slugify(slug)) : chapters.find((c) => c.level === 1)).line;
 };
-
-const deltasOf = (sample) => sample.deltas.map((d) => ({ target: changePathParts(d.path).target, markdown: d.markdown }));
 
 /** Runs `chapter-hash.mjs <address>` in a scratch repository holding `files`. */
 async function cli(files, address) {
@@ -57,26 +55,12 @@ for (const sample of vector.blocks) {
     });
 }
 
-for (const sample of vector.changes) {
-    test(`vector change: ${sample.name}`, async () => {
-        assert.equal(changeText(sample.proposal, deltasOf(sample)), sample.canonical);
-        assert.equal(changeHash(sample.proposal, deltasOf(sample)), sample.fingerprint);
-        assert.equal(digest(sample.canonical), sample.fingerprint);
-        const files = { [`${sample.address}/proposal.md`]: sample.proposal, ...Object.fromEntries(sample.deltas.map((d) => [d.path, d.markdown])) };
-        assert.equal(await cli(files, sample.address), sample.fingerprint);
-        assert.equal(await cli(files, `${sample.address}/proposal.md`), sample.fingerprint);
-        if (sample.sameAs) assert.equal(sample.fingerprint, named(vector.changes, sample.sameAs).fingerprint);
-        if (sample.differsFrom) assert.notEqual(sample.fingerprint, named(vector.changes, sample.differsFrom).fingerprint);
-    });
-}
-
-test("the vector covers both fence kinds dropped, a kept fence, CRLF, nesting, demos, and a change", () => {
-    const all = [...vector.blocks, ...vector.changes];
+test("the vector covers both fence kinds dropped, a kept fence, CRLF, nesting, and demos", () => {
+    const all = vector.blocks;
     assert.ok(vector.blocks.some((b) => b.markdown.includes("```annotation") && b.markdown.includes("```meta")));
     assert.ok(vector.blocks.some((b) => b.markdown.includes("\r\n")));
     assert.ok(vector.blocks.some((b) => b.canonical.includes("~~~")));
     assert.ok(vector.blocks.some((b) => Object.keys(b.demos ?? {}).length > 1));
-    assert.ok(vector.changes.some((c) => c.deltas.some((d) => d.path.endsWith(".demo.html"))));
     assert.ok(all.some((x) => x.sameAs) && all.some((x) => x.differsFrom));
     for (const x of all) assert.match(x.fingerprint, /^sha256:[0-9a-f]{8}$/);
 });

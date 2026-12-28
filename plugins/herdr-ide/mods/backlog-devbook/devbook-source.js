@@ -15,6 +15,10 @@ export const FOLDERS = Object.freeze([
   { key: "ai", label: "AI" },
 ]);
 
+// The folder key a devbook folder's name stands for. devbook 1.51.0 renamed .devbook/arc42/ to
+// .devbook/architecture/; a repository may hold either, and both are the arc42 folder here.
+export const folderKeyOf = (name) => (name === "architecture" ? "arc42" : name);
+
 // The fields a meta block carries that the tab keeps; any other key is kept as written too.
 export const META_FIELDS = Object.freeze(["type", "status", "tests", "related", "depends-on", "c4", "c4-touches", "code", "date"]);
 
@@ -24,7 +28,7 @@ export function folderOf(path) {
   const parts = String(path).replace(/\\/g, "/").split("/");
   if (parts[0] !== ".devbook" || parts.length < 3 || !/\.md$/i.test(parts.at(-1))) return null;
   if (parts.slice(1, -1).some((p) => p.startsWith("_"))) return null;
-  return FOLDERS.find((f) => f.key === parts[1]) ?? null;
+  return FOLDERS.find((f) => f.key === folderKeyOf(parts[1])) ?? null;
 }
 
 // A heading's anchor: HeadingAnchor.Of, the generator's slugify. Lower case and trimmed; letters,
@@ -248,14 +252,14 @@ export function chapterPaths(lsFilesOutput) {
 }
 
 // The devbook as the tab's tree reads it: one context per folder that has a chapter, each chapter
-// with its status and its open notes, `notesOf(path)` its count (./section-notes.js chapterNoteCount).
+// with its status and its open notes, the context's path the folder as the repository names it, `notesOf(path)` its count (./section-notes.js chapterNoteCount).
 export function devbookOf(chapters, notesOf = () => 0) {
   const contexts = [];
   for (const f of FOLDERS) {
     const mine = chapters.filter((c) => c.folder === f.key);
     if (mine.length === 0) continue;
     contexts.push({
-      context: { key: f.key, displayName: f.label, path: `.devbook/${f.key}`, available: true },
+      context: { key: f.key, displayName: f.label, path: mine[0].path.split("/").slice(0, 2).join("/"), available: true },
       chapters: mine.map((c) => ({ path: c.path, openNotes: notesOf(c.path), status: c.status })),
     });
   }

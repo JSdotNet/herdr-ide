@@ -245,5 +245,5 @@ export const chapterChanges = (changed = [], added = []) => {
   return new Map(changed.map((p) => [p, fresh.has(p) ? "added" : "changed"]));
 };
 
-// Whether a changed path is a source of the C4 view: Structurizr text under arc42/.
-export const isC4Source = (path) => /^\.devbook\/arc42\/.*\.dsl$/i.test(String(path));
+// Whether a changed path is a source of the C4 view: Structurizr text under the architecture folder.
+export const isC4Source = (path) => /^\.devbook\/(?:architecture|arc42)\/.*\.dsl$/i.test(String(path));

@@ -44,7 +44,7 @@ const domain = (meta) =>
 
 {
     const doc = `# Context\n\n${fence("type: file\n" + triad)}\nProse.\n`;
-    const issues = validateDocument(".devbook/arc42/03-context.md", doc);
+    const issues = validateDocument(".devbook/architecture/03-context.md", doc);
     check(
         Boolean(find(issues, "error", "has `review`, which is no longer part of the metadata schema")),
         "the triad is gone from every folder, not only domain/",

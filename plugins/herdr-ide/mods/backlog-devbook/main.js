@@ -59,7 +59,7 @@ import { defaultCopy } from "./default-copy.js";
 import { changeIn, changeRuns, changedBlocks, chapterChanges, isC4Source, sectionChanges } from "./change-lines.js";
 import { withGutterLine, withLine } from "./change-line-view.js";
 import { HEADING_SIZES, chapterNoteCount, chapterNoteCounts, notedRuns, openChapterNotes, sectionNoteCounts } from "./section-notes.js";
-import { chapterOf, chapterPaths, devbookOf } from "./devbook-source.js";
+import { chapterOf, chapterPaths, devbookOf, folderOf } from "./devbook-source.js";
 import { canonicalPath, chapterDelivery, deliveryContext, verdictsOf } from "./delivery-state.js";
 import { AREAS, DEFAULT_AREA, GLYPH_SIZE, areaCounts, areaFor, areaGlyphOf, areaOf, behaviourFilesOf, isViewArea, navigatorOf, placeLabel, relatedIn } from "./navigator.js";
 import { rowsOf } from "./behaviour.js";
@@ -89,7 +89,7 @@ import {
   RELATED_COLOUR, changedChapters, diffChanges, entryOf, kindOf, managerChapters, planBranches,
   relatedChapters, rowVerdict, sessionLine, contentReport,
 } from "./session-list.js";
-import { CONTENT, reported } from "./tool-tabs.js";
+import { CONTENT, TOOLS_STARTED, currentReports, reported } from "./tool-tabs.js";
 import { unexpectedOf } from "./unexpected.js";
 
 // Reports a bug of this mod that one of its catch blocks holds.
@@ -569,7 +569,7 @@ export default class DevbookTab extends View {
   report(startedOn) {
     const r = contentReport(startedOn, this.session ?? null, this.related, !this.root && !this.repository);
     if (!r) return;
-    const next = reported(shared(CONTENT), "devbook", r.key, r.has);
+    const next = reported(currentReports(shared(CONTENT), shared(TOOLS_STARTED)), "devbook", r.key, r.has);
     if (next) setShared(CONTENT, next);
   }
 
@@ -846,7 +846,7 @@ export default class DevbookTab extends View {
   rowsOf({ kind, name, rows, sessionId = null, entryTitle = null, entry = null, changed = [], added = [], renamed = new Map(), base = null, c4 = false, problem = null }) {
     const models = new Map(this.knownModels().map((c) => [c.path, c]));
     const named = rows.map((r) => {
-      const model = models.get(r.path) ?? { path: r.path, folder: r.path.split("/")[1] ?? null, meta: null };
+      const model = models.get(r.path) ?? { path: r.path, folder: folderOf(r.path)?.key ?? null, meta: null };
       return { ...r, name: chapterName(r.path), kind: kindOf(model) };
     });
     return {

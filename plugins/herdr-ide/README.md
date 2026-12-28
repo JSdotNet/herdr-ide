@@ -18,7 +18,7 @@ mod still reads a repository's `.devbook/backlog-tools.json`, a file and not the
 `docs/rehearsal.md` records how herdr behaves on Windows when it drives a Claude Code session,
 and `docs/herdr-reference/` the command list and API schema of the herdr versions it was
 measured against. A "local ADR" cited here is one of Backlog's, in
-[its `.devbook/arc42/adr/`](https://github.com/JSdotNet/Backlog/tree/main/.devbook/arc42/adr).
+[its `.devbook/architecture/adr/`](https://github.com/JSdotNet/Backlog/tree/main/.devbook/architecture/adr).
 
 The plugin ships both manifests: `.claude-plugin/plugin.json` for Claude Code and
 `.github/plugin/plugin.json` for GitHub Copilot, which lists the skills only — the hook is Claude
@@ -539,6 +539,7 @@ another tab, then the focused tab's Claude, as the original does.
 | Chat / Terminal | the switch between the chat and the tab's terminals | the layout's `views` stack, unchanged |
 | Question for you | the first open question Backlog holds for the session, with its choices and, when it takes them, words | `list_needs_you`, subject `sessions/session/<transcript id>` |
 | Gate bar | over the message box, while the session's delivery run waits at Personal Validation: what waits, **Approve**, and **Show run**, which opens the Delivery tab unless it already shows. A sub-agent's conversation, a plan session, a project manager and a dev container's session have none | the session's run files, by the rules of the [Delivery tab](#the-delivery-tab)'s callout |
+| Stopped card | over the message box, once no Claude is found in the tab, such as after an updater ended every `claude.exe`: the conversation stays readable, a message is refused rather than typed into the shell left there, and **Resume** starts the launcher again on that conversation in the same terminal, with the options it was started with and a long-running agent's `/loop`. No Resume for a terminal not started through the launcher, or started with an option the chat does not know | the terminal's `claude.session` label and launch argv (`stopped.js`) |
 
 The card answers through `answer_question`, as the Notifications page does, so Backlog delivers the answer
 to the session (local ADR 0094 §9) and a question answered on the phone or in the
@@ -866,7 +867,7 @@ lists arc42 chapters 1, 2 and 10, the ones it reads. Either way it draws those o
 | Part | Shows | Through |
 | --- | --- | --- |
 | Bar | one 40 px row, the design's Compact artboard: the area menu's button (the picked area's glyph, name and count), the search, and the delivery-state filter's button, badged with how many states are off; the filter is not drawn while a view is open | — |
-| Area menu | Domain, Architecture (the `arc42/` folder), Quality, Tech, Design, AI, each with its chapter count but Quality, a view. One area is always picked, and there is none of everything: the tab opens on the area of the session's first related chapter, else Domain, until the reader picks one. Only the picked area's chapters are read; the others are counted from the file list, and while a search is typed only the picked area is counted. Each leads with the desktop's `DevbookAreaIcon` glyph — Lucide's boxes, landmark, activity, cpu, palette and sparkles — drawn at 14 px as a stroke SVG | `area-<key>.svg` beside the mod |
+| Area menu | Domain, Architecture (the `architecture/` folder, or `arc42/`, its name before devbook 1.51.0; every path below holds for either), Quality, Tech, Design, AI, each with its chapter count but Quality, a view. One area is always picked, and there is none of everything: the tab opens on the area of the session's first related chapter, else Domain, until the reader picks one. Only the picked area's chapters are read; the others are counted from the file list, and while a search is typed only the picked area is counted. Each leads with the desktop's `DevbookAreaIcon` glyph — Lucide's boxes, landmark, activity, cpu, palette and sparkles — drawn at 14 px as a stroke SVG | `area-<key>.svg` beside the mod |
 | Search | filters the picked area's list to the chapters whose name or path holds every word | — |
 | States | the filter's popover: Built, Building, Planned and Drift toggles with their counts; a state toggled off is struck through and its chapters, requirements and invariants leave the list | the delivery states below |
 | This session | a 30 px strip under the bar: a teal dot, "This session", the session's name and its entry's title and how many of its related chapters are in the picked area (`1 of 3 chapters`, or `3 chapters` when all are), and an "Only these" toggle that narrows the list to them. Pressed, it unfolds into each related chapter of the picked area — with none there it names the areas that hold them, as it does for a view area — with an 8 px dot in its sync verdict's ink — the header badge's verdict, none when it has none — and a chip per reason | see below |
@@ -952,7 +953,7 @@ as spec-manager's comparison does; its tooltip says which.
   stands beside the row or card the text became, or the toggle that hides it; the header's line is
   the whole chapter's.
 - **In the lists**, beside a chapter, a group, an area of the area menu, the C4 view (a changed
-  `.dsl` under `arc42/`), a *This session* row and an "In this chapter" section. A group or an area
+  `.dsl` under `architecture/`), a *This session* row and an "In this chapter" section. A group or an area
   is green when every change in it is a new chapter.
 
 The lists follow *This session*'s Changed, so a plan session's come from its pushed branches; the
@@ -1011,8 +1012,8 @@ range is the body's, and the title and `meta` block it starts after are added ba
 functions, held by `reading-header.test.mjs`; the verdict tones are `verdictTones` of
 `backlog-theme.js`.
 
-A decision record under `.devbook/arc42/adr/` (org ones under `adr/guidelines/`) or a debt record
-under `.devbook/arc42/tdr/` reads as the design's Adr artboard instead of its Markdown. The header
+A decision record under `.devbook/architecture/adr/` (org ones under `adr/guidelines/`) or a debt record
+under `.devbook/architecture/tdr/` reads as the design's Adr artboard instead of its Markdown. The header
 draws a 52 px tile with ADR or TDR and the number in place of the kind tag, beside the title
 without its `ADR nnnn:` prefix. The body, top to bottom:
 
@@ -1073,7 +1074,7 @@ since herdr stops a render that runs too long.
 `mods/backlog-devbook/behaviour.js` reads and joins as pure functions, held by `behaviour.test.mjs`;
 `behaviour-pane.js` reads the files and draws.
 
-A numbered arc42 chapter, `.devbook/arc42/NN-*.md` with NN from 01 to 12 — the quality chapter
+A numbered arc42 chapter, `.devbook/architecture/NN-*.md` with NN from 01 to 12 — the quality chapter
 only when it does not open as the Quality artboard below — opens as the arc42 view,
 the design's Arc42 artboard; an arc42 / Markdown switch under the header reads it as Markdown
 again. A selection takes a note in either, left on the section it starts in:
@@ -1087,7 +1088,7 @@ again. A selection takes a note in either, left on the section it starts in:
 
 Open view opens the C4 view below at the view's level and scope. A dynamic or deployment view,
 a key the workspace does not define, or a session with no worktree still reads as Markdown: the
-chapter under `arc42/c4/` named for the view, or whose `c4` lists it, else this chapter switched
+chapter under `architecture/c4/` named for the view, or whose `c4` lists it, else this chapter switched
 to its Markdown.
 `mods/backlog-devbook/arc42-view.js` reads the sections, breadcrumb, blocks and modules as
 pure functions, held by `arc42-view.test.mjs`;
@@ -1241,7 +1242,7 @@ container at Containers, anything else at Context. Top to bottom:
 
 | Part | Shows |
 | --- | --- |
-| Header | `.devbook/arc42/workspace.dsl › <focused element>` in mono, then C4 and the scope's name with its level: `Desktop App — components` |
+| Header | `.devbook/architecture/workspace.dsl › <focused element>` in mono, then C4 and the scope's name with its level: `Desktop App — components` |
 | Level switch | Context / Containers / Components / Code, the level shown filled in the accent |
 | Focus | the focused element's name, `[Container: ASP.NET Core]`-style kind and technology, its state, and its description |
 | Diagram | the level on the diagram surface above: Context the software system with the people and systems it relates to; Containers its containers inside its dashed boundary, the people and systems around it; Components the focused container's components inside its dashed boundary, the containers, people and systems around them; Code the focused element's types, below |
@@ -1252,7 +1253,7 @@ container at Containers, anything else at Context. Top to bottom:
 A press on a box focuses its element, the boundary its scope, so a container picked at Containers
 is the one Components draws; a level that has nothing inside its boundary says so and offers the
 containers that hold components. The model is the Structurizr DSL the repository keeps:
-`.devbook/arc42/workspace.dsl` and every `!include` it names, the generated
+`.devbook/architecture/workspace.dsl` and every `!include` it names, the generated
 `c4/generated/containers.dsl`, `components.dsl` and `code.dsl` among them, read from the worktree —
 or, for a session without one, such as a project manager's, from the remote's default branch in its
 checkout (`git show origin/HEAD:<path>`, else `origin/main`), the level switch saying
@@ -1592,7 +1593,7 @@ PowerShell 7 is, off Windows too, against a shell-script stand-in for `claude`.
 ## Error reports
 
 The IDE can keep its own errors and turn each distinct one into an issue draft for this repository.
-[Decision record 0002](../../.devbook/arc42/adr/0002-error-reporting.md) says why, and what may be
+[Decision record 0002](../../.devbook/architecture/adr/0002-error-reporting.md) says why, and what may be
 published. In `dry-run` it writes drafts on this machine only;
 in `auto` it files them as public issues, without asking for each one.
 
@@ -1888,7 +1889,10 @@ the header draws a tab when Layout settings has it on and its pane said yes for 
 picked terminal, `q:<question id>` for a question with no live terminal, `r:<owner/name>#<number>` for
 a pull request's page, else the focused agent. A
 tab whose pane has not said yet for that key is pending and is not drawn, so no tab shows only to
-vanish once clicked. A herdr mod copy starts only the first time its block shows, so a pane never
+vanish once clicked. herdr keeps shared state across restarts, so a report from before this window
+started (`backlog.toolsStarted`, which the first `backlog-area` copy writes once per app start) counts
+as not said (`currentReports`): its tab is pending until the pane says again. A herdr
+mod copy starts only the first time its block shows, so a pane never
 selected would never say: the header warms it instead. Once a tab has been pending for three
 seconds (`WARM_MS`), and only while the Tool panes are open, not under another area's full screen
 and in a visible window, the header selects it for one frame (`WARM_DWELL_MS`) and then selects the

@@ -9,11 +9,12 @@
 import { ORDER, STATES } from "./delivery-state.js";
 import { joinedChange } from "./change-lines.js";
 import { chapterMatches, chapterName, groupOf, searchWords } from "./devbook.js";
+import { folderKeyOf } from "./devbook-source.js";
 
 // The areas, in the order the area menu lists them (design artboard Compact). One is always picked
-// and only its chapters are read: there is no area of everything. Architecture is the arc42 folder,
-// its decision records, C4 chapters and quality chapter among the rest. Quality is a view, not a
-// list: the proof per boundary (./quality-proof.js).
+// and only its chapters are read: there is no area of everything. Architecture is .devbook/architecture/,
+// or .devbook/arc42/ under its older name, its decision records, C4 chapters and quality chapter
+// among the rest. Quality is a view, not a list: the proof per boundary (./quality-proof.js).
 export const AREAS = Object.freeze([
   { key: "domain", label: "Domain" },
   { key: "arc42", label: "Architecture" },
@@ -54,7 +55,7 @@ const fileOf = (path) => (rest(path).at(-1) ?? "").replace(/\.md$/i, "").toLower
 
 // The area a chapter belongs to, its devbook folder; null for a path in none.
 export function areaOf(path) {
-  const [folder] = rest(path);
+  const folder = folderKeyOf(rest(path)[0]);
   return AREAS.some((a) => a.key === folder && !a.view) ? folder : null;
 }
 

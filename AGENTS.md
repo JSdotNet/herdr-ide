@@ -10,8 +10,13 @@ task-scoped context, never baseline context: load the chapters a task names, wal
 
 | Folder | Holds | Rules |
 | --- | --- | --- |
-| `.devbook/arc42/` | Structure, decisions, and technical debt | `devbook-arc42.md` |
+| `.devbook/architecture/` | Structure, decisions, and technical debt | `devbook-architecture.md` |
 | `.devbook/domain/` | Bounded contexts and the ubiquitous language | `devbook-domain.md` |
+
+Never edit a `devbook-*` rule, its wrappers in `.claude/rules/` and `.github/instructions/`, or
+anything under `.devbook/_tools/`: `devbook:init` installs them, and the check fails on an edited
+one. Put a rule of this repository's own in its own file under `.agents/rules/`, and a fix every
+repository needs in the devbook plugin.
 
 Every chapter carries a fenced `meta` block; write it in the same change as the content,
 per `devbook-chapter-metadata.md`.
@@ -47,7 +52,7 @@ Make a change directly on a branch and open a pull request. The delivery flows (
 chapter under `.devbook/` follows its folder's rules and passes the devbook check.
 
 Do not consult app-defaults in this repository: it is written for .NET. The rules that apply here are the
-records in `.devbook/arc42/adr/`.
+records in `.devbook/architecture/adr/`.
 
 ## Testing
 
@@ -60,5 +65,5 @@ there is no build. CI also fails on a name or an import that nothing defines; to
 ## Local ADRs
 
 A "local ADR" that the plugin cites is one of Backlog's
-(https://github.com/JSdotNet/Backlog/tree/main/.devbook/arc42/adr), unless it is in this
-repository's `.devbook/arc42/adr/`.
+(https://github.com/JSdotNet/Backlog/tree/main/.devbook/architecture/adr), unless it is in this
+repository's `.devbook/architecture/adr/`.

@@ -13,6 +13,20 @@
 // the tab's title carries beside its name (tabMark).
 export const CONTENT = "backlog.toolContent";
 
+// When this window started, in ms: backlog-area's first copy writes it once per app start. herdr
+// persists shared state, so CONTENT may still hold what an earlier window's panes reported.
+export const TOOLS_STARTED = "backlog.toolsStarted";
+
+// What CONTENT holds from this window (`started`: TOOLS_STARTED as read): an earlier window's report
+// is dropped, so its tab is pending again and its pane, once it runs, writes even the same answer
+// again. Every read of CONTENT goes through here, the panes' own included. A pane that reported just
+// before `started` was written reports again on its next tick. With no start written, all stand.
+export function currentReports(content, started) {
+  const reports = Object.entries(content ?? {});
+  if (typeof started !== "number") return Object.fromEntries(reports);
+  return Object.fromEntries(reports.filter(([, report]) => report?.at >= started));
+}
+
 // The key the tool panes' content is reported under: the picked terminal; q:<id> for a question
 // picked in Notifications with no live terminal, r:<owner/name>#<number> for a pull request picked in
 // Reviews (the panes follow nothing then, but Changes shows its diff); else the focused agent's
@@ -73,8 +87,7 @@ export function shownTabs(on, content, key, active, evidence = []) {
 // warmed when it is on, not active, still pending for `key`, and has waited WARM_MS since
 // `pendingSince[tab]` — when the header began waiting on it. A tab missing from `pendingSince` is not
 // waited on: the header drops one once warmed, so a pane that keeps not knowing is not shown over
-// and over. No started flag is kept in CONTENT: shared state outlives the window, so a report left
-// there does not prove the pane runs now.
+// and over.
 export function warmTab(on, content, key, active, pendingSince, now) {
   for (const tab of pendingTabs(on, content, key)) {
     if (tab === active) continue;

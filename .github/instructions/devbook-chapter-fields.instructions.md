@@ -1,5 +1,5 @@
 ---
-applyTo: '.devbook/arc42/**,.devbook/domain/**/context.md'
+applyTo: '.devbook/architecture/**,.devbook/domain/**/context.md'
 description: The meta fields most chapters do not carry — date, number, index, c4, code, slo, severity, ext — with sync units, where removed fields went, reading order, and the derived index.
 ---
 

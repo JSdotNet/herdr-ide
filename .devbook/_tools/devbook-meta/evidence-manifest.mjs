@@ -1,5 +1,5 @@
 // evidence-manifest.mjs — validates a run's `manifest.json`, version 1: the one
-// index every evidence consumer reads, per `.devbook/arc42/adr/0098-c4-model.md`.
+// index every evidence consumer reads, per `.devbook/architecture/adr/0098-c4-model.md`.
 // `evidence-manifest.schema.json` beside this file states the same rules as a
 // JSON Schema for any other tool; this file is the check, dependency-free, and
 // its test holds the two to the same value sets.

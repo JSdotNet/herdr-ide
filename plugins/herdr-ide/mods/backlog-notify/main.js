@@ -30,7 +30,7 @@ import { v_flex, h_flex, InputState, Input, Popover, TextView, Toggle } from "gp
 import { exists, readdir, readFile } from "fs/promises";
 import { theme, props, shared, setShared, checking, exec, home, layout, panes, readTextFile, run, terminals, agents, focused, window as app, appHome } from "herdr";
 import { SELECTED, candidates, findNode, reviewSteps, runOf, selection, terminalOf } from "./review.js";
-import { CONTENT, shownTabs, toolKey } from "./tool-tabs.js";
+import { CONTENT, TOOLS_STARTED, currentReports, shownTabs, toolKey } from "./tool-tabs.js";
 import { BacklogClient } from "./sources.js";
 import { claudeFiles } from "./claude-files.js";
 import { RunFiles, placesOf } from "./runs.js";
@@ -204,7 +204,7 @@ export default class Notifications extends View {
     const on = (stack?.children ?? []).filter((c) => !c.hidden && c.id).map((c) => c.id);
     const selected = shared(SELECTED);
     const agent = focused()?.agent ?? agents().find((a) => a.focused)?.address ?? null;
-    return shownTabs(on, shared(CONTENT), toolKey(selected, agent), stack?.active ?? null, selected?.evidence ?? []).tabs;
+    return shownTabs(on, currentReports(shared(CONTENT), shared(TOOLS_STARTED)), toolKey(selected, agent), stack?.active ?? null, selected?.evidence ?? []).tabs;
   }
 
   // Shows the run's evidence on `child`'s tool tab beside the page, which stays.
