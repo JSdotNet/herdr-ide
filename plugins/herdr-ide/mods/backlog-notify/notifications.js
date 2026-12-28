@@ -35,6 +35,26 @@ const PLURAL = Object.freeze({ all: "All", approval: "Approvals", question: "Que
 
 const grouped = listOrder;
 
+// Which part a copy of the mod draws, "menu" or "page", from its props; null for nothing: any other
+// props, and every copy while `questions` is off (`asks` false).
+export function partOf(props, asks) {
+  if (!asks) return null;
+  return props?.role === "menu" ? "menu" : props?.view === "question" ? "page" : null;
+}
+
+// What the page holds before its first read, and while `questions` is off: every question
+// list_needs_you answered, whether a read has answered, why the last one failed, and the times of
+// the last read and of the next one allowed.
+export const unread = () => ({ all: [], loaded: false, problem: null, readAt: 0, nextAt: 0 });
+
+// The open questions for the page, or null while `questions` is off, also when it went off during
+// the read. `client` is ./sources.js BacklogClient.
+export async function readQuestions(client) {
+  if (!(await client.follows("questions"))) return null;
+  const listed = await client.read("list_needs_you");
+  return listed && (listed.questions ?? []);
+}
+
 // The list the bell mode draws from backlog.needsYou and the filters (needs-you.js FILTER's):
 // - `groups`: the questions the filters let through, grouped and ordered (grouped), each group
 //   { key, name, count, rows }, a row { id, title, kind, source, age, selected };
@@ -163,6 +183,15 @@ export function answerField(question) {
   const spec = question?.answer;
   const worded = Boolean(spec?.takesText) || (spec?.choices ?? []).some((c) => c.takesText);
   return worded ? { label: ANSWER_LABEL } : null;
+}
+
+// The choices picked after a press on choice `id`, and whether that press answers the question: a
+// single pick with no words to add does. `picked` is the choices before it, `typed` the free text.
+export function picking(spec, picked, id, typed) {
+  const had = picked.includes(id);
+  if (spec?.allowMultiple) return { picked: had ? picked.filter((c) => c !== id) : [...picked, id], answers: false };
+  const takesText = Boolean(spec?.choices.find((c) => c.id === id)?.takesText);
+  return { picked: had ? [] : [id], answers: !had && !takesText && !typed.trim() };
 }
 
 // What the page writes to the pick after a read, so the Menu's highlighted row is the question shown

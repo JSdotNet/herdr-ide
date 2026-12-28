@@ -30,10 +30,10 @@ export const repositoryOf = (t) => labelsOf(t)["backlog.repository"] || null;
 // --- reading the configuration
 
 // The factory configuration committed at the HEAD of the checkout at `cwd`:
-// { source: "file" | "built-in" | "unreadable", commit, branch, map, problem }.
+// { source: "file" | "built-in" | "unreadable", commit, branch, map, problem, error }.
 // - "file": the committed file. `map` is null, with `problem`, when its text is no configuration.
 // - "built-in": the repository commits none, so its runs follow delivery's own order.
-// - "unreadable": git did not answer; `problem` says why.
+// - "unreadable": git did not answer; `problem` says why, and `error` is what was thrown.
 // Only the commit counts, as for a run: an edit not committed yet is not drawn. `branch` is null on a
 // detached HEAD. `exec` is herdr's.
 export async function readFactory(exec, cwd) {
@@ -54,7 +54,7 @@ export async function readFactory(exec, cwd) {
     const map = parseFactory(await git("show", `${head}:${FILE}`));
     return { source: "file", ...at, map, problem: map ? null : `${FILE} is not a factory configuration. Fix it in the repository to draw the map again.` };
   } catch (e) {
-    return { source: "unreadable", commit: null, branch: null, map: null, problem: `${FILE} could not be read: ${String(e?.message ?? e)}` };
+    return { source: "unreadable", commit: null, branch: null, map: null, problem: `${FILE} could not be read: ${String(e?.message ?? e)}`, error: e };
   }
 }
 
@@ -73,7 +73,10 @@ const texts = (x) => (Array.isArray(x) ? x.filter((s) => typeof s === "string") 
 
 // The map a configuration's text holds, or null when it is no JSON object with lanes.
 export function parseFactory(json) {
-  try { return mapOf(JSON.parse(json)); } catch { return null; }
+  let configuration;
+  try { configuration = JSON.parse(json); } catch { return null; }
+  // Outside the catch: an error of the map's own code is a bug, not a broken file.
+  return mapOf(configuration);
 }
 
 // { start: [phase name], lanes: [{ id, name, flow, kinds, route, steps }] }, or null.

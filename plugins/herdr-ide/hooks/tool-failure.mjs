@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Records a session's failed call of one of the IDE's own scripts, a Claude Code PostToolUseFailure
 // hook on `node …` in Bash and PowerShell (hooks/hooks.json). It runs in the background, says nothing
-// and exits 0: the session never waits for it or reads it. See ADR 0002.
+// and exits 0: the session never waits for it or reads it. See ADR 0002. It acts only in a terminal
+// herdr runs, which sets HC_TERMINAL_ID there.
 //
 // Most failed calls belong to the work done in the session, so one is recorded only when
 //   - what it printed is a bug of an IDE script: an error of the engine with a line of that script's
@@ -62,6 +63,7 @@ function installedMods() {
 }
 
 async function main() {
+  if (!process.env.HC_TERMINAL_ID) return;
   try {
     let raw = "";
     process.stdin.setEncoding("utf8");

@@ -500,8 +500,11 @@ $code = $LASTEXITCODE
 
 # A claude that crashed or was killed leaves the mouse and focus reporting it turned on, and the
 # shell after it then reads every mouse move as typed text ("[555;148;44M", "[I"); with bracketed
-# paste (2004) left on, a message herdr sends arrives as "[200~…[". Off again.
+# paste (2004) left on, a message herdr sends arrives as "[200~…[". Off again. The keyboard protocol
+# claude turned on goes too (all its levels, <9u): with it left on, the Esc the chat's Resume types
+# arrives as "[27u", which PowerShell reads as a repeat count, and the resume line no longer parses.
 [Console]::Out.Write(-join (@(1000, 1002, 1003, 1005, 1006, 1015, 1004, 2004) | ForEach-Object { "$escape[?$($_)l" }))
+[Console]::Out.Write("$escape[<9u")
 [Console]::Out.Flush()
 
 # claude ended on its own, crash included: the kept terminal comes back as a shell rather than

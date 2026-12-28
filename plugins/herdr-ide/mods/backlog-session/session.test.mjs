@@ -377,7 +377,7 @@ test("no file of the mod calls the Backlog app", () => {
   const here = new URL(".", import.meta.url);
   for (const file of readdirSync(here).filter((f) => /\.m?js$/.test(f) && !f.includes(".test."))) {
     const source = readFileSync(new URL(file, here), "utf8");
-    assert.doesNotMatch(source, /\bfetch\(|127\.0\.0\.1|localhost|BacklogClient|["']\.\/backlog\.js/, file);
+    assert.doesNotMatch(source, /\bfetch\(|127\.0\.0\.1|localhost|BacklogClient|["']\.\/sources\.js/, file);
   }
 });
 

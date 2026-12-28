@@ -2,7 +2,7 @@
 
 ```meta
 c4: [system]
-related: [.devbook/architecture/01-introduction-and-goals.md, .devbook/architecture/02-constraints.md]
+related: [.devbook/architecture/01-introduction-and-goals.md, .devbook/architecture/02-constraints.md, .devbook/architecture/adr/0007-backlog-as-a-setting.md]
 ```
 
 ![System context](c4:context)
@@ -15,6 +15,7 @@ Code session starts there. [Introduction and goals](01-introduction-and-goals.md
 | Terminals, tabs and windows | herdr |
 | The queue, plan entries, open questions and gates | The Backlog desktop app |
 | Choosing and starting queued work, and running a plan | The `backlog-herdr` plugin |
+| Watching a repository | The `backlog-herdr` plugin; without Backlog, the IDE's [own project manager](adr/0007-backlog-as-a-setting.md) |
 | Tending the Brain and tracking goals | The `backlog-tools` plugin |
 | The AI's work inside a session | Claude Code |
-| Pull requests and their review threads | GitHub |
+| Pull requests and their review threads, and this repository's issues | GitHub |
