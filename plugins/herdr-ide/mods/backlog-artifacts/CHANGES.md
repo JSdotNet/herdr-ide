@@ -21,6 +21,7 @@ web view — and puts it under the design's Artifacts tab.
 | `agent-settings.js`, `claude-files.js` | An account folder outside the home folder is read through `claude-files.js` (herdr lets a mod's `fs/promises` read only under home), so its sessions are found here as well. |
 | `artifacts.js`, `main.js`, `tool-tabs.js`, `artifacts.test.mjs` | A question picked in Notifications with no live terminal (`backlog.selectedSession` `from: "notifications"`, `terminal: null`) is followed as nothing, not the focused agent (`followedAddress`). The tab tells the Tool panes header whether it has content — an artifact the transcript lists (`hasContent`), judged once the transcript is read to its end — in `backlog.toolContent`, through `tool-tabs.js`, new here: `backlog-area`'s, byte for byte (`tests/shared-copies.test.mjs`). |
 | `main.js`, `artifacts.js` | A plan session lists its own artifacts and each entry's, grouped by entry, the plan's first: a backlog-desktop entry's sub-agent transcript (`subagents/agent-<id>.jsonl`, named by its `.meta.json` description), a backlog-herdr entry's child terminal's session. A project manager's tab says it publishes nothing itself. |
+| `artifact-publish.js`, `artifacts.js`, `artifacts.test.mjs` | A page published with the artifacts connector (`publish_files` and its kin) is listed too, with a still of the `index.html` it sent. |
 
 `edit.js`, `diff.js`, `remote.js`, `shortcut.js`, `fieldkeys.js`, `preview.js`, the original
 `main.js` and `tabs.test.mjs` are not carried: the tab edits nothing, previews no remote file and

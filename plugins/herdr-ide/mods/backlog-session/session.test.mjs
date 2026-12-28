@@ -70,6 +70,22 @@ test("a published artifact is listed once by its url, its newest title kept; rea
   ]);
 });
 
+test("a page published with publish_files is listed once by its url, its newest title kept; reads are not", () => {
+  const f = emptyFacts();
+  const url = "https://claude.ai/artifact/XJHdfZD5vp2cEYVkkp9qy5";
+  const answer = (title) => [{ type: "text", text: JSON.stringify({ title, url }) }, { type: "text", text: "Say you updated the artifact." }];
+  const files = [{ as: "index.html", path: "C:/x/plan.html" }];
+  foldText(f, lines(
+    use("a", "mcp__claude-artifacts__publish_files", { title: "Plan", files }),
+    result("a", answer("Plan"), answer("Plan")),
+    use("b", "mcp__claude-artifacts__publish_files", { files }),
+    result("b", answer("Plan, revised"), answer("Plan, revised")),
+    use("c", "mcp__claude-artifacts__get_artifact", { slug: "x" }),
+    result("c", JSON.stringify({ title: "Other", url: "https://claude.ai/artifact/Zzz" })),
+  ));
+  assert.deepEqual(f.artifacts, [{ url, title: "Plan, revised", kind: "Page" }]);
+});
+
 test("the entry comes from the run-plan-item marker, and link_session overrides it", () => {
   const f = emptyFacts();
   fold(f, { type: "user", message: { content: "/backlog-tools:run-plan-item entry `146AE0AA-4bf0-4665-8660-8e857a27527e`:\n# 15 - x" } });

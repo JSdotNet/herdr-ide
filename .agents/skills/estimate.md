@@ -14,8 +14,8 @@ every plan.
 
 ## Reference
 
-Until this repository has landed work of its own, the rows are merged JSdotNet/Backlog pull
-requests that changed only the herdr plugins.
+The rows are merged JSdotNet/Backlog pull requests that changed only the herdr plugins, from before
+those moved here. Calibrating replaces them with work landed in this repository.
 
 | Points | Reference | Why it is this size |
 | --- | --- | --- |

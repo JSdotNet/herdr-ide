@@ -5,8 +5,11 @@
 // An artifact is a claude.ai artifact link the session made:
 // - an `Artifact` publish — a page published from a local HTML file (`file_path`), or one created
 //   from an artifact type (`type_url`), named by the type the session's quickstart matched;
+// - a publish with the artifacts connector, such as `publish_files` (artifact-publish.js);
 // - a Claude Doc — a document of the Claude Docs connector, whose results carry the doc's
 //   `frame` ({ slug, url }); the connector's `export` with `format: "markdown"` gives its Markdown.
+
+import { connectorPublish } from "./artifact-publish.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects: { terminal, tab, from }.
 export const SELECTED = "backlog.selectedSession";
@@ -148,6 +151,15 @@ function onArtifact(facts, input, text, result, cwd) {
   upsert(facts, url, fields);
 }
 
+// A publish with the artifacts connector. True when it was one.
+function onConnectorPublish(facts, name, input, text, cwd) {
+  const page = connectorPublish(name, input, text);
+  if (!page) return false;
+  const row = upsert(facts, page.url, { title: page.title, file: page.file ? absolute(page.file, cwd) : null });
+  if (page.file === null) row.file = null;
+  return true;
+}
+
 // A Claude Docs connector call: any MCP result that answers with the doc's frame.
 function onDocs(facts, name, input, text, result) {
   const tool = shortName(name);
@@ -210,7 +222,7 @@ export function fold(facts, line) {
       if (block.is_error) continue;
       const text = resultText(block.content);
       if (use.name === "Artifact") onArtifact(facts, use.input, text, line.toolUseResult ?? null, line.cwd ?? facts.cwd);
-      else onDocs(facts, use.name, use.input, text, line.toolUseResult ?? null);
+      else if (!onConnectorPublish(facts, use.name, use.input, text, line.cwd ?? facts.cwd)) onDocs(facts, use.name, use.input, text, line.toolUseResult ?? null);
     }
   }
   return facts;
