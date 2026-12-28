@@ -34,7 +34,7 @@ import {
   FACTS_CAP, UNREAD, describe, excerptNote, excerptRange, excerptText, fileFacts, headline, mayHoldResult, ruleWords, sectionsOf, stateOf,
   unnamedNote,
 } from "./findings.js";
-import { CONTENT, reported } from "./tool-tabs.js";
+import { CONTENT, TOOLS_STARTED, currentReports, reported } from "./tool-tabs.js";
 import { button as buttonStyle, design, fonts, message, palette } from "./backlog-theme.js";
 import { unexpectedOf } from "./unexpected.js";
 
@@ -350,7 +350,7 @@ export default class Evidence extends View {
     const has = s.read || s.manager || s.checkout === false
       ? hasContent({ files: s.files, manager: s.manager, checkout: s.checkout, remote: s.remote === true })
       : null;
-    const next = reported(shared(CONTENT), "evidence", s.address, has);
+    const next = reported(currentReports(shared(CONTENT), shared(TOOLS_STARTED)), "evidence", s.address, has);
     if (next) setShared(CONTENT, next);
   }
 

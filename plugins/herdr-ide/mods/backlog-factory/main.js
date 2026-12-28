@@ -12,7 +12,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, appHome, checking, exec, focused, panes, readTextFile, setShared, settings, shared, terminals, theme, window as app } from "herdr";
 import { design, fonts, message, palette, state as stateColors } from "./backlog-theme.js";
 import { SELECTED, followedAddress, isManager, laneRows, loopText, readFactory, repositoryOf, sourceText } from "./factory.js";
-import { CONTENT, reported } from "./tool-tabs.js";
+import { CONTENT, TOOLS_STARTED, currentReports, reported } from "./tool-tabs.js";
 import { unexpectedOf } from "./unexpected.js";
 
 const unexpected = unexpectedOf("backlog-factory", { appHome, checking, exec, readTextFile });
@@ -81,7 +81,7 @@ export default class FactoryTab extends View {
   // Tells the Tool panes header the tab has content for a project manager alone (./tool-tabs.js).
   report() {
     if (!this.shown) return;
-    const next = reported(shared(CONTENT), "factory", this.shown.address, this.shown.manager);
+    const next = reported(currentReports(shared(CONTENT), shared(TOOLS_STARTED)), "factory", this.shown.address, this.shown.manager);
     if (next) setShared(CONTENT, next);
   }
 
