@@ -2,8 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  MENU_MODES, MENU_STACK, MENU_STARTED, START_MODE, activeMode, leftOutCommand, modeCount, modeLabel, railButtons, selectMode, startCommand, startReset, switcherButtons,
+  CHAT_FLIPPED, MENU_MODES, MENU_STACK, MENU_STARTED, START_MODE, activeMode, chatAtStart, leftOutCommand, modeCount, modeLabel, railButtons, selectMode, startCommand, startReset, switcherButtons,
 } from "./menu-modes.js";
+import { FLIPPED } from "../backlog-chat/auto-view.js";
 
 const tree = (active) => ({ id: "root", children: [{ id: "sidebar", children: [{ id: MENU_STACK, type: "stack", active, children: [{ id: "menu-work" }, { id: "backlog-reviews" }, { id: "backlog-notifications" }] }] }] });
 
@@ -114,4 +115,19 @@ test("a start already in Work is marked and selects nothing", () => {
 
 test("a layout without the menu stack leaves the start unmarked, for the copy that sees the stack", () => {
   assert.deepEqual(startReset({ id: "root" }, "an earlier start", "this start"), { started: "an earlier start", command: null });
+});
+
+test("a window that starts on the Terminal the chat had switched to shows the chat again", () => {
+  const views = (active) => ({ id: "root", children: [{ id: "views", active, children: [{ id: "chat" }, { id: "main" }, { id: "new" }] }] });
+  assert.deepEqual(chatAtStart(views("main"), true), { command: "layout.select", args: { stack: "views", child: "chat" } });
+  // The person's own pick of the Terminal, a chat already there, and another view stay.
+  assert.equal(chatAtStart(views("main"), false), null);
+  assert.equal(chatAtStart(views("main"), undefined), null);
+  assert.equal(chatAtStart(views("chat"), true), null);
+  assert.equal(chatAtStart(views("new"), true), null);
+  assert.equal(chatAtStart({ id: "root" }, true), null);
+});
+
+test("the chat and the start read the same flag", () => {
+  assert.equal(CHAT_FLIPPED, FLIPPED);
 });

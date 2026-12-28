@@ -52,6 +52,7 @@ import { ACCENTS, ACCENT_NAMES, BGS, FGS, fade, hexToHsl, hslToHex } from "./col
 import { MODELS, MODEL_LIST, modelName } from "./models.js";
 import { closesFence, fenceOpener, hardBreaks, linkCodePaths, linkPullRequests, recommendationRanges } from "./markdown.js";
 import { unexpectedOf } from "./unexpected.js";
+import { FLIPPED, activeView, autoView, starting } from "./auto-view.js";
 
 // Reports a bug of this mod that one of its catch blocks holds.
 const unexpected = unexpectedOf("backlog-chat", { appHome, checking, exec, readTextFile });
@@ -88,7 +89,6 @@ const placesOfFolder = placesReader(exec);
 const LOOK = "chat.look";
 // The Chat / Terminal stack, for the tab bar and the agents list to flip ahead of a tab switch.
 const VIEWS = "chat.views";
-const FLIPPED = "chat.flipped";
 // history: earlier turns "fold" (one row each) or "show"; pins: the first and last prompt under the
 // header on "two" lines or side by side on "one".
 const LOOK_DEFAULT = { size: 13, font: "ui", width: "full", history: "fold", accent: "theme", mine: "box", bg: "theme", fg: "theme", space: "normal", pins: "two" };
@@ -709,13 +709,6 @@ function codeParts(item) {
 const plainMarked = (s, re, color) => s.replace(/\r/g, "").split(/\n\s*\n/)
   .map((p) => p.split("\n").map(marker(re, color, plainEscape)).join("\\\n")).join("\n\n");
 
-// A tab running Claude before Herdr sees an agent there (its first seconds): it opens on the
-// chat, not the terminal. `panes()` knows the program at once (key "claude"); `terminals()`
-// doesn't list a new terminal yet (seen 2026-11-01).
-function starting(tab) {
-  return tab != null && panes().some((p) => p.tab === tab && p.terminal && /^claude/.test(p.program?.key ?? ""));
-}
-
 // How long the pointer rests on a message or a code block before its button shows: a redraw
 // rebuilds every message, so scrolling them past the pointer makes none.
 const HOVER_REST_MS = 80;
@@ -1018,38 +1011,13 @@ export default class ClaudeChat extends View {
   showing() {
     const { stack, self } = props() ?? {};
     if (!stack) return true;
-    const find = (node) => (node?.id === stack ? node : (node?.children ?? []).map(find).find(Boolean));
-    const node = find(layout());
-    return (node?.active ?? node?.children?.[0]?.id) === self;
+    return activeView(layout(), stack) === self;
   }
 
-  // A tab with no Claude in it (and none starting) always shows the Terminal: the chat has
-  // nothing to show there. The stack is shared by every tab, so it flips back to the chat as
-  // soon as a Claude runs there (or on going to a tab with one): the first message can be typed
-  // in the chat, it goes by `hc send` like any other. Only a flip made here goes back: Terminal
-  // picked by hand stays.
+  // Terminal in a tab with no Claude, and back to the chat once one runs there (./auto-view.js).
   autoView(agent) {
-    const { stack, self, other } = props() ?? {};
-    const tab = focused()?.tab;
-    if (!stack || props()?.terminal || tab == null) return;
-    // Backlog: the stack also holds the New session view (backlog-sessions); while another view
-    // than the chat and the terminal shows, the chat flips nothing.
-    const find = (node) => (node?.id === stack ? node : (node?.children ?? []).map(find).find(Boolean));
-    const active = find(layout())?.active;
-    if (active && active !== self && active !== other) return;
-    const empty = !agent && !starting(tab);
-    const showing = this.showing();
-    // Whether the Terminal side is the chat's own doing is shared (chat.flipped): my-tabs and
-    // zoo-agents flip the stack ahead of a tab switch (their preflip), which removed the twitch
-    // of flipping after the tab drew (2026-11-17); this is the fallback (keys, other mods).
-    if (showing && shared(FLIPPED)) setShared(FLIPPED, false);
-    if (empty && showing) {
-      setShared(FLIPPED, true);
-      run("layout.select", { stack, child: other });
-    } else if (shared(FLIPPED) && !empty) {
-      setShared(FLIPPED, false);
-      run("layout.select", { stack, child: self });
-    }
+    const { stack, self, other, terminal } = props() ?? {};
+    if (stack && !terminal) autoView({ layout, panes, run, setShared, shared, terminals }, { stack, self, other }, focused()?.tab, agent);
   }
 
   // Claude's settings for the shown agent: this computer's settings.json in the Claude folder it runs in, or the
@@ -3962,7 +3930,7 @@ export default class ClaudeChat extends View {
     // when the tabs differ; this keeps it to a frame.
     if (props()?.stack && (!agent || shared(FLIPPED))) cx.timer.after(0, () => this.autoView(agent));
     if (!agent) {
-      const text = starting(focused()?.tab) ? "Starting Claude…" : "No Claude agent in this tab.";
+      const text = starting(panes(), focused()?.tab) ? "Starting Claude…" : "No Claude agent in this tab.";
       return root.items_center().justify_center().gap(10).text_color(t.dim).child(text)
         .when(Boolean(props()?.stack), (el) => el.child(this.button(t, "show-terminal", "Show terminal", () => this.toTerminal())));
     }

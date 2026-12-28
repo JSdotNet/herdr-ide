@@ -228,7 +228,7 @@ by the older launcher still has the fault until it is started again.
   where herdr took 7 seconds to list its terminals. The likely cause is `autoView` in
   `mods/backlog-chat/main.js`: it switches to Terminal while no Claude is listed yet, and on its next tick, before
   that switch shows, drops the note that would switch it back. That was read from the code and not
-  reproduced. The sources work did not change it.
+  reproduced. The sources work did not change it. Fixed since, in herdr-ide 0.91.4.
 - **Tool panes that collapsed by themselves stay collapsed after a restart**, also when the session has content by
   then. `autoCollapse` in `tool-tabs.js` counts a collapse from before the start as the person's own. That is how it is written, so
   the tool tabs above were seen with the area open before the restart.
