@@ -557,6 +557,12 @@ With `sessions` [off](#a-mods-grant-on-backlogs-listener) the chat reads no sess
 header shows herdr's own title and space name. With `questions` off it reads no question and shows no
 question card. The gate bar stays, and its Approve types into the session.
 
+A tab with no Claude shows the Terminal, and the chat comes back once one runs there; a Terminal the
+person picked stays, also over a restart. While a window starts and herdr has not listed a terminal
+yet, the chat waits. A window that closed on a Terminal the chat had switched to
+(`chat.flipped`) opens on the chat again: `backlog-area` does that (`chatAtStart` in `menu-modes.js`), since herdr
+starts no copy of a chat that does not show. The rules are `auto-view.js`, held by `auto-view.test.mjs`.
+
 The gate bar's **Approve** answers the gate as the Delivery tab's does, and says why when it cannot.
 To ask for changes, write them in the message box: the bar stays until the run records a decision
 or moves back to an earlier stage. While Claude works on them, Approve is off, unless the session

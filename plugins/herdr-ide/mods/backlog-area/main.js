@@ -60,7 +60,7 @@ import { folderProblem, inBatches, inspect, offerOf } from "./find-repositories.
 import { REPOSITORIES_CHANGED, REPOSITORIES_TAB, entryOf, folderOf, listFrom, listText, repositoriesPath, shownOf, withChange, withRepository, withoutRepository } from "./repositories.js";
 import { accountsFromStatus, choiceFor, choiceState, choicesFrom, choicesText, githubAccountsPath, withChoice } from "./github-accounts.js";
 import { START, STARTED_AT } from "./app-start.js";
-import { MENU_STARTED, railButtons, selectMode, startReset, switcherButtons } from "./menu-modes.js";
+import { CHAT_FLIPPED, MENU_STARTED, chatAtStart, railButtons, selectMode, startReset, switcherButtons } from "./menu-modes.js";
 import { PICKED_REVIEW, SELECTED, backToReview, followedSessionName, sessionHeaderKind, sessionHeaderName, sessionHeaderTip } from "./scope.js";
 import { CONTENT, TOOLS_STARTED, autoCollapse, currentReports, emptyLabel, holdsOpen, shownTabs, tabMark, toolKey, warmTab } from "./tool-tabs.js";
 import {
@@ -154,12 +154,12 @@ function showMode(id, { open = false } = {}) {
   runCommand(selectMode(id));
 }
 
-// Puts the Menu back in Work once per app start, from whichever copy starts first
-// (./menu-modes.js startReset): herdr keeps a stack's child across restarts.
+// Puts the Menu back in Work and the Session area back on the chat once per app start, from whichever
+// copy starts first (./menu-modes.js startReset, chatAtStart): herdr keeps a stack's child across restarts.
 function resetMenu() {
   const was = shared(MENU_STARTED);
   const { started, command } = startReset(tree(), was, START);
-  if (started !== was) setShared(MENU_STARTED, started);
+  if (started !== was) { setShared(MENU_STARTED, started); runCommand(chatAtStart(tree(), shared(CHAT_FLIPPED))); }
   runCommand(command);
 }
 

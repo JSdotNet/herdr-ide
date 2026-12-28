@@ -107,3 +107,14 @@ export function startReset(tree, started, start) {
   if (started === start || !findNode(tree, MENU_STACK)) return { started, command: null };
   return { started: start, command: startCommand(tree) };
 }
+
+// Whether the Terminal side of the Session area's `views` stack is the chat's own doing
+// (backlog-chat's auto-view.js FLIPPED).
+export const CHAT_FLIPPED = "chat.flipped";
+
+// Brings the chat back as a window starts on a Terminal the chat itself had switched to: herdr
+// keeps the stack's child across restarts and starts no copy of a block that does not show, so no
+// chat runs to do it. Null for a Terminal the person picked, and for any other view.
+export function chatAtStart(tree, flipped) {
+  return flipped && findNode(tree, "views")?.active === "main" ? { command: "layout.select", args: { stack: "views", child: "chat" } } : null;
+}
