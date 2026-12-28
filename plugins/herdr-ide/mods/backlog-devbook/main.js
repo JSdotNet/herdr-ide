@@ -90,6 +90,7 @@ import {
   relatedChapters, rowVerdict, sessionLine, contentReport,
 } from "./session-list.js";
 import { CONTENT, TOOLS_STARTED, currentReports, reported } from "./tool-tabs.js";
+import { STUCK_MS, inSlices } from "./slices.js";
 import { unexpectedOf } from "./unexpected.js";
 
 // Reports a bug of this mod that one of its catch blocks holds.
@@ -111,27 +112,6 @@ const READS = 16;
 
 const failure = (e) => String(e?.message ?? e);
 const baseName = (path) => String(path ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "";
-
-// herdr stops a script turn that runs too long, and a stopped read never settles, so long
-// synchronous work runs in slices of at most SLICE_MS, handing the turn back between them.
-const SLICE_MS = 10;
-// A read still busy after this long was stopped mid-way; the next tick starts again.
-const STUCK_MS = 120_000;
-
-async function inSlices(items, work, cx) {
-  const out = [];
-  // What ran before this in the same turn counts too, so the slices start on a fresh one.
-  if (cx) await cx.sleep(0);
-  let since = Date.now();
-  for (const item of items) {
-    if (cx && Date.now() - since > SLICE_MS) {
-      await cx.sleep(0);
-      since = Date.now();
-    }
-    out.push(work(item));
-  }
-  return out;
-}
 
 async function inBatches(items, size, read) {
   const out = [];

@@ -264,8 +264,9 @@ export function loginEmail(text) {
 // The tab.new arguments a New session runs: a tab in the folder, focused, running Claude through
 // the start-claude.ps1 launcher on a conversation named up front, so a reboot resumes it, with the
 // picked account's `--config-dir` (`--default-account` for Default picked while accounts exist),
-// `--permission-mode` and, when set, `--model`, `--effort` and one `--add-dir` per added folder. A
-// name or a first message only when given. Throws on a value Claude would not take, rather than
+// one `--add-dir` per added folder, `--permission-mode` and, when set, `--model` and `--effort`.
+// `--add-dir` takes a list and herdr puts the first message after the last argument, so a folder is
+// never last: Claude would read the message as one more folder. A name or a first message only when given. Throws on a value Claude would not take, rather than
 // passing it on.
 export function startArguments({ folder, name, permissionMode, model, effort, task, launcher, transcriptId, addDirs, configDir = null, defaultAccount = false, shell = "pwsh" }) {
   const at = slashed(folder);
@@ -279,10 +280,10 @@ export function startArguments({ folder, name, permissionMode, model, effort, ta
   const argv = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", launcher, "--session-id", transcriptId];
   if (configDir) argv.push("--config-dir", configDir);
   else if (defaultAccount) argv.push("--default-account");
+  for (const dir of addDirs ?? []) argv.push("--add-dir", addedFolder(dir));
   argv.push("--permission-mode", mode);
   if (m) argv.push("--model", m);
   if (e) argv.push("--effort", e);
-  for (const dir of addDirs ?? []) argv.push("--add-dir", addedFolder(dir));
   const title = String(name ?? "").trim();
   const first = String(task ?? "").trim();
   return { ...(title ? { name: title } : {}), folder: at, argv, ...(first ? { task: first } : {}), focus: true };

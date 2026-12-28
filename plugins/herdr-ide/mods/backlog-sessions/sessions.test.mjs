@@ -125,13 +125,19 @@ test("start: an unknown value is refused, never passed on", () => {
   assert.throws(() => startArguments({ ...BASE, transcriptId: "not-a-uuid" }), /transcript/i);
 });
 
-test("start: each added folder becomes one --add-dir after the settings, in order, normalised like the folder", () => {
+test("start: each added folder becomes one --add-dir before the settings, in order, normalised like the folder", () => {
   const args = startArguments({ ...BASE, model: "opus", addDirs: ["D:\\Repos\\Brain\\", "C:/My Files/notes", "//server/share/x"] });
   assert.deepEqual(args.argv, [
-    ...LAUNCH, "--permission-mode", "auto", "--model", "opus",
-    "--add-dir", "D:/Repos/Brain", "--add-dir", "C:/My Files/notes", "--add-dir", "//server/share/x",
+    ...LAUNCH, "--add-dir", "D:/Repos/Brain", "--add-dir", "C:/My Files/notes", "--add-dir", "//server/share/x",
+    "--permission-mode", "auto", "--model", "opus",
   ]);
-  assert.deepEqual(startArguments({ ...BASE, addDirs: ["D:\\"] }).argv.slice(-2), ["--add-dir", "D:/"]);
+  assert.deepEqual(startArguments({ ...BASE, addDirs: ["D:\\"] }).argv.slice(LAUNCH.length, LAUNCH.length + 2), ["--add-dir", "D:/"]);
+});
+
+test("start: the first message herdr puts after the arguments never follows a folder's list", () => {
+  const { argv, task } = startArguments({ ...BASE, addDirs: ["D:/Repos/Brain"], task: "Fix it" });
+  assert.equal(task, "Fix it");
+  assert.notEqual(argv.at(-2), "--add-dir");
 });
 
 test("start: no --add-dir when no folder is added", () => {

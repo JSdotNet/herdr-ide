@@ -140,6 +140,15 @@ export function pageOf(pick, doc, row, now = Date.now()) {
   };
 }
 
+// The doc review.mjs answered for the pick (`run` its { code, stdout }, null when it did not run),
+// else one that says why there is none.
+export function docOf(run, pick) {
+  let doc = null;
+  try { doc = run?.code === 0 ? JSON.parse(String(run.stdout).trim()) : null; } catch { doc = null; }
+  if (doc?.v === 1) return doc;
+  return { v: 1, repository: pick.repository, number: pick.number, error: run?.code === 0 ? "review.mjs answered something this page cannot read." : "review.mjs gave no answer: is Node on PATH, and the mods up to date?", pr: null, changes: { state: "failed", error: "The pull request could not be fetched." } };
+}
+
 // What the page publishes for the Changes tab (REVIEW_CHANGES): the doc's fetch for the pick, or
 // "fetching" while it is read.
 export function changesOf(pick, doc) {

@@ -29,8 +29,10 @@ import {
   includesOf, levelOf, parseWorkspace, scopeOf, stereotypeOf, systemOf, viewTarget,
 } from "./c4-model.js";
 import {
-  DEFAULT_DETAIL, DETAILS, LENSES, TAB_LIMIT, codeDiagram, codeFilesOf, codeFromMermaid, codeTabs, defaultLens, membersAt, readCSharp, tabOwning,
+  DEFAULT_DETAIL, DETAILS, LENSES, TAB_LIMIT, codeDiagram, codeFilesOf, codeFromMermaid, codeTabs, defaultLens, csharpPartsOf, levelOfParts, membersAt, tabOwning, tooLarge,
 } from "./c4-code.js";
+
+import { STUCK_MS, inSlices } from "./slices.js";
 
 const failure = (e) => String(e?.message ?? e);
 const HEIGHT = 520;
@@ -69,14 +71,18 @@ async function readC4(tab, source) {
 const CODE_FILES = 1500;
 const READ_BATCH = 24;
 
+// Whether the focused element's code is read, or being read: a read still loading after STUCK_MS was
+// stopped mid-way and is started again.
+const codeHeld = ({ code, focus }) => code?.focus === focus && !code.error && !(code.loading && Date.now() - code.at > STUCK_MS);
+
 // Reads the focused element's code into `c4.code` once per element: the C# under its code paths
 // in the listing readC4 made (bin/ and obj/ left out), else its generated code view's Mermaid; `level` stays null
 // when it has neither. The lens opens on the level's default, the detail is kept.
-async function readCode(c4) {
+async function readCode(c4, cx) {
   const focus = c4.focus;
-  if (c4.code?.focus === focus && !c4.code.error) return;
+  if (codeHeld(c4)) return;
   const code = {
-    focus, loading: true, error: null, level: null, source: null, folders: [], files: 0, truncated: false,
+    focus, loading: true, at: Date.now(), error: null, level: null, source: null, folders: [], files: 0, truncated: false,
     lens: null, tab: null, picker: false, picked: null, tabs: new Map(), diagrams: new Map(),
   };
   c4.code = code;
@@ -91,7 +97,7 @@ async function readCode(c4) {
       for (let i = 0; i < files.length; i += READ_BATCH) {
         texts.push(...await Promise.all(files.slice(i, i + READ_BATCH).map(async (path) => ({ path, text: (await source.read(path)) ?? "" }))));
       }
-      const level = readCSharp(texts);
+      const level = levelOfParts(await inSlices(texts, csharpPartsOf, cx));
       if (level.types.length) Object.assign(code, { source: "csharp", level, folders: paths, files: files.length, truncated: all.length > files.length });
     }
     const view = code.level ? null : codeViewOf(c4.model, focus);
@@ -111,9 +117,9 @@ async function readCode(c4) {
 // Shows Code for the focused element, reading its code when it is not read yet.
 function showCode(c4, cx) {
   cx.notify();
-  if (c4.code?.focus === c4.focus && !c4.code.error) return;
+  if (codeHeld(c4)) return;
   cx.spawn(async (cx) => {
-    await readCode(c4);
+    await readCode(c4, cx);
     cx.notify();
   });
 }
@@ -177,7 +183,7 @@ export function openC4(tab, request, cx, otherwise = null) {
       }
       // The diagrams drawn from the held model while this read ran are laid out again.
       Object.assign(c4, read, { loading: false, diagrams: new Map() }, target ? { level: target.level, focus: target.focus, notice: target.notice ?? null } : {});
-      if (c4.level === "code") await readCode(c4);
+      if (c4.level === "code") await readCode(c4, cx);
     } catch (e) {
       if (tab.c4 !== c4) return;
       // A view's card still reads as Markdown when the workspace cannot be read.
@@ -408,6 +414,8 @@ function codeStage(t, c4) {
     : `${code.level.types.length} types from ${code.files} files in ${code.folders.join(", ")}${code.truncated ? ` (the first ${code.files})` : ""}`;
   const stage = v_flex().gap(8).child(controls);
   if (!current) return stage.child(card("c4-code-empty").child(quiet(t, LENS_EMPTY[code.lens]))).child(quiet(t, from));
+  const large = tooLarge(current, code.lens);
+  if (large) return stage.child(tabRow(t, code, tabs, current)).child(card("c4-code-large").child(quiet(t, large))).child(quiet(t, from));
   const d = codeDiagramOf(code, current, detail);
   // One surface per tab, so a change of detail keeps its zoom; a long stay in Code starts afresh.
   if (c4.surfaces.size > 40) c4.surfaces.clear();
