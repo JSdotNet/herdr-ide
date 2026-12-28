@@ -7,7 +7,8 @@ description: Structure and authoring rules for the domain devbook folder, one fo
 
 `domain/` is the ubiquitous-language record of the domain model, organized by bounded context:
 what the business means, and what must hold. It describes the model the branch's code
-implements. A model not yet built is an open change under `openspec/changes/`. Load the relevant
+implements. A model not yet built waits in an open pull request, or in the change
+lane the repository adopted. Load the relevant
 context's chapters for domain work, and for implementation work that touches domain behaviour, an
 aggregate boundary, or naming.
 
@@ -66,7 +67,7 @@ no flow page:
 | One aggregate's or entity's states | That chapter on its domain page |
 | A process one capability runs, or a value it derives | The domain service that owns it, else the feature or skill |
 | How the context's processes hand over, or a sequence of its components | `context.md`: after the boundary, or as a `dynamic` view in `## Runtime` |
-| A path across contexts | `arc42/`'s runtime view, as a `dynamic` view |
+| A path across contexts | `architecture/`'s runtime view, as a `dynamic` view |
 
 A rule a transition enforces stays an invariant or a requirement, linked under the diagram. A
 process no chapter owns is a modelling question, settled before the diagram is placed.

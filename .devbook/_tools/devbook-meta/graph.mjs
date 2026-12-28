@@ -1,5 +1,5 @@
 // graph.mjs — derives the cross-folder reference graph from the `meta` blocks
-// embedded in .devbook/arc42/, domain/, tech/, design/, and ai/.
+// embedded in .devbook/architecture/, domain/, tech/, design/, and ai/.
 //
 // Markdown stays canonical; this produces the *derived* index. Output shape is
 // Cytoscape.js `elements` JSON, which most graph libraries consume natively or
@@ -20,9 +20,9 @@ import {
     slugify,
     documentNumber,
     recordFolder,
+    historyPairIssues,
     isExtensionField,
     proseLinks,
-    changePathParts,
     isUnitRoot,
     parseFeed,
     proofIssues,
@@ -31,27 +31,30 @@ import {
     RATING_FIELD,
     RULE_FIELD,
     SLO_FIELD,
+    ARCHITECTURE_FOLDER,
+    ARCHITECTURE_MIGRATION,
+    ARCHITECTURE_PREFIX,
+    ARCHITECTURE_RULE,
     DEVBOOK_FOLDER_NAMES,
     DEVBOOK_ROOT,
-    CHANGES_ROOT,
+    RETIRED_ARCHITECTURE_FOLDER,
 } from "./metadata.mjs";
-import { changeFiles, checkDelta } from "./delta.mjs";
 import { demoProblems, linkedWalkthroughs, requirementScenarios } from "./demo.mjs";
 import { scenarioProblems, testingLevelOf } from "./scenario.mjs";
-import { proseIssues, prosePolicyOf } from "./prose-budget.mjs";
+import { proseIssues, prosePolicyOf, standingChoiceIssues } from "./prose-budget.mjs";
 import { c4Graph } from "./c4-graph.mjs";
 
 /**
  * Every devbook folder this convention recognizes, as the repository path it
- * lives at: `.devbook/arc42`, `.devbook/domain`, and so on. A repository adopts
+ * lives at: `.devbook/architecture`, `.devbook/domain`, and so on. A repository adopts
  * any subset. A scope is one of these, or the repository rollup.
  */
 export const DEVBOOK_FOLDERS = DEVBOOK_FOLDER_NAMES.map((name) => `${DEVBOOK_ROOT}/${name}`);
 
-export { DEVBOOK_FOLDER_NAMES, DEVBOOK_ROOT, CHANGES_ROOT };
+export { DEVBOOK_FOLDER_NAMES, DEVBOOK_ROOT };
 
-// The chapter that lists every debt record, per devbook-arc42.md.
-const DEBT_CHAPTER = `${DEVBOOK_ROOT}/arc42/11-risks-and-technical-debt.md`;
+// The chapter that lists every debt record, per devbook-architecture.md.
+const DEBT_CHAPTER = `${ARCHITECTURE_PREFIX}11-risks-and-technical-debt.md`;
 
 // The repo-visible contract: one number covering the metadata schema a
 // repository authors and the derived artifacts a consumer reads. It moves only
@@ -262,7 +265,7 @@ const DEBT_CHAPTER = `${DEVBOOK_ROOT}/arc42/11-risks-and-technical-debt.md`;
 // into its context's `scenarios.md` and moves its references, runs, and spec
 // header with it.
 //
-// Version 33 reads the C4 model. `.devbook/arc42/workspace.dsl`, when it
+// Version 33 reads the C4 model. `workspace.dsl` in `arc42/`, when it
 // exists, is read by c4.mjs into `element` and `view` nodes with `contains`
 // and `relationship` edges, and a section embedding `![…](c4:<key>)` gets an
 // `embeds` edge to the view. Four fields join: `c4` and `c4-touches` on any
@@ -323,7 +326,7 @@ const DEBT_CHAPTER = `${DEVBOOK_ROOT}/arc42/11-risks-and-technical-debt.md`;
 // 39 drops `domain/`'s context map for the C4 workspace. `context-map.md`,
 // its `bounded-context` sections, and the `deployment` field are retired: a
 // context's relationships and how it ships are elements and relationships of
-// `.devbook/arc42/workspace.dsl`, the DDD pattern in a relationship's
+// `workspace.dsl` in `arc42/`, the DDD pattern in a relationship's
 // description and the subdomain class in a tag, and each `context.md` names its
 // element in `c4`. A `context-map` file, a `bounded-context` chapter, and a
 // `deployment` field are errors naming `039-context-map-joins-c4`, which moves
@@ -385,7 +388,26 @@ const DEBT_CHAPTER = `${DEVBOOK_ROOT}/arc42/11-risks-and-technical-debt.md`;
 // 48 changes no chapter shape: every component's `update` folds into its
 // `init`, so `048-update-is-init` rewrites each `update` id a stack config or
 // an overlay binds.
-export const CONTRACT_VERSION = 48;
+//
+// 49 retires the change folder `openspec/changes/`: the `change` file type, the
+// deltas and their merge, the fingerprint over a whole change, and the error on
+// a link into the folder. The lane that remains, `devbook-changes`, holds whole
+// copies and checks them itself. `049-no-openspec` drops `changes` from the
+// stamp, removes what the lane installed, and names a change still open.
+//
+// 50 changes no chapter shape: a rule, wrapper, or tool a plugin installed that
+// differs from its stamp is an error. `050-delivered-copies-locked` widens the
+// workflow's path filters so an edit to one runs the check.
+//
+// 51 moves a decision record's history out of the record, into a file at the
+// same path under `arc42/adr/history/`, so opening a decision never loads it.
+// A `## History` section left in a record and a history file without its record
+// are errors; `051-history-files` moves each table and repoints every link to it.
+//
+// 52 renames the folder of structure, decisions, and debt from `arc42/` to
+// `architecture/`, and its rule with it. The old folder is an error and is not
+// indexed; `052-architecture-folder` moves it and every path that names a file in it.
+export const CONTRACT_VERSION = 52;
 
 // The oldest contract a reconcile still carries forward. A migration lives
 // for the major version it ships in: a major release raises this to the
@@ -518,8 +540,6 @@ const ATTRIBUTE_FIELDS = [
     "date",
     // `.ai`: how much the chapter's rating rests on.
     "evidence",
-    // The change folder's own: a proposal's category.
-    "category",
     // What a debt record costs while it stands, on its top-level block.
     "severity",
     // The code rule an invariant names, by id: no chapter, so no edge.
@@ -607,7 +627,7 @@ function applyMeta(node, meta, folder) {
  * Read from the lines `buildGraph` already holds, so the term register gets
  * its descriptions without a second pass over the corpus.
  */
-function chapterLede(lines, headingLine) {
+export function chapterLede(lines, headingLine) {
     let fence = null;
     const paragraph = [];
     for (let i = headingLine; i < lines.length; i++) {
@@ -666,12 +686,6 @@ function demoHoldersOf(relPath, raw, chapters) {
     return holders;
 }
 
-/** Whether a repo-relative path is in the change folder, `archive/` included. */
-function inChangeFolder(relPath) {
-    const normalized = path.posix.normalize(String(relPath).replace(/\\/g, "/"));
-    return normalized === CHANGES_ROOT || normalized.startsWith(`${CHANGES_ROOT}/`);
-}
-
 /**
  * Build the graph from every devbook document.
  *
@@ -720,6 +734,12 @@ export async function buildGraph(repoRoot, folders = null) {
         });
     }
 
+    // The folder's name until contract 52. Nothing below reads it, so without
+    // this a repository that has not migrated would check clean on half a corpus.
+    if (await isDirectory(path.join(repoRoot, RETIRED_ARCHITECTURE_FOLDER))) {
+        problems.push({ severity: "error", path: RETIRED_ARCHITECTURE_FOLDER, message: retiredFolderMessage() });
+    }
+
     // A repository's own status ladders were read from `.devbook/statuses.json`
     // until contract 38. Workflow state is the tool's now, and so are its
     // ladders; a file left behind is reported once, so nobody edits it expecting
@@ -728,27 +748,8 @@ export async function buildGraph(repoRoot, folders = null) {
         problems.push({
             severity: "warning",
             path: `${DEVBOOK_ROOT}/statuses.json`,
-            message: `${DEVBOOK_ROOT}/statuses.json is no longer read: a change proposal's, a decision record's, and a debt record's state, and their ladders, are kept by the tool that runs the workflow. Delete the file once each host has imported it.`,
+            message: `${DEVBOOK_ROOT}/statuses.json is no longer read: a decision record's and a debt record's state, and their ladders, are kept by the tool that runs the workflow. Delete the file once each host has imported it.`,
         });
-    }
-
-    // The change folder is checked beside the folders whenever it exists, but
-    // it is no part of the graph: a change points at the devbook, never the
-    // reverse, and a delta may name a chapter only its own change adds. Its
-    // proposals and deltas are linted here; nothing in them becomes a node.
-    // Its `archive/` is history and is never read.
-    for (const relPath of await changeFiles(repoRoot)) {
-        const raw = await readFile(path.join(repoRoot, relPath), "utf8");
-        const parts = changePathParts(relPath);
-        // A delta is checked by the merge that would apply it: its header, its
-        // shape, every chapter it names resolved in its target, and the merged
-        // target through the schema lint. A proposal is linted as it stands.
-        const fileIssues =
-            parts.part === "delta" ? (await checkDelta(repoRoot, relPath, raw)).issues : validateDocument(relPath, raw);
-        for (const issue of fileIssues) {
-            problems.push({ severity: issue.severity, path: relPath, message: `${relPath} ${issue.message}` });
-        }
-        demoHolders.push(...demoHoldersOf(relPath, raw, parseDocument(raw).chapters));
     }
 
     const files = (await Promise.all(scanned.map((folder) => collectMarkdown(repoRoot, folder)))).flat();
@@ -774,7 +775,7 @@ export async function buildGraph(repoRoot, folders = null) {
             path: relPath,
         };
 
-        // An .arc42 file is exactly one top-level chapter, so its level-1 block
+        // An architecture/ file is exactly one top-level chapter, so its level-1 block
         // serves as the file-level block; other folders follow the same shape.
         applyMeta(fileNode, fileMeta, folder);
         if (isUnitRoot(relPath, "file", fileMeta, 1)) unitRoots.add(fileNode.id);
@@ -789,7 +790,7 @@ export async function buildGraph(repoRoot, folders = null) {
                 problems.push({
                     severity: "error",
                     path: relPath,
-                    message: `${relPath} claims number ${number}, which ${holder} already holds — a record is cited by its number, so each is unique in \`${record}/\` and never reused. Give this one the next free number. See devbook-arc42.md.`,
+                    message: `${relPath} claims number ${number}, which ${holder} already holds — a record is cited by its number, so each is unique in \`${record}/\` and never reused. Give this one the next free number. See ${ARCHITECTURE_RULE}.`,
                 });
             } else recordNumbers.set(`${record}:${number}`, relPath);
         }
@@ -913,6 +914,12 @@ export async function buildGraph(repoRoot, folders = null) {
             problems.push({ severity: issue.severity, path: node.path, message: `${id} ${issue.message}` });
         }
     }
+    // Every task that a decision bears on reads its standing choice, so a long one warns.
+    for (const doc of docs) {
+        for (const issue of standingChoiceIssues(doc.relPath, doc.raw, doc)) {
+            problems.push({ severity: issue.severity, path: doc.relPath, message: `${doc.relPath} ${issue.message}` });
+        }
+    }
     // A bounded context's spec reads at three short levels: each feature,
     // requirement, and case is held to its prose budget at the severity
     // `policy["prose.level"]` gives it.
@@ -993,17 +1000,6 @@ export async function buildGraph(repoRoot, folders = null) {
         for (const [field, edgeType] of Object.entries(REFERENCE_FIELDS)) {
             for (const { ref, label } of fieldReferences(node, field)) {
                 const targetPath = ref.split("#")[0];
-                // A change points at the devbook, never the reverse: what a
-                // change holds is not agreed yet, and it moves to `archive/`
-                // the day it lands.
-                if (inChangeFolder(targetPath)) {
-                    problems.push({
-                        severity: "error",
-                        path: node.path,
-                        message: `${node.id} has \`${field}\` reference "${ref}" into ${CHANGES_ROOT}/ — a devbook chapter never references a change. Point at the devbook chapter the change lands in, once it has landed.`,
-                    });
-                    continue;
-                }
                 if (!nodes.has(ref)) {
                     // A structural heading is a legal target — materialize it
                     // (with its containment edge) the first time it is cited.
@@ -1128,6 +1124,7 @@ export async function buildGraph(repoRoot, folders = null) {
 
     problems.push(...(await brokenLinkIssues(repoRoot, links, anchors)));
     problems.push(...unlistedDebtIssues(docs, links));
+    problems.push(...historyPairIssues(docs));
     problems.push(...(await demoProblems(repoRoot, scanned, demoHolders)));
 
     // The scenario register rides beside the nodes, like the ledes, so
@@ -1171,8 +1168,7 @@ export function fileAnchors(chapters) {
  * `depends-on` are checked above; nothing else reads prose, which is how a
  * link to a deleted chapter outlives it.
  *
- * Warnings only — a chapter may link ahead to one not written yet — except a
- * link into the change folder, which is an error. An absolute
+ * Warnings only — a chapter may link ahead to one not written yet. An absolute
  * URL is never fetched, and a file outside the indexed corpus is checked for
  * existence alone: its anchors are not this tool's to know.
  */
@@ -1182,14 +1178,6 @@ async function brokenLinkIssues(repoRoot, links, anchors) {
         if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("//")) continue;
         const { decoded, resolved, anchor } = resolveLink(from, target);
         const at = `${from}:${line}`;
-        if (inChangeFolder(resolved)) {
-            issues.push({
-                severity: "error",
-                path: from,
-                message: `${at} links to "${target}" in ${CHANGES_ROOT}/ — a devbook chapter never references a change. Link the devbook chapter the change lands in, once it has landed.`,
-            });
-            continue;
-        }
         if (decoded && !(await exists(path.join(repoRoot, resolved)))) {
             issues.push({
                 severity: "warning",
@@ -1225,7 +1213,7 @@ function unlistedDebtIssues(docs, links) {
         .map(({ relPath }) => ({
             severity: "warning",
             path: relPath,
-            message: `${relPath} is not listed in ${DEBT_CHAPTER} — add a row there that links the record, with the debt in one line and its severity. See devbook-arc42.md.`,
+            message: `${relPath} is not listed in ${DEBT_CHAPTER} — add a row there that links the record, with the debt in one line and its severity. See ${ARCHITECTURE_RULE}.`,
         }));
 }
 
@@ -1349,7 +1337,7 @@ export async function buildGraphDocument(
         schemaVersion: SCHEMA_VERSION,
         generatedBy: generatorPath(repoRoot),
         scope,
-        sources: scope === REPO_SCOPE ? [...folders, ...(await hasChanges(repoRoot))] : [scope],
+        sources: scope === REPO_SCOPE ? folders : [scope],
         // Deliberately no timestamp: the index is a deterministic function of
         // the Markdown, so re-running it produces a byte-identical file and CI
         // can diff it to detect a stale commit.
@@ -1370,19 +1358,21 @@ export const SCOPES = [REPO_SCOPE, ...DEVBOOK_FOLDERS];
  * — resolved to the one spelling the generator uses, or null when it names no
  * scope. The short forms exist because a folder is called `.tech` in every
  * rule and every conversation, and `--scope .tech` should keep meaning it.
+ * `extra` names further folders a caller accepts, in full.
  */
-export function resolveScope(value) {
+export function resolveScope(value, extra = []) {
+    const known = [...SCOPES, ...extra];
     if (value == null || value === "") return null;
     const normalized = String(value).replace(/\\/g, "/").replace(/\/+$/, "");
-    if (SCOPES.includes(normalized)) return normalized;
+    if (known.includes(normalized)) return normalized;
     const name = normalized.startsWith(".") ? normalized.slice(1) : normalized;
     const full = `${DEVBOOK_ROOT}/${name}`;
-    return SCOPES.includes(full) ? full : null;
+    return known.includes(full) ? full : null;
 }
 
 /**
  * The scopes a specific repository actually has, so a repo that adopts only
- * `.domain` and `.arc42` never gets `_meta/` folders for conventions it does
+ * `.domain` and `.architecture` never gets `_meta/` folders for conventions it does
  * not use. Returns an empty array when no devbook folder is present.
  */
 export async function discoverScopes(repoRoot) {
@@ -1406,17 +1396,18 @@ export async function discoverLayout(repoRoot) {
         if (await isDirectory(path.join(repoRoot, DEVBOOK_ROOT, name))) {
             folders.push(`${DEVBOOK_ROOT}/${name}`);
         }
+    }
+    // The root-level layout predates contract 52, so it spells the retired name.
+    for (const name of [path.posix.basename(RETIRED_ARCHITECTURE_FOLDER), ...DEVBOOK_FOLDER_NAMES]) {
         if (await isDirectory(path.join(repoRoot, `.${name}`))) stray.push(`.${name}`);
     }
-    // The change folder is adopted the same way, by existing.
-    const changes = (await isDirectory(path.join(repoRoot, CHANGES_ROOT))) ? CHANGES_ROOT : null;
-    return { folders, stray, changes };
+    return { folders, stray };
 }
 
-/** The change folder as a rollup source, when the repository has one. */
-async function hasChanges(repoRoot) {
-    return (await isDirectory(path.join(repoRoot, CHANGES_ROOT))) ? [CHANGES_ROOT] : [];
-}
+/** What the check says about a folder still under its old name. */
+export const retiredFolderMessage = () =>
+    `${RETIRED_ARCHITECTURE_FOLDER}/ is ${DEVBOOK_ROOT}/${ARCHITECTURE_FOLDER}/ since contract 52, and nothing in it is read. ` +
+    `Run the \`${ARCHITECTURE_MIGRATION}\` migration through devbook:init, which moves the folder and every path to a file in it.`;
 
 async function isDirectory(absolutePath) {
     try {

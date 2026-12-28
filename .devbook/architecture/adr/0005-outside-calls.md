@@ -4,7 +4,7 @@
 date: 2026-12-25
 c4: [system.ide]
 c4-touches: [backlogApp, github]
-related: [.devbook/arc42/02-constraints.md#backlog-is-reached-through-its-listener, .devbook/arc42/adr/0002-error-reporting.md]
+related: [.devbook/architecture/02-constraints.md#backlog-is-reached-through-its-listener, .devbook/architecture/adr/0002-error-reporting.md]
 ```
 
 Every call from the IDE to another process has a time limit: the one herdr gives a program that a mod
@@ -50,13 +50,3 @@ time may still arrive, so its error tells the person to look in Backlog first.
 missing program or connection. The launcher refuses with an exit code of its own. Neither is recorded.
 A mod records only the engine's own errors, such as a `TypeError`. A plain `Error` counts as expected there,
 and so does a time-out.
-
-## History
-
-```meta
-```
-
-| Date | Change | Why |
-| --- | --- | --- |
-| 2026-12-25 | herdr's own limit on `exec` counts. | The first version wrongly said those calls had none. |
-| 2026-12-25 | A limit in the calling module, no repeated writes, refusals apart from faults. | Several mods worked around the same missing limit. |

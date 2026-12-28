@@ -162,7 +162,7 @@ no `tests` is reported as naming no proof, at the severity the testing level
 sets. A `requirement` is also reported for having no `#### Scenario:` — a promise
 with no case that exercises it is one nobody can tell has been broken — always
 as a warning. A requirement that no longer holds
-is removed by a change's `REMOVED` delta, not kept with a warning on it. An
+is removed, not kept with a warning on it. An
 `invariant` carries no scenario and is never reported for lacking one.
 
 A delivered feature, and a domain aggregate whose invariants are pinned,

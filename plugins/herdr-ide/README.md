@@ -459,6 +459,7 @@ another tab, then the focused tab's Claude, as the original does.
 | Chat / Terminal | the switch between the chat and the tab's terminals | the layout's `views` stack, unchanged |
 | Question for you | the first open question Backlog holds for the session, with its choices and, when it takes them, words | `list_needs_you`, subject `sessions/session/<transcript id>` |
 | Gate bar | over the message box, while the session's delivery run waits at Personal Validation: what waits, **Approve**, and **Show run**, which opens the Delivery tab unless it already shows. A sub-agent's conversation, a plan session, a project manager and a dev container's session have none | the session's run files, by the rules of the [Delivery tab](#the-delivery-tab)'s callout |
+| Stopped card | over the message box, once no Claude is found in the tab, such as after an updater ended every `claude.exe`: the conversation stays readable, a message is refused rather than typed into the shell left there, and **Resume** starts the launcher again on that conversation in the same terminal, with the options it was started with and a long-running agent's `/loop`. No Resume for a terminal not started through the launcher, or started with an option the chat does not know | the terminal's `claude.session` label and launch argv (`stopped.js`) |
 
 The card answers through `answer_question`, as the Notifications page does, so Backlog delivers the answer
 to the session (local ADR 0094 §9) and a question answered on the phone or in the
@@ -1504,7 +1505,7 @@ PowerShell 7 is, off Windows too, against a shell-script stand-in for `claude`.
 ## Error reports
 
 The IDE can keep its own errors and turn each distinct one into an issue draft for this repository.
-[Decision record 0002](../../.devbook/arc42/adr/0002-error-reporting.md) says why, and what may be
+[Decision record 0002](../../.devbook/architecture/adr/0002-error-reporting.md) says why, and what may be
 published. In `dry-run` it writes drafts on this machine only;
 in `auto` it files them as public issues, without asking for each one.
 

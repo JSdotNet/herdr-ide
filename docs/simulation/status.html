@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>herdr simulation</title>
+<meta name="claude:search" content="A one-screen status page for the herdr simulation. It lists the six tool tabs the run shows: Changes, Devbook, Artifacts, Delivery, Plan and Evidence, each with one line on what it holds. Large type in full-width rows; nothing to click.">
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#b8f5d0, #0b0d0c); --ink: light-dark(#0b0d0c, #b8f5d0); }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; min-height: 100vh; padding: clamp(20px, 4vw, 56px) max(5vw, 16px); background: var(--bg); color: var(--ink); font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 1240px; margin: 0 auto; }
+h1 { margin: 0 0 clamp(16px, 3vw, 36px); font-size: 20px; line-height: 1.2; font-weight: 600; }
+ul { margin: 0; padding: 0; list-style: none; border-bottom: 2px solid; }
+li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 24px; align-items: baseline; padding: clamp(8px, 1.2vw, 16px) 0; border-top: 2px solid; }
+strong { font-size: clamp(32px, 5vw, 52px); line-height: 1.05; font-weight: 700; letter-spacing: -.02em; }
+@media (max-width: 560px) { li { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+<h1>herdr simulation</h1>
+<ul>
+<li><strong>Changes</strong> <span>The files the session changed</span></li>
+<li><strong>Devbook</strong> <span>The chapters related to the session</span></li>
+<li><strong>Artifacts</strong> <span>The artifacts the session published</span></li>
+<li><strong>Delivery</strong> <span>The session's delivery run, phase by phase</span></li>
+<li><strong>Plan</strong> <span>The plan's entries, in waves</span></li>
+<li><strong>Evidence</strong> <span>The evidence files the session's runs left</span></li>
+</ul>
+</main>
+</body>
+</html>

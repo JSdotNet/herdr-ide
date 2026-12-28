@@ -1,9 +1,8 @@
 # Devbook metadata tooling
 
 Checks the `meta` blocks embedded in the devbook folders under `.devbook/` —
-`arc42/`, `domain/`, `tech/`, `design/`, and `ai/`, at `.devbook/arc42/` and so
-on — plus a change's `proposal.md` and deltas under `openspec/changes/`, and,
-with `--write`, derives four machine-readable indexes from them:
+`architecture/`, `domain/`, `tech/`, `design/`, and `ai/`, at `.devbook/architecture/` and so
+on — and, with `--write`, derives four machine-readable indexes from them:
 
 - **`graph.json`** — the reference graph between chapters and files.
 - **`index.json`** — the ordered reading outline of each area.
@@ -30,10 +29,13 @@ node .devbook/_tools/devbook-meta/demo-template.mjs --check
 # Every devbook link a code comment carries after "See"; build.mjs --check runs this
 node .devbook/_tools/devbook-meta/code-links.mjs
 
+# Every rule, wrapper, and tool a plugin installed, against its stamp; build.mjs --check runs this
+node .devbook/_tools/devbook-meta/delivered.mjs
+
 # Rewrite every demo's region from the template, after the template changed
 node .devbook/_tools/devbook-meta/demo-template.mjs --refresh
 
-# The chapters and journeys that name these paths or terms, best match first; checks nothing
+# The decisions, chapters, and journeys that name these paths or terms, best match first; checks nothing
 node .devbook/_tools/devbook-meta/build.mjs --select "src/Orders/Checkout.cs, guest checkout"
 
 # Write the derived indexes, for a reader outside the marketplace; never in a session
@@ -48,28 +50,21 @@ node .devbook/_tools/devbook-meta/build.mjs --check --results .evidence/manifest
 # And mark each row the change added or touched against the merge base of HEAD and main
 node .devbook/_tools/devbook-meta/build.mjs --check --results .evidence/manifest.json --base origin/main
 
+# What breaks the plan format in one plan of work, or its reading as JSON
+node .devbook/_tools/devbook-meta/plan.mjs plan.md
+node .devbook/_tools/devbook-meta/plan.mjs plan.md --json
+
 # Point at a repository other than the working directory
 node .devbook/_tools/devbook-meta/build.mjs --root ../other-repo
 
 # The sync units, or the groups they join into, as JSON
 node .devbook/_tools/devbook-meta/units.mjs
 node .devbook/_tools/devbook-meta/units.mjs --groups --json
-
-# Resolve one change's deltas; merge them and archive the change
-node .devbook/_tools/devbook-meta/delta.mjs --check add-cache
-node .devbook/_tools/devbook-meta/delta.mjs --apply add-cache --accepted-hash sha256:1a2b3c4d
-
-# Merge and leave the folder for another tool to move — `openspec archive` does
-node .devbook/_tools/devbook-meta/delta.mjs --apply add-cache --accepted-hash sha256:1a2b3c4d --no-move
 ```
-
-The change folder, `openspec/changes/`, is checked but never graphed: each
-proposal and delta is linted, and none becomes a node, a scope, or a `_meta/`
-of its own. A devbook chapter that references it is an error.
 
 The repository root defaults to the working directory. Only devbook folders
 that actually exist under `.devbook/` produce a scope, so a repository that
-adopts just `domain/` and `arc42/` never grows `_meta/` folders for the rest.
+adopts just `domain/` and `architecture/` never grows `_meta/` folders for the rest.
 `--scope` takes `tech`, `tech/`, or `.devbook/tech` for the same scope. The
 generator exits `2` when no devbook folder is present at all or when `--scope` names one
 the repository has not adopted, and a root-level
@@ -78,21 +73,35 @@ the repository has not adopted, and a root-level
 
 ### Selecting chapters
 
-`--select` is how a session finds the chapters a task needs: `--print` emits the whole graph,
+`--select` is how a session finds the decisions and chapters a task needs: `--print` emits the whole graph,
 which is megabytes on a real corpus. It takes paths and terms separated by commas and prints
 text, about 16 KB at most, with a count of what was left out:
 
-- One entry per chapter that names a term: its address, type, and first sentence, the terms it
+- First `decisions:`, one entry per decision record: its number and title, its standing choice
+  shortened, its path, and what matched. The choice is the prose that opens its `## Decision`. A
+  section that opens with a heading, or with a table or diagram and its caption, gives its subheadings instead, else its
+  first prose. Without either, the choice is the text under the title. A table row is never the
+  choice. Decisions take a quarter of the size at most.
+- A path finds a decision through the C4 model. The longest `code` folder that holds the path
+  gives a building block or a context, whose `c4` elements lead to the records that name them.
+  A record whose `c4` names the element comes first, then one whose `c4-touches` does, then one
+  that names an element inside or around it, together with the records only the text names. Within
+  a rank the text decides.
+- Then `selected:`, one entry per other chapter that names a term: its address, type, and first sentence, the terms it
   names, and its `related`, `depends-on`, `feature-flag`, and `setting` links. A rare term
   counts for more than a common one, a heading for more than the text.
-- A path no chapter names falls back to its nearest parent folder one does, and a phrase to the
+- A path that no chapter or record names falls back to its nearest parent folder one does, and a phrase to the
   chapters holding all of its words. The entry says which.
 - The journeys the terms name by address, part, or label, or whose part proves a chapter shown,
   with their profile and the parts referenced.
-- The terms no chapter names.
+- The terms no chapter names and no decision matched.
 
 It exits `0` with nothing selected and reports no problem in the corpus: checking is
-`--check`'s. `--scope` limits it to one folder.
+`--check`'s. `--scope` limits the chapters to one folder, and with them the journeys only a chapter
+brings in. It never limits the decisions.
+
+A decision's history says what no longer holds, so `--select` leaves `.devbook/architecture/adr/history/`
+out. `--scope architecture/adr/history` searches that folder and nothing else beside the decisions.
 
 ### When to run it
 
@@ -113,7 +122,7 @@ Four artifacts per adopted scope, each co-located with what it describes:
 | Path | Scope |
 |---|---|
 | `.devbook/_meta/graph.json`, `.devbook/_meta/index.json`, `.devbook/_meta/naming.json`, `.devbook/_meta/scenarios.json` | repository-wide rollup across all adopted devbook folders |
-| `.devbook/arc42/_meta/*.json` | `arc42/` only |
+| `.devbook/architecture/_meta/*.json` | `architecture/` only |
 | `.devbook/domain/_meta/*.json` | `domain/` only |
 | `.devbook/tech/_meta/*.json` | `tech/` only |
 | `.devbook/design/_meta/*.json` | `design/` only |
@@ -129,29 +138,32 @@ followed, so a scoped graph stays about its own folder.
 
 | File | Role |
 |---|---|
-| `metadata.mjs` | Parses the `meta` blocks — the single implementation of the schema defined by the `devbook-chapter-metadata` instructions. Imported by `graph.mjs`. |
+| `metadata.mjs` | Parses the `meta` blocks — the single implementation of the schema defined by the `devbook-chapter-metadata` instructions. Imported by `graph.mjs`. Exports the architecture folder's name, path prefix, and rule file, which no other module spells out. |
 | `graph.mjs` | Graph construction, scope discovery, and scope projection. Imported by the CLI, so the check and the written indexes are one parser. |
 | `outline.mjs` | Outline generation: root-document resolution (`index: root`, else the `DIRECTORY_CONVENTION` table), numbered ordering, and the per-file lede and diagram count a list view needs. |
 | `naming.mjs` | Derives `naming.json` from the graph `buildGraph` already holds — its nodes and the chapter ledes it keeps beside them — so the register costs no second read of the corpus. |
-| `select.mjs` | Answers `--select`: the chapters and journeys a task's paths and terms name, within a size a session can read. |
+| `select.mjs` | Answers `--select`: the decisions, chapters, and journeys a task's paths and terms name, within a size a session can read. |
 | `scenarios-index.mjs` | Derives `scenarios.json` from the register `buildGraph` keeps beside its nodes, which `scenario.mjs`'s pass builds while it checks the pages — so the register costs no second read of the corpus, and `graph.json` keeps its shape. |
-| `build.mjs` | CLI wrapper: writes all four artifacts per scope, deletes the retired `annotations.json` where an earlier release left one, runs `demo-template.mjs`'s and `code-links.mjs`'s checks, prints stats, exits non-zero on errors. |
+| `build.mjs` | CLI wrapper: writes all four artifacts per scope, deletes the retired `annotations.json` where an earlier release left one, runs `demo-template.mjs`'s, `code-links.mjs`'s, and `delivered.mjs`'s checks, prints stats, exits non-zero on errors. |
 | `trace.mjs` | The trace table behind `build.mjs --results <manifest>`: validates the manifest with `evidence-manifest.mjs`, joins it with every chapter's `tests`, and writes `trace.md` and `trace.json` beside the manifest. See [The trace table](#the-trace-table). |
 | `change-marks.mjs` | The marks behind `--base <ref>`: the paths the working tree changed against the merge base of `HEAD` and `<ref>`, untracked ones included, and each trace row's `change` and the removed rule chapters read from them. It calls git and no test runner. See [Change marks](#change-marks). |
-| `delta.mjs` | The change folder's merge. `--check <change>` resolves every delta under `openspec/changes/<change>/devbook-delta/` to its target file and heading and lints each merged result; `--apply <change>` does the same, then, given `--accepted-hash <fingerprint>` equal to the change's current hash, writes the merges and moves the folder to `archive/<date>-<name>/`. A `*.demo.html` directly in a `devbook-delta/domain/<context>/` folder is the one other file allowed there: `--check` runs `demo.mjs`'s `demoFileIssues` over it and `--apply` replaces its target whole. Once every delta merges, `--check` lays the change's merges over the corpus in memory and runs `scenario.mjs`'s pass over the result, reporting each journey problem the change introduces — a `Proved by:` naming no part, an `actor`, `flags`, or `settings` entry that does not resolve — against the delta that causes it, so it surfaces before the change is decided rather than at archive. The graph build imports `checkDelta`, so every open delta is checked exactly as a merge would check it. `gateCheck`, before the merge, refuses unless `--accepted-hash` — the fingerprint a host recorded the acceptance at, through `devbook.decision@1` — equals the change's current hash; the host refuses the acceptance itself while a `question` note is open anywhere in the change. The merge stamps nothing on the chapters it lands in. |
-| `chapter-hash.mjs` | CLI over `metadata.mjs`'s `chapterFingerprint`: prints the content fingerprint of an addressed chapter, or of a change over its proposal and every delta, with every demo the block belongs to folded in — `<page>.demo.html` into `<page>.md`'s file block, the context's `demo.html` into `context.md`'s, and any demo a block's `demo` field names into that block — each without its managed region, so `demo-template.mjs --refresh` moves no fingerprint. A host records a decision against it, so the value recorded and the value checked come from one function. Run it from the repository root. The value is `devbook.chapter.fingerprint@1`, stated in `../../resources/chapter-fingerprint.md` for a host to recompute; `metadata.mjs` exports the text each value digests — `chapterText`, `chapterFingerprintText`, `changeText` — beside the value. |
-| `chapter-fingerprint.vector.json` | The shared vector every implementation of the fingerprint is tested against: block and change cases, each with its canonical text and value. `chapter-fingerprint.test.mjs` runs it in-process and through `chapter-hash.mjs`, with `node --test chapter-fingerprint.test.mjs`. |
-| `demo.mjs` | The click demos. Lints each `*.demo.html` against the HTML contract in `devbook-demos.md`, pairs a page-named demo with its page, and resolves every `demo` address — on a chapter, a delta, a `proposal.md`, or a change's `solution.md` — against the demo's `demo-model`, per `resources/demo-address.md`. A change's address resolves against the demo the change lands when it carries one. The graph build calls `demoProblems` once the corpus is read, and `linkedWalkthroughs` after the scenario pass: it resolves each linked walkthrough's `part` against the journey register, checks each `step` against the part, its `signature` against the journey's — computed with `../scenarios/signature.mjs`, loaded only when a demo links one — and its embedded `text` against the part step, and returns the links each `Proved by:` requirement's `demo` entries are derived from, beside its derived `tests`. It checks each playthrough the same way against the whole journey its `journey` names — every step's `part` and `step`, the journey's order, the text, the signature, and a part no step shows — and resolves every `playthrough` field on a feature to a playthrough whose journey names the feature. |
+| `test-spans.mjs` | What a `tests` entry names — file, class, method, or title — and the lines that test takes up in a file, read from its declaration once comments and literals are out of the way, so `change-marks.mjs` can tell a change inside the test from one beside it. |
+| `chapter-hash.mjs` | CLI over `metadata.mjs`'s `chapterFingerprint`: prints the content fingerprint of an addressed chapter, with every demo the block belongs to folded in — `<page>.demo.html` into `<page>.md`'s file block, the context's `demo.html` into `context.md`'s, and any demo a block's `demo` field names into that block — each without its managed region, so `demo-template.mjs --refresh` moves no fingerprint. A host records a decision against it, so the value recorded and the value checked come from one function. Run it from the repository root. The value is `devbook.chapter.fingerprint@1`, stated in `../../resources/chapter-fingerprint.md` for a host to recompute; `metadata.mjs` exports the text each value digests — `chapterText`, `chapterFingerprintText` — beside the value. |
+| `chapter-fingerprint.vector.json` | The shared vector every implementation of the fingerprint is tested against: block cases, each with its canonical text and value. `chapter-fingerprint.test.mjs` runs it in-process and through `chapter-hash.mjs`, with `node --test chapter-fingerprint.test.mjs`. |
+| `plan.mjs` | Reads a plan of work and reports what breaks the plan format, `devbook.plan@1` per `resources/plan.md`: the entries on their two levels, the metadata line of each, which entries wait on which, the `Read first:` line, and the sub-items. A token the format does not know is ignored and never reported. `--json` prints the reading; without it each problem is one line, and the exit code is `1` when there is any. It reads the file it is given and nothing else, and `build.mjs` does not run it. |
+| `plan.vector.json` | The shared cases every reader of the plan format is tested against, valid and invalid: a text, the entries it reads as, and the problems by line and code. `plan.test.mjs` runs them in-process and the CLI beside them, with `node --test plan.test.mjs`. |
+| `demo.mjs` | The click demos. Lints each `*.demo.html` against the HTML contract in `devbook-demos.md`, pairs a page-named demo with its page, and resolves every `demo` address on a chapter against the demo's `demo-model`, per `resources/demo-address.md`. The graph build calls `demoProblems` once the corpus is read, and `linkedWalkthroughs` after the scenario pass: it resolves each linked walkthrough's `part` against the journey register, checks each `step` against the part, its `signature` against the journey's — computed with `../scenarios/signature.mjs`, loaded only when a demo links one — and its embedded `text` against the part step, and returns the links each `Proved by:` requirement's `demo` entries are derived from, beside its derived `tests`. It checks each playthrough the same way against the whole journey its `journey` names — every step's `part` and `step`, the journey's order, the text, the signature, and a part no step shows — and resolves every `playthrough` field on a feature to a playthrough whose journey names the feature. |
 | `scenario.mjs` | The journeys' corpus-wide rules. Registers every `##` typed `scenario` in a scenarios file by its address; resolves `actor`, `flags`, and `settings` to an actor, a `feature-flag`, and a `setting` chapter — by repository path, or from the scenarios file's bounded context — and `profile` and every portal `start` or `actor` names against `.devbook/scenarios/profiles.json` when it exists; reports a `scenario:<context>/<scenarios file>#<label>` image naming no scenarios file, or no `shot:` label in it; resolves each `Proved by: <scenarios file>#<part>` from the requirement's folder to a part, refusing one that names a journey, derives the requirement's `e2e` entry from the spec that names the journey, as the coverage check finds it — `e2e:playwright:<spec>#<part>` from a spec whose header line is `// scenario: <address>`, `e2e:dotnet:<namespace>.<class>` from an xUnit class marked `[Journey("<address>", "<signature>")]`, which runs every part in one test — reports each part no case names as unclaimed, reports a `Proved by:` into another bounded context's journey — a warning below `policy["testing.level"]` 2, an error from it, as every proof finding — and lists at `info`, once per requirement none of whose cases points at a part, its first inline case in a bounded context that already has a journey, as the happy path a candidate to move into one; edge cases stay inline. The per-file rules — the anchors unique in a file among them — are `metadata.mjs`'s. The graph build calls `scenarioProblems` once the corpus is read, and keeps the register it returns beside the nodes for `scenarios-index.mjs`. |
 | `demo-template.mjs` | Every demo's managed region against the repository's template at `.devbook/design/demo-template.html`. The region's begin marker carries `sha256:` over the text between the markers, CRLF read as LF, so a region whose text hashes to its own marker is a release of the template as it shipped and no list of past versions is kept. `--check` reports such a region on an earlier version than the template's as stale, a warning, and one whose text matches no version, its own marker's included, as hand-edited, an error. `--refresh` re-stamps the template's marker when an edit left it behind, then rewrites every demo's region from it, in the demo's line endings, leaving the demo's own parts byte for byte. `build.mjs` runs the check. |
-| `code-links.mjs` | The devbook links in code comments. Reads the comments — line, block, and Python docstrings, per extension, string literals skipped — of every file `git ls-files` lists outside `.devbook/` and Markdown, and resolves each `.devbook/…md#anchor` and `ADR NNNN` introduced by *See* (`See`, `@see`, `<see href=…>`, to the end of its sentence): the file must exist, the anchor must be one its headings render, and the ADR number must name a file under `.devbook/arc42/adr/`, where that folder exists. A bare path mention is data and not read. `build.mjs` runs it. |
+| `delivered.mjs` | The lock on what a plugin installed. Hashes every stamped rule, host wrapper, and `.devbook/_tools/` copy, of any component, against `.devbook/config.json`, and fails an edited or missing one. `--hash <path>` prints a file's or a folder's hash as a stamp records it. |
+| `code-links.mjs` | The devbook links in code comments. Reads the comments — line, block, and Python docstrings, per extension, string literals skipped — of every file `git ls-files` lists outside `.devbook/` and Markdown, and resolves each `.devbook/…md#anchor` and `ADR NNNN` introduced by *See* (`See`, `@see`, `<see href=…>`, to the end of its sentence): the file must exist, the anchor must be one its headings render, and the ADR number must name a file under `.devbook/architecture/adr/`, where that folder exists. A bare path mention is data and not read. `build.mjs` runs it. |
 | `paths.mjs` | `resolveInside(root, given)`: resolves a path against the repository root and throws, with code `EOUTSIDE`, when it lands outside it. Every read of a path from an argument, a chapter, a spec header, or a scanned tree goes through it. `../scenarios/parse.mjs` carries the same function. |
-| `c4.mjs` | Reads the arc42 folder's Structurizr DSL workspace — the subset the C4 model decision supports, `!include` of a relative file under the workspace's `c4/` folder, `!element` reopening a system or container declared before it at the top of the model, and an `image` view on a component whose `mermaid` source is a relative `.mmd` file under `c4/generated/` included — into elements with hierarchical identifiers — an unnamed element gets `~<slug>`, which no reference can name — relationships, views, deployment environments, and problems. A dynamic step must rest on a relationship, implied from the elements inside its ends or run in reverse as a response. Anything outside the subset is a problem with its file and line, never dropped. `parseWorkspace(text, { include, source })` reads text, checking an image view's source path by its shape alone without a `source` resolver; `readWorkspace(path, { root })` reads a file, its includes, and each image view's generated source from disk, attaching the source's text to the view; `node c4.mjs <workspace.dsl>` prints the reading as JSON. A workspace that does not start with `!identifiers hierarchical` is a problem, though a later one is still honoured. |
-| `c4-graph.mjs` | Puts the C4 model into the graph. When `.devbook/arc42/workspace.dsl` exists it reads it with `c4.mjs`, adds an `element` node per element and a `view` node per view, and `contains` and `relationship` edges between elements. Every `![…](c4:<key>)` outside a fence or code span is an `embeds` edge from its section to the view, and every `c4` and `c4-touches` entry an edge of that name to the element. Errors: every problem the reader reports — an unknown or duplicate identifier, an unresolved include, a dynamic step no relationship backs among them — an element without a one-line description, an embed or field naming nothing the workspace defines, a view embedded more than once, a view embedded in a chapter its kind does not belong to — an `image` view only in a building block's `## Structure` — and a `code` entry that is a file. Warnings: a view no chapter embeds, a `code` folder that does not exist. The graph build calls `c4Graph` once the corpus is read. |
-| `c4-fitness.mjs` | C4 relation fitness, called by `c4Graph`. A relationship in a file under `c4/generated/` is a code reference, one in a hand-written file a drawn relation. A code reference between two different hand-written elements with no drawn relation from an element holding its source to one holding its destination, a drawn relation between two code-covered elements with no code reference at or below it, and an entry of `.devbook/arc42/c4/relation-exceptions.json` that excuses nothing are findings: warnings below `policy.testing.level` 3 in `.devbook/config.json` (default 1), errors from 3. A malformed exceptions file, or an exception naming no element, is always an error. |
-| `prose-budget.mjs` | The three-level spec's prose checks over `domain/`, called by the graph build: a `feature` lead or `sub-feature` over its word budget, fenced blocks and headings excluded; feature prose naming a code span, file name, `adr/` or `tdr/` path, or endpoint, or using a promise word; a `requirement` of more than one sentence or with a SHALL sentence over budget; a `#### Scenario:` over budget, or a Given, When, or Then step joining two clauses. Budgets are `policy["prose.feature-lead"]`, `prose.sub-feature`, `prose.shall`, and `prose.scenario` (120, 60, 40, 45); every finding warns at `policy["prose.level"]` 1, the default, and fails at 2, read from the committed `.devbook/config.json`. `prose-budget.test.mjs` covers each check, the policy, and the severity. |
+| `c4.mjs` | Reads the architecture folder's Structurizr DSL workspace — the subset the C4 model decision supports, `!include` of a relative file under the workspace's `c4/` folder, `!element` reopening a system or container declared before it at the top of the model, and an `image` view on a component whose `mermaid` source is a relative `.mmd` file under `c4/generated/` included — into elements with hierarchical identifiers — an unnamed element gets `~<slug>`, which no reference can name — relationships, views, deployment environments, and problems. A dynamic step must rest on a relationship, implied from the elements inside its ends or run in reverse as a response. Anything outside the subset is a problem with its file and line, never dropped. `parseWorkspace(text, { include, source })` reads text, checking an image view's source path by its shape alone without a `source` resolver; `readWorkspace(path, { root })` reads a file, its includes, and each image view's generated source from disk, attaching the source's text to the view; `node c4.mjs <workspace.dsl>` prints the reading as JSON. A workspace that does not start with `!identifiers hierarchical` is a problem, though a later one is still honoured. |
+| `c4-graph.mjs` | Puts the C4 model into the graph. When `.devbook/architecture/workspace.dsl` exists it reads it with `c4.mjs`, adds an `element` node per element and a `view` node per view, and `contains` and `relationship` edges between elements. Every `![…](c4:<key>)` outside a fence or code span is an `embeds` edge from its section to the view, and every `c4` and `c4-touches` entry an edge of that name to the element. Errors: every problem the reader reports — an unknown or duplicate identifier, an unresolved include, a dynamic step no relationship backs among them — an element without a one-line description, an embed or field naming nothing the workspace defines, a view embedded more than once, a view embedded in a chapter its kind does not belong to — an `image` view only in a building block's `## Structure` — and a `code` entry that is a file. Warnings: a view no chapter embeds, a `code` folder that does not exist. The graph build calls `c4Graph` once the corpus is read. |
+| `c4-fitness.mjs` | C4 relation fitness, called by `c4Graph`. A relationship in a file under `c4/generated/` is a code reference, one in a hand-written file a drawn relation. A code reference between two different hand-written elements with no drawn relation from an element holding its source to one holding its destination, a drawn relation between two code-covered elements with no code reference at or below it, and an entry of `.devbook/architecture/c4/relation-exceptions.json` that excuses nothing are findings: warnings below `policy.testing.level` 3 in `.devbook/config.json` (default 1), errors from 3. A malformed exceptions file, or an exception naming no element, is always an error. |
+| `prose-budget.mjs` | The three-level spec's prose checks over `domain/`, called by the graph build: a `feature` lead or `sub-feature` over its word budget, fenced blocks and headings excluded; feature prose naming a code span, file name, `adr/` or `tdr/` path, or endpoint, or using a promise word; a `requirement` of more than one sentence or with a SHALL sentence over budget; a `#### Scenario:` over budget, or a Given, When, or Then step joining two clauses. Budgets are `policy["prose.feature-lead"]`, `prose.sub-feature`, `prose.shall`, and `prose.scenario` (120, 60, 40, 45); every finding warns at `policy["prose.level"]` 1, the default, and fails at 2, read from the committed `.devbook/config.json`. `standingChoiceIssues` warns on an `architecture/adr/` record whose standing choice runs over 100 words, at every level. `prose-budget.test.mjs` covers each check, the policy, and the severity; `standing-choice.test.mjs` covers the last. |
 | `units.mjs` | Lists the sync units — an aggregate with what it owns and the rules that name it, a domain service, a feature, a switch, a `user` or `technical` actor, a building block, a design component, one shared-types unit per context — each with its chapters. `--groups` joins units a requirement naming two aggregates and no feature ties together, and sets aside a group past `--max-group-chapters` (default 40); `--json` prints it for a sweep. Which units a sweep levels, and which way, is Backlog's; the tool carries no direction. Orphans — an event naming no raiser, a term with two homes, a requirement naming nothing — are listed beside. The rules are "Sync units" in `devbook-chapter-metadata.md`. Reads the graph and writes nothing. |
-| `*.test.mjs` | Self-contained checks, one per rule that was worth pinning: run one with `node <file>`, all of them with `node --test "*.test.mjs"`. Each prints `PASS`/`FAIL` per case and exits non-zero on the first failure, so no framework is installed to read them. `behaviour-files.test.mjs` covers the `requirements.md` and invariants-subpage types, the subpage naming and placement checks, the coverage warnings, and the typed `related` pairing; `design-requirements.test.mjs` covers `design/`'s `requirement` type and its `e2e` level; `proof-level.test.mjs` covers the level of proof the graph build holds each rule chapter to and the severity `policy["testing.level"]` gives it; `scenario-name.test.mjs` covers which `tests` entries carry a test title and the name drift reported when it names no case; `trace.test.mjs` covers the trace's rows, columns, and flags, the level each flag blocks from, and the files `--results` writes; `change-marks.test.mjs` covers each `change` value `--base` gives a row, the removed list, and a run without `--base` left as it was; `rule-and-quality.test.mjs` covers a `rule` id's uniqueness and a quality scenario's `count`, `bench`, and `slo`; `change-folder.test.mjs` runs a fixture change through the index, `--check`, and `--apply`; `naming.test.mjs` pins the term register's shape and what it counts as a term; `scenarios-index.test.mjs` pins the scenario register's shape over the graph output; `prose-links.test.mjs` covers the prose-link warnings; `demo.test.mjs` covers every demo rule and the fingerprint that folds a demo into its page; `demo-delta.test.mjs` covers a demo delta through `--check`, the fingerprint, and `--apply`, and the `demo-meta` rule. `change-scenarios.test.mjs` covers the corpus-wide scenario rules `--check` runs over the corpus as a change would leave it. `c4-fitness.test.mjs` covers relation fitness both ways, its exceptions, and its severity by level. `c4-graph.test.mjs` covers the C4 fields, the debt ladder, and every error and warning the graph build reports about the workspace and its embeds. |
+| `*.test.mjs` | Self-contained checks, one per rule that was worth pinning: run one with `node <file>`, all of them with `node --test "*.test.mjs"`. Each prints `PASS`/`FAIL` per case and exits non-zero on the first failure, so no framework is installed to read them. `behaviour-files.test.mjs` covers the `requirements.md` and invariants-subpage types, the subpage naming and placement checks, the coverage warnings, and the typed `related` pairing; `design-requirements.test.mjs` covers `design/`'s `requirement` type and its `e2e` level; `proof-level.test.mjs` covers the level of proof the graph build holds each rule chapter to and the severity `policy["testing.level"]` gives it; `scenario-name.test.mjs` covers which `tests` entries carry a test title and the name drift reported when it names no case; `trace.test.mjs` covers the trace's rows, columns, and flags, the level each flag blocks from, and the files `--results` writes; `change-marks.test.mjs` covers each `change` value `--base` gives a row, the removed list, and a run without `--base` left as it was; `rule-and-quality.test.mjs` covers a `rule` id's uniqueness and a quality scenario's `count`, `bench`, and `slo`; `naming.test.mjs` pins the term register's shape and what it counts as a term; `scenarios-index.test.mjs` pins the scenario register's shape over the graph output; `prose-links.test.mjs` covers the prose-link warnings; `demo.test.mjs` covers every demo rule, the `demo-meta` rule, and the fingerprint that folds a demo into its page. `c4-fitness.test.mjs` covers relation fitness both ways, its exceptions, and its severity by level. `c4-graph.test.mjs` covers the C4 fields, the debt ladder, and every error and warning the graph build reports about the workspace and its embeds. |
 
 This folder is self-contained — copy it into a repository as
 `.devbook/_tools/devbook-meta/` and it runs with no other files installed.
@@ -209,8 +221,25 @@ untracked files included — with the merge base of `HEAD` and `<ref>`, and give
 | --- | --- |
 | `added` | The chapter does not exist at the base |
 | `changed` | Its text outside its `meta` block differs; a requirement's `#### Scenario:` cases are its text, a nested chapter with its own block is not |
-| `test` | The text is the same, but its authored `tests` links differ, or a changed file outside `.devbook/` holds a test one of them names — its title, else its class, in the file its selector names when it names one |
+| `test` | The text is the same, but its authored `tests` links differ, or a line changed outside `.devbook/` lies inside a test one of them names |
 | null | None of these |
+
+What a selector names decides where its test is looked for:
+
+| Runner | Where the test is |
+| --- | --- |
+| `dotnet` | The class, or the method inside its class, in a `.cs`, `.fs`, or `.vb` file that declares the selector's namespace or none |
+| `playwright`, `vitest`, `jest` | The test with that title in the named file, else the ones whose title holds it; the whole file without a title |
+| `pytest` | The class or function in the named file, or the whole file without one |
+| `k6`, `node` | The named file |
+| Any other, with a path | The titled part of the named file, or the whole file |
+| Any other, without one | Any file that holds the selector's last two names |
+
+A test runs from its attributes to the end of its body, so an edit to the body counts though no
+changed line holds the test's name, and an edit to another test in the same class does not. A
+line removed from the test counts too. A change to code the test only calls, a shared fixture
+included, is not a change to the test. A selector that joins a `describe` title and a test title
+into one finds no test here, so link the test's own title.
 
 `trace.json` then carries `base` (`ref`, `commit`) and `removed`: each requirement or
 invariant the base has and the working tree does not, with its kind and no proof owed.
@@ -273,7 +302,7 @@ The authored field is called `type` in Markdown but lands on the node as
 `kind`, because `type` was already the structural discriminator and renaming it
 would break every existing consumer. `tech/` nodes have always carried `kind`;
 the unification means every folder that defines a value set now populates it —
-`domain/`, `tech/`, and `ai/`. Nodes in `arc42/` and `design/`
+`domain/`, `tech/`, and `ai/`. Nodes in `architecture/` and `design/`
 carry no `kind`, because those folders deliberately define no value set.
 
 ### Node types
@@ -284,7 +313,7 @@ carry no `kind`, because those folders deliberately define no value set.
 | `chapter` | A heading that carries a `meta` block. `id` is `<path>#<heading-slug>`. |
 | `heading` | A structural heading with no `meta` block, materialized only when something references it. |
 | `external` | A reference target outside the devbook folders. |
-| `element` | An element of the C4 model in `.devbook/arc42/workspace.dsl`. `id` is `c4:<identifier>`, `kind` the DSL keyword (`container`, `deploymentNode`, …), `path` and `line` where it is declared. |
+| `element` | An element of the C4 model in `.devbook/architecture/workspace.dsl`. `id` is `c4:<identifier>`, `kind` the DSL keyword (`container`, `deploymentNode`, …), `path` and `line` where it is declared. |
 | `view` | A view of the C4 model. `id` is `c4-view:<key>`, `kind` the view kind (`systemContext`, `dynamic`, …). |
 
 Nodes carrying `outOfScope: true` sit outside the current scope and are
@@ -306,7 +335,7 @@ to the kind:
 | `.devbook/domain/order-management/domain.md` | `Domain` | `domain` | `Domain` |
 | `.devbook/domain/order-management/domain.order.md` | `Order` | `domain` | `Order (domain)` |
 | `.devbook/domain/order-management/features.md` | `Order Management` | `features` | `Order Management (features)` |
-| `.devbook/arc42/01-introduction-and-goals.md` | `01. Introduction and Goals` | none | `01. Introduction and Goals` |
+| `.devbook/architecture/01-introduction-and-goals.md` | `01. Introduction and Goals` | none | `01. Introduction and Goals` |
 
 Node `id` is the path and was always unique; the label is for display, and it names
 the context only where the title does.
@@ -388,7 +417,8 @@ each expects, without building a command.
 | A `type` value outside its folder's value set | error |
 | A reference pointing outside the devbook folders | warning |
 | A relative Markdown link in chapter prose whose file does not exist, or whose `#anchor` no heading in an indexed file renders — absolute URLs, code spans, fences, and the anchors of a file outside the indexed corpus are not checked | warning |
-| An `arc42/tdr/` debt record that `11-risks-and-technical-debt.md` does not link | warning |
+| An `architecture/tdr/` debt record that `11-risks-and-technical-debt.md` does not link | warning |
+| An `architecture/adr/` record that states its choice in more than 100 words, counted between the title and the first section, or in `## Decision` where the record has one; fenced blocks and headings do not count | warning |
 | A `type` set in a folder that defines no value set | warning |
 | A literal `` `r`n `` / `\r\n` / `\n` escape sequence in body text | warning |
 | `tech/` still using the old `kind` field name | warning |
@@ -425,16 +455,10 @@ each expects, without building a command.
 | `ai/` `stage`, `substage`, `layer`, `feeds`, or `evidence` on a file-level block — a file groups chapters and places none of them | error |
 | `ai/` `related` entry reaching into `tech/` — the tool a usage rests on goes in `depends-on`, which is what the picture's platforms row draws | warning |
 | A directory missing the root document its folder convention names | warning |
-| A change's `proposal.md` without `category`, or with one outside `feature`, `behaviour-change`, `defect` | error |
-| A delta whose opening `meta` block is missing, names another change, lacks `delta`, or carries any other field | error |
-| A delta naming a chapter or section its target lacks, adding one it has, or using a section other than `ADDED`, `MODIFIED`, `REMOVED` | error |
-| A delta with text under a removed chapter's heading, or a `meta` block under a modified one's — fields go under `MODIFIED`, and prose there replaces the lead | error |
-| A delta whose merge would leave its target with a new error | error |
-| A delta header's `change` that is not one lowercase kebab-case change name | error |
 | A page-named demo — `demo.html`, or `<page>.demo.html` for a page `domain/` prescribes — without its page beside it | error |
 | A demo with no page beside it that no `demo` field names | error |
 | A `demo` entry naming a file that does not exist or is no demo | error |
-| A `demo` address — in any chapter, a `proposal.md`, or a change's `solution.md` — whose screen, anchor, walkthrough, step, or panel key the demo's `demo-model` does not list | error |
+| A `demo` address whose screen, anchor, walkthrough, step, or panel key the demo's `demo-model` does not list | error |
 | A requirement's free walkthrough address whose id matches no inline `#### Scenario:` slug under it | error |
 | A hand-written walkthrough address on a requirement that is a linked walkthrough, or that sits beside a `Proved by:` case and matches no inline `#### Scenario:` slug — its walkthroughs are derived | warning |
 | A linked walkthrough whose `part` names no scenarios file, or a part the file does not have | error |
@@ -454,15 +478,13 @@ each expects, without building a command.
 | Anything a demo fetches from the network: a remote `src`, `href`, `srcset`, CSS `url()` or `@import`, or a `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, or `sendBeacon` call | error |
 | A demo under `domain/`, or a change's copy landing there, with more than one variant | error |
 | A demo over 500 KB | warning |
-| A code comment's *See* link to a devbook file that does not exist, an anchor its headings do not render, or an ADR number with no record under `.devbook/arc42/adr/` | error |
+| A code comment's *See* link to a devbook file that does not exist, an anchor its headings do not render, or an ADR number with no record under `.devbook/architecture/adr/` | error |
 | A demo with no managed region, or more than one | error |
 | A demo whose region matches no template version — its text hashes to something other than its own begin marker's `hash` — because it was edited by hand | error |
 | A demo whose region is an earlier template version than `.devbook/design/demo-template.html`'s | warning |
 | A template whose begin marker does not carry its own region's hash | error |
 | Demos with no template at `.devbook/design/demo-template.html`, so only hand edits are checked | warning |
 | A `demo-meta` that is not JSON, has no `question`, or holds anything beside it | error |
-| A file under `devbook-delta/` that is neither a Markdown delta nor a `*.demo.html` | error |
-| A demo delta landing anywhere but directly in a `domain/<context>/` folder | error |
 
 ### Literal escape sequences
 
@@ -512,13 +534,13 @@ A numbered area carries `number` on every entry it could resolve one for, and
 
 ```jsonc
 "entries": [
-  { "type": "file", "name": "README.md", "path": ".devbook/arc42/adr/README.md",
+  { "type": "file", "name": "README.md", "path": ".devbook/architecture/adr/README.md",
     "title": "Architecture Decisions", "root": true },
-  { "type": "file", "name": "0002-api.md", "path": ".devbook/arc42/adr/0002-api.md",
+  { "type": "file", "name": "0002-api.md", "path": ".devbook/architecture/adr/0002-api.md",
     "title": "API", "number": 2, "date": "2025-11-02" },
-  { "type": "file", "name": "0007-storage.md", "path": ".devbook/arc42/adr/0007-storage.md",
+  { "type": "file", "name": "0007-storage.md", "path": ".devbook/architecture/adr/0007-storage.md",
     "title": "Storage", "number": 7, "date": "2026-03-04" },
-  { "type": "file", "name": "0010-hosting.md", "path": ".devbook/arc42/adr/0010-hosting.md",
+  { "type": "file", "name": "0010-hosting.md", "path": ".devbook/architecture/adr/0010-hosting.md",
     "title": "Hosting", "number": 10, "date": "2026-07-19" }
 ]
 ```
@@ -531,7 +553,7 @@ other optional entry field.
 On a `file` entry, `kind` is the authored `type` field — what distinguishes six
 identically-titled files of a bounded context. It is omitted for folders that
 define no value set. On an `area` entry it is the devbook folder itself
-(`domain`, `arc42`, …), which is that entry's equivalent answer to "what kind of
+(`domain`, `architecture`, …), which is that entry's equivalent answer to "what kind of
 thing is this".
 
 ### `rating`
@@ -651,7 +673,7 @@ A `requirement` or `invariant` chapter is never a term: its `aliases` are the
 codes the rule is cited by, which rules split from one source row share, not
 names of a concept.
 
-`arc42/12-glossary.md` is not read: its "Also called" line is prose, not an
+`architecture/12-glossary.md` is not read: its "Also called" line is prose, not an
 `aliases` field, and the register reads fields only. A folder with no terms
 writes `{ "terms": [], "problems": [] }`, so every `_meta/` holds the same four
 files.

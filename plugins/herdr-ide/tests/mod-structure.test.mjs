@@ -1,4 +1,4 @@
-// How a mod is built (.devbook/arc42/adr/0003-mods.md): it imports only from its own folder, and
+// How a mod is built (.devbook/architecture/adr/0003-mods.md): it imports only from its own folder, and
 // main.js draws and connects, so its size may only go down.
 //   node --test plugins/herdr-ide/tests/mod-structure.test.mjs
 import { test } from "node:test";
@@ -47,7 +47,7 @@ const LIMITS = {
   "backlog-area": 1673,
   "backlog-artifacts": 485,
   "backlog-changes": 1382,
-  "backlog-chat": 4115,
+  "backlog-chat": 4111,
   "backlog-delivery": 645,
   "backlog-devbook": 1790,
   "backlog-evidence": 835,

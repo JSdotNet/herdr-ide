@@ -1,6 +1,6 @@
-// debt-list.test.mjs — chapter 11 lists every debt record, per devbook-arc42.md.
+// debt-list.test.mjs — chapter 11 lists every debt record, per devbook-architecture.md.
 //
-// A record under `arc42/tdr/` that `11-risks-and-technical-debt.md` does not
+// A record under `architecture/tdr/` that `11-risks-and-technical-debt.md` does not
 // link is a warning: the list is kept by hand, and nothing else reports a
 // forgotten row. An index left in `tdr/` is no record and no substitute.
 //
@@ -18,7 +18,7 @@ const check = (ok, name, detail) => {
 const dump = (list) => JSON.stringify(list, null, 2);
 const fence = (body = "") => "```meta\n" + body + "```\n";
 
-const A = ".devbook/arc42";
+const A = ".devbook/architecture";
 const CHAPTER = `${A}/11-risks-and-technical-debt.md`;
 const RETRY = `${A}/tdr/0001-no-retry.md`;
 const BUDGET = `${A}/tdr/0002-budget.md`;

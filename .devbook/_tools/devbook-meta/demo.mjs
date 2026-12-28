@@ -16,10 +16,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
-    CHANGES_ROOT,
-    DELTA_FOLDER,
     DEVBOOK_PREFIX,
-    changePathParts,
     demoPagePath,
     isDemoPath,
     isPageNamedDemo,
@@ -431,10 +428,9 @@ export function addressProblem(fragment, model) {
 
 // ── One file ────────────────────────────────────────────────────────────────
 
-/** Whether a demo's landing place is under `domain/`, the change folder's copy included. */
+/** Whether a demo is under `domain/`. */
 function landsInDomain(relPath) {
-    const target = changePathParts(relPath)?.target ?? relPath;
-    return target.startsWith(`${DEVBOOK_PREFIX}domain/`);
+    return relPath.startsWith(`${DEVBOOK_PREFIX}domain/`);
 }
 
 /** Every rule one demo keeps on its own, as `{ severity, message }` with the path first. */
@@ -571,22 +567,10 @@ async function demosUnder(repoRoot, rel) {
     return out;
 }
 
-async function changeNames(repoRoot) {
-    try {
-        const entries = await readdir(path.join(repoRoot, CHANGES_ROOT), { withFileTypes: true });
-        return entries.filter((e) => e.isDirectory() && e.name !== "archive").map((e) => e.name).sort();
-    } catch {
-        return [];
-    }
-}
-
-/** Every demo in the adopted folders and in each open change's `devbook-delta/`. */
+/** Every demo in the adopted folders. */
 export async function collectDemos(repoRoot, folders) {
     const found = [];
     for (const folder of folders) found.push(...(await demosUnder(repoRoot, folder)));
-    for (const name of await changeNames(repoRoot)) {
-        found.push(...(await demosUnder(repoRoot, `${CHANGES_ROOT}/${name}/${DELTA_FOLDER}`)));
-    }
     return found.sort();
 }
 
@@ -618,52 +602,24 @@ export function requirementScenarios(relPath, markdown) {
 
 /**
  * Every demo problem across the corpus: each file's own rules, a page-named
- * demo without its page, a demo nothing names, and every `demo` address — on
- * a chapter, a proposal, or a change's `solution.md` — that does not resolve.
+ * demo without its page, a demo nothing names, and every `demo` address that
+ * does not resolve.
  *
  * `holders` is every block that carries a `demo` or a `playthrough` field, as
  * `{ id, path, field?, refs, scenarios, provedBy }`: `field` is `playthrough`
  * for that field's entries, each of which must name a playthrough whole, and
  * `demo` when absent; `scenarios` is the set of inline
  * `#### Scenario:` slugs under it when it is a requirement, and null
- * otherwise; `provedBy` the slugs of its `Proved by:` cases. A holder
- * inside a change resolves a path to the change's own copy of the demo first,
- * since that is the demo the change lands.
+ * otherwise; `provedBy` the slugs of its `Proved by:` cases.
  */
 export async function demoProblems(repoRoot, folders, holders) {
     const problems = [];
     const read = demoReader(repoRoot);
     const demos = await collectDemos(repoRoot, folders);
 
-    // A change's `solution.md` is no chapter and is not indexed, but its file
-    // block may name the demo the approach is shown in.
-    for (const name of await changeNames(repoRoot)) {
-        const relPath = `${CHANGES_ROOT}/${name}/solution.md`;
-        let markdown;
-        try {
-            markdown = await readFile(path.join(repoRoot, relPath), "utf8");
-        } catch {
-            continue;
-        }
-        const file = parseDocument(markdown).chapters.find((c) => c.level === 1);
-        const refs = file?.meta?.demo;
-        if (refs != null) holders.push({ id: relPath, path: relPath, refs: Array.isArray(refs) ? refs : [refs], scenarios: null });
-    }
-
     for (const relPath of demos) {
         for (const issue of demoFileIssues(relPath, read(relPath) ?? "")) problems.push({ ...issue, path: relPath });
     }
-
-    // Where a reference made from `holderPath` lands: the change's own copy of
-    // the demo when the holder is in a change that carries one, else the file.
-    const resolveFile = (holderPath, target) => {
-        const change = changePathParts(holderPath);
-        if (change && target.startsWith(DEVBOOK_PREFIX)) {
-            const copy = `${CHANGES_ROOT}/${change.name}/${DELTA_FOLDER}/${target.slice(DEVBOOK_PREFIX.length)}`;
-            if (read(copy) != null) return copy;
-        }
-        return read(target) != null ? target : null;
-    };
 
     const named = new Set();
     for (const holder of holders) {
@@ -678,14 +634,12 @@ export async function demoProblems(repoRoot, folders, holders) {
                 problems.push({ severity: "error", path: holder.path, message: `${at}, which does not name a demo — the path ends in \`.demo.html\`, or is a context's \`demo.html\`.` });
                 continue;
             }
-            const file = resolveFile(holder.path, target);
-            if (!file) {
+            if (read(target) == null) {
                 problems.push({ severity: "error", path: holder.path, message: `${at}, but ${target} does not exist.` });
                 continue;
             }
-            named.add(file);
-            if (file !== target) named.add(target);
-            const demo = parseDemo(read(file));
+            named.add(target);
+            const demo = parseDemo(read(target));
             if (!demo.model) continue; // the file's own lint reports the missing model
             // A `playthrough` entry names one whole playthrough, from its
             // first step and in the panel's default state: the host that shows
@@ -699,15 +653,15 @@ export async function demoProblems(repoRoot, folders, holders) {
                         severity: "error",
                         path: holder.path,
                         message: demo.model.walkthroughs.has(id)
-                            ? `${at}, whose walkthrough "${id}" in ${file} plays no journey — a playthrough names its journey with \`journey\`; a single screen or part belongs in \`demo\`.`
-                            : `${at}, which does not resolve in ${file}: \`demo-model\` lists no walkthrough "${id}".`,
+                            ? `${at}, whose walkthrough "${id}" in ${target} plays no journey — a playthrough names its journey with \`journey\`; a single screen or part belongs in \`demo\`.`
+                            : `${at}, which does not resolve in ${target}: \`demo-model\` lists no walkthrough "${id}".`,
                     });
                 }
                 continue;
             }
             const why = addressProblem(fragment, demo.model);
             if (why) {
-                problems.push({ severity: "error", path: holder.path, message: `${at}, which does not resolve in ${file}: the address ${why}.` });
+                problems.push({ severity: "error", path: holder.path, message: `${at}, which does not resolve in ${target}: the address ${why}.` });
                 continue;
             }
             // A requirement writes a walkthrough by hand only for an inline
@@ -735,24 +689,16 @@ export async function demoProblems(repoRoot, folders, holders) {
         }
     }
 
-    // A demo in a change has its page when the change carries it or the
-    // devbook already holds it at the path the demo lands beside.
-    const pageExists = (candidate) => {
-        if (read(candidate) != null) return true;
-        const target = changePathParts(candidate)?.target;
-        return Boolean(target && read(target) != null);
-    };
     for (const relPath of demos) {
         const page = demoPagePath(relPath);
-        if (pageExists(page)) continue;
-        const shown = changePathParts(page)?.target ?? page;
+        if (read(page) != null) continue;
         if (isPageNamedDemo(relPath)) {
             problems.push({
                 severity: "error",
                 path: relPath,
-                message: `${relPath} is named for ${shown}, which does not exist — a page-named demo sits beside its page and moves with it on a split.`,
+                message: `${relPath} is named for ${page}, which does not exist — a page-named demo sits beside its page and moves with it on a split.`,
             });
-        } else if (!named.has(relPath) && !named.has(changePathParts(relPath)?.target)) {
+        } else if (!named.has(relPath)) {
             problems.push({
                 severity: "error",
                 path: relPath,
@@ -788,16 +734,14 @@ async function loadScenarioTools() {
 
 /**
  * The journey a linked walkthrough's `part` names. `filePart` is the scenarios
- * file — a repository path, or a path from the demo's folder, its landing
- * place when the demo sits in a change — and `anchor` the part's own. `files`
+ * file — a repository path, or a path from the demo's folder — and `anchor` the part's own. `files`
  * maps a scenarios file's path to its journeys, each `{ id, parts: [{ anchor
  * }] }`. Returns `{ path, journey }`, or `{ error }`.
  */
 export function resolveLinkedPart(demoPath, filePart, anchor, files) {
     let target = filePart;
     if (!filePart.startsWith(DEVBOOK_PREFIX)) {
-        const from = changePathParts(demoPath)?.target ?? demoPath;
-        target = path.posix.join(path.posix.dirname(from), filePart);
+        target = path.posix.join(path.posix.dirname(demoPath), filePart);
     }
     const journeys = files.get(target);
     if (!journeys) return { error: `${target} is not a scenarios file` };
@@ -817,8 +761,7 @@ export function resolveLinkedPart(demoPath, filePart, anchor, files) {
 export function resolveLinkedJourney(demoPath, filePart, anchor, files) {
     let target = filePart;
     if (!filePart.startsWith(DEVBOOK_PREFIX)) {
-        const from = changePathParts(demoPath)?.target ?? demoPath;
-        target = path.posix.join(path.posix.dirname(from), filePart);
+        target = path.posix.join(path.posix.dirname(demoPath), filePart);
     }
     const journeys = files.get(target);
     if (!journeys) return { error: `${target} is not a scenarios file` };
@@ -920,7 +863,7 @@ export async function linkedWalkthroughs(repoRoot, folders, register = []) {
     for (const relPath of await collectDemos(repoRoot, folders)) {
         const demo = parseDemo(read(relPath) ?? "");
         if (!demo.model?.linked.size && !demo.model?.playthroughs.size) continue;
-        const derivable = !changePathParts(relPath) && landsInDomain(relPath);
+        const derivable = landsInDomain(relPath);
         let unchecked = false;
 
         for (const [id, { journey: address, signature }] of demo.model.playthroughs) {

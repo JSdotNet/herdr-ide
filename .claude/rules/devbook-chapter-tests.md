@@ -1,6 +1,6 @@
 ---
 paths:
-  - ".devbook/arc42/10-*.md"
+  - ".devbook/architecture/10-*.md"
   - ".devbook/domain/**/requirements*.md"
   - ".devbook/domain/**/*.invariants.md"
   - ".devbook/design/component-libraries.md"

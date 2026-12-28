@@ -16,7 +16,7 @@
 //   A relation with an end the code never reaches, a person or a hand-written
 //   database, cannot be checked and is not.
 //
-// `.devbook/arc42/c4/relation-exceptions.json` lists what a person accepts
+// `.devbook/architecture/c4/relation-exceptions.json` lists what a person accepts
 // either way, each with a reason; an entry that excuses nothing is reported, so
 // the list cannot outlive the code. `policy.testing.level` decides the
 // severity: a finding warns below 3 and fails the check from 3.
@@ -25,10 +25,10 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { DEVBOOK_PREFIX } from "./metadata.mjs";
+import { ARCHITECTURE_PREFIX, DEVBOOK_PREFIX } from "./metadata.mjs";
 
-export const GENERATED = `${DEVBOOK_PREFIX}arc42/c4/generated/`;
-export const EXCEPTIONS = `${DEVBOOK_PREFIX}arc42/c4/relation-exceptions.json`;
+export const GENERATED = `${ARCHITECTURE_PREFIX}c4/generated/`;
+export const EXCEPTIONS = `${ARCHITECTURE_PREFIX}c4/relation-exceptions.json`;
 export const CONFIG = `${DEVBOOK_PREFIX}config.json`;
 // The testing level from which a fitness finding fails the check.
 export const BLOCKING_LEVEL = 3;

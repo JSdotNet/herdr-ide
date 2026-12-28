@@ -28,7 +28,9 @@ import { SHARED as NEEDS_YOU, answerArgs, without } from "./needs-you.js";
 import { APPROVAL_SHOWN_MS, approveGate, boxUp, branchAndPullRequest, ownRun, placesReader } from "./gate.js";
 import { gateBar, gateKey, ownsGate } from "./gate-bar.js";
 import { SELECTED, followed, titleParts, subtitle, sessionTitle, repositoryFor, questionsFor, bellSaysNone, pickBlocker, NO_CLAUDE, pinnedPrompts } from "./session.js";
-import { cleanScreen, promptGone, pickMono, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel, turnOver, screenHeight, SCREEN_LINE, SCREEN_PAD } from "./screen.js";
+import { claudeArgs, dockerExec, ownSession, processRuns, processTree } from "./processes.js";
+import { RESUME_MS, STOPPED_NOTE, STOPPED_TITLE, resumeIn, resumeWords, stoppedSession } from "./stopped.js";
+import { QUEUE_HINT, cleanScreen, promptGone, promptText, pickMono, widestLine, screenChanged, modeFrom, modeName, launchMode, modeChoices, modeLabel, turnOver, screenHeight, SCREEN_LINE, SCREEN_PAD } from "./screen.js";
 import { slashAt, sameSlash, parseSkillListing, matchSlash, plusMenu, pluginRows, pluginSkills, insertAt, fileRef } from "./composer.js";
 import { discoverSkills } from "./skills.js";
 import { VOICE_TOOLTIP, voiceNote, voiceScript } from "./voice.js";
@@ -388,51 +390,12 @@ const CONTAINERS = "chat.containers"; // { "<address>": "<container>" }, for my-
 // answered yet (an interrupted one's meta may never say finished).
 const subRunning = (sub, tool) => !sub.finished && (tool?.result === undefined || /^Async agent launched/.test(tool.result));
 
-// Every process by parent: its pid, when it started (ms) and its command line. To find the
-// Claude under a terminal's shell.
-async function children() {
-  const win = /^win/.test(os.platform());
-  const r = win
-    ? await exec("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { '{0}|{1}|{2}|{3}' -f $_.ProcessId, $_.ParentProcessId, $(if ($_.CreationDate) { [DateTimeOffset]::new($_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }), $_.CommandLine }"])
-    : await exec("ps", ["-A", "-o", "pid=,ppid=,etimes=,args="]);
-  const map = new Map();
-  for (const line of r.stdout.split("\n")) {
-    const m = win ? /^(\d+)\|(\d+)\|(\d+)\|(.*)/.exec(line.trim()) : /^(\d+)\s+(\d+)\s+(\d+)\s+(.*)/.exec(line.trim());
-    if (!m) continue;
-    const p = { pid: Number(m[1]), start: win ? Number(m[3]) : Date.now() - Number(m[3]) * 1000, cmd: m[4] };
-    map.set(Number(m[2]), [...(map.get(Number(m[2])) ?? []), p]);
-  }
-  return map;
-}
-
-// `docker exec [-u user] [-e CLAUDE_CONFIG_DIR=dir] ... <container> claude`: a dev container's
-// Claude, the way the devcontainer CLI starts it. Never show this line: it carries its env.
-function dockerExec(cmd) {
-  if (!/docker(\.exe)?"?\s+exec\s/i.test(cmd)) return null;
-  const m = /\s(\S+)\s+claude(\s|$)/.exec(cmd);
-  if (!m) return null;
-  return { container: m[1], user: /\s-u\s+(\S+)/.exec(cmd)?.[1] ?? null, dir: /\sCLAUDE_CONFIG_DIR=(\S+)/.exec(cmd)?.[1] ?? "" };
-}
+const children = () => processTree(exec, /^win/.test(os.platform()));
 
 // Runs a shell script in the container, as its Claude's user. $1 is Claude's folder there.
 function inDocker(where, script, ...args) {
   return exec("docker", ["exec", ...(where.user ? ["-u", where.user] : []), where.container,
     "sh", "-c", `d=\${1:-$HOME/.claude}; ${script}`, "sh", where.dir, ...args]);
-}
-
-// The claude args of a `docker exec … claude …` line, for telling execs apart.
-const claudeArgs = (cmd) => (/\sclaude(\s.*)?$/.exec(cmd)?.[1] ?? "").replace(/["']/g, "").replace(/\s+/g, " ").trim();
-
-// A container Claude's sessions/<pid>.json, if it is really this process's. The folder can be
-// a volume shared by several containers, each running Claudes with the same low pids, so the
-// file can be another container's (its `pidDomain` names the writer's pid namespace) or a dead
-// process's with the same pid (its `procStart` is the writer's /proc/<pid>/stat start ticks).
-// A good one is current: Claude rewrites it on /clear, unlike the tasks file it opened at start.
-function ownSession(file, ns, ticks) {
-  if (!file?.sessionId) return null;
-  if (file.pidDomain && ns && !file.pidDomain.endsWith(ns)) return null;
-  if (file.procStart && ticks && String(file.procStart) !== String(ticks)) return null;
-  return file;
 }
 
 // The container's Claude: among the container's own `claude` processes started by an exec
@@ -580,20 +543,6 @@ const fileOf = (where, session) => (where.container ? `projects/${folderName(ses
 
 // Plain text as markdown that shows it as typed: punctuation escaped, every line break kept.
 const plainEscape = (s) => s.replace(/[\\`*_{}[\]()<>#+\-.!|~&]/g, "\\$&");
-// Claude's empty prompt while it holds queued messages (a narrow terminal wraps it).
-const QUEUE_HINT = { test: (s) => s.replace(/[^a-z]/gi, "") === "Pressuptoeditqueuedmessages" };
-// What Claude's prompt holds, read off its screen: the lines between the last two rules, after "❯ ".
-function promptText(screen) {
-  const lines = screen.split("\n");
-  const rules = [];
-  lines.forEach((l, i) => { if (/^\s*─{20,}\s*$/.test(l)) rules.push(i); });
-  if (rules.length < 2) return "";
-  const [a, b] = rules.slice(-2);
-  const text = lines.slice(a + 1, b).map((l) => l.replace(/^\s*❯?\s?/, "")).join("\n").trim();
-  // A fresh session's empty prompt shows a hint, `Try "fix typecheck errors"` (2.1.326): empty.
-  return /^Try "[^"\n]*"$/.test(text) ? "" : text;
-}
-
 const plainMarkdown = (s) => s.replace(/\r/g, "").split(/\n\s*\n/)
   // One pass: punctuation, backslash included, escaped and each line break made a hard one.
   .map((p) => p.replace(/[\\`*_{}[\]()<>#+\-.!|~&\n]/g, (c) => (c === "\n" ? "\\\n" : `\\${c}`))).join("\n\n");
@@ -930,6 +879,7 @@ export default class ClaudeChat extends View {
     // Backlog: the session the menu picked, Backlog's session titles and its open questions for
     // the shown session, with the card's own pick and words.
     this.follow = {};
+    this.resuming = new Map(); // terminal → when Resume was pressed
     this.backlog = new BacklogClient(props()?.build, (ms) => cx.sleep(ms));
     this.titles = []; this.titlesAt = 0;
     this.bq = []; this.bqAt = 0; this.bqNext = 0; this.bqBusy = 0; this.bqError = null;
@@ -1236,6 +1186,29 @@ export default class ClaudeChat extends View {
   // Claude's list for the dropdown, per computer or container (shared MODEL_LIST).
   // Whether the tab's Claude was found: true, false once a look found none, null while looking.
   located() { return this.where ? true : this.missing ? false : null; }
+  stopped() { return this.located() === false; }
+
+  // No Claude in the tab: the conversation its terminal is labelled with, read as a live one's is.
+  async loadStopped(address, cx) {
+    const terminal = terminals().find((x) => x.address === address), id = stoppedSession(terminal);
+    const file = id && await transcriptIn(claudeFs, await claudeFoldersNow(), id, terminal.cwd);
+    if (!file || this.address !== address) return;
+    this.session = { sessionId: id, cwd: terminal.cwd }; this.file = file; this.problem = null;
+    await this.load(cx);
+    if (this.address === address) this.watch(file, cx);
+  }
+
+  // Starts the stopped session's Claude again in its own terminal (./stopped.js).
+  resume(terminal, id, cx) {
+    const at = Date.now();
+    this.resuming.set(terminal.address, at);
+    cx.timer.after(RESUME_MS, (cx) => cx.notify());
+    cx.spawn(async (cx) => {
+      const why = await resumeIn(hc, terminal, id);
+      if (why) { this.resuming.delete(terminal.address); this.note(why, cx); }
+    });
+    cx.notify();
+  }
   modelsKey() { return this.where?.container ?? "local"; }
   keepModels(seen, whole) {
     if (!whole) return;
@@ -1743,7 +1716,7 @@ export default class ClaudeChat extends View {
     const address = this.address, id = this.sessionId();
     if (this.gate?.address !== address || this.gate.id !== id) this.gate = { address, id, at: 0, listedAt: 0, run: null, pr: null, prAt: 0, owns: false, key: null };
     const g = this.gate;
-    if (!address || !id || this.where?.container || this.gateBusy === g || Date.now() - g.at < GATE_MS) return;
+    if (!address || !id || this.stopped() || this.where?.container || this.gateBusy === g || Date.now() - g.at < GATE_MS) return;
     this.gateBusy = g;
     g.at = Date.now();
     cx.spawn(async (cx) => {
@@ -1792,7 +1765,7 @@ export default class ClaudeChat extends View {
   // callout says it. The box stays the way to ask for changes.
   gateCard(t, agent) {
     const shown = this.deliveryRun(agent.address);
-    if (!shown || !this.gate.owns) return null;
+    if (!shown || !this.gate.owns || this.stopped()) return null;
     const bar = gateBar({ run: shown, pr: this.gate.pr, status: agent.status });
     if (!bar) return null;
     const sent = Date.now() - (this.approved.get(agent.address) ?? -Infinity) < APPROVAL_SHOWN_MS;
@@ -1952,6 +1925,13 @@ export default class ClaudeChat extends View {
     const before = this.drawn();
     cx.spawn(async (cx) => {
       try {
+        // herdr keeps a killed Claude's status, so its process is asked for.
+        if (this.where && !this.where.container && Date.now() - this.looked > 10000) {
+          const { pid } = this.where, runs = await processRuns(exec, pid, /^win/.test(os.platform()));
+          if (this.address !== address) return;
+          this.looked = runs ? Date.now() : 0;
+          if (!runs) this.where = null;
+        }
         if (!this.where && Date.now() - this.looked > 10000) {
           this.looked = Date.now();
           const where = await locate(address);
@@ -1959,6 +1939,7 @@ export default class ClaudeChat extends View {
           this.where = where;
           this.missing = !where;
           if (!where) this.problem = `${NO_CLAUDE}: if it exited, start it again in the Terminal.`;
+          if (!where && !this.file) await this.loadStopped(address, cx);
         }
         const where = this.where;
         if (where && this.address === address) {
@@ -1988,7 +1969,7 @@ export default class ClaudeChat extends View {
         // once the turn is over (a Monitor keeps herdr at working after it).
         const text = agent.status === "working" ? (await hc(["read", address]).catch(() => null))?.stdout ?? "" : null;
         const over = text !== null && turnOver(text);
-        const screen = agent.status === "blocked" ? await this.tail(address)
+        const screen = this.stopped() ? null : agent.status === "blocked" ? await this.tail(address)
           : agent.status === "working" ? (over ? await this.boxText(address, text) : null) : await this.boxText(address);
         // herdr's own list leaves the background tasks' titles out: hc get has them.
         const background = agent.status === "working" && onlyBackground(this.reportOf(address))
@@ -2017,7 +1998,7 @@ export default class ClaudeChat extends View {
     const queued = agent ? this.queuedNow(agent).map((q) => `${q.at}:${Boolean(q.acting)}`).join(",") : "";
     // A model / effort / mode pick queued, cancelled or taken off the queue to apply.
     const deferred = JSON.stringify(queuedFor(this.deferred, this.address));
-    return `${this.address}|${this.version}|${this.problem}|${this.screen}|${this.pending ? Date.now() > this.pending.until : ""}|${queued}|${this.modeSeen}|${deferred}|${this.background.join("\n")}`;
+    return `${this.address}|${this.version}|${this.stopped()}|${this.problem}|${this.screen}|${this.pending ? Date.now() > this.pending.until : ""}|${queued}|${this.modeSeen}|${deferred}|${this.background.join("\n")}`;
   }
 
   async tail(address) {
@@ -2434,6 +2415,7 @@ export default class ClaudeChat extends View {
     const text = this.box.value().trim();
     if (!this.address || (!text && !this.imageCount(this.address) && !this.attachedTo(this.address).length)) return;
     const address = this.address;
+    if (this.stopped()) return this.note(STOPPED_NOTE, cx);
     // A file still on its way into the container would miss the message.
     if (this.copying) return this.note("Still copying an attachment into the container…", cx);
     this.box.set_value("");
@@ -2534,6 +2516,7 @@ export default class ClaudeChat extends View {
   // Adds a working folder to the session the way Claude Desktop does: /add-dir, which Claude
   // confirms in its own terminal (add-dir is in OPENS), so the chat flips there.
   async addDir(address, folder, cx) {
+    if (this.stopped()) return this.note(STOPPED_NOTE, cx);
     const agent = agents().find((a) => a.address === address);
     if (["working", "blocked"].includes(agent?.status)) return this.note("Add a folder once Claude has stopped.", cx);
     if (!(await this.leaveMenu(address, cx))) return this.note("Claude's terminal has a box open that Esc didn't close: answer it there first.", cx);
@@ -3439,6 +3422,19 @@ export default class ClaudeChat extends View {
   // 2026-11-18).
   cardMax() { return Math.max(120, (this.rootH ?? 600) - 380 - (this.pinsH ?? 0) - (this.gateShown ? 80 : 0)); }
 
+  // Over the box while no Claude runs in the tab: what happened, and Resume when it can.
+  stoppedCard(t, agent) {
+    const terminal = terminals().find((x) => x.address === agent.address);
+    const id = this.sessionId() ?? stoppedSession(terminal), can = Boolean(id && resumeWords(terminal, id));
+    const busy = Date.now() - (this.resuming.get(agent.address) ?? 0) < RESUME_MS;
+    return v_flex().gap(8).p(10).rounded(8).bg(t.surface).border(1).border_color(t.border)
+      .child(div().font_semibold().text_color(t.foreground).child(busy ? "Resuming Claude…" : STOPPED_TITLE))
+      .child(div().text_size(px(12)).text_color(t.muted).child(can ? "Its conversation is kept. Resume continues it in this terminal." : "Start it again in the Terminal."))
+      .child(h_flex().gap(6).child(div().flex_1())
+        .child(this.button(t, "to-terminal", "Open terminal", () => this.toTerminal(agent.address)))
+        .when(can && !busy, (el) => el.child(this.button(t, "resume-claude", "Resume", (_e, cx) => this.resume(terminal, id, cx), true))));
+  }
+
   status(t, agent) {
     // A box of Claude's own while Herdr says idle or done (boxText): shown like a blocked prompt.
     const box = agent.status !== "working" && agent.status !== "blocked" && Boolean(this.screen);
@@ -4035,7 +4031,7 @@ export default class ClaudeChat extends View {
     this.gateShown = Boolean(gate);
     // Backlog's question for this session first: its relay holds Claude's own question until
     // Backlog answers it, so the card that answers through Backlog is the one to show.
-    const status = this.backlogCard(t) ?? this.status(t, agent);
+    const status = this.stopped() ? this.stoppedCard(t, agent) : this.backlogCard(t) ?? this.status(t, agent);
     const images = this.imageCount(agent.address);
     const attached = this.attachedTo(agent.address);
     const menu = this.menu(t);
