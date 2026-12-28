@@ -12,6 +12,8 @@
 //   column off covers "none". A child keeps its own setting while its column is off.
 // - When the active tool tab is hidden, the first shown one is selected.
 // - The session area is never a part.
+// - A part whose `source` (a kind of ./sources-settings.js) is off is hidden whatever its switch says
+//   (effectiveSettings). The file keeps the person's switch, so the part comes back as it was.
 
 export const PARTS = Object.freeze([
   // The top bar's bell polls Backlog for what waits on the person, raises the toasts and feeds the
@@ -30,7 +32,7 @@ export const PARTS = Object.freeze([
   { id: "delivery", label: "Delivery", group: "Tool panes", parent: "tools", stack: "tool-tabs" },
   { id: "evidence", label: "Evidence", group: "Tool panes", parent: "tools", stack: "tool-tabs" },
   { id: "factory", label: "Factory", group: "Tool panes", parent: "tools", stack: "tool-tabs" },
-  { id: "queue", label: "Queue", group: "Queue", rail: "queue-rail" },
+  { id: "queue", label: "Queue", group: "Queue", rail: "queue-rail", source: "queue" },
 ].map((p) => Object.freeze(p)));
 
 const BY_ID = new Map(PARTS.map((p) => [p.id, p]));
@@ -71,6 +73,18 @@ export function settingsFrom(value) {
   return { parts };
 }
 
+// Whether a source hides the part. `sources` is sourcesFrom's answer; null while it is not read yet,
+// when nothing is hidden.
+export const hiddenBySource = (sources, id) => {
+  const source = BY_ID.get(id)?.source;
+  return source !== undefined && sources?.[source]?.value === "off";
+};
+
+// What the layout shows: the person's settings with every part off that a source hides. Read as a
+// file is, so a group left with nothing on shows its first part.
+export const effectiveSettings = (settings, sources) =>
+  settingsFrom({ parts: Object.fromEntries(PARTS.map((p) => [p.id, isOn(settings, p.id) && !hiddenBySource(sources, p.id)])) });
+
 // Every part, in PARTS order, so the text is stable.
 export const settingsText = (settings) =>
   `${JSON.stringify({ parts: Object.fromEntries(PARTS.map((p) => [p.id, isOn(settings, p.id)])) }, null, 2)}\n`;
@@ -104,10 +118,13 @@ export function find(node, id) {
   return null;
 }
 
-// The herdr commands that bring `tree` (herdr's `layout()`) in line with the settings, as
-// [{ command, args }]. With `changed` null (the start) every part that is off; with a part id (a
-// toggle) that part only, on or off. Nothing when the tree already agrees, so a second run is [].
-export function layoutCommands(settings, tree, { changed = null } = {}) {
+// The herdr commands that bring `tree` (herdr's `layout()`) in line with the person's settings and
+// the sources, as [{ command, args }]. With `changed` null (the start, a source) every part that is
+// off, and a part that is on again after its source hid it; with a part id (a toggle) that part only,
+// on or off. While an area is `full` screen no part comes back: leaving it does that (shownAfterFull).
+// Nothing when the tree already agrees, so a second run is [].
+export function layoutCommands(settings, tree, { changed = null, sources = null, full = false } = {}) {
+  const shown = effectiveSettings(settings, sources);
   const hidden = new Map();
   const isHidden = (id) => (hidden.has(id) ? hidden.get(id) : find(tree, id)?.hidden === true);
   const out = [];
@@ -119,10 +136,11 @@ export function layoutCommands(settings, tree, { changed = null } = {}) {
 
   const targets = changed === null ? PARTS : [BY_ID.get(changed)].filter(Boolean);
   for (const part of targets) {
-    if (!isOn(settings, part.id)) {
+    if (!isOn(shown, part.id)) {
       set(part.id, true);
       set(part.rail, true);
-    } else if (changed !== null) {
+    // Collapsed, its rail shows; with both hidden its source was off until now.
+    } else if (changed !== null || (part.source && !full && isHidden(part.id) && isHidden(part.rail))) {
       set(part.id, false);
       set(part.rail, true);
     }
@@ -137,6 +155,19 @@ export function layoutCommands(settings, tree, { changed = null } = {}) {
     if (first) out.push({ command: "layout.select", args: { stack: id, child: first.id } });
   }
   return out;
+}
+
+// The ids leaving full screen shows: those it hid (`ids`) that the layout still has, without a part
+// that went off meanwhile, and with a part whose source went on meanwhile. `shown` is the effective
+// settings last applied; null shows the ids as they are.
+export function shownAfterFull(ids, tree, shown) {
+  const kept = (ids ?? []).filter((id) => {
+    const part = PARTS.find((p) => p.id === id || p.rail === id);
+    return find(tree, id) !== null && (!part || !shown || isOn(shown, part.id));
+  });
+  const back = PARTS.filter((p) => p.source && shown && isOn(shown, p.id)
+    && [p.id, p.rail].every((id) => !kept.includes(id) && find(tree, id)?.hidden === true));
+  return [...kept, ...back.map((p) => p.id)];
 }
 
 // A copy of `tree` with the commands applied as herdr applies them: for the tests, and for the

@@ -6,15 +6,15 @@
 //   backlog-usage, the poll its own glance makes) every TICK_MS while the window is visible, and
 //   takes the dialog's published reading when that is newer (./topbar.js). A click opens the
 //   Agent Usage dialog.
-// - The bell is the needs-you poller: it reads list_needs_you every POLL_MS under the Herdr mods
-//   grant (./backlog.js), publishes backlog.needsYou for the menu mods' badges, the menu's
+// - The bell is the needs-you poller (./bell.js): it reads list_needs_you every POLL_MS under the
+//   Herdr mods grant (./sources.js), publishes backlog.needsYou for the menu mods' badges, the menu's
 //   bell mode and the chat (./needs-you.js, backlog-notify's own, byte for byte), raises a
 //   herdr notification for each new question and shows the count. Its click and a toast's click
 //   (notification-<id>) pick the question (pickOf: the toast's own, else the list's first row) and
 //   open backlog-notify's Notifications page in the Session area. The bar is always on screen while
 //   it is on, so a toast's command arrives (herdr delivers <mod>.<command> to shown copies only).
 //   The palette's "Answer what Backlog is waiting on" is backlog-area's, so it works with the bar
-//   off too.
+//   off too. With `questions` off there is no bell, poll or toast, and backlog.needsYou is empty.
 // - The Reviews poll: every REVIEWS_POLL_MS while the window is visible it reads the team members'
 //   open pull requests (backlog-reviews' reviews.mjs, through gh as the account per repository) and
 //   publishes them as backlog.reviews, for the Menu's Reviews mode and the counts on its switcher and
@@ -38,9 +38,10 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { mkdir } from "fs/promises";
 import { theme, props, shared, setShared, notify, checking, nextCommand, exec, appHome, home, run, terminals, panes, spaces, readTextFile, writeTextFile, window as app } from "herdr";
-import { BacklogClient } from "./backlog.js";
+import { BacklogClient } from "./sources.js";
 import { badge, fonts, palette } from "./backlog-theme.js";
-import { SHARED, PICKED, OPEN_PAGE, FILTER, ALL, publish, unreachable, fresh, toast, bellLabel, pickOf, aliasesOf, sessionNames, revealing } from "./needs-you.js";
+import { SHARED, PICKED, OPEN_PAGE, FILTER, ALL, bellLabel, pickOf, aliasesOf, sessionNames, revealing } from "./needs-you.js";
+import { BellPoll, actionsOf } from "./bell.js";
 import { REPOSITORIES_CHANGED, readList } from "./repositories.js";
 import { REVIEWS, POLL_MS as REVIEWS_POLL_MS, readKept, readReviews } from "./reviews-poll.js";
 import { USAGE_SHARED, USAGE_MOD, accountsLine, claudeWeek, level, weekTip, budgetDay, budgetTip, stopButton, sessionsOf, sessionArgs, windowButtons, brandInset } from "./topbar.js";
@@ -57,8 +58,6 @@ const SPEND_TIMEOUT = 60_000;
 const SPEND = () => `${appHome()}/mods/backlog-topbar/quota-spend.mjs`;
 // The Backlog settings dialog, opened on its Agents tab (backlog-area's buttons.js SETTINGS_TAB).
 const SETTINGS_TAB = "backlog.settingsTab";
-// After a failure (the app closed, no grant) the bell backs off to this.
-const RETRY_MS = 30_000;
 const TICK_MS = 60_000;
 // The error reporter, which ends at once while the person's switch is off. See ADR 0002.
 const REPORT_MS = 600_000;
@@ -81,10 +80,9 @@ function own(el) {
 export default class TopBar extends View {
   init(_props, cx) {
     this.client = new BacklogClient(props()?.build, (ms) => cx.sleep(ms));
-    this.error = null;
-    this.signature = null;
-    this.busy = 0;
-    this.nextAt = 0;
+    this.poll = new BellPoll(this.client, {
+      published: () => shared(SHARED), share: (value) => setShared(SHARED, value), raise: notify, names: () => this.names(), report: unexpected,
+    });
     this.step = null;
     this.reading = false;
     // The IDE's quotas: the text last read (what a write must still match) and quotasFrom's reading.
@@ -101,8 +99,6 @@ export default class TopBar extends View {
     this.reviewsReading = false;
     // The repository list's last change the Reviews poll read after.
     this.reviewsFor = null;
-    // What an earlier run published was raised then: a reload does not raise it again.
-    this.seen = new Set((shared(SHARED)?.questions ?? []).map((q) => q.id));
     if (checking()) return;
     this.refresh(cx);
     this.readWeek(cx);
@@ -121,7 +117,7 @@ export default class TopBar extends View {
     cx.timer.every(POLL_MS, (cx) => {
       this.readQuotas(cx);
       if (app()?.visible !== false && this.reviewsFor !== (shared(REPOSITORIES_CHANGED)?.at ?? 0)) this.readReviews(cx);
-      if (app()?.visible === false || Date.now() < this.nextAt) return;
+      if (app()?.visible === false) return;
       this.refresh(cx);
     });
     cx.timer.every(TICK_MS, (cx) => {
@@ -274,42 +270,14 @@ export default class TopBar extends View {
   // --- Needs you -------------------------------------------------------------------------------
 
   refresh(cx) {
-    if (this.busy) return;
-    const started = (this.busy = Date.now());
-    cx.spawn(async (cx) => {
-      try {
-        const listed = await this.client.call("list_needs_you");
-        const questions = listed?.questions ?? [];
-        await this.readAliases();
-        for (const q of fresh(questions, this.seen)) notify(toast(q));
-        this.apply(cx, questions, null);
-      } catch (e) {
-        unexpected("read questions", e);
-        this.client.forget();
-        this.nextAt = Date.now() + RETRY_MS;
-        this.apply(cx, null, String(e?.message ?? e));
-      } finally {
-        if (this.busy === started) this.busy = 0;
-      }
-    });
+    cx.spawn((cx) => this.poll.tick(() => cx.notify()));
   }
 
-  // The short names of the person's repository list, for the questions' groups; a repository not in it
-  // goes by its owner/name.
-  async readAliases() {
-    this.aliases = aliasesOf((await readList({ read: (path) => readTextFile(path), appHome: appHome() })).repositories);
-  }
-
-  // `questions` null: Backlog could not be read, and what was published stays, flagged.
-  apply(cx, questions, error) {
-    const names = sessionNames(terminals(), panes(), spaces());
-    const next = questions ? publish(questions, error, { aliases: this.aliases ?? {}, names }) : unreachable(shared(SHARED));
-    this.error = error;
-    const signature = JSON.stringify([next, error]);
-    if (signature === this.signature) return;
-    this.signature = signature;
-    setShared(SHARED, next);
-    cx.notify();
+  // The short names of the person's repository list, for the questions' groups (a repository not in it
+  // goes by its owner/name), and the names of the sessions herdr runs.
+  async names() {
+    const { repositories } = await readList({ read: (path) => readTextFile(path), appHome: appHome() });
+    return { aliases: aliasesOf(repositories), names: sessionNames(terminals(), panes(), spaces()) };
   }
 
   // Picks the question `command` names (pickOf) and shows the Notifications page on it, clearing
@@ -415,9 +383,9 @@ export default class TopBar extends View {
       .border_color(t.border)
       .bg(t.background)
       .cursor_pointer()
-      .text_color(this.error ? t.dim : t.foreground)
+      .text_color(this.poll.error ? t.dim : t.foreground)
       .hover((s) => s.bg(t.hover))
-      .tooltip(bellLabel(published, this.error))
+      .tooltip(bellLabel(published, this.poll.error))
       .on_click((_e, cx) => { cx.stop_propagation(); this.openPage("notifications"); })
       .child(svg("mods/backlog-topbar/bell.svg").size(16))
       .when(count > 0, (el) => el.child(badge(div())
@@ -454,9 +422,10 @@ export default class TopBar extends View {
       .child(button.label);
   }
 
-  // The right-hand actions: the bell, then Stop all agents.
+  // The right-hand actions (./bell.js actionsOf): the bell, then Stop all agents.
   actions(t) {
-    return h_flex().id("topbar-actions").flex_none().gap(12).items_center().child(this.bell(t)).child(this.stop(t));
+    return h_flex().id("topbar-actions").flex_none().gap(12).items_center()
+      .children(actionsOf(this.poll.asks).map((action) => this[action](t)));
   }
 
   // The window's own buttons, flat, the bar's full height and flush with the window's right edge;

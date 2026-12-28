@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  MENU_MODES, MENU_STACK, MENU_STARTED, START_MODE, activeMode, modeCount, modeLabel, railButtons, selectMode, startCommand, startReset, switcherButtons,
+  MENU_MODES, MENU_STACK, MENU_STARTED, START_MODE, activeMode, leftOutCommand, modeCount, modeLabel, railButtons, selectMode, startCommand, startReset, switcherButtons,
 } from "./menu-modes.js";
 
 const tree = (active) => ({ id: "root", children: [{ id: "sidebar", children: [{ id: MENU_STACK, type: "stack", active, children: [{ id: "menu-work" }, { id: "backlog-reviews" }, { id: "backlog-notifications" }] }] }] });
@@ -74,6 +74,19 @@ test("the collapsed rail has one icon per mode with its count, each opening that
   assert.deepEqual(rail.map((b) => b.id), ["work", "reviews", "notifications"]);
   assert.deepEqual(rail.map((b) => b.label), ["Open Work", "Open Reviews, 3 for you", "Open Notifications, 2 waiting"]);
   assert.deepEqual(rail.map((b) => b.count), [0, 3, 2]);
+});
+
+test("while questions are off the bell is left out, and a menu standing on it goes to Work", () => {
+  const onBell = tree("backlog-notifications");
+  for (const buttons of [switcherButtons, railButtons]) {
+    const off = buttons(onBell, { count: 4 }, { count: 3 }, false);
+    assert.deepEqual(off.map((b) => b.id), ["work", "reviews"]);
+    assert.deepEqual(off.map((b) => b.on), [true, false]);
+    assert.deepEqual(buttons(onBell, { count: 4 }, { count: 3 }, true).map((b) => b.id), ["work", "reviews", "notifications"]);
+  }
+  assert.deepEqual(leftOutCommand(onBell, false), selectMode("work"));
+  assert.equal(leftOutCommand(onBell, true), null);
+  assert.equal(leftOutCommand(tree("backlog-reviews"), false), null, "a mode still offered stays");
 });
 
 test("a start goes back to Work, and does nothing once there", () => {

@@ -1,8 +1,9 @@
 // node --test plugins/herdr-ide/mods/backlog-area/tool-tabs.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import {
-  CONTENT, PENDING_MAX_MS, WARM_MS, toolKey, shownTabs, reported, emptyLabel, autoCollapse, tabMark, pendingTabs, warmTab, holdsOpen,
+  CONTENT, PENDING_MAX_MS, TOOLS_STARTED, WARM_MS, currentReports, toolKey, shownTabs, reported, emptyLabel, autoCollapse, tabMark, pendingTabs, warmTab, holdsOpen,
 } from "./tool-tabs.js";
 
 // The tool tabs Layout settings has on, in the stack's order (layouts/backlog.json tool-tabs).
@@ -200,4 +201,45 @@ test("a pending tab keeps an open area from collapsing, and past the limit it co
 
 test("a pending tab does not reopen an area the rule collapsed", () => {
   assert.deepEqual(autoCollapse([false], "auto", true, true), { action: "none", collapsedBy: "auto" });
+});
+
+// The window's start: shared state outlives the window, so a report may come from an earlier one.
+test("a report from before this window's start is pending, so its tab is warmed", () => {
+  const start = 5_000;
+  const left = { changes: { key: "t1", has: true, at: 4_999 }, evidence: { key: "t1", has: false, at: 4_000 }, plan: { key: "t1", has: true, at: 5_000 } };
+  const on = ["changes", "plan", "evidence"];
+  const now = currentReports(left, start);
+  assert.deepEqual(pendingTabs(on, now, "t1"), ["changes", "evidence"]);
+  assert.deepEqual(shownTabs(on, now, "t1", "plan"), { tabs: ["plan"], select: null });
+  assert.equal(warmTab(["plan", "evidence"], now, "t1", "plan", { evidence: start }, start + WARM_MS), "evidence");
+  assert.equal(holdsOpen(["evidence"], now, "t1", start, start + 1), true);
+});
+
+test("a pane writes the same answer again when its report is from an earlier window", () => {
+  const left = { evidence: { key: "t1", has: true, at: 4_000 } };
+  const again = reported(currentReports(left, 5_000), "evidence", "t1", true, 6_000);
+  assert.deepEqual(again, { evidence: { key: "t1", has: true, at: 6_000 } });
+  assert.equal(reported(currentReports(again, 5_000), "evidence", "t1", true, 7_000), null);
+});
+
+test("with no window start published every report stands, and no report stays none", () => {
+  const content = { changes: has("t1", true) };
+  assert.deepEqual(currentReports(content, undefined), content);
+  assert.deepEqual(currentReports(undefined, 5_000), {});
+});
+
+test("every mod reads the reports through currentReports", () => {
+  assert.equal(TOOLS_STARTED, "backlog.toolsStarted");
+  const mods = new URL("../", import.meta.url);
+  let readers = 0;
+  for (const mod of fs.readdirSync(mods)) {
+    const file = new URL(`${mod}/main.js`, mods);
+    if (!fs.existsSync(file)) continue;
+    const code = fs.readFileSync(file, "utf8");
+    const reads = code.split("shared(CONTENT)").length - 1;
+    const current = code.split("currentReports(shared(CONTENT), shared(TOOLS_STARTED))").length - 1;
+    assert.equal(reads, current, `${mod}/main.js reads backlog.toolContent as another window may have left it`);
+    if (reads) readers += 1;
+  }
+  assert.ok(readers >= 8, "the header, Notifications and each pane");
 });

@@ -17,8 +17,9 @@
 //
 // The runs come from the run files on this computer (./runs.js), so both tabs work while the Backlog
 // app is closed: a worktree's runs are listed every LIST_MS, and the shown run's files re-read every
-// TICK_MS. Neither reads from the Backlog app: ./backlog.js finds whether it is set up, which Open in
-// Backlog is drawn by, and sends it the person's Approve on a gate it asks them about. The plan file is as fresh as its last write, so an entry's merged pull request
+// TICK_MS. Neither reads from the Backlog app: ./sources.js finds whether it is set up, which Open in
+// Backlog is drawn by, and sends it the person's Approve on a gate it asks them about, while questions
+// come from Backlog. The plan file is as fresh as its last write, so an entry's merged pull request
 // or open run counts over it; with no file the tab lists the plan's sessions. A plan's sessions are the
 // sub-agents its transcript holds (backlog-desktop execute-plan,
 // ~/.claude/projects/<folder>/<session>/subagents/agent-*.meta.json) and the herdr terminals under it
@@ -31,7 +32,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { readFile, readdir, exists } from "fs/promises";
 import os from "os";
 import { agents, appHome, checking, exec, focused, hc, home, panes, props, readTextFile, run, settings, setShared, shared, terminals, theme, window as app } from "herdr";
-import { BacklogClient } from "./backlog.js";
+import { BacklogClient } from "./sources.js";
 import { claudeFiles } from "./claude-files.js";
 import { openBacklogLink } from "./open-link.js";
 import { RunFiles } from "./runs.js";
@@ -43,7 +44,7 @@ import {
 } from "./delivery.js";
 import { MergedEntries, entriesNow, freshnessOf, readPlan } from "./plan-file.js";
 import { STATE_WORDS, asksPerson, assignSessions, planItemsOf, planMark, planModel, planName, planSegments, stateTone } from "./plan.js";
-import { CONTENT, reported } from "./tool-tabs.js";
+import { CONTENT, TOOLS_STARTED, currentReports, reported } from "./tool-tabs.js";
 import { unexpectedOf } from "./unexpected.js";
 
 // Reports a bug of this mod that one of its catch blocks holds.
@@ -373,7 +374,7 @@ export default class DeliveryTab extends View {
       has = !s.worktree ? false : hasContent(s.runs, s.sessionId);
       mark = runMark(s.run);
     }
-    const next = reported(shared(CONTENT), this.tab, s.address, has, Date.now(), mark);
+    const next = reported(currentReports(shared(CONTENT), shared(TOOLS_STARTED)), this.tab, s.address, has, Date.now(), mark);
     if (next) setShared(CONTENT, next);
   }
 
@@ -560,8 +561,7 @@ export default class DeliveryTab extends View {
           shown: shownRun,
           status: () => agents().find((a) => a.address === address)?.status,
           again: (r) => runFiles.again(r),
-          // A listener that moved is looked for again on the next press.
-          answer: (args) => this.backlog.call("answer_question", args).catch((e) => { this.backlog.forget(); throw e; }),
+          backlog: this.backlog,
           read: async () => { const r = await hc(["read", address]).catch(() => null); return r && !r.code ? r.stdout ?? "" : null; },
           send: async (text) => { const r = await hc(["send", address, text]); if (r?.code) throw new Error((r.stderr || "hc send failed").trim()); },
         });

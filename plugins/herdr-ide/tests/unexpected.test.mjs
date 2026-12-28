@@ -107,6 +107,7 @@ test("messages that differ each time start at most ten programs in five minutes"
 test("each mod reports under its own name, with operations an issue may hold", () => {
   let reports = 0;
   for (const mod of fs.readdirSync(path.join(ROOT, "mods"))) {
+    const before = reports;
     for (const file of fs.readdirSync(path.join(ROOT, "mods", mod)).filter((f) => f.endsWith(".js") && f !== "unexpected.js")) {
       const text = fs.readFileSync(path.join(ROOT, "mods", mod, file), "utf8");
       const named = [...text.matchAll(/unexpectedOf\("([^"]*)"/g)].map((m) => m[1]);
@@ -115,8 +116,8 @@ test("each mod reports under its own name, with operations an issue may hold", (
       for (const operation of operations) assert.match(operation, /^"[a-z][a-z -]{0,59}"$/, `${mod}/${file}`);
       reports += operations.length;
     }
+    assert.equal(reports > before, mod !== "backlog-shaping", `${mod} reports, and Shaping has nothing to catch`);
   }
-  assert.ok(reports > 0);
 });
 
 test("a mod's bug, seen twice ten minutes apart, becomes a draft without the person's paths", async (t) => {
