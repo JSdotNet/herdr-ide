@@ -64,6 +64,8 @@ passed `herdr-app check` and opened on Windows (`../../docs/rehearsal.md`).
 | `main.js`, `gate-bar.js`, `gate-bar.test.mjs`, `gate.js`, `run-state.js`, `runs.js` | A bar over the box while the session's delivery run waits at Personal Validation, with Approve and Show run ([The chat](../../README.md#the-chat)); the box stays the way to ask for changes. `gate.js`, `run-state.js` and `runs.js` are `backlog-delivery`'s, byte for byte (`node --test gate-bar.test.mjs`). |
 | `main.js`, `sender.js`, `sender.test.mjs` | A message another session sent shows without its `<hc from="…">` tag, under a badge that says who sent it and opens that session at the send ([The chat](../../README.md#the-chat)). `sender.js` is new (`node --test sender.test.mjs`). |
 | `sender-pill.js`, `pins.js`, `color.js`, `color.test.mjs` | New: the sender badge's and the pinned prompts' drawing, and the colour math and ready-made colours, moved out of `main.js` (`node --test color.test.mjs`). |
+| `main.js`, `stopped.js`, `stopped.test.mjs` | A tab whose Claude stopped shows the conversation its terminal is labelled with (`claude.session`), sends nothing to the shell left there, and offers Resume, which starts the launcher again in the same terminal (`node --test stopped.test.mjs`). |
+| `processes.js`, `screen.js` | The process walk and a dev container's command line (`processes.js`, new), and what Claude's prompt holds (`screen.js`), moved out of `main.js` unchanged. |
 
 The shared keys the original writes (`chat.look`, `chat.views`, `chat.flipped`, …) keep their
 names, so a person moving from `claude-chat` keeps their chat settings. Run one of the two, not
