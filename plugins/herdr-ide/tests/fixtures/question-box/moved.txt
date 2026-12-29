@@ -1,0 +1,22 @@
+
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   /clones/app
+
+  ✉ You've got mail · a letter from the Claude Code team · /letter to open
+
+❯ This is a throwaway session. Task: ask me with one AskUserQuestion call, header Port, question 'Which port does the sample web app listen on?', options '3000' and '4173', each with a short
+  description. Do not read, change or run anything. After my answer, repeat it in one short sentence and stop.
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Port
+
+  Which port does the sample web app listen on?
+    1. 3000
+       The common default for Node-style dev servers.
+  ❯ 2. 4173
+       The default port for Vite's preview server.
+    3. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel

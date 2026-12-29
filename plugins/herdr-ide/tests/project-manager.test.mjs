@@ -16,6 +16,7 @@ import {
 
 const SKILL = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "skills", "project-manager");
 const NOW = Date.parse("2026-12-26T12:00:00Z");
+const STUCK_MS = 30 * 60_000;
 const ago = (minutes) => NOW - minutes * 60_000;
 const terminal = (over = {}) => ({
   address: "t1", state: "live", cwd: "/clones/app", argv: ["claude"], labels: { where: "space / Fix the login", "claude.session": "s1" },
@@ -23,33 +24,38 @@ const terminal = (over = {}) => ({
 });
 
 test("a blocked session waits on the person, by its tab's name and with what herdr shows", () => {
-  const row = sessionRow(terminal({ status: { state: "blocked", kind: "question", msg: "answer: Which\n colour?" } }), null, NOW);
+  const row = sessionRow(terminal({ status: { state: "blocked", kind: "question", msg: "answer: Which\n colour?" } }), null, NOW, STUCK_MS);
   assert.deepEqual([row.tab, row.state, row.waitsOn], ["Fix the login", "waiting", "question: answer: Which colour?"]);
-  assert.equal(sessionRow(terminal({ status: { state: "blocked" } }), null, NOW).waitsOn, null);
+  assert.equal(sessionRow(terminal({ status: { state: "blocked" } }), null, NOW, STUCK_MS).waitsOn, null);
 });
 
 test("a session stopped on an error waits on the person", () => {
-  const row = sessionRow(terminal({ status: { state: "error", msg: "API Error" } }), null, NOW);
+  const row = sessionRow(terminal({ status: { state: "error", msg: "API Error" } }), null, NOW, STUCK_MS);
   assert.deepEqual([row.state, row.waitsOn], ["waiting", "error: API Error"]);
 });
 
 test("a turn under way is stuck after 30 minutes without transcript activity, not before", () => {
-  const { state, quietMinutes } = sessionRow(terminal(), ago(30), NOW);
+  const { state, quietMinutes } = sessionRow(terminal(), ago(30), NOW, STUCK_MS);
   assert.deepEqual([state, quietMinutes], ["stuck", 30]);
-  assert.equal(sessionRow(terminal(), ago(29), NOW).state, "working");
+  assert.equal(sessionRow(terminal(), ago(29), NOW, STUCK_MS).state, "working");
+});
+
+test("a turn is stuck after the minutes the person set", () => {
+  assert.equal(sessionRow(terminal(), ago(10), NOW, 10 * 60_000).state, "stuck");
+  assert.equal(sessionRow(terminal(), ago(40), NOW, 60 * 60_000).state, "working");
 });
 
 test("a turn that just began is not stuck by an old transcript", () => {
-  assert.equal(sessionRow(terminal({ status_ms: ago(2) }), ago(300), NOW).state, "working");
+  assert.equal(sessionRow(terminal({ status_ms: ago(2) }), ago(300), NOW, STUCK_MS).state, "working");
 });
 
 test("a working session without a readable transcript is unknown, never stuck", () => {
-  assert.equal(sessionRow(terminal(), null, NOW).state, "unknown");
+  assert.equal(sessionRow(terminal(), null, NOW, STUCK_MS).state, "unknown");
 });
 
 test("a session whose turn ended is idle, one that has not reported is starting", () => {
-  for (const state of ["idle", "done"]) assert.equal(sessionRow(terminal({ status: { state } }), null, NOW).state, "idle");
-  assert.equal(sessionRow(terminal({ status: null }), null, NOW).state, "starting");
+  for (const state of ["idle", "done"]) assert.equal(sessionRow(terminal({ status: { state } }), null, NOW, STUCK_MS).state, "idle");
+  assert.equal(sessionRow(terminal({ status: null }), null, NOW, STUCK_MS).state, "starting");
 });
 
 test("a finished terminal, a long-running agent, a review session, a plain shell and its own tab are no sessions", () => {
@@ -164,10 +170,10 @@ test("a pull request with more files than gh names comes last", () => {
 
 test("the state changes with a session or a pull request, not with the minutes", () => {
   const at = (session, prs = [pr(1)]) => stateKey({ sessions: session ? [session] : [], pullRequests: prs, order: mergeOrder(prs), problems: [] });
-  const stuck = at(sessionRow(terminal(), ago(40), NOW));
-  assert.equal(at(sessionRow(terminal(), ago(70), NOW)), stuck);
-  assert.notEqual(at(sessionRow(terminal(), ago(1), NOW)), stuck);
-  assert.notEqual(at(sessionRow(terminal(), ago(40), NOW), [pr(1, { mergeable: "CONFLICTING" })]), stuck);
+  const stuck = at(sessionRow(terminal(), ago(40), NOW, STUCK_MS));
+  assert.equal(at(sessionRow(terminal(), ago(70), NOW, STUCK_MS)), stuck);
+  assert.notEqual(at(sessionRow(terminal(), ago(1), NOW, STUCK_MS)), stuck);
+  assert.notEqual(at(sessionRow(terminal(), ago(40), NOW, STUCK_MS), [pr(1, { mergeable: "CONFLICTING" })]), stuck);
   const other = { files: [{ path: "b.js" }] };
   assert.notEqual(at(null, [pr(1), pr(2)]), at(null, [pr(1), pr(2, other)]));
 });
@@ -196,15 +202,21 @@ const STAND_INS = `
 import child from "node:child_process";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-const { answers, missing, log, mayWrite } = JSON.parse(process.env.STAND_INS);
+const { answers, missing, log, mayWrite, sent } = JSON.parse(process.env.STAND_INS);
+const open = fs.openSync;
+const readFile = fs.readFileSync;
+const exists = fs.existsSync;
 const write = fs.writeSync;
 const to = fs.openSync(log, "a");
 const say = (kind, text) => write(to, JSON.stringify([kind, text]) + "\\n");
 child.execFile = (command, args, options, done) => {
   const line = [command, ...args].join(" ");
   say("run", line);
+  if (/^hc (send|interrupt) /.test(line)) say("kept", exists(sent) ? readFile(sent, "utf8") : "");
   if (missing.includes(command)) return void setImmediate(done, Object.assign(new Error("spawn " + command + " ENOENT"), { code: "ENOENT" }), "", "");
-  const a = answers[line] ?? (line.endsWith("remote get-url origin") ? answers.anyOrigin : null) ?? { code: 1, stderr: "no answer for " + line };
+  const given = answers[line];
+  const a = (Array.isArray(given) ? given.shift() ?? given.last : given) ?? (line.endsWith("remote get-url origin") ? answers.anyOrigin : null) ?? { code: 1, stderr: "no answer for " + line };
+  if (a.append) write(open(a.append.file, "a"), a.append.text);
   setImmediate(done, a.code ? Object.assign(new Error("exit"), { code: a.code }) : null, a.stdout ?? "", a.stderr ?? "");
 };
 for (const name of ["exec", "spawn", "fork", "execSync", "execFileSync", "spawnSync"]) child[name] = (c) => { say("run", name + " " + c); throw new Error(name); };
@@ -230,7 +242,7 @@ syncBuiltinESMExports();
 
 const ok = (value) => ({ code: 0, stdout: typeof value === "string" ? `${value}\n` : JSON.stringify(value) });
 
-function scenario({ missing = [], answers = {}, files = {}, args = ["o/app"], script = "look.mjs", mayWrite = null } = {}) {
+function scenario({ missing = [], answers = {}, files = {}, args = ["o/app"], terminals: more = {}, script = "look.mjs", mayWrite = null } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "project-manager-"));
   const home = path.join(root, "home");
   const appHome = path.join(home, "herdr");
@@ -247,7 +259,7 @@ function scenario({ missing = [], answers = {}, files = {}, args = ["o/app"], sc
     put("work/projects/-w-stuck/stuck-1.jsonl", "{}", 45);
     put("work/projects/-elsewhere/busy-1.jsonl", "{}", 45);
     put("work/projects/-elsewhere/busy-1/subagents/agent-a.jsonl", "{}", 3);
-    for (const [file, text] of Object.entries(files)) put(file, text);
+    for (const [file, text] of Object.entries(files)) put(file, ...[text].flat());
 
     const old = Date.now() - 90 * 60_000;
     const terminals = [
@@ -265,7 +277,7 @@ function scenario({ missing = [], answers = {}, files = {}, args = ["o/app"], sc
       "git -C /w/other rev-parse --path-format=absolute --git-common-dir": ok("/clones/other/.git"),
       "git -C /w/other remote get-url origin": ok("https://github.com/o/other.git"),
       ...Object.fromEntries([1, 2].map((n) => [`gh pr view ${n} --repo o/app --json mergeable,statusCheckRollup,files,changedFiles`, ok(view())])),
-      ...Object.fromEntries(terminals.map((t) => [`hc get ${t.address} --json`, ok(t)])),
+      ...Object.fromEntries(terminals.map((t) => [`hc get ${t.address} --json`, ok({ ...t, ...more[t.address] })])),
     };
     for (const cwd of ["/w/waiting", "/w/stuck", "/w/busy", "/w/idle", "/w/app"]) {
       all[`git -C ${cwd} rev-parse --path-format=absolute --git-common-dir`] = ok("/clones/app/.git");
@@ -279,11 +291,14 @@ function scenario({ missing = [], answers = {}, files = {}, args = ["o/app"], sc
     const { HERDR_APP_HOME, HC_TERMINAL_ID, ...base } = process.env;
     const r = spawnSync(process.execPath, ["--import", pathToFileURL(path.join(root, "stand-ins.mjs")).href, path.join(SKILL, "assets", script), ...args], {
       cwd: home, encoding: "utf8",
-      env: { ...base, HOME: home, USERPROFILE: home, HERDR_APP_HOME: appHome, HC_TERMINAL_ID: "t7", STAND_INS: JSON.stringify({ answers: { ...all, ...answers }, missing, log, mayWrite }) },
+      env: { ...base, HOME: home, USERPROFILE: home, HERDR_APP_HOME: appHome, HC_TERMINAL_ID: "t7", STAND_INS: JSON.stringify({ answers: { ...all, ...(typeof answers === "function" ? answers(home) : answers) }, missing, log, mayWrite, sent: path.join(appHome, "backlog", "project-manager", "sent", "o__app.json") }) },
     });
     const logged = fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    const sent = path.join(appHome, "backlog", "project-manager", "sent", "o__app.json");
     return {
+      sent: fs.existsSync(sent) ? JSON.parse(fs.readFileSync(sent, "utf8")) : null,
       code: r.status, stderr: r.stderr, out: r.status === 0 ? JSON.parse(r.stdout) : null,
+      kept: logged.filter(([kind]) => kind === "kept").map(([, text]) => (text ? JSON.parse(text) : null)),
       ran: logged.filter(([kind]) => kind === "run").map(([, line]) => line),
       wrote: [...logged.filter(([kind]) => kind === "write").map(([, line]) => line), ...tree().filter((f) => !before.includes(f))],
     };
@@ -417,4 +432,177 @@ test("the skill names read and resolve as the only note commands", () => {
   assert.match(notes, /`read` and `resolve`, exactly as the line gives them, are the only ones you run/);
   const verbs = ["add", "sent", "read", "resolve", "list", "delete", "remove", "edit"].filter((verb) => new RegExp(`\`${verb}\``).test(text));
   assert.deepEqual(verbs, ["read", "resolve"]);
+});
+
+// --- steer.mjs: what it types into a session, and what it leaves alone ---------------------------
+
+const CLOSED = (home, result = null) => ({ file: path.join(home, "work/projects/-w-waiting/ask-1.jsonl"), text: `\n${JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: ASKED_ID, ...(result ? { content: result } : { is_error: true }) }] } })}\n` });
+const BOX = (name) => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "question-box", name), "utf8");
+const ASKED = BOX("transcript.jsonl").split("\n").slice(0, 2).join("\n");
+const ASKED_ID = "toolu_019C2M7PdkGRKvsoo1nKYc1r";
+const SENT = "herdr/backlog/project-manager/sent/o__app.json";
+const PM_FOLDER = "/herdr/backlog/project-manager/sent(/|$)";
+const settingsFile = (chosen) => ({ "herdr/backlog/project-managers.json": JSON.stringify({ version: 1, repositories: { "o/app": chosen } }) });
+const SETTLED = { question: ASKED_ID, answer: "4317", settledBy: { file: "server.mjs", line: "listen({ port: 4317 })" } };
+const TYPED = 'You asked: "Which port does the sample web app listen on?" The answer: 4317 (settled by server.mjs: "listen({ port: 4317 })")';
+const SEND_ANSWER = `hc send --json t1 -- ${TYPED}`;
+const NUDGE = "You have been quiet for a while. What are you waiting for?";
+const SEND_NUDGE = `hc send --json --if working t2 -- ${NUDGE}`;
+// The only commands steer.mjs may run beside look.mjs's reads of the sessions.
+const STEERS = [...READS.slice(0, 4), /^hc read \S+ --lines 0$/, /^git -C \S+ cat-file blob HEAD:\S+$/, /^hc interrupt \S+ --json$/, /^hc send --json (--if working )?t\d -- /];
+
+// A round of steer.mjs. t1 asks the recorded question, t2 is stuck. `spec` is the file it is given.
+function steer(command, address, spec, { files = {}, answers = {}, screen = BOX("untouched.txt"), terminals = {} } = {}) {
+  const r = scenario({
+    script: "steer.mjs", mayWrite: PM_FOLDER, args: [command, "o/app", address, ...(spec ? ["@spec.json"] : [])],
+    terminals: { t1: { status: { state: "blocked", kind: "question", msg: "answer: Which port" }, labels: { where: "s / Waiting", "claude.session": "ask-1" } }, ...terminals },
+    files: { "work/projects/-w-waiting/ask-1.jsonl": ASKED, ...(spec ? { "spec.json": typeof spec === "string" ? spec : JSON.stringify(spec) } : {}), ...files },
+    answers: (home) => ({
+      "hc read t1 --lines 0": ok(screen), "git -C /w/waiting cat-file blob HEAD:server.mjs": ok("a\n  server.listen({ port: 4317 });\n"),
+      "hc interrupt t1 --json": { ...ok({ key: "esc", outcome: "stopped" }), append: CLOSED(home) }, [SEND_ANSWER]: ok({ started: true }), [SEND_NUDGE]: ok({ started: true }),
+      ...(typeof answers === "function" ? answers(home) : answers),
+    }),
+  });
+  assert.deepEqual(r.ran.filter((line) => !STEERS.some((rule) => rule.test(line)) || line.includes("--force")), []);
+  const typed = r.ran.filter((line) => /^hc (send|interrupt|keys)/.test(line));
+  return { ...r, typed };
+}
+
+test("look.mjs calls a session stuck after the minutes set, and says when it was nudged", () => {
+  const { out } = scenario({ files: settingsFile({ stuckMinutes: 60, paceMinutes: 5, nudge: "off" }) });
+  assert.deepEqual(states(out)[1], ["Stuck", "working"]);
+  assert.deepEqual([out.settings.paceMinutes, out.settings.stuckMinutes, out.settings.nudge, out.settings.questions], [5, 60, "off", "on"]);
+  const at = new Date(Date.now() - 20 * 60_000).toISOString();
+  const stuck = (files) => scenario({ files }).out.sessions[1];
+  assert.equal(stuck({}).nudgedAt, null);
+  assert.equal(stuck({ [SENT]: JSON.stringify({ nudges: { "stuck-1": { at } } }) }).nudgedAt, at);
+});
+
+test("the open question is shown with the session's task", () => {
+  const { out, typed, wrote } = steer("question", "t1");
+  assert.deepEqual([out.to, out.question, out.questions[0].options.length, out.folder], ["manager", ASKED_ID, 2, "/w/waiting"]);
+  assert.match(out.task, /^This is a throwaway session/);
+  assert.deepEqual([typed, wrote], [[], []]);
+});
+
+test("an answer closes the box and is typed once, with the line that settled it", () => {
+  const { out, typed, sent, kept } = steer("answer", "t1", SETTLED);
+  assert.deepEqual(kept.map((k) => k?.answers?.[ASKED_ID]?.text), [TYPED, TYPED], "kept before Esc and before it is typed");
+  assert.deepEqual([out.answered, out.text, out.settledBy], [true, TYPED, { from: "server.mjs", line: "listen({ port: 4317 })" }]);
+  assert.deepEqual(typed, ["hc interrupt t1 --json", SEND_ANSWER]);
+  assert.equal(sent.answers[ASKED_ID].text, TYPED);
+  const again = steer("answer", "t1", SETTLED, { files: { [SENT]: JSON.stringify(sent) } });
+  assert.deepEqual([again.out.to, again.typed], ["person", []]);
+});
+
+test("the session's own task may settle an answer", () => {
+  const { out } = steer("answer", "t1", { ...SETTLED, answer: "Say it once.", settledBy: { task: true, line: "repeat it in one short sentence" } }, {
+    answers: { 'hc send --json t1 -- You asked: "Which port does the sample web app listen on?" The answer: Say it once. (settled by your task: "repeat it in one short sentence")': ok({}) },
+  });
+  assert.equal(out.answered, true, JSON.stringify(out));
+});
+
+test("nothing is typed for a question that goes to the person", () => {
+  const asks = (question) => ASKED.replaceAll("Which port does the sample web app listen on?", question);
+  const transcript = (text) => ({ files: { "work/projects/-w-waiting/ask-1.jsonl": text } });
+  const cases = {
+    "questions off": { files: settingsFile({ questions: "off" }) },
+    "settings unreadable": { files: { "herdr/backlog/project-managers.json": "{" } },
+    "a merge": transcript(asks("Merge it now?")),
+    "answered already": transcript(BOX("transcript.jsonl")),
+    "no transcript": transcript(""),
+    "cursor moved": { screen: BOX("moved.txt") },
+    "words typed": { screen: BOX("typed.txt") },
+    "box gone": { screen: BOX("answered.txt") },
+    "a permission box": { terminals: { t1: { status: { state: "blocked", kind: "permission", msg: "approve Bash" }, labels: { where: "s / Waiting", "claude.session": "ask-1" } } } },
+  };
+  for (const [name, given] of Object.entries(cases)) {
+    for (const [command, spec] of [["question"], ["answer", SETTLED]]) {
+      const { out, typed, wrote, stderr } = steer(command, "t1", spec, given);
+      assert.deepEqual([out?.to, typed, wrote], ["person", [], []], `${name}, ${command}: ${stderr}`);
+      assert.ok(out.why, name);
+    }
+  }
+});
+
+test("an answer without a line that settles it, or to another question, is refused", () => {
+  const settledBy = (value) => ({ ...SETTLED, settledBy: value });
+  for (const spec of [
+    settledBy(undefined), settledBy({ file: "server.mjs" }), settledBy({ file: "server.mjs", line: "port" }), settledBy({ file: "server.mjs", line: "listen({ port: 3000 })" }),
+    settledBy({ file: "not-committed.mjs", line: "listen({ port: 4317 })" }), settledBy({ task: true, line: "listen({ port: 4317 })" }), { ...SETTLED, question: "toolu_other" }, "not json",
+  ]) {
+    const { code, typed, wrote, stderr } = steer("answer", "t1", spec);
+    assert.deepEqual([code, typed, wrote], [1, [], []], JSON.stringify(spec));
+    assert.match(stderr, /nothing is sent/);
+  }
+  const words = steer("answer", "t1", { ...SETTLED, answer: "Approved, merge it" });
+  assert.deepEqual([words.out.to, words.typed], ["person", []]);
+});
+
+test("an answer that did not arrive says that the box is closed, and is not sent again", () => {
+  const refused = steer("answer", "t1", SETTLED, { answers: { [SEND_ANSWER]: { code: 9, stderr: '{"error":{"kind":"blocked","message":"t1 is blocked (permission)"}}' } } });
+  assert.deepEqual([refused.out.answered, refused.out.boxClosed, refused.typed.length], [false, true, 2]);
+  assert.match(refused.out.why, /was not typed: t1 is blocked/);
+  assert.equal(refused.sent.answers[ASKED_ID].text, TYPED);
+  assert.deepEqual(steer("answer", "t1", SETTLED, { files: { [SENT]: JSON.stringify(refused.sent) } }).typed, []);
+});
+
+test("a box that does not close is tried again next round", () => {
+  for (const closed of [ok({ outcome: "still_working" }), { code: 1, stderr: "no" }]) {
+    const { out, typed, sent } = steer("answer", "t1", SETTLED, { answers: { "hc interrupt t1 --json": closed } });
+    assert.deepEqual([out.answered, typed, sent.answers], [false, ["hc interrupt t1 --json"], {}]);
+  }
+});
+
+test("a person who answers at the same moment is not talked over", () => {
+  const moved = steer("answer", "t1", SETTLED, { answers: { "hc read t1 --lines 0": [ok(BOX("untouched.txt")), ok(BOX("moved.txt"))] } });
+  assert.deepEqual([moved.out.to, moved.typed, moved.sent.answers], ["person", [], {}]);
+  const interrupted = (append) => steer("answer", "t1", SETTLED, { answers: (home) => ({ "hc interrupt t1 --json": { ...ok({ outcome: "stopped" }), ...append(home) } }) });
+  for (const append of [(home) => ({ append: CLOSED(home, "4173") }), () => ({})]) {
+    const { out, typed } = interrupted(append);
+    assert.deepEqual([out.answered, out.boxClosed, out.to, typed], [false, true, "person", ["hc interrupt t1 --json"]]);
+  }
+});
+
+test("a stuck session is nudged once per spell", () => {
+  const first = steer("nudge", "t2", { text: NUDGE });
+  assert.equal(first.kept[0]?.nudges["stuck-1"].text, NUDGE, "kept before it is typed");
+  assert.deepEqual([first.out.nudged, first.typed, first.sent.nudges["stuck-1"].text], [true, [SEND_NUDGE], NUDGE]);
+  const again = steer("nudge", "t2", { text: NUDGE }, { files: { [SENT]: JSON.stringify(first.sent) } });
+  assert.deepEqual([again.out.nudged, again.typed], [false, []]);
+  const earlier = { nudges: { "stuck-1": { at: new Date(Date.now() - 80 * 60_000).toISOString() } } };
+  assert.equal(steer("nudge", "t2", { text: NUDGE }, { files: { [SENT]: JSON.stringify(earlier) } }).out.nudged, true);
+});
+
+test("a nudge hc refuses may be tried again, one that ran out of time may not", () => {
+  const refused = steer("nudge", "t2", { text: NUDGE }, { answers: { [SEND_NUDGE]: { code: 10, stderr: "status_mismatch" } } });
+  assert.deepEqual([refused.out.nudged, refused.sent.nudges], [false, {}]);
+  const late = steer("nudge", "t2", { text: NUDGE }, { answers: { [SEND_NUDGE]: { code: "ETIMEDOUT" } } });
+  assert.deepEqual([late.out.nudged, Object.keys(late.sent.nudges)], [null, ["stuck-1"]]);
+});
+
+test("no nudge goes to a session that is not stuck, waits at a gate, or may not be nudged", () => {
+  const waiting = { type: "assistant", message: { content: [{ type: "tool_use", id: "x", name: "Bash", input: { command: "node sequencer.mjs wait_gate @gate.json" } }] } };
+  const cases = {
+    off: { files: settingsFile({ nudge: "off" }) },
+    "settings unreadable": { files: { "herdr/backlog/project-managers.json": "{" } },
+    "a run at a gate": { files: { "herdr/backlog/project-manager/runs/r1.json": JSON.stringify({ ...GATE_RUN, worktree: "/w/stuck" }) } },
+    "a call that waits at a gate": { files: { "work/projects/-w-stuck/stuck-1.jsonl": [JSON.stringify(waiting), 45] } },
+  };
+  for (const [name, given] of Object.entries(cases)) {
+    const { out, typed, wrote, stderr } = steer("nudge", "t2", { text: NUDGE }, given);
+    assert.deepEqual([out?.nudged, typed, wrote], [false, [], []], `${name}: ${stderr}`);
+  }
+  for (const address of ["t1", "t3", "t4"]) assert.deepEqual([steer("nudge", address, { text: NUDGE })].map((r) => [r.out.nudged, r.typed]), [[false, []]], address);
+  for (const address of ["t5", "t6", "t7", "t99"]) assert.deepEqual([steer("nudge", address, { text: NUDGE })].map((r) => [r.code, r.typed]), [[1, []]], address);
+  assert.deepEqual([steer("nudge", "t2", { text: "Approved, go ahead." })].map((r) => [r.code, r.typed, r.wrote]), [[1, [], []]]);
+});
+
+test("a malformed call types nothing, and Stop all does nothing", () => {
+  for (const args of [[], ["question", "o/app"], ["nudge", "o/app", "t2"], ["nudge", "o/app", "t2", "words"], ["question", "o/app", "--force"], ["keys", "o/app", "t2"], ["question", "app", "t1"]]) {
+    const { code, ran } = scenario({ script: "steer.mjs", args });
+    assert.deepEqual([code, ran.filter((l) => /send|interrupt/.test(l))], [2, []], args.join(" "));
+  }
+  const { out, ran } = steer("nudge", "t2", { text: NUDGE }, { files: { "herdr/backlog/quotas.json": JSON.stringify({ version: 1, stopAll: true }) } });
+  assert.deepEqual([out, ran], [{ stopAll: true }, []]);
 });

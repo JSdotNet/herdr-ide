@@ -62,7 +62,7 @@ const namesIn = (text) => text?.split("\0").filter(Boolean) ?? null;
 // The run and its gate
 // ---------------------------------------------------------------------------
 
-const isAnswered = async (ctx, held) => (await readText(answerPath(ctx.appHome, held))) !== null;
+export const isAnswered = async (ctx, held) => (await readText(answerPath(ctx.appHome, held))) !== null;
 const factsPath = (ctx, held) => managerDecisionPath(ctx.appHome, held).replace(/\.manager\.json$/, ".facts.json");
 const settingsFor = async (ctx, repository) => settingsOf(await readManagers({ read: readText, appHome: ctx.appHome }), repository);
 
@@ -77,7 +77,7 @@ async function waitingRun(ctx, runId) {
 }
 
 // Every run whose file can be read, and the names of those that cannot.
-async function allRuns(ctx) {
+export async function allRuns(ctx) {
   const folder = path.posix.dirname(runPath(ctx.appHome, "x"));
   const names = await fs.readdir(folder).catch((e) => {
     // No folder: no run ever started.
