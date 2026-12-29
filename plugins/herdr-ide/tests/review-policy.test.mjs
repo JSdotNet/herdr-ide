@@ -510,11 +510,11 @@ test("a scout writes only a scratch file in its own folder under the temp folder
 
 test("a scout runs scout.mjs of this plugin with one of its commands and what that takes", () => {
   for (const rest of [
-    "look", "look acme/webshop", "list acme/webshop", `save acme/webshop '@${PICKS}'`, `save acme/webshop "@${PICKS}"`, "later acme/webshop 3", "drop acme/webshop 3",
+    "look", "look acme/webshop", "list acme/webshop", "close acme/webshop", `save acme/webshop '@${PICKS}'`, `save acme/webshop "@${PICKS}"`, "later acme/webshop 3", "drop acme/webshop 3",
     `drop acme/webshop 3 '@${TMP}/${SCOUT_SCRATCH_FOLDER}/reason.txt'`, "shape acme/webshop 12", "look 'acme/.github'", "look jdoe_acme/webshop",
   ]) scoutKeeps(scoutRun(rest));
   for (const rest of [
-    "", "list", "save", "build acme/webshop", "toString acme/webshop", "LOOK acme/webshop", "look webshop", "look acme/..", "look /c/x", "look acme/webshop x", "list acme/webshop 3",
+    "", "list", "save", "build acme/webshop", "toString acme/webshop", "LOOK acme/webshop", "look webshop", "look acme/..", "look /c/x", "look acme/webshop x", "list acme/webshop 3", "close", "close acme/webshop 3",
     "save acme/webshop", `save acme/webshop '${PICKS}'`, `save acme/webshop '@${SCRATCH}'`, `save acme/webshop '@${CLONE}/x.json'`, "save acme/webshop '@picks.json'",
     "later acme/webshop", "later acme/webshop 0", "later acme/webshop x", "later acme/webshop 3 4", `later acme/webshop 3 '@${PICKS}'`, "drop acme/webshop", `drop acme/webshop '@${PICKS}'`,
     "drop acme/webshop 3 because", "shape acme/webshop", "shape acme/webshop 3 4", "look acme/webshop; git push", "look acme/webshop && git push", "look acme/webshop | tee x",
