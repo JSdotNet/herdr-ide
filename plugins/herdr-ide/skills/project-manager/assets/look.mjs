@@ -5,7 +5,7 @@
 // tool that is missing or fails is named in `problems`, and the rest is still read.
 import os from "node:os";
 import { appHomeFrom, repositoryOfOrigin } from "./agent-settings.mjs";
-import { mayNudge, mergeOrder, nudgedAt, pullRequestRow, sentPath, stateKey } from "./decide.mjs";
+import { mayCleanUp, mayNudge, mergeOrder, nudgedAt, pullRequestRow, sentPath, stateKey } from "./decide.mjs";
 import { isRepository, runGh } from "./github-accounts.mjs";
 import * as files from "./json-files.mjs";
 import { readManagers, settingsOf } from "./manager-settings.mjs";
@@ -58,7 +58,7 @@ async function look(given) {
   const order = mergeOrder(pullRequests ?? []);
   return {
     stopAll: false, repository, at: new Date(now).toISOString(),
-    settings: { questions: settings.questions, nudge: mayNudge(settings) ? "on" : "off", paceMinutes: settings.paceMinutes, stuckMinutes: settings.stuckMinutes, problems: settings.problems },
+    settings: { questions: settings.questions, nudge: mayNudge(settings) ? "on" : "off", cleanup: mayCleanUp(settings) ? "on" : "off", paceMinutes: settings.paceMinutes, stuckMinutes: settings.stuckMinutes, problems: settings.problems },
     state: stateKey({ sessions, pullRequests, order, problems: told }),
     sessions, pullRequests: pullRequests?.map(({ files, filesComplete, ...row }) => row) ?? null, suggestedMergeOrder: order, problems: told,
   };

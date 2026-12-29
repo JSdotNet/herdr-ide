@@ -1,5 +1,6 @@
 // The repository's sessions as herdr lists them, read once for look.mjs, which reports them, and
-// steer.mjs, which answers or nudges one: both hold the same terminals to be its sessions. It only
+// steer.mjs, which answers or nudges one: both hold the same terminals to be its sessions. cleanup.mjs
+// shares its reads. It only
 // reads: `hc ls`, `hc get`, `git rev-parse`, `git remote get-url`, and Claude's own files.
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
@@ -7,7 +8,7 @@ import { claudeFolders, repositoryOfOrigin, settingsFrom, settingsPath } from ".
 import { agentSkillsOf, conversationsOf, inRepository, isSession, lastActivity, lastReply, sessionRow } from "./decide.mjs";
 import { skillChoicesFrom, sourcesPath } from "./sources-settings.mjs";
 
-const LIMIT_MS = { hc: 15_000, git: 15_000, gh: 60_000 };
+const LIMIT_MS = { hc: 15_000, git: 15_000, gh: 60_000, docker: 60_000, "herdr-app": 15_000 };
 const AT_ONCE = 6;
 
 // The programs that could not be started.
@@ -53,7 +54,7 @@ export const git = async (folder, ...args) => {
   return r.code === 0 ? firstLine(r.stdout) || null : null;
 };
 
-async function folderFacts(cwd) {
+export async function folderFacts(cwd) {
   const common = await git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
   return { cwd, common, origin: common ? repositoryOfOrigin(await git(cwd, "remote", "get-url", "origin")) : null };
 }
@@ -82,14 +83,18 @@ async function transcriptOf(folders, id, cwd) {
   return null;
 }
 
-// The Claudes the account folders list as running, as [{ sessionId, cwd }], from sessions/<pid>.json.
-async function runningIn(folders) {
+// Claude's folder of every account.
+export const claudeFoldersOf = async (appHome, home) => claudeFolders(settingsFrom(await readText(settingsPath(appHome)), { home }), home);
+
+// The Claudes the account folders list as running, as [{ sessionId, cwd, pid }], from
+// sessions/<pid>.json. One that was killed leaves its file.
+export async function runningIn(folders) {
   const out = [];
   for (const folder of folders) {
     // A folder without a list adds nothing: the terminal's own label is then used.
     for (const name of await fs.readdir(`${folder}/sessions`).catch(() => [])) {
       const one = name.endsWith(".json") ? parsed(await readText(`${folder}/sessions/${name}`)) : null;
-      if (one) out.push({ sessionId: one.sessionId, cwd: one.cwd });
+      if (one) out.push({ sessionId: one.sessionId, cwd: one.cwd, pid: one.pid });
     }
   }
   return out;
@@ -119,7 +124,7 @@ export async function readSessions(repository, { appHome, home, own, now, stuckM
     if (!terminal && !`${r.stdout}${r.stderr}`.includes('"not_found"')) failed(r, `hc get ${t.address}`);
     return terminal;
   });
-  const claude = claudeFolders(settingsFrom(await readText(settingsPath(appHome)), { home }), home);
+  const claude = await claudeFoldersOf(appHome, home);
   const running = await runningIn(claude);
   const agentSkills = agentSkillsOf(skillChoicesFrom(await readText(sourcesPath(appHome))));
   return each(terminals.filter((t) => isSession(t, own, agentSkills)), async (terminal) => {
