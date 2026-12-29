@@ -9,7 +9,8 @@ import { skillsFrom } from "./sources-settings.js";
 import { NEW_SESSION_COMMAND } from "../backlog-area/buttons.js";
 import { NEW_SESSION_FOLDER as TAKEN_FOLDER } from "../backlog-sessions/sessions.js";
 import { settingsFrom } from "./agent-settings.js";
-import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, RANK, REPOSITORY_LABEL, UNREAD, agentSkillsOf, deliveryStateOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, reasonOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, sessionIdOf, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersFound, ownerNameOf, planTagOf, progressOf, providerIconOf, providerOf, pullRequestLook, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, RANK, REPOSITORY_LABEL, UNREAD, agentSkillsOf, deliveryStateOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, reasonOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, sessionIdOf, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersFound, ownerNameOf, progressOf, providerIconOf, providerOf, pullRequestLook, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { planTagOf } from "./plan-session.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 

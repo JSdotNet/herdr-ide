@@ -27,8 +27,8 @@ Three things hold for these components that the picture cannot show:
   [kind of data](adr/0007-backlog-as-a-setting.md) each Backlog tool belongs to from `sources-settings.js`, a second
   one, and calls none for a kind that is off.
 - **The launcher marks review sessions and unattended sessions.** The hooks read that mark. A review
-  session stays read-only, and a session not marked as unattended asks the person before it opens a
-  pull request.
+  session stays read-only. A session without the mark asks the person before it opens a pull request,
+  unless its own prompt gave it a plan to run.
 
 The model is written by hand, because a generator could not find these relations in the code. The mods never
 import each other: they meet through files, herdr's shared state and commands. A new mod is therefore
@@ -54,3 +54,4 @@ in `mods/`.
 | Error Reporter | `scripts/report-errors.mjs`, `scripts/error-record.mjs`, `scripts/error-draft.mjs`, `scripts/error-file.mjs`, and `unexpected.js` in each mod but `backlog-shaping` |
 | Review Skills | `skills/pr-walkthrough`, `skills/pr-review` |
 | Project Manager Skill | `skills/project-manager` |
+| Session Host Skill | `skills/session-host` |

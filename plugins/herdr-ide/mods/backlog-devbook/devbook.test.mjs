@@ -1,7 +1,8 @@
 // node --test devbook.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chapterName, followedAddress, tabAddress, isManager, planTagOf, sessionKindOf, groupOf, noteSection, repositoryOfRemote, slugOf, treeOf } from "./devbook.js";
+import { chapterName, followedAddress, tabAddress, isManager, sessionKindOf, groupOf, noteSection, repositoryOfRemote, slugOf, treeOf } from "./devbook.js";
+import { planTagOf } from "./plan-session.js";
 
 test("the followed terminal: the menu's pick while it lives, else the focused agent", () => {
   const live = new Set(["t1", "t2"]);

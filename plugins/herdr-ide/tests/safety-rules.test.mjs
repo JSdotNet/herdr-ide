@@ -22,6 +22,12 @@ const RULES = [
     on: "if (!opensPullRequest(command)) return null;", off: "return null;",
   },
   {
+    rule: "only a prompt that gives a session a plan lets it open a pull request unasked",
+    file: "hooks/pr-policy.mjs", tests: "tests/pr-policy.test.mjs",
+    guard: "text that gives the session no plan still asks",
+    on: "return PLAN_COMMAND.test(prompt) || STEP_BRIEF.test(prompt);", off: 'return prompt.includes("/devbook-plan:execute-plan");',
+  },
+  {
     rule: "a review session stays read-only",
     file: "hooks/review-policy.mjs", tests: "tests/review-policy.test.mjs",
     guard: "a review session is refused",

@@ -57,6 +57,7 @@ related: [.devbook/architecture/02-constraints.md#optional-plugins, .devbook/arc
 - the launcher, `bin/start-claude.ps1` in herdr's app home, and the `# accepts:` lines that name its options;
 - the settings files `agent-settings.json` and `quotas.json`;
 - the plan file, which `execute-plan` writes and the IDE reads;
+- the skill `session-host`, found by the name `devbook.session-host@1`, and the answers it gives by that contract;
 - the line a note on a change sends to a session;
 - the terminal labels `backlog.agent`, `backlog.entry`, `backlog.repository`, `backlog.request` and `claude.session`.
 
