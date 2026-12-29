@@ -1,0 +1,218 @@
+// What scout.mjs concludes from what it read, free of files and processes so tests/scout.test.mjs can
+// hold it: what a transcript holds, and which issues, folders, workflows, tool calls and recorded
+// errors are candidates for a suggestion. A candidate is { key, kind, subject, occurrences, evidence };
+// its key stays the same from round to round.
+import { createHash } from "node:crypto";
+import { programOf } from "./shell-program.mjs";
+
+// An open issue is a candidate by itself; everything else needs this many separate occurrences.
+export const ENOUGH = 3;
+// How much higher than the repository's own a folder's share of fixes must be.
+export const RATE = 1.5;
+// How many failed runs or sessions a candidate names, the newest; `occurrences` counts them all.
+export const NAMED = 5;
+export const PROMPTS_MAX = 200;
+export const PROMPT_LENGTH = 300;
+
+const TITLE_LENGTH = 200;
+const FAILED_RUN = new Set(["failure", "timed_out", "startup_failure"]);
+
+const cut = (text, length) => (text.length > length ? `${text.slice(0, length - 1)}…` : text);
+const short = (text) => cut(String(text ?? "").replace(/\s+/g, " ").trim(), TITLE_LENGTH);
+const newest = (times) => times.filter(Boolean).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? "";
+const newestFirst = (a, b) => Date.parse(b.at) - Date.parse(a.at);
+const byCount = (a, b) => b.occurrences - a.occurrences || (a.key < b.key ? -1 : 1);
+
+// --- issues, pull requests and workflow runs -----------------------------------------------------
+
+const labelsOf = (item) => (item.labels ?? []).map((l) => l.name);
+
+export const issueRow = (issue) => ({ number: issue.number, title: short(issue.title), labels: labelsOf(issue), url: issue.url ?? null });
+
+export const issueCandidates = (open) => open.map((issue) => ({
+  key: `issue:${issue.number}`, kind: "issue", subject: short(issue.title), occurrences: 1, evidence: issueRow(issue),
+}));
+
+export const isFix = (pr) => /^\s*fix(e[sd])?\b/i.test(pr.title ?? "") || labelsOf(pr).some((l) => l.toLowerCase() === "bug");
+
+// Every folder a file is in, the repository's root left out.
+function foldersOf(file) {
+  const parts = file.split("/").slice(0, -1);
+  return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
+}
+
+// The folders that needed more repairs than the rest. `pullRequests`: [{ number, title, labels, files }].
+export function folderCandidates(pullRequests) {
+  const fixes = new Set(pullRequests.filter(isFix));
+  const touching = new Map();
+  for (const pr of pullRequests) {
+    for (const folder of new Set(pr.files.flatMap(foldersOf))) touching.set(folder, [...(touching.get(folder) ?? []), pr]);
+  }
+  const found = [...touching].map(([folder, touched]) => ({ folder, touched, fixes: touched.filter((pr) => fixes.has(pr)) }))
+    .filter((f) => f.fixes.length >= ENOUGH && f.fixes.length * pullRequests.length >= RATE * fixes.size * f.touched.length);
+  // A folder that holds every fix of its parent has at least the parent's share, so it is here too.
+  const same = (a, b) => a.fixes.length === b.fixes.length && a.fixes.every((pr) => b.fixes.includes(pr));
+  const deepest = found.filter((f) => !found.some((d) => d.folder.startsWith(`${f.folder}/`) && same(d, f)));
+  return deepest.map((f) => ({
+    key: `folder:${f.folder}`, kind: "folder", subject: f.folder, occurrences: f.fixes.length,
+    evidence: {
+      fixes: f.fixes.map((pr) => ({ number: pr.number, title: short(pr.title) })), pullRequests: f.touched.length,
+      repository: { fixes: fixes.size, pullRequests: pullRequests.length },
+    },
+  })).sort(byCount);
+}
+
+export const hasFailed = (run) => FAILED_RUN.has(run.conclusion);
+
+export function workflowCandidates(runs) {
+  const names = [...new Set(runs.map((r) => r.workflowName))];
+  return names.map((name) => ({ name, all: runs.filter((r) => r.workflowName === name) }))
+    .map(({ name, all }) => ({ name, all, failed: all.filter(hasFailed) }))
+    .filter(({ failed }) => failed.length >= ENOUGH)
+    .map(({ name, all, failed }) => ({
+      key: `workflow:${name}`, kind: "workflow", subject: name, occurrences: failed.length,
+      evidence: { runs: all.length, failed: failed.map((r) => ({ url: r.url, branch: r.headBranch, at: r.updatedAt })).sort(newestFirst).slice(0, NAMED) },
+    })).sort(byCount);
+}
+
+// --- transcripts ---------------------------------------------------------------------------------
+
+// An answer that says the call was refused or skipped: the call itself did not fail.
+const NOT_RUN = /^\s*(<tool_use_error>)?\s*(The user doesn't want to|\[Tool call skipped|\[Request interrupted|Cancelled: parallel tool call)/;
+
+const textOf = (content) => (typeof content === "string" ? content : (Array.isArray(content) ? content : [])
+  .filter((b) => b?.type === "text").map((b) => b.text).join("\n"));
+
+// Whether Claude Code says the person sent this. A line without any of its marks is from a version
+// that had none yet.
+function sentByPerson(line) {
+  if (line.isMeta || line.isSidechain || line.isCompactSummary || line.nestedSession) return false;
+  if (line.hostSaysNotTyped || line.textNotTyped || line.mayNotBeTyped) return false;
+  if (line.origin) return line.origin.kind === "human";
+  return !line.turnOrigin && !line.rowSource && !line.promptSource;
+}
+
+// What the person typed of a line's text: without what Claude Code or herdr put around it, and with a
+// command as they typed it. Empty for a command's output, a message another session sent with
+// `hc send`, and a line herdr itself typed.
+export function typedText(text) {
+  const own = String(text ?? "")
+    .replace(/<(system-reminder|artifact-view-context|hc|local-command-[a-z]+|bash-std(?:out|err)|task-notification|agent-message)(\s[^>]*)?>[\s\S]*?<\/\1>/g, "")
+    .replace(/<command-message>[\s\S]*?<\/command-message>/g, "")
+    .replace(/<command-name>([\s\S]*?)<\/command-name>/g, "$1 ")
+    .replace(/<(command-args|bash-input)>([\s\S]*?)<\/\1>/g, "$2")
+    .replace(/\s+/g, " ").trim();
+  return /^(\[Request interrupted|Caveat: The messages below|A review note waits on|<[a-z][\w-]*[\s>])/.test(own) ? "" : cut(own, PROMPT_LENGTH);
+}
+
+export const newTranscript = (session) => ({ session, calls: [], failed: new Set(), prompts: [] });
+
+// Adds one parsed line to what a transcript holds. `prompts`: whether to take what the person typed.
+export function addLine(into, line, { prompts = false } = {}) {
+  const content = line?.message?.content;
+  const blocks = Array.isArray(content) ? content : [];
+  if (line?.type === "assistant") {
+    for (const b of blocks) {
+      if (b?.type === "tool_use") into.calls.push({ id: b.id, tool: b.name, program: programOf(b.name, b.input), at: line.timestamp });
+    }
+    return;
+  }
+  if (line?.type === "user" && blocks.some((b) => b?.type === "tool_result")) {
+    for (const b of blocks) if (b?.type === "tool_result" && b.is_error && !NOT_RUN.test(textOf(b.content))) into.failed.add(b.tool_use_id);
+    return;
+  }
+  if (!prompts) return;
+  // A message sent while Claude was working is an attachment line.
+  const queued = line?.type === "attachment" && line.attachment?.type === "queued_command" ? line.attachment : null;
+  if (queued ? queued.origin?.kind !== "human" || !sentByPerson({ ...line, ...queued }) : line?.type !== "user" || !sentByPerson(line)) return;
+  const text = typedText(textOf(queued ? queued.prompt : content));
+  if (text) into.prompts.push({ session: into.session, at: line.timestamp, text });
+}
+
+// The calls of all transcripts since `since`, each once: a session made from another one carries that
+// one's lines.
+function callsIn(transcripts, since) {
+  const calls = new Map();
+  for (const t of transcripts) {
+    for (const call of t.calls) {
+      if (Date.parse(call.at) < since) continue;
+      const held = calls.get(call.id) ?? { ...call, session: t.session, failed: false };
+      held.failed ||= t.failed.has(call.id);
+      calls.set(call.id, held);
+    }
+  }
+  return [...calls.values()];
+}
+
+const grouped = (items, keyOf) => {
+  const groups = new Map();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  return [...groups];
+};
+
+// Calls and failed calls per tool, and the kinds of call that failed in enough sessions. A kind is
+// the tool, and for a shell also the program that decided how the command ended; a shell call whose
+// program cannot be told counts for the tool alone. No text of a call is kept, since a transcript may
+// be another Claude account's.
+export function toolsFrom(transcripts, { since = 0 } = {}) {
+  const calls = callsIn(transcripts, since);
+  const tools = grouped(calls, (c) => c.tool)
+    .map(([tool, of]) => ({ tool, calls: of.length, failed: of.filter((c) => c.failed).length }))
+    .sort((a, b) => b.failed - a.failed || b.calls - a.calls || (a.tool < b.tool ? -1 : 1));
+  const known = calls.filter((c) => c.program !== null);
+  const candidates = grouped(known, (c) => (c.program ? `${c.tool}: ${c.program}` : c.tool)).flatMap(([subject, of]) => {
+    const failed = of.filter((c) => c.failed);
+    const sessions = [...new Set(failed.sort(newestFirst).map((c) => c.session))];
+    if (sessions.length < ENOUGH) return [];
+    return [{ key: `tool:${subject}`, kind: "tool", subject, occurrences: sessions.length, evidence: { calls: of.length, failed: failed.length, sessions: sessions.slice(0, NAMED) } }];
+  }).sort(byCount);
+  return { tools, candidates, lastFailure: newest(calls.filter((c) => c.failed).map((c) => c.at)) };
+}
+
+// The newest prompts of all transcripts, newest first, each once.
+export function promptsFrom(transcripts, { since = 0 } = {}) {
+  const all = new Map();
+  for (const p of transcripts.flatMap((t) => t.prompts)) {
+    const key = `${p.at} ${p.text}`;
+    if (Date.parse(p.at) >= since && !all.has(key)) all.set(key, p);
+  }
+  return [...all.values()].sort(newestFirst).slice(0, PROMPTS_MAX);
+}
+
+// --- token use and recorded errors ---------------------------------------------------------------
+
+// Token use per model from the rows of Agent Usage's history, from day `from` (YYYY-MM-DD) on.
+export function tokensFrom(rows, from) {
+  const sum = (of, field) => of.reduce((n, r) => n + (Number(r[field]) || 0), 0);
+  return grouped(rows.filter((r) => r.d >= from), (r) => String(r.model)).map(([model, of]) => ({
+    model, replies: sum(of, "n"), input: sum(of, "in"), output: sum(of, "out"), cacheRead: sum(of, "cr"), cacheWrite: sum(of, "cw"),
+  })).sort((a, b) => b.output - a.output);
+}
+
+// `errors`: the `errors` of the error reporter's index, by fingerprint.
+export const errorCandidates = (errors) => Object.entries(errors).filter(([, e]) => e.count >= ENOUGH).map(([fingerprint, e]) => ({
+  key: `error:${fingerprint}`, kind: "error", subject: short(`${e.component}: ${e.message}`), occurrences: e.count,
+  evidence: { component: e.component, operation: e.operation, firstSeen: e.firstSeen, lastSeen: e.lastSeen },
+})).sort(byCount);
+
+// --- the state -----------------------------------------------------------------------------------
+
+// A short text that differs when a source has something new. It holds each source's newest moment and
+// not its rows, so nothing changes when the oldest ones drop out. A successful tool call is not new:
+// a project manager in the same repository makes some every round. Token use is left out, because it
+// only supports what the others show. A source that could not be read (null) differs too, once.
+export function stateKey({ issues, pullRequests, runs, lastFailure, prompts, errors }) {
+  const held = [
+    issues && newest(issues.map((i) => i.updatedAt)),
+    pullRequests && newest(pullRequests.map((p) => p.mergedAt)),
+    runs && newest(runs.filter((r) => r.status === "completed").map((r) => r.updatedAt)),
+    lastFailure,
+    newest(prompts.map((p) => p.at)),
+    errors && newest(Object.values(errors).map((e) => e.lastSeen)),
+  ];
+  return createHash("sha256").update(JSON.stringify(held)).digest("hex").slice(0, 12);
+}

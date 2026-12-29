@@ -22,6 +22,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
                 errorReporter = component "Error Reporter" "Once the person switched it on, keeps the IDE's own errors on this machine and files a redacted issue for each one." "Node.js"
                 reviewSkills = component "Review Skills" "Walk the person through a pull request, and draft remarks on it." "Claude Code skills, Node.js"
                 projectManagerSkill = component "Project Manager Skill" "Watches one repository's sessions and pull requests, and reports on them without Backlog." "Claude Code skill, Node.js"
+                scoutSkill = component "Scout Skill" "Counts what keeps going wrong in one repository: its issues, pull requests, CI runs and Claude sessions." "Node.js"
             }
 
             board = container "herdr-board" "The sample app: a board of cards to rehearse plan runs on." "HTML, JavaScript, Node.js"
@@ -64,6 +65,10 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         system.ide.needsYou -> system.ide.layout "Reads the sources the person set" "file in herdr's app home"
         system.ide.toolPanes -> system.ide.layout "Reads the sources the person set" "file in herdr's app home"
         system.ide.queue -> system.ide.layout "Reads the sources the person set" "file in herdr's app home"
+        system.ide.scoutSkill -> claude "Reads the calls, failures and typed prompts in the transcripts" "file system"
+        system.ide.scoutSkill -> system.ide.layout "Reads Stop all and the accounts the person set" "files in herdr's app home"
+        system.ide.scoutSkill -> system.ide.usage "Reads the token history" "file"
+        system.ide.scoutSkill -> system.ide.errorReporter "Reads the recorded errors, for this repository alone" "file in herdr's app home"
         system.ide.projectManagerSkill -> system.ide.toolPanes "Reads and resolves a note left on its session" "Node.js"
         claude -> system.board "Changes the app in a rehearsed plan run"
 
@@ -97,6 +102,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         system.ide.sessionViews -> github "Reads the session's pull request" "gh"
         system.ide.reviewSkills -> github "Reads one pull request" "gh"
         system.ide.projectManagerSkill -> github "Reads the repository's open pull requests" "gh"
+        system.ide.scoutSkill -> github "Reads issues, merged pull requests and CI runs" "gh"
         system.ide.reviewSkills -> system.ide.reviews "Hands over the walkthrough and the drafted remarks" "files in herdr's app home"
         system.ide.reviews -> system.ide.toolPanes "Hands over the fetched pull request for its diff"
 

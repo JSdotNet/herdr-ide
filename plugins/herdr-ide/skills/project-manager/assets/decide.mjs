@@ -2,9 +2,11 @@
 // tests/project-manager.test.mjs can hold it: which terminals are a repository's sessions, which of
 // them wait on the person or may be stuck, how a pull request stands, and a merge order.
 import { createHash } from "node:crypto";
+import { inRepository, repositoryNameOf } from "./in-repository.mjs";
 import { argvWords, loopsOneOf } from "./loop-skill.mjs";
 import { JOBS, OFF } from "./sources-settings.mjs";
 
+export { inRepository, repositoryNameOf };
 export const STUCK_MS = 30 * 60_000;
 // `gh pr view` names at most this many of a pull request's changed files.
 export const FILES_MAX = 100;
@@ -12,27 +14,6 @@ export const FILES_MAX = 100;
 const slashed = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 const lower = (v) => String(v ?? "").toLowerCase();
 const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
-
-// The repository name of a folder, by the rules of repositoryOf in mods/backlog-projects/projects.js;
-// the tests hold the two equal. `common` is git's common dir, null when git did not answer.
-export function repositoryNameOf(cwd, common = null) {
-  const git = slashed(common).split("/").filter(Boolean);
-  if (git.at(-1) === ".git" && git.length > 1) return git.at(-2);
-  if (git.at(-1)?.endsWith(".git")) return git.at(-1).slice(0, -4) || null;
-  const parts = slashed(cwd).split("/").filter(Boolean);
-  const claude = parts.lastIndexOf(".claude");
-  if (claude > 0 && parts[claude + 1] === "worktrees") return parts[claude - 1];
-  const worktrees = parts.lastIndexOf("worktrees");
-  if (worktrees >= 0 && parts.length >= worktrees + 4) return parts[worktrees + 2];
-  return parts.at(-1) ?? null;
-}
-
-// Whether a folder belongs to `repository` (owner/name): by its origin on GitHub when it has one,
-// else by its folder's name alone.
-export function inRepository(repository, { cwd, common = null, origin = null }) {
-  if (origin) return lower(origin) === lower(repository);
-  return lower(repositoryNameOf(cwd, common)) === lower(String(repository).split("/").pop());
-}
 
 // The skills a long-running agent runs under /loop, for one whose label is missing: what each job
 // starts as, and with agentSkillsOf also what the person set it to (`choices`, ./sources-settings.mjs
