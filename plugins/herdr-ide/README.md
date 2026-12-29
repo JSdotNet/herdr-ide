@@ -280,6 +280,53 @@ Another skill can take its place, named in [Sources](#skills). It gets this from
 | Notes | It handles the notes left on its own session: a typed line that opens *A review note waits on* and names the commands that read and resolve the note. |
 | Stop all | It does nothing while `stopAll` is `true` in `<herdr app home>/backlog/quotas.json` ([Pickup quotas](#pickup-quotas)). A missing or unreadable file stops nothing. |
 
+## The scout's script
+
+`skills/scout/assets/scout.mjs` reads one repository and names what may be worth improving there. It is
+the first part of the scout ([ADR 0007](../../.devbook/architecture/adr/0007-backlog-as-a-setting.md)): the
+skill that judges and reports what it finds does not exist yet.
+
+```text
+node skills/scout/assets/scout.mjs look <owner/name>
+```
+
+It prints JSON and writes no file. Without a name it takes the folder's `origin`. It reads the last 90 days:
+
+| Source | What it takes |
+| --- | --- |
+| Issues | The open ones, however old, and those closed since |
+| Pull requests | The newest 200 merged into the default branch, with their files. A plan's change counts once, when the plan's branch lands |
+| CI | The last 200 workflow runs |
+| Claude sessions | Calls and failed calls per tool, sub-agents' included, from every Claude folder of [the accounts](#agents). No text of a call is passed on |
+| Prompts | The newest 200 the person typed, each cut at 300 characters, from the Claude folder it runs under alone |
+| Token use | The repository's rows of Agent Usage's history, as support only |
+| Recorded errors | [The error reporter](#error-reports)'s index, for JSdotNet/herdr-ide alone |
+
+`candidates` holds what it concludes, each with a stable `key`, its `occurrences` and its `evidence`:
+
+| Kind | A candidate when |
+| --- | --- |
+| `issue` | It is open |
+| `folder` | Three merged fixes touch it, and its share of fixes is at least 1.5 times the repository's. A parent that rests on the same fixes is left out |
+| `workflow` | It failed three times. The newest five runs are named |
+| `tool` | The same kind of call failed in three sessions. The newest five are named. A shell call's kind is the program that decided how the command ended, such as `git push` |
+| `error` | It was recorded three times |
+
+A fix is a title that opens with `fix`, or the label `bug`. Requests the person repeats are not counted:
+the prompts are passed on for the skill to judge.
+
+- `state` changes only when a source has something new. A successful tool call and token use are not
+  new, and the scout's own session is left out. A source that cannot be read changes it too.
+- `problems` names a missing or failing `gh`, `git`, GitHub login, Claude folder or transcript. What
+  GitHub would have given is `null`, and the rest is still read.
+- While [Stop all](#pickup-quotas) is on it prints `stopAll: true` and reads nothing else.
+
+It runs only `git rev-parse`, `git remote get-url`, `gh auth token`, `gh repo view`, `gh issue list`,
+`gh pr list`, `gh run list` and a `gh api` read of a pull request's files, the `gh` ones as
+[the account chosen for the repository](#github-account-per-repository).
+`tests/scout.test.mjs` fails on any other command and on any file written. It reads every transcript of the
+90 days each time: 6 seconds for 0.3 GB, about 50 for a repository with 18 GB.
+
 ## Install
 
 Under herdr, inside a Claude Code session:
