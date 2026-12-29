@@ -13,6 +13,8 @@ The flow-runner invokes you once per operation and reads your answer as a tool's
    - `complete_step` on Scope: `kind`, the kind Scope derived, and as `output` Scope's whole summary, every unchaptered criterion included.
    - `complete_step` on the ready check: as `output` its whole summary, with each criterion it recorded as unchaptered, or that there is none.
 
+   - `complete_step` on Spec Check: as `output` its whole summary, with the path of the marked `trace.json`. On Review, Build & Test and Verify: as `output` the whole summary, with the captures it names.
+
    Never shorten or reword an `output`: it decides who may approve.
 2. **Run** `node <this skill>/assets/sequencer.mjs <operation> @<that file>` in the run's worktree. Give `wait_gate` a shell timeout of 10 minutes, since it waits up to 9, and any other operation 3.
 3. **Answer.**

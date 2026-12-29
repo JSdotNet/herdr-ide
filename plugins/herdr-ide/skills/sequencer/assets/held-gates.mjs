@@ -6,7 +6,8 @@
 //                                           stands at: delivery's own fields, `at` the time it got there,
 //                                           `visit` this visit's number; null between gates
 //   decisions/<runId>.<visit>.manager.json  the project manager's decision, which only it writes:
-//                                           { gate, decision, note, provider, model, at }
+//                                           { gate, decision, note, provider, model, at }, and in an
+//                                           approval `head`, the commit it approves
 //   decisions/<runId>.<visit>.answer.json   the answer that stands, written once by sequencer.mjs
 //   ticks/<owner>__<name>.json              { repository, at, paceMinutes }, the project manager's last round
 

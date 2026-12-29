@@ -301,6 +301,18 @@ test("a decision without its provider, model, gate or a time in this visit does 
   }
 });
 
+test("an approval of another commit than the worktree's does not count", async (t) => {
+  const w = world(t, gated());
+  w.settings(HANDED_OVER);
+  w.tick();
+  const runId = await atGate(w);
+  w.decide(runId, { decision: "approve", head: "0".repeat(40) });
+  assert.equal((await w.call("wait_gate", { runId, gate: "pv" })).waitsOn, "project-manager");
+  w.now = NOW;
+  w.decide(runId, { decision: "approve", head: w.git("rev-parse", "HEAD") });
+  assert.equal((await w.call("wait_gate", { runId, gate: "pv" })).decision, "approve");
+});
+
 test("wait_gate waits 9 minutes for the project manager, then answers pending", async (t) => {
   const w = world(t, gated());
   w.settings(HANDED_OVER);

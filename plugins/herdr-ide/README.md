@@ -233,9 +233,9 @@ and its head commit, an empty one too, and `read` answers `reviewed`: `none`, `c
 ## A project manager skill
 
 `skills/project-manager` is the IDE's own project manager, for a person without Backlog. It watches
-one repository and reports; it decides nothing. Backlog's
+one repository, decides [the gates the person handed to it](#the-gates-it-decides), and reports. Backlog's
 [project manager](https://github.com/JSdotNet/Backlog/blob/main/plugins/backlog-herdr/README.md#the-project-manager)
-is the larger one, which also answers questions and decides gates. Start it in a Claude Code session in
+is the larger one, which also answers questions and decides the gates Backlog holds. Start it in a Claude Code session in
 the repository's clone folder, or from the [Projects](#projects) menu, which starts it where Backlog is
 not set up, or once it is chosen in [Sources](#skills):
 
@@ -243,15 +243,17 @@ not set up, or once it is chosen in [Sources](#skills):
 /loop /herdr-ide:project-manager <owner/name>
 ```
 
-Without a name it takes the folder's `origin`, and without an interval it looks every 30 minutes. Each
-round reports in at most five lines, and in one when nothing changed:
+Without a name it takes the folder's `origin`, and without an interval it looks at the pace set on the
+[Factory tab](#the-factory-tab), 30 minutes by default. Each round reports in at most five lines and one
+per gate, and in one when nothing changed:
 
 - the sessions that wait on the person, stopped on an error included, with what herdr says they wait on;
 - the sessions that may be stuck: their turn is under way, and their transcript, their sub-agents'
   included, was silent for 30 minutes;
 - the open pull requests, with their failing or pending checks and conflicts by name;
 - a suggested merge order for the ready ones: no draft, no conflict and no check failing or pending.
-  Those that change the same files come last. A pull request without any check counts as ready.
+  Those that change the same files come last. A pull request without any check counts as ready;
+- each gate it approved, cleared or left to the person, with the reason.
 
 `assets/look.mjs <owner/name>` does every read of a round and prints JSON. It writes no file and runs
 only `hc ls`, `hc get`, `git rev-parse`, `git remote get-url`, `gh auth token`, `gh pr list` and
@@ -262,11 +264,51 @@ label, which that menu does list: long-running agents, review sessions and its o
 one [set](#skills) in `<herdr app home>/backlog/sources.json`, by the rule the Projects menu and the Activity pane use too
 (`mods/backlog-projects/loop-skill.js`). A folder belongs to the repository its
 `origin` names, or without one to the repository named like the folder. `tests/project-manager.test.mjs`
-fails on any other command and on any file written.
+fails on any other command, on any file `look.mjs` writes, and on any file `gates.mjs` writes but its own
+three.
 
-It never answers a session, starts or stops one, writes to GitHub, or changes a file or branch. The one
-thing it changes is a [note](#chapter-notes) the person left on its own session: it answers the note and
-resolves it when the repository's files settle it, and leaves it open otherwise.
+It never answers a session, starts or stops one, writes to GitHub, or changes a file or branch. Beside its
+gates it changes one thing, a [note](#chapter-notes) the person left on its own session: it answers the note
+and resolves it when the repository's files settle it, and leaves it open otherwise.
+
+### The gates it decides
+
+`assets/gates.mjs` is the only way a project manager, this one or Backlog's, decides a gate that
+[the sequencer](#the-sequencer-skill) holds. Its commands are a contract with
+[Backlog](https://github.com/JSdotNet/Backlog): change one there too. Each prints one JSON value with exit
+code 0; exit code 1 is a refusal in one line, such as a run that waits at no gate, and 2 a malformed call.
+While [Stop all](#pickup-quotas) is on, each answers `{ "stopAll": true }` and writes nothing.
+
+| Command | What it does | Answer |
+| --- | --- | --- |
+| `list <owner/name> [<minutes>]` | Writes the tick, with the pace of the settings or the loop's own interval in minutes | `{ repository, settings, gates, problems }`. A gate is `{ run, title, worktree, branch, gate, kind, since, route, why, decided }`: `route` is `manager` or `person`, with `why` for the person, and `decided` holds the decision that already counts, or `null` |
+| `facts <run>` | Makes the checks below at Personal Validation, and keeps the head commit they were made at | `route`, `why`, `head`, `branch`, `base`, `pr`, `files`, `proof`, `failures`, `pending`, `judge`, `judgeModel`, `brief`, `runFile`. `judge` `true`: nothing failed, so have it judged. `pending` `true`: checks still run, or in its first 15 minutes at the gate the run still commits, pushes or waits for its first check, so look again later |
+| `decide <run> [@<file>]` | Makes the checks again. Approves when the route is `manager`, nothing failed, the head commit is the one of `facts`, and the judge's answer in the file approves. Otherwise it leaves the gate to the person | `{ run, gate, decision: "approve", note }` or `{ run, gate, decision: "person", reasons }`. Never `revise` or `decline` |
+| `fact <run> cleared` | Clears a gate that checks a fact. It reads the checks itself for `pr-checks`, and takes the caller's word for the other kinds | `{ run, gate, kind, cleared, reasons }`; `cleared` `false`: the checks are not green |
+
+`facts` fails, with one reason each, on:
+
+- **A protected path:** `.devbook/config.json`, `.github/workflows/**`, `LICENSE`, `LICENSE.*`, `infra/**`,
+  `**/*.bicep`, and the person's own protected paths. A glob takes `*`, `**` and `?`, covers all under a folder
+  it names, and ignores case. One with braces or brackets cannot be read, so it fails too.
+- **A devbook file** other than `.devbook/domain/**/requirements*.md` and `.devbook/domain/**/*invariants*.md`,
+  and any `flow-spec` run.
+- **The build:** a check of the open pull request that is not green, a pull request where no check succeeded, or
+  one at another commit than the worktree. A run whose last Review, Build & Test, Verify or ready check ended
+  badly fails whatever its pull request says. Without a pull request: Review not `clean`, Build & Test not `green` or
+  Verify not `passed` since the last Implement.
+- **The proof:** no `trace.json` of the run's own Spec Check, one of another branch, commit or base, or a spec
+  it marks that is not `passed` or carries an error.
+- **An unchaptered criterion** recorded by Scope or the ready check.
+- **What it cannot tell:** a worktree, branch, target or change it cannot read, or work not committed.
+
+The judge starts in a fresh context, on the judge model of the Factory tab, with `assets/gate-judge.md`. Its
+answer is `{ run, head, approve, scope, evidence, reasons, settledBy, provider, model }`. It approves only with
+the `run` and `head` that `facts` gave, `approve`, `scope` and `evidence` `true`, and the last three filled in. A
+file without such an object is refused, and decides nothing.
+
+There is no budget check: herdr-ide keeps no spend per run, so an approval never depends on what the run cost.
+The rules are in `assets/gate-rules.mjs`, held by `tests/gates.test.mjs`.
 
 ### Replacing it
 
@@ -276,7 +318,8 @@ Another skill can take its place, named in [Sources](#skills). It gets this from
 | --- | --- |
 | Start | It runs as `/loop /<skill> <owner/name>` in the repository's clone folder, does one round per turn and sets its own pace. It gets nothing else from herdr. |
 | Being found | By the label `backlog.agent=project-manager` that the Projects mod sets on its terminal, never by the skill's name. |
-| Heartbeat | It writes to `<herdr app home>/backlog/project-manager/checked-in/` only when it really decides gates, as Backlog's does. Backlog then leaves the repository's gates and sessions to it. This plugin's own skill never writes there, so gates go to the person. |
+| Gates | It runs `gates.mjs list <owner/name>` every round, which writes the tick that keeps waiting runs waiting, and decides a gate through [`gates.mjs`](#the-gates-it-decides) alone. One that does neither leaves no tick: a gate that waits on it is then refused, and the run asks in its session or parks. |
+| Heartbeat | It writes to `<herdr app home>/backlog/project-manager/checked-in/` only when it decides the gates Backlog holds, as Backlog's does. Backlog then leaves the repository's gates and sessions to it. This plugin's own skill never writes there, so the gates Backlog holds go to the person. |
 | Notes | It handles the notes left on its own session: a typed line that opens *A review note waits on* and names the commands that read and resolve the note. |
 | Stop all | It does nothing while `stopAll` is `true` in `<herdr app home>/backlog/quotas.json` ([Pickup quotas](#pickup-quotas)). A missing or unreadable file stops nothing. |
 
@@ -324,10 +367,9 @@ It writes nothing in the repository. Everything is under `<herdr app home>/backl
 | --- | --- | --- |
 | `runs/<runId>.json` | The repository, worktree, branch, target, commit and session, every outcome with its `output`, and `gate`: the gate it stands at, with `at` the time it got there and `visit` | the sequencer |
 | `decisions/<runId>.<visit>.answer.json` | The answer that stands, written once | the sequencer |
-| `decisions/<runId>.<visit>.manager.json` | `{ gate, decision, note, provider, model, at }`; `decision` is `approve`, `revise` or `decline`, `cleared` for a fact gate, or `person` to leave the gate to the person | the project manager |
-| `ticks/<owner>__<name>.json` | `{ repository, at, paceMinutes }`, its last round | the project manager |
-
-This plugin's own project manager writes neither file yet, so a gate that waits on it is refused and falls back.
+| `decisions/<runId>.<visit>.manager.json` | `{ gate, decision, note, provider, model, at }`, and in an approval `head`: it counts only while the worktree is at that commit. `decision` is `approve`, `revise` or `decline`, `cleared` for a fact gate, or `person` to leave the gate to the person | the project manager, through `gates.mjs` |
+| `decisions/<runId>.<visit>.facts.json` | `{ gate, head, failures, at }`: what `gates.mjs facts` last found, and at which head commit | the project manager, through `gates.mjs` |
+| `ticks/<owner>__<name>.json` | `{ repository, at, paceMinutes }`, its last round | the project manager, through `gates.mjs` |
 
 `tests/sequencer.test.mjs` holds each rule, and walks delivery's own vectors where delivery is installed or
 `DELIVERY_SOURCE` names its plugin folder. CI has neither and skips the vectors.
