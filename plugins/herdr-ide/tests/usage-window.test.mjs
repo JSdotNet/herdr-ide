@@ -73,7 +73,7 @@ test("a tab the header takes for one without content does not count", async (t) 
 test("the tabs the header warms do not count, nor does the person's tab again", async (t) => {
   const a = await start(t);
   await a.pass(20);
-  assert.deepEqual(a.selected.filter((tab) => tab !== "changes"), ["artifacts", "plan", "delivery", "evidence", "factory"]);
+  assert.deepEqual(a.selected.filter((tab) => tab !== "changes"), ["artifacts", "plan", "delivery", "evidence", "factory", "scout"]);
   assert.deepEqual(a.counts().toolTabs, { changes: 1 });
 });
 

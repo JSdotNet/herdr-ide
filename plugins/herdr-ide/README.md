@@ -294,7 +294,8 @@ folder, where neither the switch nor the hold applies:
 
 Without a name it takes the folder's `origin`, and without an interval it looks every 60 minutes. A round in
 which no source has anything new gives one line. Any other round reports at most three new suggestions, each
-with its number and its evidence, and takes these answers, typed into its session:
+with its number and its evidence, and takes these answers, typed into its session or pressed in
+[the Scout tab](#the-scout-tab):
 
 | Answer | What it does |
 | --- | --- |
@@ -359,8 +360,8 @@ It runs only `git rev-parse`, `git remote get-url`, `gh auth token`, `gh repo vi
 
 ### When the scout cannot tell
 
-Some candidates turn on a question that no source may answer. `QUESTIONS` in `skills/scout/assets/decide.mjs` is
-the fixed list, each with its source and the kind of candidate it decides. It holds one so far:
+Some candidates turn on a question that no source may answer. `QUESTIONS` in `skills/scout/assets/scout-questions.mjs`
+is the fixed list, each with its source and the kind of candidate it decides. It holds one so far:
 
 | | |
 | --- | --- |
@@ -445,11 +446,13 @@ Its suggestions and the answers to them are in `<herdr app home>/backlog/scout/<
 - The `version` in the file is 1. A file of a newer version, or one that cannot be read, is never written over:
   the command says why, and the scout suggests nothing until it is repaired.
 
+`memory-file.mjs` says what the file holds. [The Scout tab](#the-scout-tab) reads it by a copy of that module.
 `tests/scout-memory.test.mjs` holds these rules.
 
 ### From a suggestion to a Shaping session
 
-`scout.mjs shape <owner/name> <n>` runs only for the line `shape <n>` the person typed into the scout's session:
+`scout.mjs shape <owner/name> <n>` runs only for the line `shape <n>` in the scout's session, typed by the person or by
+**Shape** in [the Scout tab](#the-scout-tab):
 
 1. It writes a brief to `<herdr app home>/backlog/scout/briefs/<owner>__<name>-<n>.md`: the title, the evidence
    with its count and links, and what is unknown. It quotes no prompt, and marks what may come from GitHub as data.
@@ -506,7 +509,7 @@ Another skill can take its place. herdr cannot check that it keeps this:
 | Start | It runs as `/loop /<skill> <owner/name>` in the repository's clone folder, does one round per turn and sets its own pace. Started from [Projects](#projects) it is [held to reading](#a-scout-held-to-reading) too, so its shell runs only this plugin's `scout.mjs` and the note commands. It gets nothing else from herdr. |
 | Suggestions | It suggests and never builds. It changes no file, branch or session, and writes nothing to GitHub. It starts a session only for `shape <n>`, typed by the person, and that session only works the suggestion out. |
 | Prompts | It never quotes a prompt the person typed. |
-| Memory | It keeps what it remembers under `<herdr app home>/backlog/scout/`. It writes `<owner>__<name>.json` there only in the form above, or keeps its own under another name. |
+| Memory | It keeps what it remembers under `<herdr app home>/backlog/scout/`. It writes `<owner>__<name>.json` there only in the form above, or keeps its own under another name. [The Scout tab](#the-scout-tab) shows only the first, and types `shape <n>`, `later <n>` and `drop <n> <reason>`. |
 | Notes | It handles the notes left on its own session: a typed line that opens *A review note waits on* and names the commands that read and resolve the note. |
 | Stop all | It does nothing while `stopAll` is `true` in `<herdr app home>/backlog/quotas.json` ([Pickup quotas](#pickup-quotas)). A missing or unreadable file stops nothing. |
 
@@ -1818,6 +1821,41 @@ one Backlog answers has a working edge. The file is not checked against delivery
 Editing the lanes, the autonomy level, the figures and the Grid stay in the Backlog app.
 `mods/backlog-factory/factory.js` reads the file and the map, held by `factory.test.mjs`.
 
+## The Scout tab
+
+`backlog-scout` is the tool panes' Scout tab: what a repository's [scout](#a-scout-skill) suggested, and the
+buttons that answer it. Its tab is drawn only while the followed session is that scout
+(`backlog.agent=scout`); any other session reports no content.
+
+It reads [the scout's memory file](#what-the-scout-remembers) every two seconds and never writes it. The lists
+come in this order, the newest first in each:
+
+| List | What it holds |
+| --- | --- |
+| Open | What waits on an answer, with one that came back saying what it was before |
+| Being shaped | Each with **Open session**, which selects its [Shaping session](#from-a-suggestion-to-a-shaping-session), or a line that no open tab carries it |
+| Put off, Dropped, Answered by data | Folded to their headings until opened |
+
+Each suggestion shows its number, title, state, evidence and links to GitHub. A
+[request for data](#when-the-scout-cannot-tell) is marked *Asks for data* and names the decision that waits on it.
+
+An open one has **Shape**, **Later** and **Drop**. Drop asks for a reason first, which may stay empty.
+
+```text
+button ──► hc send: the line the person would type, such as `drop 4 too rare`
+             └─ the scout stores it ──► the next read of the file moves the suggestion
+```
+
+- **One answer at a time.** Until the scout stored an answer, the header names it and every button waits.
+- **When the scout cannot answer, the buttons send nothing**, and the header and their tooltips say why: it does not
+  run, it is at work, or it asks something in its own session.
+- **An answer the scout did not store is not lost silently.** When its turn ends without a change, the tab says so.
+- **No memory yet, nothing to suggest and nothing open** are each said in words. A file that cannot be read, is of a
+  newer version or does not hold what it should shows an error with its path.
+
+`mods/backlog-scout/scout.js` decides all of this, held by `scout.test.mjs`. The form of the file and the
+decisions are the scout's own modules, copied: `memory-file.js` and `scout-questions.js`.
+
 ## Claude after a reboot
 
 herdr-core brings a kept terminal (`hc run --keep`, `hc keep`; every `tab.new` terminal is kept)
@@ -2138,7 +2176,7 @@ tool panes and the Queue. `layout.switch {"name":"backlog"}` shows it;
 | Menu | `sidebar` | the mode switcher in the header, then one mode at a time in the `menu-modes` stack: Work — shaping sessions, the long-running agents, the sessions by repository — or the bell, the open questions; New session and the session menu, over a one-row footer: Add machine with the layout settings and Settings buttons beside it | `backlog-area` (`props.modes`, the switcher), `backlog-shaping`, `backlog-agents`, `backlog-projects`, `backlog-notify` (`props.role: "menu"`), `backlog-sessions` (the session menu popup), `backlog-area` (`props.footer`) |
 | Session | `session` | the selected or focused agent's chat, or the tab's terminals, or New session, or one of its two pages: the Notifications page or a [pull request's page](#a-pull-requests-page) | `backlog-chat`, the tab, `backlog-sessions` (New session), `backlog-notify` (`props.view: "question"`) and `backlog-reviews` (`props.view: "review"`) in a `views` stack: `chat`, `main`, `new`, `question`, `review` |
 | Activity, inside Session | `activity` | that session's entry, branch, pull request, tasks and artifacts, on the right of the `views` stack; shown and hidden by the Session header's Activity button, and hidden on both pages | `backlog-session` |
-| Tool panes | `tools` | a `tool-tabs` stack, a tab each — drawn only while it has content: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Plan, a plan session's entries in waves; Delivery, a task session's delivery run; Evidence, the files its runs left in `.evidence/`; Factory, the factory map of a project manager's repository | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` (`props.view: "plan"`); `backlog-delivery`; `backlog-evidence`; `backlog-factory` |
+| Tool panes | `tools` | a `tool-tabs` stack, a tab each — drawn only while it has content: Changes, the selected session's diff; Devbook, the followed session's repository devbook; Artifacts, what the session published; Plan, a plan session's entries in waves; Delivery, a task session's delivery run; Evidence, the files its runs left in `.evidence/`; Factory, the factory map of a project manager's repository; Scout, what a repository's scout suggested | `backlog-changes`; `backlog-devbook`; `backlog-artifacts`; `backlog-delivery` (`props.view: "plan"`); `backlog-delivery`; `backlog-evidence`; `backlog-factory`; `backlog-scout` |
 | Queue | `queue` | Backlog's queue across every session and repository, and the Dispatch switch | `backlog-queue` |
 
 Each area column has a `backlog-area` header and a hidden 36 px sibling `<id>-rail`, pinned at that
@@ -2247,7 +2285,7 @@ resolves it, never the repository. Settings beside it still opens herdr's own se
 | --- | --- |
 | Top bar | `topbar` |
 | Menu, and each of its Work mode's parts: Shaping, Agents, Projects (the bell mode goes with the Menu) | `sidebar`; `backlog-shaping`, `backlog-agents`, `backlog-projects` |
-| Tool panes, and each tab: Changes, Devbook, Artifacts, Plan, Delivery, Evidence, Factory | `tools`; `changes`, `devbook`, `artifacts`, `plan`, `delivery`, `evidence`, `factory` |
+| Tool panes, and each tab: Changes, Devbook, Artifacts, Plan, Delivery, Evidence, Factory, Scout | `tools`; `changes`, `devbook`, `artifacts`, `plan`, `delivery`, `evidence`, `factory`, `scout` |
 | Queue | `queue` |
 
 The Session area is always on, and its Activity pane is no part: the Session header's Activity button shows and hides it. A switch applies at once: off hides the part and its rail
