@@ -21,7 +21,8 @@ The desktop app that hosts the IDE: it draws the layout and loads the mods.
 
 - **Used for** — the window, its areas, state that mods share, and starting other programs.
 - **Why** — the IDE is a set of mods for it.
-- **Version** — nothing pins it. The [sources check](../../docs/sources-check.md) ran on 0.1.21, and
+- **Version** — nothing pins it. The [sources check](../../docs/sources-check.md) and the
+  [scout check](../../docs/scout-check.md) ran on 0.1.21, and
   `tests/layout.test.mjs` holds the layout to what 0.1.20 accepts.
 
 ## hc
