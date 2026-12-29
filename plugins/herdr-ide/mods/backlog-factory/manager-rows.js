@@ -15,7 +15,7 @@ export const CHANGED = "backlog.managerChanged";
 const SWITCHES = [
   ["questions", "Answer questions", "Only when the entry, its plan or the chapters settle it."],
   ["nudge", "Nudge stuck sessions", "One message per stuck spell. It never answers a gate."],
-  ["cleanup", "Clean up after a merge", "Moves the entry to Done; removes the worktree, tab and containers."],
+  ["cleanup", "Clean up after a merge", "Removes a finished session's worktree, tab and containers."],
 ];
 const BOXES = [
   ["paceMinutes", "Pace", "How often it looks, in minutes.", String(DEFAULTS.paceMinutes)],

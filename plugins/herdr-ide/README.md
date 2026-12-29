@@ -359,6 +359,7 @@ order go:
 2. the worktree, with `git worktree remove`;
 3. its tab, or only its terminal when others share the tab.
 
+No Backlog entry changes: moving a merged one to Done is Backlog's project manager's work, not this one's.
 The branch stays. Nothing is forced, and when one of the first two fails the next ones wait for a later round.
 **Files that git ignores go with the worktree**, such as `node_modules` and a local `.env`, as with any `git worktree remove`.
 

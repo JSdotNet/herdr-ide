@@ -16,6 +16,7 @@ test("the choices are the page's rows, each on its default while nothing is chos
   assert.deepEqual(rows.map((r) => r.label), ["Personal Validation", "Answer questions", "Nudge stuck sessions", "Clean up after a merge"]);
   assert.deepEqual(labels(rows[0]), ["Default (you)", "You", "Project manager"]);
   assert.equal(rows[0].text, "Covers every session of this project. An approved pull request may then merge.");
+  assert.equal(rows[3].text, "Removes a finished session's worktree, tab and containers.", "herdr's own project manager moves no entry");
   for (const row of rows.slice(1)) assert.deepEqual(labels(row), ["Default (on)", "Off", "On"]);
   for (const row of rows) assert.deepEqual([row.value, row.off, row.reason], [null, [], null], row.label);
 });

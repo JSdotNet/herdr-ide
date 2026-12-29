@@ -368,7 +368,8 @@ in a fresh context, was the judge. Personal Validation was handed over. `gh` was
 held only by `tests/rehearsal.test.mjs`, where the test itself answers as the judge. The six scenarios of plan
 entry 8 all pass there.
 
-The Factory tab in a trial window, with the override off, on, and disabled because the repository binds no
+The Factory tab in a trial window. The captures are older than the present text of *Clean up after a merge*,
+which no longer says that it moves the entry to Done. They show the tab with the override off, on, and disabled because the repository binds no
 sequencer:
 
 ![The override off: You answer Personal Validation in every lane](rehearsal/01-override-off.png)
