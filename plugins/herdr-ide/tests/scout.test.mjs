@@ -251,7 +251,7 @@ const failing = (id, prompt) => [said(prompt), call(id, "git push"), answer(id, 
 
 // One round over a home folder with the Default account, an account "work", and sessions of o/app and
 // of another repository. `answers` go before the scenario's own, by the start of a command line.
-function scenario({ missing = [], answers = [], files = {}, env = {}, args = ["look", "o/app"] } = {}) {
+function scenario({ missing = [], answers = [], files = {}, env = {}, args = ["look", "o/app"], cwd = "", dated = {} } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "scout-"));
   const home = path.join(root, "home");
   try {
@@ -275,6 +275,7 @@ function scenario({ missing = [], answers = [], files = {}, env = {}, args = ["l
     const row = (project, model) => ({ d: daysAgo(1).slice(0, 10), project, model, n: 1, in: 2, out: 3, cr: 4, cw: 5 });
     put(".local/state/herdr-usage/history.json", JSON.stringify({ v: 1, rows: [row("/worktrees/claude/app/gone", "m1"), row("/worktrees/claude/other/x", "m2")] }));
     for (const [file, text] of Object.entries(files)) put(file, text);
+    for (const [file, [text, days]] of Object.entries(dated)) put(file, text, days);
 
     const pr = (number, over = {}) => ({ number, title: "fix: it", url: `p${number}`, labels: [], mergedAt: daysAgo(number), changedFiles: 1, files: [{ path: "src/a.js" }], ...over });
     const all = [
@@ -295,7 +296,7 @@ function scenario({ missing = [], answers = [], files = {}, env = {}, args = ["l
     const before = tree();
     const { CLAUDE_CONFIG_DIR, ...base } = process.env;
     const r = spawnSync(process.execPath, ["--import", pathToFileURL(path.join(root, "stand-ins.mjs")).href, SCRIPT, ...args], {
-      cwd: home, encoding: "utf8",
+      cwd: path.join(home, cwd), encoding: "utf8",
       env: {
         ...base, HOME: home, USERPROFILE: home, HERDR_APP_HOME: path.join(home, "herdr"), CLAUDE_CODE_SESSION_ID: "own", STAND_INS: JSON.stringify({ answers: all, missing, log }),
         ...Object.fromEntries(Object.entries(env).map(([name, folder]) => [name, path.join(home, folder)])),
@@ -416,6 +417,75 @@ test("the recorded errors are read for JSdotNet/herdr-ide alone", () => {
   const kinds = (args) => scenario({ files, args }).out.candidates.filter((c) => c.kind === "error").map((c) => c.key);
   assert.deepEqual(kinds(["look", "JSdotNet/herdr-ide"]), ["error:aa"]);
   assert.deepEqual(kinds(["look", "o/app"]), []);
+});
+
+test("a fix-prone tool pane waits on the counts, and a request takes its place, for JSdotNet/herdr-ide alone", () => {
+  const folder = "plugins/herdr-ide/mods/backlog-delivery";
+  const prs = [1, 2, 3, 4, 5, 6].map((n) => ({ number: n, title: n < 4 ? "fix: it" : "feat: it", url: `p${n}`, labels: [], mergedAt: daysAgo(n), changedFiles: 1, files: [{ path: n < 4 ? `${folder}/a.js` : "b.js" }] }));
+  const day = (n) => [`herdr/herdr-ide/usage/${daysAgo(n).slice(0, 10)}.json`, JSON.stringify({ version: 1, toolTabs: { delivery: 2 } })];
+  const round = (repository, files = {}) => {
+    const { out, stderr, wrote } = scenario({ args: ["look", repository], files, answers: [["gh pr list", ok(prs)]] });
+    assert.ok(out, stderr);
+    assert.deepEqual(wrote, []);
+    return out;
+  };
+  const kinds = (out) => out.candidates.filter((c) => ["folder", "insight"].includes(c.kind)).map((c) => c.key);
+  const blind = round("JSdotNet/herdr-ide");
+  const on = (out) => out.candidates.find((c) => c.kind === "insight").evidence.switch.on;
+  assert.deepEqual([on(blind), on(round("JSdotNet/herdr-ide", COUNTING))], [false, true]);
+  assert.deepEqual([kinds(blind), blind.waiting], [["insight:tool-panes"], [`folder:${folder}`]]);
+  const week = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(day));
+  const sees = round("JSdotNet/herdr-ide", { ...week, "herdr/backlog/scout/JSdotNet__herdr-ide.json": memory(held(1, "insight:tool-panes")) });
+  assert.deepEqual([kinds(sees), sees.waiting, sees.answered], [[`folder:${folder}`], [], [1]]);
+  assert.deepEqual(sees.candidates.find((c) => c.kind === "folder").use, { days: 7, opened: { plan: 0, delivery: 14 } });
+  assert.deepEqual(kinds(round("o/app")), [`folder:${folder}`]);
+});
+
+const usageDays = (from, to) => Object.fromEntries(Array.from({ length: to - from + 1 }, (_, i) => [`herdr/herdr-ide/usage/${daysAgo(from + i).slice(0, 10)}.json`, '{"version":1,"toolTabs":{"plan":1}}']));
+const COUNTING = { "herdr/herdr-ide/usage-counting.json": '{"mode":"on"}' };
+
+test("quiet counts lead to the suggestion to stop only while the switch is on, and an answer changes the state", () => {
+  const still = [["gh issue list", ok([])], ["gh pr list", ok([])], ["gh run list", ok([])]];
+  const same = { ".claude/projects/clone/s1.jsonl": "", ".claude/projects/gone/s2.jsonl": "", ".claude/projects/gone/s2/subagents/agent-a.jsonl": "", "work/projects/gone/s3.jsonl": "" };
+  const round = (files) => scenario({ args: ["look", "JSdotNet/herdr-ide"], answers: still, files: { ...same, ...files } }).out;
+  const [off, on, answered, quiet, unread] = [{}, COUNTING, { ...COUNTING, ...usageDays(1, 7) }, { ...COUNTING, ...usageDays(1, 35) }, usageDays(1, 35)].map(round);
+  assert.deepEqual([off, on, answered, quiet, unread].map((out) => out.candidates.map((c) => c.key)), [[], [], [], ["data:tool-panes"], []]);
+  assert.equal(new Set([off, on, answered, quiet].map((out) => out.state)).size, 4);
+  assert.equal(round(COUNTING).state, on.state);
+});
+
+test("the state changes with a repository's data, its question and a refusal", () => {
+  const still = [["gh issue list", ok([])], ["gh pr list", ok([])], ["gh run list", ok([])]];
+  const same = { ".claude/projects/clone/s1.jsonl": "", ".claude/projects/gone/s2.jsonl": "", ".claude/projects/gone/s2/subagents/agent-a.jsonl": "", "work/projects/gone/s3.jsonl": "" };
+  const round = (sources, days = 0) => scenario({
+    cwd: "clones/renamed", answers: still, files: { ...same, "clones/renamed/.devbook/scout.json": JSON.stringify({ version: 1, sources }) }, dated: { "clones/renamed/u.json": ['{"a":1}', days] },
+  }).out.state;
+  const source = (file, question = "?") => ({ id: "a", file, question });
+  const states = [round([]), round([source("u.json")]), round([source("u.json")], 3), round([source("u.json", "Which?")]), round([source("C:/x.json")])];
+  assert.equal(new Set(states).size, 5);
+  assert.equal(round([source("u.json")]), states[1]);
+});
+
+test("a list of repositories that cannot be read is named, and the rest is still read", () => {
+  const { out, stderr } = scenario({ files: { "herdr/backlog/repositories.json/x": "" } });
+  assert.ok(out, stderr);
+  assert.deepEqual([out.repositoryData, out.issues.open, out.problems.map((p) => p.tool)], [null, 1, ["Repositories list"]]);
+});
+
+test("the files a repository names are read from its clone, and nothing it names is run", () => {
+  const sources = [{ id: "exports", file: "logs/usage.jsonl", question: "Which formats?", command: "calc" }, { id: "out", file: "../../secret.json", question: "?" }];
+  const files = {
+    "clones/renamed/.devbook/scout.json": JSON.stringify({ version: 1, sources, command: "calc" }),
+    "clones/renamed/logs/usage.jsonl": '{"format":"pdf"}\n{"format":"pdf"}', "secret.json": "{}",
+  };
+  const { out, stderr, ran: lines, wrote } = scenario({ files, cwd: "clones/renamed" });
+  assert.ok(out, stderr);
+  assert.deepEqual(out.repositoryData.map((s) => [s.id, s.fields]), [["exports", [{ field: "format", distinct: 1, values: [{ value: "pdf", count: 2 }] }]]]);
+  assert.deepEqual(out.problems.map((p) => p.tool), [".devbook/scout.json"]);
+  assert.match(out.problems[0].problem, /"out".*leaves the clone/);
+  assert.deepEqual([lines.filter((line) => !READS.some((read) => read.test(line))), wrote], [[], []]);
+  assert.equal(scenario().out.repositoryData, null);
+  assert.deepEqual(scenario({ cwd: "clones/renamed" }).out.repositoryData, []);
 });
 
 test("the state is the same for two rounds, and the scout's own session does not change it", () => {

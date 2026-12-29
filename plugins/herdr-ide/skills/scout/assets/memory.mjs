@@ -3,24 +3,25 @@
 //
 //   <herdr app home>/backlog/scout/<owner>__<name>.json
 //   { version: 1, repository, suggestions: [{ n, key, title, evidence, occurrences, latest,
-//       status: "open" | "later" | "dropped" | "shaping", at, links?, reason?, session?,
+//       status: "open" | "later" | "dropped" | "shaping" | "answered", at, made, links?, reason?, session?,
 //       returned?: { from, occurrences, reason? } }] }
 //
 // `occurrences` and `latest` are the evidence as it was last reported, which is what the person
 // answered to. `links` are pages on GitHub that show it. `session` is the Claude session that shapes it
 // (./shape.mjs), kept whatever becomes of the suggestion, so that no second one starts beside its tab.
-// `returned` tells what a suggestion that came back had been, and on how much evidence.
+// `returned` tells what a suggestion that came back had been, and on how much evidence. `made` is when it
+// was last suggested, `at` when it last changed. `answered` is a request for insight whose data arrived.
 // No suggestion is ever removed: that is what keeps its number and its key taken.
 import fs from "node:fs";
 import path from "node:path";
-import { ENOUGH, NAMED, short } from "./decide.mjs";
+import { ENOUGH, NAMED, insightKey, isInsightRequest, openInsightRequest, questionOf, short } from "./decide.mjs";
 
 export const VERSION = 1;
 // The most suggestions one round may make.
 export const SUGGESTIONS_MAX = 3;
-const KEY = /^(issue|folder|workflow|tool|error|request):\S/;
+const KEY = /^(issue|folder|workflow|tool|error|request|insight|data):\S/;
 const REQUEST = /^request:[a-z0-9]+(-[a-z0-9]+)*$/;
-const STATUSES = ["open", "later", "dropped", "shaping"];
+const STATUSES = ["open", "later", "dropped", "shaping", "answered"];
 const LINK = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/[\w./?=&%:#-]+$/;
 const WAIT_MS = 10_000;
 // A change takes milliseconds, so a lock this old was left by a run that was cut off.
@@ -35,8 +36,9 @@ const isTime = (value) => typeof value === "string" && !Number.isNaN(Date.parse(
 const isCount = (value) => Number.isInteger(value) && value > 0;
 
 // Whether a stored suggestion comes back with a candidate's evidence. An open one and one being shaped
-// never do: they wait on the person.
+// never do: they wait on the person. A request that was answered does when the data is gone again.
 export function returns(stored, { occurrences, latest }) {
+  if (stored.status === "answered") return true;
   if (stored.status === "later") return Date.parse(latest) > Date.parse(stored.latest);
   return stored.status === "dropped" && occurrences >= 2 * stored.occurrences;
 }
@@ -53,11 +55,15 @@ export function unanswered(candidates, suggestions) {
   });
 }
 
+// Of a round's requests for insight the one it may make: the first that the person did not put off or drop.
+export const requestNow = (requests, suggestions) => unanswered(requests, suggestions).slice(0, 1);
+
 function suggestionFrom(given) {
   const { key, occurrences, latest, links } = given ?? {};
   const title = short(given?.title);
   const evidence = short(given?.evidence);
   if (typeof key !== "string" || !KEY.test(key)) throw new Refusal(`"${key}" is no candidate's key.`);
+  if (/^(insight|data):/.test(key) && !questionOf(key)) throw new Refusal(`"${key}" is no question of the scout's.`);
   if (key.startsWith("request:") && !REQUEST.test(key)) throw new Refusal(`"${key}": a repeated request's key is request:<a-few-words>, in lower case.`);
   if (!title || !evidence) throw new Refusal(`${key} needs a title and its evidence.`);
   if (!isCount(occurrences) || !isTime(latest)) throw new Refusal(`${key} needs the candidate's occurrences and latest.`);
@@ -75,15 +81,17 @@ export function save(suggestions, given, at) {
   const next = [...suggestions];
   const saved = given.map(suggestionFrom).map((s) => {
     const index = next.findIndex((stored) => stored.key === s.key);
+    const open = openInsightRequest(next);
+    if (isInsightRequest(s) && open && open.key !== s.key) throw new Refusal(`Request ${open.n} for insight is still open, and a repository has one at a time.`);
     if (index < 0) {
       const n = 1 + Math.max(0, ...next.map((stored) => stored.n));
-      next.push({ n, ...s, status: "open", at });
+      next.push({ n, ...s, status: "open", at, made: at });
       return { n, key: s.key, result: "new" };
     }
     const { n, status, occurrences, reason, session } = next[index];
     if (!returns(next[index], s)) return { n, key: s.key, result: "known", status };
     const returned = { from: status, occurrences, ...(reason && { reason }) };
-    next[index] = { n, ...s, status: "open", at, returned, ...(session && { session }) };
+    next[index] = { n, ...s, status: "open", at, made: at, returned, ...(session && { session }) };
     return { n, key: s.key, result: "returned", returned };
   });
   return { suggestions: next, saved };
@@ -97,6 +105,14 @@ export function answer(suggestions, n, status, reason, at) {
     const { reason: earlier, ...rest } = s;
     return { ...rest, status, at, ...(reason && { reason }) };
   });
+}
+
+// Closes the requests for insight whose question is one of `questions`, those that have their data. One
+// that was dropped stays so.
+export function close(suggestions, questions, at) {
+  const keys = questions.map(insightKey);
+  const closed = suggestions.filter((s) => keys.includes(s.key) && s.status !== "answered" && s.status !== "dropped");
+  return { suggestions: suggestions.map((s) => (closed.includes(s) ? { ...s, status: "answered", at } : s)), closed: closed.map((s) => s.n) };
 }
 
 // --- the file ------------------------------------------------------------------------------------

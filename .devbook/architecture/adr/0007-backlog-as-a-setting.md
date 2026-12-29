@@ -58,9 +58,13 @@ also has a switch per repository, which is off until the person turns it on.
 
 | It may | Limit |
 | --- | --- |
-| Read issues, pull requests, CI runs, local Claude sessions, token use and usage counts | It never quotes a prompt the person typed in a suggestion, a brief or an artifact |
+| Read issues, pull requests, CI runs, local Claude sessions, token use, usage counts, and the data files a repository names in `.devbook/scout.json` | It never quotes a prompt the person typed in a suggestion, a brief or an artifact |
 | Write its own memory under herdr's app home | It writes nothing to GitHub |
 | Start a Shaping session after the person's yes | That session works the suggestion out in a private artifact and stops |
+
+**The scout asks for data it lacks.** A suggestion can depend on a question that no source answers. The scout
+then asks for the least data that would, one request at a time, and holds the suggestion back. A repository
+names files in `.devbook/scout.json`, never commands, so it cannot make the scout run something.
 
 **Usage counts are a separate choice.** The IDE can count the opened tool panes per day, on this machine
 only. That has a switch of its own, which is off until the person turns it on.

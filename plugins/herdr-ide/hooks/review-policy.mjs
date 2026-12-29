@@ -110,13 +110,13 @@ export const REASON = "herdr-ide: this is a pull request's review session, held 
 
 // What each command of scout.mjs takes after the repository, `scratch` as above. `look` may leave the
 // repository out, and `drop` its scratch file.
-export const SCOUT_TAKES = Object.freeze({ look: [], save: ["scratch"], later: ["number"], drop: ["number", "scratch"], shape: ["number"], list: [] });
+export const SCOUT_TAKES = Object.freeze({ look: [], save: ["scratch"], later: ["number"], drop: ["number", "scratch"], shape: ["number"], close: [], list: [] });
 const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9_-]*\/(?!\.{1,2}$)[\w.-]+$/;
 const NOTE_COMMANDS = ["read", "resolve"];
 
 export const SCOUT_REASON = "herdr-ide: this session is a scout, held to reading: it suggests improvements and builds none, whatever it "
   + "concludes. Its shell runs one command at a time, alone, with no ;, &, |, <, >, $, backtick or line break: `node <this plugin>/skills/scout/assets/"
-  + "scout.mjs <command> <owner/name> …` by the script's absolute path, with no option before it: look|list <owner/name>, save <owner/name> "
+  + "scout.mjs <command> <owner/name> …` by the script's absolute path, with no option before it: look|close|list <owner/name>, save <owner/name> "
   + "'@<scratch file by its full path>', later|shape <owner/name> <n>, drop <owner/name> <n> ['@<scratch file>']; or the read or resolve command of "
   + "mods/backlog-changes/change-notes.mjs under herdr's app home, exactly as a review note's line gives it. A long answer is kept in a file the "
   + "tool names: read that, never redirect. No git and no gh: scout.mjs reads GitHub. Write, with the Write tool, only a scratch file named *.json, "

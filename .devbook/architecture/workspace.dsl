@@ -68,7 +68,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         claude -> system.ide.scoutSkill "Runs each round of the person's loop"
         system.ide.scoutSkill -> system.ide.toolPanes "Reads and resolves a note left on its session" "Node.js"
         system.ide.scoutSkill -> claude "Reads the calls, failures and typed prompts in the transcripts" "file system"
-        system.ide.scoutSkill -> system.ide.layout "Reads Stop all and the accounts the person set" "files in herdr's app home"
+        system.ide.scoutSkill -> system.ide.layout "Reads Stop all, the accounts, the clone folder and the counts of opened tool panes" "files in herdr's app home"
         system.ide.scoutSkill -> system.ide.usage "Reads the token history" "file"
         system.ide.scoutSkill -> system.ide.errorReporter "Reads the recorded errors, for this repository alone" "file in herdr's app home"
         system.ide.projectManagerSkill -> system.ide.toolPanes "Reads and resolves a note left on its session" "Node.js"
