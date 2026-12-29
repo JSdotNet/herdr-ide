@@ -3,7 +3,10 @@
 // candidates for a suggestion, and which of those wait on a question it cannot answer. A candidate is { key, kind, subject, occurrences, latest,
 // evidence }: its key stays the same from round to round, and `latest` is when its newest occurrence was.
 import { createHash } from "node:crypto";
+import { ANSWER_DAYS, TOOL_PANES, insightKey, isInsightRequest, stopKey } from "./scout-questions.mjs";
 import { programOf } from "./shell-program.mjs";
+
+export { ANSWER_DAYS, QUESTIONS, TOOL_PANES, insightKey, isInsightRequest, questionOf, questionsFor, stopKey } from "./scout-questions.mjs";
 
 // An open issue is a candidate by itself; everything else needs this many separate occurrences.
 export const ENOUGH = 3;
@@ -204,46 +207,9 @@ export const errorCandidates = (errors) => Object.entries(errors).filter(([, e])
 
 // --- questions it may not be able to answer --------------------------------------------------------
 
-// How many days must hold counts before they answer a question.
-export const ANSWER_DAYS = 7;
 // How long data may support no suggestion before the scout suggests to stop collecting it.
 export const QUIET_DAYS = 30;
 const DAY_MS = 24 * 60 * 60_000;
-
-// The mods that fill the tool panes, each with its tabs' ids in layouts/ (tests/scout-insight.test.mjs
-// holds the two equal).
-export const TOOL_PANES = {
-  "backlog-changes": ["changes"],
-  "backlog-devbook": ["devbook"],
-  "backlog-artifacts": ["artifacts"],
-  "backlog-delivery": ["plan", "delivery"],
-  "backlog-evidence": ["evidence"],
-  "backlog-factory": ["factory"],
-};
-const paneTabs = (folder) => TOOL_PANES[/^plugins\/herdr-ide\/mods\/([^/]+)/.exec(folder)?.[1]] ?? null;
-
-// The questions the scout asks of a repository's use, in the order it may ask for their data. A
-// candidate of kind `decides` for which `tabsOf` answers waits until the source has data. A source that
-// is already built names its `switch`; one that is not has `feature`, the smallest that would supply it.
-export const QUESTIONS = [{
-  id: "tool-panes",
-  repository: "jsdotnet/herdr-ide",
-  question: "Which tool panes does the person open?",
-  decides: "folder",
-  tabsOf: paneTabs,
-  decision: "Whether to improve a tool pane, or to simplify or remove it",
-  source: {
-    name: "the usage counts of the IDE",
-    leastData: `How often each tool pane is opened per day, for ${ANSWER_DAYS} days, on this machine only`,
-    neverRecorded: "Session names, repositories, text and times of day",
-    switch: "Count opened tool panes, in the Sources tab of the Backlog settings",
-  },
-}];
-
-export const insightKey = (question) => `insight:${question.id}`;
-export const stopKey = (question) => `data:${question.id}`;
-export const questionOf = (key, questions = QUESTIONS) => questions.find((q) => key === insightKey(q) || key === stopKey(q)) ?? null;
-export const questionsFor = (repository, questions = QUESTIONS) => questions.filter((q) => q.repository === repository.toLowerCase());
 
 const isDecidedBy = (question, key) => key.startsWith(`${question.decides}:`) && question.tabsOf(key.slice(question.decides.length + 1)) !== null;
 
@@ -270,7 +236,6 @@ export function countedFrom(files, { from, on }) {
 export const isAnswered = (counted) => counted !== null && counted.days >= ANSWER_DAYS;
 
 const isOpen = (stored) => stored.status === "open" || stored.status === "shaping";
-export const isInsightRequest = (stored) => stored.key.startsWith("insight:");
 export const openInsightRequest = (suggestions) => suggestions.find((s) => isInsightRequest(s) && isOpen(s)) ?? null;
 
 function requestFor(question, waiting, counted) {

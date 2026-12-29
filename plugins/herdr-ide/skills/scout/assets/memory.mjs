@@ -1,27 +1,16 @@
 // What the scout remembers about one repository: each suggestion it made, under a number that stays
-// that suggestion's, and what the person answered. scout.mjs is the only one that calls this.
-//
-//   <herdr app home>/backlog/scout/<owner>__<name>.json
-//   { version: 1, repository, suggestions: [{ n, key, title, evidence, occurrences, latest,
-//       status: "open" | "later" | "dropped" | "shaping" | "answered", at, made, links?, reason?, session?,
-//       returned?: { from, occurrences, reason? } }] }
-//
-// `occurrences` and `latest` are the evidence as it was last reported, which is what the person
-// answered to. `links` are pages on GitHub that show it. `session` is the Claude session that shapes it
-// (./shape.mjs), kept whatever becomes of the suggestion, so that no second one starts beside its tab.
-// `returned` tells what a suggestion that came back had been, and on how much evidence. `made` is when it
-// was last suggested, `at` when it last changed. `answered` is a request for insight whose data arrived.
-// No suggestion is ever removed: that is what keeps its number and its key taken.
+// that suggestion's, and what the person answered. scout.mjs is the only one that calls this, and
+// ./memory-file.mjs says what the file holds.
 import fs from "node:fs";
 import path from "node:path";
 import { ENOUGH, NAMED, insightKey, isInsightRequest, openInsightRequest, questionOf, short } from "./decide.mjs";
+import { VERSION, isCount, isTime, memoryName, suggestionsFrom } from "./memory-file.mjs";
 
-export const VERSION = 1;
+export { VERSION };
 // The most suggestions one round may make.
 export const SUGGESTIONS_MAX = 3;
 const KEY = /^(issue|folder|workflow|tool|error|request|insight|data):\S/;
 const REQUEST = /^request:[a-z0-9]+(-[a-z0-9]+)*$/;
-const STATUSES = ["open", "later", "dropped", "shaping", "answered"];
 const LINK = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/[\w./?=&%:#-]+$/;
 const WAIT_MS = 10_000;
 // A change takes milliseconds, so a lock this old was left by a run that was cut off.
@@ -31,9 +20,6 @@ const STALE_MS = 60_000;
 export class Refusal extends Error {}
 
 // --- the rules, free of files --------------------------------------------------------------------
-
-const isTime = (value) => typeof value === "string" && !Number.isNaN(Date.parse(value));
-const isCount = (value) => Number.isInteger(value) && value > 0;
 
 // Whether a stored suggestion comes back with a candidate's evidence. An open one and one being shaped
 // never do: they wait on the person. A request that was answered does when the data is gone again.
@@ -117,16 +103,9 @@ export function close(suggestions, questions, at) {
 
 // --- the file ------------------------------------------------------------------------------------
 
-const isSuggestion = (s) => isCount(s?.n) && typeof s.key === "string" && typeof s.title === "string" && typeof s.evidence === "string"
-  && isCount(s.occurrences) && isTime(s.latest) && STATUSES.includes(s.status) && (s.status !== "shaping" || typeof s.session === "string");
-
-// The repository's file. GitHub reads owner/name without regard to case, so one that is there under
-// another spelling is the same.
 export function memoryPath(appHome, repository) {
   const folder = path.join(appHome, "backlog", "scout");
-  const name = `${repository.replace("/", "__")}.json`;
-  const there = fs.existsSync(folder) ? fs.readdirSync(folder) : [];
-  return path.join(folder, there.find((f) => f.toLowerCase() === name.toLowerCase()) ?? name);
+  return path.join(folder, memoryName(repository, fs.existsSync(folder) ? fs.readdirSync(folder) : []));
 }
 
 // The stored suggestions; none while there is no file. A file that cannot be understood is refused, so
@@ -139,16 +118,8 @@ export function readMemory(file) {
     if (e.code === "ENOENT") return [];
     throw new Refusal(`The scout's memory ${file} cannot be read (${e.code}).`);
   }
-  let held = null;
-  try {
-    held = JSON.parse(text);
-  } catch {
-    throw new Refusal(`The scout's memory ${file} is no JSON.`);
-  }
-  if (held?.version > VERSION) throw new Refusal(`The scout's memory ${file} is of version ${held.version}, newer than this plugin's ${VERSION}: update herdr-ide.`);
-  const suggestions = held?.version === VERSION && Array.isArray(held.suggestions) ? held.suggestions : null;
-  const distinct = (field) => new Set(suggestions.map((s) => s[field])).size === suggestions.length;
-  if (!suggestions?.every(isSuggestion) || !distinct("n") || !distinct("key")) throw new Refusal(`The scout's memory ${file} does not hold what it should.`);
+  const { suggestions, problem } = suggestionsFrom(text);
+  if (problem) throw new Refusal(`The scout's memory ${file} ${problem}`);
   return suggestions;
 }
 

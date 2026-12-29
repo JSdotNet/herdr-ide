@@ -43,7 +43,7 @@ in `mods/`.
 | Needs You | `backlog-notify` |
 | Menu | `backlog-shaping`, `backlog-agents`, `backlog-projects` |
 | Session Views | `backlog-chat`, `backlog-session`, `backlog-sessions` |
-| Tool Panes | `backlog-changes`, `backlog-devbook`, `backlog-artifacts`, `backlog-delivery`, `backlog-evidence`, `backlog-factory` |
+| Tool Panes | `backlog-changes`, `backlog-devbook`, `backlog-artifacts`, `backlog-delivery`, `backlog-evidence`, `backlog-factory`, `backlog-scout` |
 | Queue | `backlog-queue` |
 | Agent Usage | `backlog-usage` |
 | Reviews | `backlog-reviews` |
