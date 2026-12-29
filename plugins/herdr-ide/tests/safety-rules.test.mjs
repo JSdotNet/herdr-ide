@@ -1,4 +1,4 @@
-// The three rules that hold a session back (.devbook/architecture/adr/0006-tests.md), each switched off in
+// The rules that hold a session back (.devbook/architecture/adr/0006-tests.md), each switched off in
 // a copy of the plugin: the tests that guard it must then fail. A test that passes either way proves
 // nothing, and this keeps that proof when the tests or the rules change.
 //   node --test plugins/herdr-ide/tests/safety-rules.test.mjs
@@ -26,6 +26,12 @@ const RULES = [
     file: "hooks/review-policy.mjs", tests: "tests/review-policy.test.mjs",
     guard: "a review session is refused",
     on: 'export const marked = (env) => env?.[MARKER] === "1";', off: "export const marked = () => false;",
+  },
+  {
+    rule: "a scout started with the mark changes no file outside its scratch folder and memory",
+    file: "hooks/review-policy.mjs", tests: "tests/review-policy.test.mjs",
+    guard: "a scout is refused",
+    on: 'export const scoutMarked = (env) => env?.[SCOUT_MARKER] === "1";', off: "export const scoutMarked = () => false;",
   },
   {
     rule: "the launcher refuses bypassPermissions as a permission mode",

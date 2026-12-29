@@ -19,7 +19,7 @@ export function stoppedSession(terminal) {
 
 // The launcher's and claude's options a resume keeps. An option in none of these gives no resume
 // line: dropping one could lift a limit the session was started with.
-const FLAGS = new Set(["--default-account", "--backlog-review", "--verbose", "--chrome", "--no-chrome", "--ide", "--strict-mcp-config", "--disable-slash-commands"]);
+const FLAGS = new Set(["--default-account", "--backlog-review", "--backlog-scout", "--verbose", "--chrome", "--no-chrome", "--ide", "--strict-mcp-config", "--disable-slash-commands"]);
 const VALUES = new Set(["--config-dir", "--backlog-unattended", "--backlog-worktree", "--permission-mode", "--settings", "--model", "--effort", "--name", "--agent", "--append-system-prompt"]);
 const LISTS = new Set(["--add-dir", "--allowedTools", "--disallowedTools", "--mcp-config"]);
 const NAMES_SESSION = new Set(["--session-id", "--resume", "-r"]);

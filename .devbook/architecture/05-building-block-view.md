@@ -26,8 +26,8 @@ Three things hold for these components that the picture cannot show:
 - **The mods reach Backlog only through `sources.js`.** It is one of those shared modules. It reads which
   [kind of data](adr/0007-backlog-as-a-setting.md) each Backlog tool belongs to from `sources-settings.js`, a second
   one, and calls none for a kind that is off.
-- **The launcher marks review sessions and unattended sessions.** The hooks read that mark. A review
-  session stays read-only, and a session not marked as unattended asks the person before it opens a
+- **The launcher marks review sessions, scouts and unattended sessions.** The hooks read that mark. A review
+  session and a marked scout stay read-only, and a session not marked as unattended asks the person before it opens a
   pull request.
 
 The model is written by hand, because a generator could not find these relations in the code. The mods never
