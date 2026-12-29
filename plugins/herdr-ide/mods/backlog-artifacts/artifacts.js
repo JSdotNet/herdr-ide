@@ -9,6 +9,7 @@
 // - a Claude Doc — a document of the Claude Docs connector, whose results carry the doc's
 //   `frame` ({ slug, url }); the connector's `export` with `format: "markdown"` gives its Markdown.
 
+import { planSessionOf } from "./plan-session.js";
 import { connectorPublish } from "./artifact-publish.js";
 
 // The session selected in the menu, shared by Shaping, Agents and Projects: { terminal, tab, from }.
@@ -293,17 +294,6 @@ export function followedAddress(selected, focusedAgent, liveAddresses) {
 // A Claude projects/ folder name for a working folder, as Claude Code makes it.
 export const folderName = (cwd) => String(cwd ?? "").replace(/[^A-Za-z0-9]/g, "-");
 
-// The plan tag a plan session runs, with its `+`: execute-plan titles its tab `<tag>:execute-plan`;
-// a session started for a plan carries `execute-plan +<tag>` in its launch argv. A copy of
-// backlog-projects/projects.js planTagOf, which this mod cannot import.
-export function planTagOf(terminal, title = null) {
-  const named = /^\+?([A-Za-z0-9][\w.-]*):execute-plan(?![\w-])/.exec(String(title ?? terminal?.name ?? "").trim());
-  if (named) return `+${named[1]}`;
-  const argv = Array.isArray(terminal?.argv) ? terminal.argv.join(" ") : "";
-  const m = /execute-plan\s+(\+[A-Za-z0-9][\w.-]*)/.exec(argv);
-  return m ? m[1] : null;
-}
-
 const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
 
 // Whether a terminal is a repository's project manager. A copy of backlog-projects/projects.js isManager.
@@ -324,7 +314,7 @@ const isEntryAgent = (meta) =>
 // entry sessions of its own, live or finished — or a task session.
 export function sessionKind(terminal, title, terminals) {
   if (isManager(terminal)) return "manager";
-  if (planTagOf(terminal, title)) return "plan";
+  if (planSessionOf(terminal, title).plan) return "plan";
   return entryTerminals(terminals, terminal?.address).length > 0 ? "plan" : "task";
 }
 

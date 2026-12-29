@@ -63,8 +63,9 @@ The repository list, delivery runs, notes and chapters are herdr's own, so they 
 - **Splitting the mods over a core plugin and a Backlog plugin.** That makes two products to install and
   test, and a person still cannot drop one kind of data.
 - **A core set and a Backlog set in the installer.** It has the same two faults.
-- **A setting for the skill that runs an entry.** Only Backlog's `execute-plan` and orchestrator start
-  entries. They always come with `run-plan-item`, because `backlog-herdr` depends on `backlog-tools`.
+- **A setting for the skill that runs an entry.** Whatever starts an entry names that skill itself.
+  Backlog's `execute-plan` and orchestrator come with the `run-plan-item` of `backlog-tools`. The
+  `execute-plan` of `devbook-plan` comes with its own.
 
 ## Consequences
 
@@ -87,8 +88,12 @@ answers the notes left on its own session. It decides nothing and never calls Ba
 **A replacement skill keeps the contract of its job.** The README of `herdr-ide` states each contract.
 herdr cannot check that a skill keeps it.
 
-**Backlog's own skills stay tied to its app.** The orchestrator, project manager, `execute-plan` and
-sequencer live in JSdotNet/Backlog and need the app, whatever is set here.
+**Running a plan needs no Backlog app.** The `execute-plan` of `devbook-plan` runs it, through the skill
+`session-host` of `herdr-ide`. That skill starts and follows the sessions in herdr. It also writes the plan file
+from what `execute-plan` hands over, so the Plan tab and Projects show the plan.
+
+**Backlog's own skills stay tied to its app.** The orchestrator, the project manager and the sequencer
+live in JSdotNet/Backlog and need the app, whatever is set here.
 
 **Left out of this choice:**
 

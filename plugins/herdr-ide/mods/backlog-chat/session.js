@@ -172,10 +172,12 @@ export function pinnedPrompts(items) {
 }
 
 // A prompt on one line. A plan entry's is its title: the line under the marker the Backlog app
-// puts on an entry it copies, else the title the entry gives its session.
+// puts on an entry it copies, else the title the entry gives its session. A step that devbook-plan
+// runs has its number and title in the brief's first line.
 const ENTRY_TITLE = /run-plan-item entry `[0-9a-f-]{36}`:[ \t]*\r?\n\s*(?:#+[ \t]+)?(\S.*)/i;
 const SESSION_TITLE = /^Title this session `([^`\n]+)`/m;
+const STEP_TITLE = /^\s*You run one step of the plan `[^`\n]+`: `(.+)` \(id `/;
 export function promptLine(text) {
-  const title = ENTRY_TITLE.exec(text)?.[1] ?? SESSION_TITLE.exec(text)?.[1] ?? text;
+  const title = STEP_TITLE.exec(text)?.[1] ?? ENTRY_TITLE.exec(text)?.[1] ?? SESSION_TITLE.exec(text)?.[1] ?? text;
   return title.replace(/\s+/g, " ").trim().slice(0, 400);
 }

@@ -3,8 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   absolute, emptyFacts, entryDue, hasContent, fold, foldText, followedAddress, folderName, groupedView, isManager, kindOf, labelledSession, listed,
-  markOf, planTagOf, previewOf, sessionKind, subagentTranscripts, subagentsFolder, transcriptSet, utf8Base64,
+  markOf, previewOf, sessionKind, subagentTranscripts, subagentsFolder, transcriptSet, utf8Base64,
 } from "./artifacts.js";
+import { planTagOf } from "./plan-session.js";
 
 const use = (id, name, input) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
 const result = (id, text, toolUseResult = null, isError = false) => ({

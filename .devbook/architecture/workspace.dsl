@@ -18,10 +18,11 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
                 theme = component "Theme" "The colours, type sizes and shared element styles of every mod." "JavaScript, JSON"
                 reviews = component "Reviews" "The team's open pull requests, and a page per pull request with its overview, walkthrough and remarks." "herdr mod, Node.js"
                 launcher = component "Claude Launcher" "Starts Claude Code so that its terminal returns to the same conversation, and marks what kind of session it is." "PowerShell"
-                hooks = component "Session Hooks" "Make an unmarked session ask before it opens a pull request, hold a review session read-only, and notice when one of the IDE's scripts breaks in a session." "Claude Code hooks, Node.js"
+                hooks = component "Session Hooks" "Make a session without a mark or a plan to run ask before it opens a pull request, hold a review session read-only, and notice when one of the IDE's scripts breaks in a session." "Claude Code hooks, Node.js"
                 errorReporter = component "Error Reporter" "Once the person switched it on, keeps the IDE's own errors on this machine and files a redacted issue for each one." "Node.js"
                 reviewSkills = component "Review Skills" "Walk the person through a pull request, and draft remarks on it." "Claude Code skills, Node.js"
                 projectManagerSkill = component "Project Manager Skill" "Watches one repository's sessions and pull requests, and reports on them without Backlog." "Claude Code skill, Node.js"
+                sessionHostSkill = component "Session Host Skill" "Starts and follows the sessions of a plan run in herdr, and writes the plan file." "Claude Code skill, Node.js"
             }
 
             board = container "herdr-board" "The sample app: a board of cards to rehearse plan runs on." "HTML, JavaScript, Node.js"
@@ -65,6 +66,10 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         system.ide.toolPanes -> system.ide.layout "Reads the sources the person set" "file in herdr's app home"
         system.ide.queue -> system.ide.layout "Reads the sources the person set" "file in herdr's app home"
         system.ide.projectManagerSkill -> system.ide.toolPanes "Reads and resolves a note left on its session" "Node.js"
+        claude -> system.ide.sessionHostSkill "Runs it for execute-plan"
+        system.ide.sessionHostSkill -> herdr "Starts, lists, messages and awaits the plan's sessions" "hc, herdr-app"
+        system.ide.sessionHostSkill -> claude "Reads a session's last message" "file system"
+        system.ide.sessionHostSkill -> system.ide.layout "Reads the launch settings the person set" "file in herdr's app home"
         claude -> system.board "Changes the app in a rehearsed plan run"
 
         # --- starting sessions ---------------------------------------------------
@@ -72,6 +77,9 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         system.ide.menu -> system.ide.launcher "Starts the agents and project managers"
         system.ide.sessionViews -> system.ide.launcher "Starts a new session"
         system.ide.reviews -> system.ide.launcher "Starts the review session"
+        system.ide.sessionHostSkill -> system.ide.launcher "Starts each step's session"
+        system.ide.sessionHostSkill -> system.ide.toolPanes "Hands over the plan's steps" "plan file"
+        system.ide.sessionHostSkill -> system.ide.menu "Hands over the plan's steps" "plan file"
         backlogHerdr -> system.ide.launcher "Starts each queued or planned session"
         backlogHerdr -> system.ide.layout "Reads the agent settings and quotas the person set" "files in herdr's app home"
         backlogHerdr -> system.ide.toolPanes "Hands over the plan's entries" "plan file"

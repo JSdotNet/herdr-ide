@@ -13,6 +13,7 @@ import { profileArguments } from "./agent-settings.js";
 import { claudeFolderOf, lookFor } from "./installed-plugins.js";
 import { argvWords, loopsOneOf } from "./loop-skill.js";
 import { entriesNow } from "./plan-file.js";
+import { planSessionOf } from "./plan-session.js";
 import { awaitsValidation, hasEnded, isOpen, isValidation, labelledSession, landsItself, namesSession } from "./run-state.js";
 import { JOBS, OFF } from "./sources-settings.js";
 
@@ -52,17 +53,6 @@ export function repositoryOf(cwd, common = null) {
   const worktrees = parts.lastIndexOf("worktrees");
   if (worktrees >= 0 && parts.length >= worktrees + 4) return parts[worktrees + 2];
   return last(path);
-}
-
-// The plan tag a plan session runs, with its `+`: execute-plan titles its tab `<tag>:execute-plan`
-// (handoff.md, Names); a session the orchestrator started carries `/backlog-herdr:execute-plan
-// +<tag>` in its launch argv. herdr keeps no first message's text.
-export function planTagOf(terminal, title = null) {
-  const named = /^\+?([A-Za-z0-9][\w.-]*):execute-plan(?![\w-])/.exec(String(title ?? terminal?.name ?? "").trim());
-  if (named) return `+${named[1]}`;
-  const argv = Array.isArray(terminal?.argv) ? terminal.argv.join(" ") : "";
-  const m = /execute-plan\s+(\+[A-Za-z0-9][\w.-]*)/.exec(argv);
-  return m ? m[1] : null;
 }
 
 // Whether a terminal is a repository's project manager.
@@ -401,15 +391,15 @@ export function groupsOf(terminals, { reporting = new Set(), waiting = null, rep
     if (t.state !== "live" || labelsOf(t)[AGENT_LABEL] || labelsOf(t)[REVIEW_LABEL] || isAgentTerminal(t, agentSkills)) continue;
     // A sub-session shows under its plan while the plan runs; one whose plan is gone stands alone.
     if (childAddresses.has(t.address) && all.some((p) => p.address === t.parent && p.state === "live")) continue;
-    const tag = planTagOf(t, info(t)?.title);
+    const { plan, tag } = planSessionOf(t, info(t)?.title);
     const planEntries = tag ? entries(tag) ?? null : null;
     const subs = (children.get(t.address) ?? []).map((c) => row(c, { planEntries })).sort(byState);
-    if (subs.length === 0 && !tag && !isSession(t, reporting, agentSkills)) continue;
+    if (subs.length === 0 && !plan && !isSession(t, reporting, agentSkills)) continue;
     const repo = repoOf(t) ?? "Other folders";
     const r = row(t);
     r.ownNeeds = r.state === "needs";
     for (const s of subs) s.needs = s.state === "needs";
-    if (subs.length > 0 || tag) {
+    if (subs.length > 0 || plan) {
       const now = entriesNow(planEntries, (entry) => {
         const own = subs.filter((s) => lower(s.entry) === lower(entry.id));
         return { merged: merged(tag, entry.id) || own.some((s) => s.merged), open: own.some((s) => s.runOpen) };

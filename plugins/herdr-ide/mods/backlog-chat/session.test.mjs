@@ -210,6 +210,7 @@ test("a prompt's line: on one line, a plan entry by its title", () => {
   assert.equal(promptLine(`You run one item.\n\nEntry:\n\n/backlog-tools:run-plan-item entry \`${id}\`:\n\n4 - Queue it\n\nbody`), "4 - Queue it");
   assert.equal(promptLine(`/backlog-tools:run-plan-item entry \`${id}\`:`), `/backlog-tools:run-plan-item entry \`${id}\`:`);
   assert.equal(promptLine("Backlog plan item `a` of plan `p`.\n\nTitle this session `p:2 - Add export` before you start."), "p:2 - Add export");
+  assert.equal(promptLine("You run one step of the plan `p`: `5 - Add `the` bridge` (id `bridge`)\n\nMore."), "5 - Add `the` bridge");
   assert.equal(promptLine("x".repeat(5000)).length, 400);
 });
 

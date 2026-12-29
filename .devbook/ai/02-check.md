@@ -25,10 +25,10 @@ In herdr, a session asks the person before it runs `gh pr create`. The hook is t
 repository is developed under the rule it ships.
 
 - **Used for** — a last look by the person, because a pull request that is ready merges once it is green.
-- **Adopted by** — every herdr session with the plugin that is not marked as unattended.
+- **Adopted by** — every herdr session with the plugin that is not marked as unattended and was given no plan to run.
 - **Evidence** — a test switches the rule off and expects the tests that guard it to fail. How often a person
   declined is not recorded.
-- **Limits** — a session that `execute-plan` or the orchestrator started does not ask. Outside herdr, Claude
+- **Limits** — a session that `execute-plan` or the orchestrator started does not ask, nor does one that runs a plan. Outside herdr, Claude
   Code's own permission settings decide.
 
 ## Plan Check

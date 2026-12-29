@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { FILE, INSTALLED, GRANTED, backlogWith, client as backlogClient, lockSettings, machine, saved } from "../../tests/fixtures/backlog-machine.mjs";
 import {
   agentIdsOf, awaitsValidation, claudeFoldersFrom, claudeProjectFolder, dueEntries, rereads, currentStage, duration, entryAgents, entryChildren, entryRow, followedAddress, hasContent, isManager,
-  labelledSession, ownRun, pickRun, planEntries, planTagOf, runView, sessionCwd, sessionKind, stageMark, stageNote, worktreeKey,
+  labelledSession, ownRun, pickRun, planEntries, runView, sessionCwd, sessionKind, stageMark, stageNote, worktreeKey,
   currentStepIndex, elapsedOf, executionChips, kindOf, pullRequestOf, pullRequestRef, recentMoves, runLine, runMark, slicesOf, statusChip, stepsOf,
 } from "./delivery.js";
+import { planTagOf } from "./plan-session.js";
 
 const SESSION = "145e7e7f-23b7-4d93-8e9d-4f195e3dcf51";
 const stages = (...pairs) => pairs.map(([name, status]) => ({ name, status, durationMs: null, doneCount: status === "done" ? 1 : 0 }));

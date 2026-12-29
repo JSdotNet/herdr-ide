@@ -61,7 +61,8 @@
       "mods/backlog-reviews/agent-settings.js",
       "mods/backlog-session/agent-settings.js",
       "mods/backlog-sessions/agent-settings.js",
-      "skills/project-manager/assets/agent-settings.mjs"
+      "skills/project-manager/assets/agent-settings.mjs",
+      "skills/session-host/assets/agent-settings.mjs"
     ],
     "why": "Every launch site reads the person's agent settings, and each account's Claude folder, by the same rules. JSdotNet/Backlog carries it too; tests/backlog-contract.test.mjs holds those copies."
   },
@@ -149,6 +150,17 @@
       "skills/project-manager/assets/loop-skill.mjs"
     ],
     "why": "The Projects menu, the Activity pane and the project manager know a long-running agent without its label by the same rule."
+  },
+  {
+    "original": "mods/backlog-projects/plan-session.js",
+    "copies": [
+      "mods/backlog-artifacts/plan-session.js",
+      "mods/backlog-changes/plan-session.js",
+      "mods/backlog-chat/plan-session.js",
+      "mods/backlog-delivery/plan-session.js",
+      "mods/backlog-devbook/plan-session.js"
+    ],
+    "why": "Which session runs a plan, by its title and its launch line: Projects and every tool pane that draws a plan."
   },
   {
     "original": "mods/backlog-projects/progress.js",
