@@ -1,5 +1,5 @@
-// The project-manager skill: what it concludes about sessions and pull requests, what its script runs
-// and writes, and which note commands its text allows.
+// The project-manager skill: what it concludes about sessions and pull requests, what its scripts run
+// and write, and which note commands its text allows. Its gates are in gates.test.mjs.
 //   node --test plugins/herdr-ide/tests/project-manager.test.mjs
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -174,21 +174,29 @@ test("the state changes with a session or a pull request, not with the minutes",
 
 // --- the script, run as a session runs it, with stand-ins for hc, git and gh ---------------------
 
-// The only commands look.mjs may run.
+// The only commands look.mjs and gates.mjs may run.
 const READS = [
   /^hc ls --json$/, /^hc get \S+ --json$/,
   /^git -C \S+ rev-parse --path-format=absolute --git-common-dir$/, /^git -C \S+ remote get-url origin$/,
   /^gh auth token --hostname github\.com( --user \S+)?$/,
   /^gh pr list --repo o\/app --state open --limit \d+ --json [\w,]+$/, /^gh pr view \d+ --repo o\/app --json [\w,]+$/,
 ];
+const GATE_READS = [
+  /^git --no-optional-locks -C \S+ (rev-parse --verify --quiet HEAD(\^1)?\^\{commit\}|branch --show-current|merge-base \S+ \S+|diff --name-only --no-renames --no-relative -z \S+ \S+|status --porcelain --untracked-files=all -z)$/,
+  /^gh auth token --hostname github\.com( --user \S+)?$/,
+  /^gh pr list --repo o\/app --head \S+ --state open --json [\w,]+$/,
+];
+// The only files gates.mjs may leave, under herdr's app home; it writes each to a .tmp beside it first.
+const GATE_FILES = String.raw`backlog/project-manager/(ticks/[\w.-]+__[\w.-]+\.json|decisions/[\w-]+\.\d+\.(manager|facts)\.json)`;
 
 // Loaded before the script: every program it starts and every call that could write a file is logged,
-// and execFile answers from the scenario instead of starting anything.
+// and execFile answers from the scenario instead of starting anything. A write goes through only when each
+// path it names matches `mayWrite`; any other is refused.
 const STAND_INS = `
 import child from "node:child_process";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-const { answers, missing, log } = JSON.parse(process.env.STAND_INS);
+const { answers, missing, log, mayWrite } = JSON.parse(process.env.STAND_INS);
 const write = fs.writeSync;
 const to = fs.openSync(log, "a");
 const say = (kind, text) => write(to, JSON.stringify([kind, text]) + "\\n");
@@ -202,10 +210,16 @@ child.execFile = (command, args, options, done) => {
 for (const name of ["exec", "spawn", "fork", "execSync", "execFileSync", "spawnSync"]) child[name] = (c) => { say("run", name + " " + c); throw new Error(name); };
 const writes = ["writeFile", "appendFile", "mkdir", "mkdtemp", "rm", "rmdir", "unlink", "rename", "copyFile", "cp", "truncate", "ftruncate", "write", "writev", "symlink", "link", "chmod", "chown", "utimes", "createWriteStream"];
 const refuse = (name) => (target) => { say("write", name + " " + target); throw new Error(name); };
+const slashed = (p) => String(p).replace(/\\\\/g, "/");
+const allowed = (p) => mayWrite && new RegExp(mayWrite).test(slashed(p));
+const guarded = (name, real) => (...args) => {
+  const paths = ["rename", "link"].includes(name) ? args.slice(0, 2) : args.slice(0, 1);
+  return paths.every(allowed) ? real(...args) : refuse("promises." + name)(paths.join(" "));
+};
 for (const name of writes) {
   if (fs[name]) fs[name] = refuse(name);
   if (fs[name + "Sync"]) fs[name + "Sync"] = refuse(name + "Sync");
-  if (fs.promises[name]) fs.promises[name] = refuse("promises." + name);
+  if (fs.promises[name]) fs.promises[name] = guarded(name, fs.promises[name].bind(fs.promises));
 }
 for (const [on, name] of [[fs, "open"], [fs, "openSync"], [fs.promises, "open"]]) {
   const real = on[name];
@@ -216,7 +230,7 @@ syncBuiltinESMExports();
 
 const ok = (value) => ({ code: 0, stdout: typeof value === "string" ? `${value}\n` : JSON.stringify(value) });
 
-function scenario({ missing = [], answers = {}, files = {}, args = ["o/app"] } = {}) {
+function scenario({ missing = [], answers = {}, files = {}, args = ["o/app"], script = "look.mjs", mayWrite = null } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "project-manager-"));
   const home = path.join(root, "home");
   const appHome = path.join(home, "herdr");
@@ -263,9 +277,9 @@ function scenario({ missing = [], answers = {}, files = {}, args = ["o/app"] } =
     const tree = () => fs.readdirSync(home, { recursive: true }).map(String).sort();
     const before = tree();
     const { HERDR_APP_HOME, HC_TERMINAL_ID, ...base } = process.env;
-    const r = spawnSync(process.execPath, ["--import", pathToFileURL(path.join(root, "stand-ins.mjs")).href, path.join(SKILL, "assets", "look.mjs"), ...args], {
+    const r = spawnSync(process.execPath, ["--import", pathToFileURL(path.join(root, "stand-ins.mjs")).href, path.join(SKILL, "assets", script), ...args], {
       cwd: home, encoding: "utf8",
-      env: { ...base, HOME: home, USERPROFILE: home, HERDR_APP_HOME: appHome, HC_TERMINAL_ID: "t7", STAND_INS: JSON.stringify({ answers: { ...all, ...answers }, missing, log }) },
+      env: { ...base, HOME: home, USERPROFILE: home, HERDR_APP_HOME: appHome, HC_TERMINAL_ID: "t7", STAND_INS: JSON.stringify({ answers: { ...all, ...answers }, missing, log, mayWrite }) },
     });
     const logged = fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
     return {
@@ -312,6 +326,35 @@ test("the script runs nothing outside its read-only list and writes no file", ()
     assert.deepEqual(ran.filter((line) => !READS.some((read) => read.test(line))), []);
     assert.deepEqual(wrote, []);
   }
+});
+
+const GATE_RUN = {
+  runId: "r1", repository: "o/app", worktree: "/w/one", branch: "work", target: "main", level: "assisted", flow: "flow-code",
+  outcomes: [{ step: "scope", phase: "phase-scope", outcome: "scoped", output: "Two criteria, each with its chapter." }],
+  gate: { id: "pv", kind: "personal-validation", at: "2026-12-26T10:00:00Z", visit: 1 },
+};
+
+test("gates.mjs runs nothing outside its read-only list, and writes only the tick and the decision files", () => {
+  const settings = JSON.stringify({ version: 1, repositories: { "o/app": { validation: "manager", validationSince: "2026-12-26T09:00:00Z" } } });
+  const home = "herdr/backlog/project-manager";
+  const files = { "herdr/backlog/project-managers.json": settings, [`${home}/runs/r1.json`]: JSON.stringify(GATE_RUN), [`${home}/runs/r2.json`]: JSON.stringify({ ...GATE_RUN, runId: "r2", gate: { ...GATE_RUN.gate, id: "go", kind: "in-iteration" } }) };
+  const folder = "/herdr/backlog/project-manager/(ticks|decisions)(/|$)";
+  const left = { list: "ticks/o__app.json", facts: "decisions/r1.1.facts.json", decide: "decisions/r1.1.manager.json", fact: "decisions/r2.1.manager.json" };
+  for (const args of [["list", "o/app"], ["facts", "r1"], ["decide", "r1"], ["fact", "r2", "cleared"]]) {
+    const { code, stderr, ran, wrote } = scenario({ script: "gates.mjs", args, files, mayWrite: folder });
+    assert.equal(code, 0, stderr);
+    assert.deepEqual(ran.filter((line) => !GATE_READS.some((read) => read.test(line))), [], args[0]);
+    const named = wrote.map((f) => f.replace(/\\/g, "/")).filter((f) => /\.\w+$/.test(f));
+    assert.deepEqual(named, [`${home}/${left[args[0]]}`]);
+    assert.match(named[0], new RegExp(`^herdr/${GATE_FILES}$`));
+  }
+  const elsewhere = scenario({ script: "gates.mjs", args: ["list", "o/app"], files, mayWrite: null });
+  assert.deepEqual([elsewhere.code, elsewhere.wrote.length > 0], [1, true], "the stand-in refuses a write that is not allowed");
+});
+
+test("while Stop all is on gates.mjs writes nothing and runs nothing", () => {
+  const { out, ran, wrote } = scenario({ script: "gates.mjs", args: ["list", "o/app"], files: { "herdr/backlog/quotas.json": JSON.stringify({ version: 1, stopAll: true }) } });
+  assert.deepEqual([out, ran, wrote], [{ stopAll: true }, [], []]);
 });
 
 test("pull requests are read as the account chosen for the repository, or say why not", () => {

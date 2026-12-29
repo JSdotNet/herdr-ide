@@ -19,7 +19,7 @@ related: [.devbook/architecture/adr/0003-mods.md, .devbook/architecture/adr/0007
 
 ![Components of the herdr IDE](c4:components)
 
-Four things hold for these components that the picture cannot show:
+Five things hold for these components that the picture cannot show:
 
 - **A shared module is copied, never imported.** herdr lets a mod import only from its own folder. What
   several mods need, the theme included, is copied into each, and a test keeps the copies equal.
@@ -30,6 +30,10 @@ Four things hold for these components that the picture cannot show:
   `backlog/project-managers.json` in herdr's app home: the person's choices per repository. Its original
   is in `backlog-factory`, and the project manager and sequencer skills hold copies. When the file cannot be read,
   Personal Validation and every question go to the person.
+- **`gates.mjs` is the only way a project manager decides a gate.** The script belongs to the Project Manager
+  Skill, and Backlog's project manager calls it too. It clears a gate that checks a fact. It approves
+  Personal Validation only after the person handed it over, its own checks passed and a separate judge
+  approved. Otherwise the gate stays with the person.
 - **The launcher marks review sessions and unattended sessions.** The hooks read that mark. A review
   session stays read-only, and a session not marked as unattended asks the person before it opens a
   pull request.
