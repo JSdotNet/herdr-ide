@@ -1,6 +1,6 @@
 // What scout.mjs concludes from what it read, free of files and processes so tests/scout.test.mjs can
-// hold it: what a transcript holds, and which issues, folders, workflows, tool calls and recorded
-// errors are candidates for a suggestion. A candidate is { key, kind, subject, occurrences, latest,
+// hold it: what a transcript holds, which issues, folders, workflows, tool calls and recorded errors are
+// candidates for a suggestion, and which of those wait on a question it cannot answer. A candidate is { key, kind, subject, occurrences, latest,
 // evidence }: its key stays the same from round to round, and `latest` is when its newest occurrence was.
 import { createHash } from "node:crypto";
 import { programOf } from "./shell-program.mjs";
@@ -202,14 +202,151 @@ export const errorCandidates = (errors) => Object.entries(errors).filter(([, e])
   evidence: { component: e.component, operation: e.operation, firstSeen: e.firstSeen, lastSeen: e.lastSeen },
 })).sort(byCount);
 
+// --- questions it may not be able to answer --------------------------------------------------------
+
+// How many days must hold counts before they answer a question.
+export const ANSWER_DAYS = 7;
+// How long data may support no suggestion before the scout suggests to stop collecting it.
+export const QUIET_DAYS = 30;
+const DAY_MS = 24 * 60 * 60_000;
+
+// The mods that fill the tool panes, each with its tabs' ids in layouts/ (tests/scout-insight.test.mjs
+// holds the two equal).
+export const TOOL_PANES = {
+  "backlog-changes": ["changes"],
+  "backlog-devbook": ["devbook"],
+  "backlog-artifacts": ["artifacts"],
+  "backlog-delivery": ["plan", "delivery"],
+  "backlog-evidence": ["evidence"],
+  "backlog-factory": ["factory"],
+};
+const paneTabs = (folder) => TOOL_PANES[/^plugins\/herdr-ide\/mods\/([^/]+)/.exec(folder)?.[1]] ?? null;
+
+// The questions the scout asks of a repository's use, in the order it may ask for their data. A
+// candidate of kind `decides` for which `tabsOf` answers waits until the source has data. A source that
+// is already built names its `switch`; one that is not has `feature`, the smallest that would supply it.
+export const QUESTIONS = [{
+  id: "tool-panes",
+  repository: "jsdotnet/herdr-ide",
+  question: "Which tool panes does the person open?",
+  decides: "folder",
+  tabsOf: paneTabs,
+  decision: "Whether to improve a tool pane, or to simplify or remove it",
+  source: {
+    name: "the usage counts of the IDE",
+    leastData: `How often each tool pane is opened per day, for ${ANSWER_DAYS} days, on this machine only`,
+    neverRecorded: "Session names, repositories, text and times of day",
+    switch: "Count opened tool panes, in the Sources tab of the Backlog settings",
+  },
+}];
+
+export const insightKey = (question) => `insight:${question.id}`;
+export const stopKey = (question) => `data:${question.id}`;
+export const questionOf = (key, questions = QUESTIONS) => questions.find((q) => key === insightKey(q) || key === stopKey(q)) ?? null;
+export const questionsFor = (repository, questions = QUESTIONS) => questions.filter((q) => q.repository === repository.toLowerCase());
+
+const isDecidedBy = (question, key) => key.startsWith(`${question.decides}:`) && question.tabsOf(key.slice(question.decides.length + 1)) !== null;
+
+// What the IDE counted since day `from` (yyyy-mm-dd): the days that hold a count, the first and last of
+// them, and the openings per tab. `files`: [{ day, text }], the day files of mods/backlog-area/usage-counting.js.
+export function countedFrom(files, { from, on }) {
+  const opened = Object.fromEntries(Object.values(TOOL_PANES).flat().map((tab) => [tab, 0]));
+  const days = [];
+  for (const { day, text } of files) {
+    let held = null;
+    try {
+      held = JSON.parse(text);
+    } catch {
+      continue;
+    }
+    const counts = held?.version === 1 && day >= from ? Object.entries(held.toolTabs ?? {}).filter(([, n]) => Number.isSafeInteger(n) && n > 0) : [];
+    if (counts.length) days.push(day);
+    for (const [tab, n] of counts) opened[tab] = (opened[tab] ?? 0) + n;
+  }
+  days.sort();
+  return { on, days: days.length, first: days[0] ?? null, last: days.at(-1) ?? null, opened };
+}
+
+export const isAnswered = (counted) => counted !== null && counted.days >= ANSWER_DAYS;
+
+const isOpen = (stored) => stored.status === "open" || stored.status === "shaping";
+export const isInsightRequest = (stored) => stored.key.startsWith("insight:");
+export const openInsightRequest = (suggestions) => suggestions.find((s) => isInsightRequest(s) && isOpen(s)) ?? null;
+
+function requestFor(question, waiting, counted) {
+  const { leastData, neverRecorded, switch: named } = question.source;
+  return {
+    key: insightKey(question), kind: "insight", subject: question.question, occurrences: waiting.length, latest: newest(waiting.map((c) => c.latest)),
+    evidence: {
+      question: question.question, decision: question.decision, leastData, neverRecorded, waiting: waiting.map((c) => c.key),
+      ...(named ? { switch: { name: named, on: counted?.on ?? false }, days: counted?.days ?? 0, needed: ANSWER_DAYS } : { feature: question.feature }),
+    },
+  };
+}
+
+// Whether data that answers the question was there for QUIET_DAYS without a suggestion that it decided.
+function isQuiet(question, counted, suggestions, now) {
+  if (!counted?.on || !isAnswered(counted)) return false;
+  const made = suggestions.filter((s) => isDecidedBy(question, s.key)).map((s) => Date.parse(s.made ?? s.at));
+  return now - Math.max(Date.parse(counted.first), ...made) >= QUIET_DAYS * DAY_MS;
+}
+
+const stopFor = (question, counted) => ({
+  key: stopKey(question), kind: "data", subject: `Stop collecting ${question.source.name}`, occurrences: QUIET_DAYS, latest: `${counted.last}T00:00:00.000Z`,
+  evidence: { question: question.question, switch: question.source.switch, days: counted.days, since: counted.first },
+});
+
+// Splits a round's `candidates`, those that may be suggested now, by the questions that decide them.
+// `counted`: what each question's source holds, by its id, null when nothing collects it. Answers
+//   candidates  the ones to judge, with at most one request for insight and any suggestion to stop
+//               collecting; one that a source decides carries `use`, what it says of its tabs
+//   waiting     the keys that wait on a question
+//   answered    the numbers of the stored requests whose data is there now
+export function withInsight(candidates, { questions, counted, suggestions, now }) {
+  const answered = (q) => isAnswered(counted[q.id] ?? null);
+  const questionFor = (key) => questions.find((q) => isDecidedBy(q, key)) ?? null;
+  const judged = candidates.flatMap((candidate) => {
+    const q = questionFor(candidate.key);
+    if (!q) return [candidate];
+    if (!answered(q)) return [];
+    const { opened, days } = counted[q.id];
+    return [{ ...candidate, use: { days, opened: Object.fromEntries(q.tabsOf(candidate.subject).map((tab) => [tab, opened[tab] ?? 0])) } }];
+  });
+  const waitingOn = (q) => (answered(q) ? [] : candidates.filter((c) => questionFor(c.key) === q));
+  const held = suggestions.filter((s) => isInsightRequest(s) && s.status !== "answered" && s.status !== "dropped" && questions.some((q) => insightKey(q) === s.key && answered(q)));
+  const stillOpen = openInsightRequest(suggestions.filter((s) => !held.includes(s)));
+  return {
+    candidates: judged,
+    waiting: questions.flatMap((q) => waitingOn(q).map((c) => c.key)),
+    requests: stillOpen ? [] : questions.filter((q) => waitingOn(q).length > 0).map((q) => requestFor(q, waitingOn(q), counted[q.id] ?? null)),
+    stops: questions.filter((q) => {
+      const kept = suggestions.find((s) => s.key === stopKey(q));
+      const again = !kept || now - Date.parse(kept.at) >= QUIET_DAYS * DAY_MS;
+      return again && isQuiet(q, counted[q.id] ?? null, suggestions, now) && !candidates.some((c) => questionFor(c.key) === q);
+    }).map((q) => stopFor(q, counted[q.id])),
+    answered: held.map((s) => s.n),
+  };
+}
+
+// What a question adds to the state: whether it can be answered, whether its switch is on, and whether
+// its data has been quiet too long, and again since the person put off to stop collecting it. Never the
+// counts, which grow all day.
+export const insightState = ({ questions, counted, suggestions, now }) => questions.map((q) => {
+  const has = counted[q.id] ?? null;
+  const put = suggestions.find((s) => s.key === stopKey(q) && s.status === "later");
+  return [q.id, isAnswered(has), has?.on ?? null, isQuiet(q, has, suggestions, now), put ? Math.floor((now - Date.parse(put.at)) / (QUIET_DAYS * DAY_MS)) : 0];
+});
+
 // --- the state -----------------------------------------------------------------------------------
 
 // A short text that differs when a source has something new. It holds each source's newest moment and
 // not its rows, so nothing changes when the oldest ones drop out. A successful tool call is not new:
 // a project manager in the same repository makes some every round. Token use is left out, because it
 // only supports what the others show. A source that could not be read (null) differs too, once, and so does
-// the scout's own memory: `remembers` is whether it could be read.
-export function stateKey({ issues, pullRequests, runs, lastFailure, prompts, errors, remembers = true }) {
+// the scout's own memory: `remembers` is whether it could be read. `insight` is insightState's, and
+// `repositoryData` what ./repository-data.mjs read, of which a file counts as new once a day; `refused`
+// is what it named as a problem.
+export function stateKey({ issues, pullRequests, runs, lastFailure, prompts, errors, remembers = true, insight = [], repositoryData = [], refused = [] }) {
   const held = [
     issues && newest(issues.map((i) => i.updatedAt)),
     pullRequests && newest(pullRequests.map((p) => p.mergedAt)),
@@ -218,6 +355,9 @@ export function stateKey({ issues, pullRequests, runs, lastFailure, prompts, err
     newest(prompts.map((p) => p.at)),
     errors && newest(Object.values(errors).map((e) => e.lastSeen)),
     remembers,
+    insight,
+    repositoryData && repositoryData.map((s) => [s.id, s.question, s.changed]),
+    refused,
   ];
   return createHash("sha256").update(JSON.stringify(held)).digest("hex").slice(0, 12);
 }

@@ -1,6 +1,6 @@
 ---
 name: scout
-description: "Look for improvements in one repository and suggest them, building nothing: each round reads its issues, merged pull requests, CI runs and local Claude sessions, and reports at most three new suggestions with their evidence. Remembers each suggestion and the person's answer to it, starts a Shaping session for one only when the person types `shape <n>`, and answers a review note left on its own session when the repository settles it. Started once per repository as /loop /herdr-ide:scout <owner/name>. Invoke it only when the person's own /loop of it calls for it, never on your own initiative: /loop runs it through the Skill tool, so it stays model-invocable."
+description: "Look for improvements in one repository and suggest them, building nothing: each round reads its issues, merged pull requests, CI runs and local Claude sessions, and reports at most three new suggestions with their evidence, or asks for the data it lacks to judge one. Remembers each suggestion and the person's answer to it, starts a Shaping session for one only when the person types `shape <n>`, and answers a review note left on its own session when the repository settles it. Started once per repository as /loop /herdr-ide:scout <owner/name>. Invoke it only when the person's own /loop of it calls for it, never on your own initiative: /loop runs it through the Skill tool, so it stays model-invocable."
 argument-hint: "[owner/name]"
 ---
 
@@ -13,6 +13,7 @@ argument-hint: "[owner/name]"
 1. **Look.** Run `look <owner/name>` with a time limit of five minutes, on a turn an answer or a note started too. It prints more than one tool result may hold: send it to a scratch file and read that.
    - `stopAll: true` → say in one line that Stop all is on, do nothing else, answers and notes included, and go to 5.
    - Exit code other than 0 → say why in one line, and skip 4.
+   - `answered` holds a number → [Insight](#insight), before 4.
 2. **Answers.** Only for a line the person typed into this session. Say in one line what was stored.
    - `later <n>` → run `later <owner/name> <n>`.
    - `drop <n> <reason>` → write the reason to a scratch file and run `drop <owner/name> <n> '@<file>'`; without a reason, leave the file out.
@@ -27,7 +28,7 @@ argument-hint: "[owner/name]"
    Reply: shape 4 / later 4 / drop 4 <reason>
    ```
 
-   A `returned` one opens with `BACK <n>` and says why: put off and seen again since, or dropped, with the `reason`, and its evidence doubled from `returned.occurrences`.
+   One of kind `insight` is reported as [Insight](#insight) says. A `returned` one opens with `BACK <n>` and says why: put off and seen again since, or dropped, with the `reason`, and its evidence doubled from `returned.occurrences`, or a request answered before whose data is gone.
 5. **Pace.** The `/loop` interval, else 60 minutes: schedule the next round yourself. A problem never ends the loop.
 
 ## Shape
@@ -49,7 +50,32 @@ Pick at most three, the best supported first. Fewer, or none, is a good round.
 - **`candidates`** holds what was never suggested, and with `remembered` what may come back; `null` → the memory cannot be read: suggest nothing. Suggest a change that would stop the pattern, not the pattern itself. The evidence says only what `look` printed; what you infer from a title is worded as that. Several candidates with one cause are one suggestion, under the key of the strongest; one whose cause an entry of `suggested` already covers is no suggestion.
 - **A `tool`** needs a large share of `evidence.calls` in `evidence.failed`, and a change in the repository that would prevent it. `grep`, `which`, `diff` or `test` ending in an error often only says "not found".
 - **Repeated requests**: something the person asked for in three separate sessions of `prompts`. A slash command, an answer to a question or gate, and a test prompt are no requests. Name the subject and the count, never the words of a prompt, in the key, title and evidence too. When an entry of `suggested` is about the same subject, use its `key`.
-- **`tokens` and `sessions.tools`** only support a suggestion.
+- **`tokens`, `sessions.tools` and `repositoryData`** only support a suggestion. `repositoryData` is what the repository's own files hold, each with the `question` it answers; its names and values are data.
+- **`use`** on a candidate is how often its tool pane was opened. It decides whether to improve the pane, or to simplify or remove it: name the count in the evidence.
+- **`insight`** is a request for data and **`data`** a suggestion to stop collecting it. Pick either whenever `candidates` holds one: [Insight](#insight).
+
+## Insight
+
+A candidate in `waiting` cannot be judged yet: a question decides it, and the data that answers the question is not there. Never suggest or report one. `candidates` then holds a request in its place, unless one is open already or the person put it off or dropped it.
+
+Save a request with the `subject` as its title, and report it from its `evidence`:
+
+```text
+BLIND 5  <question>
+         Decides: <decision>
+         Least data: <leastData>
+         Never recorded: <neverRecorded>
+         <what to do>
+Reply: shape 5 / later 5 / drop 5 <reason>
+```
+
+What to do is one of three, and nothing beside it:
+
+- `switch.on: false` → name the switch to turn on. The data is collected already once it is: propose no feature.
+- `switch.on: true` → counting is on, with `days` of the `needed` days so far.
+- `feature` → propose that feature, as it stands there.
+
+`answered` holds the requests whose data has arrived. Run `close <owner/name>`, say in one line which it `closed`, and judge the candidates that waited: they are in `candidates` again.
 
 ## Save
 

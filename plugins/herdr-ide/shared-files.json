@@ -156,6 +156,13 @@
     "why": "The Projects menu, the Activity pane and the project manager know a long-running agent without its label by the same rule."
   },
   {
+    "original": "mods/backlog-area/usage-counting.js",
+    "copies": [
+      "skills/scout/assets/usage-counting.mjs"
+    ],
+    "why": "The scout finds the switch and the day files of the count of opened tool panes by the rules that write them."
+  },
+  {
     "original": "skills/project-manager/assets/in-repository.mjs",
     "copies": [
       "skills/scout/assets/in-repository.mjs"

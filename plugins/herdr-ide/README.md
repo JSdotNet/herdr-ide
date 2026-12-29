@@ -300,6 +300,8 @@ with its number and its evidence, and takes these answers, typed into its sessio
 | `drop <n> <reason>` | Drops it. It comes back only once its evidence has doubled, and the report then says so |
 | `shape <n>` | Starts [a Shaping session](#from-a-suggestion-to-a-shaping-session) that works the suggestion out. Nothing else leads from a suggestion to work |
 
+One of the three may be [a request for data it lacks](#when-the-scout-cannot-tell), which takes the same answers.
+
 It never quotes a prompt: a request found in three separate sessions is named by its subject and the count. It
 never writes to GitHub, changes a file or branch, or answers or stops a session, and it starts one only for
 `shape <n>`. It handles a
@@ -320,6 +322,8 @@ file. It reads the last 90 days:
 | Prompts | The newest 200 the person typed, each cut at 300 characters, from the Claude folder it runs under alone |
 | Token use | The repository's rows of Agent Usage's history, as support only |
 | Recorded errors | [The error reporter](#error-reports)'s index, for JSdotNet/herdr-ide alone |
+| Opened tool panes | [The usage counts](#counting-opened-tool-panes), for JSdotNet/herdr-ide alone |
+| The repository's own data | [The files its `.devbook/scout.json` names](#the-repositorys-own-data) |
 
 `candidates` holds what it concludes, each with a stable `key`, its `occurrences`, its `evidence` and `latest`,
 when the newest occurrence was. One [already suggested](#what-the-scout-remembers) is left out until it may come back:
@@ -331,6 +335,8 @@ when the newest occurrence was. One [already suggested](#what-the-scout-remember
 | `workflow` | It failed three times. The newest five runs are named |
 | `tool` | The same kind of call failed in three sessions. The newest five are named. A shell call's kind is the program that decided how the command ended, such as `git push` |
 | `error` | It was recorded three times |
+| `insight` | A candidate waits on [a question the scout cannot answer](#when-the-scout-cannot-tell) |
+| `data` | Data was collected for 30 days and supported no suggestion |
 
 A fix is a title that opens with `fix`, or the label `bug`. Requests the person repeats are not counted:
 the prompts are passed on for the skill to judge. `suggested` holds what it suggested before, so that it does not
@@ -338,8 +344,8 @@ say the same under another key.
 
 - `state` changes only when a source has something new. A successful tool call and token use are not
   new, and the scout's own session is left out. A source that cannot be read changes it too.
-- `problems` names a missing or failing `gh`, `git`, GitHub login, Claude folder, transcript or memory. What
-  GitHub would have given is `null`, and the rest is still read. Without the memory `candidates` is `null`,
+- `problems` names a missing or failing `gh`, `git`, GitHub login, Claude folder, transcript, memory or
+  source of `.devbook/scout.json`. What GitHub would have given is `null`, and the rest is still read. Without the memory `candidates` is `null`,
   because nothing then tells what the person dropped.
 - While [Stop all](#pickup-quotas) is on it prints `stopAll: true` and reads nothing else.
 
@@ -348,6 +354,69 @@ It runs only `git rev-parse`, `git remote get-url`, `gh auth token`, `gh repo vi
 [the account chosen for the repository](#github-account-per-repository).
 `tests/scout.test.mjs` fails on any other command and on any file `look` writes. It reads every transcript of the
 90 days each time: 6 seconds for 0.3 GB, about 50 for a repository with 18 GB.
+
+### When the scout cannot tell
+
+Some candidates turn on a question that no source may answer. `QUESTIONS` in `skills/scout/assets/decide.mjs` is
+the fixed list, each with its source and the kind of candidate it decides. It holds one so far:
+
+| | |
+| --- | --- |
+| Question | Which tool panes does the person open? |
+| Decides | Whether to improve a tool pane, or to simplify or remove it: a `folder` candidate in the mod of a tool pane |
+| Source | [The usage counts](#counting-opened-tool-panes), for JSdotNet/herdr-ide alone |
+
+```text
+candidate in a tool pane's mod
+  ├─ 7 days hold counts ──► a candidate, with how often its pane was opened
+  └─ fewer ──────────────► it waits, and one request for insight takes its place
+                              └─ the counts arrive ──► the request closes, the candidate returns
+```
+
+- A request names the question, the decision that depends on it, the least data that answers it, and what is never
+  recorded. Where a switch collects that data already, it names the switch and proposes no feature. Else it
+  proposes the smallest feature that would.
+- A repository has one open request at a time; one being shaped is still open. `save` refuses a second.
+- `waiting` lists the candidates that wait. One goes on waiting when the person drops the request.
+- `answered` lists the requests whose data arrived. `close <owner/name>` closes them, after it has looked for itself.
+- Counts older than 90 days do not answer. Once they are gone the question is open again, and so is the request.
+- Counts of at least 7 days, the first of them 30 days ago, that led to no suggestion about a tool pane since then
+  lead to one suggestion to stop counting. It comes only while the switch is on. `later` puts it off for at least
+  30 days, and `drop` for good.
+
+`tests/scout-insight.test.mjs` holds these rules.
+
+### The repository's own data
+
+A repository can name files with usage data of its own in `.devbook/scout.json`. `look` reads it from the working
+tree of the clone: the one kept for the repository in [Repositories](#repositories), else the one the scout runs in.
+
+```json
+{ "version": 1, "sources": [{ "id": "exports", "file": "logs/usage.jsonl", "question": "Which export formats are used?" }] }
+```
+
+| Field | Rule |
+| --- | --- |
+| `version` | 1 |
+| `sources` | At most 10 |
+| `id` | Its own, of lower-case letters, digits and hyphens, at most 40 |
+| `file` | A `.json` or `.jsonl` file, as a path inside the clone. An absolute path, one that leaves the clone and one that passes through a link out of it are refused. So is `.devbook/scout.json` itself behind such a link |
+| `question` | What the data answers |
+
+It names files only. Any other field is ignored, so a repository cannot make the scout run something.
+
+- A row is a line of a `.jsonl` file, or an object in the list a `.json` file holds; a lone object is one row. Of a
+  larger file only the newest 1 MB, its end, is read.
+- `repositoryData` holds, per source, the number of `rows` and per field how often each value occurs: the 20 most
+  frequent values, with `distinct` for how many there are, of at most 30 fields. A value is cut at 80 characters. A
+  nested object or list is left out.
+- Those values go to Claude. Name no file that holds what it should not read.
+- The scout uses the counts to support a suggestion, never as one by themselves.
+- A file that was written again counts as news for `state` at most once a day.
+- A source that is refused, cannot be read or holds no row is named in `problems`, and the others are still read.
+  `repositoryData` is `[]` without the file, and `null` when the file cannot be used or no clone is known.
+
+`tests/scout-data.test.mjs` holds these rules.
 
 ### What the scout remembers
 
@@ -360,6 +429,7 @@ Its suggestions and the answers to them are in `<herdr app home>/backlog/scout/<
 | `later <owner/name> <n>` | Stores that the person put it off |
 | `drop <owner/name> <n> [@<file with the reason>]` | Stores that the person dropped it |
 | `shape <owner/name> <n>` | Starts [its Shaping session](#from-a-suggestion-to-a-shaping-session) and stores that session's id |
+| `close <owner/name>` | Closes the [requests for insight](#when-the-scout-cannot-tell) whose data arrived |
 | `list <owner/name>` | Prints all of them |
 
 - A suggestion is known by its candidate's `key`, and keeps its number for good. Nothing is removed from the

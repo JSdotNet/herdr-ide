@@ -6,25 +6,29 @@
 //   node scout.mjs later <owner/name> <n>
 //   node scout.mjs drop  <owner/name> <n> [@<file with the reason>]
 //   node scout.mjs shape <owner/name> <n>           starts the Shaping session of one (./shape.mjs)
+//   node scout.mjs close <owner/name>               closes the requests for insight whose data arrived
 //   node scout.mjs list  <owner/name>
 // `look` and `list` only read; the others write the memory, and `shape` starts a session beside it. What
 // `look` runs is `git rev-parse`, `git remote get-url`, `gh auth token` (inside github-accounts.mjs), `gh repo view`,
 // `gh issue list`, `gh pr list`, `gh run list` and a `gh api` read of one pull request's files. A tool,
-// login, Claude folder, transcript or memory that is missing or fails is named in `problems`, what GitHub
+// login, Claude folder, transcript, memory or file of .devbook/scout.json that is missing or fails is named in `problems`, what GitHub
 // would have given is null, and the rest is still read.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { appHomeFrom, claudeFolders, repositoryOfOrigin, settingsFrom, settingsPath } from "./agent-settings.mjs";
 import {
-  addLine, errorCandidates, folderCandidates, hasFailed, isFix, issueCandidates, issueRow, newTranscript, promptsFrom, short, stateKey, tokensFrom, toolsFrom, workflowCandidates,
+  addLine, countedFrom, errorCandidates, folderCandidates, hasFailed, insightState, isAnswered, isFix, issueCandidates, issueRow, newTranscript, promptsFrom, questionsFor, short, stateKey,
+  tokensFrom, toolsFrom, withInsight, workflowCandidates,
 } from "./decide.mjs";
 import { isRepository, runGh } from "./github-accounts.mjs";
 import { inRepository } from "./in-repository.mjs";
-import { Refusal, answer, memoryPath, readMemory, save, unanswered, updateMemory } from "./memory.mjs";
+import { Refusal, answer, close, memoryPath, readMemory, requestNow, save, unanswered, updateMemory } from "./memory.mjs";
 import { quotasFrom, quotasPath } from "./quotas.mjs";
 import { each, firstLine, folderFacts, git, missing, parsed, readText, run } from "./read-tools.mjs";
-import { shape } from "./shape.mjs";
+import { DECLARATION, readRepositoryData } from "./repository-data.mjs";
+import { cloneFolder, shape } from "./shape.mjs";
+import { countingPath, isCounting, usageFolder } from "./usage-counting.mjs";
 
 const DAYS = 90;
 const ISSUES_MAX = 500;
@@ -37,8 +41,8 @@ const HEAD_BYTES = 256 * 1024;
 // The one repository whose errors the IDE records.
 const OWN_REPOSITORY = "jsdotnet/herdr-ide";
 // How many arguments each command takes after the repository.
-const TAKES = { look: [0, 0], save: [1, 1], later: [1, 1], drop: [1, 2], shape: [1, 1], list: [0, 0] };
-const USAGE = "Usage: scout.mjs look <owner/name> | save <owner/name> @<file> | later <owner/name> <n> | drop <owner/name> <n> [@<file>] | shape <owner/name> <n> | list <owner/name>";
+const TAKES = { look: [0, 0], save: [1, 1], later: [1, 1], drop: [1, 2], shape: [1, 1], close: [0, 0], list: [0, 0] };
+const USAGE = "Usage: scout.mjs look <owner/name> | save <owner/name> @<file> | later <owner/name> <n> | drop <owner/name> <n> [@<file>] | shape <owner/name> <n> | close <owner/name> | list <owner/name>";
 
 // --- GitHub --------------------------------------------------------------------------------------
 
@@ -200,6 +204,20 @@ function folderJudge(repository, problems) {
   };
 }
 
+// --- the data that answers its questions ---------------------------------------------------------
+
+const firstDay = (now) => new Date(now - DAYS * 24 * 60 * 60_000).toISOString().slice(0, 10);
+
+// What the source of each of `questions` holds, by the question's id. The one source so far is the count
+// of opened tool panes.
+async function readCounted(questions, { appHome, now }) {
+  if (!questions.length) return {};
+  const names = await fs.promises.readdir(usageFolder(appHome)).catch(() => []);
+  const days = names.map((name) => /^(\d{4}-\d{2}-\d{2})\.json$/.exec(name)?.[1]).filter(Boolean);
+  const files = await each(days, async (day) => ({ day, text: await readText(`${usageFolder(appHome)}/${day}.json`) }));
+  return { "tool-panes": countedFrom(files, { from: firstDay(now), on: isCounting(await readText(countingPath(appHome))) }) };
+}
+
 // --- what it remembers ---------------------------------------------------------------------------
 
 function fileGiven(given) {
@@ -231,6 +249,17 @@ function remember(command, repository, [first, second]) {
   return { repository, suggestion: suggestions.find((s) => s.n === n) };
 }
 
+async function closeAnswered(repository) {
+  if (!isRepository(repository)) throw new Refusal(`"${repository ?? ""}" is no owner/name repository.`);
+  const appHome = appHomeFrom(process.env, os.homedir());
+  const now = Date.now();
+  const questions = questionsFor(repository);
+  const counted = await readCounted(questions, { appHome, now });
+  const answered = questions.filter((q) => isAnswered(counted[q.id] ?? null));
+  if (!answered.length) return { repository, closed: [] };
+  return { repository, closed: updateMemory(memoryPath(appHome, repository), repository, (held) => close(held, answered, new Date(now).toISOString())).closed };
+}
+
 function startShaping(repository, given) {
   if (!isRepository(repository)) throw new Refusal(`"${repository ?? ""}" is no owner/name repository.`);
   return shape(repository, numberFrom(given), { env: process.env, home: os.homedir(), cwd: process.cwd(), run, git });
@@ -255,11 +284,13 @@ async function look(given) {
     if (!(e instanceof Refusal)) throw e;
     problems.push({ tool: "memory", problem: e.message });
   }
-  const since = Date.now() - DAYS * 24 * 60 * 60_000;
-  const sinceDay = new Date(since).toISOString().slice(0, 10);
+  const now = Date.now();
+  const since = now - DAYS * 24 * 60 * 60_000;
+  const sinceDay = firstDay(now);
+  const questions = questionsFor(repository);
   const github = { ...githubOf(repository, { appHome, problems }), problems, sinceDay };
   const belongs = folderJudge(repository, problems);
-  const [issues, pullRequests, runs, transcripts, usage, errors] = await Promise.all([
+  const [issues, pullRequests, runs, transcripts, usage, errors, counted, repositoryData] = await Promise.all([
     readIssues(repository, github),
     readPullRequests(repository, github),
     readRuns(repository, github),
@@ -270,21 +301,33 @@ async function look(given) {
     readText(path.join(home, ".local", "state", "herdr-usage", "history.json")).then((text) => parsed(text)?.rows ?? null),
     // Null for another repository, and where the person has not switched error reporting on.
     repository.toLowerCase() === OWN_REPOSITORY ? readText(`${appHome}/herdr-ide/errors/index.json`).then((text) => parsed(text)?.errors ?? null) : null,
+    readCounted(questions, { appHome, now }),
+    // Null without a clone on this machine.
+    cloneFolder(repository, { appHome, cwd: process.cwd(), git }).then((clone) => clone && readRepositoryData(clone, problems), (e) => {
+      // Only a file's own error has a code; anything else is a bug.
+      if (!e.code) throw e;
+      problems.push({ tool: "Repositories list", problem: `it cannot be read (${e.code}), so the clone folder is not known` });
+      return null;
+    }),
   ]);
   const spending = usage && await belongs(usage.map((r) => r.project));
   const { tools, candidates, lastFailure } = toolsFrom(transcripts, { since });
   const prompts = promptsFrom(transcripts, { since });
+  const suggestions = remembered ?? [];
+  const insight = withInsight(unanswered([
+    ...issueCandidates(issues?.open ?? []), ...folderCandidates(pullRequests ?? []), ...workflowCandidates(runs ?? []), ...candidates, ...errorCandidates(errors ?? {}),
+  ], suggestions), { questions, counted, suggestions, now });
   const told = [...new Map(problems.map((p) => [`${p.tool} ${p.problem}`, p])).values()]
     .sort((a, b) => `${a.tool} ${a.problem}`.localeCompare(`${b.tool} ${b.problem}`));
   return {
     stopAll: false,
     repository,
-    state: stateKey({ issues: issues && [...issues.open, ...issues.closed], pullRequests, runs, lastFailure, prompts, errors, remembers: remembered !== null }),
+    state: stateKey({ issues: issues && [...issues.open, ...issues.closed], pullRequests, runs, lastFailure, prompts, errors, remembers: remembered !== null, insight: insightState({ questions, counted, suggestions, now }), repositoryData, refused: told.filter((p) => p.tool === DECLARATION).map((p) => p.problem) }),
     since: sinceDay,
-    candidates: remembered && unanswered([
-      ...issueCandidates(issues?.open ?? []), ...folderCandidates(pullRequests ?? []), ...workflowCandidates(runs ?? []), ...candidates, ...errorCandidates(errors ?? {}),
-    ], remembered),
-    suggested: remembered && remembered.map(({ at, returned, links, session, ...s }) => s),
+    candidates: remembered && [...insight.candidates, ...requestNow(insight.requests, remembered), ...unanswered(insight.stops, remembered)],
+    waiting: insight.waiting,
+    answered: insight.answered,
+    suggested: remembered && remembered.map(({ at, made, returned, links, session, ...s }) => s),
     issues: issues && { open: issues.open.length, closed: issues.closed.map(issueRow) },
     pullRequests: pullRequests && { merged: pullRequests.length, fixes: pullRequests.filter(isFix).length },
     runs: runs && { read: runs.length, failed: runs.filter(hasFailed).length },
@@ -292,6 +335,7 @@ async function look(given) {
     prompts,
     tokens: spending && tokensFrom(usage.filter((r) => spending.has(r.project)), sinceDay),
     errors: errors && Object.keys(errors).length,
+    repositoryData,
     problems: told,
   };
 }
@@ -300,7 +344,7 @@ try {
   const [command, repository, ...rest] = process.argv.slice(2);
   const [least, most] = Object.hasOwn(TAKES, command ?? "") ? TAKES[command] : [1, 0];
   if (rest.length < least || rest.length > most) throw new Refusal(USAGE);
-  const work = { look: () => look(repository), shape: () => startShaping(repository, rest[0]) }[command] ?? (() => remember(command, repository, rest));
+  const work = { look: () => look(repository), shape: () => startShaping(repository, rest[0]), close: () => closeAnswered(repository) }[command] ?? (() => remember(command, repository, rest));
   process.stdout.write(`${JSON.stringify(await work(), null, 2)}\n`);
 } catch (e) {
   // Anything but a refusal is a bug and shows its stack, which the plugin's tool-failure hook looks for.
