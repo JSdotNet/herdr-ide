@@ -70,11 +70,16 @@ export class HeadRows {
       const { profile, pluginCacheFile, configDir, defaultAccount, warning } = await headProfile(repository);
       const refusal = head.held ? await scoutRefusal({ launcher, configDir, claudeFs: this.claudeFs }) : null;
       if (refusal) return drop(cx, refusal);
-      if (warning) view.error = errorLineOf(warning, "warning");
+      if (warning) {
+        view.error = errorLineOf(warning, "warning");
+        start.warning = view.error;
+      }
+      // Without an account, a held one is told to clear an inherited CLAUDE_CONFIG_DIR (defaultAccount
+      // below), so it runs under the folder whose hook was checked.
       // Looked for only from here: the tab is requested right after.
       start.tabs = new Set(view.tabsById().keys());
       start.since = Date.now();
-      run("tab.new", headStartArguments(head, { repository, skill, folder, launcher, transcriptId: start.transcriptId, profile, pluginCacheFile, configDir, defaultAccount }));
+      run("tab.new", headStartArguments(head, { repository, skill, folder, launcher, transcriptId: start.transcriptId, profile, pluginCacheFile, configDir, defaultAccount: defaultAccount || (head.held && !configDir) }));
       if (!this.claiming) {
         this.claiming = true;
         cx.timer.after(1_000, (cx) => this.claimLoop(cx));
@@ -124,7 +129,8 @@ export class HeadRows {
           const labelled = await hc(["label", terminal.address, ...headLabels(head, start)]).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
           if (labelled.code === 0) {
             start.phase = "pin";
-            view.error = null;
+            // Only its own: the group's other head may have said why it did not start.
+            if (view.error === start.warning) view.error = null;
           } else {
             this.pending.delete(key);
             view.error = { tone: "error", text: `Could not label the ${head.name}'s terminal ${terminal.address}: ${(labelled.stderr ?? "").trim()}` };

@@ -257,7 +257,7 @@ round reports in at most five lines, and in one when nothing changed:
 only `hc ls`, `hc get`, `git rev-parse`, `git remote get-url`, `gh auth token`, `gh pr list` and
 `gh pr view`, the last three as [the account chosen for the repository](#github-account-per-repository).
 What it concludes is in `assets/decide.mjs`. A missing `hc`, `git`, `gh` or GitHub login is named, and
-the rest is still read. Sessions are those the Projects menu lists, less a project manager without its
+the rest is still read. Sessions are those the Projects menu lists, less a project manager or a scout without its
 label, which that menu does list: long-running agents, review sessions and its own tab are left out. An agent without its label is known by its `/loop` of a starting skill or
 one [set](#skills) in `<herdr app home>/backlog/sources.json`, by the rule the Projects menu and the Activity pane use too
 (`mods/backlog-projects/loop-skill.js`). A folder belongs to the repository its
@@ -3060,7 +3060,7 @@ Agents, and a group with only a project manager still shows.
 | --- | --- |
 | Shows | Only while the repository's **Scout** switch is on ([Repositories](#repositories)), or while a scout runs there. Turned off while it runs, the row and its Stop stay until the scout ends |
 | Starts | Only by the person's press on Start, in a tab named `Scout <name>`, under the project manager's account |
-| Is held | Start passes `--backlog-scout`, which [holds it to reading](#a-scout-held-to-reading). When the installed launcher does not take that flag, or the `herdr-ide` in its account's Claude folder has no hook that reads it, nothing starts and the menu says why |
+| Is held | Start passes `--backlog-scout`, which [holds it to reading](#a-scout-held-to-reading). When the installed launcher does not take that flag, or the `herdr-ide` in its account's Claude folder has no hook that reads it, nothing starts and the menu says why. Without an account it also passes `--default-account`, so it runs under the folder that was checked |
 
 `tests/scout-row.test.mjs` holds these rules.
 

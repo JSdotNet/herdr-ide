@@ -160,6 +160,25 @@ test("a scout that would not be held to reading is not started, and the menu say
   }
 });
 
+test("a scout without an account runs under the folder whose hook was checked, whatever CLAUDE_CONFIG_DIR herdr passes on", async () => {
+  const p = await openProjects({ ...installed(), [REPOSITORIES]: repositories(true) }, [session]);
+  await p.click("start-scout-Shop");
+  await p.click("start-manager-Shop");
+  assert.deepEqual(p.started().map((s) => [s.name, s.argv.includes("--default-account")]), [["Scout shop", true], ["PM shop", false]]);
+});
+
+test("why a scout did not start stays while the project manager beside it starts", async () => {
+  const p = await openProjects({ ...installed(), [LAUNCHER]: null, [REPOSITORIES]: repositories(true) }, [session]);
+  await p.click("start-manager-Shop");
+  await p.click("start-scout-Shop");
+  p.w.tabs = [{ id: "new", name: "PM shop" }];
+  p.set([session, { ...manager, status: null, labels: { "herdr.tab": "new" } }]);
+  p.view.heads.claim(p.w.cx);
+  await p.w.settle();
+  assert.equal(p.labelled.length, 1);
+  assert.match(textsOf(p.draw()).join("\n"), /cannot hold it to reading/);
+});
+
 test("a switch turned off elsewhere is read again at the Start, which then starts nothing", async () => {
   const p = await openProjects({ ...installed(), [REPOSITORIES]: repositories(true) }, [session]);
   p.w.files[REPOSITORIES] = repositories(false);
