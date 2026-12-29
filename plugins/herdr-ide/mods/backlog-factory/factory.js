@@ -203,8 +203,9 @@ function stepOf(id, step, before) {
 
 const MANAGER = "Project manager";
 
-// A step as it stands while the person's override is on: the project manager answers Personal Validation.
-export const answered = (step, override) => (override && step.validation ? { ...step, who: MANAGER, tone: "manager" } : step);
+// A lane's step as it stands while the person's override is on: the project manager answers Personal
+// Validation, but never of a flow-spec run.
+export const answered = (step, override, flow) => (override && flow === "flow-code" && step.validation ? { ...step, who: MANAGER, tone: "manager" } : step);
 
 const WITH = { together: "At the same time as the step before", sliced: "Slice by slice with the step before", continue: "In the same session as the step before" };
 

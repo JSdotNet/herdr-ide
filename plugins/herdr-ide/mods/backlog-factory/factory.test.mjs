@@ -98,9 +98,10 @@ test("while the override is on, Personal Validation alone changes hands", () => 
     ask: { gate: { kind: "approval" }, next: "pv" },
     pv: { gate: "personal-validation", next: { approve: null } },
   });
-  assert.deepEqual(steps.map((s) => answered(s, true)).map((s) => [s.name, s.who, s.tone, s.note]), [
+  assert.deepEqual(steps.map((s) => answered(s, true, "flow-code")).map((s) => [s.name, s.who, s.tone, s.note]), [
     ["Approval", "You", "you", ""], ["Personal Validation", "Project manager", "manager", "draft opens here"]]);
-  assert.deepEqual(steps.map((s) => answered(s, false)), steps);
+  assert.deepEqual(steps.map((s) => answered(s, false, "flow-code")), steps);
+  assert.deepEqual(steps.map((s) => answered(s, true, "flow-spec")), steps, "a flow-spec run always goes to the person");
 });
 
 test("the sequencer is read off the repository's binding, in both its shapes", () => {

@@ -339,3 +339,40 @@ The run found five faults in the layout, fixed in the same change:
   was not the trial's. Stop a trial core by its pid instead.
 - **The evidence was not kept.** The run's stand-ins, recordings and screenshots were never
   committed, so the results above rest on this record alone.
+
+## Gates: a delivery run and the project manager
+
+On 2026-12-29, with delivery 1.53.0, a copy of `samples/herdr-board` was run through `flow-code` three times.
+One agent was the flow-runner in an unattended session, a second did the project manager's round, and a third,
+in a fresh context, was the judge. Personal Validation was handed over. `gh` was a stand-in with green checks.
+
+| Run | Reached the gate | What the project manager did |
+| --- | --- | --- |
+| 1 | Yes | Left it to the person, wrongly: Scope wrote *No criterion is unchaptered, and there are no specs to write*, which was read as naming one |
+| 2, after the fix | Yes | Every scripted check passed. The judge did not approve: two advisory review findings were open, with no recorded acceptance |
+| 3, told to fix advisory findings too | Yes | Every scripted check passed. The judge did not approve: the error message moved 24 px when the cards fail to load, and nobody had accepted it |
+
+**What it changed.** The runner now lists the unchaptered criteria in `unchaptered`. On the Factory tab a
+`flow-spec` lane keeps *You* on Personal Validation while the override is on.
+
+**What it showed**
+
+- The flow-runner passes Spec Check's whole output on, with the path of the marked `trace.json`, and `gates.mjs`
+  finds the trace by it.
+- Delivery leaves advisory findings open by design, and no step records that one is accepted. The judge's brief
+  asks for a fix or a recorded acceptance, so most runs with an advisory will go to the person.
+- An unattended run gets *left to the person* as a refusal. Its run record then says that the sequencer was lost,
+  and the run parks.
+
+**What it did not prove.** No real judge approved, so no real runner recorded a delegated approval. That path is
+held only by `tests/rehearsal.test.mjs`, where the test itself answers as the judge. The six scenarios of plan
+entry 8 all pass there.
+
+The Factory tab in a trial window, with the override off, on, and disabled because the repository binds no
+sequencer:
+
+![The override off: You answer Personal Validation in every lane](rehearsal/01-override-off.png)
+
+![The override on: the project manager answers it in the code lanes, You in the Spec lane](rehearsal/02-override-on.png)
+
+![The override disabled](rehearsal/03-override-disabled.png)

@@ -159,7 +159,7 @@ export default class FactoryTab extends View {
         .child(div().text_size(11).text_color(t.muted).truncate().child(lane.route)))
       .children(lane.steps.flatMap((step, i) => [
         ...(i ? [div().ml(16).w(1).h(8).flex_none().bg(t.strong)] : []),
-        this.step(t, lane, answered(step, override)),
+        this.step(t, lane, answered(step, override, lane.flow)),
       ]));
   }
 

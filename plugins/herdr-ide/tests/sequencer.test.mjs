@@ -10,7 +10,8 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { heldForPerson, isRunId, managerAnswer, namesUnchaptered, tickProblem, timeoutAt } from "../skills/sequencer/assets/held-gates.mjs";
-import { Refusal, WAIT_MS, answer } from "../skills/sequencer/assets/sequencer.mjs";
+import { Malformed, Refusal, WAIT_MS, answer } from "../skills/sequencer/assets/sequencer.mjs";
+import { WALKER, deliveryFolder } from "./fixtures/delivery.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../skills/sequencer/assets/sequencer.mjs", import.meta.url));
 const NOW = Date.parse("2026-12-29T12:00:00Z");
@@ -22,27 +23,6 @@ const write = (file, value) => {
 };
 const read = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 
-// Walks the list of steps in the committed file, each { step, phase } or { gate }, and records how it was started.
-const WALKER = `
-import { execFileSync } from "node:child_process";
-import fs from "node:fs";
-const [command, ...rest] = process.argv.slice(2);
-const o = {};
-for (let i = 0; i < rest.length; i += 2) o[rest[i].slice(2)] = rest[i + 1];
-const state = command === "start"
-  ? { list: JSON.parse(execFileSync("git", ["show", o.commit + ":.devbook/factory.json"], { encoding: "utf8" })).list, at: 0, started: o, cwd: process.cwd() }
-  : JSON.parse(fs.readFileSync(o.state, "utf8"));
-const next = () => state.list[state.at] ?? { done: true };
-if (command === "complete") {
-  const now = next();
-  if ((now.gate?.id ?? now.step) !== o.step) { console.error("step " + o.step + " is not the current step"); process.exit(1); }
-  state.at++;
-  state.changed = o.changed ? fs.readFileSync(o.changed, "utf8").split("\\n").sort() : null;
-  state.kind ??= o.kind;
-}
-fs.writeFileSync(o.state, JSON.stringify(state));
-console.log(JSON.stringify({ ...(command === "start" && { autonomy: { level: o.ceiling ?? state.list[0].level ?? "assisted" } }), ...next(), ...(command === "complete" && { skipped: next().skipped ?? [] }) }));
-`;
 const step = (id) => ({ step: id, phase: `phase-${id}`, budgetLeft: null, fields: {} });
 const validation = { gate: { id: "pv", kind: "personal-validation" } };
 
@@ -87,9 +67,9 @@ function world(t, file, { delivery = null } = {}) {
 
 const HANDED_OVER = { validation: "manager", validationSince: minutes(-600) };
 // A run at a gate that follows Scope.
-async function atGate(w, { output = "Three criteria, each with its chapter.", ...start } = {}) {
+async function atGate(w, { output = "Three criteria, each with its chapter.", unchaptered, ...start } = {}) {
   const { runId } = await w.call("start_run", { flow: "flow-code", ...start });
-  await w.call("complete_step", { runId, step: "scope", outcome: "scoped", kind: "feature", output });
+  await w.call("complete_step", { runId, step: "scope", outcome: "scoped", kind: "feature", output, ...(unchaptered !== undefined && { unchaptered }) });
   return runId;
 }
 const gated = (gate = validation) => ({ list: [step("scope"), gate, step("summary")] });
@@ -446,6 +426,38 @@ test("an unchaptered criterion is found however the output says it", () => {
   ]) assert.equal(namesUnchaptered(none), false, JSON.stringify(none));
 });
 
+test("the runner's list of unchaptered criteria counts, whatever words the output uses", async (t) => {
+  const wordy = "No criterion is unchaptered, and there are no specs to write.";
+  const held = (...outcomes) => heldForPerson({ level: "assisted", outcomes }) !== null;
+  const scope = { phase: "phase-scope", output: wordy };
+  assert.equal(held(scope), true, "without the list, words that do not plainly say none hold the gate");
+  assert.equal(held({ ...scope, unchaptered: [] }), false);
+  assert.equal(held({ ...scope, output: "All chaptered.", unchaptered: ["it sorts"] }), true);
+  assert.equal(held({ ...scope, output: "", unchaptered: [] }), true, "a list does not stand in for the output");
+  assert.equal(held({ ...scope, unchaptered: [] }, { phase: "phase-ready", output: "Ready.", unchaptered: ["it sorts"] }), true);
+  assert.equal(held({ ...scope, unchaptered: ["it sorts"] }, { ...scope, output: "All chaptered." }), true, "a later Scope without the list");
+  assert.equal(held({ ...scope, unchaptered: ["it sorts"] }, { ...scope, unchaptered: [] }), false, "the last Scope counts");
+  for (const output of ["2. It sorts. Unchaptered: no chapter says so.", "**Unchaptered criteria:**\n- it sorts", "Carried for a person: it sorts", { unchaptered: ["it sorts"] }, '{"unchaptered":["it sorts"]}']) {
+    assert.equal(held({ ...scope, output, unchaptered: [] }), true, `an empty list against ${JSON.stringify(output)}`);
+  }
+  for (const output of ["Criteria recorded as unchaptered: none, by Scope or by this check.", "It carries no `Carried for a person:` line.", "Unchaptered:\n- none", { summary: wordy }]) {
+    assert.equal(held({ ...scope, output, unchaptered: [] }), false, `an empty list with ${JSON.stringify(output)}`);
+  }
+
+  const w = world(t, gated());
+  w.settings(HANDED_OVER);
+  w.tick();
+  const runId = await atGate(w, { output: wordy, unchaptered: [] });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.env.HERDR_APP_HOME, `backlog/project-manager/runs/${runId}.json`), "utf8")).outcomes.find((o) => o.phase === "phase-scope").unchaptered, []);
+  w.decide(runId, { decision: "approve" });
+  assert.equal((await w.call("wait_gate", { runId, gate: "pv" })).by, "stand-in");
+
+  const next = world(t, gated());
+  for (const unchaptered of ["it sorts", { 0: "it sorts" }, [{ text: "it sorts" }], [""], null]) {
+    await assert.rejects(atGate(next, { output: "Two criteria.", unchaptered }), (e) => e instanceof Malformed && /Nothing was recorded/.test(e.message), JSON.stringify(unchaptered));
+  }
+});
+
 test("the last Scope counts, with what the ready check added since", () => {
   const scope = (output) => ({ phase: "phase-scope", output });
   const ready = { phase: "phase-ready", output: "Recorded as unchaptered: a.md#b, dropped by the change." };
@@ -547,16 +559,6 @@ test("the skill names the script and all six operations", () => {
 // Delivery's walk vectors
 // ---------------------------------------------------------------------------
 
-function deliveryFolder() {
-  if (process.env.DELIVERY_SOURCE) return path.resolve(process.env.DELIVERY_SOURCE);
-  try {
-    const { plugins } = read(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "plugins/installed_plugins.json"));
-    return Object.entries(plugins).filter(([id]) => id.startsWith("delivery@")).flatMap(([, list]) => list).map((i) => i.installPath).find((f) => fs.existsSync(path.join(f, "resources/factory/walks"))) ?? null;
-  } catch {
-    // No plugins on this machine.
-    return null;
-  }
-}
 const DELIVERY = deliveryFolder();
 const FACTORY = DELIVERY && path.join(DELIVERY, "resources/factory");
 const WALKS = DELIVERY ? fs.readdirSync(path.join(FACTORY, "walks")).filter((f) => f.endsWith(".json")) : [];

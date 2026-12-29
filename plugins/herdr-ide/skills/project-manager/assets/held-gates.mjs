@@ -71,38 +71,50 @@ const isNothing = (value) => value === null || value === undefined || value === 
   || (typeof value === "string" && /^\s*(?:none|no|0)?\s*\.?\s*$/i.test(value))
   || (typeof value === "object" && Object.keys(value).length === 0);
 
-// Whether a step's output names an unchaptered criterion. Words that do not plainly say there is none
-// count as naming one.
-export function namesUnchaptered(output) {
+// A label with a criterion behind it, as in "Unchaptered: it sorts".
+const LABELLED = new RegExp(String.raw`(?:un-?chaptered${CRITERIA}|carried for a person)[\s*_]*:(?![-\s*_]*(?:(?:none|nothing|zero|0|n/a)\b|\[\]|${"`"}|$))`, "i");
+
+const wordsMayName = (text) => NAMED.test(SAYS_NONE.reduce((rest, none) => rest.replace(none, ""), text));
+const wordsPlainlyName = (text) => LABELLED.test(text);
+
+// Whether a step's output names an unchaptered criterion. `words` reads its prose: unless told otherwise,
+// words that do not plainly say there is none count as naming one.
+export function namesUnchaptered(output, words = wordsMayName) {
   if (typeof output === "string") {
     if (/^\s*[[{]/.test(output)) {
       try {
-        return namesUnchaptered(JSON.parse(output));
+        return namesUnchaptered(JSON.parse(output), words);
       } catch {
         // Not JSON: read as words below.
       }
     }
-    return NAMED.test(SAYS_NONE.reduce((text, none) => text.replace(none, ""), output));
+    return words(output);
   }
-  if (Array.isArray(output)) return output.some(namesUnchaptered);
+  if (Array.isArray(output)) return output.some((item) => namesUnchaptered(item, words));
   if (!output || typeof output !== "object") return false;
   return Object.entries(output).some(([key, value]) => {
     if (NAMED.test(key)) return !isNothing(value);
     if (key === "chapter" && isNothing(value)) return true;
-    return namesUnchaptered(value);
+    return namesUnchaptered(value, words);
   });
 }
+
+// Whether a step recorded an unchaptered criterion. The runner's empty list settles prose that is hard to
+// read, but not an output that plainly names one.
+const recordsUnchaptered = ({ output, unchaptered }) => (unchaptered ? unchaptered.length > 0 || namesUnchaptered(output, wordsPlainlyName) : namesUnchaptered(output));
 
 // Why no project manager may answer this run's Personal Validation, or null. The ready check may add a
 // criterion to what Scope recorded.
 export function heldForPerson(run) {
   if (run.level === "manual") return "This run is at autonomy level manual.";
   const scoped = run.outcomes.findLastIndex((o) => o.phase === "phase-scope");
-  const scope = run.outcomes[scoped]?.output;
-  if (isNothing(scope)) return "Scope's output was not recorded, so an unchaptered criterion cannot be ruled out.";
-  const later = run.outcomes.slice(scoped + 1).filter((o) => o.phase === "phase-ready").map((o) => o.output);
-  if (later.some(isNothing)) return "The ready check's output was not recorded, so an unchaptered criterion cannot be ruled out.";
-  return [scope, ...later].some(namesUnchaptered) ? "Scope or the ready check recorded an unchaptered criterion, which only a person accepts." : null;
+  const scope = run.outcomes[scoped];
+  if (isNothing(scope?.output)) return "Scope's output was not recorded, so an unchaptered criterion cannot be ruled out.";
+  const later = run.outcomes.slice(scoped + 1).filter((o) => o.phase === "phase-ready");
+  if (later.some((o) => isNothing(o.output))) return "The ready check's output was not recorded, so an unchaptered criterion cannot be ruled out.";
+  const counting = [scope, ...later];
+  if (run.outcomes.some((o) => o.unchaptered) && !counting.every((o) => o.unchaptered)) return "Scope or the ready check came without the list of unchaptered criteria that the run gave before, so one cannot be ruled out.";
+  return counting.some(recordsUnchaptered) ? "Scope or the ready check recorded an unchaptered criterion, which only a person accepts." : null;
 }
 
 // Who answers the gate the run stands at: { to: "nobody" | "manager" | "person", why }. `settings` is
