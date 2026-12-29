@@ -1567,11 +1567,39 @@ held by `evidence.test.mjs` and `findings.test.mjs`.
 
 ## The Factory tab
 
-`backlog-factory` is the tool panes' Factory tab: the Backlog app's Factory map of one repository,
-read-only. Its tab is drawn only while the followed session is that repository's project manager
-(`backlog.agent=project-manager`); any other session reports no content.
+`backlog-factory` is the tool panes' Factory tab: what the person lets a repository's project manager
+do, above the Backlog app's Factory map of that repository. The map is read-only. The tab is drawn only
+while the followed session is that repository's project manager (`backlog.agent=project-manager`); any
+other session reports no content.
 
-It reads the `.devbook/factory.json` committed at the HEAD of the project manager's clone, with git
+The **Project manager** section holds the person's choices for that repository, in
+`<herdr app home>/backlog/project-managers.json`. No project manager writes that file. A choice is kept
+at once and a box with Enter; empty is the default.
+
+| Row | Default |
+| --- | --- |
+| Personal Validation: You, or Project manager | You |
+| Answer questions, Nudge stuck sessions, Clean up after a merge | On |
+| Pace, Stuck after | 30 minutes |
+| Extra protected paths, separated by commas | None |
+| Judge model | The project manager's own |
+
+Who can be picked for Personal Validation depends on what the clone's HEAD holds
+([ADR 0008](../../.devbook/architecture/adr/0008-project-manager-gates.md)):
+
+| The clone's HEAD | The Personal Validation row |
+| --- | --- |
+| `.devbook/factory.json`, and `delivery.sequencer` in `.devbook/config.json` bound to `herdr-ide:sequencer` | You or Project manager |
+| The same, with `autonomy.ceiling` at `manual` | You alone, with the reason |
+| A binding to Backlog: `backlog-herdr:sequencer`, or the MCP server `backlog` | The default is Backlog's rules; You can be picked, Project manager not |
+| No factory file, or no binding | Disabled, naming what is missing |
+| A binding to any other sequencer | Disabled: that sequencer does not read this choice |
+
+After a change the section says *Read at the next round* until the project manager's
+`backlog/project-manager/ticks/<owner>__<name>.json` has an `at` later than the change. A settings file
+that cannot be read shows its problem, disables every row and is never written over.
+
+The map is the `.devbook/factory.json` committed at the HEAD of the project manager's clone, with git
 alone and every 30 seconds, and its header names the commit and branch. An edit not committed yet is
 not drawn. A repository that commits none is drawn with delivery's built-in order
 (`built-in-lanes.js`, a copy of delivery's `resources/factory/lanes.json`), and the header says so. A
@@ -1581,10 +1609,13 @@ The map runs top to bottom: the shared start into *Which lane?*, then the lanes,
 they fit and one a row in a narrow pane. A step's card names the agent or skill that runs it, *default
 agent* when the file names none, the model and effort set, the step its loop goes back to with its
 rounds, and what a gate waits on or applies to. A gate the person answers has a dashed needs-you edge;
-one Backlog answers has a working edge. The file is not checked against delivery's factory contract.
+one the project manager answers has a working edge: every gate that checks a fact, and Personal
+Validation while the person handed it over. The file is not checked against delivery's factory contract.
 
 Editing the lanes, the autonomy level, the figures and the Grid stay in the Backlog app.
-`mods/backlog-factory/factory.js` reads the file and the map, held by `factory.test.mjs`.
+`mods/backlog-factory/factory.js` reads the file and the map, held by `factory.test.mjs`;
+`manager-rows.js` says what the section shows, held by `manager-rows.test.mjs`, and
+`manager-settings.js` reads and writes the choices.
 
 ## Claude after a reboot
 

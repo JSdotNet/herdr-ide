@@ -9,6 +9,8 @@ import { BUILT_IN } from "./built-in-lanes.js";
 export const SELECTED = "backlog.selectedSession";
 // The configuration's path in a repository, committed.
 export const FILE = ".devbook/factory.json";
+// The repository's devbook configuration, committed; it names who steers a run.
+export const CONFIG = ".devbook/config.json";
 
 const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
 
@@ -30,10 +32,11 @@ export const repositoryOf = (t) => labelsOf(t)["backlog.repository"] || null;
 // --- reading the configuration
 
 // The factory configuration committed at the HEAD of the checkout at `cwd`:
-// { source: "file" | "built-in" | "unreadable", commit, branch, map, problem, error }.
+// { source: "file" | "built-in" | "unreadable", commit, branch, map, problem, sequencer, personOnly, error }.
 // - "file": the committed file. `map` is null, with `problem`, when its text is no configuration.
 // - "built-in": the repository commits none, so its runs follow delivery's own order.
 // - "unreadable": git did not answer; `problem` says why, and `error` is what was thrown.
+// `sequencer` and `personOnly` are the same commit's sequencerOf.
 // Only the commit counts, as for a run: an edit not committed yet is not drawn. `branch` is null on a
 // detached HEAD. `exec` is herdr's.
 export async function readFactory(exec, cwd) {
@@ -49,13 +52,33 @@ export async function readFactory(exec, cwd) {
     const branch = (await git("rev-parse", "--abbrev-ref", "HEAD")).trim();
     if (branch && branch !== "HEAD") at.branch = branch;
     // --full-tree: the path is the repository's even when cwd is a folder inside it.
-    const listed = (await git("ls-tree", "--full-tree", head, "--", FILE)).trim();
-    if (!listed) return { source: "built-in", ...at, map: mapOf(BUILT_IN), problem: null };
-    const map = parseFactory(await git("show", `${head}:${FILE}`));
+    const committed = async (file) => ((await git("ls-tree", "--full-tree", head, "--", file)).trim() ? git("show", `${head}:${file}`) : null);
+    Object.assign(at, sequencerOf(await committed(CONFIG)));
+    const json = await committed(FILE);
+    if (json === null) return { source: "built-in", ...at, map: mapOf(BUILT_IN), problem: null };
+    const map = parseFactory(json);
     return { source: "file", ...at, map, problem: map ? null : `${FILE} is not a factory configuration. Fix it in the repository to draw the map again.` };
   } catch (e) {
-    return { source: "unreadable", commit: null, branch: null, map: null, problem: `${FILE} could not be read: ${String(e?.message ?? e)}`, error: e };
+    return { source: "unreadable", commit: null, branch: null, sequencer: null, personOnly: false, map: null, problem: `${FILE} could not be read: ${String(e?.message ?? e)}`, error: e };
   }
+}
+
+// Who steers the repository's runs, from the text of its .devbook/config.json (null when absent):
+// { sequencer, personOnly }. `sequencer` is "herdr-ide", "backlog", "other", "none" without a
+// `delivery.sequencer` binding, or "unreadable". `personOnly`: the team's `autonomy.ceiling` is manual,
+// so only a person answers Personal Validation (ADR 0008).
+export function sequencerOf(json) {
+  let config = {};
+  if (json !== null) {
+    try { config = JSON.parse(json.replace(/^\uFEFF/, "")); } catch { config = null; }
+    if (!isObject(config)) return { sequencer: "unreadable", personOnly: false };
+  }
+  const personOnly = config.policy?.["autonomy.ceiling"] === "manual";
+  const binding = config.bindings?.["delivery.sequencer"];
+  if (!isObject(binding)) return { sequencer: "none", personOnly };
+  if (binding.provider === "herdr-ide:sequencer") return { sequencer: "herdr-ide", personOnly };
+  const backlog = binding.provider === "backlog-herdr:sequencer" || (binding.provider === "mcp" && binding.server === "backlog");
+  return { sequencer: backlog ? "backlog" : "other", personOnly };
 }
 
 // Where the lanes drawn came from, in the tab's header.
@@ -136,21 +159,21 @@ export function phaseName(phase) {
   return qualifier ? `${name} (${qualifier})` : name;
 }
 
-// The gates a lane may hold: name, and who answers — "you", or "backlog" watching a fact or telling
-// the person and carrying on.
+// The gates a lane may hold: name, and who answers — "you", or "manager", the project manager,
+// watching a fact or telling the person and carrying on (ADR 0008).
 const GATES = {
   approval: ["Approval", "you"],
-  "notification-inform": ["Notification, inform", "backlog"],
+  "notification-inform": ["Notification, inform", "manager"],
   "notification-ask": ["Notification, ask", "you"],
-  dependencies: ["Dependencies done", "backlog"],
-  "no-impediment": ["No open impediment", "backlog"],
-  "pr-checks": ["Pull request checks green", "backlog"],
-  "in-iteration": ["In this iteration", "backlog"],
+  dependencies: ["Dependencies done", "manager"],
+  "no-impediment": ["No open impediment", "manager"],
+  "pr-checks": ["Pull request checks green", "manager"],
+  "in-iteration": ["In this iteration", "manager"],
 };
 
 // One step as its card shows it: { id, kind: "phase" | "check" | "gate", name, who, set, tune, tone,
-// budget, back, with, note }. `who` is the second line, `set` whether the configuration names it;
-// `tune` the model and effort set; `tone` "you" or "backlog" on a gate; `back` the id of the step its
+// budget, back, with, note, validation }. `who` is the second line, `set` whether the configuration names it;
+// `tune` the model and effort set; `tone` "you" or "manager" on a gate; `back` the id of the step its
 // loop goes back to; `with` how it runs beside the step before it.
 function stepOf(id, step, before) {
   const phase = text(step.phase);
@@ -158,7 +181,7 @@ function stepOf(id, step, before) {
   const kind = phase ? "phase" : step.check ? "check" : "gate";
   const validation = kind === "gate" && !gate;
   const gateId = gate?.kind === "notification" ? `notification-${gate.mode === "inform" ? "inform" : "ask"}` : gate?.kind;
-  const [gateName, answers] = validation ? ["Personal Validation", "you"] : (Object.hasOwn(GATES, gateId ?? "") ? GATES[gateId] : ["Gate", "backlog"]);
+  const [gateName, answers] = validation ? ["Personal Validation", "you"] : (Object.hasOwn(GATES, gateId ?? "") ? GATES[gateId] : ["Gate", "manager"]);
   const back = isObject(step.next) && !validation ? Object.values(step.next).find((to) => before.includes(to)) ?? null : null;
   const agent = text(step.agent);
   const skill = text(step.skill);
@@ -166,7 +189,7 @@ function stepOf(id, step, before) {
   return {
     id, kind,
     name: kind === "phase" ? phaseName(phase) : kind === "check" ? "Ready check" : gateName,
-    who: kind === "phase" ? runner ?? "default agent" : kind === "check" ? "Check" : answers === "you" ? "You" : "Backlog",
+    who: kind === "phase" ? runner ?? "default agent" : kind === "check" ? "Check" : answers === "you" ? "You" : MANAGER,
     set: kind !== "phase" || runner !== null,
     tune: kind === "phase" ? [text(step.model), text(step.effort)].filter(Boolean).join(" · ") : "",
     tone: kind === "gate" ? answers : null,
@@ -174,8 +197,14 @@ function stepOf(id, step, before) {
     back,
     with: WITH[step.withPrevious] ?? null,
     note: noteOf(step, gate, validation),
+    validation,
   };
 }
+
+const MANAGER = "Project manager";
+
+// A step as it stands while the person's override is on: the project manager answers Personal Validation.
+export const answered = (step, override) => (override && step.validation ? { ...step, who: MANAGER, tone: "manager" } : step);
 
 const WITH = { together: "At the same time as the step before", sliced: "Slice by slice with the step before", continue: "In the same session as the step before" };
 
