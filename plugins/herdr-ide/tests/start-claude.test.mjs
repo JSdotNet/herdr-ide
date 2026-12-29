@@ -191,10 +191,10 @@ test("an agent restarted with --resume keeps resuming that conversation and drop
 // A stand-in claude that prints the marker it was given and its arguments, one per line, under a
 // herdr terminal's OSC7577_TOKEN when `token` is set: a .cmd on Windows, a shell script elsewhere.
 // cmd prints a variable that is not set as its own name between percent signs, sh as nothing.
-const STAND_IN_SH = '#!/bin/sh\necho "unattended=[$BACKLOG_UNATTENDED]"\necho "worktree=[$BACKLOG_WORKTREE]"\necho "review=[$BACKLOG_REVIEW]"\nfor a in "$@"; do echo "arg=$a"; done\nexit 0\n';
+const STAND_IN_SH = '#!/bin/sh\necho "unattended=[$BACKLOG_UNATTENDED]"\necho "worktree=[$BACKLOG_WORKTREE]"\necho "review=[$BACKLOG_REVIEW]"\necho "scout=[$BACKLOG_SCOUT]"\nfor a in "$@"; do echo "arg=$a"; done\nexit 0\n';
 function launchStandIn(args, { token = "", env = {} } = {}) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "start-claude-"));
-  if (process.platform === "win32") fs.writeFileSync(path.join(folder, "claude.cmd"), "@echo unattended=[%BACKLOG_UNATTENDED%]\r\n@echo worktree=[%BACKLOG_WORKTREE%]\r\n@echo review=[%BACKLOG_REVIEW%]\r\n@for %%a in (%*) do @echo arg=%%~a\r\n@exit /b 0\r\n");
+  if (process.platform === "win32") fs.writeFileSync(path.join(folder, "claude.cmd"), "@echo unattended=[%BACKLOG_UNATTENDED%]\r\n@echo worktree=[%BACKLOG_WORKTREE%]\r\n@echo review=[%BACKLOG_REVIEW%]\r\n@echo scout=[%BACKLOG_SCOUT%]\r\n@for %%a in (%*) do @echo arg=%%~a\r\n@exit /b 0\r\n");
   else fs.writeFileSync(path.join(folder, "claude"), STAND_IN_SH, { mode: 0o755 });
   try {
     const all = { ...process.env, CLAUDE_CONFIG_DIR: folder, ...env, PATH: `${folder}${path.delimiter}${path.dirname(PWSH)}`, OSC7577_TOKEN: token };
@@ -425,6 +425,34 @@ test("the resume command keeps --backlog-review, so a restored review session st
 
 test("the launcher declares --backlog-review, the line the Reviews mod reads before passing it", () => {
   assert.match(fs.readFileSync(LAUNCHER, "utf8"), /^\s*# accepts: --backlog-review\s*$/m);
+});
+
+// A scout is marked for the same hook.
+const NO_SCOUT = /scout=\[%BACKLOG_SCOUT%\]|scout=\[\]/;
+
+test("--backlog-scout sets BACKLOG_SCOUT=1 for claude, never reaches its arguments and stays in the resume command", { skip }, () => {
+  const ran = launchStandIn(["--session-id", "0f8fad5b-d9cb-469f-a165-70867728950e", "--backlog-scout", "--permission-mode", "auto", "the task"], { token: "test-token", env: { BACKLOG_REVIEW: "1" } });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.match(ran.stdout, /scout=\[1\]/);
+  assert.match(ran.stdout, /review=\[%BACKLOG_REVIEW%\]|review=\[\]/, "a scout is no review session");
+  assert.doesNotMatch(ran.stdout, /arg=--backlog-scout/);
+  const report = /\x1b\]7577;pid=\d+:time=\d+:argv=([^:]+):cwd=/.exec(ran.stdout);
+  assert.ok(report, "an OSC 7577 resume report");
+  const argv = report[1].split(",").map((b) => Buffer.from(b, "base64").toString("utf8"));
+  assert.equal(argv[argv.findIndex((a) => a.endsWith("start-claude.ps1")) + 1], "--backlog-scout");
+  assert.ok(argv.includes("--resume") && !argv.includes("the task"));
+});
+
+test("without --backlog-scout claude gets no scout marker, even from a marked shell", { skip }, () => {
+  const ran = launchStandIn(["task"], { env: { BACKLOG_SCOUT: "1" } });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.match(ran.stdout, NO_SCOUT);
+  const prompt = launchStandIn(["--", "--backlog-scout"], { env: { BACKLOG_SCOUT: "1" } });
+  assert.match(prompt.stdout, NO_SCOUT, "after -- it is claude's own argument");
+});
+
+test("the launcher declares --backlog-scout, the line a starter reads before passing it", () => {
+  assert.match(fs.readFileSync(LAUNCHER, "utf8"), /^\s*# accepts: --backlog-scout\s*$/m);
 });
 
 // The orchestrator starts the launcher as `pwsh -NoExit -File start-claude.ps1 …`: once claude ends

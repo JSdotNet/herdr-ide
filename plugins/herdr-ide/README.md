@@ -402,6 +402,29 @@ command comes with the devbook plugin.
 
 `tests/scout-shape.test.mjs` holds these rules.
 
+### A scout held to reading
+
+`bin/start-claude.ps1 --backlog-scout` starts a scout that cannot build, whatever its model concludes. The flag
+sets `BACKLOG_SCOUT=1` for Claude and stays in the resume command. `hooks/review-policy.mjs`, the hook that holds a
+[review session](#held-read-only), then denies every call but these, and never asks:
+
+| Tool | What a held scout may do |
+| --- | --- |
+| Read, Grep, Glob, Skill, AskUserQuestion, ToolSearch, ScheduleWakeup | Everything |
+| Write | A `.json`, `.md` or `.txt` file by a plain name, directly in `backlog-herdr-scout` under the system temp folder and outside the clone |
+| Bash, PowerShell | One command, alone: this plugin's `scout.mjs` by its absolute path with [one of its commands](#what-the-scout-remembers) or `look`, or the `read` or `resolve` of a [note](#chapter-notes) with `change-notes.mjs` of herdr's app home |
+
+`git`, `gh`, Edit, sub-agents, the web and MCP tools are denied, and so is a tool added later. The limits:
+
+- **A scout you start by hand with `/loop` carries no mark.** Only the text of the skill holds that one.
+- Give a held scout's `/loop` no interval: an interval needs `CronCreate`, which is denied. The scout then schedules its own rounds.
+- The hook lets `shape <n>` through at any time. That only the person asks for it is the skill's text.
+- With an app home other than `~/.config/herdr-app`, a note is refused unless `HERDR_APP_HOME` is set in the scout's terminal.
+- What the hook does when it fails, and on an older Claude Code, is as for a [review session](#held-read-only).
+
+`tests/review-policy.test.mjs` holds the lists and `tests/start-claude.test.mjs` the flag.
+`tests/safety-rules.test.mjs` proves that the first fails once the rule is switched off.
+
 ### Replacing the scout
 
 Another skill can take its place. herdr cannot check that it keeps this:
@@ -1748,6 +1771,7 @@ hc run --keep --bg pwsh -NoProfile -ExecutionPolicy Bypass -File $HOME\.config\h
 | Takes its own `--backlog-worktree <folder>` out of Claude's arguments, sets `BACKLOG_WORKTREE` to it in Claude's environment and keeps it in the resume command; without it clears `BACKLOG_WORKTREE`; refuses the option without a folder with exit code 2 | the orchestrator's sessions label their Docker resources with their worktree, so their project manager's [Release](https://github.com/JSdotNet/Backlog/blob/main/plugins/backlog-herdr/README.md#release) removes only those, after a restore too |
 | Takes its own `--backlog-unattended <plan\|orchestrator>` out of Claude's arguments, sets `BACKLOG_UNATTENDED` to it in Claude's environment and keeps it in the resume command; without it clears `BACKLOG_UNATTENDED`; refuses any other value, or none, with exit code 2 | a session execute-plan or the orchestrator started, and only such a session, opens its pull request unattended ([Pull requests](#pull-requests)), after a restore too |
 | Takes its own `--backlog-review` out of Claude's arguments, sets `BACKLOG_REVIEW` to `1` in Claude's environment and keeps it in the resume command; without it clears `BACKLOG_REVIEW` | a pull request's review session, and only such a session, is [held read-only](#held-read-only), after a restore too |
+| Takes its own `--backlog-scout` out of Claude's arguments, sets `BACKLOG_SCOUT` to `1` in Claude's environment and keeps it in the resume command; without it clears `BACKLOG_SCOUT` | a scout started with it, and only such a session, is [held to reading](#a-scout-held-to-reading), after a restore too |
 | Hands Claude one `--settings` whose `enabledPlugins` sets `herdr-ide@jsdotnet-herdr` `true`, `herdr-ide@jsdotnet-backlog`, its old id, and `backlog-desktop@jsdotnet-backlog` `false`, and `backlog-herdr@jsdotnet-backlog` `true` only where the Claude folder it starts under lists it in `plugins/installed_plugins.json` — `false` in a `--backlog-review` session — merged over the `--settings` values the start carries (Claude Code keeps only the last `--settings`) and written to `backlog-herdr-settings/<hash of the content>.json` under the temp folder, again whenever that file is missing or holds anything else; the resume command keeps the arguments as given, so a restore merges again | Claude Desktop and herdr share `~/.claude/settings.json`: herdr loads its own plugin and never `backlog-desktop`, whatever the user scope enables ([Install](#install)) |
 | Records an error that ends the start, and starts the [error reporter](#error-reports) in the background before Claude, both only once error reporting is switched on | the IDE's own failures are kept instead of closing with the terminal |
 | Keeps `-NoExit` in the resume command, before `-File`, when its own PowerShell was started with it there (the orchestrator's starts) | a restored orchestrator tab keeps the launcher's shell, with the marker and the account, once Claude ends, as the first start did |
@@ -1763,7 +1787,7 @@ terminal's `OSC7577_TOKEN`. `docs/rehearsal.md` records the run that proved it.
 The launcher answers no dialog Claude Code shows and records no workspace trust for it.
 `#Requires` makes Windows PowerShell 5.1 refuse the script.
 `tests/start-claude.test.mjs` runs it in PowerShell 7 to hold the refusal, the resume
-command's flags and the host-plugin overlay. Its three `--backlog-review` tests run wherever
+command's flags and the host-plugin overlay. Its `--backlog-review` and `--backlog-scout` tests run wherever
 PowerShell 7 is, off Windows too, against a shell-script stand-in for `claude`.
 
 ## Error reports
@@ -1888,10 +1912,10 @@ holds the hook, `tests/start-claude.test.mjs` the launcher, `backlog-herdr`'s
 `tests/plan-children.test.mjs` and `tests/herdr-host.test.mjs` the starts.
 
 `hooks/hooks.json` holds a second `PreToolUse` entry beside this one: `hooks/review-policy.mjs`, on
-every tool, which holds a pull request's [review session](#the-review-session) read-only and answers
-nothing in any other session. Both have 60 seconds to start and answer, since node can take more than
-5 to start on a busy PC. Past that the review hook blocks the call, and the pull-request hook lets it
-through without asking.
+every tool, which holds a pull request's [review session](#the-review-session) read-only and a marked
+[scout](#a-scout-held-to-reading) to reading, and answers nothing in any other session. Both have 60
+seconds to start and answer, since node can take more than 5 to start on a busy PC. Past that the
+review hook blocks the call, and the pull-request hook lets it through without asking.
 
 ## Launch settings
 

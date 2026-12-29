@@ -72,6 +72,12 @@
   passes no marker on. The Reviews mod reads the line below:
   # accepts: --backlog-review
 
+  --backlog-scout is the launcher's own flag as well, for a scout. The launcher takes it out of
+  claude's arguments, sets BACKLOG_SCOUT to 1 in claude's environment — the marker the same hook reads
+  to hold a scout to reading — and keeps it in the resume command. Without it, BACKLOG_SCOUT is cleared.
+  A starter reads the line below:
+  # accepts: --backlog-scout
+
   The orchestrator starts this script as pwsh -NoExit -File: when claude ends, this script's own
   PowerShell stays as the tab's shell, with the BACKLOG_UNATTENDED and CLAUDE_CONFIG_DIR it set, so
   a bare `claude --resume <id>` the person types there stays marked and on the same account. A start
@@ -317,12 +323,14 @@ for ($i = 0; $i -lt $claudeArguments.Count; $i++) {
 }
 $claudeArguments = $ownArguments.ToArray()
 
-# --backlog-review, the launcher's own flag (see above), taken out the same way.
+# --backlog-review and --backlog-scout, the launcher's own flags (see above), taken out the same way.
 $review = $false
+$scout = $false
 $ownArguments = New-Object System.Collections.Generic.List[string]
 $positional = $false
 foreach ($argument in $claudeArguments) {
   if (-not $positional -and $argument -eq '--backlog-review') { $review = $true; continue }
+  if (-not $positional -and $argument -eq '--backlog-scout') { $scout = $true; continue }
   if ($argument -eq '--') { $positional = $true }
   $ownArguments.Add($argument)
 }
@@ -373,6 +381,7 @@ if ($resumable) {
   $marker = if ($unattended) { @('--backlog-unattended', $unattended) } else { @() }
   if ($worktree) { $marker += @('--backlog-worktree', $worktree) }
   if ($review) { $marker += @('--backlog-review') }
+  if ($scout) { $marker += @('--backlog-scout') }
   $resume = @($shell, '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass') + @(Get-ShellKeptOpen) + @('-File', $PSCommandPath) +
     $own + $marker + (Get-ResumeArguments -Arguments $claudeArguments)
   $argv = ($resume | ForEach-Object { ConvertTo-Base64 -Text $_ }) -join ','
@@ -484,9 +493,11 @@ else { Remove-Item -Path Env:BACKLOG_UNATTENDED -ErrorAction SilentlyContinue }
 if ($worktree) { $env:BACKLOG_WORKTREE = $worktree }
 else { Remove-Item -Path Env:BACKLOG_WORKTREE -ErrorAction SilentlyContinue }
 
-# The review marker, likewise only from here.
+# The review and scout markers, likewise only from here.
 if ($review) { $env:BACKLOG_REVIEW = '1' }
 else { Remove-Item -Path Env:BACKLOG_REVIEW -ErrorAction SilentlyContinue }
+if ($scout) { $env:BACKLOG_SCOUT = '1' }
+else { Remove-Item -Path Env:BACKLOG_SCOUT -ErrorAction SilentlyContinue }
 
 if ($reporter) {
   try {
