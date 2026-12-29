@@ -1,9 +1,9 @@
 # herdr-ide
 
 The herdr IDE: the Backlog layout and mods for the herdr desktop app, the `start-claude.ps1`
-launcher, the [pull-request hook](#pull-requests) and three skills,
-[`pr-walkthrough`](#pr-walkthrough), [`pr-review`](#pr-review) and
-[`project-manager`](#a-project-manager-skill). Install it under herdr only. It needs no other plugin. The two that add to it live in
+launcher, the [pull-request hook](#pull-requests) and four skills,
+[`pr-walkthrough`](#pr-walkthrough), [`pr-review`](#pr-review),
+[`project-manager`](#a-project-manager-skill) and [`sequencer`](#the-sequencer-skill). Install it under herdr only. It needs no other plugin. The two that add to it live in
 [JSdotNet/Backlog](https://github.com/JSdotNet/Backlog):
 
 | Beside it | Adds to the IDE |
@@ -279,6 +279,58 @@ Another skill can take its place, named in [Sources](#skills). It gets this from
 | Heartbeat | It writes to `<herdr app home>/backlog/project-manager/checked-in/` only when it really decides gates, as Backlog's does. Backlog then leaves the repository's gates and sessions to it. This plugin's own skill never writes there, so gates go to the person. |
 | Notes | It handles the notes left on its own session: a typed line that opens *A review note waits on* and names the commands that read and resolve the note. |
 | Stop all | It does nothing while `stopAll` is `true` in `<herdr app home>/backlog/quotas.json` ([Pickup quotas](#pickup-quotas)). A missing or unreadable file stops nothing. |
+
+## The sequencer skill
+
+`skills/sequencer` answers delivery's `delivery.sequencer@1` in herdr: it says what a delivery run does next, and
+holds the run's gates for the person or the repository's project manager
+([ADR 0008](../../.devbook/architecture/adr/0008-project-manager-gates.md)). It never calls Backlog. A repository
+uses it once its `.devbook/config.json` says so and it commits a `.devbook/factory.json`:
+
+```json
+{ "bindings": { "delivery.sequencer": { "provider": "herdr-ide:sequencer" } } }
+```
+
+delivery's flow-runner invokes it once per operation. The skill only relays; `assets/sequencer.mjs <operation>
+@<arguments file>` decides, with the rules for gates in `assets/held-gates.mjs`:
+
+| Operation | Answer |
+| --- | --- |
+| `get_configuration` | The file at the commit with `autonomy.level` `assisted`; `{ none: true }` without one; `{ unavailable: true, reason }` when delivery's script is not found |
+| `start_run`, `next_step`, `complete_step` | What the installed delivery plugin's `tools/factory/sequencer.mjs` answers in the run's worktree, every `skipped` gate with its `small` included. This script never reads the lanes |
+| `wait_gate` | The gate's answer, by the table below. It waits up to 9 minutes, then answers `{ pending: true }` |
+| `decide_gate` | The person's answer from the chat, `by: session`. The first decision on a gate stands and is what it returns |
+
+A gate is passed only with the answer it got. Exit 1 is a refusal: the runner then goes on with delivery's local
+sequencer, which asks in the session or parks. It finds delivery through `plugins/installed_plugins.json` in the
+session's Claude folder.
+
+| Gate | Who answers | `wait_gate` |
+| --- | --- | --- |
+| `notification`, mode `inform` | Nobody | `{ sent: true }` at once |
+| `dependencies`, `no-impediment`, `pr-checks`, `in-iteration` | The project manager | `{ cleared: true }` on its decision; `{ parked: true }` once the gate's `timeout` has passed |
+| `personal-validation`, handed over | The project manager | Its decision, `by: stand-in`, with its provider, its model and `delegated`: every session of the repository, since the time of the switch |
+| `personal-validation` otherwise, `approval`, `notification` in mode `ask` | The person | `{ pending: true }` at once, until `decide_gate`; a refusal in a session marked [unattended](#pull-requests) |
+
+- **Personal Validation stays the person's** whatever they switched on at autonomy level `manual`, when Scope or the
+  ready check recorded an unchaptered criterion, when Scope's output was not recorded, and when the project manager
+  left the gate to them.
+- **The settings are read on every look**, so switching the override off counts for a gate already waiting.
+- **Waiting on the project manager ends with a refusal** once its last round is older than its pace plus 10 minutes.
+
+It writes nothing in the repository. Everything is under `<herdr app home>/backlog/project-manager/`:
+
+| File | Holds | Written by |
+| --- | --- | --- |
+| `runs/<runId>.json` | The repository, worktree, branch, target, commit and session, every outcome with its `output`, and `gate`: the gate it stands at, with `at` the time it got there and `visit` | the sequencer |
+| `decisions/<runId>.<visit>.answer.json` | The answer that stands, written once | the sequencer |
+| `decisions/<runId>.<visit>.manager.json` | `{ gate, decision, note, provider, model, at }`; `decision` is `approve`, `revise` or `decline`, `cleared` for a fact gate, or `person` to leave the gate to the person | the project manager |
+| `ticks/<owner>__<name>.json` | `{ repository, at, paceMinutes }`, its last round | the project manager |
+
+This plugin's own project manager writes neither file yet, so a gate that waits on it is refused and falls back.
+
+`tests/sequencer.test.mjs` holds each rule, and walks delivery's own vectors where delivery is installed or
+`DELIVERY_SOURCE` names its plugin folder. CI has neither and skips the vectors.
 
 ## Install
 
