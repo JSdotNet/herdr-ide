@@ -43,16 +43,19 @@ const STARTING = JOBS.flatMap((j) => [j.withBacklog, j.without]);
 export const AGENT_SKILLS = Object.freeze(commandsOf(STARTING));
 export const agentSkillsOf = (choices) => commandsOf([...STARTING, ...Object.values(choices)]);
 
-// Whether a terminal is a session to report: live, running an agent, and no long-running agent, no
-// pull request's review session, and not `own`, the terminal this project manager runs in.
-// `agentSkills` (agentSkillsOf) tells a long-running agent without its label.
-export function isSession(terminal, own = null, agentSkills = AGENT_SKILLS) {
-  if (terminal?.state !== "live" || (own && terminal.address === own)) return false;
+// Whether a terminal ran or runs a session: an agent, and no long-running agent, no pull request's
+// review session, and not `own`, the terminal this project manager runs in. `agentSkills`
+// (agentSkillsOf) tells a long-running agent without its label.
+export function heldSession(terminal, own = null, agentSkills = AGENT_SKILLS) {
+  if (!terminal || (own && terminal.address === own)) return false;
   const labels = labelsOf(terminal);
   if (labels["backlog.agent"] || labels["backlog.review"]) return false;
   if (loopsOneOf(terminal, agentSkills)) return false;
   return Boolean(terminal.status?.state) || Boolean(labels["claude.session"]);
 }
+
+// Whether a terminal is a session to report: one that is live.
+export const isSession = (terminal, own = null, agentSkills = AGENT_SKILLS) => terminal?.state === "live" && heldSession(terminal, own, agentSkills);
 
 // The id of the session's transcript: its label, else what its command line names; null for none.
 export function transcriptIdOf(terminal) {
@@ -69,7 +72,7 @@ export function transcriptIdOf(terminal) {
 }
 
 // The tab's name: herdr's `where` label is "<space> / <tab>".
-const tabOf = (t) => {
+export const tabOf = (t) => {
   const where = String(labelsOf(t).where ?? "");
   const cut = where.indexOf(" / ");
   return (cut < 0 ? where : where.slice(cut + 3)).trim() || t.name || t.title || t.address;
@@ -349,9 +352,11 @@ export function nudgedAt(sent, { terminal, since, replied = null }) {
   return Date.parse(at) + NUDGE_ECHO_MS >= since ? at : null;
 }
 
-// Whether the settings let it nudge. Settings that cannot be read (settingsOf then leaves every
-// question to the person) may hold a choice to switch nudging off.
-export const mayNudge = (settings) => settings.nudge === "on" && !(settings.problems.length > 0 && settings.questions === "off");
+// Whether the settings let it nudge, or clean up. Settings that cannot be read (settingsOf then leaves
+// every question to the person) may hold a choice to switch either off.
+const wereRead = (settings) => !(settings.problems.length > 0 && settings.questions === "off");
+export const mayNudge = (settings) => settings.nudge === "on" && wereRead(settings);
+export const mayCleanUp = (settings) => settings.cleanup === "on" && wereRead(settings);
 
 // Whether a session's turn is a run waiting at a gate, and so silent on purpose: the call it leaves
 // open is delivery's wait_gate, or the script that answers it here.

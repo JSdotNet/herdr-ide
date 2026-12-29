@@ -19,7 +19,7 @@ related: [.devbook/architecture/adr/0003-mods.md, .devbook/architecture/adr/0007
 
 ![Components of the herdr IDE](c4:components)
 
-Six things hold for these components that the picture cannot show:
+Seven things hold for these components that the picture cannot show:
 
 - **A shared module is copied, never imported.** herdr lets a mod import only from its own folder. What
   several mods need, the theme included, is copied into each, and a test keeps the copies equal.
@@ -37,6 +37,10 @@ Six things hold for these components that the picture cannot show:
 - **`steer.mjs` is the only way the project manager types into a session.** It answers a question that a line
   of the repository or of the session's task settles, and nudges a stuck session once. A question about a
   gate, an approval, a merge or a permission stays with the person.
+- **`cleanup.mjs` is the only way the project manager removes something from the machine.** Once a session's
+  agent has ended and its pull request is merged or closed, it removes the session's labelled Docker
+  resources, its worktree and its tab. It forces nothing. A worktree with uncommitted or unpushed work
+  stays, and so do the branch and the clone. The person can switch it off per repository.
 - **The launcher marks review sessions and unattended sessions.** The hooks read that mark. A review
   session stays read-only, and a session not marked as unattended asks the person before it opens a
   pull request.

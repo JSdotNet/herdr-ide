@@ -245,7 +245,7 @@ not set up, or once it is chosen in [Sources](#skills):
 
 Without a name it takes the folder's `origin`, and without an interval it looks at the pace set on the
 [Factory tab](#the-factory-tab), 30 minutes by default. Each round reports in at most five lines and one
-per gate, answer and nudge, and in one when nothing changed:
+per gate, answer, nudge and clean-up, and in one when nothing changed:
 
 - the sessions that wait on the person, stopped on an error included, with what herdr says they wait on;
 - the sessions that may be stuck: their turn is under way, and their transcript, their sub-agents'
@@ -254,7 +254,8 @@ per gate, answer and nudge, and in one when nothing changed:
 - a suggested merge order for the ready ones: no draft, no conflict and no check failing or pending.
   Those that change the same files come last. A pull request without any check counts as ready;
 - each gate it approved, cleared or left to the person, with the reason;
-- each [question it answered and session it nudged](#the-questions-it-answers-and-the-nudges-it-sends).
+- each [question it answered and session it nudged](#the-questions-it-answers-and-the-nudges-it-sends);
+- each finished session it [cleaned up after](#what-it-cleans-up), and each worktree it left, with the reason.
 
 `assets/look.mjs <owner/name>` does every read of a round and prints JSON. It writes no file and runs
 only `hc ls`, `hc get`, `git rev-parse`, `git remote get-url`, `gh auth token`, `gh pr list` and
@@ -268,8 +269,8 @@ one [set](#skills) in `<herdr app home>/backlog/sources.json`, by the rule the P
 fails on any other command, on any file `look.mjs` writes, and on any file `gates.mjs` or `steer.mjs` writes but
 their own.
 
-It never starts or stops a session, writes to GitHub, or changes a file or branch. Beside its gates and what
-it types into a session it changes one thing, a [note](#chapter-notes) the person left on its own session: it answers the note
+It never starts a session, writes to GitHub, or changes a file or branch. Beside its gates, what
+it types into a session and what it cleans up it changes one thing, a [note](#chapter-notes) the person left on its own session: it answers the note
 and resolves it when the repository's files settle it, and leaves it open otherwise.
 
 ### The gates it decides
@@ -343,6 +344,43 @@ brief, a command (`/`, `!`, `#`), and a tag or a second line.
 What was sent is kept for 30 days in `<herdr app home>/backlog/project-manager/sent/<owner>__<name>.json`,
 beside the ticks. It is written before the words are typed, so a call that ran out of time is not repeated. The rules are in
 `assets/decide.mjs`, held by `tests/steer.test.mjs` against screens recorded from a real session.
+
+### What it cleans up
+
+`assets/cleanup.mjs <owner/name>` removes what a finished session of the repository left on the machine, unless
+**Clean up after a merge** is off on the [Factory tab](#the-factory-tab), or those settings cannot be read. A
+session is finished when its agent has ended and every pull request of its branch is merged or closed. In this
+order go:
+
+1. the Docker containers, volumes and networks labelled `backlog.worktree=<worktree>`;
+2. the worktree, with `git worktree remove`;
+3. its tab, or only its terminal when others share the tab.
+
+The branch stays. Nothing is forced, and when one of the first two fails the next ones wait for a later round.
+**Files that git ignores go with the worktree**, such as `node_modules` and a local `.env`, as with any `git worktree remove`.
+
+**Its agent has ended** when hc lists its terminal as finished, or when only a shell is left in it: its last
+status is not working, waiting or an error, no Claude runs in its folder, and that for 2 minutes. On Windows hc keeps the
+status of an agent that ended, so the status alone does not tell.
+
+**A worktree stays, and the report names it with the reason,** when:
+
+- it holds uncommitted work, an untracked file included, or a commit that is neither in the pull request nor on
+  a branch of `origin`;
+- a folder that git ignores holds a repository of its own, up to three folders deep and outside a nested `node_modules`;
+- another terminal or a Claude works in it, or a terminal its session started still runs;
+- on Windows, its terminal stands in a folder below the worktree's own, which git could then remove only by half;
+- it is locked, or another worktree lies in it;
+- the pull request, its changes or its Docker resources could not be read;
+- herdr's window is closed, since its tab could then not be closed.
+
+A session is passed over without a word while its pull request is open, or when it has none. So is one that ran in the clone itself. A
+worktree belongs to the repository by its `origin` alone. While [Stop all](#pickup-quotas) is on nothing is
+removed, and it is read again before each worktree goes. A `quotas.json` that is there and cannot be read stops the clean-up too.
+
+It prints `{ repository, cleanup, removed, skipped, problems }`, or `{ "stopAll": true }`. What it concludes is in
+`assets/cleanup-rules.mjs`. `tests/cleanup.test.mjs` runs it against temporary git repositories, and fails on
+any command outside its list.
 
 ### Replacing it
 
