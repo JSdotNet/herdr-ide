@@ -22,6 +22,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
                 errorReporter = component "Error Reporter" "Once the person switched it on, keeps the IDE's own errors on this machine and files a redacted issue for each one." "Node.js"
                 reviewSkills = component "Review Skills" "Walk the person through a pull request, and draft remarks on it." "Claude Code skills, Node.js"
                 projectManagerSkill = component "Project Manager Skill" "Watches one repository's sessions and pull requests, and reports on them without Backlog." "Claude Code skill, Node.js"
+                sequencerSkill = component "Sequencer Skill" "Answers a delivery run's next step, and holds its gates for the person or the project manager." "Claude Code skill, Node.js"
             }
 
             board = container "herdr-board" "The sample app: a board of cards to rehearse plan runs on." "HTML, JavaScript, Node.js"
@@ -65,6 +66,10 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         system.ide.toolPanes -> system.ide.layout "Reads the sources the person set" "file in herdr's app home"
         system.ide.queue -> system.ide.layout "Reads the sources the person set" "file in herdr's app home"
         system.ide.projectManagerSkill -> system.ide.toolPanes "Reads and resolves a note left on its session" "Node.js"
+        claude -> system.ide.sequencerSkill "Asks for each step and gate of a delivery run"
+        system.ide.sequencerSkill -> claude "Runs the walker of the installed delivery plugin" "Node.js"
+        system.ide.sequencerSkill -> system.ide.toolPanes "Reads what the person lets the project manager do" "file in herdr's app home"
+        system.ide.sequencerSkill -> system.ide.projectManagerSkill "Reads its last round and its decisions on gates" "files in herdr's app home"
         claude -> system.board "Changes the app in a rehearsed plan run"
 
         # --- starting sessions ---------------------------------------------------

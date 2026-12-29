@@ -102,7 +102,7 @@ const plain = (value, pattern, other) => (pattern.test(String(value ?? "")) ? St
 export const OTHER_COMPONENTS = Object.freeze([
   "layouts/backlog", "scripts/install-mods.mjs", "scripts/report-errors.mjs", "scripts/start-claude.ps1",
   "hooks/pr-policy.mjs", "hooks/review-policy.mjs", "hooks/tool-failure.mjs",
-  "skills/pr-walkthrough", "skills/project-manager",
+  "skills/pr-walkthrough", "skills/project-manager", "skills/sequencer",
 ]);
 
 // The publishable fields of one record, or null when it is not about a part of this plugin. A field

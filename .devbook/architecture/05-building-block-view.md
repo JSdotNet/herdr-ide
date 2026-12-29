@@ -28,7 +28,7 @@ Four things hold for these components that the picture cannot show:
   one, and calls none for a kind that is off.
 - **`manager-settings.js` keeps what a project manager may do.** This shared module reads and writes
   `backlog/project-managers.json` in herdr's app home: the person's choices per repository. Its original
-  is in `backlog-factory`, and the project manager skill holds the copy. When the file cannot be read,
+  is in `backlog-factory`, and the project manager and sequencer skills hold copies. When the file cannot be read,
   Personal Validation and every question go to the person.
 - **The launcher marks review sessions and unattended sessions.** The hooks read that mark. A review
   session stays read-only, and a session not marked as unattended asks the person before it opens a
@@ -61,3 +61,4 @@ in `mods/`.
 | Error Reporter | `scripts/report-errors.mjs`, `scripts/error-record.mjs`, `scripts/error-draft.mjs`, `scripts/error-file.mjs`, and `unexpected.js` in each mod but `backlog-shaping` |
 | Review Skills | `skills/pr-walkthrough`, `skills/pr-review` |
 | Project Manager Skill | `skills/project-manager` |
+| Sequencer Skill | `skills/sequencer` |
