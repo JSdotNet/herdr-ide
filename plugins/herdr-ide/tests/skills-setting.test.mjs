@@ -28,10 +28,10 @@ const git = async (program, args) => {
 
 const values = (skills) => Object.fromEntries(Object.entries(skills).map(([job, { value }]) => [job, value]));
 
-test("each job starts as Backlog's skill where Backlog is set up, and only herdr's own manager where it is not", () => {
-  assert.deepEqual(JOBS.map((j) => j.label), ["Project manager", "Orchestrator", "Tidy the inbox", "Track goals"]);
-  assert.deepEqual(values(skillsFrom(skillChoicesFrom(null), true)), { manager: "backlog-herdr:project-manager", orchestrator: "backlog-herdr:orchestrator", inbox: "backlog-tools:tend-brain", goals: "backlog-tools:track-goals" });
-  assert.deepEqual(values(skillsFrom(skillChoicesFrom(null), false)), { manager: "herdr-ide:project-manager", orchestrator: "off", inbox: "off", goals: "off" });
+test("each job starts as Backlog's skill where Backlog is set up, and only herdr's own manager and scout where it is not; the scout is herdr's own in both", () => {
+  assert.deepEqual(JOBS.map((j) => j.label), ["Project manager", "Orchestrator", "Tidy the inbox", "Track goals", "Scout"]);
+  assert.deepEqual(values(skillsFrom(skillChoicesFrom(null), true)), { manager: "backlog-herdr:project-manager", orchestrator: "backlog-herdr:orchestrator", inbox: "backlog-tools:tend-brain", goals: "backlog-tools:track-goals", scout: "herdr-ide:scout" });
+  assert.deepEqual(values(skillsFrom(skillChoicesFrom(null), false)), { manager: "herdr-ide:project-manager", orchestrator: "off", inbox: "off", goals: "off", scout: "herdr-ide:scout" });
 });
 
 test("a saved name is used with and without Backlog, a bare one too; the rest keep their starting value", () => {
@@ -67,6 +67,7 @@ test("a chosen skill is looked for under every account that would run it, and th
   const warnings = (chosen) => skillWarnings(skillsFrom(chosen, true), settings, reads);
   assert.deepEqual(await warnings({}), {}, "a starting value has no warning");
   assert.deepEqual(await warnings({ manager: "my-pm", inbox: "my-round", goals: "off" }), { manager: "The skill my-pm was not found under the account Work." });
+  assert.deepEqual(await warnings({ scout: "my-pm" }), { scout: "The skill my-pm was not found under the account Work." }, "a scout runs under its repository's account, as a manager does");
   assert.match((await warnings({ manager: "acme:pm" })).manager, /under the accounts Default, Work, Work, or its plugin is turned off there\.$/);
   assert.match((await warnings({ goals: "backlog-tools:x" })).goals, /claude plugin install backlog-tools@jsdotnet-backlog$/);
 });
@@ -294,7 +295,7 @@ async function openProjects(files, live, over = {}) {
     start: async () => {
       nodeOf(draw(), "start-manager-Shop").click(null, w.cx);
       await w.settle();
-      view.pending.clear();
+      view.heads.pending.clear();
       return w.ran.filter(([c]) => c === "tab.new").at(-1)?.[1].task;
     },
   };

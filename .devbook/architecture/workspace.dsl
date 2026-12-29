@@ -9,7 +9,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
             ide = container "herdr IDE" "The plugin herdr-ide: everything herdr loads, and the skills and hooks its Claude Code sessions use." "JavaScript (herdr mods), PowerShell, Claude Code plugin" {
                 topBar = component "Top Bar" "Claude's weekly limit, the day's token budget, the bell for open questions, and Stop all agents." "herdr mod"
                 needsYou = component "Needs You" "The open questions, listed per project and answered on their own page." "herdr mod"
-                menu = component "Menu" "The shaping sessions, the long-running agents, and each repository's project manager and sessions." "herdr mods"
+                menu = component "Menu" "The shaping sessions, the long-running agents, and each repository's project manager, scout and sessions." "herdr mods"
                 sessionViews = component "Session Views" "The selected session's chat and activity, and New session." "herdr mods"
                 toolPanes = component "Tool Panes" "The selected session's diff, devbook, artifacts, plan, delivery run and evidence, and the factory map beside a project manager." "herdr mods"
                 queue = component "Queue" "Backlog's session requests on their way, the answers not yet delivered, and the Dispatch switch." "herdr mod"
@@ -60,7 +60,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         system.ide.projectManagerSkill -> claude "Reads when a transcript was last written" "file system"
         system.ide.projectManagerSkill -> system.ide.layout "Reads Stop all, the accounts and the skills the person set" "files in herdr's app home"
         system.ide.sessionViews -> system.ide.layout "Reads the sources and skills the person set" "file in herdr's app home"
-        system.ide.menu -> system.ide.layout "Reads the skills the person set" "file in herdr's app home"
+        system.ide.menu -> system.ide.layout "Reads the skills and the scout switches the person set" "files in herdr's app home"
         system.ide.topBar -> system.ide.layout "Reads the sources the person set" "file in herdr's app home"
         system.ide.needsYou -> system.ide.layout "Reads the sources the person set" "file in herdr's app home"
         system.ide.toolPanes -> system.ide.layout "Reads the sources the person set" "file in herdr's app home"
@@ -76,7 +76,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
 
         # --- starting sessions ---------------------------------------------------
 
-        system.ide.menu -> system.ide.launcher "Starts the agents and project managers"
+        system.ide.menu -> system.ide.launcher "Starts the agents, project managers and scouts"
         system.ide.sessionViews -> system.ide.launcher "Starts a new session"
         system.ide.reviews -> system.ide.launcher "Starts the review session"
         backlogHerdr -> system.ide.launcher "Starts each queued or planned session"
@@ -84,6 +84,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         backlogHerdr -> system.ide.toolPanes "Hands over the plan's entries" "plan file"
         backlogHerdr -> system.ide.menu "Hands over the plan's entries" "plan file"
         system.ide.menu -> system.ide.projectManagerSkill "Starts for a repository, when set as its project manager"
+        system.ide.menu -> system.ide.scoutSkill "Starts for a repository where its switch is on"
         system.ide.menu -> backlogHerdr "Offers the orchestrator and project managers, each a setting"
         system.ide.menu -> backlogTools "Offers tend-brain and the Goal tracker, each a setting"
 

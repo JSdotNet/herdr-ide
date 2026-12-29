@@ -11,8 +11,11 @@
 // The session selected in the menu, shared by Shaping, Agents and Projects: { terminal, tab, from }.
 export const SELECTED = "backlog.selectedSession";
 
-// What the tab says instead of a listing.
-export const MANAGER_NOTE = "A project manager keeps no evidence itself; pick one of its sessions in the menu to see theirs.";
+// What the tab says instead of a listing, for an agent that keeps none by its backlog.agent label.
+export const NO_EVIDENCE = Object.freeze({
+  "project-manager": "A project manager keeps no evidence itself; pick one of its sessions in the menu to see theirs.",
+  scout: "A scout runs no plan and keeps no evidence.",
+});
 export const NO_SESSION = "Pick a session in the menu, or focus a Claude tab.";
 
 // The most bytes a manifest or an image is read for its preview; a bigger one is offered to open
@@ -240,10 +243,10 @@ export function fetchArgs(slug) {
 // Whether the tab has content for backlog.toolContent: true while it lists a file, or while its
 // evidence branch is on origin and not fetched yet (`remote`) — publish-evidence pushes a run or
 // nothing, and the tab must show for its Fetch to be clicked; false with neither, no git checkout,
-// or a project manager; null before the first read (no state yet).
+// or an agent that keeps none (`note`); null before the first read (no state yet).
 export function hasContent(state) {
   if (!state) return null;
-  if (state.manager || state.checkout === false) return false;
+  if (state.note || state.checkout === false) return false;
   return (Array.isArray(state.files) && state.files.length > 0) || state.remote === true;
 }
 
@@ -252,8 +255,8 @@ export function hasContent(state) {
 
 const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
 
-// Whether a terminal is a repository's project manager. A copy of backlog-projects' (projects.js).
-export const isManager = (t) => labelsOf(t)["backlog.agent"] === "project-manager";
+// Why a terminal's session keeps no evidence, a project manager's or a scout's; else null.
+export const noEvidenceOf = (t) => NO_EVIDENCE[labelsOf(t)["backlog.agent"]] ?? null;
 
 // Which terminal the tab follows: the menu's pick while it names a live terminal, else the focused
 // tab's agent.
@@ -268,7 +271,7 @@ export function followedAddress(selected, focusedAgent, liveAddresses) {
 }
 
 // The session the tab follows: its terminal, the tab showing it, its folder (the live cwd of its
-// pane, else herdr's terminal row), its Claude transcript, and whether it is a project manager.
+// pane, else herdr's terminal row), its Claude transcript, and why it keeps no evidence, else null.
 export function followedSession(selected, focusedAgent, panes, terminals) {
   const live = new Set((terminals ?? []).filter((t) => t?.state !== "dead" && t?.state !== "exited").map((t) => t?.address));
   const address = followedAddress(selected, focusedAgent, live);
@@ -282,7 +285,7 @@ export function followedSession(selected, focusedAgent, panes, terminals) {
     tab: picked ?? pane?.tab ?? null,
     cwd: pane?.cwd ?? terminal?.cwd ?? null,
     claudeSession: labelsOf(terminal)["claude.session"] ?? null,
-    manager: isManager(terminal),
+    note: noEvidenceOf(terminal),
   };
 }
 

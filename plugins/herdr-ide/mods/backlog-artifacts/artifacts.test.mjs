@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  absolute, emptyFacts, entryDue, hasContent, fold, foldText, followedAddress, folderName, groupedView, isManager, kindOf, labelledSession, listed,
+  NO_ARTIFACTS, absolute, emptyFacts, entryDue, hasContent, fold, foldText, followedAddress, folderName, groupedView, isManager, kindOf, labelledSession, listed,
   markOf, planTagOf, previewOf, sessionKind, subagentTranscripts, subagentsFolder, transcriptSet, utf8Base64,
 } from "./artifacts.js";
 
@@ -188,7 +188,7 @@ const publish = (f, id, url, title) => {
   fold(f, result(id, `Published at ${url}`, { url, title }));
 };
 
-test("a plan, a project manager and a task session are told apart", () => {
+test("a plan, a project manager, a scout and a task session are told apart", () => {
   const desktop = { address: "t22", argv: ["pwsh", "-Command", "& 'start-claude.ps1' '/backlog-desktop:execute-plan +orchestrator-pm-roles branch'"] };
   assert.equal(planTagOf(desktop), "+orchestrator-pm-roles");
   assert.equal(planTagOf({ address: "t3" }, "+agent-factory:execute-plan"), "+agent-factory");
@@ -196,6 +196,9 @@ test("a plan, a project manager and a task session are told apart", () => {
   const manager = { address: "t20", labels: { "backlog.agent": "project-manager" } };
   assert.equal(isManager(manager), true);
   assert.equal(sessionKind(manager, null, [manager]), "manager");
+  assert.equal(sessionKind({ address: "t21", labels: { "backlog.agent": "scout" } }, null, []), "scout");
+  assert.match(NO_ARTIFACTS.manager, /^A project manager publishes no artifact itself/);
+  assert.match(NO_ARTIFACTS.scout, /^A scout publishes no artifact itself/);
   // A herdr plan is known by its child sessions even before its tab is titled.
   const parent = { address: "t5" };
   const child = { address: "t6", parent: "t5", state: "live", labels: { "backlog.entry": "e1" } };

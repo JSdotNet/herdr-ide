@@ -504,6 +504,8 @@ test("an orchestrator or project manager without its label is known by the skill
   assert.equal(changesNothing(loops("read /herdr-ide:project-manager")), false);
   assert.equal(changesNothing(null), false);
   const set = dispatcherSkillsOf({ manager: "acme:pm", orchestrator: "off", inbox: "my-round" });
+  assert.equal(changesNothing(loops("/loop /herdr-ide:scout acme/shop")), true);
+  assert.equal(changesNothing({ labels: { "backlog.agent": "scout" } }), true);
   assert.equal(changesNothing(loops("/loop /acme:pm acme/shop"), set), true);
   assert.equal(changesNothing(loops("/loop /acme:pm acme/shop")), false);
   assert.equal(changesNothing(loops("/loop /my-round"), set), false, "a job that may change files");

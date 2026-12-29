@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   baseRefOf, branchSource, choicesOf, countStatus, followedAddress, followedSession, latestCwd, normalisePath,
   partsOf, repositoryOf, sessionCwd, sessionOf, worktreeOf,
-  MANAGER_NOTE, isManager, planBaseOf, planBranchOf, planSlugOf, planSource, planTagOf, roleOf, hasContent,
+  NO_FILES, isManager, planBaseOf, planBranchOf, planSlugOf, planSource, planTagOf, roleOf, hasContent,
 } from "./changes.js";
 
 const terminals = [
@@ -160,7 +160,8 @@ test("a project manager carries backlog.agent=project-manager; a plan and a task
   assert.equal(roleOf({ argv: ["/backlog-desktop:execute-plan +p"] }), "plan");
   assert.equal(roleOf({ labels: {} }), "task");
   assert.equal(roleOf(null), "task");
-  assert.equal(MANAGER_NOTE, "A project manager changes no files");
+  assert.equal(roleOf({ labels: { "backlog.agent": "scout" } }), "scout");
+  assert.deepEqual(NO_FILES, { manager: "A project manager changes no files", scout: "A scout changes no files" });
 });
 
 test("the session says which it is: a plan's slug from its tab title or argv, a manager's role", () => {

@@ -73,7 +73,7 @@ export const firstMessage = (brief) => [
   "/devbook:plan-write",
 ].join("\n");
 
-// The tab.new arguments: as a project manager's (managerStartArguments in mods/backlog-projects/projects.js),
+// The tab.new arguments: as a project manager's (headStartArguments in mods/backlog-projects/group-heads.js),
 // with a name by which Shaping lists the tab. Never --backlog-unattended: a pull request waits for the person.
 export function startArguments({ title, folder, launcher, session, brief, profile, pluginCacheFile, configDir, defaultAccount }) {
   return {
