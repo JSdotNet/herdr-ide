@@ -313,8 +313,8 @@ session's Claude folder.
 | `personal-validation` otherwise, `approval`, `notification` in mode `ask` | The person | `{ pending: true }` at once, until `decide_gate`; a refusal in a session marked [unattended](#pull-requests) |
 
 - **Personal Validation stays the person's** whatever they switched on at autonomy level `manual`, when Scope or the
-  ready check recorded an unchaptered criterion, when Scope's output was not recorded, and when the project manager
-  left the gate to them.
+  ready check recorded an unchaptered criterion, when the output of either was not recorded, and when the project
+  manager left the gate to them.
 - **The settings are read on every look**, so switching the override off counts for a gate already waiting.
 - **Waiting on the project manager ends with a refusal** once its last round is older than its pace plus 10 minutes.
 

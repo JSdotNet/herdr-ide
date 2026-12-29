@@ -8,9 +8,12 @@ argument-hint: "<operation> <arguments as one JSON object>"
 
 The flow-runner invokes you once per operation and reads your answer as a tool's. You relay: the script decides every case. `<this skill>` is this folder's absolute path.
 
-1. **Arguments.** Write the arguments, one JSON object, to a new file in your scratch directory, exactly as given. For two operations add what the runner knows and leaves out:
+1. **Arguments.** Write the arguments, one JSON object, to a new file in your scratch directory, exactly as given. For these add what the runner knows and leaves out:
    - `start_run`: `flow`, and `target` and `defaultBranch` — what it gives delivery's own sequencer as `--flow`, `--target` and `--default-branch`.
-   - `complete_step` on Scope: `kind`, the kind Scope derived, and as `output` Scope's whole summary, every unchaptered criterion included. Never shorten or reword it: it decides who may approve.
+   - `complete_step` on Scope: `kind`, the kind Scope derived, and as `output` Scope's whole summary, every unchaptered criterion included.
+   - `complete_step` on the ready check: as `output` its whole summary, with each criterion it recorded as unchaptered, or that there is none.
+
+   Never shorten or reword an `output`: it decides who may approve.
 2. **Run** `node <this skill>/assets/sequencer.mjs <operation> @<that file>` in the run's worktree. Give `wait_gate` a shell timeout of 10 minutes, since it waits up to 9, and any other operation 3.
 3. **Answer.**
    - Exit 0: return its stdout verbatim, one JSON value with no words around it.

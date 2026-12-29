@@ -100,7 +100,8 @@ export function heldForPerson(run) {
   const scope = run.outcomes[scoped]?.output;
   if (isNothing(scope)) return "Scope's output was not recorded, so an unchaptered criterion cannot be ruled out.";
   const later = run.outcomes.slice(scoped + 1).filter((o) => o.phase === "phase-ready").map((o) => o.output);
-  return [scope, ...later].some(namesUnchaptered) ? "Scope recorded an unchaptered criterion, which only a person accepts." : null;
+  if (later.some(isNothing)) return "The ready check's output was not recorded, so an unchaptered criterion cannot be ruled out.";
+  return [scope, ...later].some(namesUnchaptered) ? "Scope or the ready check recorded an unchaptered criterion, which only a person accepts." : null;
 }
 
 // Who answers the gate the run stands at: { to: "nobody" | "manager" | "person", why }. `settings` is

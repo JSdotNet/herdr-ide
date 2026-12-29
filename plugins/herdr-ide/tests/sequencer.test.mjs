@@ -181,11 +181,13 @@ test("a target that only shows once Update Base ran is still the run's", async (
   assert.deepEqual([w.run(runId).target, w.run(runId).walk.started.target], ["main", "main"]);
 });
 
-test("a branch that follows its own push names no target", async (t) => {
+test("a branch that follows its own push, under any name, names no target", async (t) => {
   const w = world(t, gated());
-  w.git("update-ref", "refs/remotes/origin/work", "HEAD");
-  w.git("branch", "-q", "-u", "origin/work");
-  assert.equal((await w.call("start_run", { flow: "flow-code" })).target, null);
+  for (const pushed of ["work", "me/work"]) {
+    w.git("update-ref", `refs/remotes/origin/${pushed}`, "HEAD");
+    w.git("branch", "-q", "-u", `origin/${pushed}`);
+    assert.equal((await w.call("start_run", { flow: "flow-code" })).target, null, pushed);
+  }
 });
 
 test("the change is every path that differs from the target, committed or not", async (t) => {
@@ -224,6 +226,7 @@ test("a started run is found again by its id, and a run id is never a path", asy
   await w.call("complete_step", { runId: "r1", step: "scope", outcome: "scoped" });
   const again = await w.call("start_run", { flow: "flow-code", runId: "r1" });
   assert.deepEqual([again.resumed, again.gate.id], [true, "pv"]);
+  await assert.rejects(w.call("start_run", { flow: "flow-code", runId: "r1", level: "manual" }), refused(/cannot lower it/));
   await assert.rejects(w.call("start_run", { flow: "flow-code", runId: "../r1" }), refused(/no run id/));
   await assert.rejects(w.call("next_step", { runId: "../../quotas" }), refused(/No run/));
   await assert.rejects(w.call("next_step", { repository: REPOSITORY, pullRequest: 1, head: "abc" }), refused(/no ship steps/));
@@ -438,6 +441,8 @@ test("the last Scope counts, with what the ready check added since", () => {
   assert.equal(held(scope("1 unchaptered criterion"), scope("All chaptered.")), false);
   assert.equal(held(scope("All chaptered."), ready), true);
   assert.equal(held(ready, scope("All chaptered.")), false);
+  assert.equal(held(scope("All chaptered."), { ...ready, output: "Ready. No unchaptered criteria." }), false);
+  assert.equal(held(scope("All chaptered."), { ...ready, output: null }), true);
   assert.equal(held(), true);
 });
 

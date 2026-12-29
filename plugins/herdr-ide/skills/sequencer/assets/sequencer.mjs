@@ -39,8 +39,20 @@ const isText = (value) => typeof value === "string" && value.trim() !== "";
 // Files
 // ---------------------------------------------------------------------------
 
+// `work`, tried again for a moment when Windows refuses a file that another process has open or replaces.
+async function patiently(work) {
+  for (let left = 5; ; left--) {
+    try {
+      return await work();
+    } catch (e) {
+      if (left === 0 || !["EPERM", "EACCES", "EBUSY"].includes(e.code)) throw e;
+      await sleep(50);
+    }
+  }
+}
+
 // Null for a file that is not there. One that cannot be read throws.
-const readText = (file) => fs.readFile(file, "utf8").catch((e) => {
+const readText = (file) => patiently(() => fs.readFile(file, "utf8")).catch((e) => {
   if (e.code === "ENOENT") return null;
   throw new Refusal(`${file} could not be read: ${e.message}`);
 });
@@ -67,15 +79,7 @@ async function writeJson(file, value, { once = false } = {}) {
       });
       return;
     }
-    for (let left = 5; ; left--) {
-      try {
-        return await fs.rename(temp, file);
-      } catch (e) {
-        // Windows refuses to replace a file while another process has it open.
-        if (left === 0 || !["EPERM", "EACCES", "EBUSY"].includes(e.code)) throw e;
-        await sleep(50);
-      }
-    }
+    await patiently(() => fs.rename(temp, file));
   } finally {
     await fs.rm(temp, { force: true });
   }
@@ -161,12 +165,11 @@ async function commitOf(worktree, given) {
 
 const branchName = (value) => (isText(value) ? value.trim().replace(/^origin\//, "") : null);
 
-// The branch the work goes into, when the run's own branch follows it. Null once the branch follows its
-// own push, and for one that follows nothing: delivery then holds every gate.
-async function followedBranch(worktree, branch) {
+// The default branch, when the run's own branch follows it, else null: delivery then holds every gate. Any
+// other branch it follows may be its own push under another name, so only the runner names one as the target.
+async function followedDefault(worktree, defaultBranch) {
   const upstream = await gitLine(worktree, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}");
-  const followed = upstream?.startsWith("origin/") ? branchName(upstream) : null;
-  return followed === branch ? null : followed;
+  return defaultBranch && upstream === `origin/${defaultBranch}` ? defaultBranch : null;
 }
 
 // Every path that differs from the target, committed or not, a rename as both its paths. Null when it
@@ -208,7 +211,7 @@ const startArguments = (held) => [
   "--flow", held.flow, "--commit", held.commit,
   ...(held.target ? ["--target", held.target] : []),
   ...(held.defaultBranch ? ["--default-branch", held.defaultBranch] : []),
-  ...(held.held ? ["--ceiling", "manual"] : []),
+  ...(held.heldForPerson ? ["--ceiling", "manual"] : []),
 ];
 
 const answerFor = (held, answer, extra = {}) => ({
@@ -246,20 +249,20 @@ async function startRun(ctx, args) {
   if (args.runId !== undefined && !isRunId(args.runId)) throw new Refusal(`${args.runId} is no run id.`);
   const kept = args.runId ? await readJson(runPath(ctx.appHome, args.runId)) : null;
   if (kept) {
-    if (args.level === "manual" && kept.level !== "manual") await writeJson(runPath(ctx.appHome, kept.runId), { ...kept, level: "manual", held: true });
+    if (args.level === "manual" && kept.level !== "manual") throw new Refusal(`The run ${kept.runId} started at ${kept.level}, and delivery's walker cannot lower it.`);
     return answerFor(kept, await nextStep(ctx, kept), { resumed: true });
   }
   const flow = String(args.flow ?? args.skillId ?? "").replace(/^delivery:/, "");
   if (!["flow-code", "flow-spec"].includes(flow)) throw new Refusal("start_run takes the flow it starts: flow-code or flow-spec.");
   const { worktree, repository } = await checkoutOf(ctx, args.repository);
   const branch = await gitLine(worktree, "branch", "--show-current");
+  const defaultBranch = branchName(args.defaultBranch) ?? branchName(await gitLine(worktree, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"));
   const session = [args.sessionId, ctx.env.CLAUDE_CODE_SESSION_ID].find((id) => isText(id) && !id.includes("${")) ?? null;
   const held = {
     runId: args.runId ?? randomUUID(), repository, worktree, branch,
-    target: branchName(args.target) ?? await followedBranch(worktree, branch),
-    defaultBranch: branchName(args.defaultBranch) ?? branchName(await gitLine(worktree, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")),
+    target: branchName(args.target) ?? await followedDefault(worktree, defaultBranch), defaultBranch,
     commit: await commitOf(worktree, args.version), session, flow, kind: args.changeKind ?? null,
-    entryId: args.entryId ?? null, title: args.title ?? null, stages: args.stages ?? [], held: args.level === "manual", outcomes: [],
+    entryId: args.entryId ?? null, title: args.title ?? null, stages: args.stages ?? [], heldForPerson: args.level === "manual", outcomes: [],
     startedAt: new Date(ctx.now()).toISOString(),
   };
   const started = await walk(ctx, worktree, null, "start", startArguments(held));
@@ -288,7 +291,7 @@ async function completeStep(ctx, held, args) {
   const answered = held.gate?.id === step ? await gateOutcome(ctx, held, outcome) : null;
   // Update Base fixes the base, so a run that started without one starts over with it: nothing ran before.
   if (!held.target && held.outcomes.length === 0) {
-    const target = await followedBranch(held.worktree, held.branch);
+    const target = await followedDefault(held.worktree, held.defaultBranch);
     if (target) held = { ...held, target, walk: (await walk(ctx, held.worktree, null, "start", startArguments({ ...held, target }))).state };
   }
   const phase = held.steps.find((s) => s.step === step)?.phase ?? null;
