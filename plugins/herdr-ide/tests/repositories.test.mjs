@@ -15,8 +15,8 @@ import { folderProblem, inspect, offerOf } from "../mods/backlog-area/find-repos
 import { SETTINGS_TAB, SETTINGS_TABS } from "../mods/backlog-area/buttons.js";
 
 const MODS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "mods");
-const SHOP = { repository: "acme/webshop", alias: "shop", folder: "D:/src/webshop", shown: true };
-const API = { repository: "acme/api", alias: "api", folder: null, shown: false };
+const SHOP = { repository: "acme/webshop", alias: "shop", folder: "D:/src/webshop", shown: true, scout: false };
+const API = { repository: "acme/api", alias: "api", folder: null, shown: false, scout: true };
 
 test("a list written is read back as itself", () => {
   assert.deepEqual(listFrom(listText([SHOP, API])), { state: "ok", repositories: [SHOP, API], problem: null });
@@ -45,8 +45,8 @@ test("an entry that cannot be read is left out and named, never dropped without 
   assert.match(got.problem, /src\/rel is not an absolute folder/);
 });
 
-test("an entry's defaults: the repository's own name, no folder, shown", () => {
-  assert.deepEqual(listFrom('{"repositories":[{"repository":"acme/api"}]}').repositories, [{ repository: "acme/api", alias: "api", folder: null, shown: true }]);
+test("an entry's defaults: the repository's own name, no folder, shown, the scout off", () => {
+  assert.deepEqual(listFrom('{"repositories":[{"repository":"acme/api"}]}').repositories, [{ repository: "acme/api", alias: "api", folder: null, shown: true, scout: false }]);
 });
 
 test("adding, changing, hiding and removing a repository", () => {
@@ -65,6 +65,24 @@ test("adding, changing, hiding and removing a repository", () => {
   assert.throws(() => withChange(list, "acme/gone", { shown: true }), /not in the list/);
   assert.deepEqual(withoutRepository(list, "Acme/API").map((r) => r.repository), ["acme/webshop"]);
   assert.equal(entryOf(list, "acme/gone"), null);
+});
+
+test("the scout is on only where the file says true", () => {
+  const read = (scout) => listFrom(JSON.stringify({ repositories: [{ repository: "acme/api", scout }] })).repositories[0].scout;
+  assert.equal(read(true), true);
+  for (const value of [undefined, null, false, "true", 1, {}]) assert.equal(read(value), false, JSON.stringify(value));
+});
+
+test("every change to an entry keeps its Scout switch, and the switch changes nothing else", () => {
+  const on = withChange([SHOP, API], "Acme/Webshop", { scout: true });
+  assert.deepEqual(on, [{ ...SHOP, scout: true }, API]);
+  for (const change of [{ alias: "store" }, { alias: "" }, { folder: "D:/src/other" }, { folder: null }, { shown: false }]) {
+    const kept = listFrom(listText(withChange(on, "acme/webshop", change))).repositories;
+    assert.equal(kept[0].scout, true, JSON.stringify(change));
+  }
+  assert.equal(withRepository(on, { repository: "acme/new" })[0].scout, true, "adding another");
+  assert.equal(withoutRepository(on, "acme/api")[0].scout, true, "removing another");
+  assert.deepEqual(withChange(on, "acme/webshop", { scout: false }), [SHOP, API]);
 });
 
 // herdr's exec, on real git.

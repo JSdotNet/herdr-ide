@@ -123,6 +123,7 @@
   {
     "original": "mods/backlog-area/repositories.js",
     "copies": [
+      "mods/backlog-projects/repositories.js",
       "mods/backlog-reviews/repositories.js",
       "mods/backlog-sessions/repositories.js",
       "mods/backlog-topbar/repositories.js"

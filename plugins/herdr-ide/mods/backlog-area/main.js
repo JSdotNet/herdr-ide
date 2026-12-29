@@ -20,7 +20,7 @@
 // copy) — and the GitHub account gh runs as per shown repository, kept in
 // <app home>/backlog/github-accounts.json (./github-accounts.js) — and the IDE's pickup quotas and
 // Stop all, kept in <app home>/backlog/quotas.json (./quotas.js). Repositories: the IDE's own list of
-// repositories, each with its short name, clone folder and whether it is shown, kept in
+// repositories, each with its short name, clone folder, whether it is shown and its Scout switch, kept in
 // <app home>/backlog/repositories.json (./repositories.js); while it is empty the tab offers the ones
 // the IDE already knows (./find-repositories.js). Sources (./sources-tab.js): which kinds
 // of data come from Backlog and which skill each job starts, kept in <app home>/backlog/sources.json (./source-choices.js); a kind that
@@ -57,7 +57,8 @@ import {
 import { claudeFiles } from "./claude-files.js";
 import { installedAnywhere, shownAgents } from "./installed-plugins.js";
 import { folderProblem, inBatches, inspect, offerOf } from "./find-repositories.js";
-import { REPOSITORIES_CHANGED, REPOSITORIES_TAB, entryOf, folderOf, listFrom, listText, repositoriesPath, shownOf, withChange, withRepository, withoutRepository } from "./repositories.js";
+import { REPOSITORIES_CHANGED, REPOSITORIES_TAB, entryOf, folderOf, listFrom, listText, repositoriesPath, shownOf, withChange, withRepository } from "./repositories.js";
+import { repositoryRow } from "./repository-row.js";
 import { accountsFromStatus, choiceFor, choiceState, choicesFrom, choicesText, githubAccountsPath, withChoice } from "./github-accounts.js";
 import { START, STARTED_AT } from "./app-start.js";
 import { CHAT_FLIPPED, MENU_STARTED, chatAtStart, railButtons, selectMode, startReset, switcherButtons } from "./menu-modes.js";
@@ -1287,26 +1288,14 @@ export default class Area extends View {
   }
 
   repositoryRow(t, r) {
-    const { repository, folder, shown } = r;
-    const warning = this.repos.warnings[repository];
-    const problem = folder && warning?.folder === folder ? warning.text : null;
-    const small = (id, label, onClick) => buttonStyle(div().id(`${id}-${repository}`)).flex_none().h(24).text_size(11).cursor_pointer().on_click((_e, cx) => onClick(cx)).child(label);
-    const box = this.aliasBoxes.get(repository);
-    return v_flex().id(`listed-${repository}`).flex_none().py(4).border_b(1).border_color(t.border)
-      .child(h_flex().flex_none().h(28).px(8).gap(8).items_center()
-        .child(div().w(130).flex_none().child(box ? this.inputBox(t, box) : div().truncate().child(r.alias)))
-        .child(div().flex_1().min_w(0).truncate().text_color(shown ? t.foreground : t.muted).child(repository))
-        .child(h_flex().id(`listed-shown-${repository}`).flex_none().gap(6).items_center().cursor_pointer()
-          .tooltip(shown ? "Hide it from Reviews, New session and the GitHub accounts" : "Show it again")
-          .on_click((_e, cx) => this.changeRepositories(cx, (l) => withChange(l, repository, { shown: !shown })))
-          .child(div().text_size(11).text_color(t.muted).child(shown ? "Shown" : "Hidden"))
-          .child(switchView(t, shown)))
-        .child(small("listed-remove", "Remove", (cx) => this.changeRepositories(cx, (l) => withoutRepository(l, repository)))))
-      .child(h_flex().flex_none().h(28).px(8).gap(8).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(folder ?? "No clone folder: New session, its changes and reviews need one"))
-        .child(small("listed-folder", "Choose…", (cx) => this.chooseClone(cx, repository)))
-        .when(folder !== null, (el) => el.child(small("listed-clear", "Clear", (cx) => this.changeRepositories(cx, (l) => withChange(l, repository, { folder: null }))))))
-      .when(problem !== null, (el) => el.child(div().flex_none().px(8).pb(4).text_size(11).text_color(t.errorText).child(problem)));
+    const warning = this.repos.warnings[r.repository], box = this.aliasBoxes.get(r.repository);
+    return repositoryRow(t, r, {
+      alias: box ? this.inputBox(t, box) : div().truncate().child(r.alias),
+      problem: r.folder && warning?.folder === r.folder ? warning.text : null,
+      change: (cx, apply) => this.changeRepositories(cx, apply),
+      chooseClone: (cx, repository) => this.chooseClone(cx, repository),
+      switchView,
+    });
   }
 
   // While the list is empty: the repositories the IDE already knows, each ticked, added on one click.
