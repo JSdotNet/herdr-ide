@@ -121,6 +121,13 @@
     "why": "The pickup quotas the settings dialog writes, for the top bar's budget meter and Stop all, which the project manager obeys."
   },
   {
+    "original": "mods/backlog-factory/manager-settings.js",
+    "copies": [
+      "skills/project-manager/assets/manager-settings.mjs"
+    ],
+    "why": "What the person lets a repository's project manager do: the Factory tab's choices, which the project manager obeys."
+  },
+  {
     "original": "mods/backlog-area/repositories.js",
     "copies": [
       "mods/backlog-reviews/repositories.js",
