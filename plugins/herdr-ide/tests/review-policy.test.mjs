@@ -1,17 +1,20 @@
 // The PreToolUse hook that holds a pull request's review session read-only and unable to post: a
 // session start-claude.ps1 started with --backlog-review (BACKLOG_REVIEW=1) calls only the tools the
 // hook names, writes only scratch files in its own folder under the temp folder, and runs one shell command: this
-// plugin's walkthrough.mjs. Unmarked, the hook answers nothing.
+// plugin's walkthrough.mjs. A scout, started with --backlog-scout (BACKLOG_SCOUT=1), is held the same way
+// to its own list, tested at the end. Unmarked, the hook answers nothing.
 //   node --test plugins/herdr-ide/tests/review-policy.test.mjs
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { MARKER, SCRATCH_FOLDER, VERBS, decide, hookAnswer } from "../hooks/review-policy.mjs";
+import { deliveryText } from "../mods/backlog-changes/change-notes.js";
+import { MARKER, SCOUT_MARKER, SCOUT_SCRATCH_FOLDER, SCOUT_TAKES, SCRATCH_FOLDER, VERBS, decide, hookAnswer } from "../hooks/review-policy.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HOOK = path.join(ROOT, "hooks", "review-policy.mjs");
@@ -447,4 +450,131 @@ test("both skills name the PowerShell route for a path Bash is refused and the p
     for (const verb of ["file", "diff"]) deniedInBoth(run(`${verb} 412 '${file}'`), "no route in either shell");
   }
   keptInBoth(run("diff 412"));
+});
+
+// ---- a scout
+
+const APP_HOME = "C:/Users/me/.config/herdr-app";
+const SCOUT_MARKED = Object.freeze({ [SCOUT_MARKER]: "1", HERDR_APP_HOME: APP_HOME });
+const SCOUT_PLUGIN = "C:/Users/me/.claude/plugins/cache/jsdotnet-herdr/herdr-ide/0.93.0";
+const SCOUT = `${SCOUT_PLUGIN}/skills/scout/assets/scout.mjs`;
+const NOTES = `${APP_HOME}/mods/backlog-changes/change-notes.mjs`;
+const PICKS = `${TMP}/${SCOUT_SCRATCH_FOLDER}/picks.json`;
+const askScout = (toolName, toolInput, more = {}) =>
+  decide({ toolName, toolInput, env: SCOUT_MARKED, cwd: CLONE, tmp: TMP, script: SCRIPT, scoutScript: SCOUT, platform: "win32", ...more });
+const scoutRun = (rest, script = SCOUT) => `node "${script}" ${rest}`;
+const scoutKeeps = (command) => { for (const toolName of BOTH) assert.equal(askScout(toolName, { command }), null, `${toolName}: ${command}`); };
+const scoutDenied = (command) => { for (const toolName of BOTH) assert.ok(denied(askScout(toolName, { command })), `${toolName}: ${command}`); };
+
+const SCOUT_REFUSED = [
+  ["a Write into the clone", "Write", { file_path: `${CLONE}/src/cart.js`, content: "x" }],
+  ["a Write into its own memory", "Write", { file_path: `${APP_HOME}/backlog/scout/acme__webshop.json`, content: "{}" }],
+  ["an Edit of its scratch file", "Edit", { file_path: PICKS }],
+  ["git status", "Bash", { command: "git status" }],
+  ["git commit", "PowerShell", { command: "git commit -am x" }],
+  ["gh issue create", "Bash", { command: "gh issue create --title x" }],
+  ["gh issue list", "Bash", { command: "gh issue list" }],
+  ["a sub-agent", "Agent", { prompt: "build it" }],
+  ["a sub-agent by its older name", "Task", { prompt: "build it" }],
+  ["an MCP tool", "mcp__github__create_issue", { owner: "acme" }],
+  ["the web", "WebFetch", { url: "https://example.com/?q=x" }],
+  ["a tool added later", "ATool2027", {}],
+  ["the walkthrough's script", "Bash", { command: READ }],
+  ["a round sent to a file", "Bash", { command: `${scoutRun("look acme/webshop")} > x.json` }],
+];
+
+for (const [what, toolName, toolInput] of SCOUT_REFUSED) {
+  test(`a scout is refused ${what}`, () => {
+    const answer = askScout(toolName, toolInput);
+    assert.equal(answer?.hookSpecificOutput?.permissionDecision, "deny");
+    assert.match(answer.hookSpecificOutput.permissionDecisionReason, /this session is a scout/);
+  });
+}
+
+test("a scout calls its reading tools, asks, loads a skill and schedules its next round, and no other tool", () => {
+  for (const toolName of ["Read", "Grep", "Glob", "Skill", "AskUserQuestion", "ToolSearch", "ScheduleWakeup"]) assert.equal(askScout(toolName, {}), null, toolName);
+  for (const toolName of ["NotebookEdit", "MultiEdit", "WebSearch", "Monitor", "EnterWorktree", "Workflow", "CronCreate", "SendMessage", "TaskCreate", "TodoWrite", "read", "", undefined]) {
+    assert.ok(denied(askScout(toolName, {})), String(toolName));
+  }
+});
+
+test("a scout writes only a scratch file in its own folder under the temp folder", () => {
+  for (const file of ["picks.json", "reason.txt", "notes.md"]) assert.equal(askScout("Write", { file_path: `${TMP}/${SCOUT_SCRATCH_FOLDER}/${file}` }), null, file);
+  for (const file of [
+    SCRATCH, `${TMP}/x.json`, `${TMP}/backlog-herdr-settings/x.json`, `${TMP}/${SCOUT_SCRATCH_FOLDER}/sub/x.json`, `${TMP}/${SCOUT_SCRATCH_FOLDER}/../x.json`,
+    `${TMP}/${SCOUT_SCRATCH_FOLDER}/x.ps1`, `${TMP}/${SCOUT_SCRATCH_FOLDER}/.git/x.json`, "picks.json", "",
+  ]) assert.ok(denied(askScout("Write", { file_path: file })), file);
+  assert.ok(denied(askScout("Write", { file_path: PICKS }, { cwd: TMP })), "the clone is the temp folder");
+  assert.ok(denied(ask("Write", { file_path: PICKS })), "and it is no folder of a review session");
+});
+
+test("a scout runs scout.mjs of this plugin with one of its commands and what that takes", () => {
+  for (const rest of [
+    "look", "look acme/webshop", "list acme/webshop", "close acme/webshop", `save acme/webshop '@${PICKS}'`, `save acme/webshop "@${PICKS}"`, "later acme/webshop 3", "drop acme/webshop 3",
+    `drop acme/webshop 3 '@${TMP}/${SCOUT_SCRATCH_FOLDER}/reason.txt'`, "shape acme/webshop 12", "look 'acme/.github'", "look jdoe_acme/webshop",
+  ]) scoutKeeps(scoutRun(rest));
+  for (const rest of [
+    "", "list", "save", "build acme/webshop", "toString acme/webshop", "LOOK acme/webshop", "look webshop", "look acme/..", "look /c/x", "look acme/webshop x", "list acme/webshop 3", "close", "close acme/webshop 3",
+    "save acme/webshop", `save acme/webshop '${PICKS}'`, `save acme/webshop '@${SCRATCH}'`, `save acme/webshop '@${CLONE}/x.json'`, "save acme/webshop '@picks.json'",
+    "later acme/webshop", "later acme/webshop 0", "later acme/webshop x", "later acme/webshop 3 4", `later acme/webshop 3 '@${PICKS}'`, "drop acme/webshop", `drop acme/webshop '@${PICKS}'`,
+    "drop acme/webshop 3 because", "shape acme/webshop", "shape acme/webshop 3 4", "look acme/webshop; git push", "look acme/webshop && git push", "look acme/webshop | tee x",
+    "look acme/webshop $(git push)", "look acme/webshop\ngit push",
+  ]) scoutDenied(scoutRun(rest));
+  for (const command of [
+    scoutRun("look acme/webshop", `${CLONE}/skills/scout/assets/scout.mjs`), scoutRun("look acme/webshop", `${SCOUT_PLUGIN}/skills/scout/assets/shape.mjs`), `node -r ./x.js "${SCOUT}" look`,
+    "node skills/scout/assets/scout.mjs look", "node -e 1 look", `cd ${CLONE} && ${scoutRun("look")}`, "ls", "",
+  ]) scoutDenied(command);
+  for (const input of [null, {}, [], "x"]) assert.ok(denied(askScout("Bash", input)), JSON.stringify(input));
+});
+
+test("a scout reads and resolves a note, by the very line Send to session types, and does nothing else to one", () => {
+  const note = { id: "n0123456789ab", path: "src/cart.js", line: 3, side: "new" };
+  const commands = [...deliveryText(note, APP_HOME).matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  assert.equal(commands.length, 2);
+  for (const command of commands) scoutKeeps(command);
+  scoutKeeps(`node "${NOTES}" read --id ${note.id}`);
+  for (const rest of [
+    "add --id n1", "sent --id n1", "read", "read --id", "read --id ../x", "read --app-home x --id n1", `resolve --id n1 --app-home "${CLONE}"`, "resolve --id n1 --app-home",
+    `resolve --id n1 --app-home "${APP_HOME}" --id n2`, `resolve --id n1 --body "${APP_HOME}"`,
+  ]) scoutDenied(`node "${NOTES}" ${rest}`);
+  scoutDenied(`node "${CLONE}/mods/backlog-changes/change-notes.mjs" read --id n1`);
+  assert.ok(denied(shell(commands[0])), "a review session still runs no note command");
+});
+
+test("herdr's app home is the one the scout's scripts use when the environment names none", () => {
+  const home = path.join(os.homedir(), ".config", "herdr-app").replaceAll("\\", "/");
+  const command = `node "${home}/mods/backlog-changes/change-notes.mjs" read --id n1 --app-home "${home}"`;
+  assert.equal(decide({ toolName: "Bash", toolInput: { command }, env: { [SCOUT_MARKER]: "1" }, cwd: CLONE, tmp: TMP }), null);
+});
+
+test("the hook holds the commands scout.mjs has, and the skill names the scout's scratch folder", () => {
+  const takes = /^const TAKES = (\{.*\});$/m.exec(fs.readFileSync(path.join(ROOT, "skills", "scout", "assets", "scout.mjs"), "utf8"));
+  const counts = JSON.parse(takes[1].replace(/(\w+):/g, '"$1":'));
+  assert.deepEqual(Object.fromEntries(Object.entries(SCOUT_TAKES).map(([verb, takesOf]) => [verb, takesOf.length])), Object.fromEntries(Object.entries(counts).map(([verb, [, most]]) => [verb, most])));
+  const text = fs.readFileSync(path.join(ROOT, "skills", "scout", "SKILL.md"), "utf8");
+  assert.ok(text.includes(`\`${SCOUT_SCRATCH_FOLDER}\` under the system temp folder`));
+});
+
+test("only the mark holds a scout, and both marks hold a session to what both allow", () => {
+  for (const env of [{}, { [SCOUT_MARKER]: "0" }, { [SCOUT_MARKER]: "true" }]) {
+    for (const [what, toolName, toolInput] of SCOUT_REFUSED) assert.equal(askScout(toolName, toolInput, { env }), null, what);
+  }
+  const env = { ...SCOUT_MARKED, ...MARKED };
+  assert.equal(askScout("Read", {}, { env }), null);
+  for (const [toolName, toolInput] of [["Agent", { prompt: "look" }], ["ScheduleWakeup", {}], ["Bash", { command: READ }], ["Bash", { command: scoutRun("look") }], ["Write", { file_path: PICKS }]]) {
+    assert.ok(denied(askScout(toolName, toolInput, { env })), toolName);
+  }
+});
+
+test("the hook process holds a scout, and denies a call of it that it cannot read", () => {
+  const ran = (input) => spawnSync(process.execPath, [HOOK], { input, encoding: "utf8", env: { PATH: process.env.PATH, [SCOUT_MARKER]: "1" }, timeout: 30_000 });
+  const call = (command) => JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd: CLONE });
+  for (const input of [call("git push"), "{", ""]) {
+    const refused = ran(input);
+    assert.equal(refused.status, 0, refused.stderr);
+    assert.equal(JSON.parse(refused.stdout).hookSpecificOutput.permissionDecision, "deny");
+  }
+  const kept = ran(call(`node "${path.join(ROOT, "skills", "scout", "assets", "scout.mjs")}" look acme/webshop`));
+  assert.equal(kept.status, 0, kept.stderr);
+  assert.equal(kept.stdout, "");
 });

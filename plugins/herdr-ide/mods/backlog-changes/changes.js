@@ -9,8 +9,9 @@ import { planBranchName } from "./plan-base.js";
 export const SELECTED = "backlog.selectedSession";
 const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
 
-// What the pane says instead of a diff for a project manager, which only reads and dispatches.
-export const MANAGER_NOTE = "A project manager changes no files";
+// What the pane says instead of a diff, by role: a project manager only reads and dispatches, a scout
+// only reads and suggests.
+export const NO_FILES = Object.freeze({ manager: "A project manager changes no files", scout: "A scout changes no files" });
 
 // The plan tag a plan session runs, with its `+`: execute-plan titles its tab `<tag>:execute-plan`;
 // a session the orchestrator started carries `execute-plan +<tag>` in its launch argv, for
@@ -26,13 +27,16 @@ export function planTagOf(terminal, title = null) {
 
 // Whether a terminal is a repository's project manager. A copy of backlog-projects' (projects.js).
 export const isManager = (t) => labelsOf(t)["backlog.agent"] === "project-manager";
+// Whether it is a repository's scout, likewise.
+export const isScout = (t) => labelsOf(t)["backlog.agent"] === "scout";
 
 // The plan's slug: its tag without the `+`.
 export const planSlugOf = (tag) => (tag ? String(tag).replace(/^\+/, "") || null : null);
 
-// Which kind of session a terminal runs: "manager", "plan" or "task".
+// Which kind of session a terminal runs: "manager", "scout", "plan" or "task".
 export function roleOf(terminal, title = null) {
   if (isManager(terminal)) return "manager";
+  if (isScout(terminal)) return "scout";
   return planTagOf(terminal, title) ? "plan" : "task";
 }
 

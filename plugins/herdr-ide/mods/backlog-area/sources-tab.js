@@ -1,5 +1,6 @@
 // The Sources tab of the Backlog settings dialog: per kind of Backlog data where it comes from, and per
-// job the skill herdr starts. What it shows and keeps is ./source-choices.js's.
+// job the skill herdr starts, both ./source-choices.js's; and the switch that counts opened tool panes,
+// ./usage-counting.js's.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
@@ -9,16 +10,18 @@ import { JOBS, OFF, RETRY_MS } from "./sources-settings.js";
 export { pickupHint } from "./source-choices.js";
 
 export class SourcesTab {
-  // sources() answers the window's SourceChoices; hint, segmented and inputBox are the dialog's own;
+  // sources() answers the window's SourceChoices, `usage` is its UsageCounting; hint, segmented,
+  // inputBox and switchView are the dialog's own;
   // warnings() answers { <job>: text } for the skills not found; skillsChanged() runs once a skill
   // changed; failed(operation, error) reports a bug. Not made during a render: herdr refuses
   // InputState.new there.
-  constructor({ sources, hint, segmented, inputBox, warnings, skillsChanged, failed }) {
-    Object.assign(this, { sources, hint, segmented, inputBox, warnings, skillsChanged, failed });
+  constructor({ sources, usage, hint, segmented, inputBox, switchView, warnings, skillsChanged, failed }) {
+    Object.assign(this, { sources, usage, hint, segmented, inputBox, switchView, warnings, skillsChanged, failed });
     this.loaded = false;
     this.busy = false;
     this.error = null;
     this.missing = {};
+    this.counting = false;
     // One box per job, Enter keeping the name.
     this.boxes = new Map(JOBS.map(({ id }) => {
       const state = InputState.new({ placeholder: "plugin:skill" });
@@ -45,6 +48,8 @@ export class SourcesTab {
         this.failed("apply sources", e);
         this.error = `Read, but not applied: ${String(e?.message ?? e)}. It applies on the next start.`;
       }
+      // An unreadable file counts nothing, so it stands as off.
+      this.counting = await this.usage.on().catch(() => false);
       this.syncBoxes();
       Object.assign(this, { loaded: true, busy: false });
       cx.notify();
@@ -61,6 +66,19 @@ export class SourcesTab {
     this.keep(cx, () => this.sources().chooseSkill(job, value), async (cx) => {
       if (this.error === null) this.syncBoxes();
       await this.lookForSkills(cx);
+    });
+  }
+
+  turnCounting(cx, on) {
+    this.keep(cx, async () => {
+      try {
+        await this.usage.turn(on);
+        this.counting = on;
+        return null;
+      } catch (e) {
+        this.failed("keep usage counting", e);
+        return `Not kept: ${String(e?.message ?? e)}. Try once more.`;
+      }
     });
   }
 
@@ -127,6 +145,14 @@ export class SourcesTab {
       .when(Boolean(this.missing[r.id]), (el) => el.child(div().flex_none().px(8).pb(4).text_size(11).text_color(t.blocked).child(this.missing[r.id])));
   }
 
+  countingRow(t) {
+    const on = this.counting;
+    return h_flex().id("count-tool-panes").flex_none().h(32).px(8).gap(8).items_center().cursor_pointer()
+      .on_click((_e, cx) => this.turnCounting(cx, !on))
+      .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child("Count opened tool panes"))
+      .child(this.switchView(t, on));
+  }
+
   draw(t) {
     if (!this.loaded) return this.hint(t, this.sources().unread ? "The sources cannot be read just now. They are read again every few seconds." : "Reading the sources…");
     const opening = this.sources().opening();
@@ -137,6 +163,9 @@ export class SourcesTab {
       .child(this.hint(t, "Off reads nothing of that kind from Backlog and hides what is named under it. A choice applies at once."))
       .child(sectionHeader(h_flex().flex_none(), "Skills"))
       .child(this.hint(t, "The skill herdr starts for each job, as plugin:skill or a personal skill's name. Enter keeps a name; it applies at the next start. Reset goes back to the starting value. What a skill of your own must do is in herdr-ide's README, under What a replacement must do."))
-      .children(this.sources().skillRows().map((r) => this.skillRow(t, r)));
+      .children(this.sources().skillRows().map((r) => this.skillRow(t, r)))
+      .child(sectionHeader(h_flex().flex_none(), "Usage"))
+      .child(this.countingRow(t))
+      .child(this.hint(t, `Keeps how often each tool pane is opened per day, for 90 days, on this computer only, in ${this.usage.folder()}.`));
   }
 }

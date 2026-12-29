@@ -61,15 +61,15 @@ for (const mod of mods) {
 const NEW_MOD = 400;
 const LIMITS = {
   "backlog-agents": 447,
-  "backlog-area": 1613,
+  "backlog-area": 1597,
   "backlog-artifacts": 485,
   "backlog-changes": 1382,
   "backlog-chat": 4074,
-  "backlog-delivery": 645,
+  "backlog-delivery": 642,
   "backlog-devbook": 1770,
   "backlog-evidence": 835,
   "backlog-notify": 503,
-  "backlog-projects": 753,
+  "backlog-projects": 587,
   "backlog-queue": 342,
   "backlog-reviews": 1111,
   "backlog-session": 866,

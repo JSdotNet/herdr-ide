@@ -26,8 +26,8 @@ Three things hold for these components that the picture cannot show:
 - **The mods reach Backlog only through `sources.js`.** It is one of those shared modules. It reads which
   [kind of data](adr/0007-backlog-as-a-setting.md) each Backlog tool belongs to from `sources-settings.js`, a second
   one, and calls none for a kind that is off.
-- **The launcher marks review sessions and unattended sessions.** The hooks read that mark. A review
-  session stays read-only, and a session not marked as unattended asks the person before it opens a
+- **The launcher marks review sessions, scouts and unattended sessions.** The hooks read that mark. A review
+  session and a marked scout stay read-only, and a session not marked as unattended asks the person before it opens a
   pull request.
 
 The model is written by hand, because a generator could not find these relations in the code. The mods never
@@ -43,7 +43,7 @@ in `mods/`.
 | Needs You | `backlog-notify` |
 | Menu | `backlog-shaping`, `backlog-agents`, `backlog-projects` |
 | Session Views | `backlog-chat`, `backlog-session`, `backlog-sessions` |
-| Tool Panes | `backlog-changes`, `backlog-devbook`, `backlog-artifacts`, `backlog-delivery`, `backlog-evidence`, `backlog-factory` |
+| Tool Panes | `backlog-changes`, `backlog-devbook`, `backlog-artifacts`, `backlog-delivery`, `backlog-evidence`, `backlog-factory`, `backlog-scout` |
 | Queue | `backlog-queue` |
 | Agent Usage | `backlog-usage` |
 | Reviews | `backlog-reviews` |
@@ -54,3 +54,4 @@ in `mods/`.
 | Error Reporter | `scripts/report-errors.mjs`, `scripts/error-record.mjs`, `scripts/error-draft.mjs`, `scripts/error-file.mjs`, and `unexpected.js` in each mod but `backlog-shaping` |
 | Review Skills | `skills/pr-walkthrough`, `skills/pr-review` |
 | Project Manager Skill | `skills/project-manager` |
+| Scout Skill | `skills/scout` |

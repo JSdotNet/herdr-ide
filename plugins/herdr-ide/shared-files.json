@@ -61,7 +61,8 @@
       "mods/backlog-reviews/agent-settings.js",
       "mods/backlog-session/agent-settings.js",
       "mods/backlog-sessions/agent-settings.js",
-      "skills/project-manager/assets/agent-settings.mjs"
+      "skills/project-manager/assets/agent-settings.mjs",
+      "skills/scout/assets/agent-settings.mjs"
     ],
     "why": "Every launch site reads the person's agent settings, and each account's Claude folder, by the same rules. JSdotNet/Backlog carries it too; tests/backlog-contract.test.mjs holds those copies."
   },
@@ -108,7 +109,8 @@
       "mods/backlog-reviews/github-accounts.mjs",
       "scripts/github-accounts.mjs",
       "skills/pr-walkthrough/assets/github-accounts.mjs",
-      "skills/project-manager/assets/github-accounts.mjs"
+      "skills/project-manager/assets/github-accounts.mjs",
+      "skills/scout/assets/github-accounts.mjs"
     ],
     "why": "Every gh call for a repository runs as the account the settings dialog chose for it. The Node scripts take it as .mjs."
   },
@@ -116,18 +118,21 @@
     "original": "mods/backlog-area/quotas.js",
     "copies": [
       "mods/backlog-topbar/quotas.js",
-      "skills/project-manager/assets/quotas.mjs"
+      "skills/project-manager/assets/quotas.mjs",
+      "skills/scout/assets/quotas.mjs"
     ],
-    "why": "The pickup quotas the settings dialog writes, for the top bar's budget meter and Stop all, which the project manager obeys."
+    "why": "The pickup quotas the settings dialog writes, for the top bar's budget meter and Stop all, which the project manager and the scout obey."
   },
   {
     "original": "mods/backlog-area/repositories.js",
     "copies": [
+      "mods/backlog-projects/repositories.js",
       "mods/backlog-reviews/repositories.js",
       "mods/backlog-sessions/repositories.js",
-      "mods/backlog-topbar/repositories.js"
+      "mods/backlog-topbar/repositories.js",
+      "skills/scout/assets/repositories.mjs"
     ],
-    "why": "The repository list the settings dialog keeps, read by every mod that names a repository."
+    "why": "The repository list the settings dialog keeps, read by every mod that names a repository, and by the scout for the clone folder of a Shaping session."
   },
   {
     "original": "mods/backlog-area/tool-tabs.js",
@@ -138,7 +143,8 @@
       "mods/backlog-devbook/tool-tabs.js",
       "mods/backlog-evidence/tool-tabs.js",
       "mods/backlog-notify/tool-tabs.js",
-      "mods/backlog-factory/tool-tabs.js"
+      "mods/backlog-factory/tool-tabs.js",
+      "mods/backlog-scout/tool-tabs.js"
     ],
     "why": "The Tool panes header decides which tabs show; each pane reports its content, and Notifications offers its review buttons, by the same rules."
   },
@@ -149,6 +155,41 @@
       "skills/project-manager/assets/loop-skill.mjs"
     ],
     "why": "The Projects menu, the Activity pane and the project manager know a long-running agent without its label by the same rule."
+  },
+  {
+    "original": "mods/backlog-area/usage-counting.js",
+    "copies": [
+      "skills/scout/assets/usage-counting.mjs"
+    ],
+    "why": "The scout finds the switch and the day files of the count of opened tool panes by the rules that write them."
+  },
+  {
+    "original": "skills/project-manager/assets/in-repository.mjs",
+    "copies": [
+      "skills/scout/assets/in-repository.mjs"
+    ],
+    "why": "The project manager and the scout find a repository's sessions by the same rule."
+  },
+  {
+    "original": "skills/scout/assets/memory-file.mjs",
+    "copies": [
+      "mods/backlog-scout/memory-file.js"
+    ],
+    "why": "The Scout tab understands and refuses the scout's memory file as the scout does."
+  },
+  {
+    "original": "skills/scout/assets/scout-questions.mjs",
+    "copies": [
+      "mods/backlog-scout/scout-questions.js"
+    ],
+    "why": "The Scout tab names the decision a request for insight waits on, from the scout's own list."
+  },
+  {
+    "original": "skills/project-manager/assets/read-tools.mjs",
+    "copies": [
+      "skills/scout/assets/read-tools.mjs"
+    ],
+    "why": "The project manager and the scout run programs with the same time limits, and name a missing one alike."
   },
   {
     "original": "mods/backlog-projects/progress.js",
@@ -202,6 +243,13 @@
       "mods/backlog-topbar/needs-you.js"
     ],
     "why": "The chat's question card answers as the Notifications page does, and the top bar runs the bell's poll."
+  },
+  {
+    "original": "mods/backlog-reviews/installed-hook.js",
+    "copies": [
+      "mods/backlog-projects/installed-hook.js"
+    ],
+    "why": "Whether the installed plugin's hook holds a marked session: a review session, and a scout Projects starts."
   },
   {
     "original": "mods/backlog-reviews/reviews-poll.js",
@@ -314,6 +362,7 @@
       "mods/backlog-devbook/unexpected.js",
       "mods/backlog-evidence/unexpected.js",
       "mods/backlog-factory/unexpected.js",
+      "mods/backlog-scout/unexpected.js",
       "mods/backlog-notify/unexpected.js",
       "mods/backlog-projects/unexpected.js",
       "mods/backlog-queue/unexpected.js",

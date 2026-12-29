@@ -56,11 +56,11 @@ test("a finished terminal, a long-running agent, a review session, a plain shell
   assert.equal(isSession(terminal(), "t9"), true);
   assert.equal(isSession(terminal({ state: "finished" })), false);
   assert.equal(isSession(terminal(), "t1"), false);
-  for (const labels of [{ "backlog.agent": "project-manager" }, { "backlog.agent": "orchestrator" }, { "backlog.review": "o/r#1" }]) {
+  for (const labels of [{ "backlog.agent": "project-manager" }, { "backlog.agent": "orchestrator" }, { "backlog.agent": "scout" }, { "backlog.review": "o/r#1" }]) {
     assert.equal(isSession(terminal({ labels })), false, JSON.stringify(labels));
   }
   assert.equal(isSession(terminal({ labels: {}, status: null })), false);
-  for (const argv of [["claude", "/loop /backlog-herdr:orchestrator"], ["pwsh", "-Command", "& 'claude' '/loop 30m /herdr-ide:project-manager o/r'"]]) {
+  for (const argv of [["claude", "/loop /backlog-herdr:orchestrator"], ["claude", "/loop /herdr-ide:scout o/r"], ["pwsh", "-Command", "& 'claude' '/loop 30m /herdr-ide:project-manager o/r'"]]) {
     assert.equal(isSession(terminal({ argv })), false, argv.join(" "));
     assert.equal(isSession(terminal({ foreground: { argv } })), false, argv.join(" "));
   }

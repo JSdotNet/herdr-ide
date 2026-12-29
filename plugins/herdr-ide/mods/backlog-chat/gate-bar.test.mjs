@@ -43,12 +43,12 @@ test("a draft the plan lands itself shows no bar", () => {
   assert.equal(gateBar({ run: at("in_progress"), pr: { state: "OPEN", draft: true, base: "plan/x" }, status: "idle" }), null);
 });
 
-test("a plan session and a project manager own no gate", () => {
+test("a plan session, a project manager and a scout own no gate", () => {
   const task = { address: "t1", labels: {} };
   assert.equal(ownsGate([task], "t1", { title: "Fix it" }), true);
   assert.equal(ownsGate([task], "t1", { tab_name: "rules:execute-plan" }), false);
   assert.equal(ownsGate([task, { address: "t2", parent: "t1", labels: { "backlog.entry": "e" } }], "t1", null), false);
-  assert.equal(ownsGate([{ address: "t1", labels: { "backlog.agent": "project-manager" } }], "t1", null), false);
+  for (const agent of ["project-manager", "scout"]) assert.equal(ownsGate([{ address: "t1", labels: { "backlog.agent": agent } }], "t1", null), false, agent);
 });
 
 test("Approve reads the run again, then types or answers; a refusal sends nothing", async () => {

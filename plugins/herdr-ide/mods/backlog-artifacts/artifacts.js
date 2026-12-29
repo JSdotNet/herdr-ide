@@ -308,6 +308,14 @@ const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
 
 // Whether a terminal is a repository's project manager. A copy of backlog-projects/projects.js isManager.
 export const isManager = (t) => labelsOf(t)["backlog.agent"] === "project-manager";
+// Whether it is a repository's scout, likewise.
+export const isScout = (t) => labelsOf(t)["backlog.agent"] === "scout";
+
+// What the pane says for a session that publishes nothing itself, by sessionKind.
+export const NO_ARTIFACTS = Object.freeze({
+  manager: "A project manager publishes no artifact itself: the sessions it queues publish theirs. Pick one of them in the menu to see what it published.",
+  scout: "A scout publishes no artifact itself: the Shaping session it starts for a suggestion publishes its own. Pick that session in the menu to see what it published.",
+});
 
 // The terminals herdr started for a plan's entries (backlog-herdr execute-plan): its children
 // labelled backlog.entry, as backlog-delivery's entryChildren reads them. Any other child — a dev
@@ -320,10 +328,11 @@ const entryTerminals = (terminals, address) =>
 const isEntryAgent = (meta) =>
   typeof meta?.worktreePath === "string" && Boolean(meta.worktreePath) && !meta.parentAgentId && (meta.spawnDepth ?? 1) <= 1;
 
-// What the followed session is: a project manager, a plan — titled or launched as one, or with
+// What the followed session is: a project manager, a scout, a plan — titled or launched as one, or with
 // entry sessions of its own, live or finished — or a task session.
 export function sessionKind(terminal, title, terminals) {
   if (isManager(terminal)) return "manager";
+  if (isScout(terminal)) return "scout";
   if (planTagOf(terminal, title)) return "plan";
   return entryTerminals(terminals, terminal?.address).length > 0 ? "plan" : "task";
 }

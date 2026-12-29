@@ -11,6 +11,18 @@ export { awaitsValidation, labelledSession, pickRun, worktreeKey } from "./run-s
 // The gate and how it is approved, which the chat carries a copy of.
 export * from "./gate.js";
 
+// Why the Plan tab, and the Delivery tab, show nothing for a session, by its kind (./gate.js sessionKind).
+export const NO_PLAN = Object.freeze({
+  manager: "A project manager runs no plan here — pick one of its plan sessions.",
+  scout: "A scout runs no plan.",
+  task: "This session runs no plan — its run is on the Delivery tab.",
+});
+export const NO_RUN = Object.freeze({
+  manager: "A project manager runs no delivery flow — pick one of its sessions to see its run.",
+  scout: "A scout runs no delivery flow.",
+  plan: "A plan session runs its entries' flows — see the Plan tab, or pick an entry.",
+});
+
 // The session selected in the menu, shared by Shaping, Agents and Projects:
 // { terminal, tab, from }.
 export const SELECTED = "backlog.selectedSession";

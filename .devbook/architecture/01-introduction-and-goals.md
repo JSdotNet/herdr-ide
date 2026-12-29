@@ -10,7 +10,7 @@ runs those sessions starts them, follows them, answers their questions and revie
 ## What it offers
 
 ```meta
-related: [.devbook/architecture/05-building-block-view.md]
+related: [.devbook/architecture/05-building-block-view.md, .devbook/architecture/adr/0007-backlog-as-a-setting.md]
 ```
 
 | Part | What the person gets |
@@ -21,6 +21,7 @@ related: [.devbook/architecture/05-building-block-view.md]
 | Pull request walkthrough | A teammate's pull request explained in ordered steps, before the review |
 | Pull request review | Drafted remarks on a pull request, which the person approves or rejects |
 | Project manager | A regular report on one repository: sessions that wait, open pull requests and a suggested merge order |
+| Scout | Suggested improvements for one repository, each with its evidence, once switched on there |
 
 None of these skills posts anything. Only the remarks the person approved go to GitHub, as one review.
 

@@ -1,15 +1,16 @@
 # Backlog data and the skills herdr starts are settings
 
 ```meta
-date: 2026-12-26
+date: 2026-12-29
 c4: [system.ide]
 c4-touches: [backlogApp, backlogHerdr, backlogTools]
-related: [.devbook/architecture/02-constraints.md#backlog-is-reached-through-its-listener, .devbook/architecture/02-constraints.md#optional-plugins, .devbook/architecture/adr/0001-repository.md, .devbook/architecture/adr/0003-mods.md]
+related: [.devbook/architecture/02-constraints.md#backlog-is-reached-through-its-listener, .devbook/architecture/02-constraints.md#optional-plugins, .devbook/architecture/adr/0001-repository.md, .devbook/architecture/adr/0003-mods.md, .devbook/architecture/adr/0006-tests.md]
 ```
 
 Everyone installs every mod, and the plugin `herdr-ide` is not split further. Each person sets which kinds
-of data come from Backlog, and which skill herdr starts for each of four jobs. What a
-person has not set follows from whether Backlog is set up on the machine.
+of data come from Backlog, and which skill herdr starts for each of five jobs. What a
+person has not set follows from whether Backlog is set up on the machine. The scout, which looks for
+improvements, is also off for each repository until the person turns it on there.
 
 ## Why
 
@@ -23,7 +24,9 @@ person has not set follows from whether Backlog is set up on the machine.
 - **Most of the IDE does not need Backlog.** The diff, the devbook, the plan file and the reviews
   read herdr's own files, git and GitHub.
 - **Watching a repository needs no Backlog.** Sessions and pull requests can be read through herdr, `git`
-  and `gh`. The other three jobs work on Backlog's queue, inbox and goals.
+  and `gh`. The orchestrator, inbox and goals jobs work on Backlog's own data.
+- **The scout is a skill of its own.** Backlog's project manager replaces the IDE's own, so a scout inside
+  either one would be missing from the other.
 - **The setting is a word, not a switch.** Another source can then be added without changing what people
   have saved.
 
@@ -38,7 +41,7 @@ person has not set follows from whether Backlog is set up on the machine.
 
 The repository list, delivery runs, notes and chapters are herdr's own, so they have no such setting.
 
-**Four jobs that run a skill.** Each is set to the name of a skill or to `off`:
+**Five jobs that run a skill.** Each is set to the name of a skill or to `off`:
 
 | Job | Starts as, with Backlog set up | Starts as, without Backlog |
 | --- | --- | --- |
@@ -46,6 +49,28 @@ The repository list, delivery runs, notes and chapters are herdr's own, so they 
 | Orchestrator | `backlog-herdr:orchestrator` | `off` |
 | Tidy the inbox | `backlog-tools:tend-brain` | `off` |
 | Track goals | `backlog-tools:track-goals` | `off` |
+| Scout | `herdr-ide:scout` | `herdr-ide:scout` |
+
+**The scout has a second switch.** Its job has the id `scout` and is set like the other four. Only the scout
+also has a switch per repository, which is off until the person turns it on.
+
+**The scout suggests and never builds.**
+
+| It may | Limit |
+| --- | --- |
+| Read issues, pull requests, CI runs, local Claude sessions, token use, usage counts, and the data files a repository names in `.devbook/scout.json` | It never quotes a prompt the person typed in a suggestion, a brief or an artifact |
+| Write its own memory under herdr's app home | It writes nothing to GitHub |
+| Start a Shaping session after the person's yes | That session works the suggestion out in a private artifact and stops |
+
+**The scout asks for data it lacks.** A suggestion can depend on a question that no source answers. The scout
+then asks for the least data that would, one request at a time, and holds the suggestion back. A repository
+names files in `.devbook/scout.json`, never commands, so it cannot make the scout run something.
+
+**Usage counts are a separate choice.** The IDE can count the opened tool panes per day, on this machine
+only. That has a switch of its own, which is off until the person turns it on.
+
+- A day's file holds a number per tool pane and nothing else. It is deleted after 90 days.
+- Only what the person opens counts, not a pane the IDE selects by itself.
 
 **The starting value depends on the machine.** Backlog is set up when its app has written its
 `settings.json` there. Every kind then starts as `backlog`, and otherwise as `off`.
@@ -83,6 +108,12 @@ that file, so the list of [what those skills count on](0001-repository.md#conseq
 
 **`herdr-ide` ships a small project manager.** It watches and reports through herdr, `git` and `gh`, and
 answers the notes left on its own session. It decides nothing and never calls Backlog.
+
+**The scout reads what the person typed.** Its sources include the prompts in local Claude sessions. That is
+why it never quotes one, and why it is off until the person chooses it.
+
+**A hook holds the scout only when Projects starts it.** [ADR 0006](0006-tests.md#why) states that rule. A
+scout started by hand is held only by the text of its skill.
 
 **A replacement skill keeps the contract of its job.** The README of `herdr-ide` states each contract.
 herdr cannot check that a skill keeps it.

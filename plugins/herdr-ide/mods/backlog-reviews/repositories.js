@@ -5,12 +5,14 @@
 // Stored in <herdr app home>/backlog/repositories.json, which the Repositories tab of the Backlog
 // settings dialog (backlog-area) writes:
 //   { "repositories": [{ "repository": "<owner/name>", "alias": "<short name>",
-//                        "folder": "<absolute clone folder>" | null, "shown": true | false }] }
+//                        "folder": "<absolute clone folder>" | null, "shown": true | false,
+//                        "scout": true | false }] }
+// The scout may look at a repository only while its `scout` is true: any other value, or none, is off.
 // A missing or broken file reads as an empty list, with `state` saying which, and a list with a
 // `problem` is never written over but by replacing it on purpose (the dialog's Replace).
 //
-// Free of herdr and Node. The canonical copy lives in mods/backlog-area; backlog-reviews,
-// backlog-topbar and backlog-sessions hold byte for byte copies, held by tests/shared-copies.test.mjs.
+// Free of herdr and Node. The canonical copy lives in mods/backlog-area; backlog-projects,
+// backlog-reviews, backlog-topbar and backlog-sessions hold byte for byte copies, held by tests/shared-copies.test.mjs.
 
 export const REPOSITORIES_FILE = "backlog/repositories.json";
 // Set to { at } after each change the dialog keeps: a mod that sees a new one reads the file again.
@@ -40,7 +42,7 @@ function entryFrom(value) {
   const alias = typeof value.alias === "string" && value.alias.trim() ? value.alias.trim() : defaultAlias(repository);
   const folder = slashed(value.folder) || null;
   if (folder && !isAbsolute(folder)) throw new Error(`${value.folder} is not an absolute folder.`);
-  return { repository: repository.trim(), alias, folder, shown: value.shown !== false };
+  return { repository: repository.trim(), alias, folder, shown: value.shown !== false, scout: value.scout === true };
 }
 
 // The stored list from its text (null: no file): { state, repositories, problem }. `state` is
@@ -90,15 +92,15 @@ export const shownOf = (repositories) => (repositories ?? []).filter((r) => r.sh
 // The clone folder kept for a repository, hidden or not, or null.
 export const folderOf = (repositories, repository) => entryOf(repositories, repository)?.folder ?? null;
 
-// The list with a repository added at its end: { repository, alias?, folder?, shown? }.
+// The list with a repository added at its end: { repository, alias?, folder?, shown?, scout? }.
 export function withRepository(repositories, value) {
   const entry = entryFrom(value);
   if (entryOf(repositories, entry.repository)) throw new Error(`${entry.repository} is already in the list.`);
   return [...repositories, entry];
 }
 
-// The list with one repository's `alias`, `folder` (null: none) or `shown` changed. An empty alias
-// is the repository's own name.
+// The list with one repository's `alias`, `folder` (null: none), `shown` or `scout` changed, and the
+// rest of its entry kept. An empty alias is the repository's own name.
 export function withChange(repositories, repository, change) {
   const entry = entryOf(repositories, repository);
   if (!entry) throw new Error(`${repository} is not in the list.`);
