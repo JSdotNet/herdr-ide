@@ -1,18 +1,26 @@
 // What the scout reads about one repository in a round, and what that points to, printed as JSON:
 //   node scout.mjs look [owner/name]      no name: the origin of the folder it runs in
-// It only reads. What it runs is `git rev-parse`, `git remote get-url`, `gh auth token` (inside
-// github-accounts.mjs), `gh repo view`, `gh issue list`, `gh pr list`, `gh run list` and a `gh api`
-// read of one pull request's files; it writes no file. A tool, login, Claude folder or transcript that
-// is missing or fails is named in `problems`, what GitHub would have given is null, and the rest is still read.
+// and what it remembers of its suggestions there (./memory.mjs), each command printing JSON too:
+//   node scout.mjs save  <owner/name> @<file>       a round's suggestions, at most three:
+//                                                   [{ key, title, evidence, occurrences, latest }]
+//   node scout.mjs later <owner/name> <n>
+//   node scout.mjs drop  <owner/name> <n> [@<file with the reason>]
+//   node scout.mjs list  <owner/name>
+// `look` and `list` only read; the others write the memory and nothing else. What `look` runs is
+// `git rev-parse`, `git remote get-url`, `gh auth token` (inside github-accounts.mjs), `gh repo view`,
+// `gh issue list`, `gh pr list`, `gh run list` and a `gh api` read of one pull request's files. A tool,
+// login, Claude folder, transcript or memory that is missing or fails is named in `problems`, what GitHub
+// would have given is null, and the rest is still read.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { appHomeFrom, claudeFolders, repositoryOfOrigin, settingsFrom, settingsPath } from "./agent-settings.mjs";
 import {
-  addLine, errorCandidates, folderCandidates, hasFailed, isFix, issueCandidates, issueRow, newTranscript, promptsFrom, stateKey, tokensFrom, toolsFrom, workflowCandidates,
+  addLine, errorCandidates, folderCandidates, hasFailed, isFix, issueCandidates, issueRow, newTranscript, promptsFrom, short, stateKey, tokensFrom, toolsFrom, workflowCandidates,
 } from "./decide.mjs";
 import { isRepository, runGh } from "./github-accounts.mjs";
 import { inRepository } from "./in-repository.mjs";
+import { Refusal, answer, memoryPath, readMemory, save, unanswered, updateMemory } from "./memory.mjs";
 import { quotasFrom, quotasPath } from "./quotas.mjs";
 import { each, firstLine, folderFacts, git, missing, parsed, readText, run } from "./read-tools.mjs";
 
@@ -26,7 +34,9 @@ const RUNS_MAX = 200;
 const HEAD_BYTES = 256 * 1024;
 // The one repository whose errors the IDE records.
 const OWN_REPOSITORY = "jsdotnet/herdr-ide";
-const USAGE = "Usage: scout.mjs look <owner/name>";
+// How many arguments each command takes after the repository.
+const TAKES = { look: [0, 0], save: [1, 1], later: [1, 1], drop: [1, 2], list: [0, 0] };
+const USAGE = "Usage: scout.mjs look <owner/name> | save <owner/name> @<file> | later <owner/name> <n> | drop <owner/name> <n> [@<file>] | list <owner/name>";
 
 // --- GitHub --------------------------------------------------------------------------------------
 
@@ -188,6 +198,33 @@ function folderJudge(repository, problems) {
   };
 }
 
+// --- what it remembers ---------------------------------------------------------------------------
+
+function fileGiven(given) {
+  if (!given.startsWith("@")) throw new Refusal(USAGE);
+  try {
+    return fs.readFileSync(given.slice(1), "utf8").replace(/^\uFEFF/, "");
+  } catch (e) {
+    throw new Refusal(`${given.slice(1)} cannot be read (${e.code}).`);
+  }
+}
+
+function remember(command, repository, [first, second]) {
+  if (!isRepository(repository)) throw new Refusal(`"${repository ?? ""}" is no owner/name repository.`);
+  const file = memoryPath(appHomeFrom(process.env, os.homedir()), repository);
+  if (command === "list") return { repository, suggestions: readMemory(file) };
+  const at = new Date().toISOString();
+  if (command === "save") {
+    const given = parsed(fileGiven(first));
+    return { repository, saved: updateMemory(file, repository, (held) => save(held, given, at)).saved };
+  }
+  if (!/^[1-9]\d*$/.test(first)) throw new Refusal(USAGE);
+  const n = Number(first);
+  const reason = second === undefined ? "" : short(fileGiven(second));
+  const { suggestions } = updateMemory(file, repository, (held) => ({ suggestions: answer(held, n, command === "drop" ? "dropped" : "later", reason, at) }));
+  return { repository, suggestion: suggestions.find((s) => s.n === n) };
+}
+
 // --- one round -----------------------------------------------------------------------------------
 
 async function look(given) {
@@ -196,9 +233,17 @@ async function look(given) {
   if (quotasFrom(await readText(quotasPath(appHome))).quotas.stopAll) return { stopAll: true };
   const repository = given ?? repositoryOfOrigin(await git(process.cwd(), "remote", "get-url", "origin"));
   if (!isRepository(repository)) {
-    throw new Error(given ? `"${given}" is no owner/name repository.` : `No repository given, and this folder has no origin on GitHub. ${USAGE}`);
+    throw new Refusal(given ? `"${given}" is no owner/name repository.` : `No repository given, and this folder has no origin on GitHub. ${USAGE}`);
   }
   const problems = [];
+  // Null when it cannot be read: without it nothing tells which candidates the person answered already.
+  let remembered = null;
+  try {
+    remembered = readMemory(memoryPath(appHome, repository));
+  } catch (e) {
+    if (!(e instanceof Refusal)) throw e;
+    problems.push({ tool: "memory", problem: e.message });
+  }
   const since = Date.now() - DAYS * 24 * 60 * 60_000;
   const sinceDay = new Date(since).toISOString().slice(0, 10);
   const github = { ...githubOf(repository, { appHome, problems }), problems, sinceDay };
@@ -223,11 +268,12 @@ async function look(given) {
   return {
     stopAll: false,
     repository,
-    state: stateKey({ issues: issues && [...issues.open, ...issues.closed], pullRequests, runs, lastFailure, prompts, errors }),
+    state: stateKey({ issues: issues && [...issues.open, ...issues.closed], pullRequests, runs, lastFailure, prompts, errors, remembers: remembered !== null }),
     since: sinceDay,
-    candidates: [
+    candidates: remembered && unanswered([
       ...issueCandidates(issues?.open ?? []), ...folderCandidates(pullRequests ?? []), ...workflowCandidates(runs ?? []), ...candidates, ...errorCandidates(errors ?? {}),
-    ],
+    ], remembered),
+    suggested: remembered && remembered.map(({ at, returned, ...s }) => s),
     issues: issues && { open: issues.open.length, closed: issues.closed.map(issueRow) },
     pullRequests: pullRequests && { merged: pullRequests.length, fixes: pullRequests.filter(isFix).length },
     runs: runs && { read: runs.length, failed: runs.filter(hasFailed).length },
@@ -240,12 +286,12 @@ async function look(given) {
 }
 
 try {
-  const [command, repository] = process.argv.slice(2);
-  if (command !== "look") throw new Error(USAGE);
-  process.stdout.write(`${JSON.stringify(await look(repository), null, 2)}\n`);
+  const [command, repository, ...rest] = process.argv.slice(2);
+  const [least, most] = Object.hasOwn(TAKES, command ?? "") ? TAKES[command] : [1, 0];
+  if (rest.length < least || rest.length > most) throw new Refusal(USAGE);
+  process.stdout.write(`${JSON.stringify(command === "look" ? await look(repository) : remember(command, repository, rest), null, 2)}\n`);
 } catch (e) {
-  // The expected failures are a wrong command and a repository it cannot name; anything else is a bug
-  // and shows its stack, which the plugin's tool-failure hook looks for.
-  process.stderr.write(`${e.name === "Error" && /repository|^Usage/i.test(e.message) ? e.message : e.stack}\n`);
+  // Anything but a refusal is a bug and shows its stack, which the plugin's tool-failure hook looks for.
+  process.stderr.write(`${e instanceof Refusal ? e.message : e.stack}\n`);
   process.exitCode = 1;
 }

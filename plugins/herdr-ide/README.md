@@ -1,9 +1,9 @@
 # herdr-ide
 
 The herdr IDE: the Backlog layout and mods for the herdr desktop app, the `start-claude.ps1`
-launcher, the [pull-request hook](#pull-requests) and three skills,
-[`pr-walkthrough`](#pr-walkthrough), [`pr-review`](#pr-review) and
-[`project-manager`](#a-project-manager-skill). Install it under herdr only. It needs no other plugin. The two that add to it live in
+launcher, the [pull-request hook](#pull-requests) and four skills,
+[`pr-walkthrough`](#pr-walkthrough), [`pr-review`](#pr-review),
+[`project-manager`](#a-project-manager-skill) and [`scout`](#a-scout-skill). Install it under herdr only. It needs no other plugin. The two that add to it live in
 [JSdotNet/Backlog](https://github.com/JSdotNet/Backlog):
 
 | Beside it | Adds to the IDE |
@@ -280,17 +280,34 @@ Another skill can take its place, named in [Sources](#skills). It gets this from
 | Notes | It handles the notes left on its own session: a typed line that opens *A review note waits on* and names the commands that read and resolve the note. |
 | Stop all | It does nothing while `stopAll` is `true` in `<herdr app home>/backlog/quotas.json` ([Pickup quotas](#pickup-quotas)). A missing or unreadable file stops nothing. |
 
-## The scout's script
+## A scout skill
 
-`skills/scout/assets/scout.mjs` reads one repository and names what may be worth improving there. It is
-the first part of the scout ([ADR 0007](../../.devbook/architecture/adr/0007-backlog-as-a-setting.md)): the
-skill that judges and reports what it finds does not exist yet.
+`skills/scout` looks for improvements in one repository and suggests them; it builds none
+([ADR 0007](../../.devbook/architecture/adr/0007-backlog-as-a-setting.md)). Start it in a Claude Code session in
+the repository's clone folder:
 
 ```text
-node skills/scout/assets/scout.mjs look <owner/name>
+/loop /herdr-ide:scout <owner/name>
 ```
 
-It prints JSON and writes no file. Without a name it takes the folder's `origin`. It reads the last 90 days:
+Without a name it takes the folder's `origin`, and without an interval it looks every 60 minutes. A round in
+which no source has anything new gives one line. Any other round reports at most three new suggestions, each
+with its number and its evidence, and takes these answers, typed into its session:
+
+| Answer | What it does |
+| --- | --- |
+| `later <n>` | Puts the suggestion off. It comes back once there is newer evidence |
+| `drop <n> <reason>` | Drops it. It comes back only once its evidence has doubled, and the report then says so |
+
+It never quotes a prompt: a request found in three separate sessions is named by its subject and the count. It
+never writes to GitHub, changes a file or branch, or answers, starts or stops a session. It handles a
+[note](#chapter-notes) left on its own session as [the project manager](#a-project-manager-skill) does, and
+does nothing while [Stop all](#pickup-quotas) is on.
+
+### What the scout reads
+
+`node skills/scout/assets/scout.mjs look <owner/name>` does every read of a round. It prints JSON and writes no
+file. It reads the last 90 days:
 
 | Source | What it takes |
 | --- | --- |
@@ -302,7 +319,8 @@ It prints JSON and writes no file. Without a name it takes the folder's `origin`
 | Token use | The repository's rows of Agent Usage's history, as support only |
 | Recorded errors | [The error reporter](#error-reports)'s index, for JSdotNet/herdr-ide alone |
 
-`candidates` holds what it concludes, each with a stable `key`, its `occurrences` and its `evidence`:
+`candidates` holds what it concludes, each with a stable `key`, its `occurrences`, its `evidence` and `latest`,
+when the newest occurrence was. One [already suggested](#what-the-scout-remembers) is left out until it may come back:
 
 | Kind | A candidate when |
 | --- | --- |
@@ -313,19 +331,60 @@ It prints JSON and writes no file. Without a name it takes the folder's `origin`
 | `error` | It was recorded three times |
 
 A fix is a title that opens with `fix`, or the label `bug`. Requests the person repeats are not counted:
-the prompts are passed on for the skill to judge.
+the prompts are passed on for the skill to judge. `suggested` holds what it suggested before, so that it does not
+say the same under another key.
 
 - `state` changes only when a source has something new. A successful tool call and token use are not
   new, and the scout's own session is left out. A source that cannot be read changes it too.
-- `problems` names a missing or failing `gh`, `git`, GitHub login, Claude folder or transcript. What
-  GitHub would have given is `null`, and the rest is still read.
+- `problems` names a missing or failing `gh`, `git`, GitHub login, Claude folder, transcript or memory. What
+  GitHub would have given is `null`, and the rest is still read. Without the memory `candidates` is `null`,
+  because nothing then tells what the person dropped.
 - While [Stop all](#pickup-quotas) is on it prints `stopAll: true` and reads nothing else.
 
 It runs only `git rev-parse`, `git remote get-url`, `gh auth token`, `gh repo view`, `gh issue list`,
 `gh pr list`, `gh run list` and a `gh api` read of a pull request's files, the `gh` ones as
 [the account chosen for the repository](#github-account-per-repository).
-`tests/scout.test.mjs` fails on any other command and on any file written. It reads every transcript of the
+`tests/scout.test.mjs` fails on any other command and on any file `look` writes. It reads every transcript of the
 90 days each time: 6 seconds for 0.3 GB, about 50 for a repository with 18 GB.
+
+### What the scout remembers
+
+Its suggestions and the answers to them are in `<herdr app home>/backlog/scout/<owner>__<name>.json`. Only
+`scout.mjs` writes that file, whole and by rename, one run at a time:
+
+| Command | What it does |
+| --- | --- |
+| `save <owner/name> @<file>` | Stores a round's suggestions, at most three, and answers for each its number and whether it is `new`, `returned` or `known` |
+| `later <owner/name> <n>` | Stores that the person put it off |
+| `drop <owner/name> <n> [@<file with the reason>]` | Stores that the person dropped it |
+| `list <owner/name>` | Prints all of them |
+
+- A suggestion is known by its candidate's `key`, and keeps its number for good. Nothing is removed from the
+  file, so no number is given twice.
+- An open suggestion is not made again. What counts as newer or doubled is measured against the evidence it was
+  last reported with.
+- An open issue counts as one occurrence, so a dropped one never comes back.
+- A candidate the scout looked at and did not suggest is not stored: a later round, or a new session, may still
+  suggest it.
+- The `version` in the file is 1. A file of a newer version, or one that cannot be read, is never written over:
+  the command says why, and the scout suggests nothing until it is repaired.
+
+`tests/scout-memory.test.mjs` holds these rules.
+
+### Replacing the scout
+
+Another skill can take its place. herdr cannot check that it keeps this:
+
+| Part | Contract |
+| --- | --- |
+| Start | It runs as `/loop /<skill> <owner/name>` in the repository's clone folder, does one round per turn and sets its own pace. It gets nothing else from herdr. |
+| Suggestions | It suggests and never builds. It changes no file, branch or session, and writes nothing to GitHub. |
+| Prompts | It never quotes a prompt the person typed. |
+| Memory | It keeps what it remembers under `<herdr app home>/backlog/scout/`. It writes `<owner>__<name>.json` there only in the form above, or keeps its own under another name. |
+| Notes | It handles the notes left on its own session: a typed line that opens *A review note waits on* and names the commands that read and resolve the note. |
+| Stop all | It does nothing while `stopAll` is `true` in `<herdr app home>/backlog/quotas.json` ([Pickup quotas](#pickup-quotas)). A missing or unreadable file stops nothing. |
+
+The [Skills](#skills) setting does not have the scout's job yet, so a replacement is started by hand.
 
 ## Install
 
@@ -1701,7 +1760,7 @@ It is off until the person makes `<herdr app home>/herdr-ide/error-reporting.jso
 | `scripts/install-mods.mjs` | A copy or a mod check that failed, or its temporary folder. A failed check and herdr's own error for that mod count as one error | An `ExpectedFailure`: no connection, no `git` or `herdr-app` to run or none that ends within 60 seconds, and a check that herdr could not start or finish |
 | `scripts/start-claude.ps1` | An error that ends the start | A refused option, no `claude` on `PATH`, and how `claude` itself ended |
 | The hooks (`hooks/`) | A bug in a hook's own code; its answer stays what it was | A hook that cannot start or runs out of time, which only Claude Code sees |
-| A session's failed `node` call | A bug in a script of the installed `pr-walkthrough` or `project-manager` skill, of the installer, of the error reporter, or of an installed mod of `mods.lock.json`, or a file of one that does not load | Every other failed call, a script that refuses, a person's own mod, and a checkout of this repository |
+| A session's failed `node` call | A bug in a script of the installed `pr-walkthrough`, `project-manager` or `scout` skill, of the installer, of the error reporter, or of an installed mod of `mods.lock.json`, or a file of one that does not load | Every other failed call, a script that refuses, a person's own mod, and a checkout of this repository |
 | The mods, but Shaping | A bug in a mod's own code that one of its main catch blocks holds: a `TypeError`, `ReferenceError`, `RangeError` or `InternalError` with a line of a mod in its stack | A refusal, a program or a file that fails, Backlog being away, JSON that does not parse, and a folder or address herdr does not grant |
 
 Each mod reports through its `unexpected.js`, a copy of the top bar's

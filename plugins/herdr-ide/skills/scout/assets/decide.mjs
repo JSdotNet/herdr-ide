@@ -1,7 +1,7 @@
 // What scout.mjs concludes from what it read, free of files and processes so tests/scout.test.mjs can
 // hold it: what a transcript holds, and which issues, folders, workflows, tool calls and recorded
-// errors are candidates for a suggestion. A candidate is { key, kind, subject, occurrences, evidence };
-// its key stays the same from round to round.
+// errors are candidates for a suggestion. A candidate is { key, kind, subject, occurrences, latest,
+// evidence }: its key stays the same from round to round, and `latest` is when its newest occurrence was.
 import { createHash } from "node:crypto";
 import { programOf } from "./shell-program.mjs";
 
@@ -18,7 +18,8 @@ const TITLE_LENGTH = 200;
 const FAILED_RUN = new Set(["failure", "timed_out", "startup_failure"]);
 
 const cut = (text, length) => (text.length > length ? `${text.slice(0, length - 1)}…` : text);
-const short = (text) => cut(String(text ?? "").replace(/\s+/g, " ").trim(), TITLE_LENGTH);
+// One line, cut at 200 characters.
+export const short = (text) => cut(String(text ?? "").replace(/\s+/g, " ").trim(), TITLE_LENGTH);
 const newest = (times) => times.filter(Boolean).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? "";
 const newestFirst = (a, b) => Date.parse(b.at) - Date.parse(a.at);
 const byCount = (a, b) => b.occurrences - a.occurrences || (a.key < b.key ? -1 : 1);
@@ -30,7 +31,7 @@ const labelsOf = (item) => (item.labels ?? []).map((l) => l.name);
 export const issueRow = (issue) => ({ number: issue.number, title: short(issue.title), labels: labelsOf(issue), url: issue.url ?? null });
 
 export const issueCandidates = (open) => open.map((issue) => ({
-  key: `issue:${issue.number}`, kind: "issue", subject: short(issue.title), occurrences: 1, evidence: issueRow(issue),
+  key: `issue:${issue.number}`, kind: "issue", subject: short(issue.title), occurrences: 1, latest: issue.updatedAt, evidence: issueRow(issue),
 }));
 
 export const isFix = (pr) => /^\s*fix(e[sd])?\b/i.test(pr.title ?? "") || labelsOf(pr).some((l) => l.toLowerCase() === "bug");
@@ -54,7 +55,7 @@ export function folderCandidates(pullRequests) {
   const same = (a, b) => a.fixes.length === b.fixes.length && a.fixes.every((pr) => b.fixes.includes(pr));
   const deepest = found.filter((f) => !found.some((d) => d.folder.startsWith(`${f.folder}/`) && same(d, f)));
   return deepest.map((f) => ({
-    key: `folder:${f.folder}`, kind: "folder", subject: f.folder, occurrences: f.fixes.length,
+    key: `folder:${f.folder}`, kind: "folder", subject: f.folder, occurrences: f.fixes.length, latest: newest(f.fixes.map((pr) => pr.mergedAt)),
     evidence: {
       fixes: f.fixes.map((pr) => ({ number: pr.number, title: short(pr.title) })), pullRequests: f.touched.length,
       repository: { fixes: fixes.size, pullRequests: pullRequests.length },
@@ -70,7 +71,7 @@ export function workflowCandidates(runs) {
     .map(({ name, all }) => ({ name, all, failed: all.filter(hasFailed) }))
     .filter(({ failed }) => failed.length >= ENOUGH)
     .map(({ name, all, failed }) => ({
-      key: `workflow:${name}`, kind: "workflow", subject: name, occurrences: failed.length,
+      key: `workflow:${name}`, kind: "workflow", subject: name, occurrences: failed.length, latest: newest(failed.map((r) => r.updatedAt)),
       evidence: { runs: all.length, failed: failed.map((r) => ({ url: r.url, branch: r.headBranch, at: r.updatedAt })).sort(newestFirst).slice(0, NAMED) },
     })).sort(byCount);
 }
@@ -168,7 +169,9 @@ export function toolsFrom(transcripts, { since = 0 } = {}) {
     const failed = of.filter((c) => c.failed);
     const sessions = [...new Set(failed.sort(newestFirst).map((c) => c.session))];
     if (sessions.length < ENOUGH) return [];
-    return [{ key: `tool:${subject}`, kind: "tool", subject, occurrences: sessions.length, evidence: { calls: of.length, failed: failed.length, sessions: sessions.slice(0, NAMED) } }];
+    // An occurrence is a session, so one that goes on failing is nothing new: its first failure counts.
+    const latest = newest(sessions.map((session) => failed.findLast((c) => c.session === session).at));
+    return [{ key: `tool:${subject}`, kind: "tool", subject, occurrences: sessions.length, latest, evidence: { calls: of.length, failed: failed.length, sessions: sessions.slice(0, NAMED) } }];
   }).sort(byCount);
   return { tools, candidates, lastFailure: newest(calls.filter((c) => c.failed).map((c) => c.at)) };
 }
@@ -195,7 +198,7 @@ export function tokensFrom(rows, from) {
 
 // `errors`: the `errors` of the error reporter's index, by fingerprint.
 export const errorCandidates = (errors) => Object.entries(errors).filter(([, e]) => e.count >= ENOUGH).map(([fingerprint, e]) => ({
-  key: `error:${fingerprint}`, kind: "error", subject: short(`${e.component}: ${e.message}`), occurrences: e.count,
+  key: `error:${fingerprint}`, kind: "error", subject: short(`${e.component}: ${e.message}`), occurrences: e.count, latest: e.lastSeen,
   evidence: { component: e.component, operation: e.operation, firstSeen: e.firstSeen, lastSeen: e.lastSeen },
 })).sort(byCount);
 
@@ -204,8 +207,9 @@ export const errorCandidates = (errors) => Object.entries(errors).filter(([, e])
 // A short text that differs when a source has something new. It holds each source's newest moment and
 // not its rows, so nothing changes when the oldest ones drop out. A successful tool call is not new:
 // a project manager in the same repository makes some every round. Token use is left out, because it
-// only supports what the others show. A source that could not be read (null) differs too, once.
-export function stateKey({ issues, pullRequests, runs, lastFailure, prompts, errors }) {
+// only supports what the others show. A source that could not be read (null) differs too, once, and so does
+// the scout's own memory: `remembers` is whether it could be read.
+export function stateKey({ issues, pullRequests, runs, lastFailure, prompts, errors, remembers = true }) {
   const held = [
     issues && newest(issues.map((i) => i.updatedAt)),
     pullRequests && newest(pullRequests.map((p) => p.mergedAt)),
@@ -213,6 +217,7 @@ export function stateKey({ issues, pullRequests, runs, lastFailure, prompts, err
     lastFailure,
     newest(prompts.map((p) => p.at)),
     errors && newest(Object.values(errors).map((e) => e.lastSeen)),
+    remembers,
   ];
   return createHash("sha256").update(JSON.stringify(held)).digest("hex").slice(0, 12);
 }
