@@ -1,9 +1,9 @@
 # Tests run on Node's own runner, and each safety rule has a proof
 
 ```meta
-date: 2026-12-25
+date: 2026-12-29
 c4: [system.ide]
-related: [.devbook/architecture/adr/0003-mods.md, .devbook/architecture/adr/0004-runtime.md]
+related: [.devbook/architecture/adr/0003-mods.md, .devbook/architecture/adr/0004-runtime.md, .devbook/architecture/adr/0007-backlog-as-a-setting.md]
 ```
 
 Tests use `node --test` and sit beside the module they test, or in `tests/` when they cover the whole
@@ -20,12 +20,13 @@ or a coverage figure may not.
 - **A count gives the same answer on every machine.** A duration depends on how busy the machine is, and a
   failure without a cause teaches people to ignore the check.
 
-Three rules hold a session back, and each needs a test that fails when the rule is switched off:
+Four rules hold a session back, and each needs a test that fails when the rule is switched off:
 
 | Rule | Where it is enforced |
 | --- | --- |
 | A session not marked as unattended asks before it opens a pull request | `hooks/pr-policy.mjs` |
 | A review session stays read-only | `hooks/review-policy.mjs` |
+| A scout started from Projects can change no file outside its scratch folder and memory | `hooks/review-policy.mjs` |
 | The launcher refuses to start Claude Code in `bypassPermissions` | `scripts/start-claude.ps1` |
 
 ## Rejected
@@ -48,4 +49,5 @@ Three rules hold a session back, and each needs a test that fails when the rule 
 machine.
 
 **The proof runs with the tests.** `safety-rules.test.mjs` switches each rule off in a copy of the plugin
-and expects the tests that guard it to fail. It adds about 20 seconds.
+and expects the tests that guard it to fail. The rule for the scout has its proof there too.
+The file adds about 20 seconds.
