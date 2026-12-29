@@ -85,7 +85,7 @@ async function openTab({ files = {}, backlog = true, missing = {}, locked = 0, s
   let looked = 0;
   const plain = (_t, text) => ({ node: { text: typeof text === "string" ? text : null, parts: [] } });
   const tab = new SourcesTab({
-    sources: () => choices, hint: plain, segmented: plain, inputBox: (_t, state) => ({ node: { text: `[${state.value()}]`, parts: [] } }),
+    sources: () => choices, usage: { on: async () => false, folder: () => "usage" }, hint: plain, segmented: plain, switchView: plain, inputBox: (_t, state) => ({ node: { text: `[${state.value()}]`, parts: [] } }),
     warnings: async () => missing, skillsChanged: async () => { looked += 1; }, failed: (_operation, e) => { throw e; },
   });
   if (sleep) w.cx.sleep = sleep;

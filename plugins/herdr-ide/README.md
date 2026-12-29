@@ -2144,7 +2144,7 @@ holds the rules, held by `tests/layout-settings.test.mjs` against the layout's o
 
 The dialog's **Sources** tab sets, per kind of data, whether it comes from Backlog or is off
 ([the kinds and their tools](#a-mods-grant-on-backlogs-listener)), and below that
-[the skill each job starts](#skills). Another source than Backlog does not exist yet.
+[the skill each job starts](#skills) and [the counting of opened tool panes](#counting-opened-tool-panes). Another source than Backlog does not exist yet.
 
 | Kind | What it feeds | What the window hides while it is off |
 | --- | --- | --- |
@@ -2231,6 +2231,35 @@ Start. For a skill of `backlog-tools` or `backlog-herdr` the message has the ins
 | Project manager | [Its own contract](#replacing-it). |
 
 `tests/skills-setting.test.mjs` runs the tab, Agents and Projects over these rules.
+
+##### Counting opened tool panes
+
+The tab's **Count opened tool panes** counts how often each tab of the Tool panes is opened, on this
+computer only. It is off until the person turns it on, and kept in `<herdr app home>/herdr-ide/usage-counting.json`:
+
+```json
+{ "mode": "on" }
+```
+
+No file, or any other text, is off. A change applies from the next opening. Off stops the counting and leaves the files.
+
+| | Rule |
+| --- | --- |
+| Counts | A tab the Tool panes show for 5 seconds without a break, with the Tool panes open and herdr the active app. The tab a window starts on counts too |
+| Counts again | Only after another tab was shown. Closing and opening the Tool panes, or going to another app and back, is no new opening |
+| Does not count | A tab the header selects itself: to warm it, or because the active one has no content |
+
+Each day (UTC) has its own file, `<herdr app home>/herdr-ide/usage/<yyyy-mm-dd>.json`, with a number per tab by its node id:
+
+```json
+{ "version": 1, "toolTabs": { "changes": 3 } }
+```
+
+It holds no session, repository, text or time. A count also deletes the day files older than 90 days. A count
+that cannot be written is lost, and no pane says so.
+
+`mods/backlog-area/usage-counting.js` holds the rule, held by `usage-counting.test.mjs` beside it. Only the Tool
+panes' header looks, so the other `backlog-area` copies add nothing; `tests/usage-window.test.mjs` runs them all.
 
 #### Repositories
 

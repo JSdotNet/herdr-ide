@@ -37,7 +37,8 @@ const STAND_INS = {
   "fs/promises": module(`
     export const exists = async (path) => path in world().files;
     export const readFile = async (path) => { if (!(path in world().files)) throw new Error("absent"); return world().files[path]; };
-    export const readdir = async () => [];
+    export const readdir = async (path) => Object.keys(world().files).filter((f) => f.startsWith(path + "/")).map((f) => f.slice(path.length + 1)).filter((f) => !f.includes("/"));
+    export const unlink = async (path) => { delete world().files[path]; };
     export const mkdir = async () => {};`),
   "gpui-kit": module(`${ELEMENTS}
     export class View {}

@@ -65,6 +65,9 @@ also has a switch per repository, which is off until the person turns it on.
 **Usage counts are a separate choice.** The IDE can count the opened tool panes per day, on this machine
 only. That has a switch of its own, which is off until the person turns it on.
 
+- A day's file holds a number per tool pane and nothing else. It is deleted after 90 days.
+- Only what the person opens counts, not a pane the IDE selects by itself.
+
 **The starting value depends on the machine.** Backlog is set up when its app has written its
 `settings.json` there. Every kind then starts as `backlog`, and otherwise as `off`.
 
