@@ -83,7 +83,9 @@ that file, so the list of [what those skills count on](0001-repository.md#conseq
 
 **`herdr-ide` ships a small project manager.** It watches and reports through herdr, `git` and `gh`, and
 answers the notes left on its own session. It also answers the delivery gates that
-[ADR 0008](0008-project-manager-gates.md) gives it. It never calls Backlog.
+[ADR 0008](0008-project-manager-gates.md) gives it. It answers a waiting session's question when the
+repository or the session's task settles it, and nudges a stuck session, unless the person switched that
+off. It never calls Backlog.
 
 **A replacement skill keeps the contract of its job.** The README of `herdr-ide` states each contract.
 herdr cannot check that a skill keeps it.

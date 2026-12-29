@@ -235,7 +235,7 @@ and its head commit, an empty one too, and `read` answers `reviewed`: `none`, `c
 `skills/project-manager` is the IDE's own project manager, for a person without Backlog. It watches
 one repository, decides [the gates the person handed to it](#the-gates-it-decides), and reports. Backlog's
 [project manager](https://github.com/JSdotNet/Backlog/blob/main/plugins/backlog-herdr/README.md#the-project-manager)
-is the larger one, which also answers questions and decides the gates Backlog holds. Start it in a Claude Code session in
+is the larger one, which also reviews pull requests and decides the gates Backlog holds. Start it in a Claude Code session in
 the repository's clone folder, or from the [Projects](#projects) menu, which starts it where Backlog is
 not set up, or once it is chosen in [Sources](#skills):
 
@@ -245,15 +245,16 @@ not set up, or once it is chosen in [Sources](#skills):
 
 Without a name it takes the folder's `origin`, and without an interval it looks at the pace set on the
 [Factory tab](#the-factory-tab), 30 minutes by default. Each round reports in at most five lines and one
-per gate, and in one when nothing changed:
+per gate, answer and nudge, and in one when nothing changed:
 
 - the sessions that wait on the person, stopped on an error included, with what herdr says they wait on;
 - the sessions that may be stuck: their turn is under way, and their transcript, their sub-agents'
-  included, was silent for 30 minutes;
+  included, was silent for the minutes set as **Stuck after**, 30 by default;
 - the open pull requests, with their failing or pending checks and conflicts by name;
 - a suggested merge order for the ready ones: no draft, no conflict and no check failing or pending.
   Those that change the same files come last. A pull request without any check counts as ready;
-- each gate it approved, cleared or left to the person, with the reason.
+- each gate it approved, cleared or left to the person, with the reason;
+- each [question it answered and session it nudged](#the-questions-it-answers-and-the-nudges-it-sends).
 
 `assets/look.mjs <owner/name>` does every read of a round and prints JSON. It writes no file and runs
 only `hc ls`, `hc get`, `git rev-parse`, `git remote get-url`, `gh auth token`, `gh pr list` and
@@ -264,11 +265,11 @@ label, which that menu does list: long-running agents, review sessions and its o
 one [set](#skills) in `<herdr app home>/backlog/sources.json`, by the rule the Projects menu and the Activity pane use too
 (`mods/backlog-projects/loop-skill.js`). A folder belongs to the repository its
 `origin` names, or without one to the repository named like the folder. `tests/project-manager.test.mjs`
-fails on any other command, on any file `look.mjs` writes, and on any file `gates.mjs` writes but its own
-three.
+fails on any other command, on any file `look.mjs` writes, and on any file `gates.mjs` or `steer.mjs` writes but
+their own.
 
-It never answers a session, starts or stops one, writes to GitHub, or changes a file or branch. Beside its
-gates it changes one thing, a [note](#chapter-notes) the person left on its own session: it answers the note
+It never starts or stops a session, writes to GitHub, or changes a file or branch. Beside its gates and what
+it types into a session it changes one thing, a [note](#chapter-notes) the person left on its own session: it answers the note
 and resolves it when the repository's files settle it, and leaves it open otherwise.
 
 ### The gates it decides
@@ -309,6 +310,39 @@ file without such an object is refused, and decides nothing.
 
 There is no budget check: herdr-ide keeps no spend per run, so an approval never depends on what the run cost.
 The rules are in `assets/gate-rules.mjs`, held by `tests/gates.test.mjs`.
+
+### The questions it answers, and the nudges it sends
+
+`assets/steer.mjs` is the only way it types into a session, one that `look.mjs` lists. It uses `hc send`,
+never with `--force`. The person switches both off on the [Factory tab](#the-factory-tab). Exit code 0 prints
+JSON, 1 is a refusal that sent nothing, and 2 a malformed call.
+
+| Command | What it does |
+| --- | --- |
+| `question <owner/name> <address>` | Reads the open question of a waiting session from its transcript, with the session's task. `to` is `manager` or `person`, with `why` |
+| `answer <owner/name> <address> @<file>` | Checks all of that again, closes the box with Esc and types the answer as the next message, with the question and the line that settled it |
+| `nudge <owner/name> <address> @<file>` | Types one line of at most 300 characters into a stuck session: a question, after at most a sentence on what was seen |
+
+**A question goes to the person** when it is about a gate, an approval, a merge, a permission or a secret, or
+asks for leave to act, such as to push or delete. So does one with several questions or choices, and a box that does not show exactly
+this question, or in which someone already moved the cursor or typed. The box is read again right before Esc,
+and the answer is typed only once the transcript says that Esc closed it. The words are English: for a question in
+another language the skill's own rule is all there is.
+
+**An answer names the line that settled it.** The script looks that line up in the session's task or in the
+file as committed in the session's worktree, and refuses the answer without it. Whether the line does settle
+the question is the project manager's judgement, so its report names the line.
+
+**A stuck session gets one nudge per spell.** A spell ends when the session works again. What the nudge itself
+leaves in the transcript, within 2 minutes, does not count, but a reply of the session does. A session whose run waits at a gate gets none. A
+nudge moves a command that runs in the foreground to the background, as any message does, and does not end it.
+
+**Words never sent**, in a nudge or an answer: those that could answer a gate, stop the session or change its
+brief, a command (`/`, `!`, `#`), and a tag or a second line.
+
+What was sent is kept for 30 days in `<herdr app home>/backlog/project-manager/sent/<owner>__<name>.json`,
+beside the ticks. It is written before the words are typed, so a call that ran out of time is not repeated. The rules are in
+`assets/decide.mjs`, held by `tests/steer.test.mjs` against screens recorded from a real session.
 
 ### Replacing it
 

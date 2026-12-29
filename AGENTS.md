@@ -44,8 +44,8 @@ Put no secret in it — your home directory is not private.
 
 `plugins/herdr-ide` is the herdr IDE: the layout, the mods, the theme, the launcher, the
 pull-request hook, and the skills `pr-walkthrough`, `pr-review`, `project-manager` and `sequencer`. `project-manager`
-decides the delivery gates a person handed to it, through its `gates.mjs` alone, and otherwise only reads and
-reports. Its README has the detail. `sequencer` is invoked by a delivery run, never by hand: it answers the run's next step and holds its
+decides the delivery gates a person handed to it, through its `gates.mjs` alone, answers and nudges sessions
+through its `steer.mjs` alone, and otherwise only reads and reports. Its README has the detail. `sequencer` is invoked by a delivery run, never by hand: it answers the run's next step and holds its
 gates for the person or the project manager.
 `.claude-plugin/marketplace.json` is the marketplace `jsdotnet-herdr`, which it installs from.
 `samples/herdr-board` is a small web app to rehearse plan runs on. `tools/check-names` is a check

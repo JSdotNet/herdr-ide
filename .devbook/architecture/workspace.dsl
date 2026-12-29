@@ -21,7 +21,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
                 hooks = component "Session Hooks" "Make an unmarked session ask before it opens a pull request, hold a review session read-only, and notice when one of the IDE's scripts breaks in a session." "Claude Code hooks, Node.js"
                 errorReporter = component "Error Reporter" "Once the person switched it on, keeps the IDE's own errors on this machine and files a redacted issue for each one." "Node.js"
                 reviewSkills = component "Review Skills" "Walk the person through a pull request, and draft remarks on it." "Claude Code skills, Node.js"
-                projectManagerSkill = component "Project Manager Skill" "Watches one repository's sessions and pull requests, decides the gates the person handed over, and reports, without Backlog." "Claude Code skill, Node.js"
+                projectManagerSkill = component "Project Manager Skill" "Watches one repository's sessions and pull requests, decides the gates the person handed over, answers questions the repository settles, nudges stuck sessions, and reports, without Backlog." "Claude Code skill, Node.js"
                 sequencerSkill = component "Sequencer Skill" "Answers a delivery run's next step, and holds its gates for the person or the project manager." "Claude Code skill, Node.js"
             }
 
@@ -56,8 +56,8 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         claude -> system.ide.hooks "Asks before each tool call, and reports a failed one" "PreToolUse and PostToolUseFailure hooks"
         claude -> system.ide.reviewSkills "Runs in a review session"
         claude -> system.ide.projectManagerSkill "Runs each round of the person's loop"
-        system.ide.projectManagerSkill -> herdr "Reads the repository's sessions" "hc"
-        system.ide.projectManagerSkill -> claude "Reads when a transcript was last written" "file system"
+        system.ide.projectManagerSkill -> herdr "Reads the repository's sessions, answers and nudges them" "hc"
+        system.ide.projectManagerSkill -> claude "Reads when a transcript was last written, and its open question" "file system"
         system.ide.projectManagerSkill -> system.ide.layout "Reads Stop all, the accounts and the skills the person set" "files in herdr's app home"
         system.ide.sessionViews -> system.ide.layout "Reads the sources and skills the person set" "file in herdr's app home"
         system.ide.menu -> system.ide.layout "Reads the skills the person set" "file in herdr's app home"
