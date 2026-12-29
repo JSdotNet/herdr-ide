@@ -3,19 +3,9 @@
 // (./delivery.js) and the chat's gate bar (backlog-chat) read it alike: the canonical copy lives in
 // backlog-delivery, and backlog-chat holds a byte for byte copy (tests/shared-copies.test.mjs).
 
+import { planSessionOf } from "./plan-session.js";
 import { awaitsValidation, gateDismissed, gateHeldUntil, gateQuestion, landsItself, namesSession, pickRun, worktreeKey } from "./run-state.js";
 import { placesOf } from "./runs.js";
-
-// The plan tag a plan session runs, with its `+`: execute-plan titles its tab `<tag>:execute-plan`;
-// a session the orchestrator or the app started carries `execute-plan +<tag>` in its launch argv.
-// A copy of backlog-projects/projects.js planTagOf: a mod imports only its own folder.
-export function planTagOf(terminal, title = null) {
-  const named = /^\+?([A-Za-z0-9][\w.-]*):execute-plan(?![\w-])/.exec(String(title ?? terminal?.name ?? "").trim());
-  if (named) return `+${named[1]}`;
-  const argv = Array.isArray(terminal?.argv) ? terminal.argv.join(" ") : "";
-  const m = /execute-plan\s+(\+[A-Za-z0-9][\w.-]*)/.exec(argv);
-  return m ? m[1] : null;
-}
 
 const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
 
@@ -24,11 +14,11 @@ const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
 export const isManager = (t) => labelsOf(t)["backlog.agent"] === "project-manager";
 
 // What the followed session is: { kind: "manager" }, { kind: "plan", tag } — its title or argv
-// names a plan, or herdr entry sessions hang under it — or { kind: "task" }.
+// says it runs a plan, or herdr entry sessions hang under it; tag null when neither names the plan — or { kind: "task" }.
 export function sessionKind(terminal, title, entryCount) {
   if (isManager(terminal)) return { kind: "manager" };
-  const tag = terminal ? planTagOf(terminal, title) : null;
-  if (tag || entryCount > 0) return { kind: "plan", tag };
+  const { plan, tag } = terminal ? planSessionOf(terminal, title) : { plan: false, tag: null };
+  if (plan || entryCount > 0) return { kind: "plan", tag };
   return { kind: "task" };
 }
 

@@ -14,7 +14,8 @@ Code session starts there. [Introduction and goals](01-introduction-and-goals.md
 | --- | --- |
 | Terminals, tabs and windows | herdr |
 | The queue, plan entries, open questions and gates | The Backlog desktop app |
-| Choosing and starting queued work, and running a plan | The `backlog-herdr` plugin |
+| Choosing and starting queued work | The `backlog-herdr` plugin |
+| Running a plan | `execute-plan`, of the `devbook-plan` or the `backlog-herdr` plugin. The IDE [hosts the sessions](05-building-block-view.md) of the first |
 | Watching a repository | The `backlog-herdr` plugin; without Backlog, the IDE's [own project manager](adr/0007-backlog-as-a-setting.md) |
 | Tending the Brain and tracking goals | The `backlog-tools` plugin |
 | The AI's work inside a session | Claude Code |

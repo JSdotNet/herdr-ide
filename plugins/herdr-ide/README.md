@@ -1,9 +1,9 @@
 # herdr-ide
 
 The herdr IDE: the Backlog layout and mods for the herdr desktop app, the `start-claude.ps1`
-launcher, the [pull-request hook](#pull-requests) and three skills,
-[`pr-walkthrough`](#pr-walkthrough), [`pr-review`](#pr-review) and
-[`project-manager`](#a-project-manager-skill). Install it under herdr only. It needs no other plugin. The two that add to it live in
+launcher, the [pull-request hook](#pull-requests) and four skills,
+[`pr-walkthrough`](#pr-walkthrough), [`pr-review`](#pr-review),
+[`project-manager`](#a-project-manager-skill) and [`session-host`](#running-a-plan). Install it under herdr only. It needs no other plugin. The two that add to it live in
 [JSdotNet/Backlog](https://github.com/JSdotNet/Backlog):
 
 | Beside it | Adds to the IDE |
@@ -280,6 +280,38 @@ Another skill can take its place, named in [Sources](#skills). It gets this from
 | Notes | It handles the notes left on its own session: a typed line that opens *A review note waits on* and names the commands that read and resolve the note. |
 | Stop all | It does nothing while `stopAll` is `true` in `<herdr app home>/backlog/quotas.json` ([Pickup quotas](#pickup-quotas)). A missing or unreadable file stops nothing. |
 
+## Running a plan
+
+`skills/session-host` lets a skill that runs a plan of work do so in herdr. It answers
+`devbook.session-host@1`, a contract of the plugin `devbook-plan`: that plugin's `execute-plan` finds it
+by this name in the skill's description, and follows it. Neither plugin needs the other, and nothing in it
+needs the Backlog app or a plugin of Backlog.
+
+`assets/host-call.mjs <operation>` does the work, from the plan session's own terminal:
+
+| Operation | Does |
+| --- | --- |
+| `running` | says whether this session is in a herdr terminal that answers. When it is not, the plan runs without herdr |
+| `start` | puts a step's session in a worktree on the step's branch, under `BACKLOG_HERDR_WORKTREES` or else `D:/worktrees/herdr`, and in a tab of its own, as a child of the plan session's terminal. It starts through the launcher, marked `plan` ([Pull requests](#pull-requests)), with the [launch settings](#launch-settings) of an entry session. A start that fails takes back the worktree and branch it made |
+| `list` | every session this run started, with its state: working, waiting on the person, ended or failed |
+| `read` | a session's last message, from its transcript |
+| `message` | types into a session. herdr refuses one that shows a question |
+| `wait` | `hc wait --children any`, with a time limit |
+| `title` | names the plan session's own tab |
+| `start-elsewhere` | starts a session in another repository's folder as it is, outside this run's sessions |
+| `publish` | writes [the plan file](#the-plan-file) |
+
+It keeps no file about its sessions. Each terminal says what it is by its labels:
+
+| Label | Holds |
+| --- | --- |
+| `claude.session` | the session's transcript id, by which the run knows it |
+| `backlog.entry` | the step's id, as in the plan file. The Plan tab and Projects match a session to its step by it |
+| `plan.session`, `plan.title` | the session that started it, and the title it was started with |
+
+herdr does not report work that goes on in the background after a turn has ended, so such a session
+shows as ended. `tests/session-host.test.mjs` holds the operations.
+
 ## Install
 
 Under herdr, inside a Claude Code session:
@@ -338,6 +370,7 @@ of these needs a change there too:
 | `<herdr app home>/backlog/agent-settings.json` | the folder, permission mode and account of a start, read by a copy of `mods/backlog-agents/agent-settings.js` ([Launch settings](#launch-settings)) |
 | `<herdr app home>/backlog/quotas.json` | the limits its orchestrator and project managers keep to ([Pickup quotas](#pickup-quotas)) |
 | `<herdr app home>/backlog/plans/<tag>.json` | the plan its `execute-plan` writes for the IDE ([The plan file](#the-plan-file)) |
+| The skill `session-host`, by the name `devbook.session-host@1` | the sessions of a plan that `devbook-plan`'s `execute-plan` runs ([Running a plan](#running-a-plan)) |
 | The line `mods/backlog-changes/change-notes.js` types into a session, which opens *A review note waits on* | its project manager answers the note by it ([Chapter notes](#chapter-notes)) |
 | The terminal labels `backlog.agent`, `backlog.entry`, `backlog.repository`, `backlog.request` and `claude.session` | both sides set and read them, to find a session and what it works on |
 
@@ -486,11 +519,11 @@ request's diff opens *Your remark*: the line, its side when a split row has two,
 Question or Suggestion) and the words; **Add remark** saves it already approved into `remarks.json`
 through `backlog-reviews`' `remarks.mjs` (`own-remark.js`). It never becomes a note for a session.
 
-A plan session — its tab titled `<tag>:execute-plan`, or its command running `execute-plan +<tag>`
-— does its work in its entries, so its own checkout is no guide. It gets a third part, preferred
+A plan session — its tab titled `<tag>:execute-plan`, or its command running `execute-plan +<tag>` or
+`/devbook-plan:execute-plan` with any plan behind it (`plan-session.js`) — does its work in its entries, so its own checkout is no guide. It gets a third part, preferred
 while nothing is uncommitted: **Plan · N**, what `origin/plan/<slug>` (the `integrationBranch` in
 `.devbook/backlog-tools.json` when it sets one) committed since its merge base with `origin/HEAD`,
-else `origin/main`; it appears once that branch exists on `origin`. A project manager
+else `origin/main`; it appears once that branch exists on `origin`, and for a plan given by a link or a file once the tab's title names its tag. A project manager
 (`backlog.agent=project-manager`) changes no files, and the pane says so instead of showing the
 clone's diff.
 
@@ -1472,11 +1505,16 @@ A plan's entries reach the IDE through one file per plan, which the IDE defines 
 ```
 
 `status` is `draft`, `ready`, `in-progress`, `done`, `archived` or `unknown`; `after` holds the ids of
-the entries it waits on. `backlog-herdr`'s `execute-plan` writes it at each read of its plan, and any
+the entries it waits on. Two write it today, and any
 other source may write the same file: the IDE reads no meaning into `source`. The Plan tab and
 Projects read it through `mods/backlog-delivery/plan-file.js`, the second through a byte for byte copy
 (`tests/shared-copies.test.mjs`), and neither asks the Backlog app
 (`tests/backlog-contract.test.mjs`). It only reads.
+
+| Writer | `source` | When |
+| --- | --- | --- |
+| [`session-host`](#running-a-plan), for `devbook-plan`'s `execute-plan` | `devbook-plan` | after every change to a step, from the steps and statuses `execute-plan` hands over |
+| `backlog-herdr`'s `execute-plan` | `backlog` | at each read of its plan |
 
 | The file | Shows |
 | --- | --- |
@@ -1485,9 +1523,10 @@ Projects read it through `mods/backlog-delivery/plan-file.js`, the second throug
 | Not JSON, or not a plan file | the plan's sessions, and that its file cannot be read. A read caught during a write is tried again first |
 | A later `version` | the plan's sessions, and that the IDE needs an update |
 
-The file has no blocked state. A draft into the `plan/` branch that `execute-plan` gave up on therefore
+The file has no blocked state, so `session-host` leaves that part out. A draft into the `plan/` branch that `execute-plan` gave up on therefore
 reads as working while its session asks nothing.
-`plan-file.test.mjs` holds the reader, and `tests/backlog-contract.test.mjs` holds it against the writer.
+`plan-file.test.mjs` holds the reader, `tests/plan-file-writer.test.mjs` holds it against the writer here, and `tests/backlog-contract.test.mjs`
+against Backlog's.
 
 ## The Evidence tab
 
@@ -1654,7 +1693,7 @@ It is off until the person makes `<herdr app home>/herdr-ide/error-reporting.jso
 | `scripts/install-mods.mjs` | A copy or a mod check that failed, or its temporary folder. A failed check and herdr's own error for that mod count as one error | An `ExpectedFailure`: no connection, no `git` or `herdr-app` to run or none that ends within 60 seconds, and a check that herdr could not start or finish |
 | `scripts/start-claude.ps1` | An error that ends the start | A refused option, no `claude` on `PATH`, and how `claude` itself ended |
 | The hooks (`hooks/`) | A bug in a hook's own code; its answer stays what it was | A hook that cannot start or runs out of time, which only Claude Code sees |
-| A session's failed `node` call | A bug in a script of the installed `pr-walkthrough` or `project-manager` skill, of the installer, of the error reporter, or of an installed mod of `mods.lock.json`, or a file of one that does not load | Every other failed call, a script that refuses, a person's own mod, and a checkout of this repository |
+| A session's failed `node` call | A bug in a script of the installed `pr-walkthrough`, `project-manager` or `session-host` skill, of the installer, of the error reporter, or of an installed mod of `mods.lock.json`, or a file of one that does not load | Every other failed call, a script that refuses, a person's own mod, and a checkout of this repository |
 | The mods, but Shaping | A bug in a mod's own code that one of its main catch blocks holds: a `TypeError`, `ReferenceError`, `RangeError` or `InternalError` with a line of a mod in its stack | A refusal, a program or a file that fails, Backlog being away, JSON that does not parse, and a folder or address herdr does not grant |
 
 Each mod reports through its `unexpected.js`, a copy of the top bar's
@@ -1706,8 +1745,8 @@ all it knows in `<herdr app home>/herdr-ide/errors/`:
 
 ## Pull requests
 
-Only a session that `execute-plan` or the orchestrator started opens a pull request on its own —
-the project manager's go through the orchestrator. Any other herdr session's `gh pr create` waits
+Only a session that `execute-plan` or the orchestrator started, or that was given a plan to run, opens a
+pull request on its own — the project manager's go through the orchestrator. Any other herdr session's `gh pr create` waits
 for the person, so its flow stops at Personal Validation until they allow it. The policy holds herdr
 terminals only: a Claude Desktop session — `backlog-desktop`'s `execute-plan` and `dispatch-sessions`
 start their entry sessions unattended there — is left to Desktop's own permission flow, with this
@@ -1715,7 +1754,8 @@ plugin enabled in both hosts too.
 
 | Part | Does |
 | --- | --- |
-| The marker | `start-claude.ps1 --backlog-unattended plan` (execute-plan's children) or `orchestrator` (every orchestrator start: an entry or a plan the app queued, a red pull request's fixer) sets `BACKLOG_UNATTENDED` on the `claude` process. A tool call sets the environment only for its own child, never for Claude or its hooks, so a session cannot mark itself. The menu's Agents, Projects and New session starts pass none |
+| The marker | `start-claude.ps1 --backlog-unattended plan` (the sessions a plan run starts) or `orchestrator` (every orchestrator start: an entry or a plan the app queued, a red pull request's fixer) sets `BACKLOG_UNATTENDED` on the `claude` process. A tool call sets the environment only for its own child, never for Claude or its hooks, so a session cannot mark itself. The menu's Agents, Projects and New session starts pass none |
+| The plan prompt | an unmarked session is a plan session as well when a prompt in its own transcript is `/devbook-plan:execute-plan` with a plan behind it, be it a tag, a link or a file, or opens with the first line of a step's brief. The hook reads the transcript for it. A tab's title, a branch, a quoted command and a message from another herdr session do not count, because a session can make those itself |
 | The hook | `hooks/pr-policy.mjs`, a Claude Code `PreToolUse` hook on `Bash` and `PowerShell` (`hooks/hooks.json`), in sub-agents too, acting only where herdr set `HC_TERMINAL_ID`, which it does in every terminal it runs: a command that runs `gh pr create` or its alias `gh pr new` — `gh` or `gh.exe`, bare, by path or quoted, after `cd … &&`, `;`, `\|`, `&` or an env assignment — in an unmarked session gets `permissionDecision: "ask"`, so Claude Code's own prompt, tagged with the plugin and the policy, asks the person. A marked session, and every other command, gets no answer: the normal permission flow decides |
 | The person | allows it in the prompt, or declines and the session holds at Personal Validation. A sub-agent's call, in the foreground or the background, asks the same way. In `bypassPermissions`, where no prompt shows, and `dontAsk`, where one is denied without a word, the hook reads the hook input's `permission_mode` and denies the call instead, its reason telling the session to stop at Personal Validation and ask; the person opens it with `!gh pr create …`, which is no tool call |
 
@@ -1741,13 +1781,14 @@ edges follow, all accepted:
 The hook denies only in those two modes and offers no override a session could type; its own error answers nothing and
 exits 0. It needs Node. It sees `gh pr create` only: `gh api …/pulls`, a GitHub MCP server's
 `create_pull_request` and a pull request opened in the browser are not held. `execute-plan`'s own
-integration pull request waits for the person unless the orchestrator started the plan session.
+integration pull request waits for the person when the person started the plan with `/backlog-herdr:execute-plan`, and not when
+the orchestrator did, or when `/devbook-plan:execute-plan` runs the plan.
 
 `execute-plan` and the orchestrator pass the marker only to a launcher that declares it (its
 `# accepts: --backlog-unattended` line): an older copy in `~/.config/herdr-app/bin/` would hand the
 option to Claude, which refuses it, so until the [mods update](#mods-update) copies the new
 launcher their sessions start unmarked and their `gh pr create` asks. `tests/pr-policy.test.mjs`
-holds the hook, `tests/start-claude.test.mjs` the launcher, `backlog-herdr`'s
+holds the hook, `tests/start-claude.test.mjs` the launcher, `tests/session-host.test.mjs`, and `backlog-herdr`'s
 `tests/plan-children.test.mjs` and `tests/herdr-host.test.mjs` the starts.
 
 `hooks/hooks.json` holds a second `PreToolUse` entry beside this one: `hooks/review-policy.mjs`, on
@@ -2858,7 +2899,7 @@ Agents, and a group with only a project manager still shows.
 | --- | --- | --- |
 | Repository | every session whose folder is in a clone or one of its worktrees, named by the clone's folder (two clones with one folder name share a group) | its name; folded, a needs-you badge; a **+** that opens [New session](#new-session) on its clone |
 | Session | a live terminal that reports an agent status or carries `claude.session`, not a long-running agent: one labelled `backlog.agent`, or whose launch argv runs `/loop` of an Agents skill, the starting ones and those [set](#skills) (a label cleared or not yet written), and not a [review session](#the-review-session) (`backlog.review`) | its delivery state's dot, the reason as its tooltip, its tab's name, the provider (Claude as its icon, the name its tooltip; any other by name), the needs-you badge |
-| Plan | the terminal execute-plan starts its entry sessions under (their `parent`, labelled `backlog.entry`), or one whose tab execute-plan titled `<tag>:execute-plan` or whose launch argv runs `execute-plan +<tag>` | its plan state's dot, `done / total`, and a bar marked as the plan-based task list marks it: done green, in a session yellow, ready teal |
+| Plan | the terminal execute-plan starts its entry sessions under (their `parent`, labelled `backlog.entry`), or one whose tab execute-plan titled `<tag>:execute-plan` or whose launch argv runs `execute-plan +<tag>` or `/devbook-plan:execute-plan` with any plan | its plan state's dot, `done / total`, and a bar marked as the plan-based task list marks it: done green, in a session yellow, ready teal |
 | Sub-session | one of the plan's entry sessions, live or finished | its delivery state's dot, its entry's status read from [the plan file](#the-plan-file) by its `backlog.entry` label; a finished one dimmed |
 
 A session, plan or sub-session row whose branch has a pull request shows its icon, the number and state its

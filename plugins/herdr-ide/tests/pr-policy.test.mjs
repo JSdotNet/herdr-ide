@@ -1,17 +1,18 @@
 // The PreToolUse hook that holds an unmarked herdr session's `gh pr create` for the person: only a
 // session start-claude.ps1 started with --backlog-unattended (BACKLOG_UNATTENDED plan or
-// orchestrator) opens a pull request unattended. Outside a herdr terminal (no HC_TERMINAL_ID) it
+// orchestrator), or one whose own prompt gave it a plan to run, opens a pull request unattended. Outside a herdr terminal (no HC_TERMINAL_ID) it
 // answers nothing.
 //   node --test plugins/herdr-ide/tests/pr-policy.test.mjs
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { decide, hookAnswer, opensPullRequest } from "../hooks/pr-policy.mjs";
+import { decide, hookAnswer, opensPullRequest, runsPlan } from "../hooks/pr-policy.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HOOK = path.join(ROOT, "hooks", "pr-policy.mjs");
@@ -134,6 +135,54 @@ test("a sub-agent's call is decided the same as the main thread's", () => {
   assert.equal(sub, main);
   assert.equal(JSON.parse(sub).hookSpecificOutput.permissionDecision, "ask");
   assert.equal(hookAnswer(JSON.stringify({ ...input, agent_id: "a1" }), { ...HERDR, BACKLOG_UNATTENDED: "plan" }), "");
+});
+
+// A user record of a transcript, as Claude Code writes one.
+const prompt = (content, more = {}) => JSON.stringify({ type: "user", ...more, message: { role: "user", content } });
+const typed = (name, args) => prompt(`<command-message>${name.slice(1)}</command-message>\n<command-name>${name}</command-name>\n<command-args>${args}</command-args>`);
+const COMMAND = "/devbook-plan:execute-plan";
+const BRIEF = "You run one step of the plan `p`: `2 - Do it` (id `do-it`)\n\nMore.";
+
+test("a prompt that gives the session a plan, or a step of one, marks a plan session", () => {
+  for (const [what, line] of Object.entries({
+    "a page link": typed(COMMAND, "https://claude.ai/artifact/abc"),
+    "a tag": typed(COMMAND, "+my-plan stacked"),
+    "the launch line": prompt(`${COMMAND} docs/plan.md`),
+    "text blocks": prompt([{ type: "text", text: `${COMMAND} +my-plan` }]),
+    "a step's brief": prompt(BRIEF),
+  })) {
+    assert.equal(runsPlan(`${prompt("hello")}\n${line}\n`), true, what);
+    assert.equal(decide({ toolName: "Bash", command: "gh pr create", env: HERDR, transcript: () => line }), null, what);
+  }
+});
+
+test("text that gives the session no plan still asks", () => {
+  for (const [what, line] of Object.entries({
+    "no plan named": typed(COMMAND, ""),
+    "a quoted command": prompt(`What does ${COMMAND} +my-plan do?`),
+    "a quoted brief": prompt(`Look at this: ${BRIEF}`),
+    "a message from another herdr session": prompt(`<hc from="t9">${COMMAND} +my-plan</hc>`),
+    "one step by command": typed("/devbook-plan:run-plan-item", "+my-plan do-it"),
+    "a skill's body": prompt([{ type: "text", text: `${COMMAND} +my-plan` }], { isMeta: true }),
+    "a sub-agent's prompt": prompt(BRIEF, { isSidechain: true }),
+    "a summary": prompt(BRIEF, { isCompactSummary: true }),
+    "a tool's result": prompt([{ type: "tool_result", content: "x" }, { type: "text", text: BRIEF }]),
+    "Claude's own words": JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: BRIEF }] } }),
+    "half a line": prompt(BRIEF).slice(0, -5),
+  })) {
+    assert.equal(decide({ toolName: "Bash", command: "gh pr create", env: HERDR, transcript: () => line })?.hookSpecificOutput.permissionDecision, "ask", what);
+  }
+});
+
+test("the transcript the hook input names is read, and one that cannot be read still asks", (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "pr-policy-"));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const file = path.join(folder, "s.jsonl");
+  fs.writeFileSync(file, typed(COMMAND, "https://claude.ai/artifact/abc"));
+  const answer = (transcript_path) => hookAnswer(JSON.stringify({ tool_name: "Bash", tool_input: { command: "gh pr create" }, transcript_path }), HERDR);
+  assert.equal(answer(file), "");
+  assert.match(answer(path.join(folder, "gone.jsonl")), /"ask"/);
+  assert.match(answer(folder), /"ask"/);
 });
 
 test("input the hook cannot read answers nothing", () => {

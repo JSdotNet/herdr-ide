@@ -24,7 +24,7 @@ Three rules hold a session back, and each needs a test that fails when the rule 
 
 | Rule | Where it is enforced |
 | --- | --- |
-| A session not marked as unattended asks before it opens a pull request | `hooks/pr-policy.mjs` |
+| A session that is not marked as unattended and was given no plan asks before it opens a pull request | `hooks/pr-policy.mjs` |
 | A review session stays read-only | `hooks/review-policy.mjs` |
 | The launcher refuses to start Claude Code in `bypassPermissions` | `scripts/start-claude.ps1` |
 

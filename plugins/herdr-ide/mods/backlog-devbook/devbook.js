@@ -2,6 +2,8 @@
 // draws from devbookOf's answer (from the worktree or the default branch), and the section a note
 // on a selection is left on. No herdr import, so node --test reads it.
 
+import { planSessionOf } from "./plan-session.js";
+
 // The shared key the menu writes when a session is picked (backlog-shaping, -agents, -projects).
 export const SELECTED = "backlog.selectedSession";
 
@@ -16,17 +18,6 @@ export function followedAddress(selected, focusedAgent, liveAddresses) {
   return focusedAgent ?? null;
 }
 
-// The plan tag a plan session runs, with its `+`: execute-plan titles its tab `<tag>:execute-plan`;
-// a session the orchestrator started carries `execute-plan +<tag>` in its launch argv. A copy of
-// backlog-projects/projects.js's planTagOf: a mod imports only its own folder.
-export function planTagOf(terminal, title = null) {
-  const named = /^\+?([A-Za-z0-9][\w.-]*):execute-plan(?![\w-])/.exec(String(title ?? terminal?.name ?? "").trim());
-  if (named) return `+${named[1]}`;
-  const argv = Array.isArray(terminal?.argv) ? terminal.argv.join(" ") : "";
-  const m = /execute-plan\s+(\+[A-Za-z0-9][\w.-]*)/.exec(argv);
-  return m ? m[1] : null;
-}
-
 // Whether a terminal is a repository's project manager: its backlog.agent label says so. A copy of
 // backlog-projects/projects.js's isManager.
 export const isManager = (t) => ((t && typeof t.labels === "object" && t.labels) || {})["backlog.agent"] === "project-manager";
@@ -35,11 +26,9 @@ export const isManager = (t) => ((t && typeof t.labels === "object" && t.labels)
 // slug its tag without the `+`. `titles` are the names its tab or agent shows, each tried in turn.
 export function sessionKindOf(terminal, titles = []) {
   if (isManager(terminal)) return { kind: "manager", slug: null };
-  for (const title of [...titles.filter(Boolean), null]) {
-    const tag = planTagOf(terminal, title);
-    if (tag) return { kind: "plan", slug: tag.slice(1) };
-  }
-  return { kind: "task", slug: null };
+  const found = [...titles.filter(Boolean), null].map((title) => planSessionOf(terminal, title));
+  const tag = found.find((f) => f.tag)?.tag;
+  return { kind: found.some((f) => f.plan) ? "plan" : "task", slug: tag ? tag.slice(1) : null };
 }
 
 // The terminal the Devbook tab shows, as the other tool panes follow: the session picked in the menu

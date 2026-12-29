@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import {
   baseRefOf, branchSource, choicesOf, countStatus, followedAddress, followedSession, latestCwd, normalisePath,
   partsOf, repositoryOf, sessionCwd, sessionOf, worktreeOf,
-  MANAGER_NOTE, isManager, planBaseOf, planBranchOf, planSlugOf, planSource, planTagOf, roleOf, hasContent,
+  MANAGER_NOTE, isManager, planBaseOf, planBranchOf, planSlugOf, planSource, roleOf, hasContent,
 } from "./changes.js";
+import { planTagOf } from "./plan-session.js";
 
 const terminals = [
   { address: "t7", state: "live", labels: { "claude.session": "0b7c-transcript", "backlog.entry": "aa0235cc-a197-474c-99f9-b7a7b9b0eb8d" } },

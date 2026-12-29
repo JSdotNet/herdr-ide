@@ -3,6 +3,7 @@
 // themselves. main.js draws it; changes.test.mjs holds it.
 
 import { planBranchName } from "./plan-base.js";
+import { planSessionOf, planTagOf } from "./plan-session.js";
 
 // The menu's selected session (plugins/herdr-ide/README.md, "The menu column"):
 // { terminal, tab, from }, written by Shaping, Agents and Projects.
@@ -11,18 +12,6 @@ const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
 
 // What the pane says instead of a diff for a project manager, which only reads and dispatches.
 export const MANAGER_NOTE = "A project manager changes no files";
-
-// The plan tag a plan session runs, with its `+`: execute-plan titles its tab `<tag>:execute-plan`;
-// a session the orchestrator started carries `execute-plan +<tag>` in its launch argv, for
-// backlog-desktop's skill and backlog-herdr's alike. A copy of backlog-projects' (projects.js),
-// since a mod imports only its own folder.
-export function planTagOf(terminal, title = null) {
-  const named = /^\+?([A-Za-z0-9][\w.-]*):execute-plan(?![\w-])/.exec(String(title ?? terminal?.name ?? "").trim());
-  if (named) return `+${named[1]}`;
-  const argv = Array.isArray(terminal?.argv) ? terminal.argv.join(" ") : "";
-  const m = /execute-plan\s+(\+[A-Za-z0-9][\w.-]*)/.exec(argv);
-  return m ? m[1] : null;
-}
 
 // Whether a terminal is a repository's project manager. A copy of backlog-projects' (projects.js).
 export const isManager = (t) => labelsOf(t)["backlog.agent"] === "project-manager";
@@ -33,7 +22,7 @@ export const planSlugOf = (tag) => (tag ? String(tag).replace(/^\+/, "") || null
 // Which kind of session a terminal runs: "manager", "plan" or "task".
 export function roleOf(terminal, title = null) {
   if (isManager(terminal)) return "manager";
-  return planTagOf(terminal, title) ? "plan" : "task";
+  return planSessionOf(terminal, title).plan ? "plan" : "task";
 }
 
 // The session the selection names: its terminal, its folder (the live cwd of the pane that shows
