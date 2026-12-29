@@ -16,3 +16,4 @@ ADR" numbers from before the move. Those are Backlog's records, unless the numbe
 | [0005](0005-outside-calls.md) | Every call to another process has a time limit, and a refusal is kept apart from a fault |
 | [0006](0006-tests.md) | `node --test`, with a proof for each of the three safety rules |
 | [0007](0007-backlog-as-a-setting.md) | Each kind of Backlog data, and each skill herdr starts, is a setting per person |
+| [0008](0008-project-manager-gates.md) | herdr-ide answers delivery gates itself, and a person may hand Personal Validation to the project manager, per repository |

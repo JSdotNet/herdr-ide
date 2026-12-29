@@ -1,10 +1,10 @@
 # Backlog data and the skills herdr starts are settings
 
 ```meta
-date: 2026-12-26
+date: 2026-12-29
 c4: [system.ide]
 c4-touches: [backlogApp, backlogHerdr, backlogTools]
-related: [.devbook/architecture/02-constraints.md#backlog-is-reached-through-its-listener, .devbook/architecture/02-constraints.md#optional-plugins, .devbook/architecture/adr/0001-repository.md, .devbook/architecture/adr/0003-mods.md]
+related: [.devbook/architecture/02-constraints.md#backlog-is-reached-through-its-listener, .devbook/architecture/02-constraints.md#optional-plugins, .devbook/architecture/adr/0001-repository.md, .devbook/architecture/adr/0003-mods.md, .devbook/architecture/adr/0008-project-manager-gates.md]
 ```
 
 Everyone installs every mod, and the plugin `herdr-ide` is not split further. Each person sets which kinds
@@ -82,7 +82,8 @@ instead of showing an error.
 that file, so the list of [what those skills count on](0001-repository.md#consequences) does not grow.
 
 **`herdr-ide` ships a small project manager.** It watches and reports through herdr, `git` and `gh`, and
-answers the notes left on its own session. It decides nothing and never calls Backlog.
+answers the notes left on its own session. It also answers the delivery gates that
+[ADR 0008](0008-project-manager-gates.md) gives it. It never calls Backlog.
 
 **A replacement skill keeps the contract of its job.** The README of `herdr-ide` states each contract.
 herdr cannot check that a skill keeps it.

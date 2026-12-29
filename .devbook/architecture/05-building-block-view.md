@@ -14,7 +14,7 @@ is a small, real application for [rehearsing plan runs](../domain/herdr-board/co
 
 ```meta
 c4: [system.ide]
-related: [.devbook/architecture/adr/0003-mods.md, .devbook/architecture/adr/0007-backlog-as-a-setting.md]
+related: [.devbook/architecture/adr/0003-mods.md, .devbook/architecture/adr/0007-backlog-as-a-setting.md, .devbook/architecture/adr/0008-project-manager-gates.md]
 ```
 
 ![Components of the herdr IDE](c4:components)
@@ -29,6 +29,9 @@ Three things hold for these components that the picture cannot show:
 - **The launcher marks review sessions and unattended sessions.** The hooks read that mark. A review
   session stays read-only, and a session not marked as unattended asks the person before it opens a
   pull request.
+
+Who answers a delivery gate, the person or a project manager, is decided in
+[ADR 0008](adr/0008-project-manager-gates.md).
 
 The model is written by hand, because a generator could not find these relations in the code. The mods never
 import each other: they meet through files, herdr's shared state and commands. A new mod is therefore
