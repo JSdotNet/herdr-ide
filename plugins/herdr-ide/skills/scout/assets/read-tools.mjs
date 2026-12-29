@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import { repositoryOfOrigin } from "./agent-settings.mjs";
 
-const LIMIT_MS = { hc: 15_000, git: 15_000, gh: 60_000 };
+const LIMIT_MS = { hc: 15_000, git: 15_000, gh: 60_000, "herdr-app": 30_000 };
 const AT_ONCE = 6;
 
 // The programs that were not found.

@@ -276,7 +276,7 @@ function scenario({ missing = [], answers = [], files = {}, env = {}, args = ["l
     put(".local/state/herdr-usage/history.json", JSON.stringify({ v: 1, rows: [row("/worktrees/claude/app/gone", "m1"), row("/worktrees/claude/other/x", "m2")] }));
     for (const [file, text] of Object.entries(files)) put(file, text);
 
-    const pr = (number, over = {}) => ({ number, title: "fix: it", labels: [], mergedAt: daysAgo(number), changedFiles: 1, files: [{ path: "src/a.js" }], ...over });
+    const pr = (number, over = {}) => ({ number, title: "fix: it", url: `p${number}`, labels: [], mergedAt: daysAgo(number), changedFiles: 1, files: [{ path: "src/a.js" }], ...over });
     const all = [
       ...answers,
       ["gh repo view", ok({ defaultBranchRef: { name: "main" } })],
@@ -318,6 +318,7 @@ test("a round names a candidate from every source", () => {
   assert.ok(out, stderr);
   assert.deepEqual(out.candidates.map((c) => c.key), ["issue:7", "folder:src", "workflow:CI", "tool:Bash: git push"]);
   assert.deepEqual(out.candidates.at(-1).evidence.sessions.sort(), ["s1", "s2", "s3"]);
+  assert.deepEqual(out.candidates[1].evidence.fixes.map((f) => f.url), ["p1", "p2", "p3"]);
   assert.deepEqual([out.issues.open, out.issues.closed.map((i) => i.number), out.pullRequests, out.runs], [1, [5], { merged: 6, fixes: 3 }, { read: 3, failed: 3 }]);
   assert.deepEqual(out.tokens, [{ model: "m1", replies: 1, input: 2, output: 3, cacheRead: 4, cacheWrite: 5 }]);
   assert.deepEqual(out.problems, []);

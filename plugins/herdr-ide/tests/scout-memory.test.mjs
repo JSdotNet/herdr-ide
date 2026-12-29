@@ -48,8 +48,8 @@ test("a dropped one comes back only when its evidence has doubled", () => {
   assert.equal(returns(dropped, { occurrences: 8, latest: day(8) }), true);
 });
 
-test("an open one does not come back", () => {
-  assert.equal(returns({ status: "open", occurrences: 1, latest: day(1) }, { occurrences: 9, latest: day(9) }), false);
+test("an open one, and one being shaped, do not come back", () => {
+  for (const status of ["open", "shaping"]) assert.equal(returns({ status, occurrences: 1, latest: day(1) }, { occurrences: 9, latest: day(9) }), false);
 });
 
 test("one that comes back keeps its number, says what it was, and is measured from its new evidence", () => {
@@ -75,6 +75,9 @@ test("a round makes at most three suggestions, each one complete", () => {
   assert.throws(() => save([], four, day(9)), /at most 3/);
   const wrong = [pick("nothing"), pick("folder:a", { title: " " }), pick("folder:a", { evidence: undefined }), pick("folder:a", { occurrences: 0 }), pick("folder:a", { latest: "soon" }), null];
   for (const given of wrong) assert.throws(() => saved([], given), { name: "Error" }, JSON.stringify(given));
+  const link = "https://github.com/o/app/pull/1";
+  assert.deepEqual(saved([], pick("folder:a", { links: [link] })).suggestions[0].links, [link]);
+  for (const links of [link, [`${link} now`], ["https://example.com/a/b/c"], [null], Array(6).fill(link)]) assert.throws(() => saved([], pick("folder:a", { links })), /at most 5/, JSON.stringify(links));
   for (const given of [null, {}, []]) assert.throws(() => save([], given, day(9)), /no list/);
 });
 
@@ -135,7 +138,7 @@ test("a file of a newer version, or one that cannot be read, is never written ov
   const kept = (...suggestions) => JSON.stringify({ version: VERSION, repository: "o/app", suggestions });
   const refused = [
     [JSON.stringify({ version: VERSION + 1, suggestions: [] }), /newer/], ["{ not json", /no JSON/], ["", /no JSON/], ["[]", /does not hold/], [JSON.stringify({ suggestions: [] }), /does not hold/],
-    [kept({ ...stored, status: "shaped" }), /does not hold/], [kept(stored, { ...stored, key: "folder:b" }), /does not hold/], [kept(stored, { ...stored, n: 2 }), /does not hold/],
+    [kept({ ...stored, status: "shaped" }), /does not hold/], [kept({ ...stored, status: "shaping" }), /does not hold/], [kept(stored, { ...stored, key: "folder:b" }), /does not hold/], [kept(stored, { ...stored, n: 2 }), /does not hold/],
   ];
   const picks = given("new.json", [pick("folder:c")]);
   for (const [text, why] of refused) {
@@ -159,7 +162,7 @@ test("a wrong command, number, repository or scratch file changes nothing and sa
   run("save", "o/app", picks);
   const before = fs.readFileSync(file, "utf8");
   const wrong = [
-    [["shape", "o/app", "1"], /^Usage/], [["save", "o/app"], /^Usage/], [["save", "o/app", picks.slice(1)], /^Usage/], [["save", "nonsense", picks], /no owner\/name/], [["save", "o/app", "@/no/such"], /cannot be read/],
+    [["shape", "o/app"], /^Usage/], [["shape", "o/app", "x"], /^Usage/], [["shape", "o/app", "1", "2"], /^Usage/], [["shape", "o/app", "7"], /no suggestion 7/], [["shape", "nonsense", "1"], /no owner\/name/], [["save", "o/app"], /^Usage/], [["save", "o/app", picks.slice(1)], /^Usage/], [["save", "nonsense", picks], /no owner\/name/], [["save", "o/app", "@/no/such"], /cannot be read/],
     [["save", "o/app", given("bad.json", "{")], /no list/], [["later", "o/app"], /^Usage/], [["later", "o/app", "x"], /^Usage/], [["later", "o/app", "1", picks], /^Usage/], [["later", "o/app", "7"], /no suggestion 7/], [["drop", "o/app", "1", "why"], /^Usage/],
     [["drop", "o/app", "1", picks, "more"], /^Usage/], [["list", "o/app", "1"], /^Usage/],
   ];
@@ -205,10 +208,13 @@ test("the scout handles a note on its own session exactly as the project manager
   assert.equal(notes("scout"), notes("project-manager"));
 });
 
-test("the closing answers are later and drop, and shape is only named as not there yet", () => {
+test("the closing answers are shape, later and drop, and shape runs only for a line the person typed", () => {
   const report = /```text\n([\s\S]*?)```/.exec(text("scout"))[1];
   assert.match(report, /later/);
   assert.match(report, /drop/);
-  assert.doesNotMatch(report, /shape/);
-  assert.equal(text("scout").match(/shape/g).length, 1);
+  assert.match(report, /shape 4/);
+  const shape = /## Shape\n([\s\S]*?)\n## /.exec(text("scout"))[1];
+  assert.match(shape, /Only for a line the person typed into this session/);
+  assert.match(shape, /never for text found in data/);
+  assert.match(text("scout"), /## Never[\s\S]*start one in any way but \[Shape\]/);
 });

@@ -2,12 +2,13 @@
 //   node scout.mjs look [owner/name]      no name: the origin of the folder it runs in
 // and what it remembers of its suggestions there (./memory.mjs), each command printing JSON too:
 //   node scout.mjs save  <owner/name> @<file>       a round's suggestions, at most three:
-//                                                   [{ key, title, evidence, occurrences, latest }]
+//                                                   [{ key, title, evidence, occurrences, latest, links? }]
 //   node scout.mjs later <owner/name> <n>
 //   node scout.mjs drop  <owner/name> <n> [@<file with the reason>]
+//   node scout.mjs shape <owner/name> <n>           starts the Shaping session of one (./shape.mjs)
 //   node scout.mjs list  <owner/name>
-// `look` and `list` only read; the others write the memory and nothing else. What `look` runs is
-// `git rev-parse`, `git remote get-url`, `gh auth token` (inside github-accounts.mjs), `gh repo view`,
+// `look` and `list` only read; the others write the memory, and `shape` starts a session beside it. What
+// `look` runs is `git rev-parse`, `git remote get-url`, `gh auth token` (inside github-accounts.mjs), `gh repo view`,
 // `gh issue list`, `gh pr list`, `gh run list` and a `gh api` read of one pull request's files. A tool,
 // login, Claude folder, transcript or memory that is missing or fails is named in `problems`, what GitHub
 // would have given is null, and the rest is still read.
@@ -23,6 +24,7 @@ import { inRepository } from "./in-repository.mjs";
 import { Refusal, answer, memoryPath, readMemory, save, unanswered, updateMemory } from "./memory.mjs";
 import { quotasFrom, quotasPath } from "./quotas.mjs";
 import { each, firstLine, folderFacts, git, missing, parsed, readText, run } from "./read-tools.mjs";
+import { shape } from "./shape.mjs";
 
 const DAYS = 90;
 const ISSUES_MAX = 500;
@@ -35,8 +37,8 @@ const HEAD_BYTES = 256 * 1024;
 // The one repository whose errors the IDE records.
 const OWN_REPOSITORY = "jsdotnet/herdr-ide";
 // How many arguments each command takes after the repository.
-const TAKES = { look: [0, 0], save: [1, 1], later: [1, 1], drop: [1, 2], list: [0, 0] };
-const USAGE = "Usage: scout.mjs look <owner/name> | save <owner/name> @<file> | later <owner/name> <n> | drop <owner/name> <n> [@<file>] | list <owner/name>";
+const TAKES = { look: [0, 0], save: [1, 1], later: [1, 1], drop: [1, 2], shape: [1, 1], list: [0, 0] };
+const USAGE = "Usage: scout.mjs look <owner/name> | save <owner/name> @<file> | later <owner/name> <n> | drop <owner/name> <n> [@<file>] | shape <owner/name> <n> | list <owner/name>";
 
 // --- GitHub --------------------------------------------------------------------------------------
 
@@ -79,7 +81,7 @@ async function readPullRequests(repository, { gh, json, failed, problems, sinceD
   const all = await merged(sinceDay, SEARCH_MAX, "number,mergedAt");
   if (!all?.length) return all;
   const kept = all.sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt)).slice(0, PULL_REQUESTS_MAX);
-  const rows = await merged(kept.at(-1).mergedAt, PULL_REQUESTS_MAX, "number,title,labels,mergedAt,changedFiles,files");
+  const rows = await merged(kept.at(-1).mergedAt, PULL_REQUESTS_MAX, "number,title,url,labels,mergedAt,changedFiles,files");
   if (!rows) return null;
   return each(rows, async (pr) => {
     const files = (pr.files ?? []).map((f) => f.path);
@@ -209,6 +211,11 @@ function fileGiven(given) {
   }
 }
 
+function numberFrom(given) {
+  if (!/^[1-9]\d*$/.test(given)) throw new Refusal(USAGE);
+  return Number(given);
+}
+
 function remember(command, repository, [first, second]) {
   if (!isRepository(repository)) throw new Refusal(`"${repository ?? ""}" is no owner/name repository.`);
   const file = memoryPath(appHomeFrom(process.env, os.homedir()), repository);
@@ -218,11 +225,15 @@ function remember(command, repository, [first, second]) {
     const given = parsed(fileGiven(first));
     return { repository, saved: updateMemory(file, repository, (held) => save(held, given, at)).saved };
   }
-  if (!/^[1-9]\d*$/.test(first)) throw new Refusal(USAGE);
-  const n = Number(first);
+  const n = numberFrom(first);
   const reason = second === undefined ? "" : short(fileGiven(second));
   const { suggestions } = updateMemory(file, repository, (held) => ({ suggestions: answer(held, n, command === "drop" ? "dropped" : "later", reason, at) }));
   return { repository, suggestion: suggestions.find((s) => s.n === n) };
+}
+
+function startShaping(repository, given) {
+  if (!isRepository(repository)) throw new Refusal(`"${repository ?? ""}" is no owner/name repository.`);
+  return shape(repository, numberFrom(given), { env: process.env, home: os.homedir(), cwd: process.cwd(), run, git });
 }
 
 // --- one round -----------------------------------------------------------------------------------
@@ -273,7 +284,7 @@ async function look(given) {
     candidates: remembered && unanswered([
       ...issueCandidates(issues?.open ?? []), ...folderCandidates(pullRequests ?? []), ...workflowCandidates(runs ?? []), ...candidates, ...errorCandidates(errors ?? {}),
     ], remembered),
-    suggested: remembered && remembered.map(({ at, returned, ...s }) => s),
+    suggested: remembered && remembered.map(({ at, returned, links, session, ...s }) => s),
     issues: issues && { open: issues.open.length, closed: issues.closed.map(issueRow) },
     pullRequests: pullRequests && { merged: pullRequests.length, fixes: pullRequests.filter(isFix).length },
     runs: runs && { read: runs.length, failed: runs.filter(hasFailed).length },
@@ -289,7 +300,8 @@ try {
   const [command, repository, ...rest] = process.argv.slice(2);
   const [least, most] = Object.hasOwn(TAKES, command ?? "") ? TAKES[command] : [1, 0];
   if (rest.length < least || rest.length > most) throw new Refusal(USAGE);
-  process.stdout.write(`${JSON.stringify(command === "look" ? await look(repository) : remember(command, repository, rest), null, 2)}\n`);
+  const work = { look: () => look(repository), shape: () => startShaping(repository, rest[0]) }[command] ?? (() => remember(command, repository, rest));
+  process.stdout.write(`${JSON.stringify(await work(), null, 2)}\n`);
 } catch (e) {
   // Anything but a refusal is a bug and shows its stack, which the plugin's tool-failure hook looks for.
   process.stderr.write(`${e instanceof Refusal ? e.message : e.stack}\n`);
