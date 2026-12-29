@@ -27,7 +27,7 @@
 // for the pull request through `hc send`. A click on those lines, or on a pull request's number and
 // lines, opens the Changes tab. A pull request's Auto-fix and Auto-archive (./pull-request-options.js)
 // are watched for every session, shown or not, while the window is hidden too. The
-// orchestrator and a project manager change no repository, so they have no Changes section.
+// orchestrator, a project manager and a scout change no repository, so they have no Changes section.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";

@@ -1,5 +1,5 @@
 // Which kinds of data the mods read from Backlog: the four kinds, the kind of each Backlog tool, and
-// the person's choice per kind. And the skill herdr starts for each of four jobs. Free of herdr and
+// the person's choice per kind. And the skill herdr starts for each of five jobs. Free of herdr and
 // Node, so tests/sources.test.mjs and tests/skills-setting.test.mjs run it as it is.
 //
 // Stored in <herdr app home>/backlog/sources.json:
@@ -38,6 +38,7 @@ export const JOBS = Object.freeze([
   { id: "orchestrator", label: "Orchestrator", withBacklog: "backlog-herdr:orchestrator", without: OFF },
   { id: "inbox", label: "Tidy the inbox", withBacklog: "backlog-tools:tend-brain", without: OFF },
   { id: "goals", label: "Track goals", withBacklog: "backlog-tools:track-goals", without: OFF },
+  { id: "scout", label: "Scout", withBacklog: "herdr-ide:scout", without: "herdr-ide:scout" },
 ].map((j) => Object.freeze(j)));
 
 // A skill's name: <plugin>:<skill>, or a personal skill's bare name. It ends up on a command line and

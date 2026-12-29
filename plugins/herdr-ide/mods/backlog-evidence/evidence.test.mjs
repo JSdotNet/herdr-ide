@@ -2,8 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  MANAGER_NOTE, NO_SESSION, branchSlug, evidenceRunFolder, followedAddress, followedSession, fromHex, groupsOf, hasContent, imageSize,
-  fetchArgs, isManager, latestCwd, listedName, lsRemoteArgs, lsTreeFiles, manifestView, normalisePath, previewKindOf, runFolderOf, sessionCwd, sourceLabel,
+  NO_EVIDENCE, NO_SESSION, branchSlug, evidenceRunFolder, followedAddress, followedSession, fromHex, groupsOf, hasContent, imageSize,
+  fetchArgs, noEvidenceOf, latestCwd, listedName, lsRemoteArgs, lsTreeFiles, manifestView, normalisePath, previewKindOf, runFolderOf, sessionCwd, sourceLabel,
   worktreeOf,
 } from "./evidence.js";
 import { canOpen, openCommand } from "./open-file.js";
@@ -144,15 +144,16 @@ test("the tab has content while it lists a file, none with no file, no checkout 
   assert.equal(hasContent({ files: [file("verify/a.png")] }), true);
   assert.equal(hasContent({ files: [] }), false);
   assert.equal(hasContent({ checkout: false, files: [] }), false);
-  assert.equal(hasContent({ manager: true, files: [file("verify/a.png")] }), false, "a project manager keeps no evidence");
+  assert.equal(hasContent({ note: NO_EVIDENCE["project-manager"], files: [file("verify/a.png")] }), false, "a project manager keeps no evidence");
   assert.equal(hasContent({ files: [], remote: true }), true, "an evidence branch on origin, not fetched yet: the tab shows so Fetch can be clicked");
 });
 
-test("a project manager and an empty pick say why there is nothing", () => {
-  assert.match(MANAGER_NOTE, /project manager/i);
+test("a project manager, a scout and an empty pick say why there is nothing", () => {
+  assert.match(noEvidenceOf({ labels: { "backlog.agent": "project-manager" } }), /^A project manager keeps no evidence/);
+  assert.equal(noEvidenceOf({ labels: { "backlog.agent": "scout" } }), "A scout runs no plan and keeps no evidence.");
   assert.equal(NO_SESSION, "Pick a session in the menu, or focus a Claude tab.");
-  assert.equal(isManager({ labels: { "backlog.agent": "project-manager" } }), true);
-  assert.equal(isManager({ labels: {} }), false);
+  assert.equal(noEvidenceOf({ labels: { "backlog.agent": "orchestrator" } }), null);
+  assert.equal(noEvidenceOf({ labels: {} }), null);
 });
 
 // Copied from backlog-changes' changes.test.mjs key cases: the follow rule and the session's folder.
@@ -164,15 +165,15 @@ test("the tab follows the menu's live pick, else the focused agent; a Notificati
   assert.equal(followedAddress({ from: "notifications", terminal: null }, "t1", live), null);
 });
 
-test("the followed session carries its folder, its transcript and whether it is a project manager", () => {
+test("the followed session carries its folder, its transcript and why it keeps no evidence", () => {
   const terminals = [
     { address: "t7", state: "idle", cwd: "D:/w/x", labels: { "claude.session": "s-7" } },
     { address: "t8", state: "idle", cwd: "D:/w/pm", labels: { "backlog.agent": "project-manager" } },
     { address: "t9", state: "dead" },
   ];
   const panes = [{ terminal: "t7", tab: "tab-1", cwd: "D:/w/x/live" }];
-  assert.deepEqual(followedSession(null, "t7", panes, terminals), { terminal: "t7", tab: "tab-1", cwd: "D:/w/x/live", claudeSession: "s-7", manager: false });
-  assert.equal(followedSession({ terminal: "t8" }, "t7", panes, terminals).manager, true);
+  assert.deepEqual(followedSession(null, "t7", panes, terminals), { terminal: "t7", tab: "tab-1", cwd: "D:/w/x/live", claudeSession: "s-7", note: null });
+  assert.equal(followedSession({ terminal: "t8" }, "t7", panes, terminals).note, NO_EVIDENCE["project-manager"]);
   assert.equal(followedSession({ terminal: "t9" }, null, panes, terminals), null, "a dead pick follows nothing");
   assert.equal(followedSession(null, null, panes, terminals), null);
 });

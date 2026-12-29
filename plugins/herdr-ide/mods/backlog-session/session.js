@@ -347,13 +347,13 @@ export function branchPullRequest(pr, startedAt) {
   return pr && Date.parse(pr.closedAt ?? "") < Date.parse(startedAt ?? "") ? null : pr ?? null;
 }
 
-// Whether a terminal runs an agent that changes no repository, the orchestrator or a project
-// manager: its `backlog.agent` label says so or, with none written, the `/loop` it runs on
-// one of `skills`: what those two jobs start as, and with dispatcherSkillsOf also what the person set
+// Whether a terminal runs an agent that changes no repository, the orchestrator, a project
+// manager or a scout: its `backlog.agent` label says so or, with none written, the `/loop` it runs on
+// one of `skills`: what those jobs start as, and with dispatcherSkillsOf also what the person set
 // them to (`choices`, ./sources-settings.js skillChoicesFrom).
 // What its checkout holds is never its own work.
-const DISPATCHERS = new Set(["orchestrator", "project-manager"]);
-const DISPATCHER_JOBS = JOBS.filter(({ id }) => id === "orchestrator" || id === "manager");
+const DISPATCHERS = new Set(["orchestrator", "project-manager", "scout"]);
+const DISPATCHER_JOBS = JOBS.filter(({ id }) => ["orchestrator", "manager", "scout"].includes(id));
 export const dispatcherSkillsOf = (choices) => DISPATCHER_JOBS
   .flatMap(({ id, withBacklog, without }) => [withBacklog, without, choices[id]])
   .filter((skill) => skill && skill !== OFF).map((skill) => `/${skill}`);

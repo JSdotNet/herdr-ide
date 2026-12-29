@@ -257,7 +257,7 @@ round reports in at most five lines, and in one when nothing changed:
 only `hc ls`, `hc get`, `git rev-parse`, `git remote get-url`, `gh auth token`, `gh pr list` and
 `gh pr view`, the last three as [the account chosen for the repository](#github-account-per-repository).
 What it concludes is in `assets/decide.mjs`. A missing `hc`, `git`, `gh` or GitHub login is named, and
-the rest is still read. Sessions are those the Projects menu lists, less a project manager without its
+the rest is still read. Sessions are those the Projects menu lists, less a project manager or a scout without its
 label, which that menu does list: long-running agents, review sessions and its own tab are left out. An agent without its label is known by its `/loop` of a starting skill or
 one [set](#skills) in `<herdr app home>/backlog/sources.json`, by the rule the Projects menu and the Activity pane use too
 (`mods/backlog-projects/loop-skill.js`). A folder belongs to the repository its
@@ -283,8 +283,10 @@ Another skill can take its place, named in [Sources](#skills). It gets this from
 ## A scout skill
 
 `skills/scout` looks for improvements in one repository and suggests them; it builds none
-([ADR 0007](../../.devbook/architecture/adr/0007-backlog-as-a-setting.md)). Start it in a Claude Code session in
-the repository's clone folder:
+([ADR 0007](../../.devbook/architecture/adr/0007-backlog-as-a-setting.md)). Turn on its **Scout**
+switch in [Repositories](#repositories) and press Start on the Scout row in [Projects](#projects), which also
+[holds it to reading](#a-scout-held-to-reading). Or start it in a Claude Code session in the repository's clone
+folder, where neither the switch nor the hold applies:
 
 ```text
 /loop /herdr-ide:scout <owner/name>
@@ -474,7 +476,7 @@ command comes with the devbook plugin.
 
 ### A scout held to reading
 
-`bin/start-claude.ps1 --backlog-scout` starts a scout that cannot build, whatever its model concludes. The flag
+`bin/start-claude.ps1 --backlog-scout`, as [Projects](#projects) starts it, gives a scout that cannot build, whatever its model concludes. The flag
 sets `BACKLOG_SCOUT=1` for Claude and stays in the resume command. `hooks/review-policy.mjs`, the hook that holds a
 [review session](#held-read-only), then denies every call but these, and never asks:
 
@@ -501,14 +503,14 @@ Another skill can take its place. herdr cannot check that it keeps this:
 
 | Part | Contract |
 | --- | --- |
-| Start | It runs as `/loop /<skill> <owner/name>` in the repository's clone folder, does one round per turn and sets its own pace. It gets nothing else from herdr. |
+| Start | It runs as `/loop /<skill> <owner/name>` in the repository's clone folder, does one round per turn and sets its own pace. Started from [Projects](#projects) it is [held to reading](#a-scout-held-to-reading) too, so its shell runs only this plugin's `scout.mjs` and the note commands. It gets nothing else from herdr. |
 | Suggestions | It suggests and never builds. It changes no file, branch or session, and writes nothing to GitHub. It starts a session only for `shape <n>`, typed by the person, and that session only works the suggestion out. |
 | Prompts | It never quotes a prompt the person typed. |
 | Memory | It keeps what it remembers under `<herdr app home>/backlog/scout/`. It writes `<owner>__<name>.json` there only in the form above, or keeps its own under another name. |
 | Notes | It handles the notes left on its own session: a typed line that opens *A review note waits on* and names the commands that read and resolve the note. |
 | Stop all | It does nothing while `stopAll` is `true` in `<herdr app home>/backlog/quotas.json` ([Pickup quotas](#pickup-quotas)). A missing or unreadable file stops nothing. |
 
-The [Skills](#skills) setting does not have the scout's job yet, so a replacement is started by hand.
+Name the replacement for the Scout job under [Skills](#skills).
 
 ## Install
 
@@ -721,7 +723,7 @@ A plan session — its tab titled `<tag>:execute-plan`, or its command running `
 while nothing is uncommitted: **Plan · N**, what `origin/plan/<slug>` (the `integrationBranch` in
 `.devbook/backlog-tools.json` when it sets one) committed since its merge base with `origin/HEAD`,
 else `origin/main`; it appears once that branch exists on `origin`. A project manager
-(`backlog.agent=project-manager`) changes no files, and the pane says so instead of showing the
+(`backlog.agent=project-manager`) or a scout (`scout`) changes no files, and the pane says so instead of showing the
 clone's diff.
 
 A click on a line of a session's uncommitted diff opens a note editor: the line, the side when a split
@@ -778,7 +780,7 @@ another tab, then the focused tab's Claude, as the original does.
 | Sender badge | on a message another session sent (`hc send`), in the chat, in First / Last and while queued: the sender's `backlog.agent` label in words (*Orchestrator*, *Project manager*, and any agent added later), else *Plan orchestrator* for a session running execute-plan, *Plan entry*, *Review* or *Session*; its tooltip names the session. A click opens that session at the command that sent the message, outlined for 5 seconds. It is found by the message's words, else by the receiver and the time; not found, the session opens at its newest message. A sender that is closed or on another computer reads *Session* and opens nothing. A notice of herdr's own reads *herdr*. Your own messages have none | the message's `<hc from="…">` tag, taken off the text; herdr's terminals and their labels (`sender.js`, held by `sender.test.mjs`) |
 | Chat / Terminal | the switch between the chat and the tab's terminals | the layout's `views` stack, unchanged |
 | Question for you | the first open question Backlog holds for the session, with its choices and, when it takes them, words | `list_needs_you`, subject `sessions/session/<transcript id>` |
-| Gate bar | over the message box, while the session's delivery run waits at Personal Validation: what waits, **Approve**, and **Show run**, which opens the Delivery tab unless it already shows. A sub-agent's conversation, a plan session, a project manager and a dev container's session have none | the session's run files, by the rules of the [Delivery tab](#the-delivery-tab)'s callout |
+| Gate bar | over the message box, while the session's delivery run waits at Personal Validation: what waits, **Approve**, and **Show run**, which opens the Delivery tab unless it already shows. A sub-agent's conversation, a plan session, a project manager, a scout and a dev container's session have none | the session's run files, by the rules of the [Delivery tab](#the-delivery-tab)'s callout |
 | Stopped card | over the message box, once no Claude is found in the tab, such as after an updater ended every `claude.exe`: the conversation stays readable, a message is refused rather than typed into the shell left there, and **Resume** starts the launcher again on that conversation in the same terminal, with the options it was started with and a long-running agent's `/loop`. No Resume for a terminal not started through the launcher, or started with an option the chat does not know | the terminal's `claude.session` label and launch argv (`stopped.js`) |
 
 The card answers through `answer_question`, as the Notifications page does, so Backlog delivers the answer
@@ -1068,7 +1070,7 @@ the button and both.
 
 The session is the terminal's `claude.session` label, else the Claude found in its process tree
 (`~/.claude/sessions/<pid>.json`), looked up again each minute so a `/clear` moves it to the new
-transcript. An orchestrator or project manager without its `backlog.agent` label is known by its `/loop`
+transcript. An orchestrator, project manager or scout without its `backlog.agent` label is known by its `/loop`
 of a starting skill or one [set](#skills). Its transcript under `~/.claude/projects/` is read every 2 seconds while the window
 shows, a new part at a time. `mods/backlog-session/session.js`
 folds the transcript, held by `session.test.mjs`. A dev container's Claude is not followed.
@@ -1628,7 +1630,7 @@ dot while that run is in progress.
 
 Below 560 px the stepper stacks above the detail, so the tab reads at the tool column's 280 px
 minimum. A plan session runs no flow itself, so this tab has no content for it — its entries are
-[the Plan tab](#the-plan-tab)'s — and a project manager runs none either. A session whose pane has
+[the Plan tab](#the-plan-tab)'s — and a project manager or a scout runs none either. A session whose pane has
 no folder is read at its terminal's. Token counts and a pull request's checks are not drawn.
 
 With `questions` [off](#a-mods-grant-on-backlogs-listener) the callout stays, since it comes from the
@@ -1783,7 +1785,7 @@ switches or writes the checkout. A branch on origin but not here is found by `ls
 minutes, run so Git Credential Manager and askpass never prompt (one that wants a credential reads as none; an SSH key's passphrase is the person's own configuration), and
 brought in only by a click on **Fetch**, the one write the tab makes: `git fetch` with an explicit
 refspec into the remote-tracking ref. The tab says which source it shows, *Local .evidence/* or
-*evidence/<slug> @ <commit>*. A project manager's tab says it keeps no evidence itself.
+*evidence/<slug> @ <commit>*. A project manager's or a scout's tab says it keeps no evidence itself.
 
 Everything it reads in the worktree goes through `exec` of one `node -e` helper, since herdr limits
 `fs/promises` to its read roots and a worktree is often outside home. It looks every 2 seconds while
@@ -1999,7 +2001,7 @@ agent can still be moved to the account that has it.
 | Setting | For | Launches with |
 | --- | --- | --- |
 | Folder, chosen with the folder picker | each of the four long-running agents | its tab's folder. Never the home folder, where Claude Code asks for workspace trust on every start: a chosen folder asks once at most |
-| Permission mode: Accept edits, Auto or Don't ask | the long-running agents and project managers; separately, the entry sessions the orchestrator and execute-plan start in their worktrees, and a pull request's [review session](#the-review-session) | `--permission-mode acceptEdits`, `auto` or `dontAsk`; `auto` when nothing is set. `bypassPermissions` is never offered, a stored one reads as `auto`, and the launcher refuses it. A review session always adds `--backlog-review --disallowedTools Edit,NotebookEdit,mcp__*` beside the profile's flags, whatever the profile says |
+| Permission mode: Accept edits, Auto or Don't ask | the long-running agents, project managers and scouts; separately, the entry sessions the orchestrator and execute-plan start in their worktrees, and a pull request's [review session](#the-review-session) | `--permission-mode acceptEdits`, `auto` or `dontAsk`; `auto` when nothing is set. `bypassPermissions` is never offered, a stored one reads as `auto`, and the launcher refuses it. A review session always adds `--backlog-review --disallowedTools Edit,NotebookEdit,mcp__*` beside the profile's flags, whatever the profile says |
 | Read installed plugin files without asking, off by default | the same two profiles | `--settings <herdr app home>/backlog/plugin-cache-read.json`, a file allowing `Read(~/.claude/plugins/cache/**)` and nothing else, so a skill reads its plugin's files with the file-read tool without a prompt; under another account `plugin-cache-read-<id>.json`, allowing that account's `plugins/cache/**` |
 | Model and effort: Claude's, or an alias (Opus, Fable, Sonnet, Haiku) and a level (Low to Max) | each of the four long-running agents | `--model <alias>` and `--effort <level>` after the profile's flags, so a Start, a resume and a restored terminal keep them; none for Claude's, which is the account's own default. A pick in the chat's dropdown lasts for that session alone |
 | GitHub account per repository | the review features' gh calls and the filing of [error reports](#error-reports), see [GitHub account per repository](#github-account-per-repository) | `GH_TOKEN` for that gh child process alone; nothing for any other start |
@@ -2029,7 +2031,7 @@ folder other than `~/.claude`, anywhere on disk.
 | Start | Runs under, the first that is set |
 | --- | --- |
 | A long-running agent | its own account (Who runs under which account); the long-running agents' account (that profile's Account row); Default |
-| A project manager | its repository's account; the long-running agents' account; Default |
+| A project manager or a scout | its repository's account; the long-running agents' account; Default |
 | A [Shaping session the scout starts](#from-a-suggestion-to-a-shaping-session) | as the project manager of its repository |
 | A dispatched session or fixer | the account of its clone's `origin` repository; the entry sessions' account; Default |
 | A plan entry (execute-plan) | the plan repository's account; the account whose folder the plan session runs under (its `CLAUDE_CONFIG_DIR`); the entry sessions' account; Default |
@@ -2312,7 +2314,7 @@ parts hide is in `layout-settings.js` and `menu-modes.js`. `sources-tab.js` draw
 
 ##### Skills
 
-Four jobs run a skill, and the tab's **Skills** part names it per job:
+Five jobs run a skill, and the tab's **Skills** part names it per job:
 
 | Job | Setting | Starts as, with Backlog set up | Without Backlog |
 | --- | --- | --- | --- |
@@ -2320,6 +2322,9 @@ Four jobs run a skill, and the tab's **Skills** part names it per job:
 | Orchestrator | `orchestrator` | `backlog-herdr:orchestrator` | `off` |
 | Tidy the inbox | `inbox` | `backlog-tools:tend-brain` | `off` |
 | Track goals | `goals` | `backlog-tools:track-goals` | `off` |
+| Scout | `scout` | `herdr-ide:scout` | `herdr-ide:scout` |
+
+The scout also needs its switch for the repository, under [Repositories](#repositories).
 
 A skill is `<plugin>:<skill>` or the bare name of a personal skill, each part letters, digits, `-`, `_`
 or `.`, and no part only dots. It has no leading slash. Enter in a job's box keeps the name, **Off**
@@ -2327,7 +2332,7 @@ turns the job off, and **Reset** takes the job out of the file, back to its star
 refuses a name of another shape and says why. In the file such a value counts as not chosen, so nothing
 else reaches a command line. A saved name is used with and without Backlog.
 
-A change applies at the next Start. An agent or project manager that runs keeps its row and its Stop
+A change applies at the next Start. An agent, project manager or scout that runs keeps its row and its Stop
 until it ends.
 
 **While the file cannot be read** and never was, no job can start, because nobody knows which one is off:
@@ -2355,6 +2360,7 @@ Start. For a skill of `backlog-tools` or `backlog-herdr` the message has the ins
 | Orchestrator, Tidy the inbox, Track goals | It runs as `/loop /<skill>` with no argument, does one round per turn and sets its own pace. It gets no text from herdr. |
 | Orchestrator | It claims Backlog's queue itself; otherwise the queue waits. It holds to [`quotas.json`](#pickup-quotas): herdr only stores the quotas and Stop all, and enforces neither. |
 | Project manager | [Its own contract](#replacing-it). |
+| Scout | [Its own contract](#replacing-the-scout). |
 
 `tests/skills-setting.test.mjs` runs the tab, Agents and Projects over these rules.
 
@@ -2405,7 +2411,7 @@ it from `<herdr app home>/backlog/repositories.json`:
 | Short name | what the lists call it; Enter keeps it, empty is the repository's own name. Reviews names two that share one by owner/name |
 | **Choose…**, **Clear** | its clone folder. A clone of another repository is kept, as a fork's is, and the row says in red whose it is; so does a folder that is gone or that git cannot check |
 | **Shown** / **Hidden** | a hidden one stays in the list and is left out of Reviews, whose poll never reads it, of New session and of the account rows |
-| **Scout** | lets the scout look for improvements in that repository. Off until it is turned on: only `"scout": true` is on, and any other value, or none, is off |
+| **Scout** | lets the scout look for improvements in that repository: its row in [Projects](#projects) then offers Start. It starts nothing itself. Off until it is turned on: only `"scout": true` is on, and any other value, or none, is off |
 | **Remove** | takes it off the list; nothing on disk or GitHub changes |
 
 While the list is empty the tab offers the repositories the IDE already knows, each ticked, and
@@ -3091,7 +3097,7 @@ chose none there, also where the starting value is `off`.
 ### Projects
 
 `backlog-projects` is part 3, below Agents: one folding group per repository, each headed by its
-project-manager row, then the sessions working there, ordered by their delivery state: needs you,
+project-manager row and its scout's, then the sessions working there, ordered by their delivery state: needs you,
 running, parked, idle, landed, ended.
 
 The head row is the repository's [project manager](https://github.com/JSdotNet/Backlog/blob/main/plugins/backlog-herdr/README.md#the-project-manager): the live terminal
@@ -3116,6 +3122,18 @@ accessibility label. They and a repository row's **+**
 [show on hover](#buttons-on-hover); the starting spinner always shows. The row carries no `PM` tag. A project manager is not listed in
 Agents, and a group with only a project manager still shows.
 
+**The Scout row** is directly under it, for the repository's [scout](#a-scout-skill), labelled
+`backlog.agent=scout`, with a compass glyph (`scout.svg`). It has the same Start, Stop and *skill not found*
+(`group-heads.js` holds the rules of both rows, `head-rows.js` draws them), but for this:
+
+| | The scout |
+| --- | --- |
+| Shows | Only while the repository's **Scout** switch is on ([Repositories](#repositories)), or while a scout runs there. Turned off while it runs, the row and its Stop stay until the scout ends |
+| Starts | Only by the person's press on Start, in a tab named `Scout <name>`, under the project manager's account |
+| Is held | Start passes `--backlog-scout`, which [holds it to reading](#a-scout-held-to-reading). When the installed launcher does not take that flag, or the `herdr-ide` in its account's Claude folder has no hook that reads it, nothing starts and the menu says why. Without an account it also passes `--default-account`, so it runs under the folder that was checked |
+
+`tests/scout-row.test.mjs` holds these rules.
+
 | Row | Is | Shows |
 | --- | --- | --- |
 | Repository | every session whose folder is in a clone or one of its worktrees, named by the clone's folder (two clones with one folder name share a group) | its name; folded, a needs-you badge; a **+** that opens [New session](#new-session) on its clone |
@@ -3125,7 +3143,7 @@ Agents, and a group with only a project manager still shows.
 
 A session, plan or sub-session row whose branch has a pull request shows its icon, the number and state its
 tooltip: open green, a draft grey, merged purple with the merge glyph, closed red (`projects.js` `pullRequestLook`).
-The project manager, sessions and plans start level with their repository's name row, so more of a name fits;
+The project manager, the scout, sessions and plans start level with their repository's name row, so more of a name fits;
 only a plan's sub-sessions are indented.
 
 A row's state, first match wins (`projects.js` `deliveryStateOf`; the reason is the dot's tooltip):
@@ -3262,7 +3280,7 @@ and right before the first message it would take the message as one more folder.
 ### The session menu
 
 A right-click on a Projects session, plan or sub-session row, or on a Shaping row, opens
-`backlog-sessions` as a popup at the pointer. The Agents rows, a project manager's row and any
+`backlog-sessions` as a popup at the pointer. The Agents rows, a project manager's row, a scout's and any
 terminal labelled `backlog.agent` open none.
 
 | Item | Does |

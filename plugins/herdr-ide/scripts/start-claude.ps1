@@ -21,8 +21,8 @@
 
   --default-account is the launcher's own flag as well: Default (~/.claude) was chosen on purpose
   while other accounts exist. It is taken out of claude's arguments, removes any CLAUDE_CONFIG_DIR
-  the herdr core passed on, and is kept first in the resume command. With no accounts configured no
-  start passes it, and the environment is left as it is.
+  the herdr core passed on, and is kept first in the resume command. With no accounts configured only
+  a scout's start passes it; for any other the environment is left as it is.
 
   It refuses, with exit code 2, to start claude in bypassPermissions as its arguments ask:
   --dangerously-skip-permissions, --allow-dangerously-skip-permissions, a --permission-mode value

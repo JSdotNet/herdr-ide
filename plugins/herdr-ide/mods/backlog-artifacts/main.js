@@ -10,7 +10,7 @@
 // agent, and reads that session's Claude Code transcript a new part at a time (./artifacts.js folds
 // it). A plan session also reads each entry's transcript — a backlog-desktop entry's sub-agent, a
 // backlog-herdr entry's child terminal — and lists the artifacts grouped by entry, the plan's own
-// first; a project manager publishes nothing itself, and says so. Derived from Power Tools File Editor; CHANGES.md says what was taken and what changed.
+// first; a project manager or a scout publishes nothing itself, and says so. Derived from Power Tools File Editor; CHANGES.md says what was taken and what changed.
 
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
@@ -20,7 +20,7 @@ import { agents, appHome, checking, exec, focused, hc, home, notify, panes, read
 import { claudeFoldersReader } from "./agent-settings.js";
 import { claudeFiles, sessionFolders, transcriptIn } from "./claude-files.js";
 import {
-  SELECTED, emptyFacts, entryDue, folderName, followedAddress, foldText, groupedView, hasContent, labelledSession, markOf, previewOf,
+  NO_ARTIFACTS, SELECTED, emptyFacts, entryDue, folderName, followedAddress, foldText, groupedView, hasContent, labelledSession, markOf, previewOf,
   sessionKind, subagentTranscripts, subagentsFolder, transcriptSet,
 } from "./artifacts.js";
 import { CONTENT, TOOLS_STARTED, currentReports, reported } from "./tool-tabs.js";
@@ -201,7 +201,7 @@ export default class Artifacts extends View {
       Object.assign(s, { kind, entries: [], entriesAt: 0 });
       changed = true;
     }
-    if (kind === "manager") {
+    if (NO_ARTIFACTS[kind]) {
       this.problem = null;
       return changed;
     }
@@ -312,12 +312,12 @@ export default class Artifacts extends View {
   // Tells the Tool panes header whether this tab has content for the session followed
   // (backlog.toolContent, ./tool-tabs.js): an artifact its transcript lists; none with no session or
   // no transcript; unknown until the transcript is read to its end, so a tab is not hidden over its
-  // first chunk. A plan's entries count as its own does; a project manager publishes nothing itself.
+  // first chunk. A plan's entries count as its own does; a project manager and a scout publish nothing.
   report() {
     const s = this.shown;
     if (!s) return;
     let has;
-    if (s.kind === "manager" || !s.sessionId || !s.file) has = false;
+    if (NO_ARTIFACTS[s.kind] || !s.sessionId || !s.file) has = false;
     else if (hasContent(s.facts) || this.groups().length > 0) has = true;
     else has = s.read ? false : null;
     const next = reported(currentReports(shared(CONTENT), shared(TOOLS_STARTED)), "artifacts", s.address, has);
@@ -341,7 +341,7 @@ export default class Artifacts extends View {
   // each entry's (./artifacts.js groupedView).
   groups() {
     const s = this.shown;
-    if (!s || s.kind === "manager") return [];
+    if (!s || NO_ARTIFACTS[s.kind]) return [];
     const entries = new Map(s.entries.map((e) => [e.key, e]));
     const sources = [{ key: "own", label: s.kind === "plan" ? "Plan" : null, own: true }, ...s.entries];
     return groupedView(sources, (key) => (key === "own" ? s.facts : entries.get(key)?.facts));
@@ -447,8 +447,8 @@ export default class Artifacts extends View {
     const footer = div().px(14).py(10).border_t(1).border_color(t.border).text_size(12).text_color(t.muted)
       .child("Extends Power Tools File Editor · no web view in herdr");
     if (!this.shown) return root.child(v_flex().flex_1().child(this.note(t, "Pick a session in the menu, or focus a Claude tab."))).child(footer);
-    if (this.shown.kind === "manager") {
-      return root.child(v_flex().flex_1().child(this.note(t, "A project manager publishes no artifact itself: the sessions it queues publish theirs. Pick one of them in the menu to see what it published."))).child(footer);
+    if (NO_ARTIFACTS[this.shown.kind]) {
+      return root.child(v_flex().flex_1().child(this.note(t, NO_ARTIFACTS[this.shown.kind]))).child(footer);
     }
     const groups = this.groups();
     const items = groups.flatMap((g) => g.artifacts);

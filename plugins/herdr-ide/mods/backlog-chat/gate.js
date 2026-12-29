@@ -22,11 +22,14 @@ const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
 // Whether a terminal is a repository's project manager. A copy of backlog-projects/projects.js
 // isManager.
 export const isManager = (t) => labelsOf(t)["backlog.agent"] === "project-manager";
+// Whether it is a repository's scout, likewise.
+export const isScout = (t) => labelsOf(t)["backlog.agent"] === "scout";
 
-// What the followed session is: { kind: "manager" }, { kind: "plan", tag } — its title or argv
+// What the followed session is: { kind: "manager" }, { kind: "scout" }, { kind: "plan", tag } — its title or argv
 // names a plan, or herdr entry sessions hang under it — or { kind: "task" }.
 export function sessionKind(terminal, title, entryCount) {
   if (isManager(terminal)) return { kind: "manager" };
+  if (isScout(terminal)) return { kind: "scout" };
   const tag = terminal ? planTagOf(terminal, title) : null;
   if (tag || entryCount > 0) return { kind: "plan", tag };
   return { kind: "task" };

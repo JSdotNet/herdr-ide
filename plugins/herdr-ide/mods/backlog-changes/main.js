@@ -4,7 +4,7 @@
 // ~/.claude/sessions file's, else its pane's — and switches between what it has not committed and
 // its branch against its base (the pull request's, else the plan branch it was started from, else
 // origin's HEAD, else origin/main), each with its file count; a plan session also its plan's integration branch on origin, and a project
-// manager none, saying so. A click on an uncommitted line leaves a note there, kept in a file of
+// manager or a scout none, saying so. A click on an uncommitted line leaves a note there, kept in a file of
 // this mod's own under herdr's app home (change-note.js, change-notes.mjs); Send to session tells the
 // session which command reads it. Nothing here calls Backlog. Everything below is the original's.
 //
@@ -48,7 +48,7 @@ import OwnRemark from "./own-remark.js";
 import { fonts, message, palette } from "./backlog-theme.js";
 import {
   SELECTED, repositoryOf, choicesOf,
-  followedSession, worktreeOf, MANAGER_NOTE, hasContent, REVIEW_CHANGES, reviewOf, reviewShown,
+  followedSession, worktreeOf, NO_FILES, hasContent, REVIEW_CHANGES, reviewOf, reviewShown,
   REVIEW_JUMP, rowMarked, withRemark,
 } from "./changes.js";
 import { NOTES_CHANGED, countText, deliveryText, notesFile, notesFor, scriptOf } from "./change-notes.js";
@@ -196,15 +196,15 @@ export default class GitDiff extends View {
     const key = session ? JSON.stringify([session.terminal, session.tab ?? null]) : null;
     if (key !== this.followed) {
       // Another session: the last one's diff goes, unless this is the first look after a restart.
-      // A project manager's goes even then: it has none of its own.
-      if (this.followed !== undefined || session?.role === "manager") { this.req = null; this.clear(); this.reviewKey = null; this.commits = []; this.branchSrc = null; }
+      // A project manager's or a scout's goes even then: it has none of its own.
+      if (this.followed !== undefined || NO_FILES[session?.role]) { this.req = null; this.clear(); this.reviewKey = null; this.commits = []; this.branchSrc = null; }
       this.followed = key; this.located = 0; this.part = null; this.parts = null; this.shownPart = null; this.picked = null;
-      this.session = session; this.sessionError = session?.role === "manager" ? MANAGER_NOTE : null;
+      this.session = session; this.sessionError = NO_FILES[session?.role] ?? null;
     }
-    // A project manager only reads and dispatches: its clone's diff is not its work.
-    if (session?.role === "manager") this.sessionError = MANAGER_NOTE;
+    // Neither changes files: its clone's diff is not its work.
+    if (NO_FILES[session?.role]) this.sessionError = NO_FILES[session.role];
     this.report();
-    if (session?.role === "manager") return;
+    if (NO_FILES[session?.role]) return;
     if (!session || this.locating || Date.now() - (this.located ?? 0) < LOCATE) return;
     this.locating = true; this.located = Date.now();
     cx.spawn(async (cx) => {

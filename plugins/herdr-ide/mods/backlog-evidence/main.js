@@ -25,7 +25,7 @@ import { readFile, readdir, exists, mkdir, unlink, rmdir } from "fs/promises";
 import os from "os";
 import { agents, appHome, checking, exec, focused, home, notify, panes, setShared, settings, shared, terminals, theme, window as app, readTextFile } from "herdr";
 import {
-  SELECTED, MANAGER_NOTE, NO_SESSION, MANIFEST_CAP, branchSlug, evidenceRunFolder, fetchArgs, followedSession,
+  SELECTED, NO_SESSION, MANIFEST_CAP, branchSlug, evidenceRunFolder, fetchArgs, followedSession,
   fromHex, hasContent, imageSize, latestCwd, listedName, lsRemoteArgs, lsTreeFiles, manifestView, previewKindOf,
   runFolderOf, sessionCwd, sourceLabel, worktreeOf,
 } from "./evidence.js";
@@ -221,15 +221,15 @@ export default class Evidence extends View {
     if (this.shown?.address !== session.terminal) {
       this.forget();
       this.shown = {
-        address: session.terminal, manager: session.manager, root: null, checkout: null, locatedAt: 0, read: false,
+        address: session.terminal, note: session.note, root: null, checkout: null, locatedAt: 0, read: false,
         files: [], more: false, source: null, sig: null, listedAt: 0, lookedAt: 0, stamp: null,
         branch: null, branchAt: 0, remote: null, remoteAt: 0,
       };
       changed = true;
     }
     const s = this.shown;
-    s.manager = session.manager;
-    if (s.manager) { s.read = true; return changed; }
+    s.note = session.note;
+    if (s.note) { s.read = true; return changed; }
     if (!s.root || Date.now() - s.locatedAt > LOCATE_MS) changed = (await this.locate(s, session)) || changed;
     // No checkout to read: the tab has nothing, and says why (locate()'s problem).
     if (!s.root) { s.read = true; return changed; }
@@ -347,8 +347,8 @@ export default class Evidence extends View {
   report() {
     const s = this.shown;
     if (!s) return;
-    const has = s.read || s.manager || s.checkout === false
-      ? hasContent({ files: s.files, manager: s.manager, checkout: s.checkout, remote: s.remote === true })
+    const has = s.read || s.note || s.checkout === false
+      ? hasContent({ files: s.files, note: s.note, checkout: s.checkout, remote: s.remote === true })
       : null;
     const next = reported(currentReports(shared(CONTENT), shared(TOOLS_STARTED)), "evidence", s.address, has);
     if (next) setShared(CONTENT, next);
@@ -764,7 +764,7 @@ export default class Evidence extends View {
     const s = this.shown;
     const footer = (text) => div().px(14).py(10).border_t(1).border_color(t.border).text_size(12).text_color(t.muted).truncate().child(text);
     if (!s) return root.child(v_flex().flex_1().child(this.note(t, NO_SESSION))).child(footer("Read-only · the session's .evidence/ or evidence branch"));
-    if (s.manager) return root.child(v_flex().flex_1().child(this.note(t, MANAGER_NOTE))).child(footer("Read-only"));
+    if (s.note) return root.child(v_flex().flex_1().child(this.note(t, s.note))).child(footer("Read-only"));
     if (!s.files.length) {
       return root.child(v_flex().flex_1()
         .child(this.note(t, this.emptyText(s)).when(Boolean(this.problem), (el) => el.text_color(t.errorText)))

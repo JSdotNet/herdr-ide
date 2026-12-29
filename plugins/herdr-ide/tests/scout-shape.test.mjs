@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { managerStartArguments } from "../mods/backlog-projects/projects.js";
+import { MANAGER, headStartArguments } from "../mods/backlog-projects/group-heads.js";
 import { elsewhere, parse } from "../mods/backlog-shaping/shaping.js";
 import { answer, save } from "../skills/scout/assets/memory.mjs";
 import { briefText, firstMessage, shape } from "../skills/scout/assets/shape.mjs";
@@ -66,7 +66,7 @@ test("the tab starts Claude exactly as a project manager of that repository does
       await go();
       const { argv, folder, focus } = tab();
       const at = settings?.(home);
-      const manager = managerStartArguments({
+      const manager = headStartArguments(MANAGER, {
         repository: "o/app", skill: "s", folder: clone, launcher: `${home}/herdr/bin/start-claude.ps1`, transcriptId: held().session,
         profile: at?.agents, configDir: at?.accounts[0].configDir, pluginCacheFile: at && `${home}/herdr/backlog/plugin-cache-read-work.json`,
       });

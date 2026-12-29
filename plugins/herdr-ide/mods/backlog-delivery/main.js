@@ -6,7 +6,7 @@
 // title, flow · kind · branch → base, elapsed time and a status chip; the phase stepper in the run's
 // engine order, Implement and Review folded into one loop step and Personal Validation a dashed gate;
 // and the detail of the step it stands at: who ran it, effort and round, the slices its executions
-// name, its latest moves and Open in Backlog. A plan session or a project manager has no run of its
+// name, its latest moves and Open in Backlog. A plan session, a project manager or a scout has no run of its
 // own here, so the tab reports no content and the header leaves it out.
 //
 // Plan (design artboard Plan): a plan session's entries from its plan file (./plan-file.js),
@@ -38,7 +38,7 @@ import { openBacklogLink } from "./open-link.js";
 import { RunFiles } from "./runs.js";
 import { design, fonts, message, palette, state as stateColors } from "./backlog-theme.js";
 import {
-  APPROVAL_SHOWN_MS, SELECTED, agentIdsOf, approveGate, branchAndPullRequest, claudeFoldersFrom, claudeProjectFolder, currentStepIndex, dueEntries, elapsedOf, entryAgents, entryChildren, executionChips,
+  NO_PLAN, NO_RUN, APPROVAL_SHOWN_MS, SELECTED, agentIdsOf, approveGate, branchAndPullRequest, claudeFoldersFrom, claudeProjectFolder, currentStepIndex, dueEntries, elapsedOf, entryAgents, entryChildren, executionChips,
   followedAddress, gateCallout, hasContent, labelledSession, ownRun, pickRun, placesReader, planEntries, recentMoves, runLine, runMark, sessionCwd, sessionKind, slicesOf,
   statusChip, stepsOf,
 } from "./delivery.js";
@@ -222,12 +222,9 @@ export default class DeliveryTab extends View {
     const sessionId = labelledSession(terminal);
     if (this.view === "plan") {
       if (kind.kind === "plan") return this.refreshPlan(address, kind.tag, cwd, sessionId, children);
-      return this.none(address, kind.kind === "manager"
-        ? "A project manager runs no plan here — pick one of its plan sessions."
-        : "This session runs no plan — its run is on the Delivery tab.");
+      return this.none(address, NO_PLAN[kind.kind]);
     }
-    if (kind.kind === "manager") return this.none(address, "A project manager runs no delivery flow — pick one of its sessions to see its run.");
-    if (kind.kind === "plan") return this.none(address, "A plan session runs its entries' flows — see the Plan tab, or pick an entry.");
+    if (NO_RUN[kind.kind]) return this.none(address, NO_RUN[kind.kind]);
     return this.refreshTask(address, cwd, sessionId);
   }
 

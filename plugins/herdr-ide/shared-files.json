@@ -230,6 +230,13 @@
     "why": "The chat's question card answers as the Notifications page does, and the top bar runs the bell's poll."
   },
   {
+    "original": "mods/backlog-reviews/installed-hook.js",
+    "copies": [
+      "mods/backlog-projects/installed-hook.js"
+    ],
+    "why": "Whether the installed plugin's hook holds a marked session: a review session, and a scout Projects starts."
+  },
+  {
     "original": "mods/backlog-reviews/reviews-poll.js",
     "copies": [
       "mods/backlog-topbar/reviews-poll.js"

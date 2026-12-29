@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FILE, INSTALLED, GRANTED, backlogWith, client as backlogClient, lockSettings, machine, saved } from "../../tests/fixtures/backlog-machine.mjs";
 import {
-  agentIdsOf, awaitsValidation, claudeFoldersFrom, claudeProjectFolder, dueEntries, rereads, currentStage, duration, entryAgents, entryChildren, entryRow, followedAddress, hasContent, isManager,
+  NO_PLAN, NO_RUN, agentIdsOf, awaitsValidation, claudeFoldersFrom, claudeProjectFolder, dueEntries, rereads, currentStage, duration, entryAgents, entryChildren, entryRow, followedAddress, hasContent, isManager,
   labelledSession, ownRun, pickRun, planEntries, planTagOf, runView, sessionCwd, sessionKind, stageMark, stageNote, worktreeKey,
   currentStepIndex, elapsedOf, executionChips, kindOf, pullRequestOf, pullRequestRef, recentMoves, runLine, runMark, slicesOf, statusChip, stepsOf,
 } from "./delivery.js";
@@ -155,10 +155,13 @@ test("recognises a plan by its tab title or its launch argv, both execute-plan f
   assert.equal(planTagOf({ argv: ["claude", "fix the bug"] }, "a task"), null);
 });
 
-test("names a session a project manager, a plan or a task", () => {
+test("names a session a project manager, a scout, a plan or a task, and says why one shows no run", () => {
   const pm = { labels: { "backlog.agent": "project-manager" }, argv: [] };
   assert.equal(isManager(pm), true);
   assert.deepEqual(sessionKind(pm, null, 0), { kind: "manager" });
+  assert.deepEqual(sessionKind({ labels: { "backlog.agent": "scout" }, argv: [] }, null, 0), { kind: "scout" });
+  assert.deepEqual([Object.keys(NO_PLAN), Object.keys(NO_RUN)], [["manager", "scout", "task"], ["manager", "scout", "plan"]]);
+  assert.deepEqual([NO_PLAN.scout, NO_RUN.scout], ["A scout runs no plan.", "A scout runs no delivery flow."]);
   assert.deepEqual(sessionKind({ argv: PLAN_ARGV }, null, 0), { kind: "plan", tag: "+orchestrator-pm-roles" });
   // A session with entry children heads a plan even when neither title nor argv says so.
   assert.deepEqual(sessionKind({ argv: [] }, "plain", 2), { kind: "plan", tag: null });

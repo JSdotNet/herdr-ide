@@ -17,8 +17,8 @@ export const AGENT_FOLDERS = Object.freeze([
 export const dialogAgents = (skills) => AGENT_FOLDERS.map((a) => withSkill(a, skills));
 
 // Who runs a job, as accountFor takes it: an agent's key, or the project manager of each repository
-// with an account of its own, and of every other one.
-const runners = (job, settings) => (job === "manager"
+// with an account of its own, and of every other one, whose account a scout takes too.
+const runners = (job, settings) => (job === "manager" || job === "scout"
   ? [null, ...Object.keys(settings.repositories)].map((repository) => ({ who: "project-manager", repository }))
   : [{ who: AGENT_FOLDERS.find((a) => a.job === job).key, repository: null }]);
 

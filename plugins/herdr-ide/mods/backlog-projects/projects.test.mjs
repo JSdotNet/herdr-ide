@@ -9,7 +9,8 @@ import { skillsFrom } from "./sources-settings.js";
 import { NEW_SESSION_COMMAND } from "../backlog-area/buttons.js";
 import { NEW_SESSION_FOLDER as TAKEN_FOLDER } from "../backlog-sessions/sessions.js";
 import { settingsFrom } from "./agent-settings.js";
-import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, RANK, REPOSITORY_LABEL, UNREAD, agentSkillsOf, deliveryStateOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, reasonOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, sessionIdOf, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, managersFound, ownerNameOf, planTagOf, progressOf, providerIconOf, providerOf, pullRequestLook, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
+import { HEADS, MANAGER, headLabels, headRowOf, headStartArguments, headStopCommand, headTabName, headsFound } from "./group-heads.js";
+import { AGENT_LABEL, AGENT_SKILLS, ENTRY_LABEL, isAgentTerminal, MANAGER_KEY, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, RANK, REPOSITORY_LABEL, UNREAD, agentSkillsOf, deliveryStateOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, reasonOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, sessionIdOf, startedTerminal, withStarts, withoutStart, cloneFolderOf, markedRead, unreadOf, groupsOf, isManager, ownerNameOf, planTagOf, progressOf, providerIconOf, providerOf, pullRequestLook, repositoryOf, segmentsOf, stateOf, toggled } from "./projects.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -213,28 +214,28 @@ test("a group with no project manager reads null, and a finished one is not its 
 });
 
 test("a project manager starts in its clone, under /loop, labelled for its repository", () => {
-  const args = managerStartArguments({ repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1" });
+  const args = headStartArguments(MANAGER, { repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1" });
   assert.equal(args.name, "PM Backlog");
   assert.equal(args.folder, "D:/Repos/Backlog");
   assert.equal(args.task, "/loop /backlog-herdr:project-manager JSdotNet/Backlog");
   assert.deepEqual(args.argv.slice(-6), ["-File", "L.ps1", "--session-id", "t-1", "--permission-mode", "auto"]);
-  assert.equal(managerTabName("JSdotNet/Backlog"), "PM Backlog");
-  assert.deepEqual(managerLabels({ repository: "JSdotNet/Backlog", transcriptId: "t-1" }), ["backlog.agent=project-manager", "backlog.repository=JSdotNet/Backlog", "claude.session=t-1"]);
+  assert.equal(headTabName(MANAGER, "JSdotNet/Backlog"), "PM Backlog");
+  assert.deepEqual(headLabels(MANAGER, { repository: "JSdotNet/Backlog", transcriptId: "t-1" }), ["backlog.agent=project-manager", "backlog.repository=JSdotNet/Backlog", "claude.session=t-1"]);
 });
 
 test("a project manager launches with the long-running agents' profile the person set, never bypassPermissions", () => {
   const file = "C:/Users/you/.config/herdr-app/backlog/plugin-cache-read.json";
-  const args = managerStartArguments({ repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "auto", pluginCache: true }, pluginCacheFile: file });
+  const args = headStartArguments(MANAGER, { repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "auto", pluginCache: true }, pluginCacheFile: file });
   assert.equal(args.folder, "D:/Repos/Backlog");
   assert.deepEqual(args.argv.slice(-6), ["--session-id", "t-1", "--permission-mode", "auto", "--settings", file]);
-  const bypass = managerStartArguments({ repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "bypassPermissions" } });
+  const bypass = headStartArguments(MANAGER, { repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "bypassPermissions" } });
   assert.deepEqual(bypass.argv.slice(-2), ["--permission-mode", "auto"]);
 });
 
 test("a project manager runs under its account's config folder, given first; none for Default", () => {
-  const args = managerStartArguments({ repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "auto" }, configDir: "D:/claude-work" });
+  const args = headStartArguments(MANAGER, { repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "auto" }, configDir: "D:/claude-work" });
   assert.deepEqual(args.argv.slice(-6), ["--session-id", "t-1", "--config-dir", "D:/claude-work", "--permission-mode", "auto"]);
-  const none = managerStartArguments({ repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", configDir: null });
+  const none = headStartArguments(MANAGER, { repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", configDir: null });
   assert.deepEqual(none.argv.slice(-4), ["--session-id", "t-1", "--permission-mode", "auto"]);
 });
 
@@ -252,34 +253,34 @@ test("a group's head row: its project manager, else Start only for a clone with 
   const running = { repository: "Backlog", rows: [], manager: { address: "m1", stopped: false } };
   const stopped = { repository: "Backlog", rows: [], manager: { address: "m1", stopped: true } };
   const none = { repository: "Backlog", rows: [], manager: null };
-  const row = (skill) => [running, stopped, none].map((group) => managerRowOf(group, "JSdotNet/Backlog", skill));
-  const without = (skill) => [running, stopped, none].map((group) => managerRowOf(group, null, skill));
+  const row = (skill) => [running, stopped, none].map((group) => headRowOf(group.manager, "JSdotNet/Backlog", skill));
+  const without = (skill) => [running, stopped, none].map((group) => headRowOf(group.manager, null, skill));
   const start = { value: "backlog-herdr:project-manager", chosen: false };
-  assert.deepEqual(row({ ...start, found: true }), ["manager", "manager", "start"]);
-  assert.deepEqual(without({ ...start, found: true }), ["manager", "manager", null]);
-  assert.deepEqual(row({ ...start, found: false }), ["manager", null, null], "a running one keeps its row and its Stop");
-  assert.deepEqual(row({ value: "acme:pm", chosen: true, found: false }), ["manager", "missing", "missing"]);
-  assert.deepEqual(without({ value: "acme:pm", chosen: true, found: false }), ["manager", "missing", null]);
-  assert.deepEqual(row({ value: "off", chosen: true, found: false }), ["manager", null, null]);
+  assert.deepEqual(row({ ...start, found: true }), ["running", "start", "start"]);
+  assert.deepEqual(without({ ...start, found: true }), ["running", "start", null]);
+  assert.deepEqual(row({ ...start, found: false }), ["running", null, null], "a running one keeps its row and its Stop");
+  assert.deepEqual(row({ value: "acme:pm", chosen: true, found: false }), ["running", "missing", "missing"]);
+  assert.deepEqual(without({ value: "acme:pm", chosen: true, found: false }), ["running", "missing", null]);
+  assert.deepEqual(row({ value: "off", chosen: true, found: false }), ["running", null, null]);
 });
 
 test("a project manager starts the skill the person set, a bare name too", () => {
-  const task = (skill) => managerStartArguments({ repository: "a/b", skill, folder: "D:/b", launcher: "l", transcriptId: "t" }).task;
+  const task = (skill) => headStartArguments(MANAGER, { repository: "a/b", skill, folder: "D:/b", launcher: "l", transcriptId: "t" }).task;
   assert.equal(task("herdr-ide:project-manager"), "/loop /herdr-ide:project-manager a/b");
   assert.equal(task("my-pm"), "/loop /my-pm a/b");
 });
 
-test("managersFound looks in each repository's own account folder, and a read that says nothing changes no answer", async () => {
+test("headsFound looks in each repository's own account folder, and a read that says nothing changes no answer", async () => {
   const settings = settingsFrom({ accounts: [{ id: "work", name: "Work", provider: "claude", configDir: "D:/claude-work" }], repositories: { "acme/webshop": "work" } }, { home: "C:/Users/you" });
   const SKILL = "backlog-herdr:project-manager";
   const listing = (id) => JSON.stringify({ version: 2, plugins: { [id]: [{ installPath: `C:/cache/${id}` }] } });
   const read = async (files, { previous, skill = SKILL } = {}) => {
     const asked = [];
-    const got = await managersFound(["JSdotNet/Backlog", "JSdotNet/Other", "acme/webshop"], skill, settings, {
+    const got = await headsFound(["JSdotNet/Backlog", "JSdotNet/Other", "acme/webshop"], { manager: { value: skill }, scout: { value: "off" } }, [], settings, {
       home: "C:\\Users\\you\\", previous, exists: (file) => file.startsWith("C:/cache/backlog-herdr@"),
       readText: (file) => { asked.push(file); return files[file] ?? null; },
     });
-    return { asked, held: got, got: Object.fromEntries([...got].map(([repository, { found }]) => [repository, found])) };
+    return { asked, held: got, got: Object.fromEntries([...got].map(([key, { found }]) => [key.replace(/^manager:/, ""), found])) };
   };
   const mine = "C:/Users/you/.claude/plugins/installed_plugins.json";
   const work = "D:/claude-work/plugins/installed_plugins.json";
@@ -417,20 +418,18 @@ test("an error line: a plain string becomes { tone, text }, so the view never re
 });
 
 test("every error the view sets is a { tone, text } line", () => {
-  const main = fs.readFileSync(path.join(HERE, "main.js"), "utf8");
-  const assigned = [...main.matchAll(/this\.error = ([^;]+);/g)].map((m) => m[1].trim());
+  const drawn = ["main.js", "head-rows.js"].map((file) => fs.readFileSync(path.join(HERE, file), "utf8")).join("\n");
+  const assigned = [...drawn.matchAll(/\b(?:this|view)\.error = ([^;]+);/g)].map((m) => m[1].trim());
   for (const value of assigned) assert.ok(value === "null" || value.startsWith("{ tone:") || value.startsWith("errorLineOf("), `this.error = ${value}`);
 });
 
-test("the project manager's row carries its clipboard glyph, shipped beside the mod", () => {
-  assert.ok(fs.existsSync(path.join(HERE, "clipboard.svg")));
-  const main = fs.readFileSync(path.join(HERE, "main.js"), "utf8");
-  assert.match(main, /svg\("mods\/backlog-projects\/clipboard\.svg"\)/);
-  assert.equal(main.match(/this\.managerIcon\(/g)?.length, 2);
+test("each head row carries its own glyph, shipped beside the mod", () => {
+  assert.deepEqual(HEADS.map((head) => head.icon), ["clipboard", "scout"]);
+  for (const { icon } of HEADS) assert.ok(fs.existsSync(path.join(HERE, `${icon}.svg`)), icon);
 });
 
 test("a project manager under Default chosen on purpose passes the launcher's --default-account", () => {
-  const args = managerStartArguments({ repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "auto" }, configDir: null, defaultAccount: true });
+  const args = headStartArguments(MANAGER, { repository: "JSdotNet/Backlog", skill: "backlog-herdr:project-manager", folder: "D:/Repos/Backlog", launcher: "L.ps1", transcriptId: "t-1", profile: { mode: "auto" }, configDir: null, defaultAccount: true });
   assert.deepEqual(args.argv.slice(-5), ["--session-id", "t-1", "--default-account", "--permission-mode", "auto"]);
 });
 
@@ -478,24 +477,27 @@ test("a start whose terminal already lists is that row: no Starting row, and the
 });
 
 test("the project manager's Stop closes its tab, else kills its terminal; nothing without one", () => {
-  assert.deepEqual(managerStopCommand({ address: "t7", tab: "tab-4" }), { command: "tab.close", args: { id: "tab-4" } });
-  assert.deepEqual(managerStopCommand({ address: "t7", tab: null }), { command: "terminal.kill", args: { terminal: "t7" } });
-  assert.equal(managerStopCommand({ tab: "tab-4" }), null);
-  assert.equal(managerStopCommand(null), null);
+  assert.deepEqual(headStopCommand({ address: "t7", tab: "tab-4" }), { command: "tab.close", args: { id: "tab-4" } });
+  assert.deepEqual(headStopCommand({ address: "t7", tab: null }), { command: "terminal.kill", args: { terminal: "t7" } });
+  assert.equal(headStopCommand({ tab: "tab-4" }), null);
+  assert.equal(headStopCommand(null), null);
 });
 
-test("the project manager's row: play and stop icon buttons shipped beside the mod, a spinner while starting, no PM pill", () => {
-  for (const glyph of ["play", "stop"]) assert.ok(fs.existsSync(path.join(HERE, `${glyph}.svg`)), `${glyph}.svg`);
+test("a head's row: play and stop icon buttons shipped beside the mod, a spinner while starting, no PM pill", () => {
+  for (const glyph of ["play", "stop", ...HEADS.map((head) => head.icon)]) assert.ok(fs.existsSync(path.join(HERE, `${glyph}.svg`)), `${glyph}.svg`);
   const main = fs.readFileSync(path.join(HERE, "main.js"), "utf8");
-  assert.match(main, /svg\("mods\/backlog-projects\/play\.svg"\)/);
-  assert.match(main, /svg\("mods\/backlog-projects\/stop\.svg"\)/);
-  assert.match(main, /svg\("mods\/workspace-chrome\/spinner\.svg"\)\.size\(12\)\.spin\(900\), "Starting the project manager", true\)/);
-  assert.match(main, /`stop-manager-\$\{group\.repository\}`[^\n]*"Stop the project manager: closes its tab"/);
-  assert.match(main, /`start-manager-\$\{group\.repository\}`[^\n]*"Start the project manager"/);
+  const rows = fs.readFileSync(path.join(HERE, "head-rows.js"), "utf8");
+  assert.match(rows, /svg\("mods\/backlog-projects\/play\.svg"\)/);
+  assert.match(rows, /svg\("mods\/backlog-projects\/stop\.svg"\)/);
+  assert.match(rows, /svg\("mods\/workspace-chrome\/spinner\.svg"\)\.size\(12\)\.spin\(900\), `Starting the \$\{head\.name\}`, true\)/);
+  assert.match(rows, /`stop-\$\{id\}`[^\n]*`Stop the \$\{head\.name\}: closes its tab`/);
+  assert.match(rows, /`start-\$\{id\}`[^\n]*`Start the \$\{head\.name\}`/);
   assert.match(main, /\.tooltip\(label\)\s*\.accessibility_label\(label\)/);
-  assert.match(main, /managerStopCommand\(group\.manager\)/);
-  assert.doesNotMatch(main, /child\("PM"\)/);
-  assert.doesNotMatch(main, /\.child\(starting \? "Starting" : "Start"\)/);
+  assert.match(rows, /headStopCommand\(group\[head\.key\]\)/);
+  for (const text of [main, rows]) {
+    assert.doesNotMatch(text, /child\("PM"\)/);
+    assert.doesNotMatch(text, /\.child\(starting \? "Starting" : "Start"\)/);
+  }
 });
 
 test("a group's header carries a + that opens New session on its clone, and no session count", () => {
@@ -720,11 +722,14 @@ test("the view draws each delivery state's dot, the parked one in the brand yell
   assert.match(main, /\["pr", "view", "--json", "number,state,isDraft,baseRefName"\]/);
 });
 
-test("a repository's + and its project manager's button show on hover only, the starting spinner always", () => {
+test("a repository's + and its heads' buttons show on hover only, the starting spinner always", () => {
   const main = fs.readFileSync(path.join(HERE, "main.js"), "utf8");
-  assert.equal(main.match(/hoverItem\(h_flex\(\)\.id\(id\), this, id\)/g)?.length, 2);
-  assert.match(main, /"Stop the project manager: closes its tab", shown\)/);
-  assert.match(main, /"Start the project manager", shown\)/);
+  const rows = fs.readFileSync(path.join(HERE, "head-rows.js"), "utf8");
+  assert.match(main, /hoverItem\(h_flex\(\)\.id\(id\), this, id\)/);
+  assert.match(rows, /hoverItem\(h_flex\(\)\.id\(id\), view, id\)/);
+  assert.match(rows, /shown = view\.hovered === id;/);
+  assert.match(rows, /`Stop the \$\{head\.name\}: closes its tab`, shown\)/);
+  assert.match(rows, /`Start the \$\{head\.name\}`, shown\)/);
   assert.match(main, /"New session", this\.hovered === id\)/);
   assert.match(main, /hoverButton\(button\(div\(\)\.id\(id\)\), shown\)/);
 });

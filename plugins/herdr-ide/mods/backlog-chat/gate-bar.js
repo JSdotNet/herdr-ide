@@ -4,7 +4,7 @@
 import { approvalRoute, gateCallout, sessionKind } from "./gate.js";
 
 // Whether a session can have a gate of its own: a plan session's belong to its entries, and a project
-// manager runs no flow. `agent` is herdr's AgentInfo, `all` its terminals().
+// manager or a scout runs no flow. `agent` is herdr's AgentInfo, `all` its terminals().
 export function ownsGate(all, address, agent) {
   const terminal = all.find((t) => t.address === address);
   const title = [agent?.tab_name, agent?.title].find((x) => /:execute-plan/.test(String(x ?? ""))) ?? null;

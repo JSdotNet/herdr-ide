@@ -1,8 +1,6 @@
 // The Projects part of the menu column (layouts/backlog.json, design artboard MenuProjects): one
 // folding group per repository, whose header carries a + that opens New session on its clone. First
-// in a group is its project-manager row — the tab running the skill the person set under /loop (local
-// ADR 0094 §16), or Start while none runs, the repository is a clone with a GitHub origin and that
-// skill is found in the Claude folder it would start under; a folder with neither has no such row — then the
+// in a group are its project manager's and its scout's row (./head-rows.js), then the
 // sessions working there, ordered by their delivery state: needs you, running, parked, idle,
 // landed, ended (./projects.js deliveryStateOf), each row's dot in its state's colour with the
 // reason as its tooltip. A plan session (the parent execute-plan starts its entry
@@ -30,14 +28,12 @@ import { v_flex, h_flex } from "gpui-base";
 import { exists, readdir, readFile } from "fs/promises";
 import { agents, appHome, checking, exec, hc, home, layout, openOverlay, props, readTextFile, run, setShared, shared, spaces, terminals, theme, window as app } from "herdr";
 import { claudeFiles } from "./claude-files.js";
-import { foundOf, skillWarning } from "./installed-plugins.js";
-import { managerProfile, managerSkills } from "./manager-start.js";
+import { HeadRows } from "./head-rows.js";
 import { MergedEntries, freshnessOf, readPlan } from "./plan-file.js";
 import { RunFiles } from "./runs.js";
 import { badge, button, colors, fonts, hoverButton, hoverItem, message, palette, row as rowStyle, sectionHeader, state } from "./backlog-theme.js";
 import { labelledSession, worktreeKey } from "./run-state.js";
-import { OFF } from "./sources-settings.js";
-import { AGENT_LABEL, NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, UNREAD, agentSkillsOf, cloneFolderOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, managerLabels, managerRowOf, managerStartArguments, managerStopCommand, managerTabName, markedRead, newTranscriptId, ownerNameOf, progressOf, providerIconOf, pullRequestLook, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
+import { NEW_SESSION_FOLDER, OPEN_NEW_SESSION, PENDING_STARTS, UNREAD, agentSkillsOf, cloneFolderOf, duePullRequests, dueWorktrees, errorLineOf, ownRun, pullRequestOf, inPlan, pendingPickOf, pendingStarts, pickAfterClaim, startedTerminal, withStarts, withoutStart, groupsOf, markedRead, ownerNameOf, progressOf, providerIconOf, pullRequestLook, repositoryOf, segmentsOf, toggled, unreadOf } from "./projects.js";
 import { unexpectedOf } from "./unexpected.js";
 
 // Reports a bug of this mod that one of its catch blocks holds.
@@ -64,9 +60,8 @@ const POLL_MS = 30_000;
 const LIST_MAX = 4;
 const PR_MAX = 2;
 const PR_MS = 120_000;
-// A project manager's Start: its tab is looked for this long, then its agent watched this long to pin it.
+// A New session's terminal is looked for this long.
 const START_MS = 30_000;
-const PIN_MS = 120_000;
 // A state's dot: the palette key of its colour. Parked takes the brand yellow, the plan bar's "in a
 // session" mark (dotColor); herdr's own states stand until a row's runs are read.
 const DOT = { needs: "blocked", running: "working", working: "working", starting: "working", idle: "idle", landed: "done", done: "done", ended: "dim" };
@@ -124,18 +119,13 @@ export default class Projects extends View {
     this.clones = new Map();
     // repository name → its origin's GitHub owner/name, else null; a clone being asked is absent.
     this.origins = new Map();
-    // The skill each job runs, and per GitHub owner/name whether the project manager's was found
-    // where it starts; the repositories looked at.
-    this.jobs = managerSkills({ repositories: () => this.repositories(), claudeFs, failed: unexpected });
-    this.managersRead = new Set();
-    // repository name → a project manager's Start in progress:
-    // { since, tabs (ids before it), phase: "tab" | "label" | "pin", address, transcriptId, repository }.
-    this.pending = new Map();
-    this.claiming = false;
+    // Each group's project manager and scout; the repositories whose skills were looked for.
+    this.heads = new HeadRows(this, { claudeFs, measures: { height: ROW_H, left: ROW_PL, gap: ROW_GAP }, failed: unexpected });
+    this.headsRead = new Set();
     // The New session starts being labelled, by transcript id.
     this.labelling = new Set();
     this.error = null;
-    // The id of the hovered repository or project manager row, whose icon buttons show.
+    // The id of the hovered repository or head row, whose icon buttons show.
     this.hovered = null;
     // plan tag → { file, busy }, `file` as readPlan answers it; a tag being read keeps its last one.
     this.plans = new Map();
@@ -158,7 +148,7 @@ export default class Projects extends View {
     if (again) this.polledAt = Date.now();
     const groups = this.groups();
     this.readPlans(cx, groups, again);
-    this.readManagers(cx);
+    this.readHeads(cx);
     const listed = this.listedTerminals(groups);
     this.readRuns(cx, listed);
     this.readPullRequests(cx, this.listedTerminals(groups, true));
@@ -268,22 +258,16 @@ export default class Projects extends View {
 
   // Reads the started skills again when due (./job-skills.js), at once for a repository not looked at
   // yet; redraws when an answer changed.
-  readManagers(cx) {
-    const force = this.repositories().some((r) => !this.managersRead.has(r));
-    if (checking() || (!force && !this.jobs.due())) return;
-    this.managersRead = new Set(this.repositories());
-    cx.spawn(async (cx) => { if (await this.jobs.refresh(force)) cx.notify(); });
+  readHeads(cx) {
+    const force = this.repositories().some((r) => !this.headsRead.has(r));
+    if (checking() || (!force && !this.heads.jobs.due())) return;
+    this.headsRead = new Set(this.repositories());
+    cx.spawn(async (cx) => { if (await this.heads.jobs.refresh(force)) cx.notify(); });
   }
 
   // The clones' GitHub owner/names known so far.
   repositories() {
     return [...new Set([...this.origins.values()].filter(Boolean))];
-  }
-
-  // The project manager's skill for a clone, as managerRowOf takes it.
-  managerSkill(name) {
-    const { value, chosen } = this.jobs.skills.manager;
-    return { value, chosen, found: foundOf(this.jobs.found, this.origins.get(name), value) === true };
   }
 
   // The menu's groups. A row reads its worktree's runs — its own, by ownRun — and pull request once
@@ -295,7 +279,7 @@ export default class Projects extends View {
       reporting: new Set(reported.keys()),
       waiting: shared(NEEDS_YOU),
       repoOf: (t) => this.repoOf(t),
-      agentSkills: agentSkillsOf(this.jobs.skills),
+      agentSkills: agentSkillsOf(this.heads.jobs.skills),
       facts: (t) => {
         const worktree = this.worktreeOf(t);
         const held = worktree ? this.runs.get(worktree) : null;
@@ -352,7 +336,7 @@ export default class Projects extends View {
   }
 
   // A session, plan or sub-session row's right-click: the session menu (backlog-sessions) at the
-  // pointer, about the row's tab under its own name. The project manager's row opens none.
+  // pointer, about the row's tab under its own name. A head row opens none.
   menu(row) {
     const tab = row.tab ? this.tabsById().get(row.tab) : null;
     const terminal = terminals().find((t) => t.address === row.address) ?? null;
@@ -367,106 +351,6 @@ export default class Projects extends View {
     return div().id(`unread-${row.address}`).w(6).h(6).rounded(3).flex_none().bg(t.accent).tooltip("Unread");
   }
 
-  // Opens the repository's project-manager tab in its clone folder, labelled so its group finds it
-  // again and pinned once it reports (local ADR 0094 §16). Its owner/name is its origin's, as
-  // resolveOrigin cached it. The skill is the one set by then: off, or not found, starts nothing.
-  startManager(group, cx) {
-    const name = group.repository;
-    if (this.pending.has(name)) return;
-    const folder = this.clones.get(name);
-    if (!folder) {
-      this.error = { tone: "warning", text: `No clone folder is known for ${name} yet.` };
-      return;
-    }
-    const repository = this.origins.get(name);
-    if (!repository) {
-      this.error = { tone: "warning", text: `${name} has no GitHub origin to manage.` };
-      return;
-    }
-    this.error = null;
-    const start = { since: Date.now(), tabs: new Set(this.tabsById().keys()), phase: "tab", address: null, transcriptId: newTranscriptId(), repository };
-    this.pending.set(name, start);
-    cx.spawn(async (cx) => {
-      await this.jobs.refresh(true);
-      const { value: skill, found } = this.managerSkill(name);
-      if (skill === OFF || !found) {
-        this.pending.delete(name);
-        if (skill !== OFF) this.error = { tone: "warning", text: skillWarning(skill) };
-        cx.notify();
-        return;
-      }
-      const launcher = props()?.launcher ?? `${appHome()}/bin/start-claude.ps1`;
-      const { profile, pluginCacheFile, configDir, defaultAccount, warning } = await managerProfile(repository);
-      if (warning) this.error = errorLineOf(warning, "warning");
-      // Looked for only from here: the tab is requested right after.
-      start.tabs = new Set(this.tabsById().keys());
-      start.since = Date.now();
-      run("tab.new", managerStartArguments({ repository, skill, folder, launcher, transcriptId: start.transcriptId, profile, pluginCacheFile, configDir, defaultAccount }));
-      if (!this.claiming) {
-        this.claiming = true;
-        cx.timer.after(1_000, (cx) => this.claimLoop(cx));
-      }
-      cx.notify();
-    });
-  }
-
-  // Stops the group's running project manager: a Start still being claimed is dropped, and its tab
-  // closed (terminal killed when the tab is not known), so the row offers Start again.
-  stopManager(group) {
-    this.error = null;
-    this.pending.delete(group.repository);
-    const stop = managerStopCommand(group.manager);
-    if (stop) run(stop.command, stop.args);
-  }
-
-  claimLoop(cx) {
-    this.claim(cx);
-    if (this.pending.size > 0) cx.timer.after(1_000, (cx) => this.claimLoop(cx));
-    else this.claiming = false;
-    cx.notify();
-  }
-
-  // A Start's tab is the new one named for the project manager: its terminal is labelled, then
-  // pinned once its agent reports, as the Agents mod pins its agents.
-  claim(cx) {
-    const all = terminals();
-    const reporting = new Map(agents().map((a) => [a.address, a]));
-    const now = Date.now();
-    for (const [name, start] of this.pending) {
-      if (start.phase === "tab") {
-        const tab = [...this.tabsById().values()].find((t) => !start.tabs.has(t.id) && t.name === managerTabName(start.repository));
-        const terminal = tab ? all.find((t) => t?.state === "live" && t.labels?.["herdr.tab"] === tab.id && !t.labels?.[AGENT_LABEL]) : null;
-        if (!terminal) {
-          if (now - start.since > START_MS) {
-            this.pending.delete(name);
-            this.error = { tone: "error", text: `The project manager for ${name} started, but its terminal was not found to label.` };
-          }
-          continue;
-        }
-        start.phase = "label";
-        start.address = terminal.address;
-        cx.spawn(async (cx) => {
-          const labelled = await hc(["label", terminal.address, ...managerLabels(start)]).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
-          if (labelled.code === 0) {
-            start.phase = "pin";
-            this.error = null;
-          } else {
-            this.pending.delete(name);
-            this.error = { tone: "error", text: `Could not label the project manager's terminal ${terminal.address}: ${(labelled.stderr ?? "").trim()}` };
-          }
-          cx.notify();
-        });
-      } else if (start.phase === "pin") {
-        const reported = reporting.get(start.address);
-        if (reported?.pinned || now - start.since > PIN_MS) this.pending.delete(name);
-        else if (reported && !(now - (start.pinnedAt ?? 0) < 5_000)) {
-          start.pinnedAt = now;
-          run("terminal.pin", { terminal: start.address, pinned: true });
-        }
-      }
-    }
-  }
-
   // The New session starts backlog-sessions handed on (`backlog.pendingStarts`): each one's new
   // terminal is labelled with its conversation and selected in the menu, so Backlog lists it and the
   // Session area follows it, whether or not the New session view still shows. One not found within START_MS
@@ -479,9 +363,9 @@ export default class Projects extends View {
     const windows = (app()?.platform ?? "windows") === "windows";
     for (const start of list) {
       if (this.labelling.has(start.transcriptId)) continue;
-      // A project manager starting at the same time is never taken for it: without an argv to
+      // A project manager or scout starting at the same time is never taken for it: without an argv to
       // match, a start waits until none is.
-      const terminal = startedTerminal(start, { tabs, terminals: all, windows, fallback: this.pending.size === 0, agentSkills: agentSkillsOf(this.jobs.skills) });
+      const terminal = startedTerminal(start, { tabs, terminals: all, windows, fallback: this.heads.pending.size === 0, agentSkills: agentSkillsOf(this.heads.jobs.skills) });
       if (!terminal) {
         if (Date.now() - (start.since || 0) > START_MS) {
           setShared(PENDING_STARTS, withoutStart(shared(PENDING_STARTS), start.transcriptId));
@@ -520,53 +404,9 @@ export default class Projects extends View {
     return withStarts(groups, shared(PENDING_STARTS), {
       pick,
       repoOf: (folder) => this.repos.get(folder) || repositoryOf(folder),
-      terminalOf: (start) => startedTerminal(start, { tabs, terminals: all, windows, fallback: this.pending.size === 0, agentSkills: agentSkillsOf(this.jobs.skills) })
+      terminalOf: (start) => startedTerminal(start, { tabs, terminals: all, windows, fallback: this.heads.pending.size === 0, agentSkills: agentSkillsOf(this.heads.jobs.skills) })
         ?? all.find((t) => t?.state === "live" && t.labels?.["claude.session"] === start.transcriptId) ?? null,
     });
-  }
-
-  // The group's head row: its project manager, opened on a click, or Start while none runs, the
-  // repository has a GitHub origin and the project manager's skill is found; else no row. A skill the
-  // person set that is not found says so in place of Start.
-  manager(t, group, selected) {
-    const skill = this.managerSkill(group.repository);
-    const row = managerRowOf(group, this.origins.get(group.repository), skill);
-    if (!row) return null;
-    const m = group.manager;
-    const id = `manager-${group.repository}`;
-    const shown = this.hovered === id;
-    const head = hoverItem(h_flex().id(id), this, id)
-      .h(ROW_H)
-      .pl(ROW_PL)
-      .pr(8)
-      .gap(ROW_GAP)
-      .items_center()
-      .rounded(6);
-    if (m && !m.stopped) {
-      return head
-        .when(m.address === selected, (el) => el.bg(t.selected))
-        .hover((s) => s.bg(m.address === selected ? t.selected : t.hover))
-        .on_click(() => this.open(m))
-        .child(this.dot(t, m))
-        .child(this.managerIcon(t.foreground))
-        .child(div().flex_1().truncate().font_semibold().child("Project manager"))
-        .when(m.needs, (el) => el.child(this.badge(t)))
-        .child(this.iconButton(`stop-manager-${group.repository}`, svg("mods/backlog-projects/stop.svg").size(12), "Stop the project manager: closes its tab", shown)
-          .on_click((_e, cx) => { cx.stop_propagation(); this.stopManager(group); cx.notify(); }));
-    }
-    const starting = this.pending.has(group.repository);
-    return head
-      .child(div().w(8).h(8).rounded(4).flex_none().bg(starting ? t.working : t.dim))
-      .child(this.managerIcon(t.muted))
-      .child(div().flex_1().truncate().text_color(t.muted).child(m && !starting ? "Project manager stopped" : "Project manager"))
-      .child(row === "missing" ? this.notFound(t, group, skillWarning(skill.value)) : starting
-        ? this.iconButton(`start-manager-${group.repository}`, svg("mods/workspace-chrome/spinner.svg").size(12).spin(900), "Starting the project manager", true)
-        : this.iconButton(`start-manager-${group.repository}`, svg("mods/backlog-projects/play.svg").size(12), "Start the project manager", shown)
-          .on_click((_e, cx) => { cx.stop_propagation(); this.startManager(group, cx); cx.notify(); }));
-  }
-
-  notFound(t, group, why) {
-    return div().id(`missing-manager-${group.repository}`).flex_none().text_size(11).text_color(t.blocked).tooltip(why).accessibility_label(why).child("skill not found");
   }
 
   // Opens New session on the group's clone; with no clone known, on the folder it would offer anyway.
@@ -587,11 +427,6 @@ export default class Projects extends View {
       .tooltip(label)
       .accessibility_label(label)
       .child(glyph);
-  }
-
-  // The project manager's glyph, coloured as its row's title.
-  managerIcon(color) {
-    return div().w(14).flex_none().text_color(color).child(svg("mods/backlog-projects/clipboard.svg").size(14));
   }
 
   // A row's state dot in its state's colour, the reason for it as its tooltip.
@@ -718,9 +553,8 @@ export default class Projects extends View {
       .child(this.iconButton(`new-session-${group.repository}`, svg("mods/backlog-projects/new.svg").size(12), this.clones.has(group.repository) ? `New session in ${group.repository}` : "New session", this.hovered === id)
         .on_click((_e, cx) => { cx.stop_propagation(); this.newSession(group); cx.notify(); }));
     if (!open) return [head];
-    const manager = this.manager(t, group, selected);
     const starts = (group.starting ?? []).map((s) => this.starting(t, s));
-    return [head, ...(manager ? [manager] : []), ...starts, ...group.rows.flatMap((r) => (r.plan ? this.plan(t, r, selected) : [this.session(t, r, ROW_PL, selected)]))];
+    return [head, ...this.heads.rows(t, group, selected), ...starts, ...group.rows.flatMap((r) => (r.plan ? this.plan(t, r, selected) : [this.session(t, r, ROW_PL, selected)]))];
   }
 
   render(_cx) {
