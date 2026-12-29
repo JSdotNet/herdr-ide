@@ -301,7 +301,10 @@ While [Stop all](#pickup-quotas) is on, each answers `{ "stopAll": true }` and w
   Verify not `passed` since the last Implement.
 - **The proof:** no `trace.json` of the run's own Spec Check, one of another branch, commit or base, or a spec
   it marks that is not `passed` or carries an error.
-- **An unchaptered criterion** recorded by Scope or the ready check.
+- **An unchaptered criterion** recorded by Scope or the ready check. It is an
+  acceptance criterion that no devbook chapter states. The runner lists them in `unchaptered` of `complete_step`,
+  `[]` for none; an output that plainly names one, as in `Unchaptered: it sorts`, holds the gate all the same.
+  Without that list, words that do not plainly say there is none hold the gate.
 - **What it cannot tell:** a worktree, branch, target or change it cannot read, or work not committed.
 
 The judge starts in a fresh context, on the judge model of the Factory tab, with `assets/gate-judge.md`. Its
@@ -356,6 +359,7 @@ order go:
 2. the worktree, with `git worktree remove`;
 3. its tab, or only its terminal when others share the tab.
 
+No Backlog entry changes: moving a merged one to Done is Backlog's project manager's work, not this one's.
 The branch stays. Nothing is forced, and when one of the first two fails the next ones wait for a later round.
 **Files that git ignores go with the worktree**, such as `node_modules` and a local `.env`, as with any `git worktree remove`.
 
@@ -423,7 +427,7 @@ session's Claude folder.
 | Gate | Who answers | `wait_gate` |
 | --- | --- | --- |
 | `notification`, mode `inform` | Nobody | `{ sent: true }` at once |
-| `dependencies`, `no-impediment`, `pr-checks`, `in-iteration` | The project manager | `{ cleared: true }` on its decision; `{ parked: true }` once the gate's `timeout` has passed |
+| `dependencies`, `no-impediment`, `pr-checks`, `in-iteration` | The project manager. This plugin's own clears `pr-checks` alone and names the others for the person | `{ cleared: true }` on its decision; `{ parked: true }` once the gate's `timeout` has passed |
 | `personal-validation`, handed over | The project manager | Its decision, `by: stand-in`, with its provider, its model and `delegated`: every session of the repository, since the time of the switch |
 | `personal-validation` otherwise, `approval`, `notification` in mode `ask` | The person | `{ pending: true }` at once, until `decide_gate`; a refusal in a session marked [unattended](#pull-requests) |
 
@@ -437,14 +441,16 @@ It writes nothing in the repository. Everything is under `<herdr app home>/backl
 
 | File | Holds | Written by |
 | --- | --- | --- |
-| `runs/<runId>.json` | The repository, worktree, branch, target, commit and session, every outcome with its `output`, and `gate`: the gate it stands at, with `at` the time it got there and `visit` | the sequencer |
+| `runs/<runId>.json` | The repository, worktree, branch, target, commit and session, every outcome with its `output` and `unchaptered`, and `gate`: the gate it stands at, with `at` the time it got there and `visit` | the sequencer |
 | `decisions/<runId>.<visit>.answer.json` | The answer that stands, written once | the sequencer |
 | `decisions/<runId>.<visit>.manager.json` | `{ gate, decision, note, provider, model, at }`, and in an approval `head`: it counts only while the worktree is at that commit. `decision` is `approve`, `revise` or `decline`, `cleared` for a fact gate, or `person` to leave the gate to the person | the project manager, through `gates.mjs` |
 | `decisions/<runId>.<visit>.facts.json` | `{ gate, head, failures, at }`: what `gates.mjs facts` last found, and at which head commit | the project manager, through `gates.mjs` |
 | `ticks/<owner>__<name>.json` | `{ repository, at, paceMinutes }`, its last round | the project manager, through `gates.mjs` |
 
 `tests/sequencer.test.mjs` holds each rule, and walks delivery's own vectors where delivery is installed or
-`DELIVERY_SOURCE` names its plugin folder. CI has neither and skips the vectors.
+`DELIVERY_SOURCE` names its plugin folder. CI has neither and skips the vectors. `tests/rehearsal.test.mjs` walks
+a run to its gate on a throwaway copy of `samples/herdr-board`, with the project manager's round beside it. What a
+run by real agents showed is in [`docs/rehearsal.md`](docs/rehearsal.md#gates-a-delivery-run-and-the-project-manager).
 
 ## Install
 
@@ -1775,8 +1781,9 @@ The map runs top to bottom: the shared start into *Which lane?*, then the lanes,
 they fit and one a row in a narrow pane. A step's card names the agent or skill that runs it, *default
 agent* when the file names none, the model and effort set, the step its loop goes back to with its
 rounds, and what a gate waits on or applies to. A gate the person answers has a dashed needs-you edge;
-one the project manager answers has a working edge: every gate that checks a fact, and Personal
-Validation while the person handed it over. The file is not checked against delivery's factory contract.
+one the project manager answers has a working edge: every gate that checks a fact, though this
+plugin's own clears `pr-checks` alone, and Personal Validation of a `flow-code` lane while the person
+handed it over. The file is not checked against delivery's factory contract.
 
 Editing the lanes, the autonomy level, the figures and the Grid stay in the Backlog app.
 `mods/backlog-factory/factory.js` reads the file and the map, held by `factory.test.mjs`;

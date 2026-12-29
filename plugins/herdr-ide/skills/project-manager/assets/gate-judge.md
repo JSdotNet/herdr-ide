@@ -6,7 +6,7 @@ You are given a file with the answer of `gates.mjs facts`. Its scripted checks p
 
 ## Read
 
-1. **Scope.** `runFile`: the last outcome with `phase` `phase-scope` holds the scope and the acceptance criteria in its `output`.
+1. **Scope.** `runFile`: the last outcome with `phase` `phase-scope` holds the scope and the acceptance criteria in its `output`, and in `unchaptered` the criteria no chapter states.
 2. **The change.** `git -C <worktree> diff <base.commit> <head>`, with the values from the file. Read the changed files around it where the diff alone does not tell enough.
 3. **The evidence.** In `runFile`, the outputs of Review, Build & Test, Verify, Spec Check and the ready check, and the captures they name. With a `pr`, also its description: `gh pr view <pr.url>`.
 4. **The specs.** Each row of `proof.marked`: its text at `chapter` in the worktree, for a `changed` one also the text at `base.commit`, and the captures that claim it in `manifest.json` beside `proof.trace`. Of `proof.removed`, only that each spec had to go.
@@ -15,7 +15,7 @@ You are given a file with the answer of `gates.mjs facts`. Its scripted checks p
 
 - **scope:** every change serves an acceptance criterion, every criterion is met, and nothing else came along.
 - **evidence:** tests cover the criteria and passed, a change a person can see has a capture that shows it, and every review finding is fixed or its acceptance is recorded. A ready check that ended `missing` leaves items open.
-- **approve:** both hold, the change does what each marked spec says, and nothing you read is a reason for the person to look first.
+- **approve:** both hold, the change does what each marked spec says, and nothing you read is a reason for the person to look first. A criterion that Scope or the ready check calls unchaptered, or carried for a person, is such a reason, also when `unchaptered` is empty.
 
 When in doubt, or when something named here cannot be read, do not approve. The person then looks: that costs a wait, not a mistake.
 

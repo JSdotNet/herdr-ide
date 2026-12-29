@@ -28,7 +28,7 @@ const LIMIT_MS = { git: 30_000, delivery: 60_000 };
 export const WAIT_MS = 9 * 60_000;
 const LOOK_MS = 5_000;
 
-class Malformed extends Error {}
+export class Malformed extends Error {}
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const slashed = (folder) => String(folder).replace(/\\/g, "/").replace(/\/+$/, "");
@@ -237,7 +237,8 @@ async function gateOutcome(ctx, held, outcome) {
 
 async function completeStep(ctx, held, args) {
   if (!isText(args.step) || !isText(args.outcome)) throw new Refusal("complete_step takes a step and its outcome.");
-  const { step, outcome } = args;
+  const { step, outcome, unchaptered } = args;
+  if (unchaptered !== undefined && !(Array.isArray(unchaptered) && unchaptered.every(isText))) throw new Malformed("unchaptered is a list with the text of each criterion, [] for none. Nothing was recorded.");
   const answered = held.gate?.id === step ? await gateOutcome(ctx, held, outcome) : null;
   // Update Base fixes the base, so a run that started without one starts over with it: nothing ran before.
   if (!held.target && held.outcomes.length === 0) {
@@ -249,7 +250,7 @@ async function completeStep(ctx, held, args) {
   const done = await walk(ctx, held.worktree, held.walk, "complete",
     ["--step", step, "--outcome", outcome, ...(phase === "phase-scope" && isText(kind) ? ["--kind", kind] : [])],
     await changedPaths(held.worktree, held.target));
-  const recorded = { step, phase, outcome, output: args.output ?? null, ...(answered && { answer: answered }), at: new Date(ctx.now()).toISOString() };
+  const recorded = { step, phase, outcome, output: args.output ?? null, ...(unchaptered && { unchaptered }), ...(answered && { answer: answered }), at: new Date(ctx.now()).toISOString() };
   const outcomes = [...held.outcomes, recorded];
   await writeJson(runPath(ctx.appHome, held.runId), standing({ ...held, outcomes, ...(phase === "phase-scope" && { kind }) }, done, ctx.now()));
   return done.answer;
