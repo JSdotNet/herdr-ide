@@ -3,65 +3,16 @@
 // It only reads. What it runs is `hc ls`, `hc get`, `git rev-parse`, `git remote get-url`,
 // `gh auth token` (inside github-accounts.mjs), `gh pr list` and `gh pr view`; it writes no file. A
 // tool that is missing or fails is named in `problems`, and the rest is still read.
-import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import { appHomeFrom, claudeFolders, repositoryOfOrigin, settingsFrom, settingsPath } from "./agent-settings.mjs";
 import { agentSkillsOf, conversationsOf, inRepository, isSession, mergeOrder, pullRequestRow, sessionRow, stateKey } from "./decide.mjs";
 import { isRepository, runGh } from "./github-accounts.mjs";
 import { quotasFrom, quotasPath } from "./quotas.mjs";
+import { each, firstLine, folderFacts, git, missing, parsed, readText, run } from "./read-tools.mjs";
 import { skillChoicesFrom, sourcesPath } from "./sources-settings.mjs";
 
-const LIMIT_MS = { hc: 15_000, git: 15_000, gh: 60_000 };
 const LIST_MAX = 100;
-const AT_ONCE = 6;
-
-const missing = new Set();
-function run(command, args, { env } = {}) {
-  return new Promise((resolve) => {
-    execFile(command, args, { env, windowsHide: true, timeout: LIMIT_MS[command], maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error?.code === "ENOENT") missing.add(command);
-      const code = error ? (typeof error.code === "number" ? error.code : null) : 0;
-      const why = error?.killed ? `${command} did not end within ${LIMIT_MS[command] / 1000} seconds.` : String(error?.message ?? "");
-      resolve({ code, stdout: String(stdout ?? ""), stderr: code === null ? why : String(stderr ?? "") });
-    });
-  });
-}
-
-const firstLine = (text) => String(text ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
-// Null for a file that is missing or unreadable: no Stop all, no account beside the default one, no
-// skill beside the starting ones.
-const readText = (file) => fs.readFile(file, "utf8").catch(() => null);
-const parsed = (text) => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-};
-
-// `work` over every item, AT_ONCE at a time, in the items' order.
-async function each(items, work) {
-  const out = [];
-  let next = 0;
-  await Promise.all(Array.from({ length: AT_ONCE }, async () => {
-    while (next < items.length) {
-      const at = next++;
-      out[at] = await work(items[at]);
-    }
-  }));
-  return out;
-}
-
-const git = async (folder, ...args) => {
-  const r = await run("git", ["-C", folder, ...args]);
-  return r.code === 0 ? firstLine(r.stdout) || null : null;
-};
-
-async function folderFacts(cwd) {
-  const common = await git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
-  return { cwd, common, origin: common ? repositoryOfOrigin(await git(cwd, "remote", "get-url", "origin")) : null };
-}
 
 // Null for a file that is not there: a session's transcript is in one of the folders asked.
 const writtenAt = (file) => fs.stat(file).then((s) => s.mtimeMs, () => null);
