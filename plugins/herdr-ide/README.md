@@ -2181,7 +2181,7 @@ asks the Backlog app for one. [Reviews](#reviews), [New session](#new-session), 
 it from `<herdr app home>/backlog/repositories.json`:
 
 ```json
-{ "repositories": [{ "repository": "acme/webshop", "alias": "webshop", "folder": "D:/Repos/webshop", "shown": true }] }
+{ "repositories": [{ "repository": "acme/webshop", "alias": "webshop", "folder": "D:/Repos/webshop", "shown": true, "scout": false }] }
 ```
 
 | In the tab | Does |
@@ -2191,6 +2191,7 @@ it from `<herdr app home>/backlog/repositories.json`:
 | Short name | what the lists call it; Enter keeps it, empty is the repository's own name. Reviews names two that share one by owner/name |
 | **Choose…**, **Clear** | its clone folder. A clone of another repository is kept, as a fork's is, and the row says in red whose it is; so does a folder that is gone or that git cannot check |
 | **Shown** / **Hidden** | a hidden one stays in the list and is left out of Reviews, whose poll never reads it, of New session and of the account rows |
+| **Scout** | lets the scout look for improvements in that repository. Off until it is turned on: only `"scout": true` is on, and any other value, or none, is off |
 | **Remove** | takes it off the list; nothing on disk or GitHub changes |
 
 While the list is empty the tab offers the repositories the IDE already knows, each ticked, and
