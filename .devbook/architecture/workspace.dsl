@@ -22,7 +22,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
                 errorReporter = component "Error Reporter" "Once the person switched it on, keeps the IDE's own errors on this machine and files a redacted issue for each one." "Node.js"
                 reviewSkills = component "Review Skills" "Walk the person through a pull request, and draft remarks on it." "Claude Code skills, Node.js"
                 projectManagerSkill = component "Project Manager Skill" "Watches one repository's sessions and pull requests, and reports on them without Backlog." "Claude Code skill, Node.js"
-                scoutSkill = component "Scout Skill" "Counts what keeps going wrong in one repository: its issues, pull requests, CI runs and Claude sessions." "Node.js"
+                scoutSkill = component "Scout Skill" "Suggests improvements for one repository from its issues, pull requests, CI runs and Claude sessions, and remembers the answers." "Claude Code skill, Node.js"
             }
 
             board = container "herdr-board" "The sample app: a board of cards to rehearse plan runs on." "HTML, JavaScript, Node.js"
@@ -65,6 +65,8 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         system.ide.needsYou -> system.ide.layout "Reads the sources the person set" "file in herdr's app home"
         system.ide.toolPanes -> system.ide.layout "Reads the sources the person set" "file in herdr's app home"
         system.ide.queue -> system.ide.layout "Reads the sources the person set" "file in herdr's app home"
+        claude -> system.ide.scoutSkill "Runs each round of the person's loop"
+        system.ide.scoutSkill -> system.ide.toolPanes "Reads and resolves a note left on its session" "Node.js"
         system.ide.scoutSkill -> claude "Reads the calls, failures and typed prompts in the transcripts" "file system"
         system.ide.scoutSkill -> system.ide.layout "Reads Stop all and the accounts the person set" "files in herdr's app home"
         system.ide.scoutSkill -> system.ide.usage "Reads the token history" "file"

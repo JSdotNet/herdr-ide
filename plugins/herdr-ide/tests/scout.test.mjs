@@ -1,5 +1,5 @@
 // The scout's script: what it concludes about issues, folders, workflows, tool calls and prompts, what
-// it runs, and that it writes nothing.
+// a round runs, and that it writes nothing. What it remembers is in scout-memory.test.mjs.
 //   node --test plugins/herdr-ide/tests/scout.test.mjs
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -60,6 +60,12 @@ test("a folder's candidate names its fixes and both shares", () => {
   assert.deepEqual(found.evidence.fixes.map((f) => f.number), prs.slice(0, 3).map((p) => p.number));
 });
 
+test("a folder's newest occurrence is its last fix, not a later feature", () => {
+  const at = (pr, day) => ({ ...pr, mergedAt: `2026-12-0${day}T00:00:00Z` });
+  const prs = [at(fix("src/a.js"), 1), at(fix("src/a.js"), 3), at(fix("src/a.js"), 2), at(feat("src/a.js"), 4), ...Array.from({ length: 4 }, () => at(feat("b.js"), 5))];
+  assert.deepEqual(folderCandidates(prs).map((c) => c.latest), ["2026-12-03T00:00:00Z"]);
+});
+
 // --- workflows and errors ------------------------------------------------------------------------
 
 const ran = (workflowName, conclusion, days = 1) => ({ workflowName, conclusion, status: "completed", headBranch: "main", url: "u", updatedAt: daysAgo(days) });
@@ -97,6 +103,15 @@ test("a candidate counts every session and names the newest five", () => {
   const seven = Array.from({ length: 7 }, (_, i) => transcript(`s${i}`, [call(`c${i}`, "git push", "Bash", daysAgo(i)), answer(`c${i}`, true)]));
   const [found] = toolsFrom(seven).candidates;
   assert.deepEqual([NAMED, found.occurrences, found.evidence.sessions], [5, 7, ["s0", "s1", "s2", "s3", "s4"]]);
+});
+
+test("a session that goes on failing is no newer occurrence, another session is", () => {
+  const failed = (session, ...days) => transcript(session, days.flatMap((d) => [call(`${session}-${d}`, "git push", "Bash", `2026-12-0${d}T00:00:00Z`), answer(`${session}-${d}`, true)]));
+  const latest = (...sessions) => toolsFrom(sessions).candidates[0].latest;
+  const [a, b] = [failed("a", 1), failed("b", 2)];
+  assert.equal(latest(a, b, failed("c", 3)), "2026-12-03T00:00:00Z");
+  assert.equal(latest(a, b, failed("c", 3, 5)), "2026-12-03T00:00:00Z");
+  assert.equal(latest(a, b, failed("c", 3, 5), failed("d", 4)), "2026-12-04T00:00:00Z");
 });
 
 test("calls and failed calls are counted per tool, one copied into another session once", () => {
@@ -179,6 +194,7 @@ test("the state changes with something new in a source, and not when an old row 
   };
   for (const [source, value] of Object.entries(news)) assert.notEqual(stateKey({ ...base, [source]: value }), key, source);
   assert.notEqual(stateKey({ ...base, issues: null }), key);
+  assert.notEqual(stateKey({ ...base, remembers: false }), key);
 });
 
 // --- the script, run as a session runs it, with stand-ins for git and gh -------------------------
@@ -307,6 +323,27 @@ test("a round names a candidate from every source", () => {
   assert.deepEqual(out.problems, []);
 });
 
+const MEMORY = "herdr/backlog/scout/o__app.json";
+const memory = (...suggestions) => JSON.stringify({ version: 1, repository: "o/app", suggestions });
+const held = (n, key, over = {}) => ({ n, key, title: `t${n}`, evidence: "e", occurrences: 3, latest: daysAgo(1), status: "open", at: daysAgo(1), ...over });
+
+test("a candidate suggested before is left out, one that may come back says what it was", () => {
+  const { out, stderr } = scenario({ files: { [MEMORY]: memory(
+    held(1, "issue:7", { occurrences: 1 }), held(2, "folder:src", { status: "later", latest: daysAgo(50) }),
+    held(3, "workflow:CI", { status: "dropped", occurrences: 2 }), held(4, "tool:Bash: git push", { status: "dropped", occurrences: 1, reason: "no" }), held(5, "request:open-prs"),
+  ) } });
+  assert.ok(out, stderr);
+  assert.deepEqual(out.candidates.map((c) => [c.key, c.remembered]), [
+    ["folder:src", { n: 2, title: "t2", status: "later", occurrences: 3 }], ["tool:Bash: git push", { n: 4, title: "t4", status: "dropped", occurrences: 1, reason: "no" }],
+  ]);
+  assert.deepEqual(out.suggested.map((s) => [s.n, s.key]), [[1, "issue:7"], [2, "folder:src"], [3, "workflow:CI"], [4, "tool:Bash: git push"], [5, "request:open-prs"]]);
+});
+
+test("a memory that cannot be read gives no candidates, is named, and stays as it is", () => {
+  const { out, wrote } = scenario({ files: { [MEMORY]: "{ not json" } });
+  assert.deepEqual([out.candidates, out.suggested, out.problems.map((p) => p.tool), out.issues.open, wrote], [null, null, ["memory"], 1, []]);
+});
+
 test("prompts come only from the Claude folder the scout runs under, and never from its own session", () => {
   assert.deepEqual(texts(scenario().out), ["typed in s1", "typed in s2"]);
   assert.deepEqual(texts(scenario({ env: { CLAUDE_CONFIG_DIR: "work" } }).out), ["typed under work"]);
@@ -392,6 +429,8 @@ test("the state is the same for two rounds, and the scout's own session does not
   const state = (more, answers = fixed) => scenario({ answers, files: { ...still, ...more } }).out.state;
   const first = state(own("one"));
   assert.equal(state(own("two")), first);
+  assert.equal(state({ ...own("one"), [MEMORY]: memory(held(1, "issue:7")) }), first);
+  assert.notEqual(state({ ...own("one"), [MEMORY]: "{ not json" }), first);
   assert.notEqual(state(own("one"), [[fixed[0][0], ok([{ ...issue, updatedAt: at }])], ...fixed]), first);
 });
 
@@ -403,7 +442,7 @@ test("while Stop all is on the script runs nothing and says only that", () => {
 test("without a name the repository is the folder's origin; no origin or another command is refused", () => {
   assert.equal(scenario({ args: ["look"], answers: [["git -C", ok("https://github.com/o/app.git")]] }).out.repository, "o/app");
   assert.match(scenario({ args: ["look"] }).stderr, /^No repository given/);
-  for (const args of [[], ["o/app"], ["look", "nonsense"]]) {
+  for (const args of [[], ["o/app"], ["look", "nonsense"], ["look", "o/app", "more"]]) {
     const { code, stderr } = scenario({ args });
     assert.equal(code, 1);
     assert.match(stderr, /^(Usage: scout\.mjs look|"nonsense" is no owner\/name)/);
