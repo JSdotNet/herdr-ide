@@ -146,13 +146,20 @@ test("list gives every session of this run with its title, worktree and state, a
   ]);
 });
 
+test("a session that cannot be read fails the list, and one that is gone leaves it", async () => {
+  const terminals = [{ address: "t2", state: "live", labels: { "plan.session": "run-1", "claude.session": "a" } }];
+  const get = (answer) => stand({ terminals, answer: (c, a) => (a[0] === "get" && a[1] === "t2" ? answer : undefined) });
+  await assert.rejects(get(no("hc did not end within 120 seconds.", 127)).host.list(), /hc get t2 failed/);
+  assert.deepEqual(await get(no('{"error":{"kind":"not_found","message":"no terminal"}}', 3)).host.list(), []);
+});
+
 test("every state of a herdr terminal is one of the contract's", () => {
   const live = (state, more = {}) => ({ state: "live", turn: 1, created_ms: 0, status: state && { state }, ...more });
   const old = START_GRACE_MS + 1;
   for (const [terminal, now, state] of [
     [live("working"), old, "working"], [live("blocked"), old, "waiting-on-person"], [live("error"), old, "failed"],
     [live("done"), old, "ended"], [live("idle"), old, "ended"],
-    [live(null, { turn: 0 }), 10, "working"], [live("idle", { turn: 0 }), 10, "working"], [live(null, { turn: 0 }), old, "failed"],
+    [live(null, { turn: 0 }), 10, "working"], [live("idle", { turn: 0 }), 10, "working"], [live(null, { turn: 0 }), old, "failed"], [live("idle", { turn: 0 }), old, "ended"],
     [{ state: "finished", exit_code: 0 }, old, "ended"], [{ state: "finished", exit_code: null, reason: "killed" }, old, "ended"],
     [{ state: "finished", exit_code: 2 }, old, "failed"],
   ]) assert.equal(stateOf(terminal, now).state, state, JSON.stringify(terminal));
@@ -213,6 +220,7 @@ test("running says why herdr is no host here", async () => {
 
 test("small parts: a step's id, a terminal's name, a branch's worktree", () => {
   assert.deepEqual(stepOf({ brief: BRIEF }), { id: "read-it", title: "2 - Read it" });
+  assert.deepEqual(stepOf({ brief: "You run one step of the plan `p`: `3 - Rename `foo`` (id `r`)" }), { id: "r", title: "3 - Rename `foo`" });
   assert.deepEqual(stepOf({ brief: "x", branch: "p/a" }), { id: "a", title: null });
   assert.equal(stepOf({ brief: "x", branch: "main" }), null);
   const name = terminalName("9 - Add execute-plan for herdr with sub-sessions", NEW);

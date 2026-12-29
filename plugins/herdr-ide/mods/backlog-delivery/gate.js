@@ -14,7 +14,8 @@ const labelsOf = (t) => (t && typeof t.labels === "object" && t.labels) || {};
 export const isManager = (t) => labelsOf(t)["backlog.agent"] === "project-manager";
 
 // What the followed session is: { kind: "manager" }, { kind: "plan", tag } — its title or argv
-// says it runs a plan, or herdr entry sessions hang under it; tag null when neither names the plan — or { kind: "task" }.
+// says it runs a plan, or herdr entry sessions hang under it; tag null when neither names the
+// plan — or { kind: "task" }.
 export function sessionKind(terminal, title, entryCount) {
   if (isManager(terminal)) return { kind: "manager" };
   const { plan, tag } = terminal ? planSessionOf(terminal, title) : { plan: false, tag: null };

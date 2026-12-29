@@ -176,7 +176,7 @@ export function pinnedPrompts(items) {
 // runs has its number and title in the brief's first line.
 const ENTRY_TITLE = /run-plan-item entry `[0-9a-f-]{36}`:[ \t]*\r?\n\s*(?:#+[ \t]+)?(\S.*)/i;
 const SESSION_TITLE = /^Title this session `([^`\n]+)`/m;
-const STEP_TITLE = /^\s*You run one step of the plan `[^`\n]+`: `([^`\n]+)` \(id `/;
+const STEP_TITLE = /^\s*You run one step of the plan `[^`\n]+`: `(.+)` \(id `/;
 export function promptLine(text) {
   const title = STEP_TITLE.exec(text)?.[1] ?? ENTRY_TITLE.exec(text)?.[1] ?? SESSION_TITLE.exec(text)?.[1] ?? text;
   return title.replace(/\s+/g, " ").trim().slice(0, 400);

@@ -51,7 +51,7 @@ export function worktreeOf(porcelain, branch) {
 
 // The step a session runs, { id, title }: what its brief's first line names, else the last part of
 // its branch. Null when neither says.
-const BRIEF = /^\s*You run one step of the plan `[^`\n]+`: `([^`\n]+)` \(id `([^`\n]+)`\)/;
+const BRIEF = /^\s*You run one step of the plan `[^`\n]+`: `(.+)` \(id `([^`\n]+)`\)/;
 export function stepOf({ brief, branch }) {
   const named = BRIEF.exec(String(brief ?? ""));
   if (named) return { id: named[2], title: named[1] };
@@ -90,6 +90,8 @@ export function stateOf(terminal, now = Date.now()) {
   if (status === "working") return { state: "working" };
   if (status === "done" || (status && terminal.turn > 0)) return { state: "ended" };
   if (now - (terminal.created_ms ?? 0) < START_GRACE_MS) return { state: "working" };
+  // A terminal herdr restored counts its turns from 0 again.
+  if (status) return { state: "ended" };
   return { state: "failed", error: "Claude did not take up its brief: look at its tab." };
 }
 
@@ -241,7 +243,14 @@ export function sessionHost({
 
     // Every session this run started, live or finished: [{ id, title, worktree, state, … }].
     async list() {
-      const terminals = await Promise.all((await labelled(`${RUN_LABEL}=${runId}`)).map((row) => get(row.address)));
+      const terminals = await Promise.all((await labelled(`${RUN_LABEL}=${runId}`)).map(async (row) => {
+        const answer = await call("hc", ["get", row.address, "--json"]);
+        if (answer.status === 0) return json(answer.stdout);
+        // A terminal removed since the list was read is gone. A caller takes a missing session for a
+        // failed one, so any other failure is the whole list's.
+        if (/not_found/.test(`${answer.stdout}${answer.stderr}`)) return null;
+        throw new Error(`hc get ${row.address} failed: ${why(answer)}`);
+      }));
       const sessions = new Map();
       for (const terminal of terminals) {
         const id = terminal?.labels?.[SESSION_LABEL];

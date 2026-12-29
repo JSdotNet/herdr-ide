@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The pull-request policy of herdr sessions, a Claude Code PreToolUse hook on Bash and PowerShell
 // (hooks/hooks.json): only a session that execute-plan or the orchestrator started opens a pull
-// request unattended, and one the person gave a plan or a plan's step to run. The starters start Claude through start-claude.ps1 with --backlog-unattended
+// request unattended, and one whose own prompt gave it a plan or a step to run. The starters start
+// Claude through start-claude.ps1 with --backlog-unattended
 // <plan|orchestrator>, which sets BACKLOG_UNATTENDED on the claude process; a hook inherits
 // claude's environment, in a sub-agent too, and a tool call cannot set it for claude. The
 // orchestrator runs the launcher under pwsh -NoExit, so a bare `claude --resume` the person types in
@@ -57,8 +58,8 @@ export function opensPullRequest(command) {
 // The run markers of devbook-plan as a prompt starts with them. A typed command stands in tags in the
 // transcript; one given on the command line may stand there as it was written.
 const PLAN_COMMAND = /^\s*\/devbook-plan:execute-plan[ \t]+\S/;
-const STEP_BRIEF = /^\s*You run one step of the plan `[^`\n]+`: `[^`\n]+` \(id `[^`\n]+`\)/;
-const tagged = (text, tag) => new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(text)?.[1].trim() ?? "";
+const STEP_BRIEF = /^\s*You run one step of the plan `[^`\n]+`: `.+` \(id `[^`\n]+`\)/;
+const tagged = (text, tag) => new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(text)?.[1].trim() ?? "";
 const TYPED = /^\s*<command-(?:message|name)>/;
 
 // Whether a prompt gives the session a plan, or one step of it, to run.

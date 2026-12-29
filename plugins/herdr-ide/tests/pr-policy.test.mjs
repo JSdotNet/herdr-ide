@@ -146,6 +146,8 @@ const BRIEF = "You run one step of the plan `p`: `2 - Do it` (id `do-it`)\n\nMor
 test("a prompt that gives the session a plan, or a step of one, marks a plan session", () => {
   for (const [what, line] of Object.entries({
     "a page link": typed(COMMAND, "https://claude.ai/artifact/abc"),
+    "a link in angle brackets": typed(COMMAND, "<https://claude.ai/artifact/abc>"),
+    "a brief whose title holds backticks": prompt("You run one step of the plan `p`: `3 - Rename `foo`` (id `r`)"),
     "a tag": typed(COMMAND, "+my-plan stacked"),
     "the launch line": prompt(`${COMMAND} docs/plan.md`),
     "text blocks": prompt([{ type: "text", text: `${COMMAND} +my-plan` }]),
