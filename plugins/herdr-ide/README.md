@@ -298,9 +298,11 @@ with its number and its evidence, and takes these answers, typed into its sessio
 | --- | --- |
 | `later <n>` | Puts the suggestion off. It comes back once there is newer evidence |
 | `drop <n> <reason>` | Drops it. It comes back only once its evidence has doubled, and the report then says so |
+| `shape <n>` | Starts [a Shaping session](#from-a-suggestion-to-a-shaping-session) that works the suggestion out. Nothing else leads from a suggestion to work |
 
 It never quotes a prompt: a request found in three separate sessions is named by its subject and the count. It
-never writes to GitHub, changes a file or branch, or answers, starts or stops a session. It handles a
+never writes to GitHub, changes a file or branch, or answers or stops a session, and it starts one only for
+`shape <n>`. It handles a
 [note](#chapter-notes) left on its own session as [the project manager](#a-project-manager-skill) does, and
 does nothing while [Stop all](#pickup-quotas) is on.
 
@@ -357,19 +359,48 @@ Its suggestions and the answers to them are in `<herdr app home>/backlog/scout/<
 | `save <owner/name> @<file>` | Stores a round's suggestions, at most three, and answers for each its number and whether it is `new`, `returned` or `known` |
 | `later <owner/name> <n>` | Stores that the person put it off |
 | `drop <owner/name> <n> [@<file with the reason>]` | Stores that the person dropped it |
+| `shape <owner/name> <n>` | Starts [its Shaping session](#from-a-suggestion-to-a-shaping-session) and stores that session's id |
 | `list <owner/name>` | Prints all of them |
 
 - A suggestion is known by its candidate's `key`, and keeps its number for good. Nothing is removed from the
   file, so no number is given twice.
-- An open suggestion is not made again. What counts as newer or doubled is measured against the evidence it was
+- An open suggestion, or one being shaped, is not made again. What counts as newer or doubled is measured against the evidence it was
   last reported with.
 - An open issue counts as one occurrence, so a dropped one never comes back.
 - A candidate the scout looked at and did not suggest is not stored: a later round, or a new session, may still
   suggest it.
+- A suggestion keeps at most five links to the issue, pull requests or runs that show it.
 - The `version` in the file is 1. A file of a newer version, or one that cannot be read, is never written over:
   the command says why, and the scout suggests nothing until it is repaired.
 
 `tests/scout-memory.test.mjs` holds these rules.
+
+### From a suggestion to a Shaping session
+
+`scout.mjs shape <owner/name> <n>` runs only for the line `shape <n>` the person typed into the scout's session:
+
+1. It writes a brief to `<herdr app home>/backlog/scout/briefs/<owner>__<name>-<n>.md`: the title, the evidence
+   with its count and links, and what is unknown. It quotes no prompt, and marks what may come from GitHub as data.
+2. It opens a tab in the open window with `herdr-app do tab.new`, focused and named `ARTIFACT: <title>`, so that
+   [Shaping](#shaping) lists it. Its folder is the clone kept for the repository in [Repositories](#repositories),
+   else the clone the scout runs in.
+3. The tab runs `bin/start-claude.ps1` on a conversation of its own, with the [launch profile](#launch-settings) and
+   [account](#accounts) of the repository's project manager. It is not marked as unattended, so a pull request
+   from it waits for the person.
+4. It labels the terminal `claude.session=<id>`, never `backlog.agent`.
+
+The first message is fixed text and the brief's path, because it passes through a command line. The session
+works the suggestion out in a private artifact, puts every open question to the person, changes no file, branch,
+issue or pull request, and stops. It then names `/devbook:plan-write` as what the person can run next. That
+command comes with the devbook plugin.
+
+| When | What `shape` does |
+| --- | --- |
+| Its session has an open tab | Starts none and names that tab |
+| It was shaped, and no open tab carries its session | Starts none, and says how to resume that conversation. After `later <n>` a new one can start |
+| No tab opened, for instance because no herdr window is open | Leaves the suggestion as it was and says why |
+
+`tests/scout-shape.test.mjs` holds these rules.
 
 ### Replacing the scout
 
@@ -378,7 +409,7 @@ Another skill can take its place. herdr cannot check that it keeps this:
 | Part | Contract |
 | --- | --- |
 | Start | It runs as `/loop /<skill> <owner/name>` in the repository's clone folder, does one round per turn and sets its own pace. It gets nothing else from herdr. |
-| Suggestions | It suggests and never builds. It changes no file, branch or session, and writes nothing to GitHub. |
+| Suggestions | It suggests and never builds. It changes no file, branch or session, and writes nothing to GitHub. It starts a session only for `shape <n>`, typed by the person, and that session only works the suggestion out. |
 | Prompts | It never quotes a prompt the person typed. |
 | Memory | It keeps what it remembers under `<herdr app home>/backlog/scout/`. It writes `<owner>__<name>.json` there only in the form above, or keeps its own under another name. |
 | Notes | It handles the notes left on its own session: a typed line that opens *A review note waits on* and names the commands that read and resolve the note. |
@@ -1905,6 +1936,7 @@ folder other than `~/.claude`, anywhere on disk.
 | --- | --- |
 | A long-running agent | its own account (Who runs under which account); the long-running agents' account (that profile's Account row); Default |
 | A project manager | its repository's account; the long-running agents' account; Default |
+| A [Shaping session the scout starts](#from-a-suggestion-to-a-shaping-session) | as the project manager of its repository |
 | A dispatched session or fixer | the account of its clone's `origin` repository; the entry sessions' account; Default |
 | A plan entry (execute-plan) | the plan repository's account; the account whose folder the plan session runs under (its `CLAUDE_CONFIG_DIR`); the entry sessions' account; Default |
 | New session | the account picked on its Account chip, shown once an account exists; else as a dispatched session, for the chosen repository |

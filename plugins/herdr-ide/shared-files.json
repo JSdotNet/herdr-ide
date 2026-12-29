@@ -129,9 +129,10 @@
       "mods/backlog-projects/repositories.js",
       "mods/backlog-reviews/repositories.js",
       "mods/backlog-sessions/repositories.js",
-      "mods/backlog-topbar/repositories.js"
+      "mods/backlog-topbar/repositories.js",
+      "skills/scout/assets/repositories.mjs"
     ],
-    "why": "The repository list the settings dialog keeps, read by every mod that names a repository."
+    "why": "The repository list the settings dialog keeps, read by every mod that names a repository, and by the scout for the clone folder of a Shaping session."
   },
   {
     "original": "mods/backlog-area/tool-tabs.js",

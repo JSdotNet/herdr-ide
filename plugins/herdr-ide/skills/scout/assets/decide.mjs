@@ -57,7 +57,7 @@ export function folderCandidates(pullRequests) {
   return deepest.map((f) => ({
     key: `folder:${f.folder}`, kind: "folder", subject: f.folder, occurrences: f.fixes.length, latest: newest(f.fixes.map((pr) => pr.mergedAt)),
     evidence: {
-      fixes: f.fixes.map((pr) => ({ number: pr.number, title: short(pr.title) })), pullRequests: f.touched.length,
+      fixes: f.fixes.map((pr) => ({ number: pr.number, title: short(pr.title), url: pr.url })), pullRequests: f.touched.length,
       repository: { fixes: fixes.size, pullRequests: pullRequests.length },
     },
   })).sort(byCount);

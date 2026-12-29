@@ -3,21 +3,25 @@
 //
 //   <herdr app home>/backlog/scout/<owner>__<name>.json
 //   { version: 1, repository, suggestions: [{ n, key, title, evidence, occurrences, latest,
-//       status: "open" | "later" | "dropped", at, reason?, returned?: { from, occurrences, reason? } }] }
+//       status: "open" | "later" | "dropped" | "shaping", at, links?, reason?, session?,
+//       returned?: { from, occurrences, reason? } }] }
 //
 // `occurrences` and `latest` are the evidence as it was last reported, which is what the person
-// answered to. `returned` tells what a suggestion that came back had been, and on how much evidence.
+// answered to. `links` are pages on GitHub that show it. `session` is the Claude session that shapes it
+// (./shape.mjs), kept whatever becomes of the suggestion, so that no second one starts beside its tab.
+// `returned` tells what a suggestion that came back had been, and on how much evidence.
 // No suggestion is ever removed: that is what keeps its number and its key taken.
 import fs from "node:fs";
 import path from "node:path";
-import { ENOUGH, short } from "./decide.mjs";
+import { ENOUGH, NAMED, short } from "./decide.mjs";
 
 export const VERSION = 1;
 // The most suggestions one round may make.
 export const SUGGESTIONS_MAX = 3;
 const KEY = /^(issue|folder|workflow|tool|error|request):\S/;
 const REQUEST = /^request:[a-z0-9]+(-[a-z0-9]+)*$/;
-const STATUSES = ["open", "later", "dropped"];
+const STATUSES = ["open", "later", "dropped", "shaping"];
+const LINK = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/[\w./?=&%:#-]+$/;
 const WAIT_MS = 10_000;
 // A change takes milliseconds, so a lock this old was left by a run that was cut off.
 const STALE_MS = 60_000;
@@ -30,8 +34,8 @@ export class Refusal extends Error {}
 const isTime = (value) => typeof value === "string" && !Number.isNaN(Date.parse(value));
 const isCount = (value) => Number.isInteger(value) && value > 0;
 
-// Whether a stored suggestion comes back with a candidate's evidence. An open one never does: it waits
-// on the person.
+// Whether a stored suggestion comes back with a candidate's evidence. An open one and one being shaped
+// never do: they wait on the person.
 export function returns(stored, { occurrences, latest }) {
   if (stored.status === "later") return Date.parse(latest) > Date.parse(stored.latest);
   return stored.status === "dropped" && occurrences >= 2 * stored.occurrences;
@@ -50,7 +54,7 @@ export function unanswered(candidates, suggestions) {
 }
 
 function suggestionFrom(given) {
-  const { key, occurrences, latest } = given ?? {};
+  const { key, occurrences, latest, links } = given ?? {};
   const title = short(given?.title);
   const evidence = short(given?.evidence);
   if (typeof key !== "string" || !KEY.test(key)) throw new Refusal(`"${key}" is no candidate's key.`);
@@ -58,7 +62,9 @@ function suggestionFrom(given) {
   if (!title || !evidence) throw new Refusal(`${key} needs a title and its evidence.`);
   if (!isCount(occurrences) || !isTime(latest)) throw new Refusal(`${key} needs the candidate's occurrences and latest.`);
   if (key.startsWith("request:") && occurrences < ENOUGH) throw new Refusal(`${key} was asked in ${occurrences} sessions: a repeated request needs ${ENOUGH}.`);
-  return { key, title, evidence, occurrences, latest };
+  const areLinks = links === undefined || (Array.isArray(links) && links.length <= NAMED && links.every((link) => LINK.test(link)));
+  if (!areLinks) throw new Refusal(`${key}: links holds at most ${NAMED} addresses of pages on GitHub.`);
+  return { key, title, evidence, occurrences, latest, ...(links?.length && { links }) };
 }
 
 // Stores what a round suggests. Answers the new list, and per suggestion its number and what became of
@@ -74,10 +80,10 @@ export function save(suggestions, given, at) {
       next.push({ n, ...s, status: "open", at });
       return { n, key: s.key, result: "new" };
     }
-    const { n, status, occurrences, reason } = next[index];
+    const { n, status, occurrences, reason, session } = next[index];
     if (!returns(next[index], s)) return { n, key: s.key, result: "known", status };
     const returned = { from: status, occurrences, ...(reason && { reason }) };
-    next[index] = { n, ...s, status: "open", at, returned };
+    next[index] = { n, ...s, status: "open", at, returned, ...(session && { session }) };
     return { n, key: s.key, result: "returned", returned };
   });
   return { suggestions: next, saved };
@@ -96,7 +102,7 @@ export function answer(suggestions, n, status, reason, at) {
 // --- the file ------------------------------------------------------------------------------------
 
 const isSuggestion = (s) => isCount(s?.n) && typeof s.key === "string" && typeof s.title === "string" && typeof s.evidence === "string"
-  && isCount(s.occurrences) && isTime(s.latest) && STATUSES.includes(s.status);
+  && isCount(s.occurrences) && isTime(s.latest) && STATUSES.includes(s.status) && (s.status !== "shaping" || typeof s.session === "string");
 
 // The repository's file. GitHub reads owner/name without regard to case, so one that is there under
 // another spelling is the same.
