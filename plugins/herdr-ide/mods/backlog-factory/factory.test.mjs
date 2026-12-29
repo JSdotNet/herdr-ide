@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUILT_IN, RELEASE } from "./built-in-lanes.js";
-import { FILE, describeDuration, followedAddress, isManager, laneRows, loopText, mapOf, parseFactory, phaseName, readFactory, repositoryOf, sourceText } from "./factory.js";
+import { CONFIG, FILE, answered, describeDuration, followedAddress, isManager, laneRows, loopText, mapOf, parseFactory, phaseName, readFactory, repositoryOf, sequencerOf, sourceText } from "./factory.js";
 
 const exec = (file, args) => new Promise((resolve) => execFile(file, args, (e, stdout, stderr) => resolve({ code: e ? e.code ?? 1 : 0, stdout, stderr })));
 
@@ -26,11 +26,11 @@ async function repository(t) {
 
 const lane = (steps, more = {}) => mapOf({ lanes: { x: { name: "X", flow: "flow-code", kinds: ["defect"], first: Object.keys(steps)[0], steps, ...more } } }).lanes[0];
 
-const CONFIG = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../../../.devbook/config.json");
+const OWN_CONFIG = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../../../.devbook/config.json");
 
 // devbook's plugins share one version, and this repository's config records the release it adopted.
-test("the built-in lanes are copied from the devbook release this repository adopted", { skip: fs.existsSync(CONFIG) ? false : "an installed plugin has no repository around it" }, () => {
-  const adopted = JSON.parse(fs.readFileSync(CONFIG, "utf8")).components.devbook.pluginVersion;
+test("the built-in lanes are copied from the devbook release this repository adopted", { skip: fs.existsSync(OWN_CONFIG) ? false : "an installed plugin has no repository around it" }, () => {
+  const adopted = JSON.parse(fs.readFileSync(OWN_CONFIG, "utf8")).components.devbook.pluginVersion;
   assert.equal(RELEASE, adopted,
     `copy plugins/delivery/resources/factory/lanes.json of devbook ${adopted} into built-in-lanes.js and set RELEASE`);
 });
@@ -86,11 +86,43 @@ test("a gate names who answers it, how long it waits and when it applies", () =>
     pv: { gate: "personal-validation", appliesWhen: { target: "default-branch" }, next: { approve: null } },
   });
   assert.deepEqual(steps.map((s) => [s.name, s.who, s.tone, s.note]), [
-    ["Dependencies done", "Backlog", "backlog", "waits 3 days"],
+    ["Dependencies done", "Project manager", "manager", "waits 3 days"],
     ["Notification, ask", "You", "you", "if target is release/* and src/** change"],
-    ["Notification, inform", "Backlog", "backlog", ""],
+    ["Notification, inform", "Project manager", "manager", ""],
     ["Personal Validation", "You", "you", "draft opens here · if target is the default branch"],
   ]);
+});
+
+test("while the override is on, Personal Validation alone changes hands", () => {
+  const { steps } = lane({
+    ask: { gate: { kind: "approval" }, next: "pv" },
+    pv: { gate: "personal-validation", next: { approve: null } },
+  });
+  assert.deepEqual(steps.map((s) => answered(s, true)).map((s) => [s.name, s.who, s.tone, s.note]), [
+    ["Approval", "You", "you", ""], ["Personal Validation", "Project manager", "manager", "draft opens here"]]);
+  assert.deepEqual(steps.map((s) => answered(s, false)), steps);
+});
+
+test("the sequencer is read off the repository's binding, in both its shapes", () => {
+  const of = (binding, policy) => sequencerOf(JSON.stringify({ bindings: { "delivery.sequencer": binding }, policy }));
+  assert.equal(of({ provider: "herdr-ide:sequencer" }).sequencer, "herdr-ide");
+  assert.equal(of({ provider: "backlog-herdr:sequencer" }).sequencer, "backlog");
+  assert.equal(of({ provider: "mcp", server: "backlog" }).sequencer, "backlog");
+  assert.equal(of({ provider: "mcp", server: "acme" }).sequencer, "other");
+  assert.equal(of(null).sequencer, "none", "null: none ever steers");
+  for (const none of [null, "{}", '{"bindings":{}}']) assert.deepEqual(sequencerOf(none), { sequencer: "none", personOnly: false });
+  for (const bad of ["{", "[]", "null"]) assert.equal(sequencerOf(bad).sequencer, "unreadable", bad);
+  assert.equal(of({ provider: "herdr-ide:sequencer" }, { "autonomy.ceiling": "manual" }).personOnly, true);
+  assert.equal(of({ provider: "herdr-ide:sequencer" }, { "autonomy.ceiling": "assisted" }).personOnly, false);
+});
+
+test("the binding is read at HEAD, never from the working tree", async (t) => {
+  const { dir, git } = await repository(t);
+  fs.writeFileSync(path.join(dir, CONFIG), JSON.stringify({ bindings: { "delivery.sequencer": { provider: "herdr-ide:sequencer" } } }));
+  assert.equal((await readFactory(exec, dir)).sequencer, "none", "written but not committed");
+  await git("add", ".");
+  await git("commit", "-q", "-m", "bind");
+  assert.deepEqual([(await readFactory(exec, dir)).sequencer, (await readFactory(exec, dir)).source], ["herdr-ide", "built-in"]);
 });
 
 test("a step no edge reaches is listed last, and a cycle ends", () => {
