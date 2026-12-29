@@ -18,7 +18,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
                 theme = component "Theme" "The colours, type sizes and shared element styles of every mod." "JavaScript, JSON"
                 reviews = component "Reviews" "The team's open pull requests, and a page per pull request with its overview, walkthrough and remarks." "herdr mod, Node.js"
                 launcher = component "Claude Launcher" "Starts Claude Code so that its terminal returns to the same conversation, and marks what kind of session it is." "PowerShell"
-                hooks = component "Session Hooks" "Make an unmarked session ask before it opens a pull request, hold a review session read-only, and notice when one of the IDE's scripts breaks in a session." "Claude Code hooks, Node.js"
+                hooks = component "Session Hooks" "Make an unmarked session ask before it opens a pull request, hold a review session and a marked scout read-only, and notice when one of the IDE's scripts breaks in a session." "Claude Code hooks, Node.js"
                 errorReporter = component "Error Reporter" "Once the person switched it on, keeps the IDE's own errors on this machine and files a redacted issue for each one." "Node.js"
                 reviewSkills = component "Review Skills" "Walk the person through a pull request, and draft remarks on it." "Claude Code skills, Node.js"
                 projectManagerSkill = component "Project Manager Skill" "Watches one repository's sessions and pull requests, and reports on them without Backlog." "Claude Code skill, Node.js"

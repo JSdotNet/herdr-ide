@@ -28,6 +28,11 @@ test("the tools a session was started without stay withheld", () => {
     [...HEAD, "--backlog-review", "--disallowedTools", "Edit", "mcp__*", "--resume", ID]);
 });
 
+test("a scout stays held, and gets its loop again", () => {
+  assert.deepEqual(resumeWords(wrapped(["--backlog-scout", "--session-id", ID, "/loop /herdr-ide:scout acme/webshop"]), ID),
+    [...HEAD, "--backlog-scout", "--resume", ID, "/loop /herdr-ide:scout acme/webshop"]);
+});
+
 test("no resume for an unknown option, another program, a bad id or a control character", () => {
   assert.equal(resumeWords(wrapped(["--new-limit", "x", "--session-id", ID]), ID), null);
   assert.equal(resumeWords(wrapped(["--model"]), ID), null);
