@@ -49,7 +49,7 @@ import { agents, appHome, checking, closeOverlay, exec, home, nextCommand, pickF
 import { badge, button as buttonStyle, fonts, message as messageStyle, palette, sectionHeader } from "./backlog-theme.js";
 import { PARTS, canTurnOff, effectiveSettings, find, hiddenBySource, isOn, settingsFrom, withPart } from "./layout-settings.js";
 import { COUNT_FIELDS, LABELS as QUOTA_LABELS, TOKEN_FIELDS, parseQuota, quotaShown, quotasFrom, quotasPath, quotasText, withQuota } from "./quotas.js";
-import { newestPluginIn, stampFrom, stampPath, updateState, updateText } from "./mods-update.js";
+import { newestPluginIn, stampFrom, stampPath, updateFailure, updateState, updateText } from "./mods-update.js";
 import {
   DEFAULT_ACCOUNT, EFFORTS as AGENT_EFFORTS, MODELS as AGENT_MODELS, MODES, accountUses, accountWarnings, claudeFolders, ensurePluginCacheFile, settingsFrom as agentSettingsFrom, settingsPath as agentSettingsPath,
   settingsText as agentSettingsText, withAccount, withAgentAccount, withAgentModel, withFolder, withProfile, withRepositoryAccount, withoutAccount,
@@ -71,6 +71,7 @@ import {
 import { RETRY_MS } from "./sources-settings.js";
 import { SourcesTab, pickupHint } from "./sources-tab.js";
 import { dialogAgents, skillWarnings } from "./started-skills.js";
+import { headerSelects, usage } from "./window-usage.js";
 import { FULL, applyLayout, collapse, expand, hidden, loadLayoutSettings, outOfFull, rail, runCommand, saveLayoutSettings, sources, toggleFull, tree } from "./window-layout.js";
 import { unexpectedOf } from "./unexpected.js";
 
@@ -185,13 +186,6 @@ async function loadModsUpdate() {
 }
 
 const NEWLINE = /\r?\n/;
-
-// The script's JSON summary as one line for the dialog, failures first.
-function updateFailure(summary, fallback) {
-  const failed = (summary?.checks ?? []).filter((c) => !c.ok).map((c) => `${c.name} failed its check`);
-  const all = [...(summary?.errors ?? []), ...failed];
-  return all.length > 0 ? all.join("; ") : fallback;
-}
 
 // The person's agent settings, as stored (`text`, the snapshot a write must still match) and read.
 async function loadAgentSettings() {
@@ -427,16 +421,17 @@ export default class Area extends View {
   }
 
   toolsTick(cx) {
-    if (app()?.visible === false) return;
     // A warm-up in flight owns the active tab until it restores it.
     if (this.warming) return;
     const now = toolTabsNow();
-    if (!now.stack) return;
+    const tab = now.stack?.active ?? null;
+    usage.look({ tab, shown: !hidden("tools") && now.tabs.includes(tab), active: app()?.active === true });
+    if (app()?.visible === false || !now.stack) return;
     // Full screen, or the Tool panes off in Layout settings (the area and its rail both hidden):
     // the rule leaves the area, and its active tab, as they are.
     const collapsed = hidden("tools");
     if (shared(FULL) || (collapsed && hidden(rail("tools")))) return;
-    if (now.select) run("layout.select", { stack: TOOL_TABS, child: now.select });
+    if (now.select) headerSelects(TOOL_TABS, now.select);
     const at = Date.now();
     // Another session or question: an area the person held open with nothing to show is the
     // rule's again, and every tab's wait on its report starts over.
@@ -469,7 +464,7 @@ export default class Area extends View {
     this.warmed.add(tab);
     const back = now.stack.active ?? null;
     this.warming = true;
-    run("layout.select", { stack: TOOL_TABS, child: tab });
+    headerSelects(TOOL_TABS, tab);
     cx.spawn(async (cx) => {
       try {
         await cx.sleep(WARM_DWELL_MS);
@@ -512,7 +507,7 @@ export default class Area extends View {
     this.github = { text: null, choices: {}, accounts: null, loaded: false, busy: false, error: null, drop: null };
     // The Sources tab. A skill changed there changes which agents the Agents tab has rows for.
     this.sourcesTab = new SourcesTab({
-      sources, hint, segmented: (...args) => this.segmented(...args), inputBox: (...args) => this.inputBox(...args), failed: unexpected,
+      sources, usage, switchView, hint, segmented: (...args) => this.segmented(...args), inputBox: (...args) => this.inputBox(...args), failed: unexpected,
       warnings: async () => skillWarnings(sources().skills, (await loadAgentSettings()).settings, { home: home(), ...claudeFs }),
       skillsChanged: async () => { this.agentSettings.installed = await installedOf(this.agentSettings.settings); },
     });

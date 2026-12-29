@@ -156,3 +156,10 @@ export const copyOrder = (entries) => [
   ...entries.filter((e) => !(e.kind === "mod" && e.name === "backlog-area")),
   ...entries.filter((e) => e.kind === "mod" && e.name === "backlog-area"),
 ];
+
+// install-mods.mjs's JSON summary as one line for the dialog, failures first.
+export function updateFailure(summary, fallback) {
+  const failed = (summary?.checks ?? []).filter((c) => !c.ok).map((c) => `${c.name} failed its check`);
+  const all = [...(summary?.errors ?? []), ...failed];
+  return all.length > 0 ? all.join("; ") : fallback;
+}
