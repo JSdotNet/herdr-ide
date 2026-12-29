@@ -21,7 +21,8 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
                 hooks = component "Session Hooks" "Make an unmarked session ask before it opens a pull request, hold a review session read-only, and notice when one of the IDE's scripts breaks in a session." "Claude Code hooks, Node.js"
                 errorReporter = component "Error Reporter" "Once the person switched it on, keeps the IDE's own errors on this machine and files a redacted issue for each one." "Node.js"
                 reviewSkills = component "Review Skills" "Walk the person through a pull request, and draft remarks on it." "Claude Code skills, Node.js"
-                projectManagerSkill = component "Project Manager Skill" "Watches one repository's sessions and pull requests, and reports on them without Backlog." "Claude Code skill, Node.js"
+                projectManagerSkill = component "Project Manager Skill" "Watches one repository's sessions and pull requests, decides the gates the person handed over, answers questions the repository settles, nudges stuck sessions, cleans up after finished ones, and reports, without Backlog." "Claude Code skill, Node.js"
+                sequencerSkill = component "Sequencer Skill" "Answers a delivery run's next step, and holds its gates for the person or the project manager." "Claude Code skill, Node.js"
             }
 
             board = container "herdr-board" "The sample app: a board of cards to rehearse plan runs on." "HTML, JavaScript, Node.js"
@@ -55,8 +56,8 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         claude -> system.ide.hooks "Asks before each tool call, and reports a failed one" "PreToolUse and PostToolUseFailure hooks"
         claude -> system.ide.reviewSkills "Runs in a review session"
         claude -> system.ide.projectManagerSkill "Runs each round of the person's loop"
-        system.ide.projectManagerSkill -> herdr "Reads the repository's sessions" "hc"
-        system.ide.projectManagerSkill -> claude "Reads when a transcript was last written" "file system"
+        system.ide.projectManagerSkill -> herdr "Reads the repository's sessions, answers and nudges them, and closes the tabs of finished ones" "hc, herdr-app"
+        system.ide.projectManagerSkill -> claude "Reads when a transcript was last written, and its open question" "file system"
         system.ide.projectManagerSkill -> system.ide.layout "Reads Stop all, the accounts and the skills the person set" "files in herdr's app home"
         system.ide.sessionViews -> system.ide.layout "Reads the sources and skills the person set" "file in herdr's app home"
         system.ide.menu -> system.ide.layout "Reads the skills the person set" "file in herdr's app home"
@@ -64,7 +65,13 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         system.ide.needsYou -> system.ide.layout "Reads the sources the person set" "file in herdr's app home"
         system.ide.toolPanes -> system.ide.layout "Reads the sources the person set" "file in herdr's app home"
         system.ide.queue -> system.ide.layout "Reads the sources the person set" "file in herdr's app home"
-        system.ide.projectManagerSkill -> system.ide.toolPanes "Reads and resolves a note left on its session" "Node.js"
+        system.ide.projectManagerSkill -> system.ide.toolPanes "Reads what the person lets it do, and reads and resolves a note left on its session" "file in herdr's app home, Node.js"
+        claude -> system.ide.sequencerSkill "Asks for each step and gate of a delivery run"
+        system.ide.sequencerSkill -> claude "Runs the walker of the installed delivery plugin" "Node.js"
+        system.ide.sequencerSkill -> system.ide.toolPanes "Reads what the person lets the project manager do" "file in herdr's app home"
+        system.ide.sequencerSkill -> system.ide.projectManagerSkill "Reads its last round and its decisions on gates" "files in herdr's app home"
+        system.ide.projectManagerSkill -> system.ide.sequencerSkill "Reads the runs and the gates they wait at" "files in herdr's app home"
+        backlogHerdr -> system.ide.projectManagerSkill "Decides the gates herdr-ide holds" "Node.js"
         claude -> system.board "Changes the app in a rehearsed plan run"
 
         # --- starting sessions ---------------------------------------------------
@@ -96,7 +103,7 @@ workspace "herdr-ide" "The C4 model of herdr-ide." {
         system.ide.menu -> github "Reads the state of each session's pull request" "gh"
         system.ide.sessionViews -> github "Reads the session's pull request" "gh"
         system.ide.reviewSkills -> github "Reads one pull request" "gh"
-        system.ide.projectManagerSkill -> github "Reads the repository's open pull requests" "gh"
+        system.ide.projectManagerSkill -> github "Reads the repository's open pull requests and their checks" "gh"
         system.ide.reviewSkills -> system.ide.reviews "Hands over the walkthrough and the drafted remarks" "files in herdr's app home"
         system.ide.reviews -> system.ide.toolPanes "Hands over the fetched pull request for its diff"
 

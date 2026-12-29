@@ -1,17 +1,19 @@
-// The tool panes' Factory tab (layouts/backlog.json): the Backlog app's Factory map of one repository,
-// read-only, shown while the followed session is that repository's project manager. It draws the shared
+// The tool panes' Factory tab (layouts/backlog.json): what the person lets a repository's project
+// manager do (./manager-section.js), above the Backlog app's Factory map of that repository. It shows
+// while the followed session is that repository's project manager. The map is read-only: the shared
 // start, the Which lane? decision and every lane's steps — who runs each, its model and effort, its
 // loop, its gate — from the .devbook/factory.json committed in the project manager's clone, or the
 // built-in order when it commits none (./factory.js). Any other session reports no content, so the
 // Tool panes header leaves the tab out.
 //
-// It calls git alone, never the Backlog app: editing, the autonomy level and the figures stay there.
+// It calls git alone, never the Backlog app: editing the map, the autonomy level and the figures stay there.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, appHome, checking, exec, focused, panes, readTextFile, setShared, settings, shared, terminals, theme, window as app } from "herdr";
 import { design, fonts, message, palette, state as stateColors } from "./backlog-theme.js";
-import { SELECTED, followedAddress, isManager, laneRows, loopText, readFactory, repositoryOf, sourceText } from "./factory.js";
+import { SELECTED, answered, followedAddress, isManager, laneRows, loopText, readFactory, repositoryOf, sourceText } from "./factory.js";
+import { ManagerSection } from "./manager-section.js";
 import { CONTENT, TOOLS_STARTED, currentReports, reported } from "./tool-tabs.js";
 import { unexpectedOf } from "./unexpected.js";
 
@@ -30,6 +32,8 @@ export default class FactoryTab extends View {
     this.shown = null;
     this.busy = false;
     this.size = null;
+    this.manager = new ManagerSection({ failed: unexpected });
+    this.reading = false;
     if (checking()) return;
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     cx.timer.after(50, (cx) => this.tick(cx));
@@ -57,9 +61,11 @@ export default class FactoryTab extends View {
     const same = ["address", "manager", "repository", "cwd"].every((k) => now?.[k] === this.shown?.[k]);
     if (!same) {
       this.shown = now && { ...now, read: null, readAt: 0 };
+      this.manager.follow(now?.manager ? now.repository : null);
       cx.notify();
     }
     this.report();
+    this.readManager(cx);
     const s = this.shown;
     if (this.busy || !s?.manager || !s.cwd || Date.now() - s.readAt < READ_MS) return;
     this.busy = true;
@@ -74,6 +80,21 @@ export default class FactoryTab extends View {
         if (changed && this.shown === s) cx.notify();
       } finally {
         this.busy = false;
+      }
+    });
+  }
+
+  // The project manager's settings again: another window or an edit by hand may have changed them.
+  readManager(cx) {
+    if (this.reading || !this.shown?.manager) return;
+    this.reading = true;
+    cx.spawn(async (cx) => {
+      try {
+        if (await this.manager.read()) cx.notify();
+      } catch (e) {
+        unexpected("read manager settings", e);
+      } finally {
+        this.reading = false;
       }
     });
   }
@@ -97,14 +118,18 @@ export default class FactoryTab extends View {
     if (!s.cwd) return say("This project manager has no working folder, so its repository's factory cannot be read.");
     if (!s.read) return say("Loading the Factory map…");
     root.child(this.header(t, s));
+    const width = this.width() - PADDING;
+    const body = v_flex().id("factory-map").flex_1().min_h(0).overflow_y_scrollbar().px(PADDING / 2).py(14).gap(14)
+      .child(this.manager.draw(t, s.read, width));
     if (!s.read.map) {
-      return root.child(message(h_flex().mx(16).my(14), { marker: div() }).child(div().flex_1().min_w(0).child(s.read.problem)));
+      return root.child(body.child(message(h_flex().flex_none(), { marker: div() }).child(div().flex_1().min_w(0).child(s.read.problem))));
     }
-    const rows = laneRows(s.read.map.lanes, this.width() - PADDING);
-    return root.child(v_flex().id("factory-map").flex_1().min_h(0).overflow_y_scrollbar().px(PADDING / 2).py(14).gap(14)
+    const override = this.manager.overrides(s.read);
+    const rows = laneRows(s.read.map.lanes, width);
+    return root.child(body
       .child(this.start(t, s.read.map.start))
       .children(rows.map((lanes, i) => h_flex().id(`factory-row-${i}`).flex_none().w_full().gap(GAP).items_start()
-        .children(lanes.map((lane) => this.lane(t, lane))))));
+        .children(lanes.map((lane) => this.lane(t, lane, override))))));
   }
 
   header(t, s) {
@@ -126,7 +151,7 @@ export default class FactoryTab extends View {
         .id("factory-route").tooltip("Scope derives the flow and the kind, and the kind picks the lane"));
   }
 
-  lane(t, lane) {
+  lane(t, lane, override) {
     const kinds = lane.kinds.length ? lane.kinds.join(", ") : "no kind yet";
     return v_flex().id(`lane-${lane.id}`).flex_1().min_w(0).p(10).rounded(design.cardRadius).border(1).border_color(t.border)
       .child(v_flex().id(`lane-head-${lane.id}`).pb(8).gap(2).tooltip(`${lane.flow} · ${kinds}`)
@@ -134,14 +159,14 @@ export default class FactoryTab extends View {
         .child(div().text_size(11).text_color(t.muted).truncate().child(lane.route)))
       .children(lane.steps.flatMap((step, i) => [
         ...(i ? [div().ml(16).w(1).h(8).flex_none().bg(t.strong)] : []),
-        this.step(t, lane, step),
+        this.step(t, lane, answered(step, override, lane.flow)),
       ]));
   }
 
   // One step's card: its name and rounds, who runs or answers it with the model and effort set, and
   // its note. A gate is edged in the colour of who answers it; the ready check is a rounder, bare card.
   step(t, lane, step) {
-    const ink = step.tone === "you" ? stateColors.needsYou : step.tone === "backlog" ? stateColors.working : null;
+    const ink = step.tone === "you" ? stateColors.needsYou : step.tone === "manager" ? stateColors.working : null;
     const loop = loopText(step);
     const small = (text) => div().text_size(11).line_height(1.35).text_color(t.muted).child(text);
     const tip = [step.name, [step.who, step.tune].filter(Boolean).join(" · "), step.with, step.note, loop].filter(Boolean).join("\n");

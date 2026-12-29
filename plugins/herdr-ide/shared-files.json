@@ -61,7 +61,8 @@
       "mods/backlog-reviews/agent-settings.js",
       "mods/backlog-session/agent-settings.js",
       "mods/backlog-sessions/agent-settings.js",
-      "skills/project-manager/assets/agent-settings.mjs"
+      "skills/project-manager/assets/agent-settings.mjs",
+      "skills/sequencer/assets/agent-settings.mjs"
     ],
     "why": "Every launch site reads the person's agent settings, and each account's Claude folder, by the same rules. JSdotNet/Backlog carries it too; tests/backlog-contract.test.mjs holds those copies."
   },
@@ -119,6 +120,28 @@
       "skills/project-manager/assets/quotas.mjs"
     ],
     "why": "The pickup quotas the settings dialog writes, for the top bar's budget meter and Stop all, which the project manager obeys."
+  },
+  {
+    "original": "mods/backlog-factory/manager-settings.js",
+    "copies": [
+      "skills/project-manager/assets/manager-settings.mjs",
+      "skills/sequencer/assets/manager-settings.mjs"
+    ],
+    "why": "What the person lets a repository's project manager do: the Factory tab's choices, which the project manager and the sequencer obey."
+  },
+  {
+    "original": "skills/sequencer/assets/held-gates.mjs",
+    "copies": [
+      "skills/project-manager/assets/held-gates.mjs"
+    ],
+    "why": "Who answers a gate, and which decision counts: the sequencer holds the gate, and the project manager decides it by the same rules."
+  },
+  {
+    "original": "skills/sequencer/assets/json-files.mjs",
+    "copies": [
+      "skills/project-manager/assets/json-files.mjs"
+    ],
+    "why": "The sequencer and the project manager read and write each other's files the same way."
   },
   {
     "original": "mods/backlog-area/repositories.js",

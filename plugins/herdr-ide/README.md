@@ -1,9 +1,9 @@
 # herdr-ide
 
 The herdr IDE: the Backlog layout and mods for the herdr desktop app, the `start-claude.ps1`
-launcher, the [pull-request hook](#pull-requests) and three skills,
-[`pr-walkthrough`](#pr-walkthrough), [`pr-review`](#pr-review) and
-[`project-manager`](#a-project-manager-skill). Install it under herdr only. It needs no other plugin. The two that add to it live in
+launcher, the [pull-request hook](#pull-requests) and four skills,
+[`pr-walkthrough`](#pr-walkthrough), [`pr-review`](#pr-review),
+[`project-manager`](#a-project-manager-skill) and [`sequencer`](#the-sequencer-skill). Install it under herdr only. It needs no other plugin. The two that add to it live in
 [JSdotNet/Backlog](https://github.com/JSdotNet/Backlog):
 
 | Beside it | Adds to the IDE |
@@ -233,9 +233,9 @@ and its head commit, an empty one too, and `read` answers `reviewed`: `none`, `c
 ## A project manager skill
 
 `skills/project-manager` is the IDE's own project manager, for a person without Backlog. It watches
-one repository and reports; it decides nothing. Backlog's
+one repository, decides [the gates the person handed to it](#the-gates-it-decides), and reports. Backlog's
 [project manager](https://github.com/JSdotNet/Backlog/blob/main/plugins/backlog-herdr/README.md#the-project-manager)
-is the larger one, which also answers questions and decides gates. Start it in a Claude Code session in
+is the larger one, which also reviews pull requests and decides the gates Backlog holds. Start it in a Claude Code session in
 the repository's clone folder, or from the [Projects](#projects) menu, which starts it where Backlog is
 not set up, or once it is chosen in [Sources](#skills):
 
@@ -243,15 +243,19 @@ not set up, or once it is chosen in [Sources](#skills):
 /loop /herdr-ide:project-manager <owner/name>
 ```
 
-Without a name it takes the folder's `origin`, and without an interval it looks every 30 minutes. Each
-round reports in at most five lines, and in one when nothing changed:
+Without a name it takes the folder's `origin`, and without an interval it looks at the pace set on the
+[Factory tab](#the-factory-tab), 30 minutes by default. Each round reports in at most five lines and one
+per gate, answer, nudge and clean-up, and in one when nothing changed:
 
 - the sessions that wait on the person, stopped on an error included, with what herdr says they wait on;
 - the sessions that may be stuck: their turn is under way, and their transcript, their sub-agents'
-  included, was silent for 30 minutes;
+  included, was silent for the minutes set as **Stuck after**, 30 by default;
 - the open pull requests, with their failing or pending checks and conflicts by name;
 - a suggested merge order for the ready ones: no draft, no conflict and no check failing or pending.
-  Those that change the same files come last. A pull request without any check counts as ready.
+  Those that change the same files come last. A pull request without any check counts as ready;
+- each gate it approved, cleared or left to the person, with the reason;
+- each [question it answered and session it nudged](#the-questions-it-answers-and-the-nudges-it-sends);
+- each finished session it [cleaned up after](#what-it-cleans-up), and each worktree it left, with the reason.
 
 `assets/look.mjs <owner/name>` does every read of a round and prints JSON. It writes no file and runs
 only `hc ls`, `hc get`, `git rev-parse`, `git remote get-url`, `gh auth token`, `gh pr list` and
@@ -262,11 +266,125 @@ label, which that menu does list: long-running agents, review sessions and its o
 one [set](#skills) in `<herdr app home>/backlog/sources.json`, by the rule the Projects menu and the Activity pane use too
 (`mods/backlog-projects/loop-skill.js`). A folder belongs to the repository its
 `origin` names, or without one to the repository named like the folder. `tests/project-manager.test.mjs`
-fails on any other command and on any file written.
+fails on any other command, on any file `look.mjs` writes, and on any file `gates.mjs` or `steer.mjs` writes but
+their own.
 
-It never answers a session, starts or stops one, writes to GitHub, or changes a file or branch. The one
-thing it changes is a [note](#chapter-notes) the person left on its own session: it answers the note and
-resolves it when the repository's files settle it, and leaves it open otherwise.
+It never starts a session, writes to GitHub, or changes a file or branch. Beside its gates, what
+it types into a session and what it cleans up it changes one thing, a [note](#chapter-notes) the person left on its own session: it answers the note
+and resolves it when the repository's files settle it, and leaves it open otherwise.
+
+### The gates it decides
+
+`assets/gates.mjs` is the only way a project manager, this one or Backlog's, decides a gate that
+[the sequencer](#the-sequencer-skill) holds. Its commands are a contract with
+[Backlog](https://github.com/JSdotNet/Backlog): change one there too. Each prints one JSON value with exit
+code 0; exit code 1 is a refusal in one line, such as a run that waits at no gate, and 2 a malformed call.
+While [Stop all](#pickup-quotas) is on, each answers `{ "stopAll": true }` and writes nothing.
+
+| Command | What it does | Answer |
+| --- | --- | --- |
+| `list <owner/name> [<minutes>]` | Writes the tick, with the pace of the settings or the loop's own interval in minutes | `{ repository, settings, gates, problems }`. A gate is `{ run, title, worktree, branch, gate, kind, since, route, why, decided }`: `route` is `manager` or `person`, with `why` for the person, and `decided` holds the decision that already counts, or `null` |
+| `facts <run>` | Makes the checks below at Personal Validation, and keeps the head commit they were made at | `route`, `why`, `head`, `branch`, `base`, `pr`, `files`, `proof`, `failures`, `pending`, `judge`, `judgeModel`, `brief`, `runFile`. `judge` `true`: nothing failed, so have it judged. `pending` `true`: checks still run, or in its first 15 minutes at the gate the run still commits, pushes or waits for its first check, so look again later |
+| `decide <run> [@<file>]` | Makes the checks again. Approves when the route is `manager`, nothing failed, the head commit is the one of `facts`, and the judge's answer in the file approves. Otherwise it leaves the gate to the person | `{ run, gate, decision: "approve", note }` or `{ run, gate, decision: "person", reasons }`. Never `revise` or `decline` |
+| `fact <run> cleared` | Clears a gate that checks a fact. It reads the checks itself for `pr-checks`, and takes the caller's word for the other kinds | `{ run, gate, kind, cleared, reasons }`; `cleared` `false`: the checks are not green |
+
+`facts` fails, with one reason each, on:
+
+- **A protected path:** `.devbook/config.json`, `.github/workflows/**`, `LICENSE`, `LICENSE.*`, `infra/**`,
+  `**/*.bicep`, and the person's own protected paths. A glob takes `*`, `**` and `?`, covers all under a folder
+  it names, and ignores case. One with braces or brackets cannot be read, so it fails too.
+- **A devbook file** other than `.devbook/domain/**/requirements*.md` and `.devbook/domain/**/*invariants*.md`,
+  and any `flow-spec` run.
+- **The build:** a check of the open pull request that is not green, a pull request where no check succeeded, or
+  one at another commit than the worktree. A run whose last Review, Build & Test, Verify or ready check ended
+  badly fails whatever its pull request says. Without a pull request: Review not `clean`, Build & Test not `green` or
+  Verify not `passed` since the last Implement.
+- **The proof:** no `trace.json` of the run's own Spec Check, one of another branch, commit or base, or a spec
+  it marks that is not `passed` or carries an error.
+- **An unchaptered criterion** recorded by Scope or the ready check. It is an
+  acceptance criterion that no devbook chapter states. The runner lists them in `unchaptered` of `complete_step`,
+  `[]` for none; an output that plainly names one, as in `Unchaptered: it sorts`, holds the gate all the same.
+  Without that list, words that do not plainly say there is none hold the gate.
+- **What it cannot tell:** a worktree, branch, target or change it cannot read, or work not committed.
+
+The judge starts in a fresh context, on the judge model of the Factory tab, with `assets/gate-judge.md`. Its
+answer is `{ run, head, approve, scope, evidence, reasons, settledBy, provider, model }`. It approves only with
+the `run` and `head` that `facts` gave, `approve`, `scope` and `evidence` `true`, and the last three filled in. A
+file without such an object is refused, and decides nothing.
+
+There is no budget check: herdr-ide keeps no spend per run, so an approval never depends on what the run cost.
+The rules are in `assets/gate-rules.mjs`, held by `tests/gates.test.mjs`.
+
+### The questions it answers, and the nudges it sends
+
+`assets/steer.mjs` is the only way it types into a session, one that `look.mjs` lists. It uses `hc send`,
+never with `--force`. The person switches both off on the [Factory tab](#the-factory-tab). Exit code 0 prints
+JSON, 1 is a refusal that sent nothing, and 2 a malformed call.
+
+| Command | What it does |
+| --- | --- |
+| `question <owner/name> <address>` | Reads the open question of a waiting session from its transcript, with the session's task. `to` is `manager` or `person`, with `why` |
+| `answer <owner/name> <address> @<file>` | Checks all of that again, closes the box with Esc and types the answer as the next message, with the question and the line that settled it |
+| `nudge <owner/name> <address> @<file>` | Types one line of at most 300 characters into a stuck session: a question, after at most a sentence on what was seen |
+
+**A question goes to the person** when it is about a gate, an approval, a merge, a permission or a secret, or
+asks for leave to act, such as to push or delete. So does one with several questions or choices, and a box that does not show exactly
+this question, or in which someone already moved the cursor or typed. The box is read again right before Esc,
+and the answer is typed only once the transcript says that Esc closed it. The words are English: for a question in
+another language the skill's own rule is all there is.
+
+**An answer names the line that settled it.** The script looks that line up in the session's task or in the
+file as committed in the session's worktree, and refuses the answer without it. Whether the line does settle
+the question is the project manager's judgement, so its report names the line.
+
+**A stuck session gets one nudge per spell.** A spell ends when the session works again. What the nudge itself
+leaves in the transcript, within 2 minutes, does not count, but a reply of the session does. A session whose run waits at a gate gets none. A
+nudge moves a command that runs in the foreground to the background, as any message does, and does not end it.
+
+**Words never sent**, in a nudge or an answer: those that could answer a gate, stop the session or change its
+brief, a command (`/`, `!`, `#`), and a tag or a second line.
+
+What was sent is kept for 30 days in `<herdr app home>/backlog/project-manager/sent/<owner>__<name>.json`,
+beside the ticks. It is written before the words are typed, so a call that ran out of time is not repeated. The rules are in
+`assets/decide.mjs`, held by `tests/steer.test.mjs` against screens recorded from a real session.
+
+### What it cleans up
+
+`assets/cleanup.mjs <owner/name>` removes what a finished session of the repository left on the machine, unless
+**Clean up after a merge** is off on the [Factory tab](#the-factory-tab), or those settings cannot be read. A
+session is finished when its agent has ended and every pull request of its branch is merged or closed. In this
+order go:
+
+1. the Docker containers, volumes and networks labelled `backlog.worktree=<worktree>`;
+2. the worktree, with `git worktree remove`;
+3. its tab, or only its terminal when others share the tab.
+
+No Backlog entry changes: moving a merged one to Done is Backlog's project manager's work, not this one's.
+The branch stays. Nothing is forced, and when one of the first two fails the next ones wait for a later round.
+**Files that git ignores go with the worktree**, such as `node_modules` and a local `.env`, as with any `git worktree remove`.
+
+**Its agent has ended** when hc lists its terminal as finished, or when only a shell is left in it: its last
+status is not working, waiting or an error, no Claude runs in its folder, and that for 2 minutes. On Windows hc keeps the
+status of an agent that ended, so the status alone does not tell.
+
+**A worktree stays, and the report names it with the reason,** when:
+
+- it holds uncommitted work, an untracked file included, or a commit that is neither in the pull request nor on
+  a branch of `origin`;
+- a folder that git ignores holds a repository of its own, up to three folders deep and outside a nested `node_modules`;
+- another terminal or a Claude works in it, or a terminal its session started still runs;
+- on Windows, its terminal stands in a folder below the worktree's own, which git could then remove only by half;
+- it is locked, or another worktree lies in it;
+- the pull request, its changes or its Docker resources could not be read;
+- herdr's window is closed, since its tab could then not be closed.
+
+A session is passed over without a word while its pull request is open, or when it has none. So is one that ran in the clone itself. A
+worktree belongs to the repository by its `origin` alone. While [Stop all](#pickup-quotas) is on nothing is
+removed, and it is read again before each worktree goes. A `quotas.json` that is there and cannot be read stops the clean-up too.
+
+It prints `{ repository, cleanup, removed, skipped, problems }`, or `{ "stopAll": true }`. What it concludes is in
+`assets/cleanup-rules.mjs`. `tests/cleanup.test.mjs` runs it against temporary git repositories, and fails on
+any command outside its list.
 
 ### Replacing it
 
@@ -276,9 +394,63 @@ Another skill can take its place, named in [Sources](#skills). It gets this from
 | --- | --- |
 | Start | It runs as `/loop /<skill> <owner/name>` in the repository's clone folder, does one round per turn and sets its own pace. It gets nothing else from herdr. |
 | Being found | By the label `backlog.agent=project-manager` that the Projects mod sets on its terminal, never by the skill's name. |
-| Heartbeat | It writes to `<herdr app home>/backlog/project-manager/checked-in/` only when it really decides gates, as Backlog's does. Backlog then leaves the repository's gates and sessions to it. This plugin's own skill never writes there, so gates go to the person. |
+| Gates | It runs `gates.mjs list <owner/name>` every round, which writes the tick that keeps waiting runs waiting, and decides a gate through [`gates.mjs`](#the-gates-it-decides) alone. One that does neither leaves no tick: a gate that waits on it is then refused, and the run asks in its session or parks. |
+| Heartbeat | It writes to `<herdr app home>/backlog/project-manager/checked-in/` only when it decides the gates Backlog holds, as Backlog's does. Backlog then leaves the repository's gates and sessions to it. This plugin's own skill never writes there, so the gates Backlog holds go to the person. |
 | Notes | It handles the notes left on its own session: a typed line that opens *A review note waits on* and names the commands that read and resolve the note. |
 | Stop all | It does nothing while `stopAll` is `true` in `<herdr app home>/backlog/quotas.json` ([Pickup quotas](#pickup-quotas)). A missing or unreadable file stops nothing. |
+
+## The sequencer skill
+
+`skills/sequencer` answers delivery's `delivery.sequencer@1` in herdr: it says what a delivery run does next, and
+holds the run's gates for the person or the repository's project manager
+([ADR 0008](../../.devbook/architecture/adr/0008-project-manager-gates.md)). It never calls Backlog. A repository
+uses it once its `.devbook/config.json` says so and it commits a `.devbook/factory.json`:
+
+```json
+{ "bindings": { "delivery.sequencer": { "provider": "herdr-ide:sequencer" } } }
+```
+
+delivery's flow-runner invokes it once per operation. The skill only relays; `assets/sequencer.mjs <operation>
+@<arguments file>` decides, with the rules for gates in `assets/held-gates.mjs`:
+
+| Operation | Answer |
+| --- | --- |
+| `get_configuration` | The file at the commit with `autonomy.level` `assisted`; `{ none: true }` without one; `{ unavailable: true, reason }` when delivery's script is not found |
+| `start_run`, `next_step`, `complete_step` | What the installed delivery plugin's `tools/factory/sequencer.mjs` answers in the run's worktree, every `skipped` gate with its `small` included. This script never reads the lanes |
+| `wait_gate` | The gate's answer, by the table below. It waits up to 9 minutes, then answers `{ pending: true }` |
+| `decide_gate` | The person's answer from the chat, `by: session`. The first decision on a gate stands and is what it returns |
+
+A gate is passed only with the answer it got. Exit 1 is a refusal: the runner then goes on with delivery's local
+sequencer, which asks in the session or parks. It finds delivery through `plugins/installed_plugins.json` in the
+session's Claude folder.
+
+| Gate | Who answers | `wait_gate` |
+| --- | --- | --- |
+| `notification`, mode `inform` | Nobody | `{ sent: true }` at once |
+| `dependencies`, `no-impediment`, `pr-checks`, `in-iteration` | The project manager. This plugin's own clears `pr-checks` alone and names the others for the person | `{ cleared: true }` on its decision; `{ parked: true }` once the gate's `timeout` has passed |
+| `personal-validation`, handed over | The project manager | Its decision, `by: stand-in`, with its provider, its model and `delegated`: every session of the repository, since the time of the switch |
+| `personal-validation` otherwise, `approval`, `notification` in mode `ask` | The person | `{ pending: true }` at once, until `decide_gate`; a refusal in a session marked [unattended](#pull-requests) |
+
+- **Personal Validation stays the person's** whatever they switched on at autonomy level `manual`, when Scope or the
+  ready check recorded an unchaptered criterion, when the output of either was not recorded, and when the project
+  manager left the gate to them.
+- **The settings are read on every look**, so switching the override off counts for a gate already waiting.
+- **Waiting on the project manager ends with a refusal** once its last round is older than its pace plus 10 minutes.
+
+It writes nothing in the repository. Everything is under `<herdr app home>/backlog/project-manager/`:
+
+| File | Holds | Written by |
+| --- | --- | --- |
+| `runs/<runId>.json` | The repository, worktree, branch, target, commit and session, every outcome with its `output` and `unchaptered`, and `gate`: the gate it stands at, with `at` the time it got there and `visit` | the sequencer |
+| `decisions/<runId>.<visit>.answer.json` | The answer that stands, written once | the sequencer |
+| `decisions/<runId>.<visit>.manager.json` | `{ gate, decision, note, provider, model, at }`, and in an approval `head`: it counts only while the worktree is at that commit. `decision` is `approve`, `revise` or `decline`, `cleared` for a fact gate, or `person` to leave the gate to the person | the project manager, through `gates.mjs` |
+| `decisions/<runId>.<visit>.facts.json` | `{ gate, head, failures, at }`: what `gates.mjs facts` last found, and at which head commit | the project manager, through `gates.mjs` |
+| `ticks/<owner>__<name>.json` | `{ repository, at, paceMinutes }`, its last round | the project manager, through `gates.mjs` |
+
+`tests/sequencer.test.mjs` holds each rule, and walks delivery's own vectors where delivery is installed or
+`DELIVERY_SOURCE` names its plugin folder. CI has neither and skips the vectors. `tests/rehearsal.test.mjs` walks
+a run to its gate on a throwaway copy of `samples/herdr-board`, with the project manager's round beside it. What a
+run by real agents showed is in [`docs/rehearsal.md`](docs/rehearsal.md#gates-a-delivery-run-and-the-project-manager).
 
 ## Install
 
@@ -1567,11 +1739,39 @@ held by `evidence.test.mjs` and `findings.test.mjs`.
 
 ## The Factory tab
 
-`backlog-factory` is the tool panes' Factory tab: the Backlog app's Factory map of one repository,
-read-only. Its tab is drawn only while the followed session is that repository's project manager
-(`backlog.agent=project-manager`); any other session reports no content.
+`backlog-factory` is the tool panes' Factory tab: what the person lets a repository's project manager
+do, above the Backlog app's Factory map of that repository. The map is read-only. The tab is drawn only
+while the followed session is that repository's project manager (`backlog.agent=project-manager`); any
+other session reports no content.
 
-It reads the `.devbook/factory.json` committed at the HEAD of the project manager's clone, with git
+The **Project manager** section holds the person's choices for that repository, in
+`<herdr app home>/backlog/project-managers.json`. No project manager writes that file. A choice is kept
+at once and a box with Enter; empty is the default.
+
+| Row | Default |
+| --- | --- |
+| Personal Validation: You, or Project manager | You |
+| Answer questions, Nudge stuck sessions, Clean up after a merge | On |
+| Pace, Stuck after | 30 minutes |
+| Extra protected paths, separated by commas | None |
+| Judge model | The project manager's own |
+
+Who can be picked for Personal Validation depends on what the clone's HEAD holds
+([ADR 0008](../../.devbook/architecture/adr/0008-project-manager-gates.md)):
+
+| The clone's HEAD | The Personal Validation row |
+| --- | --- |
+| `.devbook/factory.json`, and `delivery.sequencer` in `.devbook/config.json` bound to `herdr-ide:sequencer` | You or Project manager |
+| The same, with `autonomy.ceiling` at `manual` | You alone, with the reason |
+| A binding to Backlog: `backlog-herdr:sequencer`, or the MCP server `backlog` | The default is Backlog's rules; You can be picked, Project manager not |
+| No factory file, or no binding | Disabled, naming what is missing |
+| A binding to any other sequencer | Disabled: that sequencer does not read this choice |
+
+After a change the section says *Read at the next round* until the project manager's
+`backlog/project-manager/ticks/<owner>__<name>.json` has an `at` later than the change. A settings file
+that cannot be read shows its problem, disables every row and is never written over.
+
+The map is the `.devbook/factory.json` committed at the HEAD of the project manager's clone, with git
 alone and every 30 seconds, and its header names the commit and branch. An edit not committed yet is
 not drawn. A repository that commits none is drawn with delivery's built-in order
 (`built-in-lanes.js`, a copy of delivery's `resources/factory/lanes.json`), and the header says so. A
@@ -1581,10 +1781,14 @@ The map runs top to bottom: the shared start into *Which lane?*, then the lanes,
 they fit and one a row in a narrow pane. A step's card names the agent or skill that runs it, *default
 agent* when the file names none, the model and effort set, the step its loop goes back to with its
 rounds, and what a gate waits on or applies to. A gate the person answers has a dashed needs-you edge;
-one Backlog answers has a working edge. The file is not checked against delivery's factory contract.
+one the project manager answers has a working edge: every gate that checks a fact, though this
+plugin's own clears `pr-checks` alone, and Personal Validation of a `flow-code` lane while the person
+handed it over. The file is not checked against delivery's factory contract.
 
 Editing the lanes, the autonomy level, the figures and the Grid stay in the Backlog app.
-`mods/backlog-factory/factory.js` reads the file and the map, held by `factory.test.mjs`.
+`mods/backlog-factory/factory.js` reads the file and the map, held by `factory.test.mjs`;
+`manager-rows.js` says what the section shows, held by `manager-rows.test.mjs`, and
+`manager-settings.js` reads and writes the choices.
 
 ## Claude after a reboot
 
