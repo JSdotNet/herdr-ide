@@ -57,6 +57,13 @@ chapter under `.devbook/` follows its folder's rules and passes the devbook chec
 Do not consult app-defaults in this repository: it is written for .NET. The rules that apply here are the
 records in `.devbook/architecture/adr/`.
 
+## Reading
+
+Claude Code's Bash tool shows only 2 KB of an output over 30 KB, so print a large file in parts and never several at once.
+`plugins/herdr-ide/README.md` is over 250 KB: list its sections with `grep -n '^#'`, then print the
+lines of the one you need. Leave `plugins/herdr-ide/tests/fixtures/` out of a search: it holds a frozen
+copy of a whole devbook.
+
 ## Testing
 
 Run `node --test '**/*.test.mjs'` from the repository root. There are no packages to install and
