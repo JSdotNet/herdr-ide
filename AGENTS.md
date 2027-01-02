@@ -72,6 +72,14 @@ copy of a whole devbook.
   raised: put new logic in a module beside it, with its test.
 - **A changed pane.** See it in a window of its own, with the `run-herdr-trial` skill.
 
+## Version
+
+A pull request into `main` that changes what `plugins/herdr-ide` ships raises its version: the minor for
+a feature, the patch for a fix. The version stands in three files that must agree: `plugin.json` in
+`plugins/herdr-ide/.claude-plugin/` and `plugins/herdr-ide/.github/plugin/`, and
+`.claude-plugin/marketplace.json`. Set it last, one above `main`'s. In a merge conflict on it, do the same.
+A pull request into a `plan/` branch leaves it alone; the plan's closing one raises it once.
+
 ## Testing
 
 Run `node --test '**/*.test.mjs'` from the repository root. There are no packages to install and
