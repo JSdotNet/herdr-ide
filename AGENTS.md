@@ -57,6 +57,29 @@ chapter under `.devbook/` follows its folder's rules and passes the devbook chec
 Do not consult app-defaults in this repository: it is written for .NET. The rules that apply here are the
 records in `.devbook/architecture/adr/`.
 
+## Reading
+
+Claude Code's Bash tool shows only 2 KB of an output over 30 KB, so print a large file in parts and never several at once.
+`plugins/herdr-ide/README.md` is over 250 KB: list its sections with `grep -n '^#'`, then print the
+lines of the one you need. Leave `plugins/herdr-ide/tests/fixtures/` out of a search: it holds a frozen
+copy of a whole devbook.
+
+## Changing a mod
+
+- **A file with copies.** Look it up with `grep -n <file> plugins/herdr-ide/shared-files.json`, edit the
+  `original`, then run `node plugins/herdr-ide/scripts/copy-shared-files.mjs`.
+- **`main.js`.** Most are at their line limit (`plugins/herdr-ide/tests/mod-structure.test.mjs`), which is never
+  raised: put new logic in a module beside it, with its test.
+- **A changed pane.** See it in a window of its own, with the `run-herdr-trial` skill.
+
+## Version
+
+A pull request into `main` that changes what `plugins/herdr-ide` ships raises its version: the minor for
+a feature, the patch for a fix. The version stands in three files that must agree: `plugin.json` in
+`plugins/herdr-ide/.claude-plugin/` and `plugins/herdr-ide/.github/plugin/`, and
+`.claude-plugin/marketplace.json`. Set it last, one above `main`'s. In a merge conflict on it, do the same.
+A pull request into a `plan/` branch leaves it alone; the plan's closing one raises it once.
+
 ## Testing
 
 Run `node --test '**/*.test.mjs'` from the repository root. There are no packages to install and
