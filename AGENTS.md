@@ -64,6 +64,14 @@ Claude Code's Bash tool shows only 2 KB of an output over 30 KB, so print a larg
 lines of the one you need. Leave `plugins/herdr-ide/tests/fixtures/` out of a search: it holds a frozen
 copy of a whole devbook.
 
+## Changing a mod
+
+- **A file with copies.** Look it up with `grep -n <file> plugins/herdr-ide/shared-files.json`, edit the
+  `original`, then run `node plugins/herdr-ide/scripts/copy-shared-files.mjs`.
+- **`main.js`.** Most are at their line limit (`plugins/herdr-ide/tests/mod-structure.test.mjs`), which is never
+  raised: put new logic in a module beside it, with its test.
+- **A changed pane.** See it in a window of its own, with the `run-herdr-trial` skill.
+
 ## Testing
 
 Run `node --test '**/*.test.mjs'` from the repository root. There are no packages to install and
